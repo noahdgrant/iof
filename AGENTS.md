@@ -1,5 +1,19 @@
-# Instructions
+# IoF
 
-Write the standards a harness follows in this repository here: how to build and test it, the style of its code, and how to name a commit.
+IoF (Internet of Flags) turns new firmware behaviour on and off on IoT devices. `README.md` says what it is and what state it is in.
 
-- **Coding standards**: `.nightshift/coding-standards.md`, which holds in any language.
+- **What is decided**: `requirements/iof/v1.md` says what the MVP must do, and each file under `design/` says how. They are approved and frozen. Change one by writing its next version (`v1.1.md`, `v2.md`) and a line in its `changelog.md`; edit an approved file only to change its Status. Requirement IDs (`IOF-n`) are never renumbered or reused. A design and a commit cite the IDs it answers.
+- **Language**: the words in the Terms section of `requirements/iof/v1.md` (flag set, report, operator, firmware developer, integrator, connector, device server, check-in). Use them in code, docs and issues, and do not copy their definitions elsewhere.
+- **Coding standards**: `.nightshift/coding-standards.md` (any language), then the rules below.
+- **Checks**: `scripts/check.sh` checks that every requirement ID a document cites exists and that every relative link resolves. `.nightshift/check` runs it. As code lands it will also run the checks for Rust (`cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`) and for the C agent core (a plain CMake build and test on Linux). Add each to `scripts/check.sh` in the change that adds the code.
+- **Commits and PRs**: titles are Conventional Commits (`type(scope): subject`).
+
+## Rules
+
+- **No one's employer appears here.** Nothing in this repository, its issues, commits or pull requests may name the owner's employer or its products, hardware, documents or accounts. Describe a first-party fact generically or leave it out.
+- **The consumer decides.** A value that depends on a product, such as a timeout, a size, a storage budget or an object ID, is set by the firmware developer or the operator. IoF sets no fixed maximum on flags or devices, and no default where a wrong default would be unsafe.
+- **No estimates.** Do not write durations or numbers of people in issues, documents or commits.
+- **The agent core has no Zephyr.** Nothing in `agent/core` uses a Zephyr include, a `CONFIG_` option or a kernel call. Zephyr belongs in `agent/zephyr`, which depends on the core and never the reverse.
+- **Messages are defined once.** The flag set and the report are defined in `protocol/iof.cddl`. The Rust and C code is each checked against that file and the shared test vectors in `protocol/`.
+- **Off is the safe state.** When IoF cannot tell what a device should run, the device runs with the flag off.
+- **Flags are on or off.** They enable new behaviour and carry no other value.

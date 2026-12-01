@@ -1,5 +1,12 @@
 # Stack
 
-What the repository is built with. Read by `ns-triage` and `ns-design-doc`.
+What the repository is built with. Read by `ns-triage` and `ns-design-doc`. Most of it is planned; the designs under `design/` are the source, and a folder named here may not exist yet.
 
-Replace this with the languages, frameworks and tools the repository uses.
+- **Server and command-line tool**: Rust. One program, `iof-server`, and one client, `iof`, that uses only the server's public API. SQLite holds all state. The server design says how it resolves flags, signs sets and serves both APIs. Planned folder: `server`.
+- **Device agent core**: portable C (C99) with no operating system dependency, using [zcbor](https://github.com/NordicSemiconductor/zcbor) for CBOR. Folders: `agent/core`, and `agent/ports/linux` for a test platform that can simulate a power cut and a crash.
+- **Zephyr package**: C, on Zephyr 4.3. It supplies storage (NVS on its own partition), signature checks (PSA Crypto), retained memory, the default crash test and the LwM2M transport. Folder: `agent/zephyr`.
+- **Reference connector**: Java, on Eclipse Leshan 2.0.0-M18, a milestone release. Planned folder: `connectors/leshan`.
+- **Messages**: CBOR, signed with COSE_Sign1 (ECDSA P-256). One CDDL file, `protocol/iof.cddl`, defines both messages, with test vectors beside it. Planned.
+- **Docs**: `requirements/`, `design/` (protocol, agent, server), `research/` (the survey and the roadmap) and `docs/agents/` (these pages).
+- **Left for later**: a Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, MQTT, a web interface, a Rust LwM2M server. See the requirements' Won't list.
+- **Where to look first**: the design for the part you change, then the requirement IDs it cites.

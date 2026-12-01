@@ -11,7 +11,7 @@ requirements = (root / 'requirements/iof/v1.md').read_text()
 known = set(re.findall(r'^\| (IOF-\d+) \|', requirements, re.M))
 problems = []
 
-documents = [p for p in root.rglob('*.md') if '.git' not in p.parts and '.ns' not in p.parts]
+documents = [p for p in root.rglob('*.md') if not any(part.startswith('.') for part in p.parts)]
 for path in sorted(documents):
     text = path.read_text()
     if path.parts[0] in ('design', 'requirements'):
