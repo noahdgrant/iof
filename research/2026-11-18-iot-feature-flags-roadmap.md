@@ -30,6 +30,7 @@ Everything in this file is a proposal or reasoning unless it cites R1/R2 or is l
 | Ownership | The author's own project. The product should be general. |
 | Device platforms | Zephyr first, then FreeRTOS and ESP-IDF |
 | Shape | Standalone platform that joins a fleet's existing device server through a connector. Devices never connect to IoF. |
+| Language | Rust for the platform (server and CLI); C for the Zephyr agent; a Rust embedded agent later |
 | Protocol | The server, connector interface and agent core don't depend on the device protocol. LwM2M comes first. |
 | Limits | A device outside a flag's firmware or hardware limits keeps it off, even with a single-device setting |
 | Flags | On/off only, used to enable new behaviour |
@@ -40,7 +41,7 @@ Everything in this file is a proposal or reasoning unless it cites R1/R2 or is l
 
 ## 3. Product thesis
 
-A **device-first flag and config service**: the control plane thinks in fleets, firmware versions and hardware revisions, and the device side is a small C agent that persists, applies, reports and can revert.
+A **device-first flag and config service**: the control plane thinks in fleets, firmware versions and hardware revisions, and the device side is a small agent that persists, applies, reports and can revert.
 
 Differentiators, in priority order. Each maps to a researched need:
 
@@ -92,7 +93,7 @@ The MVP is Phase 1 plus the Phase 2 items marked **(MVP)**. The requirements doc
 - Requirements doc for the MVP (MoSCoW).
 - Spike A: Zephyr `settings` store with versioned blob, power-loss test on one real board, measure flash and RAM (R2 found no published figures).
 - Spike B: confirm-or-revert prototype using watchdog, reset cause and retention RAM (R2 s2.5: parts exist, no ready pattern).
-- Spike C: manifest size and signing cost (COSE_Sign1 or similar, Ed25519) on a Cortex-M class MCU.
+- Spike C: manifest size and signing cost (COSE_Sign1 with ECDSA P-256) on a Cortex-M class MCU.
 - Spike D: add a private object to a Zephyr client and write to it through an existing open-source LwM2M server, reading back the applied version, with queue mode.
 - Alongside, not a gate: talk to 5 to 10 firmware teams, since the product should be general.
 
@@ -151,7 +152,7 @@ Exit criteria: the Phase 1 and 2 hardware tests pass on one board per platform.
 
 ### Later: in scope, unscheduled
 
-MQTT transport, a Linux agent, an OpenFeature provider, on-device rule evaluation, hosted multi-tenant service, regulated-domain support.
+MQTT transport, a Rust embedded agent, a Rust LwM2M server, a Linux agent, an OpenFeature provider, on-device rule evaluation, hosted multi-tenant service, regulated-domain support.
 
 ## 6. Top risks
 
