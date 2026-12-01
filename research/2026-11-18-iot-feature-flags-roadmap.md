@@ -81,7 +81,7 @@ Key design choices, with the reasoning. A design doc should confirm each one.
 4. **The fleet's device server carries the flags.** A connector relays the flag set and the device's reports; its shape is open. Nothing in the server, the connector interface or the agent core depends on the device protocol. The MVP includes a connector for an open-source LwM2M server.
 5. **The first agent transport uses the LwM2M client already on the device.** On Zephyr that is the built-in client (Apache-2.0). It defaults to LwM2M 1.0.2, 1.1.1 is a Kconfig option, and it has no OSCORE object yet (R2 s3.7).
 6. **A thin platform layer from the first commit** (storage, transport, reboot and watchdog, crypto), so the FreeRTOS and ESP-IDF ports do not fork the agent.
-7. **Compact encoding** (CBOR is the likely choice). Manifest size is not yet validated.
+7. **CBOR encoding**, defined by one CDDL schema. Message size is not yet measured.
 8. **Server stack is deliberately boring**: Postgres and one API service. Runs on one machine for self-hosting.
 
 ## 5. Phases
