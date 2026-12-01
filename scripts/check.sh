@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# Checks that the documents agree with each other:
+# every requirement ID that a document cites exists, and every relative link resolves.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+python3 - <<'PY'
+import pathlib, re, sys
+
+root = pathlib.Path('.')
+requirements = (root / 'requirements/iof/v1.md').read_text()
+known = set(re.findall(r'^\| (IOF-\d+) \|', requirements, re.M))
+problems = []
+
+documents = [p for p in root.rglob('*.md') if '.git' not in p.parts and '.ns' not in p.parts]
+for path in sorted(documents):
+    text = path.read_text()
+    if path.parts[0] in ('design', 'requirements'):
+        for cited in sorted(set(re.findall(r'IOF-\d+', text))):
+            if cited not in known:
+                problems.append(f'{path}: cites {cited}, which requirements v1 does not define')
+    for target in re.findall(r'\]\(([^)\s]+)\)', text):
+        if re.match(r'^(https?:|mailto:|#)', target):
+            continue
+        if not (path.parent / target.split('#')[0]).exists():
+            problems.append(f'{path}: link to {target} does not resolve')
+
+if problems:
+    print('\n'.join(problems))
+    sys.exit(1)
+print(f'documents agree: {len(known)} requirements, {len(documents)} documents')
+PY
