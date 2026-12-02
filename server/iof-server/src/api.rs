@@ -1,0 +1,1021 @@
+//! The operator API, version 1: JSON over HTTP(S), described by `openapi.json` beside this
+//! crate's manifest and served at `/v1/openapi.json`. See "Operator API" in
+//! `design/server/v1.md`.
+//!
+//! Every route needs a live operator key as a bearer token. A missing, unknown or revoked
+//! key gets 401 and a connector key gets 403 (IOF-120). Each change runs in one
+//! transaction with its entry in the change log, which names the key and the time
+//! (IOF-42). Errors are `{"error": "<sentence>"}`.
+
+use std::sync::Arc;
+
+use axum::extract::rejection::{JsonRejection, PathRejection};
+use axum::extract::{Extension, FromRequest, Path, Request, State};
+use axum::http::{StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post, put};
+use axum::{Json, Router};
+use serde::Deserialize;
+use serde::de::DeserializeOwned;
+use serde_json::{Value, json};
+use sqlx::{Sqlite, SqlitePool, Transaction};
+
+use crate::keys::{self, Caller, Kind};
+use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text};
+use crate::resolve::{self, Level, Resolution, Version};
+
+/// The published OpenAPI document of this API.
+pub const OPENAPI: &str = include_str!("../openapi.json");
+
+/// The time now, in Unix milliseconds. The server reads the system clock; a test sets it.
+pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
+
+/// The system clock in Unix milliseconds: 0 before 1970, `i64::MAX` past its range.
+pub fn system_time() -> i64 {
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis();
+    i64::try_from(now).unwrap_or(i64::MAX)
+}
+
+#[derive(Clone)]
+struct Api {
+    pool: SqlitePool,
+    restore_on_lift: bool,
+    clock: Clock,
+}
+
+/// The operator API's routes, each behind the operator key check.
+pub fn router(pool: SqlitePool, restore_on_lift: bool, clock: Clock) -> Router {
+    let api = Api {
+        pool,
+        restore_on_lift,
+        clock,
+    };
+    Router::new()
+        .route("/v1/openapi.json", get(openapi))
+        .route("/v1/flags", post(create_flag))
+        .route("/v1/flags/{name}", axum::routing::delete(delete_flag))
+        .route("/v1/flags/{name}/limits", put(set_limits))
+        .route("/v1/flags/{name}/settings/all", put(set_all))
+        .route("/v1/flags/{name}/settings/groups/{group}", put(set_group))
+        .route(
+            "/v1/flags/{name}/settings/devices/{device}",
+            put(set_device),
+        )
+        .route("/v1/flags/{name}/kill", put(kill).delete(lift))
+        .route("/v1/flags/{name}/retries", post(retry))
+        .route("/v1/groups", post(create_group))
+        .route("/v1/groups/{group}/devices", put(set_group_devices))
+        .route("/v1/devices", get(list_devices))
+        .route("/v1/devices/{id}", get(show_device).delete(remove_device))
+        .route("/v1/devices/{id}/report-requests", post(request_report))
+        .route("/v1/keys", post(create_key))
+        .route("/v1/keys/{id}", axum::routing::delete(revoke_key))
+        .route("/v1/change-log", get(change_log))
+        .route_layer(middleware::from_fn_with_state(api.clone(), operator))
+        .with_state(api)
+}
+
+/// What a route answers when it cannot do what was asked.
+#[derive(Debug)]
+enum Error {
+    BadRequest(String),
+    Unauthorized(String),
+    Forbidden(String),
+    NotFound(String),
+    Conflict(String),
+    Internal(String),
+}
+
+impl IntoResponse for Error {
+    fn into_response(self) -> Response {
+        let (status, message) = match self {
+            Error::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
+            Error::Unauthorized(message) => (StatusCode::UNAUTHORIZED, message),
+            Error::Forbidden(message) => (StatusCode::FORBIDDEN, message),
+            Error::NotFound(message) => (StatusCode::NOT_FOUND, message),
+            Error::Conflict(message) => (StatusCode::CONFLICT, message),
+            Error::Internal(message) => {
+                // The detail goes to the server's log, not to the caller.
+                eprintln!("iof-server: {message}");
+                (
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "the server could not complete the request".to_owned(),
+                )
+            }
+        };
+        (status, Json(json!({"error": message}))).into_response()
+    }
+}
+
+impl From<sqlx::Error> for Error {
+    fn from(error: sqlx::Error) -> Self {
+        Error::Internal(format!("database error: {error}"))
+    }
+}
+
+impl From<JsonRejection> for Error {
+    fn from(rejection: JsonRejection) -> Self {
+        Error::BadRequest(rejection.body_text())
+    }
+}
+
+impl From<PathRejection> for Error {
+    fn from(rejection: PathRejection) -> Self {
+        Error::BadRequest(rejection.body_text())
+    }
+}
+
+/// A JSON body whose rejection is answered as an `Error`, so every error is JSON.
+struct Body<T>(T);
+
+impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for Body<T> {
+    type Rejection = Error;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let Json(value) = Json::<T>::from_request(request, state).await?;
+        Ok(Body(value))
+    }
+}
+
+type Answer = Result<Response, Error>;
+
+fn no_content() -> Answer {
+    Ok(StatusCode::NO_CONTENT.into_response())
+}
+
+/// Lets the request through only with a live operator key, and hands the route its holder.
+async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> Response {
+    let token = request
+        .headers()
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or("")
+        .to_owned();
+    let checked = match api.pool.acquire().await {
+        Ok(mut connection) => keys::authenticate(&mut connection, &token, Kind::Operator).await,
+        Err(error) => Err(keys::Error::Database(error.to_string())),
+    };
+    match checked {
+        Ok(caller) => {
+            request.extensions_mut().insert(caller);
+            next.run(request).await
+        }
+        Err(error @ keys::Error::Refused) => Error::Unauthorized(error.to_string()).into_response(),
+        Err(error @ keys::Error::WrongKind) => Error::Forbidden(error.to_string()).into_response(),
+        Err(error) => Error::Internal(error.to_string()).into_response(),
+    }
+}
+
+impl Api {
+    async fn begin(&self) -> Result<Transaction<'static, Sqlite>, Error> {
+        Ok(self.pool.begin().await?)
+    }
+
+    /// Writes the change log entry for a change, inside the change's transaction.
+    async fn log(
+        &self,
+        transaction: &mut Transaction<'static, Sqlite>,
+        caller: &Caller,
+        action: &str,
+        detail: Value,
+    ) -> Result<(), Error> {
+        sqlx::query("INSERT INTO change_log (at, key_name, action, detail) VALUES (?, ?, ?, ?)")
+            .bind((self.clock)())
+            .bind(&caller.name)
+            .bind(action)
+            .bind(detail.to_string())
+            .execute(&mut **transaction)
+            .await?;
+        Ok(())
+    }
+}
+
+/// Refuses a name that is empty or only spaces.
+fn named(what: &str, name: &str) -> Result<(), Error> {
+    if name.trim().is_empty() {
+        return Err(Error::BadRequest(format!("a {what} needs a name")));
+    }
+    Ok(())
+}
+
+async fn flag_exists(
+    transaction: &mut Transaction<'static, Sqlite>,
+    name: &str,
+) -> Result<(), Error> {
+    let found: Option<String> = sqlx::query_scalar("SELECT name FROM flags WHERE name = ?")
+        .bind(name)
+        .fetch_optional(&mut **transaction)
+        .await?;
+    found
+        .map(|_| ())
+        .ok_or_else(|| Error::NotFound(format!("no flag is named \"{name}\"")))
+}
+
+async fn group_exists(
+    transaction: &mut Transaction<'static, Sqlite>,
+    name: &str,
+) -> Result<(), Error> {
+    let found: Option<String> = sqlx::query_scalar("SELECT name FROM groups WHERE name = ?")
+        .bind(name)
+        .fetch_optional(&mut **transaction)
+        .await?;
+    found
+        .map(|_| ())
+        .ok_or_else(|| Error::NotFound(format!("no group is named \"{name}\"")))
+}
+
+fn unique(error: sqlx::Error, message: String) -> Error {
+    match error.as_database_error() {
+        Some(database) if database.is_unique_violation() => Error::Conflict(message),
+        _ => error.into(),
+    }
+}
+
+async fn openapi() -> Response {
+    ([(header::CONTENT_TYPE, "application/json")], OPENAPI).into_response()
+}
+
+// Flags: IOF-1, IOF-94, IOF-119.
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewFlag {
+    name: String,
+    #[serde(default)]
+    description: String,
+}
+
+async fn create_flag(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    Body(flag): Body<NewFlag>,
+) -> Answer {
+    named("flag", &flag.name)?;
+    let now = (api.clock)();
+    let mut transaction = api.begin().await?;
+    sqlx::query("INSERT INTO flags (name, description, created_at) VALUES (?, ?, ?)")
+        .bind(&flag.name)
+        .bind(&flag.description)
+        .bind(now)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| {
+            unique(
+                error,
+                format!("a flag named \"{}\" already exists", flag.name),
+            )
+        })?;
+    let created = json!({"name": flag.name, "description": flag.description, "created_at": now});
+    api.log(&mut transaction, &caller, "create_flag", created.clone())
+        .await?;
+    transaction.commit().await?;
+    Ok((StatusCode::CREATED, Json(created)).into_response())
+}
+
+/// Deletes the flag with its settings, limits, kill and retries (the schema cascades).
+async fn delete_flag(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+) -> Answer {
+    let Path(name) = name?;
+    let mut transaction = api.begin().await?;
+    flag_exists(&mut transaction, &name).await?;
+    sqlx::query("DELETE FROM flags WHERE name = ?")
+        .bind(&name)
+        .execute(&mut *transaction)
+        .await?;
+    api.log(
+        &mut transaction,
+        &caller,
+        "delete_flag",
+        json!({"flag": name}),
+    )
+    .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
+// Limits: IOF-76, IOF-77, IOF-98, IOF-99.
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Limits {
+    #[serde(default)]
+    firmware: Vec<FirmwareLimit>,
+    #[serde(default)]
+    hardware: Vec<String>,
+}
+
+/// An exact firmware version, or a range of major.minor.patch versions with at least one end.
+#[derive(Deserialize, serde::Serialize)]
+#[serde(deny_unknown_fields)]
+struct FirmwareLimit {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    exact: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    min: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max: Option<String>,
+}
+
+/// The row a firmware limit is stored as: its kind, its exact value, and its range ends.
+type LimitRow<'a> = (&'a str, Option<&'a str>, Option<&'a str>, Option<&'a str>);
+
+impl FirmwareLimit {
+    fn row(&self) -> Result<LimitRow<'_>, Error> {
+        let version = |end: &Option<String>| -> Result<Option<Version>, Error> {
+            end.as_deref()
+                .map(|text| {
+                    Version::parse(text).ok_or_else(|| {
+                        Error::BadRequest(format!(
+                            "the range end \"{text}\" is not a major.minor.patch version"
+                        ))
+                    })
+                })
+                .transpose()
+        };
+        match (&self.exact, &self.min, &self.max) {
+            (Some(exact), None, None) if !exact.is_empty() => {
+                Ok(("firmware_exact", Some(exact), None, None))
+            }
+            (None, min, max) if min.is_some() || max.is_some() => {
+                if let (Some(low), Some(high)) = (version(min)?, version(max)?)
+                    && low > high
+                {
+                    return Err(Error::BadRequest(format!(
+                        "the range {} to {} has its ends the wrong way round",
+                        min.as_deref().unwrap_or_default(),
+                        max.as_deref().unwrap_or_default()
+                    )));
+                }
+                Ok(("firmware_range", None, min.as_deref(), max.as_deref()))
+            }
+            _ => Err(Error::BadRequest(
+                "a firmware limit is {\"exact\": version} or {\"min\": version, \"max\": version}, \
+                 with at least one end"
+                    .to_owned(),
+            )),
+        }
+    }
+}
+
+/// Replaces the flag's limits. Empty lists remove that kind of limit.
+async fn set_limits(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+    Body(limits): Body<Limits>,
+) -> Answer {
+    let Path(name) = name?;
+    let firmware = limits
+        .firmware
+        .iter()
+        .map(FirmwareLimit::row)
+        .collect::<Result<Vec<_>, _>>()?;
+    if limits.hardware.iter().any(|revision| revision.is_empty()) {
+        return Err(Error::BadRequest(
+            "a hardware revision cannot be empty".to_owned(),
+        ));
+    }
+    let mut transaction = api.begin().await?;
+    flag_exists(&mut transaction, &name).await?;
+    sqlx::query("DELETE FROM flag_limits WHERE flag = ?")
+        .bind(&name)
+        .execute(&mut *transaction)
+        .await?;
+    let hardware = limits
+        .hardware
+        .iter()
+        .map(|revision| ("hardware", Some(revision.as_str()), None, None));
+    for (kind, value, min, max) in firmware.into_iter().chain(hardware) {
+        sqlx::query(
+            "INSERT INTO flag_limits (flag, kind, value, range_min, range_max) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(&name)
+        .bind(kind)
+        .bind(value)
+        .bind(min)
+        .bind(max)
+        .execute(&mut *transaction)
+        .await?;
+    }
+    let detail = json!({"flag": name, "firmware": limits.firmware, "hardware": limits.hardware});
+    api.log(&mut transaction, &caller, "set_limits", detail)
+        .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
+// Settings: IOF-5, IOF-7, IOF-8.
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+enum SettingValue {
+    On,
+    Off,
+    Unset,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewSetting {
+    value: SettingValue,
+}
+
+/// Sets, or with `unset` removes, the flag's setting at one level. `scope_id` is empty for
+/// all devices.
+async fn set(
+    api: &Api,
+    caller: &Caller,
+    flag: &str,
+    scope: &str,
+    scope_id: &str,
+    value: SettingValue,
+) -> Answer {
+    let mut transaction = api.begin().await?;
+    flag_exists(&mut transaction, flag).await?;
+    if scope == "group" {
+        group_exists(&mut transaction, scope_id).await?;
+    }
+    let text = match value {
+        SettingValue::On => Some("on"),
+        SettingValue::Off => Some("off"),
+        SettingValue::Unset => None,
+    };
+    match text {
+        Some(text) => {
+            sqlx::query(
+                "INSERT INTO settings (flag, scope, scope_id, value) VALUES (?, ?, ?, ?)
+                 ON CONFLICT (flag, scope, scope_id) DO UPDATE SET value = excluded.value",
+            )
+            .bind(flag)
+            .bind(scope)
+            .bind(scope_id)
+            .bind(text)
+            .execute(&mut *transaction)
+            .await?;
+        }
+        None => {
+            sqlx::query("DELETE FROM settings WHERE flag = ? AND scope = ? AND scope_id = ?")
+                .bind(flag)
+                .bind(scope)
+                .bind(scope_id)
+                .execute(&mut *transaction)
+                .await?;
+        }
+    }
+    let mut detail = json!({"flag": flag, "scope": scope, "value": text.unwrap_or("unset")});
+    match scope {
+        "group" => detail["group"] = json!(scope_id),
+        "device" => detail["device"] = json!(scope_id),
+        _ => {}
+    }
+    api.log(&mut transaction, caller, "set_setting", detail)
+        .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
+async fn set_all(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+    Body(setting): Body<NewSetting>,
+) -> Answer {
+    let Path(name) = name?;
+    set(&api, &caller, &name, "all", "", setting.value).await
+}
+
+async fn set_group(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String)>, PathRejection>,
+    Body(setting): Body<NewSetting>,
+) -> Answer {
+    let Path((name, group)) = path?;
+    set(&api, &caller, &name, "group", &group, setting.value).await
+}
+
+async fn set_device(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String)>, PathRejection>,
+    Body(setting): Body<NewSetting>,
+) -> Answer {
+    let Path((name, device)) = path?;
+    set(&api, &caller, &name, "device", &device, setting.value).await
+}
+
+// Kill and lift: IOF-34, IOF-70, IOF-71, IOF-72.
+
+/// Kills the flag. A kill is an override: the flag's settings stay as they are. Killing a
+/// killed flag keeps the first kill's who and when.
+async fn kill(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+) -> Answer {
+    let Path(name) = name?;
+    let mut transaction = api.begin().await?;
+    flag_exists(&mut transaction, &name).await?;
+    sqlx::query(
+        "INSERT INTO kills (flag, killed_by, killed_at) VALUES (?, ?, ?)
+         ON CONFLICT (flag) DO NOTHING",
+    )
+    .bind(&name)
+    .bind(&caller.name)
+    .bind((api.clock)())
+    .execute(&mut *transaction)
+    .await?;
+    api.log(&mut transaction, &caller, "kill", json!({"flag": name}))
+        .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
+/// Lifts the kill. Unless `restore_on_lift` is set, it also deletes the flag's settings at
+/// every level, keeping its limits, so the flag stays off until an operator sets it again.
+/// A flag that is not killed is refused, so a mistaken lift cannot clear its settings.
+async fn lift(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+) -> Answer {
+    let Path(name) = name?;
+    let mut transaction = api.begin().await?;
+    flag_exists(&mut transaction, &name).await?;
+    let lifted = sqlx::query("DELETE FROM kills WHERE flag = ?")
+        .bind(&name)
+        .execute(&mut *transaction)
+        .await?;
+    if lifted.rows_affected() == 0 {
+        return Err(Error::Conflict(format!(
+            "the flag \"{name}\" is not killed"
+        )));
+    }
+    let cleared = if api.restore_on_lift {
+        0
+    } else {
+        sqlx::query("DELETE FROM settings WHERE flag = ?")
+            .bind(&name)
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected()
+    };
+    let detail =
+        json!({"flag": name, "settings_kept": api.restore_on_lift, "settings_cleared": cleared});
+    api.log(&mut transaction, &caller, "lift_kill", detail)
+        .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
+// Retries: IOF-116, IOF-117.
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewRetry {
+    #[serde(default)]
+    device: Option<String>,
+}
+
+/// Retries the flag on one device, or on every device IoF knows reverted it.
+async fn retry(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+    Body(asked): Body<NewRetry>,
+) -> Answer {
+    let Path(name) = name?;
+    let now = (api.clock)();
+    let mut transaction = api.begin().await?;
+    flag_exists(&mut transaction, &name).await?;
+    let retried = reports::retry(
+        &mut transaction,
+        &name,
+        asked.device.as_deref(),
+        &caller.name,
+        now,
+    )
+    .await
+    .map_err(Error::Internal)?;
+    let detail = json!({"flag": name, "device": asked.device, "retried": retried});
+    api.log(&mut transaction, &caller, "retry", detail).await?;
+    transaction.commit().await?;
+    Ok(Json(json!({"retried": retried})).into_response())
+}
+
+// Groups: IOF-6.
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewGroup {
+    name: String,
+}
+
+async fn create_group(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    Body(group): Body<NewGroup>,
+) -> Answer {
+    named("group", &group.name)?;
+    let now = (api.clock)();
+    let mut transaction = api.begin().await?;
+    sqlx::query("INSERT INTO groups (name, created_at) VALUES (?, ?)")
+        .bind(&group.name)
+        .bind(now)
+        .execute(&mut *transaction)
+        .await
+        .map_err(|error| {
+            unique(
+                error,
+                format!("a group named \"{}\" already exists", group.name),
+            )
+        })?;
+    let created = json!({"name": group.name, "created_at": now});
+    api.log(&mut transaction, &caller, "create_group", created.clone())
+        .await?;
+    transaction.commit().await?;
+    Ok((StatusCode::CREATED, Json(created)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Members {
+    devices: Vec<String>,
+}
+
+/// Replaces the group's devices. A device need not have checked in yet.
+async fn set_group_devices(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    group: Result<Path<String>, PathRejection>,
+    Body(members): Body<Members>,
+) -> Answer {
+    let Path(group) = group?;
+    if members.devices.iter().any(|device| device.is_empty()) {
+        return Err(Error::BadRequest("a device ID cannot be empty".to_owned()));
+    }
+    let mut transaction = api.begin().await?;
+    group_exists(&mut transaction, &group).await?;
+    sqlx::query("DELETE FROM group_devices WHERE group_name = ?")
+        .bind(&group)
+        .execute(&mut *transaction)
+        .await?;
+    for device in &members.devices {
+        sqlx::query("INSERT OR IGNORE INTO group_devices (group_name, device_id) VALUES (?, ?)")
+            .bind(&group)
+            .bind(device)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    let detail = json!({"group": group, "devices": members.devices});
+    api.log(&mut transaction, &caller, "set_group_devices", detail)
+        .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
+// Devices: IOF-20 to IOF-22, IOF-81, IOF-95, IOF-126.
+
+/// A device as operators see it: what it reported, and for each flag IoF has, how
+/// resolution decides it and whether a change is pending.
+async fn view(connection: &mut sqlx::SqliteConnection, device: &Device) -> Result<Value, Error> {
+    let inputs = load_inputs(connection, device).await?;
+    let flags: Vec<Value> = inputs
+        .iter()
+        .map(|(name, inputs)| {
+            let resolution = resolve::resolve(inputs);
+            let reported = device.flags.iter().find(|flag| &flag.name == name);
+            let (outcome, level) = describe(resolution);
+            let runs_on = reported.is_some_and(|flag| {
+                matches!(
+                    flag.state,
+                    iof_protocol::report::FlagState::OnTrial | iof_protocol::report::FlagState::Confirmed
+                )
+            });
+            json!({
+                "name": name,
+                "resolution": outcome,
+                "level": level,
+                "state": reported.map(|flag| state_text(flag.state)),
+                "waiting_for_restart": reported.is_some_and(|flag| flag.waiting_for_restart),
+                "revert_reason": reported.and_then(|flag| flag.revert_reason.map(revert_reason_text)),
+                "revert_number": reported.and_then(|flag| flag.revert_number),
+                "retry": reported.and_then(|flag| flag.retry),
+                "pending": resolution != Resolution::Unsupported && resolution.is_on() != runs_on,
+            })
+        })
+        .collect();
+    let unknown: Vec<&str> = device
+        .declared
+        .iter()
+        .flatten()
+        .map(|declared| declared.name.as_str())
+        .filter(|name| !inputs.iter().any(|(known, _)| known == name))
+        .collect();
+    Ok(json!({
+        "id": device.id,
+        "first_check_in": device.first_check_in,
+        "last_check_in": device.last_check_in,
+        "firmware_version": device.firmware_version,
+        "hardware_revision": device.hardware_revision,
+        "protocol_version": device.protocol_version.map(|(major, minor)| [major, minor]),
+        "key_ids": device.key_ids,
+        "held_set": device.held_set,
+        "full_report_requested": device.full_report_requested,
+        "refusal": device.refusal.map(|refusal| json!({"set": refusal.set, "reason": refusal_text(refusal.reason)})),
+        "flags": flags,
+        "unknown_flags": unknown,
+    }))
+}
+
+/// The resolution as the API names it, and the level whose setting decided it.
+fn describe(resolution: Resolution) -> (&'static str, Option<&'static str>) {
+    let level = |level: Level| match level {
+        Level::Device => "device",
+        Level::Group => "group",
+        Level::AllDevices => "all_devices",
+    };
+    match resolution {
+        Resolution::Unsupported => ("unsupported", None),
+        Resolution::Killed => ("killed", None),
+        Resolution::OutsideHardwareLimits => ("outside_hardware_limits", None),
+        Resolution::Reverted => ("reverted", None),
+        Resolution::OutsideFirmwareLimits(by) => ("outside_firmware_limits", Some(level(by))),
+        Resolution::On(by) => ("on", Some(level(by))),
+        Resolution::Off(by) => ("off", by.map(level)),
+    }
+}
+
+async fn read_device(connection: &mut sqlx::SqliteConnection, id: &str) -> Result<Device, Error> {
+    reports::device(connection, id)
+        .await
+        .map_err(Error::Internal)?
+        .ok_or_else(|| Error::NotFound(format!("no device has the ID \"{id}\"")))
+}
+
+async fn list_devices(State(api): State<Api>) -> Answer {
+    let mut connection = api.pool.acquire().await?;
+    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM devices ORDER BY id")
+        .fetch_all(&mut *connection)
+        .await?;
+    let mut devices = Vec::with_capacity(ids.len());
+    for id in ids {
+        let device = read_device(&mut connection, &id).await?;
+        devices.push(view(&mut connection, &device).await?);
+    }
+    Ok(Json(json!({"devices": devices})).into_response())
+}
+
+async fn show_device(State(api): State<Api>, id: Result<Path<String>, PathRejection>) -> Answer {
+    let Path(id) = id?;
+    let mut connection = api.pool.acquire().await?;
+    let device = read_device(&mut connection, &id).await?;
+    Ok(Json(view(&mut connection, &device).await?).into_response())
+}
+
+/// Removes the device's record, its settings and its group membership (IOF-95). Change
+/// log entries that name it stay.
+async fn remove_device(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    id: Result<Path<String>, PathRejection>,
+) -> Answer {
+    let Path(id) = id?;
+    let mut transaction = api.begin().await?;
+    let mut removed = 0;
+    for statement in [
+        "DELETE FROM devices WHERE id = ?",
+        "DELETE FROM settings WHERE scope = 'device' AND scope_id = ?",
+        "DELETE FROM group_devices WHERE device_id = ?",
+    ] {
+        removed += sqlx::query(statement)
+            .bind(&id)
+            .execute(&mut *transaction)
+            .await?
+            .rows_affected();
+    }
+    if removed == 0 {
+        return Err(Error::NotFound(format!("no device has the ID \"{id}\"")));
+    }
+    api.log(
+        &mut transaction,
+        &caller,
+        "remove_device",
+        json!({"device": id}),
+    )
+    .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
+/// Asks the device for a full report in its next flag set (IOF-126).
+async fn request_report(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    id: Result<Path<String>, PathRejection>,
+) -> Answer {
+    let Path(id) = id?;
+    let mut transaction = api.begin().await?;
+    let asked = sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE id = ?")
+        .bind(&id)
+        .execute(&mut *transaction)
+        .await?;
+    if asked.rows_affected() == 0 {
+        return Err(Error::NotFound(format!("no device has the ID \"{id}\"")));
+    }
+    api.log(
+        &mut transaction,
+        &caller,
+        "request_full_report",
+        json!({"device": id}),
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::ACCEPTED.into_response())
+}
+
+// Keys: IOF-41, IOF-73, IOF-120.
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewKey {
+    name: String,
+    kind: Kind,
+}
+
+/// Creates a key and returns it, the only time anyone sees it.
+async fn create_key(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    Body(key): Body<NewKey>,
+) -> Answer {
+    let kind = key.kind;
+    let text = kind.as_str();
+    let mut transaction = api.begin().await?;
+    let (id, token) = keys::create(
+        &mut transaction,
+        &key.name,
+        kind,
+        &caller.name,
+        (api.clock)(),
+    )
+    .await
+    .map_err(|error| match error {
+        keys::Error::EmptyName => Error::BadRequest(error.to_string()),
+        keys::Error::NameInUse(_) => Error::Conflict(error.to_string()),
+        other => Error::Internal(other.to_string()),
+    })?;
+    let detail = json!({"id": id, "name": key.name, "kind": text});
+    api.log(&mut transaction, &caller, "create_key", detail)
+        .await?;
+    transaction.commit().await?;
+    let created = json!({"id": id, "name": key.name, "kind": text, "key": token});
+    Ok((StatusCode::CREATED, Json(created)).into_response())
+}
+
+async fn revoke_key(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    id: Result<Path<i64>, PathRejection>,
+) -> Answer {
+    let Path(id) = id?;
+    let mut transaction = api.begin().await?;
+    keys::revoke(&mut transaction, id, (api.clock)())
+        .await
+        .map_err(|error| match error {
+            keys::Error::NotFound(_) => Error::NotFound(error.to_string()),
+            other => Error::Internal(other.to_string()),
+        })?;
+    api.log(&mut transaction, &caller, "revoke_key", json!({"id": id}))
+        .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
+// The change log: IOF-42.
+
+async fn change_log(State(api): State<Api>) -> Answer {
+    let mut connection = api.pool.acquire().await?;
+    let rows: Vec<(i64, i64, String, String, String)> =
+        sqlx::query_as("SELECT id, at, key_name, action, detail FROM change_log ORDER BY id")
+            .fetch_all(&mut *connection)
+            .await?;
+    let entries: Vec<Value> = rows
+        .into_iter()
+        .map(|(id, at, by, action, detail)| {
+            let detail: Value = serde_json::from_str(&detail).unwrap_or(Value::String(detail));
+            json!({"id": id, "at": at, "by": by, "action": action, "detail": detail})
+        })
+        .collect();
+    Ok(Json(json!({"entries": entries})).into_response())
+}
+
+/// A row of `flag_limits`: flag, kind, value, range_min, range_max.
+type StoredLimit = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// Reads what resolution needs for every flag IoF has on `device`, ordered by flag name.
+async fn load_inputs(
+    connection: &mut sqlx::SqliteConnection,
+    device: &Device,
+) -> Result<Vec<(String, resolve::Inputs)>, sqlx::Error> {
+    use std::collections::{HashMap, HashSet};
+
+    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM flags ORDER BY name")
+        .fetch_all(&mut *connection)
+        .await?;
+    let killed: HashSet<String> = sqlx::query_scalar("SELECT flag FROM kills")
+        .fetch_all(&mut *connection)
+        .await?
+        .into_iter()
+        .collect();
+    let limits: Vec<StoredLimit> = sqlx::query_as(
+        "SELECT flag, kind, value, range_min, range_max FROM flag_limits ORDER BY id",
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    let settings: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT flag, scope, value FROM settings
+         WHERE scope = 'all' OR (scope = 'device' AND scope_id = ?1)
+            OR (scope = 'group' AND scope_id IN
+                (SELECT group_name FROM group_devices WHERE device_id = ?1))",
+    )
+    .bind(&device.id)
+    .fetch_all(&mut *connection)
+    .await?;
+
+    let mut inputs: HashMap<&str, resolve::Inputs> = names
+        .iter()
+        .map(|name| {
+            let flag = resolve::Inputs {
+                declared: device
+                    .declared
+                    .iter()
+                    .flatten()
+                    .any(|declared| &declared.name == name),
+                killed: killed.contains(name),
+                hardware_revision: device.hardware_revision.clone(),
+                firmware_version: device.firmware_version.clone(),
+                reverted_without_retry: device
+                    .flags
+                    .iter()
+                    .any(|flag| &flag.name == name && flag.reverted_without_retry),
+                ..resolve::Inputs::default()
+            };
+            (name.as_str(), flag)
+        })
+        .collect();
+    for (flag, kind, value, min, max) in limits {
+        let Some(inputs) = inputs.get_mut(flag.as_str()) else {
+            continue;
+        };
+        let version = |text: Option<String>| {
+            text.map(|text| Version::parse(&text).expect("the API stores only versions"))
+        };
+        match kind.as_str() {
+            "hardware" => inputs.hardware_limits.extend(value),
+            "firmware_exact" => inputs
+                .firmware_limits
+                .extend(value.map(resolve::FirmwareLimit::Exact)),
+            _ => inputs.firmware_limits.push(resolve::FirmwareLimit::Range {
+                min: version(min),
+                max: version(max),
+            }),
+        }
+    }
+    for (flag, scope, value) in settings {
+        let Some(inputs) = inputs.get_mut(flag.as_str()) else {
+            continue;
+        };
+        let setting = if value == "on" {
+            resolve::Setting::On
+        } else {
+            resolve::Setting::Off
+        };
+        match scope.as_str() {
+            "device" => inputs.device_setting = Some(setting),
+            "group" => inputs.group_settings.push(setting),
+            _ => inputs.all_devices_setting = Some(setting),
+        }
+    }
+    Ok(names
+        .iter()
+        .map(|name| {
+            let flag = inputs.remove(name.as_str()).expect("one entry per name");
+            (name.clone(), flag)
+        })
+        .collect())
+}

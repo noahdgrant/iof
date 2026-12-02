@@ -6,8 +6,8 @@
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
 
-use sqlx::sqlite::SqliteConnectOptions;
-use sqlx::{Connection, SqliteConnection};
+use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
+use sqlx::{Connection, SqliteConnection, SqlitePool};
 
 /// Opens the database at `path`, creating the file if it is not there.
 ///
@@ -19,6 +19,21 @@ pub async fn open(path: &Path) -> Result<SqliteConnection, String> {
         .create_if_missing(true)
         .foreign_keys(true);
     SqliteConnection::connect_with(&options)
+        .await
+        .map_err(|error| format!("cannot open the database {}: {error}", path.display()))
+}
+
+/// Opens the database at `path` for serving: one connection, with foreign keys on, that
+/// every request takes in turn. SQLite has one writer at a time, so a second connection
+/// would only wait for the first or fail as busy.
+pub async fn pool(path: &Path) -> Result<SqlitePool, String> {
+    let options = SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .foreign_keys(true);
+    SqlitePoolOptions::new()
+        .max_connections(1)
+        .connect_with(options)
         .await
         .map_err(|error| format!("cannot open the database {}: {error}", path.display()))
 }

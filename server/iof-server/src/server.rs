@@ -156,7 +156,13 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     let address = listener
         .local_addr()
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
-    let service = router(Router::new(), config).into_make_service_with_connect_info::<SocketAddr>();
+    let pool = crate::database::pool(&config.database).await?;
+    let routes = crate::api::router(
+        pool,
+        config.restore_on_lift,
+        Arc::new(crate::api::system_time),
+    );
+    let service = router(routes, config).into_make_service_with_connect_info::<SocketAddr>();
     let mut server = axum_server::from_tcp(listener)
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
     // axum-server leaves the header timeout off, so a client that never finished its
@@ -231,6 +237,7 @@ mod tests {
                 path: "signing.pem".into(),
                 key_id: 1,
             },
+            restore_on_lift: false,
         }
     }
 

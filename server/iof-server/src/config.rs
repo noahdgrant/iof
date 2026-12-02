@@ -29,6 +29,9 @@ pub struct Config {
     pub transport: Transport,
     /// What signs flag sets. The operator chooses; there is no default.
     pub signer: SignerConfig,
+    /// Lifting a kill keeps the flag's settings when `true`. By default it deletes them,
+    /// so the flag stays off until an operator sets it again (IOF-71, IOF-72).
+    pub restore_on_lift: bool,
 }
 
 /// The `[signer]` table: a key file or a signing service.
@@ -77,6 +80,8 @@ struct File {
     tls_key: Option<PathBuf>,
     #[serde(default)]
     insecure_http: bool,
+    #[serde(default)]
+    restore_on_lift: bool,
     signer: SignerConfig,
 }
 
@@ -116,6 +121,7 @@ impl Config {
             },
             transport,
             signer: file.signer,
+            restore_on_lift: file.restore_on_lift,
         })
     }
 }

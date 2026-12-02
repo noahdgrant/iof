@@ -8,7 +8,8 @@ use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
 
 /// Who a key belongs to, and so what it may do.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Kind {
     /// A person. Every operator action needs this kind.
     Operator,
@@ -17,7 +18,8 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn as_str(self) -> &'static str {
+    /// The kind's name, as the keys table, the API and the change log spell it.
+    pub(crate) fn as_str(self) -> &'static str {
         match self {
             Kind::Operator => "operator",
             Kind::Connector => "connector",

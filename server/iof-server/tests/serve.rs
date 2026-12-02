@@ -154,6 +154,19 @@ fn insecure_http_serves_plain_http() {
 }
 
 #[test]
+fn the_operator_api_is_served() {
+    let workspace = Workspace::new();
+    let server = start(&workspace.config("insecure_http = true\n"), "http");
+
+    let response = exchange(
+        TcpStream::connect(server.address).unwrap(),
+        "GET /v1/devices HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n",
+    );
+
+    assert_eq!(status_line(&response), "HTTP/1.1 401 Unauthorized");
+}
+
+#[test]
 fn a_certificate_serves_https_and_nothing_in_plain() {
     let workspace = Workspace::new();
     let (keys, certificate) = workspace.certificate();
@@ -418,12 +431,12 @@ fn each_request_is_logged_with_its_peer_and_status() {
 
     exchange(
         stream,
-        "GET /v1/flags?key=secret HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n",
+        "GET /v1/nothing?key=secret HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n",
     );
 
     assert_eq!(
         server.stop(),
-        format!("iof-server: {peer} GET /v1/flags 404\n")
+        format!("iof-server: {peer} GET /v1/nothing 404\n")
     );
 }
 
@@ -520,4 +533,80 @@ fn a_tls_handshake_that_stalls_is_cut_off() {
         "the server kept the connection open: {read:?}"
     );
     assert_eq!(response, b"");
+}
+
+/// Sends one operator API request with `token` and returns the status line.
+fn operator(server: &Server, token: &str, method: &str, path: &str, body: &str) -> String {
+    let request = format!(
+        "{method} {path} HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\
+         Authorization: Bearer {token}\r\nContent-Type: application/json\r\n\
+         Content-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    let response = exchange(TcpStream::connect(server.address).unwrap(), &request);
+    status_line(&response).to_owned()
+}
+
+/// The settings `serve` left in the database, as (flag, scope, value).
+fn settings(database: &Path) -> Vec<(String, String, String)> {
+    use sqlx::Connection;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let url = format!("sqlite://{}?mode=ro", database.display());
+            let mut connection = sqlx::SqliteConnection::connect(&url).await.unwrap();
+            sqlx::query_as("SELECT flag, scope, value FROM settings ORDER BY flag, scope")
+                .fetch_all(&mut connection)
+                .await
+                .unwrap()
+        })
+}
+
+/// Serves a configuration with `extra` keys, then over HTTP creates a flag, sets it on
+/// for all devices, kills it and lifts the kill. Returns the settings left afterwards.
+fn settings_after_a_lift(extra: &str) -> Vec<(String, String, String)> {
+    let workspace = Workspace::new();
+    let config = workspace.config(&format!("insecure_http = true\n{extra}"));
+    let init = run(&[Path::new("init"), &config, Path::new("alice")]);
+    assert!(init.status.success(), "init failed: {}", stderr(&init));
+    let token = String::from_utf8(init.stdout).unwrap().trim().to_owned();
+    let mut server = start(&config, "http");
+
+    let steps = [
+        ("POST", "/v1/flags", r#"{"name":"new-radio"}"#),
+        (
+            "PUT",
+            "/v1/flags/new-radio/settings/all",
+            r#"{"value":"on"}"#,
+        ),
+        ("PUT", "/v1/flags/new-radio/kill", ""),
+        ("DELETE", "/v1/flags/new-radio/kill", ""),
+    ]
+    .map(|(method, path, body)| operator(&server, &token, method, path, body));
+    server.stop();
+
+    assert_eq!(
+        steps,
+        [
+            "HTTP/1.1 201 Created",
+            "HTTP/1.1 204 No Content",
+            "HTTP/1.1 204 No Content",
+            "HTTP/1.1 204 No Content",
+        ]
+    );
+    settings(&workspace.path("iof.db"))
+}
+
+#[test]
+fn lifting_a_kill_follows_restore_on_lift_in_the_config() {
+    let kept = settings_after_a_lift("restore_on_lift = true\n");
+    let cleared = settings_after_a_lift("");
+
+    assert_eq!(
+        kept,
+        [("new-radio".to_owned(), "all".to_owned(), "on".to_owned())]
+    );
+    assert_eq!(cleared, []);
 }
