@@ -3,14 +3,7 @@
 
 #include "iof/platform.h"
 
-static int failures;
-#define CHECK(cond)                                                             \
-    do {                                                                        \
-        if (!(cond)) {                                                          \
-            printf("%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond);     \
-            failures++;                                                         \
-        }                                                                       \
-    } while (0)
+#include "check.h"
 
 static int s_read(void *c, uint32_t i, void *b, size_t cap, size_t *l)
 { (void)c; (void)i; (void)b; (void)cap; (void)l; return 0; }

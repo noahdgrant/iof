@@ -4,6 +4,8 @@
 # schema, then builds and tests the C agent core and the Rust code under server/.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+# cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 python3 - <<'PY'
 import pathlib, re, sys
 

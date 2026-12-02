@@ -1,6 +1,70 @@
-add_library(iof_core src/platform.c)
+# The firmware that builds the core names its flag header (IOF_FLAGS_HEADER) and its
+# contact settings; agent/CMakeLists.txt sets the Linux test build's in iof_test_support.
+add_library(iof_core src/platform.c src/iof.c)
 target_include_directories(iof_core PUBLIC include)
 
 add_executable(core_platform_test test/platform_test.c)
-target_link_libraries(core_platform_test PRIVATE iof_core)
+target_link_libraries(core_platform_test PRIVATE iof_core iof_test_support)
 add_test(NAME core_platform COMMAND core_platform_test)
+
+add_executable(core_read_before_init_test test/read_before_init_test.c)
+target_link_libraries(core_read_before_init_test PRIVATE iof_core iof_test_support)
+add_test(NAME core_read_before_init COMMAND core_read_before_init_test)
+
+add_executable(core_firmware_interface_test test/firmware_interface_test.c)
+target_link_libraries(core_firmware_interface_test PRIVATE iof_core iof_linux iof_test_support)
+add_test(NAME core_firmware_interface COMMAND core_firmware_interface_test)
+
+# Build tests: each compiles firmware or the core with given settings, and either
+# must build or must fail with the message named (IOF-31, IOF-106, IOF-130, IOF-131).
+set(iof_build_flags -std=c99 -Wall -Wextra -Werror
+    -I${CMAKE_CURRENT_SOURCE_DIR}/include -I${CMAKE_CURRENT_SOURCE_DIR}/test/firmware)
+set(iof_core_src ${CMAKE_CURRENT_SOURCE_DIR}/src/iof.c)
+set(iof_firmware ${CMAKE_CURRENT_SOURCE_DIR}/test/firmware)
+set(iof_test_flags -D${IOF_TEST_FLAGS_HEADER})
+list(TRANSFORM IOF_TEST_CONTACT PREPEND -D OUTPUT_VARIABLE iof_contact)
+
+# iof_build_test(<name> <error regex, or "" to require a build> <compiler args>...)
+function(iof_build_test name fails_with)
+  add_test(NAME build_${name} COMMAND ${CMAKE_C_COMPILER} ${iof_build_flags} ${ARGN})
+  if(fails_with)
+    set_tests_properties(build_${name} PROPERTIES PASS_REGULAR_EXPRESSION "${fails_with}")
+  endif()
+endfunction()
+
+iof_build_test(contact_limit "" -fsyntax-only ${iof_test_flags} ${iof_contact} ${iof_core_src})
+iof_build_test(contact_never "" -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_NEVER ${iof_core_src})
+iof_build_test(no_contact_limit "#error \"Define IOF_CONTACT_LIMIT_S"
+  -fsyntax-only ${iof_test_flags} ${iof_core_src})
+iof_build_test(both_contact_limits "#error \"Define only one of IOF_CONTACT_LIMIT_S"
+  -fsyntax-only ${iof_test_flags} ${iof_contact} -DIOF_CONTACT_LIMIT_NEVER ${iof_core_src})
+iof_build_test(no_contact_save "#error \"Define IOF_CONTACT_SAVE_S"
+  -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=60 ${iof_core_src})
+iof_build_test(contact_save_at_limit "#error \"IOF_CONTACT_SAVE_S must be shorter"
+  -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=60 -DIOF_CONTACT_SAVE_S=60 ${iof_core_src})
+iof_build_test(no_flags_header "#error \"Define IOF_FLAGS_HEADER"
+  -fsyntax-only ${iof_contact} ${iof_core_src})
+
+iof_build_test(declared_flag "" -fsyntax-only ${iof_test_flags} -DFLAG=IOF_FLAG_NEW_FILTER
+  ${iof_firmware}/reads_flag.c)
+iof_build_test(undeclared_flag "undeclared[^\n]*IOF_FLAG_NEW_FILTRE|IOF_FLAG_NEW_FILTRE[^\n]*undeclared"
+  -fsyntax-only ${iof_test_flags} -DFLAG=IOF_FLAG_NEW_FILTRE ${iof_firmware}/reads_flag.c)
+
+# Firmware links often drop unused sections or optimise across files. A restart flag
+# without a handler must fail to link under each, and live flags must still link (IOF-106).
+# iof_link_tests(<name> <compiler args>...)
+function(iof_link_tests link)
+  set(src ${iof_core_src} ${CMAKE_CURRENT_SOURCE_DIR}/src/platform.c
+      ${iof_firmware}/no_restart_handler.c)
+  iof_build_test(live_flags_without_handler_${link} "" ${ARGN}
+    "-DIOF_FLAGS_HEADER=\"live_flags.h\"" ${iof_contact} ${src}
+    -o ${CMAKE_CURRENT_BINARY_DIR}/live_flags_without_handler_${link})
+  iof_build_test(restart_flag_without_handler_${link}
+    "undefined (reference to|symbol:) [^\n]?iof_app_restart_pending"
+    ${ARGN} ${iof_test_flags} ${iof_contact} ${src}
+    -o ${CMAKE_CURRENT_BINARY_DIR}/restart_flag_without_handler_${link})
+endfunction()
+
+iof_link_tests(plain)
+iof_link_tests(gc_sections -Os -ffunction-sections -fdata-sections -Wl,--gc-sections)
+iof_link_tests(lto -O2 -flto)

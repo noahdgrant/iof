@@ -3,14 +3,7 @@
 
 #include "iof/linux_port.h"
 
-static int failures;
-#define CHECK(cond)                                                             \
-    do {                                                                        \
-        if (!(cond)) {                                                          \
-            printf("%s:%d: check failed: %s\n", __FILE__, __LINE__, #cond);     \
-            failures++;                                                         \
-        }                                                                       \
-    } while (0)
+#include "check.h"
 
 static int read_str(const struct iof_platform *p, uint32_t id, char *out, size_t cap)
 {
