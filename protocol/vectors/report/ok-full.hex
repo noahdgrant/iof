@@ -1,2 +1,2 @@
-# full report with one state
-a5 00 82 01 00 01 61 64 02 01 04 a3 00 63 31 2e 30 01 62 72 31 02 81 82 61 61 f5 05 81 a5 00 61 61 01 01 02 f4 03 01 04 02
+# full report with one state and the key IDs the firmware holds
+a6 00 82 01 00 01 61 64 02 01 04 a3 00 63 31 2e 30 01 62 72 31 02 81 82 61 61 f5 05 81 a5 00 61 61 01 01 02 f4 03 01 04 02 07 82 01 02

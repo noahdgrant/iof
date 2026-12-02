@@ -37,10 +37,18 @@ report = {
   ? 3: uint,                       ; held set number, required with a refusal
   ? 4: full,                       ; present in a full report
   ? 5: [* state],                  ; every flag if full, otherwise changed ones
-  ? 6: [set: uint, reason: uint],  ; 1 signature, 2 device, 3 older, 4 too large, 5 version, 6 malformed
+  ? 6: [set: uint, reason: uint],  ; refused set number and a reason-* value below
   ? 7: [* uint],                   ; key IDs the firmware holds: in a full report, and with reason 1
   * uint => any,
 }
+
+; Refusal reasons, the second item of report key 6.
+reason-signature = 1
+reason-device = 2
+reason-older = 3
+reason-too-large = 4
+reason-version = 5
+reason-malformed = 6
 
 full = {
   0: tstr,                         ; firmware version

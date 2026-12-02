@@ -2,7 +2,9 @@
 
 How to run and verify the repository. Read by `ns-verify`.
 
-The checks are in `.nightshift/check`: it runs `scripts/check.sh`, which fails when a document cites a requirement ID that `requirements/iof/v1.md` does not define, or links to a file that is not there. It also fails when `agent/core` uses Zephyr (`scripts/check-core-no-zephyr.sh`, tested by `scripts/test-check-core-no-zephyr.sh`), or when a plain CMake build and test of `agent` fails. Each part adds its own checks to that script in the change that adds the part.
+The checks are in `.nightshift/check`: it runs `scripts/check.sh`, which fails when a document cites a requirement ID that `requirements/iof/v1.md` does not define, or links to a file that is not there. It also fails when `agent/core` uses Zephyr (`scripts/check-core-no-zephyr.sh`, tested by `scripts/test-check-core-no-zephyr.sh`), or when a plain CMake build and test of `agent` fails. Each part adds its own checks to that script in the change that adds the part. `scripts/check.sh` fails if `.nightshift/check` holds anything else.
+
+The checks also need the `cddl` tool at the version `.github/workflows/check.yml` installs (`cargo install cddl --version 0.10.7 --locked`) and the Python packages pinned in `scripts/requirements.txt` (`python3 -m pip install -r scripts/requirements.txt`): `scripts/check-schema.sh` checks the vectors under `protocol/vectors` against `protocol/iof.cddl`, and `scripts/test-check-schema.sh` proves that check fails on a wrong vector.
 
 ## Build and run the change
 

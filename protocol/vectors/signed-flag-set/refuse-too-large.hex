@@ -1,0 +1,14 @@
+# larger than the storage the firmware allotted, even without its envelope
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 16
+# expect: refuse 4
+d2 84 46 a2 01 28 04 41 01 a0 58 26 a5 00 82 01
+00 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 81 a1 00 69 66 61 73 74 2d 62 6f 6f 74
+04 80 58 40 ea 4b 09 d1 84 43 63 61 98 c9 f4 50
+c8 bf ee 64 02 92 22 ab 3f be 92 1d 7f 4c 33 91
+54 84 f9 77 5d 2f 52 61 af f3 31 1f f9 f7 99 e7
+6e a9 1e 88 6a 26 25 d7 ea 6d 40 70 b7 9f d6 21
+be b4 d5 ee

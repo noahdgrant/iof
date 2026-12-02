@@ -1,0 +1,13 @@
+# protocol version 2.0, a major version the agent does not read
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: refuse 5
+d2 84 46 a2 01 28 04 41 01 a0 58 1a a5 00 82 02
+00 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 80 04 80 58 40 99 42 c0 0a 5f d1 e6 47
+25 fd 4c f5 57 d8 d2 5e 2a 41 16 f6 54 e2 b1 27
+e9 69 80 b4 5f f7 da cf db 6f eb 9f 10 77 aa b5
+c8 4d a0 1c 33 d7 d0 b9 17 6f 77 e8 38 bb d5 00
+ad 44 65 ca 1e df e3 62

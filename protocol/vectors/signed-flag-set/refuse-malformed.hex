@@ -1,0 +1,14 @@
+# validly signed, but key 3 holds text where the schema wants a list of flags
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: refuse 6
+d2 84 46 a2 01 28 04 41 01 a0 58 23 a5 00 82 01
+00 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 69 66 61 73 74 2d 62 6f 6f 74 04 80 58
+40 b4 27 5b 28 18 e1 61 62 6c 8a 57 5f 52 12 66
+6d b4 43 ee 57 1e 79 03 98 f1 bf dd 21 bc f0 f3
+86 97 74 7e f0 88 4a 7c 4b 22 1e 55 3c 7f eb 5a
+fd 03 9a 80 7f 29 35 8e bc e8 07 54 73 25 00 bd
+4e

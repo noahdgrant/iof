@@ -1,0 +1,14 @@
+# signed with key 1, then one payload byte changed
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: refuse 1
+d2 84 46 a2 01 28 04 41 01 a0 58 26 a5 00 82 01
+00 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 81 a1 00 69 66 61 73 74 2d 62 6f 6f 62
+04 80 58 40 b4 69 e6 14 f8 07 f8 27 65 50 b3 d5
+4b a4 f4 38 f9 82 d9 1a 8a c6 6d 48 cb 31 dd dc
+03 73 a1 e2 b6 66 6e 8a 64 bb 44 25 b6 e2 ce 45
+b0 07 67 d8 2c 09 8a 64 8e c1 b4 99 f6 bf 3f a1
+a6 ae e4 ef

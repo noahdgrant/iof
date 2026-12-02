@@ -1,0 +1,14 @@
+# signed with key 2, which the device does not hold
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: refuse 1
+d2 84 46 a2 01 28 04 41 02 a0 58 26 a5 00 82 01
+00 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 81 a1 00 69 66 61 73 74 2d 62 6f 6f 74
+04 80 58 40 e1 eb 98 26 88 c3 c5 b7 10 09 72 1b
+bb 50 26 99 8e d4 a8 ce ee 54 58 8c a0 03 80 9e
+09 28 3c cb f2 b3 7a 70 7f 64 c1 e5 40 1c 5f 8d
+6e 13 76 2b 3b 07 12 6a 39 12 30 67 37 2e ee 73
+a0 ef 81 db
