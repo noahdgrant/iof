@@ -1,6 +1,11 @@
-# IoF (Internet of Flags)
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/logo-dark.svg">
+    <img alt="IoF (Internet of Flags)" src="docs/assets/logo-light.svg" width="240">
+  </picture>
+</h1>
 
-Feature flags for IoT devices.
+IoF (Internet of Flags): feature flags for IoT devices.
 
 IoF lets you turn new firmware behaviour on and off on devices you can't easily reach. It was designed for devices that sleep, connect over metered links, run firmware of many versions at once, and can't be fixed by hand when a change goes wrong.
 
