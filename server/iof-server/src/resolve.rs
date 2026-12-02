@@ -16,55 +16,15 @@ pub enum Level {
     AllDevices,
 }
 
-/// A firmware version of the form major.minor.patch, the only form a range compares.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub struct Version {
-    pub major: u64,
-    pub minor: u64,
-    pub patch: u64,
-}
+pub use iof_protocol::flag_set::{Limit, Version};
 
-impl Version {
-    /// Reads exactly three dot-separated runs of digits. Any other text is not a `Version`
-    /// and can match a limit only exactly.
-    pub fn parse(text: &str) -> Option<Self> {
-        let number = |part: &str| {
-            if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
-                return None;
-            }
-            part.parse().ok()
-        };
-        let mut parts = text.split('.');
-        let version = Self {
-            major: number(parts.next()?)?,
-            minor: number(parts.next()?)?,
-            patch: number(parts.next()?)?,
-        };
-        parts.next().is_none().then_some(version)
-    }
-}
-
-/// One entry in a flag's firmware limits.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum FirmwareLimit {
-    /// Matches only this exact text (IOF-99).
-    Exact(String),
-    /// Matches a major.minor.patch version between the ends, both included. `None` leaves
-    /// that end open (IOF-98).
-    Range {
-        min: Option<Version>,
-        max: Option<Version>,
-    },
-}
-
-impl FirmwareLimit {
-    fn matches(&self, firmware: &str) -> bool {
-        match self {
-            Self::Exact(text) => text == firmware,
-            Self::Range { min, max } => Version::parse(firmware).is_some_and(|version| {
-                min.is_none_or(|min| min <= version) && max.is_none_or(|max| version <= max)
-            }),
-        }
+/// Whether the firmware version `firmware` matches `limit` (IOF-98, IOF-99).
+fn matches(limit: &Limit, firmware: &str) -> bool {
+    match limit {
+        Limit::Exact(text) => text == firmware,
+        Limit::Range { min, max } => Version::parse(firmware).is_some_and(|version| {
+            min.is_none_or(|min| min <= version) && max.is_none_or(|max| version <= max)
+        }),
     }
 }
 
@@ -92,7 +52,7 @@ pub struct Inputs {
     pub group_settings: Vec<Setting>,
     pub all_devices_setting: Option<Setting>,
     /// The firmware versions the flag is limited to. Empty is no firmware limit.
-    pub firmware_limits: Vec<FirmwareLimit>,
+    pub firmware_limits: Vec<Limit>,
     /// The version the device last reported, `None` before it reports one.
     pub firmware_version: Option<String>,
 }
@@ -160,7 +120,7 @@ pub fn resolve(inputs: &Inputs) -> Resolution {
             let firmware = inside(
                 &inputs.firmware_limits,
                 inputs.firmware_version.as_deref(),
-                FirmwareLimit::matches,
+                matches,
             );
             if firmware {
                 Resolution::On(level)

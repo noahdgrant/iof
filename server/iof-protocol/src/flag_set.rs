@@ -1,0 +1,190 @@
+//! Encoding the flag set IoF sends a device, the `flag-set` rule of `protocol/iof.cddl`,
+//! and the COSE_Sign1 message that carries it (RFC 9052, algorithm ESP256).
+//!
+//! Signing is the caller's: `to_be_signed` gives the bytes to sign and `envelope` wraps
+//! the payload with the signature, so the key can live in a file or a signing service.
+
+use minicbor::Encoder;
+use minicbor::data::Tag;
+
+/// The protocol version IoF writes, `[major, minor]`.
+pub const VERSION: (u64, u64) = (1, 0);
+
+/// The external authenticated data, so no other signature by the same key passes as a
+/// flag set.
+const EXTERNAL_AAD: &[u8] = b"iof-flag-set";
+
+/// ESP256: ECDSA on P-256 with SHA-256 (RFC 9864).
+const ESP256: i64 = -9;
+
+/// The COSE tag of a COSE_Sign1 message.
+const COSE_SIGN1: u64 = 18;
+
+/// What a flag set lists for one device.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FlagSet {
+    pub device_id: String,
+    /// The set number. Numbers only increase.
+    pub number: u64,
+    /// The flags targeted on. A flag not listed is off.
+    pub flags: Vec<Flag>,
+    /// The names of killed flags.
+    pub killed: Vec<String>,
+    /// The set asks the device for a full report.
+    pub full_report: bool,
+}
+
+/// A flag listed on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Flag {
+    pub name: String,
+    /// The firmware versions the flag may run on. Empty is no limit.
+    pub limits: Vec<Limit>,
+    /// The revert number an operator retries.
+    pub retry: Option<u64>,
+}
+
+/// One allowed firmware version, or range of them.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Limit {
+    /// Matches only this exact text.
+    Exact(String),
+    /// Matches a major.minor.patch version between the ends, both included. `None` leaves
+    /// that end open.
+    Range {
+        min: Option<Version>,
+        max: Option<Version>,
+    },
+}
+
+/// A firmware version of the form major.minor.patch, the only form a range compares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Version {
+    pub major: u64,
+    pub minor: u64,
+    pub patch: u64,
+}
+
+impl Version {
+    /// Reads exactly three dot-separated runs of digits. Any other text is not a `Version`
+    /// and can match a limit only exactly.
+    pub fn parse(text: &str) -> Option<Self> {
+        let number = |part: &str| {
+            if part.is_empty() || !part.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            part.parse().ok()
+        };
+        let mut parts = text.split('.');
+        let version = Self {
+            major: number(parts.next()?)?,
+            minor: number(parts.next()?)?,
+            patch: number(parts.next()?)?,
+        };
+        parts.next().is_none().then_some(version)
+    }
+}
+
+/// Writing to a `Vec` cannot fail.
+const INFALLIBLE: &str = "encoding into a Vec cannot fail";
+
+/// The CBOR payload of `set`.
+pub fn encode(set: &FlagSet) -> Vec<u8> {
+    let mut e = Encoder::new(Vec::new());
+    e.map(if set.full_report { 6 } else { 5 })
+        .and_then(|e| e.u8(0)?.array(2)?.u64(VERSION.0)?.u64(VERSION.1))
+        .and_then(|e| e.u8(1)?.str(&set.device_id))
+        .and_then(|e| e.u8(2)?.u64(set.number))
+        .and_then(|e| e.u8(3)?.array(set.flags.len() as u64))
+        .expect(INFALLIBLE);
+    for flag in &set.flags {
+        encode_flag(&mut e, flag);
+    }
+    e.u8(4)
+        .and_then(|e| e.array(set.killed.len() as u64))
+        .expect(INFALLIBLE);
+    for name in &set.killed {
+        e.str(name).expect(INFALLIBLE);
+    }
+    if set.full_report {
+        e.u8(5).and_then(|e| e.bool(true)).expect(INFALLIBLE);
+    }
+    e.into_writer()
+}
+
+fn encode_flag(e: &mut Encoder<Vec<u8>>, flag: &Flag) {
+    let entries = 1 + u64::from(!flag.limits.is_empty()) + u64::from(flag.retry.is_some());
+    e.map(entries)
+        .and_then(|e| e.u8(0)?.str(&flag.name))
+        .expect(INFALLIBLE);
+    // The schema wants at least one limit, so no limits is no key 1.
+    if !flag.limits.is_empty() {
+        e.u8(1)
+            .and_then(|e| e.array(flag.limits.len() as u64))
+            .expect(INFALLIBLE);
+        for limit in &flag.limits {
+            match limit {
+                Limit::Exact(text) => {
+                    e.str(text).expect(INFALLIBLE);
+                }
+                Limit::Range { min, max } => {
+                    e.array(2).expect(INFALLIBLE);
+                    for end in [min, max] {
+                        match end {
+                            Some(v) => e
+                                .array(3)
+                                .and_then(|e| e.u64(v.major)?.u64(v.minor)?.u64(v.patch)),
+                            None => e.null(),
+                        }
+                        .expect(INFALLIBLE);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(retry) = flag.retry {
+        e.u8(2).and_then(|e| e.u64(retry)).expect(INFALLIBLE);
+    }
+}
+
+/// The protected header: the algorithm and the key ID, as the big-endian bytes of the
+/// number with no leading zeros (one zero byte for key 0).
+pub fn protected(key_id: u64) -> Vec<u8> {
+    let bytes = key_id.to_be_bytes();
+    let first = bytes
+        .iter()
+        .position(|&b| b != 0)
+        .unwrap_or(bytes.len() - 1);
+    let mut e = Encoder::new(Vec::new());
+    e.map(2)
+        .and_then(|e| e.u8(1)?.i64(ESP256))
+        .and_then(|e| e.u8(4)?.bytes(&bytes[first..]))
+        .expect(INFALLIBLE);
+    e.into_writer()
+}
+
+/// The bytes a signer signs: the COSE `Sig_structure` of a COSE_Sign1 message with this
+/// protected header and payload.
+pub fn to_be_signed(protected: &[u8], payload: &[u8]) -> Vec<u8> {
+    let mut e = Encoder::new(Vec::new());
+    e.array(4)
+        .and_then(|e| e.str("Signature1"))
+        .and_then(|e| e.bytes(protected))
+        .and_then(|e| e.bytes(EXTERNAL_AAD))
+        .and_then(|e| e.bytes(payload))
+        .expect(INFALLIBLE);
+    e.into_writer()
+}
+
+/// The tagged COSE_Sign1 message, with an empty unprotected header.
+pub fn envelope(protected: &[u8], payload: &[u8], signature: &[u8; 64]) -> Vec<u8> {
+    let mut e = Encoder::new(Vec::new());
+    e.tag(Tag::new(COSE_SIGN1))
+        .and_then(|e| e.array(4))
+        .and_then(|e| e.bytes(protected))
+        .and_then(|e| e.map(0))
+        .and_then(|e| e.bytes(payload))
+        .and_then(|e| e.bytes(signature))
+        .expect(INFALLIBLE);
+    e.into_writer()
+}

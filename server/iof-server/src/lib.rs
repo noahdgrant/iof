@@ -8,4 +8,5 @@ pub mod keys;
 pub mod reports;
 pub mod resolve;
 pub mod server;
+pub mod sets;
 pub mod signer;

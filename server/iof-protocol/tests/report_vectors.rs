@@ -2,28 +2,14 @@
 //! `ok-*` vector decodes and every `bad-*` vector is refused. The decoded values of each
 //! `ok-*` vector are checked against the comment that describes it.
 
-use std::path::PathBuf;
-
 use iof_protocol::report::{
     Declared, FlagState, Full, Refusal, RefusalReason, Report, RevertReason, State, decode,
 };
+use iof_protocol::vectors;
 
-fn vectors() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../protocol/vectors/report")
-}
-
-/// The bytes of a vector file: hex digits, with `#` starting a comment.
+/// The bytes of the report vector `name`.
 fn read(name: &str) -> Vec<u8> {
-    let text = std::fs::read_to_string(vectors().join(name)).unwrap();
-    let digits: String = text
-        .lines()
-        .map(|line| line.split('#').next().unwrap())
-        .flat_map(|line| line.chars().filter(|c| !c.is_whitespace()))
-        .collect();
-    (0..digits.len())
-        .step_by(2)
-        .map(|at| u8::from_str_radix(&digits[at..at + 2], 16).unwrap())
-        .collect()
+    vectors::read(&format!("report/{name}"))
 }
 
 /// Version [1, 0], device "d", sequence 1 and nothing else.
@@ -42,7 +28,7 @@ fn minimal() -> Report {
 
 #[test]
 fn every_vector_is_decoded_or_refused_as_its_name_says() {
-    let mut names: Vec<String> = std::fs::read_dir(vectors())
+    let mut names: Vec<String> = std::fs::read_dir(vectors::path("report"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();

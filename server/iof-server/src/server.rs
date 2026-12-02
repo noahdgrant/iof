@@ -1,25 +1,166 @@
 //! Serving the APIs: HTTPS with the operator's certificate, or plain HTTP when the
 //! configuration switches it on. Every request passes the edge first: it is logged, held
-//! to the rate limit and the request timeout, and its body to `max_body_bytes`.
+//! to the rate limit and the request timeout, and its body to `max_body_bytes`. Then it
+//! needs a key: a connector key for the check-in call, an operator key for anything else.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use axum::Json;
 use axum::Router;
-use axum::extract::{ConnectInfo, Request, State};
-use axum::http::StatusCode;
+use axum::body::Bytes;
+use axum::extract::{ConnectInfo, Path as UrlPath, Request, State};
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use axum::routing::post;
 use axum_server::tls_rustls::{RustlsAcceptor, RustlsConfig};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use serde::Deserialize;
+use serde_json::json;
+use sqlx::SqlitePool;
 use tokio::time::Instant;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 
 use crate::config::{Config, RateLimit, Transport};
+use crate::keys::{self, Kind};
+use crate::sets::{self, CheckInError};
+use crate::signer::Signer;
+
+/// What the routes share: the database and the signer.
+///
+/// The database is the operator API's pool of one connection, which each request takes
+/// in turn, so the routes never meet a busy database. A check-in lets it go while the
+/// signer signs.
+pub struct App {
+    database: SqlitePool,
+    signer: Signer,
+}
+
+impl App {
+    pub fn new(database: SqlitePool, signer: Signer) -> Self {
+        Self { database, signer }
+    }
+}
+
+/// The APIs, without the edge. The check-in call takes a connector key. The operator
+/// API's routes take an operator key, so a connector key is refused on each of them
+/// (IOF-120). Lifting a kill follows `restore_on_lift`.
+pub fn routes(app: Arc<App>, restore_on_lift: bool) -> Router {
+    let operator = crate::api::router(
+        app.database.clone(),
+        restore_on_lift,
+        Arc::new(crate::api::system_time),
+    );
+    Router::new()
+        .route(
+            "/connector/v1/devices/{device_id}/check-ins",
+            post(check_in),
+        )
+        .with_state(app)
+        .merge(operator)
+}
+
+fn error(status: StatusCode, message: &str) -> Response {
+    (status, Json(json!({ "error": message }))).into_response()
+}
+
+/// The answer to a key that was refused, or to a database that failed while checking it.
+fn refused(failure: keys::Error) -> Response {
+    match failure {
+        keys::Error::WrongKind => error(StatusCode::FORBIDDEN, &failure.to_string()),
+        keys::Error::Database(message) => internal(&message),
+        _ => error(StatusCode::UNAUTHORIZED, &failure.to_string()),
+    }
+}
+
+/// A 500 whose cause goes to the log and not to the caller.
+fn internal(message: &str) -> Response {
+    eprintln!("iof-server: {message}");
+    error(
+        StatusCode::INTERNAL_SERVER_ERROR,
+        "the server failed; see its log",
+    )
+}
+
+/// The bearer token of a request, or `""` without one, which no key matches.
+fn bearer(headers: &HeaderMap) -> &str {
+    headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.strip_prefix("Bearer "))
+        .unwrap_or("")
+}
+
+async fn authenticate(app: &App, headers: &HeaderMap, needs: Kind) -> Result<(), Response> {
+    let mut connection = app
+        .database
+        .acquire()
+        .await
+        .map_err(|error| internal(&error.to_string()))?;
+    keys::authenticate(&mut connection, bearer(headers), needs)
+        .await
+        .map(|_| ())
+        .map_err(refused)
+}
+
+/// The body of a check-in: `{"report": "<base64>"}` or `{}`.
+#[derive(Deserialize)]
+struct CheckIn {
+    report: Option<String>,
+}
+
+/// `POST /connector/v1/devices/{device_id}/check-ins`, as the protocol design's connector
+/// interface defines it. A report that can never be applied is answered 400, so the
+/// connector drops it.
+async fn check_in(
+    State(app): State<Arc<App>>,
+    UrlPath(device_id): UrlPath<String>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    if let Err(response) = authenticate(&app, &headers, Kind::Connector).await {
+        return response;
+    }
+    let bad = |message: String| error(StatusCode::BAD_REQUEST, &message);
+    let body: CheckIn = match serde_json::from_slice(&body) {
+        Ok(body) => body,
+        Err(failure) => return bad(format!("the body is not a check-in: {failure}")),
+    };
+    let report = match body.report.as_deref().map(|text| BASE64.decode(text)) {
+        None => None,
+        Some(Err(failure)) => return bad(format!("the report is not base64: {failure}")),
+        Some(Ok(bytes)) => match iof_protocol::report::decode(&bytes) {
+            Ok(report) => Some(report),
+            Err(failure) => return bad(failure.to_string()),
+        },
+    };
+    let Some(now) = now() else {
+        return internal("the clock is before 1970 or out of range");
+    };
+    match sets::check_in(&app.database, &app.signer, &device_id, report.as_ref(), now).await {
+        Ok(Some(set)) => Json(json!({ "flag_set": BASE64.encode(set) })).into_response(),
+        Ok(None) => Json(json!({})).into_response(),
+        Err(CheckInError::Invalid(message)) => bad(message),
+        Err(CheckInError::Database(message)) => internal(&format!(
+            "check-in from device {device_id:?} failed: {message}"
+        )),
+    }
+}
+
+/// The time in Unix milliseconds.
+fn now() -> Option<i64> {
+    let since = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?;
+    i64::try_from(since.as_millis()).ok()
+}
 
 /// Wraps `routes` in the edge every request passes, outermost first:
 /// - a line on stderr with the peer, method, path and status;
@@ -141,13 +282,17 @@ impl Limiter {
     }
 }
 
-/// Binds `config.listen`, calls `ready` with the scheme and the address it bound, and
-/// serves until the process ends. The caller holds the database lock.
+/// Opens the signer and the database, binds `config.listen`, calls `ready` with the
+/// scheme and the address it bound, and serves until the process ends. The caller holds
+/// the database lock and has migrated the database.
 pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Result<(), String> {
     let tls = match &config.transport {
         Transport::Https { cert, key } => Some(tls(cert, key)?),
         Transport::Http => None,
     };
+    let signer = Signer::open(&config.signer)?;
+    let pool = crate::database::pool(&config.database).await?;
+    let app = Arc::new(App::new(pool, signer));
     let listener = TcpListener::bind(config.listen)
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
     listener
@@ -156,13 +301,8 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     let address = listener
         .local_addr()
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
-    let pool = crate::database::pool(&config.database).await?;
-    let routes = crate::api::router(
-        pool,
-        config.restore_on_lift,
-        Arc::new(crate::api::system_time),
-    );
-    let service = router(routes, config).into_make_service_with_connect_info::<SocketAddr>();
+    let service = router(routes(app, config.restore_on_lift), config)
+        .into_make_service_with_connect_info::<SocketAddr>();
     let mut server = axum_server::from_tcp(listener)
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
     // axum-server leaves the header timeout off, so a client that never finished its

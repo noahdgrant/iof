@@ -989,8 +989,8 @@ async fn load_inputs(
             "hardware" => inputs.hardware_limits.extend(value),
             "firmware_exact" => inputs
                 .firmware_limits
-                .extend(value.map(resolve::FirmwareLimit::Exact)),
-            _ => inputs.firmware_limits.push(resolve::FirmwareLimit::Range {
+                .extend(value.map(resolve::Limit::Exact)),
+            _ => inputs.firmware_limits.push(resolve::Limit::Range {
                 min: version(min),
                 max: version(max),
             }),
