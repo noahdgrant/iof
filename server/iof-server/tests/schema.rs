@@ -293,11 +293,21 @@ async fn states_the_design_does_not_allow_are_refused() {
 #[tokio::test]
 async fn two_api_keys_cannot_share_a_fingerprint() {
     let (_dir, mut connection) = migrated().await;
-    let insert = "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at) \
-                  VALUES ('k', 'operator', zeroblob(32), 'admin', 1)";
-    run(&mut connection, insert).await.unwrap();
+    run(
+        &mut connection,
+        "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at) \
+         VALUES ('k', 'operator', zeroblob(32), 'admin', 1)",
+    )
+    .await
+    .unwrap();
 
-    let error = run(&mut connection, insert).await.unwrap_err();
+    let error = run(
+        &mut connection,
+        "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at) \
+         VALUES ('other', 'operator', zeroblob(32), 'admin', 1)",
+    )
+    .await
+    .unwrap_err();
     assert!(
         error.contains("UNIQUE constraint failed: api_keys.fingerprint"),
         "{error}"
