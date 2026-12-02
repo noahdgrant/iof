@@ -59,12 +59,19 @@ fn tables(database: &Path) -> Vec<String> {
         })
 }
 
+/// The signer is not opened by `migrate`, so its key file need not exist.
+const SIGNER: &str = "[signer]\nkind = \"file\"\npath = \"signing.pem\"\nkey_id = 1\n";
+
 const VALID: &str = "database = \"{database}\"\nmax_body_bytes = 65536\n";
+
+fn valid() -> String {
+    format!("{VALID}{SIGNER}")
+}
 
 #[test]
 fn creates_the_database_with_every_table_in_the_design() {
     let workspace = Workspace::new();
-    let output = migrate(&workspace.config(VALID));
+    let output = migrate(&workspace.config(&valid()));
 
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
     assert_eq!(
@@ -90,7 +97,7 @@ fn creates_the_database_with_every_table_in_the_design() {
 #[test]
 fn running_it_again_changes_nothing() {
     let workspace = Workspace::new();
-    let config = workspace.config(VALID);
+    let config = workspace.config(&valid());
     assert_eq!(migrate(&config).status.code(), Some(0));
 
     let again = migrate(&config);
@@ -102,7 +109,7 @@ fn running_it_again_changes_nothing() {
 #[test]
 fn refuses_a_configuration_without_max_body_bytes() {
     let workspace = Workspace::new();
-    let output = migrate(&workspace.config("database = \"{database}\"\n"));
+    let output = migrate(&workspace.config(&format!("database = \"{{database}}\"\n{SIGNER}")));
 
     assert_eq!(output.status.code(), Some(2));
     assert!(
@@ -116,7 +123,7 @@ fn refuses_a_configuration_without_max_body_bytes() {
 #[test]
 fn refuses_a_configuration_without_database() {
     let workspace = Workspace::new();
-    let output = migrate(&workspace.config("max_body_bytes = 65536\n"));
+    let output = migrate(&workspace.config(&format!("max_body_bytes = 65536\n{SIGNER}")));
 
     assert_eq!(output.status.code(), Some(2));
     assert!(
@@ -129,7 +136,7 @@ fn refuses_a_configuration_without_database() {
 #[test]
 fn refuses_an_unknown_key_so_a_typo_is_not_ignored() {
     let workspace = Workspace::new();
-    let output = migrate(&workspace.config(&format!("{VALID}max_body_byte = 1\n")));
+    let output = migrate(&workspace.config(&format!("{VALID}max_body_byte = 1\n{SIGNER}")));
 
     assert_eq!(output.status.code(), Some(2));
     assert!(
@@ -157,8 +164,9 @@ fn refuses_a_configuration_file_that_is_not_there() {
 #[test]
 fn reports_a_database_it_cannot_create() {
     let workspace = Workspace::new();
-    let config =
-        workspace.config("database = \"{database}/no/such/dir/iof.db\"\nmax_body_bytes = 65536\n");
+    let config = workspace.config(&format!(
+        "database = \"{{database}}/no/such/dir/iof.db\"\nmax_body_bytes = 65536\n{SIGNER}"
+    ));
     let output = migrate(&config);
 
     assert_eq!(output.status.code(), Some(2));
