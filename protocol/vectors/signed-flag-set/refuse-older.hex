@@ -1,0 +1,13 @@
+# a lower number than the set the device holds
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: refuse 3
+d2 84 46 a2 01 28 04 41 01 a0 58 1a a5 00 82 01
+00 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 32
+76 c0 03 80 04 80 58 40 0f f9 52 eb 85 e3 37 5e
+5a 5c 1f 5f 87 60 31 b8 22 b1 b2 c1 ad 10 33 49
+0f 1f 86 df 99 45 31 57 49 32 f8 56 81 86 87 af
+c9 2c dd b1 a8 1f ce 70 29 4f 71 32 0a 70 ab f8
+bb 58 f8 d5 80 eb 14 af

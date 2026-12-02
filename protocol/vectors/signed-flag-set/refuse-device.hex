@@ -1,0 +1,13 @@
+# names another device
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: refuse 2
+d2 84 46 a2 01 28 04 41 01 a0 58 1a a5 00 82 01
+00 01 65 64 65 76 2d 32 02 1b 00 00 01 9a d7 35
+84 00 03 80 04 80 58 40 49 83 b1 de b9 23 14 4a
+b0 71 21 16 81 ac d8 fa d2 41 e6 64 25 c4 12 0a
+6b a6 49 8f 5c 7d 3b 6a d6 56 7a 97 a4 ca 86 5f
+09 ba 83 0e e0 5b 0b e6 2f ad 74 1f d2 72 75 92
+cf 4d cb 10 f2 3f d3 a0

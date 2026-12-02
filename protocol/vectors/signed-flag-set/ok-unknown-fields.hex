@@ -1,0 +1,15 @@
+# version 1.1 adds key 6 to the set and key 3 to a flag; an agent at 1.0 applies it
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: accept
+d2 84 46 a2 01 28 04 41 01 a0 58 39 a6 00 82 01
+01 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 81 a2 00 69 66 61 73 74 2d 62 6f 6f 74
+03 6c 61 64 64 65 64 20 69 6e 20 31 2e 31 04 80
+06 83 01 02 03 58 40 ed d5 a9 87 2b 0b 8a 36 5c
+00 38 ff 1e 68 9e 80 a4 cb 33 1d 80 3e 1c 15 da
+b5 29 79 cc ac 18 c9 02 c9 f0 e2 2e 99 7c 3a 34
+b6 5c 33 c1 13 26 89 49 6f d4 84 2d dd e5 6e 37
+e0 d2 87 11 bf f4 3a

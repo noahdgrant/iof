@@ -1,0 +1,5 @@
+# Python packages scripts/signed-vectors.py and scripts/test-check-schema.sh
+# need. CI installs this file; install it locally with
+# python3 -m pip install -r scripts/requirements.txt
+cbor2==6.3.0
+cryptography==51.0.0

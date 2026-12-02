@@ -6,6 +6,11 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+# Every check is registered here, so .nightshift/check must run only this script.
+if [ "$(cat .nightshift/check)" != "scripts/check.sh" ]; then
+  echo ".nightshift/check: must hold only scripts/check.sh; add checks to scripts/check.sh" >&2
+  exit 1
+fi
 python3 - <<'PY'
 import pathlib, re, sys
 
@@ -33,6 +38,7 @@ if problems:
 print(f'documents agree: {len(known)} requirements, {len(documents)} documents')
 PY
 scripts/check-schema.sh
+scripts/test-check-schema.sh
 
 # The C agent core: no Zephyr in it, then a plain build and test on Linux.
 scripts/test-check-core-no-zephyr.sh

@@ -1,0 +1,13 @@
+# an empty set that asks for a full report, as a new device gets
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: accept
+d2 84 46 a2 01 28 04 41 01 a0 58 1c a6 00 82 01
+00 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 80 04 80 05 f5 58 40 7c 40 70 10 04 51
+54 9d 68 fc 56 7d 78 51 42 e5 06 1c 6e fe 77 f1
+bf dd ca 02 b0 50 9b fe 05 2c d4 79 71 74 00 da
+23 04 0d bc 91 b2 31 d9 d9 ee 5e 5e e5 26 c5 33
+80 58 72 d7 8e 0e 0c 18 6d b5

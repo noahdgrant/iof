@@ -1,0 +1,18 @@
+# flags with an exact limit, a range limit and a retry; one killed flag
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: accept
+d2 84 46 a2 01 28 04 41 01 a0 58 65 a5 00 82 01
+00 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 83 a1 00 69 66 61 73 74 2d 62 6f 6f 74
+a2 00 69 6e 65 77 2d 72 61 64 69 6f 01 82 69 32
+2e 31 2e 30 2d 72 63 31 82 83 02 00 00 f6 a3 00
+69 6c 6f 77 2d 70 6f 77 65 72 01 81 82 f6 83 03
+04 05 02 07 04 81 6a 6f 6c 64 2d 73 65 6e 73 6f
+72 58 40 04 ed 9c 9c d5 57 f7 30 c0 39 ef e1 ad
+c1 08 31 af 74 a5 d0 00 66 62 40 4f 18 c5 7f 36
+aa bc f0 f8 fa 34 96 b0 f2 77 80 e7 49 51 83 02
+cf 70 f0 30 a2 f1 34 f1 31 d7 5e 65 52 e7 a4 5e
+93 7b ba

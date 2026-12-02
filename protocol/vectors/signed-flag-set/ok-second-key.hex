@@ -1,0 +1,14 @@
+# signed with key 2, held by a device that holds keys 1 and 2
+# device: dev-1
+# keys: 1 2
+# held: 1764547100000
+# storage: 512
+# expect: accept
+d2 84 46 a2 01 28 04 41 02 a0 58 26 a5 00 82 01
+00 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 81 a1 00 69 66 61 73 74 2d 62 6f 6f 74
+04 80 58 40 94 94 83 7f 77 e4 4c f1 f7 58 f3 31
+56 96 65 d9 ef 40 fc 55 a5 b8 c4 a2 93 40 23 29
+49 1f cf ac d2 14 cc d1 89 7a 6b da f2 cb 09 e0
+16 53 82 77 c4 08 b7 7b 63 f8 0f 70 28 f6 a6 1a
+ac c0 73 b4
