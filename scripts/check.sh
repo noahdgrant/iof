@@ -29,3 +29,4 @@ if problems:
     sys.exit(1)
 print(f'documents agree: {len(known)} requirements, {len(documents)} documents')
 PY
+scripts/check-schema.sh
