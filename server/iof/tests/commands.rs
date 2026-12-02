@@ -1,0 +1,595 @@
+//! `iof` run the way an operator runs it: the built binary, its settings in the
+//! environment, against a real operator API on a local port. Each test has its own server
+//! and database.
+
+use std::process::{Command, Output};
+use std::sync::Arc;
+
+use serde_json::{Value, json};
+use sqlx::SqlitePool;
+
+use iof_server::{api, database, keys};
+
+/// The time every server in these tests reads, in Unix milliseconds.
+const NOW: i64 = 1_764_633_600_000;
+
+struct Server {
+    _dir: tempfile::TempDir,
+    url: String,
+    key: String,
+    runtime: tokio::runtime::Runtime,
+    pool: SqlitePool,
+}
+
+impl Server {
+    fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("iof.db");
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(1)
+            .enable_all()
+            .build()
+            .unwrap();
+        let (pool, key, listener) = runtime.block_on(async {
+            database::migrate(&path).await.unwrap();
+            let pool = database::pool(&path).await.unwrap();
+            let mut connection = pool.acquire().await.unwrap();
+            let (_, key) = keys::create(&mut connection, "alice", keys::Kind::Operator, "test", 0)
+                .await
+                .unwrap();
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            (pool, key, listener)
+        });
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let router = api::router(pool.clone(), false, Arc::new(|| NOW));
+        runtime.spawn(async move { axum::serve(listener, router).await });
+        Self {
+            _dir: dir,
+            url,
+            key,
+            runtime,
+            pool,
+        }
+    }
+
+    /// Runs `iof` with this server and alice's key in its environment.
+    fn iof(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_iof"))
+            .args(args)
+            .env_clear()
+            .env("IOF_SERVER", &self.url)
+            .env("IOF_KEY", &self.key)
+            .output()
+            .unwrap()
+    }
+
+    /// Runs `iof` and expects exit 0 and nothing on stderr. Returns stdout as JSON, or
+    /// `Null` when it is empty.
+    fn ok(&self, args: &[&str]) -> Value {
+        let output = self.iof(args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {stderr}");
+        assert_eq!(stderr, "", "{args:?}");
+        if output.stdout.is_empty() {
+            Value::Null
+        } else {
+            serde_json::from_slice(&output.stdout).unwrap()
+        }
+    }
+
+    /// Simulates a device checking in, which only a connector does.
+    fn device(&self, id: &str) {
+        self.runtime.block_on(async {
+            sqlx::query("INSERT INTO devices (id, first_check_in, last_check_in) VALUES (?, 0, 0)")
+                .bind(id)
+                .execute(&self.pool)
+                .await
+                .unwrap();
+        });
+    }
+
+    /// The change log's actions and details, oldest first.
+    fn log(&self) -> Vec<(String, Value)> {
+        self.ok(&["change-log", "show"])["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                (
+                    entry["action"].as_str().unwrap().to_owned(),
+                    entry["detail"].clone(),
+                )
+            })
+            .collect()
+    }
+
+    fn last(&self) -> (String, Value) {
+        self.log().pop().unwrap()
+    }
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8_lossy(&output.stderr).into_owned()
+}
+
+#[test]
+fn flag_new_prints_the_created_flag() {
+    let server = Server::start();
+    let flag = server.ok(&[
+        "flag",
+        "new",
+        "dark-mode",
+        "--description",
+        "A darker screen",
+    ]);
+    assert_eq!(
+        flag,
+        json!({"name": "dark-mode", "description": "A darker screen", "created_at": NOW})
+    );
+}
+
+#[test]
+fn flag_remove_with_yes_removes_the_flag() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    assert_eq!(
+        server.ok(&["flag", "remove", "dark-mode", "--yes"]),
+        Value::Null
+    );
+    assert_eq!(
+        server.last(),
+        ("delete_flag".to_owned(), json!({"flag": "dark-mode"}))
+    );
+}
+
+#[test]
+fn flag_remove_without_yes_says_what_it_would_destroy_and_changes_nothing() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    let output = server.iof(&["flag", "remove", "dark-mode"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.stdout, b"");
+    assert_eq!(
+        stderr(&output),
+        "iof: this removes flag \"dark-mode\" with its settings, limits, kill and retries; \
+         run it again with --yes to do it\n"
+    );
+    assert_eq!(server.last().0, "create_flag");
+}
+
+#[test]
+fn flag_limit_replaces_the_limits() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    let args = [
+        "flag",
+        "limit",
+        "dark-mode",
+        "--firmware",
+        "2.0.0-rc1",
+        "--firmware-range",
+        "2.1.0..2.3.0",
+        "--firmware-range",
+        "3.0.0..",
+        "--firmware-range",
+        "..1.0.0",
+        "--hardware",
+        "B",
+    ];
+    assert_eq!(server.ok(&args), Value::Null);
+    assert_eq!(
+        server.last(),
+        (
+            "set_limits".to_owned(),
+            json!({
+                "flag": "dark-mode",
+                "firmware": [
+                    {"exact": "2.0.0-rc1"},
+                    {"min": "2.1.0", "max": "2.3.0"},
+                    {"min": "3.0.0"},
+                    {"max": "1.0.0"},
+                ],
+                "hardware": ["B"],
+            })
+        )
+    );
+}
+
+#[test]
+fn flag_limit_with_none_removes_the_limits() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "limit", "dark-mode"]);
+    assert_eq!(
+        server.last(),
+        (
+            "set_limits".to_owned(),
+            json!({"flag": "dark-mode", "firmware": [], "hardware": []})
+        )
+    );
+}
+
+#[test]
+fn flag_limit_refuses_a_range_without_two_dots_or_ends() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    for range in ["2.1.0", ".."] {
+        let output = server.iof(&["flag", "limit", "dark-mode", "--firmware-range", range]);
+        assert_eq!(output.status.code(), Some(2), "{range}");
+        assert_eq!(
+            stderr(&output),
+            format!("iof: the firmware range \"{range}\" is not MIN..MAX, MIN.. or ..MAX\n")
+        );
+    }
+    assert_eq!(server.last().0, "create_flag");
+}
+
+#[test]
+fn flag_set_sets_all_devices_a_group_or_a_device() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["group", "new", "beta"]);
+    assert_eq!(server.ok(&["flag", "set", "dark-mode", "on"]), Value::Null);
+    server.ok(&["flag", "set", "dark-mode", "off", "--group", "beta"]);
+    server.ok(&["flag", "set", "dark-mode", "unset", "--device", "sensor-17"]);
+    let log = server.log();
+    assert_eq!(
+        log[2..],
+        [
+            (
+                "set_setting".to_owned(),
+                json!({"flag": "dark-mode", "scope": "all", "value": "on"})
+            ),
+            (
+                "set_setting".to_owned(),
+                json!({"flag": "dark-mode", "scope": "group", "group": "beta", "value": "off"})
+            ),
+            (
+                "set_setting".to_owned(),
+                json!({"flag": "dark-mode", "scope": "device", "device": "sensor-17", "value": "unset"})
+            ),
+        ]
+    );
+}
+
+#[test]
+fn flag_set_refuses_a_group_and_a_device_together() {
+    let server = Server::start();
+    let output = server.iof(&[
+        "flag",
+        "set",
+        "dark-mode",
+        "on",
+        "--group",
+        "beta",
+        "--device",
+        "sensor-17",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("'--group <GROUP>' cannot be used with '--device <DEVICE>'"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn flag_kill_and_lift() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "set", "dark-mode", "on"]);
+    assert_eq!(server.ok(&["flag", "kill", "dark-mode"]), Value::Null);
+    assert_eq!(
+        server.last(),
+        ("kill".to_owned(), json!({"flag": "dark-mode"}))
+    );
+    assert_eq!(
+        server.ok(&["flag", "lift", "dark-mode", "--yes"]),
+        Value::Null
+    );
+    assert_eq!(
+        server.last(),
+        (
+            "lift_kill".to_owned(),
+            json!({"flag": "dark-mode", "settings_kept": false, "settings_cleared": 1})
+        )
+    );
+}
+
+#[test]
+fn flag_lift_without_yes_changes_nothing() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "kill", "dark-mode"]);
+    let output = server.iof(&["flag", "lift", "dark-mode"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: this lifts the kill on flag \"dark-mode\" and, unless the server keeps settings \
+         on lift, clears its settings; run it again with --yes to do it\n"
+    );
+    assert_eq!(server.last().0, "kill");
+}
+
+#[test]
+fn flag_retry_on_every_device_or_one() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    assert_eq!(
+        server.ok(&["flag", "retry", "dark-mode"]),
+        json!({"retried": 0})
+    );
+    assert_eq!(
+        server.last(),
+        (
+            "retry".to_owned(),
+            json!({"flag": "dark-mode", "device": null, "retried": 0})
+        )
+    );
+    server.ok(&["flag", "retry", "dark-mode", "--device", "sensor-17"]);
+    assert_eq!(
+        server.last(),
+        (
+            "retry".to_owned(),
+            json!({"flag": "dark-mode", "device": "sensor-17", "retried": 0})
+        )
+    );
+}
+
+#[test]
+fn group_new_and_set() {
+    let server = Server::start();
+    assert_eq!(
+        server.ok(&["group", "new", "beta"]),
+        json!({"name": "beta", "created_at": NOW})
+    );
+    assert_eq!(
+        server.ok(&["group", "set", "beta", "sensor-17", "sensor-18"]),
+        Value::Null
+    );
+    assert_eq!(
+        server.last(),
+        (
+            "set_group_devices".to_owned(),
+            json!({"group": "beta", "devices": ["sensor-17", "sensor-18"]})
+        )
+    );
+    server.ok(&["group", "set", "beta"]);
+    assert_eq!(
+        server.last(),
+        (
+            "set_group_devices".to_owned(),
+            json!({"group": "beta", "devices": []})
+        )
+    );
+}
+
+#[test]
+fn device_list_show_report_and_remove() {
+    let server = Server::start();
+    server.device("sensor-17");
+    let listed = server.ok(&["device", "list"]);
+    assert_eq!(listed["devices"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["devices"][0]["id"], "sensor-17");
+    let shown = server.ok(&["device", "show", "sensor-17"]);
+    assert_eq!(shown["id"], "sensor-17");
+    assert_eq!(shown["full_report_requested"], false);
+
+    assert_eq!(server.ok(&["device", "report", "sensor-17"]), Value::Null);
+    assert_eq!(
+        server.ok(&["device", "show", "sensor-17"])["full_report_requested"],
+        true
+    );
+
+    assert_eq!(
+        server.ok(&["device", "remove", "sensor-17", "--yes"]),
+        Value::Null
+    );
+    assert_eq!(server.ok(&["device", "list"]), json!({"devices": []}));
+}
+
+#[test]
+fn device_remove_without_yes_changes_nothing() {
+    let server = Server::start();
+    server.device("sensor-17");
+    let output = server.iof(&["device", "remove", "sensor-17"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: this removes device \"sensor-17\" with its settings and group membership; \
+         run it again with --yes to do it\n"
+    );
+    assert_eq!(
+        server.ok(&["device", "show", "sensor-17"])["id"],
+        "sensor-17"
+    );
+}
+
+#[test]
+fn key_new_prints_the_key_once_and_revoke_refuses_it() {
+    let server = Server::start();
+    let created = server.ok(&["key", "new", "bob", "operator"]);
+    assert_eq!(created["name"], "bob");
+    assert_eq!(created["kind"], "operator");
+    let id = created["id"].as_i64().unwrap().to_string();
+    let key = created["key"].as_str().unwrap();
+
+    let as_bob = Command::new(env!("CARGO_BIN_EXE_iof"))
+        .args(["device", "list"])
+        .env_clear()
+        .env("IOF_SERVER", &server.url)
+        .env("IOF_KEY", key)
+        .output()
+        .unwrap();
+    assert_eq!(as_bob.status.code(), Some(0), "{}", stderr(&as_bob));
+
+    let output = server.iof(&["key", "revoke", &id]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "iof: this revokes key {id}, after which it is refused; run it again with --yes to do it\n"
+        )
+    );
+    assert_eq!(server.ok(&["key", "revoke", &id, "--yes"]), Value::Null);
+    assert_eq!(
+        server.last(),
+        ("revoke_key".to_owned(), json!({"id": created["id"]}))
+    );
+
+    let connector = server.ok(&["key", "new", "bridge", "connector"]);
+    assert_eq!(connector["kind"], "connector");
+}
+
+#[test]
+fn api_show_prints_the_openapi_document() {
+    let server = Server::start();
+    let document = server.ok(&["api", "show"]);
+    assert_eq!(
+        document,
+        serde_json::from_str::<Value>(api::OPENAPI).unwrap()
+    );
+}
+
+#[test]
+fn a_name_is_sent_as_one_path_segment() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "a/b ?#"]);
+    server.ok(&["flag", "kill", "a/b ?#"]);
+    assert_eq!(
+        server.last(),
+        ("kill".to_owned(), json!({"flag": "a/b ?#"}))
+    );
+}
+
+/// A URL drops a path segment of `.`, climbs out of `..`, and strips a tab, line feed or
+/// carriage return, so the call would reach another name or route. `iof` refuses such a
+/// name before it calls anything.
+#[test]
+fn a_dot_name_cannot_run_and_reaches_no_other_route() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "kill"]);
+    server.ok(&["flag", "kill", "kill"]);
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "kill", "dark-mode"]);
+    server.ok(&["flag", "new", ".."]);
+    server.ok(&["flag", "new", "."]);
+    // A URL drops a tab, line feed or carriage return, so these names become dots, or another
+    // flag's name, in it.
+    server.ok(&["flag", "new", ".\t."]);
+    server.ok(&["flag", "new", "..\n"]);
+    server.ok(&["flag", "new", "\r."]);
+    server.ok(&["flag", "new", "dark\t-mode"]);
+    server.device("d1");
+    let before = server.log();
+    for args in [
+        &["flag", "lift", "..", "--yes"][..],
+        &["flag", "kill", "."],
+        &["device", "show", ".."],
+        &["device", "show", "."],
+        &["flag", "lift", ".\t.", "--yes"],
+        &["flag", "set", ".\t.", "on"],
+        &["flag", "kill", "..\n"],
+        &["flag", "kill", "\r."],
+        &["device", "show", "\t."],
+        &["flag", "lift", "dark\t-mode", "--yes"],
+    ] {
+        let output = server.iof(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert_eq!(output.stdout, b"", "{args:?}");
+        let name = args[2];
+        assert_eq!(
+            stderr(&output),
+            format!("iof: the name {name:?} cannot be sent in a URL path\n"),
+            "{args:?}"
+        );
+    }
+    assert_eq!(server.log(), before);
+}
+
+#[test]
+fn a_refusal_prints_the_servers_reason_and_exits_1() {
+    let server = Server::start();
+    let output = server.iof(&["flag", "kill", "missing"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"");
+    assert_eq!(
+        stderr(&output),
+        "iof: the server refused the request (404): no flag is named \"missing\"\n"
+    );
+}
+
+#[test]
+fn a_wrong_key_is_refused_with_exit_1() {
+    let server = Server::start();
+    let output = Command::new(env!("CARGO_BIN_EXE_iof"))
+        .args(["device", "list"])
+        .env_clear()
+        .env("IOF_SERVER", &server.url)
+        .env("IOF_KEY", "not-a-key")
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).starts_with("iof: the server refused the request (401): "),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn the_server_can_come_from_a_flag() {
+    let server = Server::start();
+    let output = Command::new(env!("CARGO_BIN_EXE_iof"))
+        .args(["--server", &server.url, "device", "list"])
+        .env_clear()
+        .env("IOF_KEY", &server.key)
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    assert_eq!(output.stdout, b"{\n  \"devices\": []\n}\n");
+}
+
+#[test]
+fn without_a_server_or_a_key_it_cannot_run() {
+    let iof = |env: &[(&str, &str)]| {
+        Command::new(env!("CARGO_BIN_EXE_iof"))
+            .args(["device", "list"])
+            .env_clear()
+            .envs(env.iter().copied())
+            .output()
+            .unwrap()
+    };
+    let output = iof(&[("IOF_KEY", "k")]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: no server: set IOF_SERVER or pass --server\n"
+    );
+
+    let output = iof(&[("IOF_SERVER", "http://127.0.0.1:1")]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stderr(&output), "iof: no operator key: set IOF_KEY\n");
+
+    let output = iof(&[("IOF_SERVER", "ftp://example.net"), ("IOF_KEY", "k")]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: the server URL \"ftp://example.net\" is not an http or https URL\n"
+    );
+}
+
+#[test]
+fn a_usage_mistake_exits_2() {
+    let output = Command::new(env!("CARGO_BIN_EXE_iof"))
+        .args(["flag", "sett"])
+        .env_clear()
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("tip: a similar subcommand exists: 'set'"),
+        "{}",
+        stderr(&output)
+    );
+}
