@@ -1263,6 +1263,9 @@ version = "0.1.0"
 [[package]]
 name = "iof-protocol"
 version = "0.1.0"
+dependencies = [
+ "minicbor",
+]
 
 [[package]]
 name = "iof-server"
@@ -1274,6 +1277,7 @@ dependencies = [
  "clap",
  "getrandom 0.4.3",
  "hex",
+ "iof-protocol",
  "p256",
  "rcgen",
  "reqwest",
@@ -1470,6 +1474,12 @@ name = "mime"
 version = "0.3.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d5848f5a9e8117cf94f2f90faac24a87ff81600ff8628c1e3deaab572e76bfa1"
+
+[[package]]
+name = "minicbor"
+version = "2.3.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7244eafd1e09e7c4e33043881997aa6ab6dffff3ed2cee3395a278980481d6e"
 
 [[package]]
 name = "minimal-lexical"

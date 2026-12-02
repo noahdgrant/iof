@@ -1,0 +1,483 @@
+//! Applying the report a check-in carries to the device's record, and retrying reverted
+//! flags. See "Applying a report" in `design/server/v1.1.md`.
+//!
+//! The record keeps one row per device and flag with the state last reported. A reverted
+//! state also writes the row's revert reason and number, the revert record. Later states
+//! leave the record in place, so a device that loses its own record, such as after a
+//! factory reset, still has the flag left out of its set (IOF-30). Only the end of a
+//! retry for that revert clears it.
+
+use sqlx::{Acquire, Row, SqliteConnection};
+
+use iof_protocol::report::{
+    Declared, FlagState, Refusal, RefusalReason, Report, RevertReason, State,
+};
+
+/// What applying a check-in did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// The check-in carried no report.
+    NoReport,
+    /// The report updated the record.
+    Recorded,
+    /// A changes-only report older than the last one recorded, so nothing in it was used.
+    /// The sequence rule is stated on `apply`.
+    Ignored,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ApplyError {
+    /// The report can never be applied, such as one naming another device. The connector
+    /// drops it.
+    Invalid(String),
+    Database(String),
+}
+
+impl From<sqlx::Error> for ApplyError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error.to_string())
+    }
+}
+
+/// A device's record, as reports and check-ins left it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Device {
+    pub id: String,
+    pub first_check_in: i64,
+    pub last_check_in: i64,
+    pub firmware_version: Option<String>,
+    pub hardware_revision: Option<String>,
+    pub protocol_version: Option<(u64, u64)>,
+    pub key_ids: Option<Vec<u64>>,
+    pub report_sequence: Option<u64>,
+    pub held_set: Option<u64>,
+    pub declared: Option<Vec<Declared>>,
+    /// IoF asks the device for a full report in its next flag set.
+    pub full_report_requested: bool,
+    /// The device refused the last set IoF built for it.
+    pub refusal: Option<Refusal>,
+    /// Ordered by name.
+    pub flags: Vec<DeviceFlag>,
+}
+
+/// The latest reported state of one flag on a device, and its revert record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceFlag {
+    pub name: String,
+    pub state: FlagState,
+    pub waiting_for_restart: bool,
+    pub revert_reason: Option<RevertReason>,
+    pub revert_number: Option<u64>,
+    /// The revert number an operator's retry clears.
+    pub retry: Option<u64>,
+    /// IoF knows the device reverted the flag and no retry exists, so resolution leaves
+    /// it off.
+    pub reverted_without_retry: bool,
+}
+
+/// Applies a check-in from `device_id` at `now` (Unix milliseconds), with the report it
+/// carries, in one transaction.
+///
+/// A device ID not yet known is created (IOF-12). A full report is always accepted and
+/// replaces the record. A changes-only report older than the last one is ignored; one
+/// that repeats the last sequence number is applied. One that skips a sequence number,
+/// or comes from a device with no full report on file, is applied and IoF asks for a
+/// full report; so does a check-in without a report from a device with no record.
+pub async fn apply(
+    connection: &mut SqliteConnection,
+    device_id: &str,
+    report: Option<&Report>,
+    now: i64,
+) -> Result<Outcome, ApplyError> {
+    if let Some(report) = report
+        && report.device_id != device_id
+    {
+        return Err(ApplyError::Invalid(format!(
+            "the report names device {:?}, not {device_id:?}",
+            report.device_id
+        )));
+    }
+    let mut transaction = connection.begin().await?;
+    sqlx::query(
+        "INSERT INTO devices (id, first_check_in, last_check_in) VALUES (?1, ?2, ?2)
+         ON CONFLICT (id) DO UPDATE SET last_check_in = excluded.last_check_in",
+    )
+    .bind(device_id)
+    .bind(now)
+    .execute(&mut *transaction)
+    .await?;
+    let last: Option<i64> = sqlx::query_scalar("SELECT report_sequence FROM devices WHERE id = ?")
+        .bind(device_id)
+        .fetch_one(&mut *transaction)
+        .await?;
+    let outcome = match report {
+        None => {
+            if last.is_none() {
+                request_full_report(&mut transaction, device_id).await?;
+            }
+            Outcome::NoReport
+        }
+        Some(report) => {
+            let sequence = number(report.sequence, "report sequence")?;
+            if report.full.is_some() {
+                replace_record(&mut transaction, device_id, report).await?;
+            } else if last.is_some_and(|last| sequence < last) {
+                transaction.commit().await?;
+                return Ok(Outcome::Ignored);
+            } else {
+                update_record(&mut transaction, device_id, report).await?;
+                // `sequence >= last` here, and both fit in an i64, so this cannot overflow.
+                if last.is_none_or(|last| sequence - last > 1) {
+                    request_full_report(&mut transaction, device_id).await?;
+                }
+            }
+            for state in &report.states {
+                apply_state(&mut transaction, device_id, state).await?;
+            }
+            if let Some(refusal) = report.refusal {
+                sqlx::query(
+                    "UPDATE device_sets SET refusal_reason = ? WHERE device_id = ? AND number = ?",
+                )
+                .bind(refusal_text(refusal.reason))
+                .bind(device_id)
+                .bind(number(refusal.set, "refused set number")?)
+                .execute(&mut *transaction)
+                .await?;
+            }
+            Outcome::Recorded
+        }
+    };
+    transaction.commit().await?;
+    Ok(outcome)
+}
+
+async fn request_full_report(
+    connection: &mut SqliteConnection,
+    device_id: &str,
+) -> Result<(), ApplyError> {
+    sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE id = ?")
+        .bind(device_id)
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+/// Replaces the device's record with a full report, and drops the flag rows it does not
+/// list unless they hold a revert record.
+async fn replace_record(
+    connection: &mut SqliteConnection,
+    device_id: &str,
+    report: &Report,
+) -> Result<(), ApplyError> {
+    let full = report.full.as_ref().expect("a full report");
+    let declared: Vec<(&str, bool)> = full
+        .declared
+        .iter()
+        .map(|flag| (flag.name.as_str(), flag.restart))
+        .collect();
+    sqlx::query(
+        "UPDATE devices SET firmware_version = ?, hardware_revision = ?, protocol_major = ?,
+             protocol_minor = ?, key_ids = ?, report_sequence = ?, held_set = ?,
+             declared_flags = ?, full_report_requested = 0
+         WHERE id = ?",
+    )
+    .bind(&full.firmware_version)
+    .bind(&full.hardware_revision)
+    .bind(number(report.version.0, "protocol major version")?)
+    .bind(number(report.version.1, "protocol minor version")?)
+    .bind(key_ids(report))
+    .bind(number(report.sequence, "report sequence")?)
+    .bind(optional(report.held_set, "held set number")?)
+    .bind(serde_json::to_string(&declared).expect("a list of names and flags is JSON"))
+    .bind(device_id)
+    .execute(&mut *connection)
+    .await?;
+    sqlx::query(
+        "DELETE FROM device_flags
+         WHERE device_id = ? AND state != 'reverted' AND revert_number IS NULL",
+    )
+    .bind(device_id)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Updates the record with what a changes-only report carries.
+async fn update_record(
+    connection: &mut SqliteConnection,
+    device_id: &str,
+    report: &Report,
+) -> Result<(), ApplyError> {
+    sqlx::query(
+        "UPDATE devices SET protocol_major = ?, protocol_minor = ?, report_sequence = ?,
+             held_set = coalesce(?, held_set), key_ids = coalesce(?, key_ids)
+         WHERE id = ?",
+    )
+    .bind(number(report.version.0, "protocol major version")?)
+    .bind(number(report.version.1, "protocol minor version")?)
+    .bind(number(report.sequence, "report sequence")?)
+    .bind(optional(report.held_set, "held set number")?)
+    .bind(key_ids(report))
+    .bind(device_id)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Records one flag's reported state. A reverted state writes the revert record. A retry
+/// ends when the device reports the flag in any state other than reverted for the
+/// retried revert number, and its revert record ends with it.
+async fn apply_state(
+    connection: &mut SqliteConnection,
+    device_id: &str,
+    state: &State,
+) -> Result<(), ApplyError> {
+    let is_reverted = state.state == FlagState::Reverted;
+    let (reason, revert) = if is_reverted {
+        (
+            state.revert_reason.map(revert_reason_text),
+            optional(state.revert_number, "revert number")?,
+        )
+    } else {
+        (None, None)
+    };
+    sqlx::query(
+        "INSERT INTO device_flags
+             (device_id, flag, state, waiting_for_restart, revert_reason, revert_number)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+         ON CONFLICT (device_id, flag) DO UPDATE SET
+             state = excluded.state,
+             waiting_for_restart = excluded.waiting_for_restart,
+             revert_reason = CASE WHEN ?7 THEN excluded.revert_reason ELSE revert_reason END,
+             revert_number = CASE WHEN ?7 THEN excluded.revert_number ELSE revert_number END",
+    )
+    .bind(device_id)
+    .bind(&state.name)
+    .bind(state_text(state.state))
+    .bind(state.waiting_for_restart)
+    .bind(reason)
+    .bind(revert)
+    .bind(is_reverted)
+    .execute(&mut *connection)
+    .await?;
+    let ended: Option<i64> = sqlx::query_scalar(
+        "DELETE FROM retries
+         WHERE device_id = ? AND flag = ? AND NOT (? AND revert_number IS ?)
+         RETURNING revert_number",
+    )
+    .bind(device_id)
+    .bind(&state.name)
+    .bind(is_reverted)
+    .bind(revert)
+    .fetch_optional(&mut *connection)
+    .await?;
+    if let Some(ended) = ended {
+        sqlx::query(
+            "UPDATE device_flags SET revert_reason = NULL, revert_number = NULL
+             WHERE device_id = ? AND flag = ? AND revert_number = ?",
+        )
+        .bind(device_id)
+        .bind(&state.name)
+        .bind(ended)
+        .execute(connection)
+        .await?;
+    }
+    Ok(())
+}
+
+/// Retries `flag` on `device`, or on every device when `None`, that IoF knows reverted it
+/// (IOF-116, IOF-117). Each retry names the device's revert number, so it clears that
+/// revert and no later one. Returns how many devices it retried.
+///
+/// A revert the device reported without a number cannot be named, so it is not retried.
+pub async fn retry(
+    connection: &mut SqliteConnection,
+    flag: &str,
+    device: Option<&str>,
+    requested_by: &str,
+    now: i64,
+) -> Result<u64, String> {
+    let result = sqlx::query(
+        "INSERT INTO retries (device_id, flag, revert_number, requested_by, requested_at)
+         SELECT device_id, flag, revert_number, ?1, ?2 FROM device_flags
+         WHERE flag = ?3 AND revert_number IS NOT NULL AND (?4 IS NULL OR device_id = ?4)
+         ON CONFLICT (device_id, flag) DO UPDATE SET
+             revert_number = excluded.revert_number,
+             requested_by = excluded.requested_by,
+             requested_at = excluded.requested_at",
+    )
+    .bind(requested_by)
+    .bind(now)
+    .bind(flag)
+    .bind(device)
+    .execute(connection)
+    .await
+    .map_err(|error| format!("cannot retry {flag}: {error}"))?;
+    Ok(result.rows_affected())
+}
+
+/// Reads the record of `device_id`, or `None` for a device that has never checked in.
+pub async fn device(
+    connection: &mut SqliteConnection,
+    device_id: &str,
+) -> Result<Option<Device>, String> {
+    let failed = |error: sqlx::Error| format!("cannot read device {device_id}: {error}");
+    let Some(row) = sqlx::query(
+        "SELECT d.first_check_in, d.last_check_in, d.firmware_version, d.hardware_revision,
+             d.protocol_major, d.protocol_minor, d.key_ids, d.report_sequence, d.held_set,
+             d.declared_flags, d.full_report_requested, s.number, s.refusal_reason
+         FROM devices d LEFT JOIN device_sets s ON s.device_id = d.id
+         WHERE d.id = ?",
+    )
+    .bind(device_id)
+    .fetch_optional(&mut *connection)
+    .await
+    .map_err(failed)?
+    else {
+        return Ok(None);
+    };
+    let major: Option<i64> = row.get("protocol_major");
+    let minor: Option<i64> = row.get("protocol_minor");
+    let key_ids: Option<String> = row.get("key_ids");
+    let declared: Option<String> = row.get("declared_flags");
+    let set: Option<i64> = row.get("number");
+    let refusal: Option<String> = row.get("refusal_reason");
+    let mut device = Device {
+        id: device_id.to_owned(),
+        first_check_in: row.get("first_check_in"),
+        last_check_in: row.get("last_check_in"),
+        firmware_version: row.get("firmware_version"),
+        hardware_revision: row.get("hardware_revision"),
+        protocol_version: major.zip(minor).map(|(a, b)| (a as u64, b as u64)),
+        key_ids: key_ids.map(|text| serde_json::from_str(&text).expect("key IDs are JSON")),
+        report_sequence: row
+            .get::<Option<i64>, _>("report_sequence")
+            .map(|n| n as u64),
+        held_set: row.get::<Option<i64>, _>("held_set").map(|n| n as u64),
+        declared: declared.map(|text| {
+            let pairs: Vec<(String, bool)> =
+                serde_json::from_str(&text).expect("declared flags are JSON");
+            pairs
+                .into_iter()
+                .map(|(name, restart)| Declared { name, restart })
+                .collect()
+        }),
+        full_report_requested: row.get("full_report_requested"),
+        refusal: set.zip(refusal).map(|(set, reason)| Refusal {
+            set: set as u64,
+            reason: refusal_from(&reason),
+        }),
+        flags: Vec::new(),
+    };
+    let rows = sqlx::query(
+        "SELECT f.flag, f.state, f.waiting_for_restart, f.revert_reason, f.revert_number,
+             r.revert_number AS retry
+         FROM device_flags f
+         LEFT JOIN retries r ON r.device_id = f.device_id AND r.flag = f.flag
+         WHERE f.device_id = ? ORDER BY f.flag",
+    )
+    .bind(device_id)
+    .fetch_all(connection)
+    .await
+    .map_err(failed)?;
+    device.flags = rows
+        .iter()
+        .map(|row| {
+            let state = state_from(row.get("state"));
+            let revert_number: Option<i64> = row.get("revert_number");
+            let retry: Option<i64> = row.get("retry");
+            let reverted = state == FlagState::Reverted || revert_number.is_some();
+            DeviceFlag {
+                name: row.get("flag"),
+                state,
+                waiting_for_restart: row.get("waiting_for_restart"),
+                revert_reason: row
+                    .get::<Option<String>, _>("revert_reason")
+                    .map(|reason| revert_reason_from(&reason)),
+                revert_number: revert_number.map(|n| n as u64),
+                retry: retry.map(|n| n as u64),
+                reverted_without_retry: reverted && retry.is_none(),
+            }
+        })
+        .collect();
+    Ok(Some(device))
+}
+
+/// A number from a report as SQLite stores it. SQLite's integers are signed 64-bit, so a
+/// number above `i64::MAX` makes the report invalid.
+fn number(value: u64, what: &str) -> Result<i64, ApplyError> {
+    i64::try_from(value)
+        .map_err(|_| ApplyError::Invalid(format!("the {what} {value} is too large")))
+}
+
+fn optional(value: Option<u64>, what: &str) -> Result<Option<i64>, ApplyError> {
+    value.map(|value| number(value, what)).transpose()
+}
+
+fn key_ids(report: &Report) -> Option<String> {
+    report
+        .key_ids
+        .as_ref()
+        .map(|ids| serde_json::to_string(ids).expect("a list of numbers is JSON"))
+}
+
+// The text each value has in the schema's CHECK constraints.
+
+fn state_text(state: FlagState) -> &'static str {
+    match state {
+        FlagState::Off => "off",
+        FlagState::OnTrial => "on_trial",
+        FlagState::Confirmed => "confirmed",
+        FlagState::Reverted => "reverted",
+    }
+}
+
+fn state_from(text: &str) -> FlagState {
+    match text {
+        "off" => FlagState::Off,
+        "on_trial" => FlagState::OnTrial,
+        "confirmed" => FlagState::Confirmed,
+        "reverted" => FlagState::Reverted,
+        other => unreachable!("the schema refuses flag state {other:?}"),
+    }
+}
+
+fn revert_reason_text(reason: RevertReason) -> &'static str {
+    match reason {
+        RevertReason::Reset => "reset",
+        RevertReason::Failure => "failure",
+        RevertReason::LostContact => "lost_contact",
+    }
+}
+
+fn revert_reason_from(text: &str) -> RevertReason {
+    match text {
+        "reset" => RevertReason::Reset,
+        "failure" => RevertReason::Failure,
+        "lost_contact" => RevertReason::LostContact,
+        other => unreachable!("the schema refuses revert reason {other:?}"),
+    }
+}
+
+fn refusal_text(reason: RefusalReason) -> &'static str {
+    match reason {
+        RefusalReason::Signature => "signature",
+        RefusalReason::Device => "device",
+        RefusalReason::Older => "older",
+        RefusalReason::TooLarge => "too_large",
+        RefusalReason::Version => "version",
+        RefusalReason::Malformed => "malformed",
+    }
+}
+
+fn refusal_from(text: &str) -> RefusalReason {
+    match text {
+        "signature" => RefusalReason::Signature,
+        "device" => RefusalReason::Device,
+        "older" => RefusalReason::Older,
+        "too_large" => RefusalReason::TooLarge,
+        "version" => RefusalReason::Version,
+        "malformed" => RefusalReason::Malformed,
+        other => unreachable!("the schema refuses refusal reason {other:?}"),
+    }
+}

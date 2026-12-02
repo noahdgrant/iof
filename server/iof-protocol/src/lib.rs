@@ -1,3 +1,4 @@
-//! IoF's messages, the flag set and the report, and their signing.
-//!
-//! Both are defined in `protocol/iof.cddl`. This crate is empty until that file exists.
+//! IoF's messages, the flag set and the report, as `protocol/iof.cddl` defines them.
+//! See `design/protocol/v1.1.md`.
+
+pub mod report;
