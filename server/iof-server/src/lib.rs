@@ -1,6 +1,7 @@
 //! The IoF server: it holds flags, groups, settings and each device's reported state.
 //! See `design/server/v1.1.md`.
 
+pub mod api;
 pub mod config;
 pub mod database;
 pub mod keys;

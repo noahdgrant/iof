@@ -56,6 +56,7 @@ fn a_certificate_and_key_serve_https() {
                 path: PathBuf::from("signing.pem"),
                 key_id: 1,
             },
+            restore_on_lift: false,
         }
     );
 }
@@ -65,6 +66,18 @@ fn insecure_http_serves_plain_http() {
     let config = load(&format!("{BASE}insecure_http = true\n")).unwrap();
 
     assert_eq!(config.transport, Transport::Http);
+}
+
+#[test]
+fn restore_on_lift_is_off_unless_the_file_sets_it() {
+    let default = load(&format!("{BASE}insecure_http = true\n")).unwrap();
+    let set = load(&format!(
+        "{BASE}insecure_http = true\nrestore_on_lift = true\n"
+    ))
+    .unwrap();
+
+    assert!(!default.restore_on_lift);
+    assert!(set.restore_on_lift);
 }
 
 #[test]

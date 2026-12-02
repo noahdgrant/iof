@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use iof_server::{config::Config, database, keys, server};
+use iof_server::{api, config::Config, database, keys, server};
 
 /// The IoF server.
 ///
@@ -136,11 +136,7 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
 fn init(config: &Path, name: &str) -> Result<(), String> {
     let config = Config::load(config)?;
     let _lock = database::lock(&config.database)?;
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map_err(|error| format!("the clock is before 1970: {error}"))?
-        .as_millis();
-    let now = i64::try_from(now).map_err(|_| "the clock is out of range".to_string())?;
+    let now = api::system_time();
     let token = runtime()?.block_on(async {
         database::migrate(&config.database).await?;
         let mut connection = database::open(&config.database).await?;

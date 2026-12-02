@@ -423,7 +423,7 @@ fn key_ids(report: &Report) -> Option<String> {
 
 // The text each value has in the schema's CHECK constraints.
 
-fn state_text(state: FlagState) -> &'static str {
+pub(crate) fn state_text(state: FlagState) -> &'static str {
     match state {
         FlagState::Off => "off",
         FlagState::OnTrial => "on_trial",
@@ -442,7 +442,7 @@ fn state_from(text: &str) -> FlagState {
     }
 }
 
-fn revert_reason_text(reason: RevertReason) -> &'static str {
+pub(crate) fn revert_reason_text(reason: RevertReason) -> &'static str {
     match reason {
         RevertReason::Reset => "reset",
         RevertReason::Failure => "failure",
@@ -459,7 +459,7 @@ fn revert_reason_from(text: &str) -> RevertReason {
     }
 }
 
-fn refusal_text(reason: RefusalReason) -> &'static str {
+pub(crate) fn refusal_text(reason: RefusalReason) -> &'static str {
     match reason {
         RefusalReason::Signature => "signature",
         RefusalReason::Device => "device",
