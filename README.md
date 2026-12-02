@@ -1,3 +1,5 @@
+<img src="docs/logo/iof-logo.svg" alt="IoF logo: a chip with a power symbol whose bar is a flag" width="96">
+
 # IoF (Internet of Flags)
 
 Feature flags for IoT devices.
