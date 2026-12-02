@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Checks that the documents agree with each other:
+# Checks that the documents agree with each other, and builds and tests the C agent core:
 # every requirement ID that a document cites exists, and every relative link resolves.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -30,3 +30,12 @@ if problems:
 print(f'documents agree: {len(known)} requirements, {len(documents)} documents')
 PY
 scripts/check-schema.sh
+
+# The C agent core: no Zephyr in it, then a plain build and test on Linux.
+scripts/test-check-core-no-zephyr.sh
+scripts/check-core-no-zephyr.sh agent/core
+build="$(mktemp -d)"
+trap 'rm -rf "$build"' EXIT
+cmake -S agent -B "$build" -DCMAKE_BUILD_TYPE=Debug
+cmake --build "$build"
+CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build" --target test

@@ -2,14 +2,14 @@
 
 How to run and verify the repository. Read by `ns-verify`.
 
-The checks are in `.nightshift/check`: it runs `scripts/check.sh`, which fails when a document cites a requirement ID that `requirements/iof/v1.md` does not define, or links to a file that is not there. Each part adds its own checks to that script in the change that adds the part.
+The checks are in `.nightshift/check`: it runs `scripts/check.sh`, which fails when a document cites a requirement ID that `requirements/iof/v1.md` does not define, or links to a file that is not there. It also fails when `agent/core` uses Zephyr (`scripts/check-core-no-zephyr.sh`, tested by `scripts/test-check-core-no-zephyr.sh`), or when a plain CMake build and test of `agent` fails. Each part adds its own checks to that script in the change that adds the part.
 
 ## Build and run the change
 
 Most of the code is not written yet, so a unit usually changes documents or adds the first code for a part. When the code exists:
 
 - **Server and tool**: build and test with `cargo` from the server's folder. Run the server against a throwaway SQLite file and a key file made for the test, and call it the way an operator or a connector would, with the `iof` tool or `curl`. A signing service is faked by a small local program.
-- **Agent core**: a plain CMake build and test on Linux, with the Linux test platform. The platform can cut power at any storage write and force a crash, so use it to show that a set applies whole or not at all and that the right flags revert.
+- **Agent core**: `scripts/check.sh` already runs a plain CMake build and test on Linux (`cmake -S agent -B <dir>`), with the Linux test platform. The platform can cut power at any storage write and force a crash, so use it to show that a set applies whole or not at all and that the right flags revert.
 - **Zephyr package**: build for `native_sim` with a Zephyr 4.3 workspace and run the same tests through the Zephyr platform layer. The workspace lives outside this repository; see "Zephyr workspace" below.
 - **End to end**: the server, the reference connector and the agent on `native_sim`.
 

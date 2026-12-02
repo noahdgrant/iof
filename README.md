@@ -4,7 +4,7 @@ Feature flags for IoT devices.
 
 IoF lets you turn new firmware behaviour on and off on devices you can't easily reach. It was designed for devices that sleep, connect over metered links, run firmware of many versions at once, and can't be fixed by hand when a change goes wrong.
 
-**Status: the design is approved and nothing is built yet.** The requirements and four designs are in this repository, and the work is tracked in [issues](https://github.com/noahdgrant/iof/issues) under the MVP milestone.
+**Status: the design is approved and the build has begun: the agent core skeleton and its Linux port exist, and the rest is not built yet.** The requirements and four designs are in this repository, and the work is tracked in [issues](https://github.com/noahdgrant/iof/issues) under the MVP milestone.
 
 ## What it does
 
@@ -25,7 +25,7 @@ flowchart LR
     C <--> D[Device: IoF agent]
 ```
 
-| Part | Language | Planned folder |
+| Part | Language | Folder |
 |---|---|---|
 | IoF server and `iof` command-line tool | Rust | `server` |
 | Device agent core, portable | C | `agent/core` |
