@@ -1,6 +1,7 @@
 # The firmware that builds the core names its flag header (IOF_FLAGS_HEADER) and its
 # contact settings; agent/CMakeLists.txt sets the Linux test build's in iof_test_support.
-add_library(iof_core src/platform.c src/iof.c)
+include(sources.cmake)
+add_library(iof_core ${IOF_CORE_SOURCES})
 target_include_directories(iof_core PUBLIC include)
 
 add_executable(core_platform_test test/platform_test.c)
@@ -42,6 +43,10 @@ iof_build_test(no_contact_save "#error \"Define IOF_CONTACT_SAVE_S"
   -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=60 ${iof_core_src})
 iof_build_test(contact_save_at_limit "#error \"IOF_CONTACT_SAVE_S must be shorter"
   -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=60 -DIOF_CONTACT_SAVE_S=60 ${iof_core_src})
+iof_build_test(contact_limit_zero "#error \"IOF_CONTACT_LIMIT_S must be more than 0"
+  -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=0 -DIOF_CONTACT_SAVE_S=-1 ${iof_core_src})
+iof_build_test(contact_save_zero "#error \"IOF_CONTACT_SAVE_S must be more than 0"
+  -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=60 -DIOF_CONTACT_SAVE_S=0 ${iof_core_src})
 iof_build_test(no_flags_header "#error \"Define IOF_FLAGS_HEADER"
   -fsyntax-only ${iof_contact} ${iof_core_src})
 
@@ -54,8 +59,7 @@ iof_build_test(undeclared_flag "undeclared[^\n]*IOF_FLAG_NEW_FILTRE|IOF_FLAG_NEW
 # without a handler must fail to link under each, and live flags must still link (IOF-106).
 # iof_link_tests(<name> <compiler args>...)
 function(iof_link_tests link)
-  set(src ${iof_core_src} ${CMAKE_CURRENT_SOURCE_DIR}/src/platform.c
-      ${iof_firmware}/no_restart_handler.c)
+  set(src ${IOF_CORE_SOURCES} ${iof_firmware}/no_restart_handler.c)
   iof_build_test(live_flags_without_handler_${link} "" ${ARGN}
     "-DIOF_FLAGS_HEADER=\"live_flags.h\"" ${iof_contact} ${src}
     -o ${CMAKE_CURRENT_BINARY_DIR}/live_flags_without_handler_${link})

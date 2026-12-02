@@ -1,0 +1,11 @@
+common:
+  platform_allow: native_sim
+  integration_platforms:
+    - native_sim
+  tags: iof
+tests:
+  iof.zephyr.platform: {}
+  iof.zephyr.platform.no_contact_limit:
+    extra_configs:
+      - CONFIG_IOF_CONTACT_LIMIT_NEVER=y
+      - CONFIG_IOF_READ_MARKS_IN_FLASH=y
