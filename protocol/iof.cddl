@@ -1,0 +1,59 @@
+; IoF messages: the flag set and the report.
+; Design: design/protocol/v1.1.md. Requirements: IOF-36, IOF-108, IOF-109, IOF-136.
+;
+; The flag set is the payload of a COSE_Sign1 message (ESP256, external
+; authenticated data "iof-flag-set"). The report is unsigned CBOR.
+; Every map ends with `* uint => any`, so a key added in a later minor version
+; stays readable by older software (IOF-109).
+; A defined key keeps its type: each defined entry uses `:`, a cut (RFC 8610),
+; so the wildcard cannot absorb it. The wildcard is not limited to keys above
+; the defined ones, because the cddl tool rejects a bounded key type here.
+; protocol/vectors holds the cases that prove both, run by scripts/check-schema.sh.
+
+flag-set = {
+  0: [major: uint, minor: uint],   ; protocol version
+  1: tstr,                         ; device ID
+  2: uint,                         ; set number, 64-bit
+  3: [* flag],                     ; flags targeted on
+  4: [* tstr],                     ; names of killed flags
+  ? 5: bool,                       ; send a full report
+  * uint => any,
+}
+
+flag = {
+  0: tstr,                         ; name
+  ? 1: [+ limit],                  ; allowed firmware versions
+  ? 2: uint,                       ; revert number to retry
+  * uint => any,
+}
+
+limit = tstr / [min: version / null, max: version / null]   ; exact, or inclusive range
+version = [major: uint, minor: uint, patch: uint]
+
+report = {
+  0: [major: uint, minor: uint],
+  1: tstr,                         ; device ID
+  2: uint,                         ; report sequence number
+  ? 3: uint,                       ; held set number, required with a refusal
+  ? 4: full,                       ; present in a full report
+  ? 5: [* state],                  ; every flag if full, otherwise changed ones
+  ? 6: [set: uint, reason: uint],  ; 1 signature, 2 device, 3 older, 4 too large, 5 version, 6 malformed
+  ? 7: [* uint],                   ; key IDs the firmware holds: in a full report, and with reason 1
+  * uint => any,
+}
+
+full = {
+  0: tstr,                         ; firmware version
+  1: tstr,                         ; hardware revision
+  2: [* [name: tstr, restart: bool]],   ; declared flags
+  * uint => any,
+}
+
+state = {
+  0: tstr,                         ; name
+  1: uint,                         ; 0 off, 1 on trial, 2 confirmed, 3 reverted
+  ? 2: bool,                       ; waiting for restart
+  ? 3: uint,                       ; revert reason: 1 reset, 2 failure, 3 lost contact
+  ? 4: uint,                       ; revert number
+  * uint => any,
+}
