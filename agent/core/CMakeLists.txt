@@ -3,6 +3,7 @@
 include(sources.cmake)
 add_library(iof_core ${IOF_CORE_SOURCES})
 target_include_directories(iof_core PUBLIC include)
+target_link_libraries(iof_core PRIVATE zcbor)
 
 add_executable(core_platform_test test/platform_test.c)
 target_link_libraries(core_platform_test PRIVATE iof_core iof_test_support)
@@ -15,6 +16,30 @@ add_test(NAME core_read_before_init COMMAND core_read_before_init_test)
 add_executable(core_firmware_interface_test test/firmware_interface_test.c)
 target_link_libraries(core_firmware_interface_test PRIVATE iof_core iof_linux iof_test_support)
 add_test(NAME core_firmware_interface COMMAND core_firmware_interface_test)
+
+# The flag set check (src/flag_set.h is inside the core, so its tests reach into src).
+set(iof_protocol ${CMAKE_CURRENT_SOURCE_DIR}/../../protocol)
+set(iof_vectors ${iof_protocol}/vectors)
+add_executable(core_flag_set_test test/flag_set_test.c)
+target_include_directories(core_flag_set_test PRIVATE src)
+target_link_libraries(core_flag_set_test PRIVATE iof_core iof_test_support)
+add_test(NAME core_flag_set COMMAND core_flag_set_test ${iof_protocol}/iof.cddl)
+
+# Each shared vector is its own test, so a failure names the vector.
+add_executable(core_flag_set_vector_test test/flag_set_vector_test.c)
+target_include_directories(core_flag_set_vector_test PRIVATE src)
+target_link_libraries(core_flag_set_vector_test PRIVATE iof_core iof_linux iof_test_support)
+file(GLOB iof_signed_vectors ${iof_vectors}/signed-flag-set/*.hex)
+file(GLOB iof_payload_vectors ${iof_vectors}/flag-set/*.hex)
+foreach(vector ${iof_signed_vectors})
+  get_filename_component(name ${vector} NAME_WE)
+  add_test(NAME vector_signed_flag_set_${name}
+    COMMAND core_flag_set_vector_test ${vector} ${iof_vectors}/keys)
+endforeach()
+foreach(vector ${iof_payload_vectors})
+  get_filename_component(name ${vector} NAME_WE)
+  add_test(NAME vector_flag_set_${name} COMMAND core_flag_set_vector_test ${vector})
+endforeach()
 
 # Build tests: each compiles firmware or the core with given settings, and either
 # must build or must fail with the message named (IOF-31, IOF-106, IOF-130, IOF-131).
@@ -59,7 +84,10 @@ iof_build_test(undeclared_flag "undeclared[^\n]*IOF_FLAG_NEW_FILTRE|IOF_FLAG_NEW
 # without a handler must fail to link under each, and live flags must still link (IOF-106).
 # iof_link_tests(<name> <compiler args>...)
 function(iof_link_tests link)
-  set(src ${IOF_CORE_SOURCES} ${iof_firmware}/no_restart_handler.c)
+  # The core decodes with zcbor, so a firmware build of it links the zcbor library
+  # that agent/CMakeLists.txt builds, after the core's sources.
+  set(src ${IOF_CORE_SOURCES} ${iof_firmware}/no_restart_handler.c
+    -I${zcbor_SOURCE_DIR}/include $<TARGET_FILE:zcbor>)
   iof_build_test(live_flags_without_handler_${link} "" ${ARGN}
     "-DIOF_FLAGS_HEADER=\"live_flags.h\"" ${iof_contact} ${src}
     -o ${CMAKE_CURRENT_BINARY_DIR}/live_flags_without_handler_${link})
