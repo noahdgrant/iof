@@ -1,6 +1,6 @@
 # IoF
 
-IoF (Internet of Flags) turns new firmware behaviour on and off on IoT devices. `README.md` says what it is and what state it is in.
+IoF (Internet of Flags) turns new firmware behaviour on and off on IoT devices. `README.md` says what it is. It does not say how far the build has got; the issues under the MVP milestone do. Do not add a status or progress line to it.
 
 - **What is decided**: `requirements/iof/v1.md` says what the MVP must do, and each file under `design/` says how. They are approved and frozen. Change one by writing its next version (`v1.1.md`, `v2.md`) and a line in its `changelog.md`; edit an approved file only to change its Status. Requirement IDs (`IOF-n`) are never renumbered or reused. A design and a commit cite the IDs it answers.
 - **Language**: the words in the Terms section of `requirements/iof/v1.md` (flag set, report, operator, firmware developer, integrator, connector, device server, check-in). Use them in code, docs and issues, and do not copy their definitions elsewhere.
