@@ -1,0 +1,53 @@
+/* The platform interface: everything the agent core needs from the device.
+ * The core calls only these members; a port supplies them (design: agent v1). */
+#ifndef IOF_PLATFORM_H
+#define IOF_PLATFORM_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+/* One piece of a signed message, checked in order without joining the pieces. */
+struct iof_part {
+    const uint8_t *data;
+    size_t len;
+};
+
+/* Every function takes the port's own state as `ctx`. Functions returning int
+ * return 0 on success and a negative value on failure. */
+struct iof_platform {
+    void *ctx;
+
+    /* Numbered records. One write is atomic across a power cut. */
+    int (*store_read)(void *ctx, uint32_t id, void *buf, size_t cap, size_t *len);
+    int (*store_write)(void *ctx, uint32_t id, const void *data, size_t len);
+    int (*store_delete)(void *ctx, uint32_t id);
+    /* Largest record the store takes. */
+    size_t store_record_max;
+
+    /* ECDSA P-256 over the parts in order. Returns 0 only for a valid signature. */
+    int (*verify_p256)(void *ctx, const uint8_t *key, const struct iof_part *parts,
+                       size_t count, const uint8_t *signature);
+
+    /* Memory that keeps its contents across a restart. */
+    void *retained;
+    size_t retained_len;
+
+    /* The crash test; the developer may replace it. */
+    bool (*reset_was_crash)(void *ctx);
+    /* Called once crash reverts are saved, to clear what the test read. */
+    void (*reset_handled)(void *ctx);
+
+    /* Seconds since start. */
+    uint32_t (*uptime_s)(void *ctx);
+
+    /* Guard changes of state. */
+    void (*lock)(void *ctx);
+    void (*unlock)(void *ctx);
+};
+
+/* True when every function and the retained memory are present. The core will
+ * check this when it starts. */
+bool iof_platform_valid(const struct iof_platform *platform);
+
+#endif
