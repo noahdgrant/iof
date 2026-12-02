@@ -20,11 +20,13 @@ impl Workspace {
         self.dir.path().join("iof.db")
     }
 
-    /// Writes a configuration file. `{database}` in `body` becomes the database path.
+    /// Writes a configuration file: `SERVING`, then `body` with `{database}` replaced by
+    /// the database path.
     fn config(&self, body: &str) -> PathBuf {
         let path = self.dir.path().join("iof.toml");
         let database = self.database().display().to_string();
-        std::fs::write(&path, body.replace("{database}", &database)).unwrap();
+        let body = format!("{SERVING}{}", body.replace("{database}", &database));
+        std::fs::write(&path, body).unwrap();
         path
     }
 }
@@ -61,6 +63,10 @@ fn tables(database: &Path) -> Vec<String> {
 
 /// The signer is not opened by `migrate`, so its key file need not exist.
 const SIGNER: &str = "[signer]\nkind = \"file\"\npath = \"signing.pem\"\nkey_id = 1\n";
+
+/// Keys every valid file needs that these tests do not vary.
+const SERVING: &str = "listen = \"127.0.0.1:0\"\ninsecure_http = true\n\
+                       request_timeout_seconds = 30\nrate_limit_requests = 1000\nrate_limit_window_seconds = 60\n";
 
 const VALID: &str = "database = \"{database}\"\nmax_body_bytes = 65536\n";
 
@@ -171,7 +177,7 @@ fn reports_a_database_it_cannot_create() {
 
     assert_eq!(output.status.code(), Some(2));
     assert!(
-        stderr(&output).starts_with("iof-server: cannot open the database"),
+        stderr(&output).starts_with("iof-server: cannot open the lock file"),
         "stderr: {}",
         stderr(&output)
     );

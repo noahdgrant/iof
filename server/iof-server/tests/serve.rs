@@ -1,0 +1,523 @@
+//! `iof-server serve <config>` run as an operator runs it: HTTPS or plain HTTP, the
+//! request size limit, and the lock that keeps a second copy off the same data.
+
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStderr, Command, Output, Stdio};
+use std::sync::Arc;
+
+const BINARY: &str = env!("CARGO_BIN_EXE_iof-server");
+
+/// `serve` does not open the signer yet, so its key file need not exist.
+const SIGNER: &str = "[signer]\nkind = \"file\"\npath = \"signing.pem\"\nkey_id = 1\n";
+
+struct Workspace {
+    dir: tempfile::TempDir,
+}
+
+impl Workspace {
+    fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+
+    /// A configuration on a free port, with `extra` keys for the transport.
+    fn config(&self, extra: &str) -> PathBuf {
+        self.config_with_edge(
+            extra,
+            "request_timeout_seconds = 30\nrate_limit_requests = 1000\n\
+             rate_limit_window_seconds = 60\n",
+        )
+    }
+
+    /// A configuration on a free port, with `extra` keys for the transport and `edge`
+    /// for the request timeout and the rate limit.
+    fn config_with_edge(&self, extra: &str, edge: &str) -> PathBuf {
+        let path = self.path("iof.toml");
+        let body = format!(
+            "listen = \"127.0.0.1:0\"\ndatabase = \"{}\"\nmax_body_bytes = 100\n{edge}{extra}{SIGNER}",
+            self.path("iof.db").display()
+        );
+        std::fs::write(&path, body).unwrap();
+        path
+    }
+
+    /// A self-signed certificate for 127.0.0.1, written as the operator's PEM files.
+    /// Returns the configuration keys that name them and the certificate itself.
+    fn certificate(&self) -> (String, rustls::pki_types::CertificateDer<'static>) {
+        let issued = rcgen::generate_simple_self_signed(["127.0.0.1".to_string()]).unwrap();
+        std::fs::write(self.path("cert.pem"), issued.cert.pem()).unwrap();
+        std::fs::write(self.path("key.pem"), issued.signing_key.serialize_pem()).unwrap();
+        let keys = format!(
+            "tls_cert = \"{}\"\ntls_key = \"{}\"\n",
+            self.path("cert.pem").display(),
+            self.path("key.pem").display()
+        );
+        (keys, issued.cert.der().clone())
+    }
+}
+
+/// A running server, stopped when dropped.
+struct Server {
+    child: Child,
+    address: SocketAddr,
+    stderr: BufReader<ChildStderr>,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// Starts the server and waits for the line that says where it serves.
+fn start(config: &Path, scheme: &str) -> Server {
+    let mut child = Command::new(BINARY)
+        .arg("serve")
+        .arg(config)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let mut line = String::new();
+    stderr.read_line(&mut line).unwrap();
+    let prefix = format!("iof-server: serving {scheme}://");
+    let address = line
+        .trim_end()
+        .strip_prefix(&prefix)
+        .unwrap_or_else(|| panic!("unexpected first line: {line:?}"))
+        .parse()
+        .unwrap();
+    Server {
+        child,
+        address,
+        stderr,
+    }
+}
+
+impl Server {
+    /// Stops the server and returns what it wrote on stderr after the "serving" line.
+    fn stop(&mut self) -> String {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        let mut rest = String::new();
+        self.stderr.read_to_string(&mut rest).unwrap();
+        rest
+    }
+}
+
+fn run(args: &[&Path]) -> Output {
+    Command::new(BINARY).args(args).output().unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).unwrap()
+}
+
+/// Sends `request` and returns the whole response, or what arrived before the server
+/// closed the connection.
+fn exchange(mut stream: impl Read + Write, request: &str) -> String {
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut response = Vec::new();
+    let _ = stream.read_to_end(&mut response);
+    String::from_utf8_lossy(&response).into_owned()
+}
+
+const GET: &str = "GET / HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n";
+
+fn post(length: usize) -> String {
+    format!(
+        "POST / HTTP/1.1\r\nHost: iof\r\nConnection: close\r\nContent-Length: {length}\r\n\r\n{}",
+        "x".repeat(length)
+    )
+}
+
+fn status_line(response: &str) -> &str {
+    response.lines().next().unwrap_or("")
+}
+
+#[test]
+fn insecure_http_serves_plain_http() {
+    let workspace = Workspace::new();
+    let server = start(&workspace.config("insecure_http = true\n"), "http");
+
+    let response = exchange(TcpStream::connect(server.address).unwrap(), GET);
+
+    assert_eq!(status_line(&response), "HTTP/1.1 404 Not Found");
+}
+
+#[test]
+fn a_certificate_serves_https_and_nothing_in_plain() {
+    let workspace = Workspace::new();
+    let (keys, certificate) = workspace.certificate();
+    let server = start(&workspace.config(&keys), "https");
+
+    let mut roots = rustls::RootCertStore::empty();
+    roots.add(certificate).unwrap();
+    let client = rustls::ClientConfig::builder_with_provider(Arc::new(
+        rustls::crypto::ring::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .unwrap()
+    .with_root_certificates(roots)
+    .with_no_client_auth();
+    let connection =
+        rustls::ClientConnection::new(Arc::new(client), "127.0.0.1".try_into().unwrap()).unwrap();
+    let tls = rustls::StreamOwned::new(connection, TcpStream::connect(server.address).unwrap());
+
+    assert_eq!(status_line(&exchange(tls, GET)), "HTTP/1.1 404 Not Found");
+
+    let plain = exchange(TcpStream::connect(server.address).unwrap(), GET);
+    assert!(
+        !plain.starts_with("HTTP/"),
+        "plain HTTP answered: {plain:?}"
+    );
+}
+
+#[test]
+fn a_body_over_max_body_bytes_is_refused() {
+    let workspace = Workspace::new();
+    let server = start(&workspace.config("insecure_http = true\n"), "http");
+
+    let over = exchange(TcpStream::connect(server.address).unwrap(), &post(101));
+    let at = exchange(TcpStream::connect(server.address).unwrap(), &post(100));
+
+    assert_eq!(status_line(&over), "HTTP/1.1 413 Payload Too Large");
+    assert_eq!(status_line(&at), "HTTP/1.1 404 Not Found");
+}
+
+#[test]
+fn a_second_copy_on_the_same_data_is_refused() {
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\n");
+    let _first = start(&config, "http");
+    let refusal = format!(
+        "iof-server: another iof-server is using {}: {} is locked\n",
+        workspace.path("iof.db").display(),
+        workspace.path("iof.db.lock").display()
+    );
+
+    let second = run(&[Path::new("serve"), &config]);
+    let migrate = run(&[Path::new("migrate"), &config]);
+
+    assert_eq!(second.status.code(), Some(2));
+    assert_eq!(stderr(&second), refusal);
+    assert_eq!(migrate.status.code(), Some(2));
+    assert_eq!(stderr(&migrate), refusal);
+}
+
+#[test]
+fn the_lock_is_released_when_the_server_stops() {
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\n");
+    drop(start(&config, "http"));
+
+    let migrate = run(&[Path::new("migrate"), &config]);
+
+    assert_eq!(
+        migrate.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr(&migrate)
+    );
+}
+
+#[test]
+fn a_certificate_it_cannot_read_is_reported() {
+    let workspace = Workspace::new();
+    let (keys, _) = workspace.certificate();
+    std::fs::remove_file(workspace.path("cert.pem")).unwrap();
+
+    let output = run(&[Path::new("serve"), &workspace.config(&keys)]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).starts_with(&format!(
+            "iof-server: cannot read the TLS certificate {}:",
+            workspace.path("cert.pem").display()
+        )),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn a_key_that_is_not_pem_is_reported() {
+    let workspace = Workspace::new();
+    let (keys, _) = workspace.certificate();
+    std::fs::write(workspace.path("key.pem"), "not a key").unwrap();
+
+    let output = run(&[Path::new("serve"), &workspace.config(&keys)]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).starts_with(&format!(
+            "iof-server: cannot read the TLS key {}:",
+            workspace.path("key.pem").display()
+        )),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn a_key_that_does_not_match_the_certificate_is_reported() {
+    let workspace = Workspace::new();
+    let (keys, _) = workspace.certificate();
+    let other = rcgen::KeyPair::generate().unwrap();
+    std::fs::write(workspace.path("key.pem"), other.serialize_pem()).unwrap();
+
+    let output = run(&[Path::new("serve"), &workspace.config(&keys)]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).starts_with(&format!(
+            "iof-server: the TLS certificate {} and key {} do not make a usable pair:",
+            workspace.path("cert.pem").display(),
+            workspace.path("key.pem").display()
+        )),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn an_address_in_use_is_reported() {
+    let taken = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = taken.local_addr().unwrap();
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\n");
+    let body = std::fs::read_to_string(&config)
+        .unwrap()
+        .replace("127.0.0.1:0", &address.to_string());
+    std::fs::write(&config, body).unwrap();
+
+    let output = run(&[Path::new("serve"), &config]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).starts_with(&format!("iof-server: cannot listen on {address}:")),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn it_will_not_start_without_max_body_bytes() {
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\n");
+    let body = std::fs::read_to_string(&config)
+        .unwrap()
+        .replace("max_body_bytes = 100\n", "");
+    std::fs::write(&config, body).unwrap();
+
+    let output = run(&[Path::new("serve"), &config]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("missing field `max_body_bytes`"),
+        "stderr: {}",
+        stderr(&output)
+    );
+    assert!(!workspace.path("iof.db").exists());
+}
+
+/// The tables the migrations made, by name.
+fn tables(database: &Path) -> Vec<String> {
+    use sqlx::Connection;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let url = format!("sqlite://{}?mode=ro", database.display());
+            let mut connection = sqlx::SqliteConnection::connect(&url).await.unwrap();
+            sqlx::query_scalar(
+                "SELECT name FROM sqlite_schema WHERE type = 'table' \
+                 AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_sqlx_%' ORDER BY name",
+            )
+            .fetch_all(&mut connection)
+            .await
+            .unwrap()
+        })
+}
+
+#[test]
+fn serve_applies_the_migrations_first() {
+    let workspace = Workspace::new();
+    let _server = start(&workspace.config("insecure_http = true\n"), "http");
+
+    assert_eq!(
+        tables(&workspace.path("iof.db")),
+        [
+            "api_keys",
+            "change_log",
+            "device_flags",
+            "device_sets",
+            "devices",
+            "flag_limits",
+            "flags",
+            "group_devices",
+            "groups",
+            "kills",
+            "meta",
+            "retries",
+            "settings",
+        ]
+    );
+}
+
+#[test]
+fn serve_stops_when_migration_fails() {
+    let workspace = Workspace::new();
+    std::fs::create_dir(workspace.path("iof.db")).unwrap();
+    let mut child = Command::new(BINARY)
+        .arg("serve")
+        .arg(workspace.config("insecure_http = true\n"))
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // A server that started anyway is killed when this guard drops, so the test fails
+    // instead of waiting on it.
+    struct Kill(Child);
+    impl Drop for Kill {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+    let mut stderr = BufReader::new(child.stderr.take().unwrap());
+    let mut child = Kill(child);
+
+    let mut line = String::new();
+    stderr.read_line(&mut line).unwrap();
+
+    assert!(
+        line.starts_with(&format!(
+            "iof-server: cannot open the database {}:",
+            workspace.path("iof.db").display()
+        )),
+        "first line: {line:?}"
+    );
+    assert_eq!(child.0.wait().unwrap().code(), Some(2));
+}
+
+#[test]
+fn each_request_is_logged_with_its_peer_and_status() {
+    let workspace = Workspace::new();
+    let mut server = start(&workspace.config("insecure_http = true\n"), "http");
+    let stream = TcpStream::connect(server.address).unwrap();
+    let peer = stream.local_addr().unwrap();
+
+    exchange(
+        stream,
+        "GET /v1/flags?key=secret HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n",
+    );
+
+    assert_eq!(
+        server.stop(),
+        format!("iof-server: {peer} GET /v1/flags 404\n")
+    );
+}
+
+#[test]
+fn requests_over_the_rate_limit_are_refused() {
+    let workspace = Workspace::new();
+    let config = workspace.config_with_edge(
+        "insecure_http = true\n",
+        "request_timeout_seconds = 30\nrate_limit_requests = 2\n\
+         rate_limit_window_seconds = 3600\n",
+    );
+    let mut server = start(&config, "http");
+
+    let statuses: Vec<String> = (0..3)
+        .map(|_| {
+            let response = exchange(TcpStream::connect(server.address).unwrap(), GET);
+            status_line(&response).to_string()
+        })
+        .collect();
+
+    assert_eq!(
+        statuses,
+        [
+            "HTTP/1.1 404 Not Found",
+            "HTTP/1.1 404 Not Found",
+            "HTTP/1.1 429 Too Many Requests",
+        ]
+    );
+    let logged = server.stop();
+    assert_eq!(
+        logged
+            .lines()
+            .map(|line| line.rsplit(' ').next().unwrap())
+            .collect::<Vec<_>>(),
+        ["404", "404", "429"],
+        "{logged}"
+    );
+}
+
+#[test]
+fn a_request_that_stalls_is_cut_off() {
+    let workspace = Workspace::new();
+    let config = workspace.config_with_edge(
+        "insecure_http = true\n",
+        "request_timeout_seconds = 1\nrate_limit_requests = 1000\n\
+         rate_limit_window_seconds = 60\n",
+    );
+    let server = start(&config, "http");
+    let mut stream = TcpStream::connect(server.address).unwrap();
+    // Only a guard: the server closes the connection long before this.
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
+        .unwrap();
+
+    stream
+        .write_all(b"GET / HTTP/1.1\r\nHost: iof\r\n")
+        .unwrap();
+    let mut response = Vec::new();
+    let read = stream.read_to_end(&mut response);
+
+    assert!(
+        read.is_ok(),
+        "the server kept the connection open: {read:?}"
+    );
+    let response = String::from_utf8_lossy(&response);
+    assert!(
+        response.is_empty() || status_line(&response) == "HTTP/1.1 408 Request Timeout",
+        "{response:?}"
+    );
+}
+
+#[test]
+fn a_tls_handshake_that_stalls_is_cut_off() {
+    let workspace = Workspace::new();
+    let (keys, _) = workspace.certificate();
+    let config = workspace.config_with_edge(
+        &keys,
+        "request_timeout_seconds = 1\nrate_limit_requests = 1000\n\
+         rate_limit_window_seconds = 60\n",
+    );
+    let server = start(&config, "https");
+    let mut stream = TcpStream::connect(server.address).unwrap();
+    // Only a guard: axum-server's own handshake timeout is 10 seconds, the configured
+    // one is 1.
+    stream
+        .set_read_timeout(Some(std::time::Duration::from_secs(5)))
+        .unwrap();
+
+    let mut response = Vec::new();
+    let read = stream.read_to_end(&mut response);
+
+    assert!(
+        read.is_ok(),
+        "the server kept the connection open: {read:?}"
+    );
+    assert_eq!(response, b"");
+}

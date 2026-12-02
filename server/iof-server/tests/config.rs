@@ -1,23 +1,169 @@
-//! The `[signer]` table of the configuration file.
+//! The configuration file: how the server serves (HTTPS with the operator's certificate,
+//! or plain HTTP only when the file switches it on), its limits, and the `[signer]` table.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
-use iof_server::config::{Config, SignerConfig};
+use iof_server::config::{Config, RateLimit, SignerConfig, Transport};
 
-fn load(body: &str) -> Result<Config, String> {
+/// Writes `body` to a configuration file and loads it.
+fn load_file(body: &str) -> Result<Config, String> {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("iof.toml");
-    std::fs::write(
-        &path,
-        format!("database = \"iof.db\"\nmax_body_bytes = 65536\n{body}"),
-    )
+    std::fs::write(&path, body).unwrap();
+    Config::load(&path).map_err(|message| message.replace(&path.display().to_string(), "FILE"))
+}
+
+/// Loads `top`, the keys above the tables, followed by a file signer.
+fn load(top: &str) -> Result<Config, String> {
+    load_file(&format!("{top}{SIGNER}"))
+}
+
+/// Loads a valid plain HTTP file whose `[signer]` table is `signer`.
+fn load_signer(signer: &str) -> Result<Config, String> {
+    load_file(&format!("{BASE}insecure_http = true\n{signer}"))
+}
+
+const SIGNER: &str = "[signer]\nkind = \"file\"\npath = \"signing.pem\"\nkey_id = 1\n";
+
+const BASE: &str = "listen = \"127.0.0.1:8443\"\ndatabase = \"iof.db\"\nmax_body_bytes = 65536\n\
+                    request_timeout_seconds = 30\nrate_limit_requests = 600\n\
+                    rate_limit_window_seconds = 60\n";
+
+#[test]
+fn a_certificate_and_key_serve_https() {
+    let config = load(&format!(
+        "{BASE}tls_cert = \"/etc/iof/cert.pem\"\ntls_key = \"/etc/iof/key.pem\"\n"
+    ))
     .unwrap();
-    Config::load(&path)
+
+    assert_eq!(
+        config,
+        Config {
+            listen: "127.0.0.1:8443".parse().unwrap(),
+            database: PathBuf::from("iof.db"),
+            max_body_bytes: 65536,
+            request_timeout: Duration::from_secs(30),
+            rate_limit: RateLimit {
+                requests: 600,
+                window: Duration::from_secs(60),
+            },
+            transport: Transport::Https {
+                cert: PathBuf::from("/etc/iof/cert.pem"),
+                key: PathBuf::from("/etc/iof/key.pem"),
+            },
+            signer: SignerConfig::File {
+                path: PathBuf::from("signing.pem"),
+                key_id: 1,
+            },
+        }
+    );
+}
+
+#[test]
+fn insecure_http_serves_plain_http() {
+    let config = load(&format!("{BASE}insecure_http = true\n")).unwrap();
+
+    assert_eq!(config.transport, Transport::Http);
+}
+
+#[test]
+fn neither_tls_nor_insecure_http_is_refused() {
+    let refusal = "FILE has no tls_cert and tls_key: set them to serve HTTPS, \
+                   or set insecure_http = true to serve plain HTTP";
+
+    assert_eq!(load(BASE), Err(refusal.to_string()));
+    assert_eq!(
+        load(&format!("{BASE}insecure_http = false\n")),
+        Err(refusal.to_string())
+    );
+}
+
+#[test]
+fn half_a_certificate_is_refused() {
+    assert_eq!(
+        load(&format!("{BASE}tls_cert = \"cert.pem\"\n")),
+        Err("FILE sets tls_cert without tls_key".to_string())
+    );
+    assert_eq!(
+        load(&format!("{BASE}tls_key = \"key.pem\"\n")),
+        Err("FILE sets tls_key without tls_cert".to_string())
+    );
+}
+
+#[test]
+fn tls_and_insecure_http_together_are_refused() {
+    assert_eq!(
+        load(&format!(
+            "{BASE}tls_cert = \"cert.pem\"\ntls_key = \"key.pem\"\ninsecure_http = true\n"
+        )),
+        Err("FILE sets both tls_cert and insecure_http = true: choose one".to_string())
+    );
+}
+
+#[test]
+fn max_body_bytes_has_no_default() {
+    let error = load("listen = \"127.0.0.1:8443\"\ndatabase = \"iof.db\"\ninsecure_http = true\n")
+        .unwrap_err();
+
+    assert!(error.contains("missing field `max_body_bytes`"), "{error}");
+}
+
+#[test]
+fn listen_has_no_default() {
+    let error =
+        load("database = \"iof.db\"\nmax_body_bytes = 1\ninsecure_http = true\n").unwrap_err();
+
+    assert!(error.contains("missing field `listen`"), "{error}");
+}
+
+#[test]
+fn the_edge_limits_have_no_default() {
+    for key in [
+        "request_timeout_seconds",
+        "rate_limit_requests",
+        "rate_limit_window_seconds",
+    ] {
+        let body: String = format!("{BASE}insecure_http = true\n")
+            .lines()
+            .filter(|line| !line.starts_with(key))
+            .map(|line| format!("{line}\n"))
+            .collect();
+
+        let error = load(&body).unwrap_err();
+
+        assert!(error.contains(&format!("missing field `{key}`")), "{error}");
+    }
+}
+
+#[test]
+fn an_edge_limit_of_zero_is_refused() {
+    for key in [
+        "request_timeout_seconds",
+        "rate_limit_requests",
+        "rate_limit_window_seconds",
+    ] {
+        let body: String = format!("{BASE}insecure_http = true\n")
+            .lines()
+            .map(|line| {
+                if line.starts_with(key) {
+                    format!("{key} = 0\n")
+                } else {
+                    format!("{line}\n")
+                }
+            })
+            .collect();
+
+        let error = load(&body).unwrap_err();
+
+        assert!(error.contains("expected a nonzero u64"), "{key}: {error}");
+    }
 }
 
 #[test]
 fn reads_a_file_signer() {
-    let config = load("[signer]\nkind = \"file\"\npath = \"/etc/iof/signing.pem\"\nkey_id = 2\n");
+    let config =
+        load_signer("[signer]\nkind = \"file\"\npath = \"/etc/iof/signing.pem\"\nkey_id = 2\n");
 
     assert_eq!(
         config.unwrap().signer,
@@ -30,7 +176,7 @@ fn reads_a_file_signer() {
 
 #[test]
 fn reads_a_service_signer() {
-    let config = load(
+    let config = load_signer(
         "[signer]\nkind = \"service\"\nurl = \"https://signer.example\"\n\
          credential_file = \"/etc/iof/signer.credential\"\ntimeout_ms = 5000\n",
     );
@@ -47,7 +193,7 @@ fn reads_a_service_signer() {
 
 #[test]
 fn refuses_a_credential_written_in_the_configuration() {
-    let error = load(
+    let error = load_signer(
         "[signer]\nkind = \"service\"\nurl = \"https://signer.example\"\n\
          credential = \"secret\"\ntimeout_ms = 5000\n",
     )
@@ -58,7 +204,7 @@ fn refuses_a_credential_written_in_the_configuration() {
 
 #[test]
 fn refuses_a_service_signer_without_a_timeout() {
-    let error = load(
+    let error = load_signer(
         "[signer]\nkind = \"service\"\nurl = \"https://signer.example\"\n\
          credential_file = \"c\"\n",
     )
@@ -69,22 +215,79 @@ fn refuses_a_service_signer_without_a_timeout() {
 
 #[test]
 fn refuses_a_configuration_without_a_signer() {
-    let error = load("").unwrap_err();
+    let error = load_signer("").unwrap_err();
 
     assert!(error.contains("missing field `signer`"), "{error}");
 }
 
 #[test]
 fn refuses_an_unknown_kind_of_signer() {
-    let error = load("[signer]\nkind = \"vault\"\n").unwrap_err();
+    let error = load_signer("[signer]\nkind = \"vault\"\n").unwrap_err();
 
     assert!(error.contains("unknown variant `vault`"), "{error}");
 }
 
 #[test]
 fn refuses_an_unknown_key_in_the_signer() {
-    let error =
-        load("[signer]\nkind = \"file\"\npath = \"k.pem\"\nkey_id = 2\nkeyid = 3\n").unwrap_err();
+    let error = load_signer("[signer]\nkind = \"file\"\npath = \"k.pem\"\nkey_id = 2\nkeyid = 3\n")
+        .unwrap_err();
 
     assert!(error.contains("unknown field `keyid`"), "{error}");
+}
+
+/// The newest server design: the `design/server/v<major>[.<minor>].md` with the highest
+/// version.
+fn newest_server_design() -> (PathBuf, String) {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/server");
+    let version = |path: &Path| -> Option<(u32, u32)> {
+        let stem = path
+            .file_name()?
+            .to_str()?
+            .strip_prefix('v')?
+            .strip_suffix(".md")?;
+        let (major, minor) = stem.split_once('.').unwrap_or((stem, "0"));
+        Some((major.parse().ok()?, minor.parse().ok()?))
+    };
+    let newest = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter_map(|path| Some((version(&path)?, path)))
+        .max()
+        .unwrap()
+        .1;
+    let text = std::fs::read_to_string(&newest).unwrap();
+    (newest, text)
+}
+
+/// The keys the `### Configuration` table names: each `code` word in its first column.
+fn design_keys(design: &str) -> Vec<String> {
+    let section = design.split("\n### Configuration\n").nth(1).unwrap();
+    let section = section.split("\n#").next().unwrap();
+    section
+        .lines()
+        .filter_map(|line| line.strip_prefix('|'))
+        .filter_map(|row| row.split('|').next())
+        .flat_map(|cell| cell.split('`').skip(1).step_by(2).map(str::to_owned))
+        .collect()
+}
+
+/// Every key the server reads is in the newest server design's configuration table, so
+/// an operator who writes the file from the design can write a file the server takes.
+/// The keys come from the server's own refusal of an unknown key, which lists them all.
+#[test]
+fn every_config_key_is_in_the_design() {
+    let refusal = load(&format!("{BASE}insecure_http = true\nnot_a_key = 1\n")).unwrap_err();
+    let expected = refusal.split("expected one of ").nth(1).unwrap();
+    let read: Vec<&str> = expected.split('`').skip(1).step_by(2).collect();
+    let (design, text) = newest_server_design();
+    let documented = design_keys(&text);
+
+    let missing: Vec<&str> = read
+        .iter()
+        .copied()
+        .filter(|key| !documented.iter().any(|documented| documented == key))
+        .collect();
+
+    assert!(read.contains(&"listen"), "keys read: {read:?}");
+    assert_eq!(missing, Vec::<&str>::new(), "not in {}", design.display());
 }
