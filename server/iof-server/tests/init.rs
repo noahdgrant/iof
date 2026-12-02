@@ -25,7 +25,9 @@ impl Workspace {
     fn config(&self) -> PathBuf {
         let path = self.dir.path().join("iof.toml");
         let body = format!(
-            "database = \"{}\"\nmax_body_bytes = 65536\n[signer]\nkind = \"file\"\npath = \"/etc/iof/signing.pem\"\nkey_id = 2\n",
+            "listen = \"127.0.0.1:0\"\ninsecure_http = true\ndatabase = \"{}\"\nmax_body_bytes = 65536\n\
+             request_timeout_seconds = 30\nrate_limit_requests = 1000\nrate_limit_window_seconds = 60\n\
+             [signer]\nkind = \"file\"\npath = \"/etc/iof/signing.pem\"\nkey_id = 2\n",
             self.database().display()
         );
         std::fs::write(&path, body).unwrap();
@@ -168,4 +170,32 @@ fn refuses_an_empty_name() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(text(&output.stdout), "");
     assert_eq!(text(&output.stderr), "iof-server: a key needs a name\n");
+}
+
+#[test]
+fn refuses_while_the_server_holds_the_lock() {
+    let workspace = Workspace::new();
+    let config = workspace.config();
+    let lock = database::lock(&workspace.database()).unwrap();
+
+    let output = init(&config, "alice");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(text(&output.stdout), "");
+    assert_eq!(
+        text(&output.stderr),
+        format!(
+            "iof-server: another iof-server is using {}: {}.lock is locked\n",
+            workspace.database().display(),
+            workspace.database().display()
+        )
+    );
+    drop(lock);
+    let after = init(&config, "bob");
+    assert_eq!(
+        after.status.code(),
+        Some(0),
+        "the refused init created an operator key: {}",
+        text(&after.stderr)
+    );
 }

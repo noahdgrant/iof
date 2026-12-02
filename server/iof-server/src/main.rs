@@ -1,14 +1,14 @@
 //! `iof-server`, the IoF server program.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use iof_server::{config::Config, database, keys};
+use iof_server::{config::Config, database, keys, server};
 
 /// The IoF server.
 ///
-/// Example: iof-server init /etc/iof/iof.toml alice
+/// Example: iof-server serve /etc/iof/iof.toml
 ///
 /// Exit codes: 0 it did what was asked, 2 it could not (the reason is on stderr).
 #[derive(Parser)]
@@ -20,6 +20,42 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
+    /// Serve the APIs, over HTTPS or, when the configuration says so, plain HTTP.
+    ///
+    /// Applies any migrations the database lacks first. It refuses to start while another
+    /// iof-server holds the lock next to the database. Once listening it prints
+    /// "iof-server: serving <scheme>://<address>" on stderr.
+    ///
+    /// Example: iof-server serve /etc/iof/iof.toml
+    Serve {
+        /// The configuration file, in TOML.
+        config: PathBuf,
+    },
+    /// Write a consistent copy of the database to a new file, while the server runs or not.
+    ///
+    /// It refuses a file that already holds data. To restore it, use iof-server restore.
+    ///
+    /// Example: iof-server backup /etc/iof/iof.toml /var/backups/iof.db
+    Backup {
+        /// The configuration file, in TOML.
+        config: PathBuf,
+        /// The file to write the copy to.
+        path: PathBuf,
+    },
+    /// Put a backup in place of the database. Stop the server first.
+    ///
+    /// It brings back the state at the time of the backup and loses every later action,
+    /// kills included. It refuses a file that is not a whole backup of an IoF database,
+    /// while another iof-server holds the lock, and while a journal is left beside the
+    /// database by a server that stopped during a write.
+    ///
+    /// Example: iof-server restore /etc/iof/iof.toml /var/backups/iof.db
+    Restore {
+        /// The configuration file, in TOML.
+        config: PathBuf,
+        /// The backup to put in place of the database.
+        path: PathBuf,
+    },
     /// Create the database named in the configuration, apply its migrations and exit.
     ///
     /// Safe to run again: it applies only the migrations the database lacks.
@@ -46,6 +82,9 @@ enum Command {
 
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
+        Command::Serve { config } => serve(&config),
+        Command::Backup { config, path } => backup(&config, &path),
+        Command::Restore { config, path } => restore(&config, &path),
         Command::Migrate { config } => migrate(&config),
         Command::Init { config, name } => init(&config, &name),
     };
@@ -58,6 +97,35 @@ fn main() -> ExitCode {
     }
 }
 
+fn serve(config: &Path) -> Result<(), String> {
+    let config = Config::load(config)?;
+    let _lock = database::lock(&config.database)?;
+    runtime()?.block_on(async {
+        database::migrate(&config.database).await?;
+        server::serve(&config, |scheme, address| {
+            eprintln!("iof-server: serving {scheme}://{address}");
+        })
+        .await
+    })
+}
+
+fn migrate(config: &Path) -> Result<(), String> {
+    let config = Config::load(config)?;
+    let _lock = database::lock(&config.database)?;
+    runtime()?.block_on(database::migrate(&config.database))
+}
+
+fn backup(config: &Path, path: &Path) -> Result<(), String> {
+    let config = Config::load(config)?;
+    runtime()?.block_on(database::backup(&config.database, path))
+}
+
+fn restore(config: &Path, path: &Path) -> Result<(), String> {
+    let config = Config::load(config)?;
+    let _lock = database::lock(&config.database)?;
+    runtime()?.block_on(database::restore(&config.database, path))
+}
+
 fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
@@ -65,13 +133,9 @@ fn runtime() -> Result<tokio::runtime::Runtime, String> {
         .map_err(|error| format!("cannot start the runtime: {error}"))
 }
 
-fn migrate(config: &std::path::Path) -> Result<(), String> {
+fn init(config: &Path, name: &str) -> Result<(), String> {
     let config = Config::load(config)?;
-    runtime()?.block_on(database::migrate(&config.database))
-}
-
-fn init(config: &std::path::Path, name: &str) -> Result<(), String> {
-    let config = Config::load(config)?;
+    let _lock = database::lock(&config.database)?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_err(|error| format!("the clock is before 1970: {error}"))?
