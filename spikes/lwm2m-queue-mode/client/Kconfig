@@ -1,0 +1,28 @@
+mainmenu "IoF LwM2M Queue Mode spike"
+
+config SPIKE_OBJECT_ID
+	int "Private object ID"
+	range 32769 42768
+	help
+	  The private LwM2M object that carries the flag set and the report.
+	  No default: the firmware developer chooses it.
+
+config SPIKE_SERVER_URI
+	string "LwM2M server URI"
+
+config SPIKE_ENDPOINT
+	string "LwM2M endpoint name"
+	default "iof-spike"
+
+config SPIKE_FLAG_SET_MAX
+	int "Largest flag set the client accepts, in bytes"
+	default 4096
+
+config SPIKE_REPORT_DELAY_S
+	int "Seconds from a complete write to sending the report"
+	default 0
+	help
+	  0 sends at once, inside the Queue Mode listening window. A value longer
+	  than LWM2M_QUEUE_MODE_UPTIME sends after the client has stopped listening.
+
+source "Kconfig.zephyr"
