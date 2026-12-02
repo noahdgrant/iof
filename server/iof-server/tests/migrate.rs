@@ -1,0 +1,170 @@
+//! `iof-server migrate <config>` run as an operator runs it.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use sqlx::{Connection, SqliteConnection};
+
+struct Workspace {
+    dir: tempfile::TempDir,
+}
+
+impl Workspace {
+    fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn database(&self) -> PathBuf {
+        self.dir.path().join("iof.db")
+    }
+
+    /// Writes a configuration file. `{database}` in `body` becomes the database path.
+    fn config(&self, body: &str) -> PathBuf {
+        let path = self.dir.path().join("iof.toml");
+        let database = self.database().display().to_string();
+        std::fs::write(&path, body.replace("{database}", &database)).unwrap();
+        path
+    }
+}
+
+fn migrate(config: &Path) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_iof-server"))
+        .arg("migrate")
+        .arg(config)
+        .output()
+        .unwrap()
+}
+
+fn stderr(output: &Output) -> String {
+    String::from_utf8(output.stderr.clone()).unwrap()
+}
+
+fn tables(database: &Path) -> Vec<String> {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let url = format!("sqlite://{}?mode=ro", database.display());
+            let mut connection = SqliteConnection::connect(&url).await.unwrap();
+            sqlx::query_scalar(
+                "SELECT name FROM sqlite_schema WHERE type = 'table' \
+             AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_sqlx_%' ORDER BY name",
+            )
+            .fetch_all(&mut connection)
+            .await
+            .unwrap()
+        })
+}
+
+const VALID: &str = "database = \"{database}\"\nmax_body_bytes = 65536\n";
+
+#[test]
+fn creates_the_database_with_every_table_in_the_design() {
+    let workspace = Workspace::new();
+    let output = migrate(&workspace.config(VALID));
+
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    assert_eq!(
+        tables(&workspace.database()),
+        [
+            "api_keys",
+            "change_log",
+            "device_flags",
+            "device_sets",
+            "devices",
+            "flag_limits",
+            "flags",
+            "group_devices",
+            "groups",
+            "kills",
+            "meta",
+            "retries",
+            "settings",
+        ]
+    );
+}
+
+#[test]
+fn running_it_again_changes_nothing() {
+    let workspace = Workspace::new();
+    let config = workspace.config(VALID);
+    assert_eq!(migrate(&config).status.code(), Some(0));
+
+    let again = migrate(&config);
+
+    assert_eq!(again.status.code(), Some(0), "stderr: {}", stderr(&again));
+    assert_eq!(tables(&workspace.database()).len(), 13);
+}
+
+#[test]
+fn refuses_a_configuration_without_max_body_bytes() {
+    let workspace = Workspace::new();
+    let output = migrate(&workspace.config("database = \"{database}\"\n"));
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("missing field `max_body_bytes`"),
+        "stderr: {}",
+        stderr(&output)
+    );
+    assert!(!workspace.database().exists());
+}
+
+#[test]
+fn refuses_a_configuration_without_database() {
+    let workspace = Workspace::new();
+    let output = migrate(&workspace.config("max_body_bytes = 65536\n"));
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("missing field `database`"),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn refuses_an_unknown_key_so_a_typo_is_not_ignored() {
+    let workspace = Workspace::new();
+    let output = migrate(&workspace.config(&format!("{VALID}max_body_byte = 1\n")));
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("unknown field `max_body_byte`"),
+        "stderr: {}",
+        stderr(&output)
+    );
+    assert!(!workspace.database().exists());
+}
+
+#[test]
+fn refuses_a_configuration_file_that_is_not_there() {
+    let workspace = Workspace::new();
+    let missing = workspace.dir.path().join("absent.toml");
+    let output = migrate(&missing);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).starts_with(&format!("iof-server: cannot read {}:", missing.display())),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn reports_a_database_it_cannot_create() {
+    let workspace = Workspace::new();
+    let config =
+        workspace.config("database = \"{database}/no/such/dir/iof.db\"\nmax_body_bytes = 65536\n");
+    let output = migrate(&config);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).starts_with("iof-server: cannot open the database"),
+        "stderr: {}",
+        stderr(&output)
+    );
+}
