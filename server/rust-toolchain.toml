@@ -1,0 +1,4 @@
+# The one Rust toolchain that scripts/check.sh, local builds and CI use.
+[toolchain]
+channel = "1.95.0"
+components = ["rustfmt", "clippy"]

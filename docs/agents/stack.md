@@ -2,7 +2,7 @@
 
 What the repository is built with. Read by `ns-triage` and `ns-design-doc`. Most of it is planned; the designs under `design/` are the source, and a folder named here may not exist yet.
 
-- **Server and command-line tool**: Rust. One program, `iof-server`, and one client, `iof`, that uses only the server's public API. SQLite holds all state. The server design says how it resolves flags, signs sets and serves both APIs. Planned folder: `server`.
+- **Server and command-line tool**: Rust. One program, `iof-server`, and one client, `iof`, that uses only the server's public API. SQLite holds all state. The server design says how it resolves flags, signs sets and serves both APIs. Folder: `server`, being built.
 - **Device agent core**: portable C (C99) with no operating system dependency, using [zcbor](https://github.com/NordicSemiconductor/zcbor) for CBOR. Folders: `agent/core`, and `agent/ports/linux` for a test platform that can simulate a power cut and a crash.
 - **Zephyr package**: C, on Zephyr 4.3. It supplies storage (NVS on its own partition), signature checks (PSA Crypto), retained memory, the default crash test and the LwM2M transport. Folder: `agent/zephyr`.
 - **Reference connector**: Java, on Eclipse Leshan 2.0.0-M18, a milestone release. Planned folder: `connectors/leshan`.

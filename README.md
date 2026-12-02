@@ -4,7 +4,7 @@ Feature flags for IoT devices.
 
 IoF lets you turn new firmware behaviour on and off on devices you can't easily reach. It was designed for devices that sleep, connect over metered links, run firmware of many versions at once, and can't be fixed by hand when a change goes wrong.
 
-**Status: the design is approved and the build has begun: the agent core skeleton and its Linux port exist, and the rest is not built yet.** The requirements and four designs are in this repository, and the work is tracked in [issues](https://github.com/noahdgrant/iof/issues) under the MVP milestone.
+**Status: the design is approved and the build has begun.** The agent core skeleton and its Linux port are in `agent`, and the server workspace, its configuration and its database schema are in `server`; the rest is not built yet. The requirements and four designs are in this repository, and the work is tracked in [issues](https://github.com/noahdgrant/iof/issues) under the MVP milestone.
 
 ## What it does
 
@@ -27,10 +27,10 @@ flowchart LR
 
 | Part | Language | Folder |
 |---|---|---|
-| IoF server and `iof` command-line tool | Rust | `server` |
-| Device agent core, portable | C | `agent/core` |
-| Zephyr package | C | `agent/zephyr` |
-| Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
+| IoF server and `iof` command-line tool | Rust | `server` (being built) |
+| Device agent core, portable | C | `agent/core` (planned) |
+| Zephyr package | C | `agent/zephyr` (planned) |
+| Reference connector for Eclipse Leshan | Java | `connectors/leshan` (planned) |
 
 A Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, MQTT, a web interface and a Rust LwM2M server are planned for after the MVP.
 

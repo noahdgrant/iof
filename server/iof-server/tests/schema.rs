@@ -1,0 +1,375 @@
+//! The schema the first migration creates: its columns, its seed row, the states it
+//! refuses and the rows it deletes with a flag or a device. A later migration extends
+//! these tests.
+
+use sqlx::SqliteConnection;
+
+use iof_server::database;
+
+/// A migrated database, opened the way the server opens it.
+async fn migrated() -> (tempfile::TempDir, SqliteConnection) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("iof.db");
+    database::migrate(&path).await.unwrap();
+    let connection = database::open(&path).await.unwrap();
+    (dir, connection)
+}
+
+async fn columns(connection: &mut SqliteConnection, table: &str) -> Vec<String> {
+    sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid")
+        .bind(table)
+        .fetch_all(connection)
+        .await
+        .unwrap()
+}
+
+async fn run(connection: &mut SqliteConnection, sql: &'static str) -> Result<(), String> {
+    sqlx::raw_sql(sql)
+        .execute(connection)
+        .await
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+async fn count(connection: &mut SqliteConnection, table: &str) -> i64 {
+    // The table names are the literals these tests pass.
+    sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
+        .fetch_one(connection)
+        .await
+        .unwrap()
+}
+
+/// Rows the refusal tests build on: one flag, one device and one group.
+const BASE: &str = "
+    INSERT INTO flags (name, created_at) VALUES ('f', 1);
+    INSERT INTO devices (id, first_check_in, last_check_in) VALUES ('d', 1, 1);
+    INSERT INTO groups (name, created_at) VALUES ('g', 1);
+";
+
+#[tokio::test]
+async fn every_table_has_the_columns_in_the_design() {
+    let (_dir, mut connection) = migrated().await;
+
+    let expected: [(&str, &[&str]); 13] = [
+        ("flags", &["name", "description", "created_at"]),
+        (
+            "flag_limits",
+            &["id", "flag", "kind", "value", "range_min", "range_max"],
+        ),
+        ("settings", &["flag", "scope", "scope_id", "value"]),
+        ("kills", &["flag", "killed_by", "killed_at"]),
+        ("groups", &["name", "created_at"]),
+        ("group_devices", &["group_name", "device_id"]),
+        (
+            "devices",
+            &[
+                "id",
+                "first_check_in",
+                "last_check_in",
+                "firmware_version",
+                "hardware_revision",
+                "protocol_major",
+                "protocol_minor",
+                "key_ids",
+                "report_sequence",
+                "held_set",
+                "declared_flags",
+                "full_report_requested",
+            ],
+        ),
+        (
+            "device_flags",
+            &[
+                "device_id",
+                "flag",
+                "state",
+                "waiting_for_restart",
+                "revert_reason",
+                "revert_number",
+            ],
+        ),
+        (
+            "retries",
+            &[
+                "device_id",
+                "flag",
+                "revert_number",
+                "requested_by",
+                "requested_at",
+            ],
+        ),
+        (
+            "device_sets",
+            &[
+                "device_id",
+                "number",
+                "content_hash",
+                "bytes",
+                "key_id",
+                "refusal_reason",
+            ],
+        ),
+        (
+            "api_keys",
+            &[
+                "id",
+                "name",
+                "kind",
+                "fingerprint",
+                "created_by",
+                "created_at",
+                "revoked_at",
+            ],
+        ),
+        ("change_log", &["id", "at", "key_name", "action", "detail"]),
+        ("meta", &["id", "last_set_number"]),
+    ];
+    for (table, names) in expected {
+        assert_eq!(
+            columns(&mut connection, table).await,
+            names,
+            "table {table}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn set_numbering_starts_at_zero_in_one_meta_row() {
+    let (_dir, mut connection) = migrated().await;
+
+    let rows: Vec<(i64, i64)> = sqlx::query_as("SELECT id, last_set_number FROM meta")
+        .fetch_all(&mut connection)
+        .await
+        .unwrap();
+
+    assert_eq!(rows, [(1, 0)]);
+}
+
+#[tokio::test]
+async fn the_rows_each_check_allows_are_accepted() {
+    let (_dir, mut connection) = migrated().await;
+    run(&mut connection, BASE).await.unwrap();
+
+    for sql in [
+        "INSERT INTO settings VALUES ('f', 'all', '', 'on')",
+        "INSERT INTO settings VALUES ('f', 'group', 'g', 'off')",
+        "INSERT INTO settings VALUES ('f', 'device', 'd', 'on')",
+        "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'firmware_exact', '1.2.3')",
+        "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'hardware', 'B')",
+        "INSERT INTO flag_limits (flag, kind, range_min) VALUES ('f', 'firmware_range', '1.0.0')",
+        "INSERT INTO device_flags (device_id, flag, state, revert_reason, revert_number) \
+         VALUES ('d', 'f', 'reverted', 'failure', 1)",
+        "INSERT INTO device_flags (device_id, flag, state) VALUES ('d', 'g', 'on_trial')",
+        "INSERT INTO device_sets VALUES ('d', 1, x'00', x'00', 1, 'older')",
+        "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at) \
+         VALUES ('k', 'operator', zeroblob(32), 'admin', 1)",
+        "UPDATE devices SET key_ids = '[1]', declared_flags = '[[\"f\", true]]', \
+         protocol_major = 1, protocol_minor = 0",
+    ] {
+        assert_eq!(run(&mut connection, sql).await, Ok(()), "{sql}");
+    }
+}
+
+#[tokio::test]
+async fn states_the_design_does_not_allow_are_refused() {
+    let (_dir, mut connection) = migrated().await;
+    run(&mut connection, BASE).await.unwrap();
+
+    for (sql, refusal) in [
+        // A setting is on or off.
+        (
+            "INSERT INTO settings VALUES ('f', 'all', '', 'maybe')",
+            "value IN ('on', 'off')",
+        ),
+        (
+            "INSERT INTO settings VALUES ('f', 'region', 'x', 'on')",
+            "scope IN ('all', 'group', 'device')",
+        ),
+        // All devices has no scope ID, and a group or a device has one.
+        (
+            "INSERT INTO settings VALUES ('f', 'all', 'g', 'on')",
+            "(scope = 'all') = (scope_id = '')",
+        ),
+        (
+            "INSERT INTO settings VALUES ('f', 'group', '', 'on')",
+            "(scope = 'all') = (scope_id = '')",
+        ),
+        // An exact version or a hardware revision has a value and no range; a range has
+        // no value.
+        (
+            "INSERT INTO flag_limits (flag, kind) VALUES ('f', 'firmware_exact')",
+            "(kind = 'firmware_range') = (value IS NULL)",
+        ),
+        (
+            "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'firmware_range', '1.2.3')",
+            "(kind = 'firmware_range') = (value IS NULL)",
+        ),
+        (
+            "INSERT INTO flag_limits (flag, kind, value, range_min) \
+             VALUES ('f', 'hardware', 'B', '1.0.0')",
+            "kind = 'firmware_range' OR (range_min IS NULL AND range_max IS NULL)",
+        ),
+        (
+            "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'software', '1')",
+            "kind IN ('firmware_exact', 'firmware_range', 'hardware')",
+        ),
+        // A limit, a setting, a kill and a retry belong to a flag IoF has.
+        (
+            "INSERT INTO flag_limits (flag, kind, value) VALUES ('nope', 'hardware', 'B')",
+            "FOREIGN KEY constraint failed",
+        ),
+        (
+            "INSERT INTO settings VALUES ('nope', 'all', '', 'on')",
+            "FOREIGN KEY constraint failed",
+        ),
+        (
+            "INSERT INTO kills VALUES ('nope', 'admin', 1)",
+            "FOREIGN KEY constraint failed",
+        ),
+        (
+            "INSERT INTO retries VALUES ('d', 'nope', 1, 'admin', 1)",
+            "FOREIGN KEY constraint failed",
+        ),
+        (
+            "INSERT INTO device_flags (device_id, flag, state) VALUES ('nope', 'f', 'off')",
+            "FOREIGN KEY constraint failed",
+        ),
+        (
+            "INSERT INTO device_flags (device_id, flag, state) VALUES ('d', 'f', 'enabled')",
+            "state IN ('off', 'on_trial', 'confirmed', 'reverted')",
+        ),
+        (
+            "INSERT INTO device_flags (device_id, flag, state, revert_reason) \
+             VALUES ('d', 'f', 'reverted', 'bored')",
+            "revert_reason IN ('reset', 'failure', 'lost_contact')",
+        ),
+        (
+            "INSERT INTO device_flags (device_id, flag, state, waiting_for_restart) \
+             VALUES ('d', 'f', 'off', 2)",
+            "waiting_for_restart IN (0, 1)",
+        ),
+        (
+            "INSERT INTO device_sets VALUES ('d', 1, x'00', x'00', 1, 'bored')",
+            "refusal_reason IN ('signature', 'device', 'older', 'too_large', 'version', 'malformed')",
+        ),
+        (
+            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at) \
+             VALUES ('k', 'operator', zeroblob(31), 'admin', 1)",
+            "length(fingerprint) = 32",
+        ),
+        (
+            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at) \
+             VALUES ('k', 'device', zeroblob(32), 'admin', 1)",
+            "kind IN ('operator', 'connector')",
+        ),
+        ("INSERT INTO meta VALUES (2, 0)", "id = 1"),
+        (
+            "UPDATE devices SET key_ids = 'not json'",
+            "key_ids IS NULL OR json_valid(key_ids)",
+        ),
+        (
+            "UPDATE devices SET declared_flags = '['",
+            "declared_flags IS NULL OR json_valid(declared_flags)",
+        ),
+        (
+            "UPDATE devices SET protocol_major = 1",
+            "(protocol_major IS NULL) = (protocol_minor IS NULL)",
+        ),
+        (
+            "UPDATE devices SET full_report_requested = 2",
+            "full_report_requested IN (0, 1)",
+        ),
+        // STRICT tables refuse a value of the wrong type.
+        (
+            "INSERT INTO flags (name, created_at) VALUES ('h', 'yesterday')",
+            "cannot store TEXT value in INTEGER column flags.created_at",
+        ),
+    ] {
+        let error = run(&mut connection, sql).await.expect_err(sql);
+        assert!(error.contains(refusal), "{sql}: {error}");
+    }
+}
+
+#[tokio::test]
+async fn two_api_keys_cannot_share_a_fingerprint() {
+    let (_dir, mut connection) = migrated().await;
+    let insert = "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at) \
+                  VALUES ('k', 'operator', zeroblob(32), 'admin', 1)";
+    run(&mut connection, insert).await.unwrap();
+
+    let error = run(&mut connection, insert).await.unwrap_err();
+    assert!(
+        error.contains("UNIQUE constraint failed: api_keys.fingerprint"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn deleting_a_flag_deletes_its_limits_settings_kill_and_retries() {
+    let (_dir, mut connection) = migrated().await;
+    run(&mut connection, BASE).await.unwrap();
+    run(
+        &mut connection,
+        "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'hardware', 'B');
+         INSERT INTO settings VALUES ('f', 'all', '', 'on');
+         INSERT INTO kills VALUES ('f', 'admin', 1);
+         INSERT INTO retries VALUES ('d', 'f', 1, 'admin', 1);
+         INSERT INTO device_flags (device_id, flag, state) VALUES ('d', 'f', 'confirmed');",
+    )
+    .await
+    .unwrap();
+
+    run(&mut connection, "DELETE FROM flags WHERE name = 'f'")
+        .await
+        .unwrap();
+
+    for table in ["flag_limits", "settings", "kills", "retries"] {
+        assert_eq!(count(&mut connection, table).await, 0, "table {table}");
+    }
+    // What a device reported stays: it can report a flag IoF has none for.
+    assert_eq!(count(&mut connection, "device_flags").await, 1);
+}
+
+#[tokio::test]
+async fn deleting_a_device_deletes_its_flags_retries_and_set() {
+    let (_dir, mut connection) = migrated().await;
+    run(&mut connection, BASE).await.unwrap();
+    run(
+        &mut connection,
+        "INSERT INTO device_flags (device_id, flag, state) VALUES ('d', 'f', 'confirmed');
+         INSERT INTO retries VALUES ('d', 'f', 1, 'admin', 1);
+         INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id) \
+         VALUES ('d', 1, x'00', x'00', 1);
+         INSERT INTO group_devices VALUES ('g', 'd');",
+    )
+    .await
+    .unwrap();
+
+    run(&mut connection, "DELETE FROM devices WHERE id = 'd'")
+        .await
+        .unwrap();
+
+    for table in ["device_flags", "retries", "device_sets"] {
+        assert_eq!(count(&mut connection, table).await, 0, "table {table}");
+    }
+    // A group can name a device that has not checked in, so membership stays.
+    assert_eq!(count(&mut connection, "group_devices").await, 1);
+}
+
+#[tokio::test]
+async fn deleting_a_group_deletes_its_members() {
+    let (_dir, mut connection) = migrated().await;
+    run(&mut connection, BASE).await.unwrap();
+    run(
+        &mut connection,
+        "INSERT INTO group_devices VALUES ('g', 'd')",
+    )
+    .await
+    .unwrap();
+
+    run(&mut connection, "DELETE FROM groups WHERE name = 'g'")
+        .await
+        .unwrap();
+
+    assert_eq!(count(&mut connection, "group_devices").await, 0);
+}

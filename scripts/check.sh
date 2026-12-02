@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# Checks that the documents agree with each other, and builds and tests the C agent core:
-# every requirement ID that a document cites exists, and every relative link resolves.
+# Checks that the documents agree with each other (every requirement ID that a document
+# cites exists, and every relative link resolves), that the protocol vectors match the
+# schema, then builds and tests the C agent core and the Rust code under server/.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 python3 - <<'PY'
@@ -39,3 +40,11 @@ trap 'rm -rf "$build"' EXIT
 cmake -S agent -B "$build" -DCMAKE_BUILD_TYPE=Debug
 cmake --build "$build"
 CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build" --target test
+
+# The server, the protocol crate and the `iof` tool.
+(
+  cd server
+  cargo fmt --all --check
+  cargo clippy --workspace --all-targets --locked -- -D warnings
+  cargo test --workspace --locked
+)
