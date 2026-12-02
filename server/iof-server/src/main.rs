@@ -4,11 +4,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
-use iof_server::{config::Config, database};
+use iof_server::{config::Config, database, keys};
 
 /// The IoF server.
 ///
-/// Example: iof-server migrate /etc/iof/iof.toml
+/// Example: iof-server init /etc/iof/iof.toml alice
 ///
 /// Exit codes: 0 it did what was asked, 2 it could not (the reason is on stderr).
 #[derive(Parser)]
@@ -29,11 +29,25 @@ enum Command {
         /// The configuration file, in TOML.
         config: PathBuf,
     },
+    /// Create the database if needed and the first operator key, and print the key.
+    ///
+    /// The key is printed once on stdout and only its fingerprint is stored. Init refuses
+    /// while an operator key that is not revoked exists, so running it again creates no
+    /// second key; once every operator key is revoked it works again.
+    ///
+    /// Example: iof-server init /etc/iof/iof.toml alice
+    Init {
+        /// The configuration file, in TOML.
+        config: PathBuf,
+        /// The operator's name. The change log names the operator by it.
+        name: String,
+    },
 }
 
 fn main() -> ExitCode {
     let result = match Cli::parse().command {
         Command::Migrate { config } => migrate(&config),
+        Command::Init { config, name } => init(&config, &name),
     };
     match result {
         Ok(()) => ExitCode::SUCCESS,
@@ -44,13 +58,33 @@ fn main() -> ExitCode {
     }
 }
 
-fn migrate(config: &std::path::Path) -> Result<(), String> {
-    let config = Config::load(config)?;
+fn runtime() -> Result<tokio::runtime::Runtime, String> {
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-        .map_err(|error| format!("cannot start the runtime: {error}"))?
-        .block_on(database::migrate(&config.database))
+        .map_err(|error| format!("cannot start the runtime: {error}"))
+}
+
+fn migrate(config: &std::path::Path) -> Result<(), String> {
+    let config = Config::load(config)?;
+    runtime()?.block_on(database::migrate(&config.database))
+}
+
+fn init(config: &std::path::Path, name: &str) -> Result<(), String> {
+    let config = Config::load(config)?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|error| format!("the clock is before 1970: {error}"))?
+        .as_millis();
+    let now = i64::try_from(now).map_err(|_| "the clock is out of range".to_string())?;
+    let token = runtime()?.block_on(async {
+        database::migrate(&config.database).await?;
+        let mut connection = database::open(&config.database).await?;
+        keys::create_first_operator(&mut connection, name, now).await
+    })?;
+    println!("{token}");
+    eprintln!("iof-server: created the operator key \"{name}\". It is shown once: store it now.");
+    Ok(())
 }
 
 #[cfg(test)]

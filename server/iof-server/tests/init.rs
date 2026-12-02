@@ -1,0 +1,171 @@
+//! `iof-server init <config> <name>` run as an operator runs it: it creates the first
+//! operator key and prints it once.
+
+use std::path::{Path, PathBuf};
+use std::process::{Command, Output};
+
+use iof_server::database;
+use iof_server::keys::{self, Kind};
+
+struct Workspace {
+    dir: tempfile::TempDir,
+}
+
+impl Workspace {
+    fn new() -> Self {
+        Self {
+            dir: tempfile::tempdir().unwrap(),
+        }
+    }
+
+    fn database(&self) -> PathBuf {
+        self.dir.path().join("iof.db")
+    }
+
+    fn config(&self) -> PathBuf {
+        let path = self.dir.path().join("iof.toml");
+        let body = format!(
+            "database = \"{}\"\nmax_body_bytes = 65536\n[signer]\nkind = \"file\"\npath = \"/etc/iof/signing.pem\"\nkey_id = 2\n",
+            self.database().display()
+        );
+        std::fs::write(&path, body).unwrap();
+        path
+    }
+}
+
+fn init(config: &Path, name: &str) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_iof-server"))
+        .arg("init")
+        .arg(config)
+        .arg(name)
+        .output()
+        .unwrap()
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8(bytes.to_vec()).unwrap()
+}
+
+fn block_on<F: std::future::Future>(future: F) -> F::Output {
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(future)
+}
+
+#[test]
+fn prints_the_first_operator_key_once_on_stdout() {
+    let workspace = Workspace::new();
+
+    let output = init(&workspace.config(), "alice");
+
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr: {}",
+        text(&output.stderr)
+    );
+    let stdout = text(&output.stdout);
+    let token = stdout.strip_suffix('\n').unwrap();
+    assert!(token.starts_with("iof_operator_"), "{stdout}");
+    assert_eq!(
+        text(&output.stderr),
+        "iof-server: created the operator key \"alice\". It is shown once: store it now.\n"
+    );
+    let caller = block_on(async {
+        let mut connection = database::open(&workspace.database()).await.unwrap();
+        keys::authenticate(&mut connection, token, Kind::Operator).await
+    })
+    .unwrap();
+    assert_eq!(caller.name, "alice");
+    let created_by: String = block_on(async {
+        let mut connection = database::open(&workspace.database()).await.unwrap();
+        sqlx::query_scalar("SELECT created_by FROM api_keys WHERE id = ?")
+            .bind(caller.id)
+            .fetch_one(&mut connection)
+            .await
+    })
+    .unwrap();
+    assert_eq!(created_by, "iof-server init");
+}
+
+#[test]
+fn refuses_when_an_operator_key_exists() {
+    let workspace = Workspace::new();
+    let config = workspace.config();
+    assert_eq!(init(&config, "alice").status.code(), Some(0));
+
+    let again = init(&config, "bob");
+
+    assert_eq!(again.status.code(), Some(2));
+    assert_eq!(text(&again.stdout), "");
+    assert_eq!(
+        text(&again.stderr),
+        "iof-server: an operator key already exists, so init created none. \
+         An operator creates more keys with the operator API.\n"
+    );
+}
+
+#[test]
+fn works_again_once_every_operator_key_is_revoked() {
+    let workspace = Workspace::new();
+    let config = workspace.config();
+    assert_eq!(init(&config, "alice").status.code(), Some(0));
+    block_on(async {
+        let mut connection = database::open(&workspace.database()).await.unwrap();
+        keys::revoke(&mut connection, 1, 1).await.unwrap();
+    });
+
+    let again = init(&config, "alice");
+
+    assert_eq!(
+        again.status.code(),
+        Some(0),
+        "stderr: {}",
+        text(&again.stderr)
+    );
+}
+
+#[test]
+fn a_live_connector_key_does_not_block_init() {
+    let workspace = Workspace::new();
+    let config = workspace.config();
+    assert_eq!(init(&config, "alice").status.code(), Some(0));
+    block_on(async {
+        let mut connection = database::open(&workspace.database()).await.unwrap();
+        keys::create(&mut connection, "gateway", Kind::Connector, "alice", 2)
+            .await
+            .unwrap();
+        keys::revoke(&mut connection, 1, 3).await.unwrap();
+    });
+
+    let again = init(&config, "bob");
+
+    assert_eq!(
+        again.status.code(),
+        Some(0),
+        "stderr: {}",
+        text(&again.stderr)
+    );
+    let stdout = text(&again.stdout);
+    let token = stdout.strip_suffix('\n').unwrap();
+    assert!(token.starts_with("iof_operator_"), "{stdout}");
+    let caller = block_on(async {
+        let mut connection = database::open(&workspace.database()).await.unwrap();
+        keys::authenticate(&mut connection, token, Kind::Operator).await
+    })
+    .unwrap();
+    assert_eq!(caller.name, "bob");
+}
+
+#[test]
+fn refuses_an_empty_name() {
+    let workspace = Workspace::new();
+
+    let output = init(&workspace.config(), "");
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(text(&output.stdout), "");
+    assert_eq!(text(&output.stderr), "iof-server: a key needs a name\n");
+}
