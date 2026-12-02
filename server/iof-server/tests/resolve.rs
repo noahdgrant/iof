@@ -1,0 +1,471 @@
+//! Resolution of one flag on one device: the precedence steps of the server design and
+//! the firmware and hardware limits, each as a table of literal cases.
+
+use Setting::{Off, On};
+use iof_server::resolve::{FirmwareLimit, Inputs, Level, Resolution, Setting, Version, resolve};
+
+fn version(major: u64, minor: u64, patch: u64) -> Version {
+    Version {
+        major,
+        minor,
+        patch,
+    }
+}
+
+fn range(min: Option<(u64, u64, u64)>, max: Option<(u64, u64, u64)>) -> FirmwareLimit {
+    FirmwareLimit::Range {
+        min: min.map(|(a, b, c)| version(a, b, c)),
+        max: max.map(|(a, b, c)| version(a, b, c)),
+    }
+}
+
+fn exact(text: &str) -> FirmwareLimit {
+    FirmwareLimit::Exact(text.to_owned())
+}
+
+/// The device's own setting, its groups' settings, all devices' setting, and the result.
+type SettingsCase = (
+    Option<Setting>,
+    &'static [Setting],
+    Option<Setting>,
+    Resolution,
+);
+
+/// A declared flag with nothing set and no limits.
+fn declared() -> Inputs {
+    Inputs {
+        declared: true,
+        ..Inputs::default()
+    }
+}
+
+/// IOF-9, IOF-10, IOF-11: every combination of the three levels of setting.
+#[test]
+fn settings_resolve_device_then_groups_then_all_devices() {
+    #[rustfmt::skip]
+    let cases: &[SettingsCase] = &[
+        // The device's own setting wins over its groups and all devices (IOF-9).
+        (Some(On),  &[],        None,      Resolution::On(Level::Device)),
+        (Some(On),  &[],        Some(On),  Resolution::On(Level::Device)),
+        (Some(On),  &[],        Some(Off), Resolution::On(Level::Device)),
+        (Some(On),  &[On],      None,      Resolution::On(Level::Device)),
+        (Some(On),  &[On],      Some(On),  Resolution::On(Level::Device)),
+        (Some(On),  &[On],      Some(Off), Resolution::On(Level::Device)),
+        (Some(On),  &[Off],     None,      Resolution::On(Level::Device)),
+        (Some(On),  &[Off],     Some(On),  Resolution::On(Level::Device)),
+        (Some(On),  &[Off],     Some(Off), Resolution::On(Level::Device)),
+        (Some(On),  &[On, Off], None,      Resolution::On(Level::Device)),
+        (Some(On),  &[On, Off], Some(On),  Resolution::On(Level::Device)),
+        (Some(On),  &[On, Off], Some(Off), Resolution::On(Level::Device)),
+        (Some(Off), &[],        None,      Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[],        Some(On),  Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[],        Some(Off), Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[On],      None,      Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[On],      Some(On),  Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[On],      Some(Off), Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[Off],     None,      Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[Off],     Some(On),  Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[Off],     Some(Off), Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[On, Off], None,      Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[On, Off], Some(On),  Resolution::Off(Some(Level::Device))),
+        (Some(Off), &[On, Off], Some(Off), Resolution::Off(Some(Level::Device))),
+        // A group's setting wins over all devices (IOF-10).
+        (None,      &[On],      None,      Resolution::On(Level::Group)),
+        (None,      &[On],      Some(On),  Resolution::On(Level::Group)),
+        (None,      &[On],      Some(Off), Resolution::On(Level::Group)),
+        (None,      &[On, On],  Some(Off), Resolution::On(Level::Group)),
+        (None,      &[Off],     None,      Resolution::Off(Some(Level::Group))),
+        (None,      &[Off],     Some(On),  Resolution::Off(Some(Level::Group))),
+        (None,      &[Off],     Some(Off), Resolution::Off(Some(Level::Group))),
+        // Groups that disagree give off, in either order (IOF-11).
+        (None,      &[On, Off], None,      Resolution::Off(Some(Level::Group))),
+        (None,      &[On, Off], Some(On),  Resolution::Off(Some(Level::Group))),
+        (None,      &[Off, On], Some(On),  Resolution::Off(Some(Level::Group))),
+        (None,      &[On, Off], Some(Off), Resolution::Off(Some(Level::Group))),
+        // The all-devices setting, then nothing: off.
+        (None,      &[],        Some(On),  Resolution::On(Level::AllDevices)),
+        (None,      &[],        Some(Off), Resolution::Off(Some(Level::AllDevices))),
+        (None,      &[],        None,      Resolution::Off(None)),
+    ];
+    for (device, groups, all, expected) in cases {
+        let inputs = Inputs {
+            device_setting: *device,
+            group_settings: groups.to_vec(),
+            all_devices_setting: *all,
+            ..declared()
+        };
+        assert_eq!(
+            resolve(&inputs),
+            *expected,
+            "device {device:?}, groups {groups:?}, all devices {all:?}"
+        );
+    }
+}
+
+/// A flag on at every level, on a device inside every limit.
+fn on_everywhere() -> Inputs {
+    Inputs {
+        declared: true,
+        hardware_limits: vec!["B".to_owned()],
+        hardware_revision: Some("B".to_owned()),
+        device_setting: Some(On),
+        group_settings: vec![On],
+        all_devices_setting: Some(On),
+        firmware_limits: vec![range(Some((1, 0, 0)), Some((2, 0, 0)))],
+        firmware_version: Some("1.5.0".to_owned()),
+        ..Inputs::default()
+    }
+}
+
+/// IOF-13, IOF-14, IOF-78, IOF-79, IOF-81 and the steps before the settings: what each
+/// one gives on its own and which wins when two apply.
+#[test]
+fn steps_before_the_settings_win_in_order() {
+    fn hardware_outside(i: &mut Inputs) {
+        i.hardware_revision = Some("A".to_owned());
+    }
+    fn firmware_outside(i: &mut Inputs) {
+        i.firmware_version = Some("2.0.1".to_owned());
+    }
+    fn undeclared(i: &mut Inputs) {
+        i.declared = false;
+    }
+    fn killed(i: &mut Inputs) {
+        i.killed = true;
+    }
+    fn reverted(i: &mut Inputs) {
+        i.reverted_without_retry = true;
+    }
+
+    type Change = fn(&mut Inputs);
+    #[rustfmt::skip]
+    let cases: Vec<(&str, Vec<Change>, Resolution)> = vec![
+        ("inside every limit",             vec![],                                     Resolution::On(Level::Device)),
+        ("undeclared",                     vec![undeclared as Change],                          Resolution::Unsupported),
+        ("undeclared and killed",          vec![undeclared as Change, killed as Change],                 Resolution::Unsupported),
+        ("undeclared, outside both limits",vec![undeclared as Change, hardware_outside as Change, firmware_outside as Change], Resolution::Unsupported),
+        ("killed",                         vec![killed as Change],                              Resolution::Killed),
+        ("killed, outside hardware",       vec![killed as Change, hardware_outside as Change],           Resolution::Killed),
+        ("killed and reverted",            vec![killed as Change, reverted as Change],                   Resolution::Killed),
+        ("killed, outside firmware",       vec![killed as Change, firmware_outside as Change],           Resolution::Killed),
+        ("outside hardware",               vec![hardware_outside as Change],                    Resolution::OutsideHardwareLimits),
+        ("outside hardware, reverted",     vec![hardware_outside as Change, reverted as Change],         Resolution::OutsideHardwareLimits),
+        ("outside both limits",            vec![hardware_outside as Change, firmware_outside as Change], Resolution::OutsideHardwareLimits),
+        ("reverted",                       vec![reverted as Change],                            Resolution::Reverted),
+        ("reverted, outside firmware",     vec![reverted as Change, firmware_outside as Change],         Resolution::Reverted),
+        ("outside firmware",               vec![firmware_outside as Change],                    Resolution::OutsideFirmwareLimits(Level::Device)),
+    ];
+    for (name, changes, expected) in cases {
+        let mut inputs = on_everywhere();
+        for change in changes {
+            change(&mut inputs);
+        }
+        assert_eq!(resolve(&inputs), expected, "{name}");
+    }
+}
+
+/// IOF-14: a flag the firmware doesn't declare is unsupported even when nothing else is set.
+#[test]
+fn an_undeclared_flag_with_nothing_set_is_unsupported() {
+    assert_eq!(resolve(&Inputs::default()), Resolution::Unsupported);
+}
+
+/// A flag's hardware limits, the device's revision, and the result. An empty list is no
+/// hardware limit.
+type HardwareCase = (&'static [&'static str], Option<&'static str>, Resolution);
+
+#[test]
+fn hardware_limits() {
+    #[rustfmt::skip]
+    let cases: &[HardwareCase] = &[
+        (&[],           Some("A"), Resolution::On(Level::Device)),
+        (&[],           None,      Resolution::On(Level::Device)),
+        (&["A"],        Some("A"), Resolution::On(Level::Device)),
+        (&["A", "B"],   Some("B"), Resolution::On(Level::Device)),
+        (&["A"],        Some("B"), Resolution::OutsideHardwareLimits),
+        (&["A"],        Some("a"), Resolution::OutsideHardwareLimits),
+        // A device that hasn't reported its revision is outside any hardware limit.
+        (&["A"],        None,      Resolution::OutsideHardwareLimits),
+    ];
+    for (limits, revision, expected) in cases {
+        let inputs = Inputs {
+            hardware_limits: limits.iter().map(|s| s.to_string()).collect(),
+            hardware_revision: revision.map(str::to_owned),
+            device_setting: Some(On),
+            ..declared()
+        };
+        assert_eq!(
+            resolve(&inputs),
+            *expected,
+            "{limits:?}, revision {revision:?}"
+        );
+    }
+}
+
+/// A flag's firmware limits, the device's version, and whether it is inside them. An empty
+/// list is no firmware limit.
+type FirmwareCase = (Vec<FirmwareLimit>, Option<&'static str>, bool);
+
+/// IOF-78, IOF-79, IOF-98, IOF-99: a flag set on is outside its firmware limits unless one
+/// limit matches the device's version.
+#[test]
+fn firmware_limits() {
+    let in_range = range(Some((1, 2, 0)), Some((1, 4, 0)));
+    #[rustfmt::skip]
+    let cases: Vec<FirmwareCase> = vec![
+        (vec![],                                        Some("anything"), true),
+        (vec![],                                        None,             true),
+        // At and around each end of a range (IOF-98).
+        (vec![in_range.clone()],                        Some("1.1.9"),    false),
+        (vec![in_range.clone()],                        Some("1.2.0"),    true),
+        (vec![in_range.clone()],                        Some("1.2.1"),    true),
+        (vec![in_range.clone()],                        Some("1.3.99"),   true),
+        (vec![in_range.clone()],                        Some("1.4.0"),    true),
+        (vec![in_range.clone()],                        Some("1.4.1"),    false),
+        (vec![in_range.clone()],                        Some("0.9.9"),    false),
+        (vec![in_range.clone()],                        Some("2.0.0"),    false),
+        // Each part compares as a number, not as text.
+        (vec![range(Some((1, 2, 0)), Some((1, 10, 0)))],       Some("1.9.0"),  true),
+        (vec![range(Some((1, 2, 0)), Some((1, 10, 0)))],       Some("1.10.0"), true),
+        (vec![range(Some((1, 2, 0)), Some((1, 10, 0)))],       Some("1.11.0"), false),
+        (vec![range(Some((1, 2, 0)), Some((1, 10, 0)))],       Some("01.09.000"), true),
+        // Open ends.
+        (vec![range(Some((1, 2, 0)), None)],            Some("1.1.9"),    false),
+        (vec![range(Some((1, 2, 0)), None)],            Some("1.2.0"),    true),
+        (vec![range(Some((1, 2, 0)), None)],            Some("99.0.0"),   true),
+        (vec![range(None, Some((1, 4, 0)))],            Some("0.0.0"),    true),
+        (vec![range(None, Some((1, 4, 0)))],            Some("1.4.0"),    true),
+        (vec![range(None, Some((1, 4, 0)))],            Some("1.4.1"),    false),
+        (vec![range(None, None)],                       Some("0.0.0"),    true),
+        // A range matches only major.minor.patch.
+        (vec![range(None, None)],                       Some("dev-build"), false),
+        (vec![range(None, None)],                       Some("1.2"),      false),
+        (vec![range(None, None)],                       Some("1.2.3.4"),  false),
+        (vec![range(None, None)],                       Some("v1.2.3"),   false),
+        (vec![range(None, None)],                       Some("1.2.3-rc1"), false),
+        (vec![range(None, None)],                       Some("+1.2.3"),   false),
+        (vec![range(None, None)],                       Some(" 1.2.3"),   false),
+        (vec![range(None, None)],                       Some("1..3"),     false),
+        (vec![range(None, None)],                       Some(""),         false),
+        (vec![range(None, None)],                       Some("18446744073709551616.0.0"), false),
+        // Any other form is listed exactly (IOF-99).
+        (vec![exact("2024-r7")],                        Some("2024-r7"),  true),
+        (vec![exact("2024-r7")],                        Some("2024-r8"),  false),
+        (vec![exact("2024-r7")],                        Some("2024-R7"),  false),
+        (vec![exact("1.2.3")],                          Some("1.2.3"),    true),
+        (vec![exact("1.2.3")],                          Some("1.2.4"),    false),
+        // Single versions and ranges together: any one matching is enough.
+        (vec![exact("lab"), range(Some((2, 0, 0)), Some((2, 0, 5)))],       Some("lab"),   true),
+        (vec![exact("lab"), range(Some((2, 0, 0)), Some((2, 0, 5)))],       Some("2.0.3"), true),
+        (vec![exact("lab"), range(Some((2, 0, 0)), Some((2, 0, 5)))],       Some("1.0.0"), false),
+        // A device that hasn't reported its version is outside any firmware limit.
+        (vec![range(None, None)],                       None,             false),
+    ];
+    for (limits, firmware, inside) in cases {
+        let inputs = Inputs {
+            firmware_limits: limits.clone(),
+            firmware_version: firmware.map(str::to_owned),
+            device_setting: Some(On),
+            ..declared()
+        };
+        let expected = if inside {
+            Resolution::On(Level::Device)
+        } else {
+            Resolution::OutsideFirmwareLimits(Level::Device)
+        };
+        assert_eq!(
+            resolve(&inputs),
+            expected,
+            "{limits:?}, version {firmware:?}"
+        );
+    }
+}
+
+/// IOF-78, IOF-81: outside the firmware limits, IoF names the level that set the flag on,
+/// and a flag set off stays plainly off.
+#[test]
+fn outside_firmware_limits_names_the_level_that_set_it_on() {
+    #[rustfmt::skip]
+    let cases: &[SettingsCase] = &[
+        (Some(On),  &[],    None,     Resolution::OutsideFirmwareLimits(Level::Device)),
+        (None,      &[On],  None,     Resolution::OutsideFirmwareLimits(Level::Group)),
+        (None,      &[],    Some(On), Resolution::OutsideFirmwareLimits(Level::AllDevices)),
+        (Some(Off), &[On],  Some(On), Resolution::Off(Some(Level::Device))),
+        (None,      &[],    None,     Resolution::Off(None)),
+    ];
+    for (device, groups, all, expected) in cases {
+        let inputs = Inputs {
+            device_setting: *device,
+            group_settings: groups.to_vec(),
+            all_devices_setting: *all,
+            firmware_limits: vec![exact("2.0.0")],
+            firmware_version: Some("1.0.0".to_owned()),
+            ..declared()
+        };
+        assert_eq!(
+            resolve(&inputs),
+            *expected,
+            "{device:?}, {groups:?}, {all:?}"
+        );
+    }
+}
+
+/// IOF-13, IOF-78, IOF-79, IOF-81: a kill, a hardware limit, an unretried revert or a
+/// firmware limit keeps a flag off when a group or all devices set it on.
+#[test]
+fn a_group_or_all_devices_setting_never_beats_a_kill_a_limit_or_a_revert() {
+    fn hardware_outside(i: &mut Inputs) {
+        i.hardware_limits = vec!["A".to_owned()];
+        i.hardware_revision = Some("B".to_owned());
+    }
+    fn firmware_outside(i: &mut Inputs) {
+        i.firmware_limits = vec![exact("2.0.0")];
+        i.firmware_version = Some("1.0.0".to_owned());
+    }
+    fn killed(i: &mut Inputs) {
+        i.killed = true;
+    }
+    fn reverted(i: &mut Inputs) {
+        i.reverted_without_retry = true;
+    }
+
+    type Change = fn(&mut Inputs);
+    #[rustfmt::skip]
+    let cases: Vec<(&[Setting], Option<Setting>, Change, Resolution)> = vec![
+        (&[On], None,     killed,           Resolution::Killed),
+        (&[On], Some(On), killed,           Resolution::Killed),
+        (&[],   Some(On), killed,           Resolution::Killed),
+        (&[On], None,     hardware_outside, Resolution::OutsideHardwareLimits),
+        (&[On], Some(On), hardware_outside, Resolution::OutsideHardwareLimits),
+        (&[],   Some(On), hardware_outside, Resolution::OutsideHardwareLimits),
+        (&[On], None,     reverted,         Resolution::Reverted),
+        (&[On], Some(On), reverted,         Resolution::Reverted),
+        (&[],   Some(On), reverted,         Resolution::Reverted),
+        (&[On], None,     firmware_outside, Resolution::OutsideFirmwareLimits(Level::Group)),
+        (&[On], Some(On), firmware_outside, Resolution::OutsideFirmwareLimits(Level::Group)),
+        (&[],   Some(On), firmware_outside, Resolution::OutsideFirmwareLimits(Level::AllDevices)),
+    ];
+    for (groups, all, change, expected) in cases {
+        let mut inputs = Inputs {
+            group_settings: groups.to_vec(),
+            all_devices_setting: all,
+            ..declared()
+        };
+        change(&mut inputs);
+        assert_eq!(resolve(&inputs), expected, "{inputs:?}");
+    }
+}
+
+/// The unit's rule: no setting of on, the device's own or a group's or all devices', beats
+/// a kill, a hardware limit, an unretried revert or a firmware limit, over every
+/// combination of the other inputs.
+#[test]
+fn a_device_setting_never_beats_a_kill_a_limit_or_a_revert() {
+    let settings = [None, Some(On), Some(Off)];
+    let groups: [&[Setting]; 5] = [&[], &[On], &[Off], &[On, Off], &[On, On]];
+    let hardware = [
+        (vec![], false),
+        (vec!["B".to_owned()], false),
+        (vec!["A".to_owned()], true),
+    ];
+    let firmware = [
+        (vec![], false),
+        (vec![exact("1.0.0")], false),
+        (vec![exact("9.9.9")], true),
+    ];
+    let mut checked = 0;
+    let mut blocked_on = 0;
+    for killed in [false, true] {
+        for reverted in [false, true] {
+            for (hardware_limits, hardware_outside) in &hardware {
+                for (firmware_limits, firmware_outside) in &firmware {
+                    for device_setting in settings {
+                        for group_settings in groups {
+                            for all_devices_setting in settings {
+                                let inputs = Inputs {
+                                    declared: true,
+                                    killed,
+                                    hardware_limits: hardware_limits.clone(),
+                                    hardware_revision: Some("B".to_owned()),
+                                    reverted_without_retry: reverted,
+                                    device_setting,
+                                    group_settings: group_settings.to_vec(),
+                                    all_devices_setting,
+                                    firmware_limits: firmware_limits.clone(),
+                                    firmware_version: Some("1.0.0".to_owned()),
+                                };
+                                let blocked =
+                                    killed || reverted || *hardware_outside || *firmware_outside;
+                                // On when some level sets it on and nothing blocks it: the
+                                // device's own setting, else the groups agreeing, else all devices.
+                                let set_on = match device_setting {
+                                    Some(setting) => setting == On,
+                                    None if group_settings.is_empty() => {
+                                        all_devices_setting == Some(On)
+                                    }
+                                    None => group_settings.iter().all(|s| *s == On),
+                                };
+                                let resolution = resolve(&inputs);
+                                assert_eq!(
+                                    resolution.is_on(),
+                                    set_on && !blocked,
+                                    "{inputs:?} gave {resolution:?}"
+                                );
+                                if set_on && blocked {
+                                    blocked_on += 1;
+                                }
+                                checked += 1;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(checked, 2 * 2 * 3 * 3 * 3 * 5 * 3);
+    // 22 of the 45 combinations of settings set the flag on; 32 of the 36 of kill, revert
+    // and limits block it.
+    assert_eq!(blocked_on, 22 * 32);
+}
+
+/// What a device runs, and what its flag set lists on with the flag's firmware limits for
+/// the device to enforce (IOF-80).
+#[test]
+fn what_runs_and_what_the_set_lists_on() {
+    #[rustfmt::skip]
+    let cases = [
+        (Resolution::Unsupported,                               false, false),
+        (Resolution::Killed,                                    false, false),
+        (Resolution::OutsideHardwareLimits,                     false, false),
+        (Resolution::Reverted,                                  false, false),
+        (Resolution::OutsideFirmwareLimits(Level::Group),       false, true),
+        (Resolution::On(Level::AllDevices),                     true,  true),
+        (Resolution::Off(Some(Level::Device)),                  false, false),
+        (Resolution::Off(None),                                 false, false),
+    ];
+    for (resolution, on, listed) in cases {
+        assert_eq!(resolution.is_on(), on, "{resolution:?} runs");
+        assert_eq!(resolution.listed_on(), listed, "{resolution:?} listed");
+    }
+}
+
+#[test]
+fn version_parse() {
+    #[rustfmt::skip]
+    let cases = [
+        ("1.2.3",      Some(version(1, 2, 3))),
+        ("0.0.0",      Some(version(0, 0, 0))),
+        ("10.20.30",   Some(version(10, 20, 30))),
+        ("18446744073709551615.0.0", Some(version(u64::MAX, 0, 0))),
+        ("18446744073709551616.0.0", None),
+        ("1.2",        None),
+        ("1.2.3.4",    None),
+        ("1.2.-3",     None),
+        ("1.2.3 ",     None),
+        ("a.b.c",      None),
+        ("",           None),
+    ];
+    for (text, expected) in cases {
+        assert_eq!(Version::parse(text), expected, "{text:?}");
+    }
+}

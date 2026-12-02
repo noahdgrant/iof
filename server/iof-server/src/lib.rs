@@ -4,4 +4,5 @@
 pub mod config;
 pub mod database;
 pub mod keys;
+pub mod resolve;
 pub mod signer;
