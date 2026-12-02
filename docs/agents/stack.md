@@ -8,5 +8,6 @@ What the repository is built with. Read by `ns-triage` and `ns-design-doc`. Most
 - **Reference connector**: Java, on Eclipse Leshan 2.0.0-M18, a milestone release. Planned folder: `connectors/leshan`.
 - **Messages**: CBOR, signed with COSE_Sign1 (ECDSA P-256). One CDDL file, `protocol/iof.cddl`, defines both messages, with test vectors beside it. Planned.
 - **Docs**: `requirements/`, `design/` (protocol, agent, server), `research/` (the survey and the roadmap) and `docs/agents/` (these pages).
+- **Spikes**: `spikes/<name>` holds throwaway code a spike ran, kept so its write-up in `research/` can be re-run. The checks and CI do not build it, and it is not a pattern to extend: the real component replaces it.
 - **Left for later**: a Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, MQTT, a web interface, a Rust LwM2M server. See the requirements' Won't list.
 - **Where to look first**: the design for the part you change, then the requirement IDs it cites.
