@@ -1,0 +1,150 @@
+//! The signer: it lists the key IDs it holds and signs bytes with one of them.
+//! See "Signer" in `design/server/v1.1.md`.
+
+mod file;
+mod service;
+
+use std::fmt;
+use std::io::Read;
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+use std::time::Duration;
+
+use crate::config::SignerConfig;
+use file::FileSigner;
+pub use service::ServiceSigner;
+
+/// How long the server waits before it first retries a signing service call that can pass.
+const FIRST_RETRY_WAIT: Duration = Duration::from_millis(500);
+
+/// A key file or a signing service, chosen in the configuration.
+pub enum Signer {
+    File(FileSigner),
+    Service(ServiceSigner),
+}
+
+impl Signer {
+    /// Builds the configured signer. The server does not start when this fails.
+    pub fn open(config: &SignerConfig) -> Result<Self, String> {
+        match config {
+            SignerConfig::File { path, key_id } => FileSigner::open(path, *key_id).map(Self::File),
+            SignerConfig::Service {
+                url,
+                credential_file,
+                timeout_ms,
+            } => {
+                if !url.starts_with("https://") {
+                    return Err(format!(
+                        "the signing service URL {url} must start with https://, \
+                         so the credential and the flag sets are not sent in the clear"
+                    ));
+                }
+                if *timeout_ms == 0 {
+                    return Err(
+                        "the signing service timeout_ms is 0, so every call would fail; \
+                         set it above 0"
+                            .to_string(),
+                    );
+                }
+                let credential = Credential::read(credential_file)?;
+                ServiceSigner::new(
+                    url,
+                    credential,
+                    Duration::from_millis(*timeout_ms),
+                    FIRST_RETRY_WAIT,
+                )
+                .map(Self::Service)
+            }
+        }
+    }
+
+    /// The IDs of the keys the signer holds.
+    pub async fn keys(&self) -> Result<Vec<u64>, String> {
+        match self {
+            Self::File(signer) => Ok(signer.keys()),
+            Self::Service(signer) => signer.keys().await,
+        }
+    }
+
+    /// The key to sign a device's next flag set with: the newest the signer offers and the
+    /// device holds (IOF-135). `held` is the key IDs the device last reported, or `None`
+    /// when it has reported none. The key ID goes into the set's protected header, so it is
+    /// chosen before the bytes to sign exist.
+    pub async fn key_for(&self, held: Option<&[u64]>) -> Result<u64, String> {
+        let offered = self.keys().await?;
+        choose_key(&offered, held).ok_or_else(|| match held {
+            Some(held) => format!(
+                "the signer offers keys {offered:?} and the device holds {held:?}, \
+                 so no set can be signed for it"
+            ),
+            None => "the signer offers no keys".to_string(),
+        })
+    }
+
+    /// The raw 64-byte ECDSA P-256 signature over `bytes`, with SHA-256, by key `key_id`.
+    pub async fn sign(&self, key_id: u64, bytes: &[u8]) -> Result<[u8; 64], String> {
+        match self {
+            Self::File(signer) => signer.sign(key_id, bytes),
+            Self::Service(signer) => signer.sign(key_id, bytes).await,
+        }
+    }
+}
+
+/// Picks the key to sign a device's flag set with (IOF-135).
+///
+/// `offered` is what the signer lists. `held` is what the device last reported holding,
+/// or `None` for a device that has not reported its keys. A higher ID is a newer key.
+/// The result is the newest key in both, or `None` when they share none, so no set can be
+/// signed that the device would accept.
+pub fn choose_key(offered: &[u64], held: Option<&[u64]>) -> Option<u64> {
+    offered
+        .iter()
+        .copied()
+        .filter(|id| held.is_none_or(|held| held.contains(id)))
+        .max()
+}
+
+/// The bearer credential IoF sends a signing service. Whoever holds it can have the
+/// service sign anything, so it is read only from a file others cannot read, and its
+/// `Debug` does not print it.
+pub struct Credential(String);
+
+impl Credential {
+    /// Reads the credential from `path`, without the line end a text editor leaves.
+    pub fn read(path: &Path) -> Result<Self, String> {
+        let text = read_private_file("credential file", path)?;
+        Ok(Self(text.trim_end_matches(['\r', '\n']).to_string()))
+    }
+
+    pub(crate) fn secret(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for Credential {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("[redacted]")
+    }
+}
+
+/// Permission bits that let the group or anyone else read a file.
+const READABLE_BY_OTHERS: u32 = 0o044;
+
+/// Reads a file that holds a secret, the `what` named in errors. A file others than its
+/// owner can read is refused, since anyone who reads it can sign flag sets.
+fn read_private_file(what: &str, path: &Path) -> Result<String, String> {
+    let unreadable =
+        |error: std::io::Error| format!("cannot read the {what} {}: {error}", path.display());
+    // The permissions are read from the open file, so they are those of the file read.
+    let mut file = std::fs::File::open(path).map_err(unreadable)?;
+    let mode = file.metadata().map_err(unreadable)?.permissions().mode();
+    if mode & READABLE_BY_OTHERS != 0 {
+        return Err(format!(
+            "the {what} {} can be read by others than its owner; run chmod 600 on it",
+            path.display()
+        ));
+    }
+    let mut text = String::new();
+    file.read_to_string(&mut text).map_err(unreadable)?;
+    Ok(text)
+}
