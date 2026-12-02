@@ -1,2 +1,16 @@
 version = "0.9.0"
 harness = ["claude"]
+
+# Change requests that touch these files wait for a person to merge them:
+# the approved requirements and designs, CI, and the rules agents follow.
+# Everything else merges once its checks and review pass.
+[merge]
+human_review = [
+  "requirements/**",
+  "design/**",
+  ".github/**",
+  ".nightshift/**",
+  ".claude/**",
+  "AGENTS.md",
+  "CLAUDE.md",
+]
