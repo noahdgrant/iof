@@ -36,6 +36,7 @@ flowchart LR
 | Device agent core, portable | C | `agent/core` |
 | Zephyr package | C | `agent/zephyr` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
+| Example connector for a TCP line protocol | Python | `connectors/python-example` |
 | Connector conformance suite, the tests every connector must pass | Rust | `connectors/conformance` |
 
 A Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, MQTT, a web interface and a Rust LwM2M server are planned for after the MVP.

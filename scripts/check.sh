@@ -4,8 +4,9 @@
 # schema, that the agent core's calls match the newest protocol design, then builds and
 # tests the C agent core, the Zephyr package when a Zephyr
 # workspace is present, the Rust code under server/ and its dependencies' licences, the
-# connector conformance suite, the Leshan connector, and the server image, the release
-# archive and the install and connector guides when Docker is running.
+# connector conformance suite, the Leshan connector, the Python example connector, and
+# the server image, the release archive and the install and connector guides when Docker
+# is running.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
@@ -86,7 +87,8 @@ scripts/test-check-licences.sh
 
 # The connector conformance suite, its own Cargo workspace on the same toolchain. Its tests
 # build iof-server from server/ and run the suite against its stub connector and against
-# a connector written from docs/connector.md (IOF-46), which needs python3.
+# a connector written from docs/connector.md and the Python example connector (IOF-46),
+# which need python3.
 (
   cd connectors/conformance
   cargo fmt --check
@@ -94,6 +96,10 @@ scripts/test-check-licences.sh
   cargo test --locked
   cargo deny --locked --config ../../server/deny.toml check licenses
 )
+
+# The Python example connector's own tests, against a fake IoF. The conformance suite's
+# tests above run it against iof-server.
+(cd connectors/python-example && python3 -m unittest)
 
 # The server image, built from the Dockerfile and run as an operator runs it, the
 # release archive scripts/release-build.sh packs from the same build, and the install and

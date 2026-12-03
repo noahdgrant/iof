@@ -155,6 +155,21 @@ fn connector_from_the_guide_passes() {
     assert_eq!(output.status.code(), Some(0));
 }
 
+/// The Python example connector, written from the protocol design and the OpenAPI
+/// document, passes every check through the adapter it ships (IOF-46).
+#[test]
+fn python_example_connector_passes() {
+    let adapter = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../python-example/adapter.py");
+    let output = suite(server(), TIME_LIMIT_MS, &[adapter.to_str().unwrap()]);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "pass bytes-unchanged\npass device-id\npass key-only-on-check-in\n\
+         pass refusal-not-retried\npass unavailable-retried\n",
+        "{output:?}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
 #[test]
 fn changed_bytes_fail_bytes_unchanged() {
     let output = check_with_fault("change-bytes");
