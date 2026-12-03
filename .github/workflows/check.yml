@@ -92,7 +92,7 @@ jobs:
           fi
           git fetch --depth=1 origin "$BASE"
           git diff --name-only "$BASE" HEAD >"$RUNNER_TEMP/changed"
-          if grep -Eq '^(agent/|scripts/check-zephyr\.sh$|scripts/zephyr-workspace\.sh$|\.github/workflows/check\.yml$)' "$RUNNER_TEMP/changed"; then
+          if grep -Eq '^(agent/|protocol/|scripts/check-zephyr\.sh$|scripts/zephyr-workspace\.sh$|\.github/workflows/check\.yml$)' "$RUNNER_TEMP/changed"; then
             echo zephyr=true >>"$GITHUB_OUTPUT"
           else
             echo "No change the Zephyr check reads"

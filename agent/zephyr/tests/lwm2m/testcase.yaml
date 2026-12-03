@@ -1,0 +1,15 @@
+common:
+  platform_allow: native_sim
+  integration_platforms:
+    - native_sim
+  tags: iof
+tests:
+  iof.zephyr.lwm2m.v1_0: {}
+  iof.zephyr.lwm2m.v1_1:
+    extra_configs:
+      - CONFIG_LWM2M_VERSION_1_1=y
+  # A second object ID, which the firmware developer chooses (IOF-102).
+  iof.zephyr.lwm2m.v1_1.other_object_id:
+    extra_configs:
+      - CONFIG_LWM2M_VERSION_1_1=y
+      - CONFIG_IOF_LWM2M_OBJECT_ID=10250

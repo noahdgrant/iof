@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the Zephyr package into its test application on Zephyr's native_sim and runs
+# Builds the Zephyr package into its test applications on Zephyr's native_sim and runs
 # the tests there, then checks that each setting IoF has no default for stops the build
 # when it is missing or wrong. Needs a Zephyr 4.3 workspace: ZEPHYR_BASE names its
 # zephyr folder, and the Zephyr SDK and the workspace's Python packages are installed.
@@ -14,7 +14,7 @@ python3 "$ZEPHYR_BASE/scripts/twister" --testsuite-root agent/zephyr/tests \
   --platform native_sim --outdir "$out/twister" --inline-logs
 
 # must_fail <name> <message> <setting to drop or set>... [-- <cmake args>...]
-# Builds the test application's agent library with its prj.conf less each CONFIG_X
+# Builds the agent library of the test application $app with its prj.conf less each CONFIG_X
 # named and plus each CONFIG_X=v given, and passes when the build fails with <message>.
 failures=0
 must_fail() {
@@ -58,4 +58,14 @@ must_fail read_marks_in_flash '#error "IOF_READ_MARKS_IN_FLASH is not supported 
 : >"$out/no_chosen.overlay"
 must_fail no_chosen_partition '#error "Set the devicetree chosen node iof,partition' \
   -- -DDTC_OVERLAY_FILE="$out/no_chosen.overlay"
+
+# The LwM2M transport's settings, in the application that uses it (IOF-102).
+app=agent/zephyr/tests/lwm2m
+for setting in IOF_LWM2M_OBJECT_ID IOF_LWM2M_REPORT_SIZE; do
+  message="Set CONFIG_$setting to a whole number above 0"
+  must_fail "no_$setting" "$message" "CONFIG_$setting"
+  must_fail "zero_$setting" "$message" "CONFIG_$setting=0"
+done
+must_fail object_id_past_16_bits "Set CONFIG_IOF_LWM2M_OBJECT_ID to an LwM2M object ID from 1 to 65534" \
+  CONFIG_IOF_LWM2M_OBJECT_ID=65535
 [ "$failures" -eq 0 ]

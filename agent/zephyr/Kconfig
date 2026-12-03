@@ -81,4 +81,34 @@ config IOF_READ_MARKS_IN_FLASH
 	  each trial flag in a boot is to write flash. Not supported yet, so
 	  setting it fails the build.
 
+config IOF_LWM2M
+	bool "LwM2M transport"
+	depends on LWM2M
+	default y
+	# Send on LwM2M 1.1 needs a SenML format, which the 1.1 option leaves off.
+	select ZCBOR_CANONICAL if LWM2M_VERSION_1_1 && !LWM2M_RW_SENML_JSON_SUPPORT
+	select LWM2M_RW_SENML_CBOR_SUPPORT if LWM2M_VERSION_1_1 && !LWM2M_RW_SENML_JSON_SUPPORT
+	help
+	  The transport over the application's LwM2M client (see iof/lwm2m.h).
+	  It follows the client's LwM2M version: reports go by Send on 1.1 and
+	  by Notify on 1.0.
+
+if IOF_LWM2M
+
+config IOF_LWM2M_OBJECT_ID
+	int "LwM2M object ID"
+	help
+	  The object that carries flag sets and reports, from 1 to 65534, and
+	  the one the connector is configured with (IOF-102). The firmware
+	  developer chooses it; there is no default.
+
+config IOF_LWM2M_REPORT_SIZE
+	int "Bytes of RAM for a report"
+	help
+	  The largest report the transport sends. It holds two buffers of this
+	  size. A full report lists every declared flag, so the size grows with
+	  them. The firmware developer sets it; there is no default.
+
+endif
+
 endif
