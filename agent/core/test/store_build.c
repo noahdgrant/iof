@@ -16,6 +16,7 @@
 #define iof_store_set_max JOIN(BUILD_NAME, set_max)
 #define iof_store_next_revert JOIN(BUILD_NAME, next_revert)
 #define iof_store_contact_save JOIN(BUILD_NAME, contact_save)
+#define iof_store_new_version JOIN(BUILD_NAME, new_version)
 
 #include "store.c"
 #include "store_build.h"

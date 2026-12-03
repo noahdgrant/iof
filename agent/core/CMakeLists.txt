@@ -132,6 +132,8 @@ iof_build_test(contact_limit_zero "#error \"IOF_CONTACT_LIMIT_S must be more tha
   -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=0 -DIOF_CONTACT_SAVE_S=-1 ${iof_core_src})
 iof_build_test(contact_save_zero "#error \"IOF_CONTACT_SAVE_S must be more than 0"
   -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=60 -DIOF_CONTACT_SAVE_S=0 ${iof_core_src})
+iof_build_test(read_marks_in_flash "#error \"IOF_READ_MARKS_IN_FLASH is not supported yet"
+  -fsyntax-only ${iof_test_flags} ${iof_contact} -DIOF_READ_MARKS_IN_FLASH ${iof_core_src})
 iof_build_test(no_flags_header "#error \"Define IOF_FLAGS_HEADER"
   -fsyntax-only ${iof_contact} ${iof_core_src})
 

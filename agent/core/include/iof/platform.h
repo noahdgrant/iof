@@ -19,6 +19,10 @@ struct iof_part {
 /* What store_read returns when no record has the number, and only then. It is no
  * errno value, so a port's other failures can't be taken for it. */
 #define IOF_ERR_NOT_FOUND (-0x1000)
+/* The bytes of retained memory the read marks need for `flags` declared flags: a
+ * three-word header, then one word per flag. */
+#define IOF_RETAINED_BYTES(flags) (4u * (3u + (flags)))
+
 struct iof_platform {
     void *ctx;
 
@@ -34,7 +38,8 @@ struct iof_platform {
     int (*verify_p256)(void *ctx, const uint8_t *key, const struct iof_part *parts,
                        size_t count, const uint8_t *signature);
 
-    /* Memory that keeps its contents across a restart. */
+    /* Memory that keeps its contents across a restart, for the read marks: on a
+     * 4-byte boundary, and at least IOF_RETAINED_BYTES(number of declared flags). */
     void *retained;
     size_t retained_len;
 

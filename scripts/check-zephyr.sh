@@ -50,6 +50,11 @@ must_fail negative_contact_limit "Set CONFIG_IOF_CONTACT_LIMIT_S to a whole numb
   CONFIG_IOF_CONTACT_LIMIT_S=-5 CONFIG_IOF_CONTACT_SAVE_S=-10
 must_fail contact_save_at_limit '#error "IOF_CONTACT_SAVE_S must be shorter than IOF_CONTACT_LIMIT_S"' \
   CONFIG_IOF_CONTACT_SAVE_S=3600
+# The test application declares two flags, so its read marks need 20 bytes.
+must_fail retained_too_small "CONFIG_IOF_RETAINED_SIZE is too small for the declared flags" \
+  CONFIG_IOF_RETAINED_SIZE=19
+must_fail read_marks_in_flash '#error "IOF_READ_MARKS_IN_FLASH is not supported yet' \
+  CONFIG_IOF_READ_MARKS_IN_FLASH=y
 : >"$out/no_chosen.overlay"
 must_fail no_chosen_partition '#error "Set the devicetree chosen node iof,partition' \
   -- -DDTC_OVERLAY_FILE="$out/no_chosen.overlay"

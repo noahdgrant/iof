@@ -19,8 +19,10 @@ if IOF
 config IOF_RETAINED_SIZE
 	int "Bytes of memory kept across a restart"
 	help
-	  RAM that keeps its contents across a restart, for the read marks. The
-	  firmware developer sets it; there is no default.
+	  RAM that keeps its contents across a restart, for the read marks: at
+	  least IOF_RETAINED_BYTES(number of declared flags), from
+	  iof/platform.h. A smaller size fails the build. The firmware developer
+	  sets it; there is no default.
 
 # The int settings have no range: Kconfig gives an unset int with a range the
 # range's low end, which would be a default. CMakeLists.txt checks them instead.
@@ -75,8 +77,8 @@ endif
 config IOF_READ_MARKS_IN_FLASH
 	bool "Keep read marks in flash"
 	help
-	  For a chip that clears memory on a watchdog reset. The first read of
-	  each trial flag in a boot then writes flash, and flags must be read
-	  outside interrupts.
+	  For a chip that clears memory on a watchdog reset: the first read of
+	  each trial flag in a boot is to write flash. Not supported yet, so
+	  setting it fails the build.
 
 endif

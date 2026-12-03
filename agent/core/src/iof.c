@@ -23,14 +23,42 @@
 #endif
 #endif
 
+/* Read marks in flash are not built yet: a build that asks for them fails, rather than
+ * keep them only in memory a watchdog reset may clear (design: agent v1, Crash
+ * detection and read marks). */
+#ifdef IOF_READ_MARKS_IN_FLASH
+#error "IOF_READ_MARKS_IN_FLASH is not supported yet: read marks are kept only in retained memory"
+#endif
+
 /* Each restart flag's handler, stored by iof_init. The store is volatile so that no
  * optimiser or removal of unused sections drops it: a firmware that starts the agent
  * with a restart flag and no iof_app_restart_pending fails to link (IOF-106). */
 static void (*volatile restart_pending)(enum iof_flag flag, enum iof_reason reason);
 
 /* Revert reasons, numbered as in the report. */
+#define REVERT_RESET 1
 #define REVERT_FAILURE 2
 #define REVERT_LOST_CONTACT 3
+
+/* Retained memory, in 4-byte words: a tag and the ID of the flag list that wrote the
+ * rest, the startup word, then one read mark per flag (design: agent v1, Crash
+ * detection and read marks). A mark or startup word with any other value than its
+ * patterns is unreadable. */
+#define WORD_TAG 0
+#define WORD_LIST 1
+#define WORD_STARTUP 2
+#define WORD_MARKS 3
+#if IOF_RETAINED_BYTES(0) != WORD_MARKS * 4
+#error "IOF_RETAINED_BYTES must match the retained memory's layout"
+#endif
+#define RETAINED_TAG 0x496f4631u /* "IoF1" */
+#define MARK_READ 0xa5c3965au
+#define MARK_UNREAD 0x5a3c69a5u
+#define STARTUP_RUNNING 0x3c96a55au
+#define STARTUP_DONE 0xc3695aa5u
+
+/* What the boot before left of a flag's read mark. */
+enum mark { UNREAD, READ, UNREADABLE };
 
 /* No call to the firmware is waiting for the flag; else the reason plus one. */
 #define NO_CALL 0
@@ -47,7 +75,13 @@ static struct {
     uint32_t contact_s, contact_saved_s;
     /* The uptime at the start or the last tick. */
     uint32_t uptime_s;
+    /* Each flag's read mark as the boot before left it. */
+    uint8_t previous[IOF_FLAG_COUNT];
 } st;
+
+/* The retained memory, as words. Written only by a start, and once a start succeeds by
+ * reads and trials, so a read in an interrupt writes one word. */
+static volatile uint32_t *retained;
 
 /* Set once a start succeeds; until then nothing changes state. */
 static volatile bool started;
@@ -83,8 +117,13 @@ static void move(size_t i, enum iof_flag_state state, enum iof_reason reason, bo
         (void)iof_store_flag_write(i, r);
     if (!started || was_on == is_on(state))
         return;
-    if (iof_flag_table[i].kind == IOF_LIVE)
+    if (iof_flag_table[i].kind == IOF_LIVE) {
+        /* A crash reverts a live flag only for reads since its value last turned on. A
+         * restart flag's value holds for the boot, so a read of it still counts. */
+        if (is_on(state))
+            retained[WORD_MARKS + i] = MARK_UNREAD;
         value[i] = is_on(state);
+    }
     st.pending[i] = (uint8_t)(reason + 1);
 }
 
@@ -131,7 +170,78 @@ static void call_firmware(void)
 static bool config_valid(const struct iof_config *c)
 {
     return c != NULL && iof_platform_valid(c->platform) && c->device_id != NULL &&
-           c->firmware_version != NULL && c->keys != NULL && c->key_count > 0;
+           c->firmware_version != NULL && c->keys != NULL && c->key_count > 0 &&
+           (uintptr_t)c->platform->retained % sizeof(uint32_t) == 0 &&
+           c->platform->retained_len >= IOF_RETAINED_BYTES(IOF_FLAG_COUNT);
+}
+
+/* The ID of the declared flag list: FNV-1a over each name and its terminating zero, so
+ * marks written under another list, as after the bootloader returns to an older image,
+ * are unreadable. */
+static uint32_t list_id(void)
+{
+    uint32_t h = 0x811c9dc5u;
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
+        const char *c = names[i];
+        do
+            h = (h ^ (uint8_t)*c) * 0x01000193u;
+        while (*c++ != '\0');
+    }
+    return h;
+}
+
+/* Startup step 1 (design: agent v1.3, Startup): keeps what the boot before left in
+ * retained memory, then marks this start as in progress. Returns whether the boot
+ * before was itself still starting.
+ * Marks matter only to a crash not yet handled, which `crashed` says: without one they
+ * are cleared at once, so a start that does not finish passes on no read from a boot
+ * that ended well. With one, they are kept until it is handled. A list that is not this
+ * one leaves every mark unreadable, here and, should this start not finish, at the next. */
+static bool read_previous_boot(bool crashed)
+{
+    uint32_t id = list_id();
+    bool ours = retained[WORD_TAG] == RETAINED_TAG && retained[WORD_LIST] == id;
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
+        uint32_t m = retained[WORD_MARKS + i];
+        st.previous[i] = !crashed ? UNREAD : !ours ? UNREADABLE : m == MARK_READ ? READ
+                                           : m == MARK_UNREAD ? UNREAD : UNREADABLE;
+        if (!crashed)
+            retained[WORD_MARKS + i] = MARK_UNREAD;
+        else if (!ours)
+            retained[WORD_MARKS + i] = 0;
+    }
+    bool starting = ours && retained[WORD_STARTUP] != STARTUP_DONE;
+    retained[WORD_TAG] = RETAINED_TAG;
+    retained[WORD_LIST] = id;
+    retained[WORD_STARTUP] = STARTUP_RUNNING;
+    return starting;
+}
+
+/* Startup step 3 (design: agent v1.3, Startup), after a crash: reverts each flag that
+ * was on trial in the boot that crashed and was read as on then (IOF-25). If any mark
+ * can't be read, none is trusted and every flag on trial reverts (IOF-133). It comes
+ * before step 4, so a flag confirmed then is still confirmed and stays (IOF-27).
+ * Returns false if a revert could not be saved. */
+static bool revert_after_crash(void)
+{
+    bool trust_marks = true;
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
+        if (st.previous[i] == UNREADABLE)
+            trust_marks = false;
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
+        struct iof_flag_record *r = &st.records[i];
+        if (r->state != IOF_STATE_TRIAL || (trust_marks && st.previous[i] == UNREAD))
+            continue;
+        uint32_t number;
+        if (iof_store_next_revert(&number) != IOF_STORE_OK)
+            return false;
+        move(i, IOF_STATE_REVERTED, IOF_REASON_REVERT, false);
+        r->revert_reason = REVERT_RESET;
+        r->revert_number = number;
+        if (iof_store_flag_write(i, r) != IOF_STORE_OK)
+            return false;
+    }
+    return true;
 }
 
 int iof_init(const struct iof_config *config)
@@ -152,7 +262,15 @@ int iof_init(const struct iof_config *config)
     st.rules.device_id = config->device_id;
     st.rules.keys = config->keys;
     st.rules.key_count = config->key_count;
+    retained = st.p->retained;
 
+    /* The startup sequence (design: agent v1.3, Startup). Every flag reads off until it
+     * ends. Step 1. The crash test is asked here, and acted on at step 3, because only
+     * an unhandled crash keeps the marks; asking changes nothing until reset_handled. */
+    bool crashed = st.p->reset_was_crash(st.p->ctx);
+    bool previous_starting = read_previous_boot(crashed);
+
+    /* Step 2. */
     struct iof_store_config store = {st.p, &st.rules, st.version, names, IOF_FLAG_COUNT};
     struct iof_held held;
     enum iof_store_result loaded = iof_store_start(&store, st.records, &held);
@@ -166,12 +284,37 @@ int iof_init(const struct iof_config *config)
     st.contact_s = st.contact_saved_s = held.contact_s;
     st.uptime_s = st.p->uptime_s(st.p->ctx);
 
-    /* The held set applies again, under the version now running, so version limits
-     * hold with no server contact (IOF-80) and a cut apply is finished. */
-    for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
-        apply(i, held.holds_set ? &held.set : NULL);
-        value[i] = is_on(st.records[i].state);
+    /* Step 3. A revert that can't be saved fails the start, and leaves the marks and
+     * the crash for the next. */
+    if (crashed) {
+        if (!revert_after_crash())
+            return IOF_ERR_STORE;
+        st.p->reset_handled(st.p->ctx);
+        /* The crash is handled, so its marks no longer count, even if this start does
+         * not finish. */
+        for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
+            retained[WORD_MARKS + i] = MARK_UNREAD;
     }
+
+    /* Step 4 (IOF-29). */
+    if (iof_store_new_version(st.records) != IOF_STORE_OK)
+        return IOF_ERR_STORE;
+
+    /* Step 5. The held set applies again, under the version now running, so version
+     * limits hold with no server contact (IOF-80) and a cut apply is finished. */
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
+        apply(i, held.holds_set ? &held.set : NULL);
+
+    /* Step 6, and step 5's publishing: reads return off until step 6 completes, so the
+     * values are published after it and no read of this boot is lost to the clearing.
+     * A crash during the last start publishes every flag as off for this boot, so a
+     * fault in applying flags can't restart the device forever. */
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
+        retained[WORD_MARKS + i] = MARK_UNREAD;
+    retained[WORD_STARTUP] = STARTUP_DONE;
+    bool all_off = crashed && previous_starting;
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
+        value[i] = !all_off && is_on(st.records[i].state);
     started = true;
     return 0;
 }
@@ -181,6 +324,8 @@ bool iof_flag_is_on(enum iof_flag flag)
     if ((unsigned)flag >= IOF_FLAG_COUNT || value[flag] == 0)
         return false;
     read_mark[flag] = 1;
+    /* A read is marked only when it returns on (design: agent v1, Crash detection). */
+    retained[WORD_MARKS + flag] = MARK_READ;
     return true;
 }
 
