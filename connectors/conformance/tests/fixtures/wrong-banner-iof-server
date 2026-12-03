@@ -1,0 +1,6 @@
+#!/bin/sh
+# An iof-server that initialises but whose `serve` does not say where it serves.
+case "$1" in
+  init) echo operator-key ;;
+  serve) echo "listening somewhere" >&2 ;;
+esac

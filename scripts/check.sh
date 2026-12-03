@@ -3,7 +3,8 @@
 # cites exists, and every relative link resolves), that the protocol vectors match the
 # schema, then builds and tests the C agent core, the Zephyr package when a Zephyr
 # workspace is present, the Rust code under server/ and its dependencies' licences, the
-# Leshan connector, and the server image and release archive when Docker is running.
+# connector conformance suite, the Leshan connector, and the server image and release
+# archive when Docker is running.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
@@ -76,6 +77,16 @@ fi
   cargo deny --locked check licenses
 )
 scripts/test-check-licences.sh
+
+# The connector conformance suite, its own Cargo workspace on the same toolchain. Its tests
+# build iof-server from server/ and run the suite against its stub connector.
+(
+  cd connectors/conformance
+  cargo fmt --check
+  cargo clippy --all-targets --locked -- -D warnings
+  cargo test --locked
+  cargo deny --locked --config ../../server/deny.toml check licenses
+)
 
 # The server image, built from the Dockerfile and run as an operator runs it, and the
 # release archive scripts/release-build.sh packs from the same build. They need
