@@ -4,8 +4,9 @@
 use sqlx::SqliteConnection;
 
 use iof_protocol::report::{
-    Declared, FlagState, Full, Refusal, RefusalReason, Report, RevertReason, State,
+    self, Declared, FlagState, Full, Refusal, RefusalReason, Report, RevertReason, State,
 };
+use iof_protocol::vectors;
 use iof_server::database;
 use iof_server::reports::{ApplyError, Device, DeviceFlag, Outcome, apply, device, retry};
 
@@ -635,6 +636,80 @@ async fn a_refusal_of_the_current_set_is_recorded_with_its_reason() {
             "{reason:?}"
         );
     }
+}
+
+/// IOF-112: a refusal on signature names set 0, as the device does not trust the number
+/// of a set whose signature failed. It is recorded against the device's current set.
+#[tokio::test]
+async fn a_signature_refusal_naming_set_0_is_recorded() {
+    let (_dir, mut connection) = migrated().await;
+    device_with_set(&mut connection).await;
+    let report = report::decode(&vectors::read("report/ok-refusal-signature.hex")).unwrap();
+
+    send(&mut connection, &report).await;
+
+    let device = record(&mut connection).await;
+    assert_eq!(
+        device.refusal,
+        Some(Refusal {
+            set: 8,
+            reason: RefusalReason::Signature
+        })
+    );
+    assert_eq!(device.key_ids, Some(vec![1]));
+}
+
+/// A report that holds the current set shows it was not refused, so a signature refusal
+/// in the same report is not recorded against it.
+#[tokio::test]
+async fn a_signature_refusal_in_a_report_holding_the_current_set_is_not_recorded() {
+    let (_dir, mut connection) = migrated().await;
+    device_with_set(&mut connection).await;
+
+    let mut report = changes(2);
+    report.held_set = Some(8);
+    report.refusal = Some(Refusal {
+        set: 0,
+        reason: RefusalReason::Signature,
+    });
+    report.key_ids = Some(vec![1]);
+    send(&mut connection, &report).await;
+
+    assert_eq!(record(&mut connection).await.refusal, None);
+}
+
+/// A delivery that failed its signature, then a whole one: the device holds the set, so
+/// the refusal is no longer shown.
+#[tokio::test]
+async fn a_signature_refusal_is_cleared_once_the_set_is_held() {
+    let (_dir, mut connection) = migrated().await;
+    device_with_set(&mut connection).await;
+    let refusal = report::decode(&vectors::read("report/ok-refusal-signature.hex")).unwrap();
+    send(&mut connection, &refusal).await;
+
+    let mut holding = changes(refusal.sequence + 1);
+    holding.held_set = Some(8);
+    send(&mut connection, &holding).await;
+
+    let device = record(&mut connection).await;
+    assert_eq!(device.refusal, None);
+    assert_eq!(device.held_set, Some(8));
+}
+
+/// Set 0 names no set, so only a refusal on signature is taken to mean the current one.
+#[tokio::test]
+async fn a_refusal_naming_set_0_for_another_reason_is_not_recorded() {
+    let (_dir, mut connection) = migrated().await;
+    device_with_set(&mut connection).await;
+
+    let mut report = changes(2);
+    report.refusal = Some(Refusal {
+        set: 0,
+        reason: RefusalReason::Malformed,
+    });
+    send(&mut connection, &report).await;
+
+    assert_eq!(record(&mut connection).await.refusal, None);
 }
 
 #[tokio::test]

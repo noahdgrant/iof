@@ -17,6 +17,8 @@
 #define ID_COMMIT 0x0001u
 #define ID_REVERTS 0x0002u
 #define ID_CONTACT 0x0003u
+#define ID_SEQUENCE 0x0004u
+#define ID_REPORTED 0x0005u
 #define ID_SLOT(slot) (0x1000u + 0x3000u * (uint32_t)(slot))
 #define ID_FLAG 0x8000u
 
@@ -38,7 +40,9 @@
 #define MARK_AWAITING 2u
 
 /* A counter's body: for the revert counter the last revert number given, for the
- * contact counter the powered-on seconds since server contact. */
+ * contact counter the powered-on seconds since server contact, for the sequence counter
+ * the sequence number of the next report. The reported record's body is the firmware
+ * version that the last delivered full report came from. */
 #define COUNTER_LEN 4u
 
 static struct {
@@ -273,9 +277,9 @@ static bool remove_repeat(void)
     return true;
 }
 
-/* Brings every flag record in line with the declared flags, and fills `records` for
- * the declared ones. */
-static bool reconcile(struct iof_flag_record *records)
+/* Brings every flag record in line with the declared flags, fills `records` for the
+ * declared ones, and sets `undeclared` if any other awaits its report. */
+static bool reconcile(struct iof_flag_record *records, bool *undeclared)
 {
     size_t k = 0;
     while (k < st.records) {
@@ -290,6 +294,8 @@ static bool reconcile(struct iof_flag_record *records)
         }
         if (i < st.flag_count)
             records[i] = f.record;
+        else if (f.record.awaiting_report)
+            *undeclared = true;
         k++;
     }
     return true;
@@ -351,12 +357,21 @@ static bool write_counter(uint32_t id, uint32_t value)
     return write_record(id, COUNTER_LEN);
 }
 
+/* Whether the last full report delivered came from the running firmware version. A
+ * record that is missing or damaged says no, so a full report is due. */
+static bool reported_is_running(void)
+{
+    size_t len;
+    return read_record(ID_REPORTED, &len) == GOT && same(body, len, st.version);
+}
+
 /* Clears the store so that every flag is off: marks the commit record, deletes the
- * flag records from the last, then each damaged counter, then the commit record. A
+ * record of the version last fully reported, so a full report is due until one is
+ * delivered, then the flag records from the last, then each damaged counter, then the commit record. A
  * counter that reads whole is kept, so no revert number is given twice. */
 static bool clear(bool reverts_damaged, bool contact_damaged)
 {
-    if (!write_commit(NO_SET, 0, 0))
+    if (!write_commit(NO_SET, 0, 0) || st.p->store_delete(st.p->ctx, ID_REPORTED) != 0)
         return false;
     while (st.records > 0)
         if (st.p->store_delete(st.p->ctx, ID_FLAG + (uint32_t)--st.records) != 0)
@@ -412,9 +427,13 @@ enum iof_store_result iof_store_start(const struct iof_store_config *config,
         if (clear(reverts_damaged, contact_damaged))
             return IOF_STORE_DAMAGED;
     } else if (loaded == WHOLE) {
-        held->full_report = !held->holds_set;
+        held->full_report = !reported_is_running();
         held->contact_s = contact_s;
-        if (remove_repeat() && reconcile(records))
+        /* A sequence number that can't be read starts again at 0, and the full report
+         * that is then due is taken at any sequence number. */
+        if (!load_counter(ID_SEQUENCE, &held->sequence))
+            held->full_report = true;
+        if (remove_repeat() && reconcile(records, &held->undeclared))
             return IOF_STORE_OK;
     }
     /* A failed start leaves work for the next: until it runs, every flag is off, no
@@ -511,7 +530,52 @@ enum iof_store_result iof_store_contact_save(uint32_t seconds)
     return write_counter(ID_CONTACT, seconds) ? IOF_STORE_OK : IOF_STORE_ERR_IO;
 }
 
-enum iof_store_result iof_store_report_delivered(void)
+enum iof_store_result iof_store_full_report_due(void)
+{
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    return st.p->store_delete(st.p->ctx, ID_REPORTED) == 0 ? IOF_STORE_OK : IOF_STORE_ERR_IO;
+}
+
+enum iof_store_result iof_store_report_delivered(uint32_t next_sequence, bool full)
+{
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    if (!write_counter(ID_SEQUENCE, next_sequence))
+        return IOF_STORE_ERR_IO;
+    if (!full)
+        return IOF_STORE_OK;
+    size_t version_len = strlen(st.version);
+    if (version_len > IOF_SET_PIECE_SIZE)
+        return IOF_STORE_ERR_CONFIG;
+    memcpy(body, st.version, version_len);
+    if (!write_record(ID_REPORTED, version_len))
+        return IOF_STORE_ERR_IO;
+    return IOF_STORE_OK;
+}
+
+enum iof_store_result iof_store_undeclared_next(size_t *k, struct iof_undeclared *u, bool *found)
+{
+    *found = false;
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    for (; *k < st.records; (*k)++) {
+        struct flag_body f;
+        if (!read_flag(*k, &f))
+            return IOF_STORE_ERR_IO;
+        if (!f.record.awaiting_report || declared_index(&f) < st.flag_count)
+            continue;
+        u->record = f.record;
+        u->name = f.name;
+        u->name_len = f.name_len;
+        (*k)++;
+        *found = true;
+        return IOF_STORE_OK;
+    }
+    return IOF_STORE_OK;
+}
+
+enum iof_store_result iof_store_undeclared_reported(void)
 {
     if (st.p == NULL)
         return IOF_STORE_ERR_CONFIG;
@@ -520,12 +584,12 @@ enum iof_store_result iof_store_report_delivered(void)
         struct flag_body f;
         if (!read_flag(k, &f))
             return IOF_STORE_ERR_IO;
-        if (!f.record.awaiting_report) {
+        if (!f.record.awaiting_report || declared_index(&f) < st.flag_count) {
             k++;
             continue;
         }
         f.record.awaiting_report = false;
-        if (!keeps(&f.record, declared_index(&f) < st.flag_count)) {
+        if (!keeps(&f.record, false)) {
             if (!drop_flag(k))
                 return IOF_STORE_ERR_IO;
             continue;

@@ -46,6 +46,11 @@ void iof_app_restart_pending(enum iof_flag flag, enum iof_reason reason)
     record(flag, reason, true);
 }
 
+/* Reports have their own test, report_test.c. */
+void iof_app_report_ready(void)
+{
+}
+
 /* Exactly one call was made since the last check, and it was this one, outside the lock. */
 static bool called_once(enum iof_flag flag, enum iof_reason reason, bool restart)
 {
@@ -92,7 +97,7 @@ static const struct iof_key key_1 = {1, point};
 
 static int start(const char *version)
 {
-    struct iof_config config = {&platform, "d", version, &key_1, 1};
+    struct iof_config config = {&platform, "d", version, "r1", &key_1, 1};
     call_count = 0;
     return iof_init(&config);
 }
@@ -696,10 +701,12 @@ static void test_init_needs_every_field(void)
     new_device("1.0.0");
     CHECK(send_filter(10, 0) == 0);
     iof_linux_power_on(port);
-    struct iof_config full = {&platform, "d", "1.0.0", &key_1, 1}, c;
+    struct iof_config full = {&platform, "d", "1.0.0", "r1", &key_1, 1}, c;
     c = full, c.device_id = NULL;
     CHECK(iof_init(&c) == IOF_ERR_CONFIG);
     c = full, c.firmware_version = NULL;
+    CHECK(iof_init(&c) == IOF_ERR_CONFIG);
+    c = full, c.hardware_revision = NULL;
     CHECK(iof_init(&c) == IOF_ERR_CONFIG);
     c = full, c.keys = NULL;
     CHECK(iof_init(&c) == IOF_ERR_CONFIG);
@@ -751,7 +758,7 @@ static void test_tick_and_contact_before_a_start(void)
 {
     new_device("1.0.0");
     iof_linux_power_on(port);
-    struct iof_config incomplete = {&platform, NULL, "1.0.0", &key_1, 1};
+    struct iof_config incomplete = {&platform, NULL, "1.0.0", "r1", &key_1, 1};
     CHECK(iof_init(&incomplete) == IOF_ERR_CONFIG);
     writes = 0;
     tick_at(4000000000u);

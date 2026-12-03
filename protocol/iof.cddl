@@ -1,5 +1,5 @@
 ; IoF messages: the flag set and the report.
-; Design: design/protocol/v1.1.md. Requirements: IOF-36, IOF-108, IOF-109, IOF-136.
+; Design: design/protocol/v1.2.md. Requirements: IOF-36, IOF-108, IOF-109, IOF-136.
 ;
 ; The flag set is the payload of a COSE_Sign1 message (ESP256, external
 ; authenticated data "iof-flag-set"). The report is unsigned CBOR.
@@ -34,10 +34,10 @@ report = {
   0: [major: uint, minor: uint],
   1: tstr,                         ; device ID
   2: uint,                         ; report sequence number
-  ? 3: uint,                       ; held set number, required with a refusal
+  ? 3: uint,                       ; held set number, present when a set is held
   ? 4: full,                       ; present in a full report
   ? 5: [* state],                  ; every flag if full, otherwise changed ones
-  ? 6: [set: uint, reason: uint],  ; refused set number and a reason-* value below
+  ? 6: [set: uint, reason: uint],  ; refused set number, 0 unless its signature was valid, and a reason-* value below
   ? 7: [* uint],                   ; key IDs the firmware holds: in a full report, and with reason 1
   * uint => any,
 }

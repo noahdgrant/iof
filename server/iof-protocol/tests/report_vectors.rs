@@ -92,7 +92,7 @@ fn each_refusal_carries_its_set_its_reason_and_the_held_set() {
         ("ok-refusal-older.hex", 6, RefusalReason::Older, None),
         (
             "ok-refusal-signature.hex",
-            8,
+            0,
             RefusalReason::Signature,
             Some(vec![1]),
         ),

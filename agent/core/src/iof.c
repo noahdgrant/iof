@@ -63,6 +63,17 @@ enum mark { UNREAD, READ, UNREADABLE };
 /* No call to the firmware is waiting for the flag; else the reason plus one. */
 #define NO_CALL 0
 
+/* What a report carries, item by item: each declared flag's state, then the full
+ * report, then the outcome of the last set received, then the states of flags no
+ * longer declared, which do not change while the firmware runs. */
+#define ITEM_FULL IOF_FLAG_COUNT
+#define ITEM_SET (IOF_FLAG_COUNT + 1)
+#define ITEM_UNDECLARED (IOF_FLAG_COUNT + 2)
+#define ITEMS (IOF_FLAG_COUNT + 3)
+/* How the report last taken holds an item: not at all, as it is now, or as it was
+ * before a change, so a delivery can't say the server has it as it is now. */
+enum taken { NOT_TAKEN, TAKEN, MIXED };
+
 static struct {
     const struct iof_platform *p;
     struct iof_set_rules rules;
@@ -77,6 +88,26 @@ static struct {
     uint32_t uptime_s;
     /* Each flag's read mark as the boot before left it. */
     uint8_t previous[IOF_FLAG_COUNT];
+
+    /* Reports (protocol v1.2, Report). A flag's change waits in its record's
+     * awaiting_report; these wait in memory, as IoF offers the set again until a
+     * report shows its outcome. */
+    const char *hardware_revision;
+    bool full_due, set_due;
+    /* A flag no longer declared has a change that waits in its record. */
+    bool undeclared_due;
+    /* The last set refused, while set_due, with the reason. */
+    bool refused;
+    uint64_t refused_number;
+    uint8_t refused_reason;
+    /* The sequence number of the report pending, until it is delivered. */
+    uint32_t sequence;
+    /* Changes to each item, and how the report last taken holds it, at which count. */
+    uint32_t changes[ITEMS], taken_at[ITEMS];
+    uint8_t taken[ITEMS];
+    bool any_taken;
+    /* iof_app_report_ready is owed, once the lock is released. */
+    bool ready;
 } st;
 
 /* The retained memory, as words. Written only by a start, and once a start succeeds by
@@ -96,6 +127,24 @@ static bool is_on(enum iof_flag_state state)
     return state == IOF_STATE_TRIAL || state == IOF_STATE_CONFIRMED;
 }
 
+/* Under the lock, or during a start: item `item` changed, and the report must say so. */
+static void mark(size_t item)
+{
+    st.changes[item]++;
+    if (st.taken[item] == TAKEN)
+        st.taken[item] = MIXED;
+    st.ready = true;
+}
+
+/* Under the lock: whether anything waits to be reported. */
+static bool report_due(void)
+{
+    bool due = st.full_due || st.set_due || st.undeclared_due;
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
+        due = due || st.records[i].awaiting_report;
+    return due;
+}
+
 /* Moves flag `i` to `state`, publishes a live flag's value, and queues the firmware
  * call when the flag turns on or off. Saves the record unless `save` is false. Under
  * the lock, or during a start, which queues no call. */
@@ -105,6 +154,7 @@ static void move(size_t i, enum iof_flag_state state, enum iof_reason reason, bo
     bool was_on = is_on(r->state);
     r->state = state;
     r->awaiting_report = true;
+    mark(i);
     if (state != IOF_STATE_REVERTED) {
         r->revert_reason = 0;
         r->revert_number = 0;
@@ -165,12 +215,18 @@ static void call_firmware(void)
         else
             restart_pending((enum iof_flag)i, reason);
     }
+    st.p->lock(st.p->ctx);
+    bool ready = st.ready;
+    st.ready = false;
+    st.p->unlock(st.p->ctx);
+    if (ready)
+        iof_app_report_ready();
 }
 
 static bool config_valid(const struct iof_config *c)
 {
     return c != NULL && iof_platform_valid(c->platform) && c->device_id != NULL &&
-           c->firmware_version != NULL && c->keys != NULL && c->key_count > 0 &&
+           c->firmware_version != NULL && c->hardware_revision != NULL && c->keys != NULL && c->key_count > 0 &&
            (uintptr_t)c->platform->retained % sizeof(uint32_t) == 0 &&
            c->platform->retained_len >= IOF_RETAINED_BYTES(IOF_FLAG_COUNT);
 }
@@ -262,6 +318,7 @@ int iof_init(const struct iof_config *config)
     st.rules.device_id = config->device_id;
     st.rules.keys = config->keys;
     st.rules.key_count = config->key_count;
+    st.hardware_revision = config->hardware_revision;
     retained = st.p->retained;
 
     /* The startup sequence (design: agent v1.3, Startup). Every flag reads off until it
@@ -280,6 +337,9 @@ int iof_init(const struct iof_config *config)
         return IOF_ERR_STORE;
     st.rules.holds_set = held.holds_set;
     st.rules.held_number = held.set.number;
+    st.full_due = held.full_report;
+    st.undeclared_due = held.undeclared;
+    st.sequence = held.sequence;
     /* Only powered-on time counts: from what was saved, and from this start's uptime. */
     st.contact_s = st.contact_saved_s = held.contact_s;
     st.uptime_s = st.p->uptime_s(st.p->ctx);
@@ -316,6 +376,9 @@ int iof_init(const struct iof_config *config)
     for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
         value[i] = !all_off && is_on(st.records[i].state);
     started = true;
+    st.ready = false;
+    if (report_due())
+        iof_app_report_ready();
     return 0;
 }
 
@@ -346,10 +409,13 @@ void iof_flag_confirm(enum iof_flag flag)
         struct iof_flag_record confirmed = st.records[flag];
         confirmed.state = IOF_STATE_CONFIRMED;
         confirmed.awaiting_report = true;
-        if (iof_store_flag_write(flag, &confirmed) == IOF_STORE_OK)
+        if (iof_store_flag_write(flag, &confirmed) == IOF_STORE_OK) {
             st.records[flag] = confirmed;
+            mark(flag);
+        }
     }
     st.p->unlock(st.p->ctx);
+    call_firmware();
 }
 
 /* Under the lock: reverts flag `i`, on trial, for `why`. Off is the safe state: the
@@ -440,6 +506,13 @@ int iof_core_receive(const uint8_t *message, size_t len)
     rules.storage = iof_store_set_max();
     struct iof_set set;
     int result = (int)iof_set_check(st.p, &rules, message, len, &set);
+    /* A request for a full report is saved before the set it came in, so no power cut
+     * leaves the set held with the request lost; a cut between the two costs at most an
+     * extra full report. A request that can't be saved fails the receive, even of the
+     * set already held, so the set is not reported held and IoF offers it again. */
+    if (result == IOF_SET_ACCEPTED && set.full_report &&
+        iof_store_full_report_due() != IOF_STORE_OK)
+        result = IOF_ERR_STORE;
     if (result == IOF_SET_ACCEPTED && !(st.rules.holds_set && set.number == st.rules.held_number)) {
         if (iof_store_save_set(message, len, set.number) != IOF_STORE_OK) {
             result = IOF_ERR_STORE;
@@ -450,7 +523,275 @@ int iof_core_receive(const uint8_t *message, size_t len)
                 apply(i, &set);
         }
     }
+    /* Each set received is reported: the number held after it, a refusal and its
+     * reason, so IoF stops offering it, even the set already held (IOF-114). */
+    if (result != IOF_ERR_STORE) {
+        st.set_due = true;
+        mark(ITEM_SET);
+    }
+    if (result > 0) {
+        st.refused = true;
+        st.refused_number = set.number;
+        st.refused_reason = (uint8_t)result;
+    } else if (result == IOF_SET_ACCEPTED) {
+        /* The report now says the set is held, and no longer that one was refused. */
+        st.refused = false;
+        if (set.full_report) {
+            st.full_due = true;
+            mark(ITEM_FULL);
+        }
+    }
     st.p->unlock(st.p->ctx);
     call_firmware();
     return result;
+}
+
+/* Writes CBOR into a buffer, counting past its end so that a report too large is seen. */
+struct writer {
+    uint8_t *buf;
+    size_t cap, len;
+};
+
+/* A CBOR head of the given major type and argument, as short as it can be. */
+static void put_head(struct writer *w, uint8_t major, uint64_t arg)
+{
+    uint8_t head[9];
+    size_t n = 1;
+    size_t bytes = arg < 24 ? 0 : arg <= 0xff ? 1 : arg <= 0xffff ? 2 : arg <= 0xffffffffu ? 4 : 8;
+    uint8_t info = bytes == 0 ? (uint8_t)arg : bytes == 1 ? 24 : bytes == 2 ? 25 : bytes == 4 ? 26 : 27;
+    head[0] = (uint8_t)(major << 5) | info;
+    for (size_t i = 0; i < bytes; i++)
+        head[n++] = (uint8_t)(arg >> (8 * (bytes - 1 - i)));
+    if (w->len + n <= w->cap)
+        memcpy(w->buf + w->len, head, n);
+    w->len += n;
+}
+
+static void put_uint(struct writer *w, uint64_t value)
+{
+    put_head(w, 0, value);
+}
+
+static void put_text_n(struct writer *w, const uint8_t *text, size_t n)
+{
+    put_head(w, 3, n);
+    if (w->len + n <= w->cap)
+        memcpy(w->buf + w->len, text, n);
+    w->len += n;
+}
+
+static void put_text(struct writer *w, const char *text)
+{
+    put_text_n(w, (const uint8_t *)text, strlen(text));
+}
+
+static void put_bool(struct writer *w, bool value)
+{
+    put_head(w, 7, value ? 21 : 20);
+}
+
+/* A flag's state = {0: name, 1: state, ? 2: true, ? 3: reason, ? 4: revert number}. */
+static void put_state(struct writer *w, const uint8_t *name, size_t name_len,
+                      const struct iof_flag_record *r, bool waiting)
+{
+    bool reverted = r->state == IOF_STATE_REVERTED;
+    put_head(w, 5, 2 + waiting + 2 * reverted);
+    put_uint(w, 0);
+    put_text_n(w, name, name_len);
+    put_uint(w, 1);
+    put_uint(w, r->state);
+    if (waiting) {
+        put_uint(w, 2);
+        put_bool(w, true);
+    }
+    if (reverted) {
+        put_uint(w, 3);
+        put_uint(w, r->revert_reason);
+        put_uint(w, 4);
+        put_uint(w, r->revert_number);
+    }
+}
+
+/* Under the lock: whether declared flag `i` waits for a restart: its value, which for
+ * a restart flag holds for the boot, is not what its state says (IOF-88). */
+static bool waits_for_restart(size_t i)
+{
+    return iof_flag_table[i].kind == IOF_RESTART && (value[i] != 0) != is_on(st.records[i].state);
+}
+
+/* Under the lock: declared flag `i`'s state. */
+static void put_declared(struct writer *w, size_t i)
+{
+    put_state(w, (const uint8_t *)names[i], strlen(names[i]), &st.records[i], waits_for_restart(i));
+}
+
+/* Under the lock: counts the states of flags no longer declared whose change waits,
+ * and writes them to `w` unless it is NULL. False if the store can't be read. */
+static bool put_undeclared(struct writer *w, size_t *count)
+{
+    *count = 0;
+    if (!st.undeclared_due)
+        return true;
+    size_t k = 0;
+    struct iof_undeclared u;
+    bool found;
+    while (iof_store_undeclared_next(&k, &u, &found) == IOF_STORE_OK) {
+        if (!found)
+            return true;
+        if (w != NULL)
+            put_state(w, u.name, u.name_len, &u.record, false);
+        (*count)++;
+    }
+    return false;
+}
+
+/* Under the lock: the report in protocol/iof.cddl. A full report lists every declared
+ * flag; otherwise the flags whose change waits. Either lists each flag no longer
+ * declared whose change waits. False if the store can't be read. */
+static bool put_report(struct writer *w)
+{
+    bool full = st.full_due;
+    size_t states = 0;
+    if (!put_undeclared(NULL, &states))
+        return false;
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
+        states += full || st.records[i].awaiting_report;
+    bool keys = full || (st.refused && st.refused_reason == IOF_SET_REFUSED_SIGNATURE);
+    put_head(w, 5, 3 + st.rules.holds_set + full + (states > 0) + st.refused + keys);
+    put_uint(w, 0);
+    put_head(w, 4, 2);
+    put_uint(w, 1);
+    put_uint(w, 0);
+    put_uint(w, 1);
+    put_text(w, st.rules.device_id);
+    put_uint(w, 2);
+    put_uint(w, st.sequence);
+    if (st.rules.holds_set) {
+        put_uint(w, 3);
+        put_uint(w, st.rules.held_number);
+    }
+    if (full) {
+        put_uint(w, 4);
+        put_head(w, 5, 3);
+        put_uint(w, 0);
+        put_text(w, st.version);
+        put_uint(w, 1);
+        put_text(w, st.hardware_revision);
+        put_uint(w, 2);
+        put_head(w, 4, IOF_FLAG_COUNT);
+        for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
+            put_head(w, 4, 2);
+            put_text(w, names[i]);
+            put_bool(w, iof_flag_table[i].kind == IOF_RESTART);
+        }
+    }
+    if (states > 0) {
+        put_uint(w, 5);
+        put_head(w, 4, states);
+        for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
+            if (full || st.records[i].awaiting_report)
+                put_declared(w, i);
+        size_t undeclared;
+        if (!put_undeclared(w, &undeclared))
+            return false;
+    }
+    if (st.refused) {
+        put_uint(w, 6);
+        put_head(w, 4, 2);
+        put_uint(w, st.refused_number);
+        put_uint(w, st.refused_reason);
+    }
+    if (keys) {
+        put_uint(w, 7);
+        put_head(w, 4, st.rules.key_count);
+        for (size_t k = 0; k < st.rules.key_count; k++)
+            put_uint(w, st.rules.keys[k].id);
+    }
+    return true;
+}
+
+/* Under the lock: whether item `item` waits to be reported. */
+static bool item_due(size_t item)
+{
+    return item == ITEM_FULL         ? st.full_due
+           : item == ITEM_SET        ? st.set_due
+           : item == ITEM_UNDECLARED ? st.undeclared_due
+                                     : st.records[item].awaiting_report;
+}
+
+int iof_core_report_take(uint8_t *buf, size_t cap, size_t *len, uint32_t *sequence)
+{
+    if (!started)
+        return IOF_ERR_CONFIG;
+    st.p->lock(st.p->ctx);
+    int result = IOF_ERR_NO_REPORT;
+    struct writer w = {buf, cap, 0};
+    if (report_due())
+        result = !put_report(&w) ? IOF_ERR_STORE : w.len <= cap ? 0 : IOF_ERR_TOO_SMALL;
+    if (result == 0) {
+        *len = w.len;
+        *sequence = st.sequence;
+        /* An item that an earlier take under this sequence number left out is mixed too:
+         * the delivery may be of that take. */
+        for (size_t item = 0; item < ITEMS; item++) {
+            if (!item_due(item))
+                continue;
+            if (st.taken[item] == NOT_TAKEN && !st.any_taken) {
+                st.taken[item] = TAKEN;
+                st.taken_at[item] = st.changes[item];
+            } else if (st.taken[item] == NOT_TAKEN || st.taken_at[item] != st.changes[item]) {
+                st.taken[item] = MIXED;
+            }
+        }
+        st.any_taken = true;
+    }
+    st.p->unlock(st.p->ctx);
+    return result;
+}
+
+void iof_core_report_delivered(uint32_t sequence)
+{
+    if (!started)
+        return;
+    st.p->lock(st.p->ctx);
+    if (st.any_taken && sequence == st.sequence) {
+        bool full = false;
+        for (size_t item = 0; item < ITEMS; item++) {
+            bool delivered = st.taken[item] == TAKEN && st.taken_at[item] == st.changes[item];
+            st.taken[item] = NOT_TAKEN;
+            if (!delivered)
+                continue;
+            if (item == ITEM_FULL) {
+                full = true;
+                st.full_due = false;
+            } else if (item == ITEM_SET) {
+                st.set_due = false;
+                st.refused = false;
+            } else if (item == ITEM_UNDECLARED) {
+                /* Records that can't be saved as reported are reported again. */
+                if (iof_store_undeclared_reported() == IOF_STORE_OK)
+                    st.undeclared_due = false;
+            } else {
+                /* A record that can't be saved stays awaiting, and is reported again.
+                 * A restart flag reported as waiting awaits the report that shows it
+                 * no longer waits: its record is saved as awaiting, so the next start
+                 * reports it, and only this boot holds it as reported (IOF-88). Each
+                 * change to it this boot goes through move, which marks it awaiting. */
+                struct iof_flag_record r = st.records[item];
+                r.awaiting_report = waits_for_restart(item);
+                if (iof_store_flag_write(item, &r) == IOF_STORE_OK) {
+                    r.awaiting_report = false;
+                    st.records[item] = r;
+                }
+            }
+        }
+        st.any_taken = false;
+        st.sequence++;
+        /* A sequence number that can't be saved is given again after a restart, which
+         * IoF accepts; a full report not saved as delivered is made again. */
+        (void)iof_store_report_delivered(st.sequence, full);
+        st.ready = st.ready || report_due();
+    }
+    st.p->unlock(st.p->ctx);
+    call_firmware();
 }

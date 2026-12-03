@@ -281,12 +281,36 @@ static bool decode_payload(const struct zcbor_string *payload, struct zcbor_stri
            s->payload == payload->value + payload->len;
 }
 
+/* Reads the uint under key 2 of a payload map, whatever else the map holds. Returns
+ * false, with `number` 0, if the map can't be read or has no such number. */
+static bool read_number(const struct zcbor_string *payload, uint64_t *number)
+{
+    *number = 0;
+    ZCBOR_STATE_D(s, BACKUPS, payload->value, payload->len, 1, 0);
+    if (!zcbor_map_start_decode(s))
+        return false;
+    while (!zcbor_array_at_end(s)) {
+        uint64_t key;
+        bool uint_key = zcbor_uint64_decode(s, &key);
+        if (uint_key && key == 2) {
+            if (zcbor_uint64_decode(s, number))
+                return true;
+            *number = 0;
+            return false;
+        }
+        if (!(uint_key || zcbor_any_skip(s, NULL)) || !zcbor_any_skip(s, NULL))
+            return false;
+    }
+    return false;
+}
+
 enum iof_set_outcome iof_set_check(const struct iof_platform *platform,
                                    const struct iof_set_rules *rules,
                                    const uint8_t *message, size_t len, struct iof_set *set)
 {
     struct envelope e;
     memset(&e, 0, sizeof e);
+    memset(set, 0, sizeof *set);
     if (!parse_envelope(message, len, &e))
         return IOF_SET_REFUSED_MALFORMED;
 
@@ -294,7 +318,9 @@ enum iof_set_outcome iof_set_check(const struct iof_platform *platform,
     if (e.alg != ESP256 || key == NULL || !signature_valid(platform, key, &e))
         return IOF_SET_REFUSED_SIGNATURE;
 
-    /* Only a payload whose signature is valid is decoded. */
+    /* Only a payload whose signature is valid is decoded, so a refusal names only a
+     * number its signer wrote. */
+    (void)read_number(&e.payload, &set->number);
     uint64_t major;
     if (!find_major(&e.payload, &major))
         return IOF_SET_REFUSED_MALFORMED;

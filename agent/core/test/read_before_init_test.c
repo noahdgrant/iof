@@ -8,6 +8,10 @@ void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
     (void)reason;
 }
 
+void iof_app_report_ready(void)
+{
+}
+
 void iof_app_restart_pending(enum iof_flag flag, enum iof_reason reason)
 {
     (void)flag;

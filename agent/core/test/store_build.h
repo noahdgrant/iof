@@ -11,7 +11,7 @@ struct store_build {
                                    struct iof_flag_record *records, struct iof_held *held);
     enum iof_store_result (*save_set)(const uint8_t *message, size_t len, uint64_t number);
     enum iof_store_result (*flag_write)(size_t flag, const struct iof_flag_record *record);
-    enum iof_store_result (*report_delivered)(void);
+    enum iof_store_result (*report_delivered)(uint32_t next_sequence, bool full);
     size_t (*set_max)(void);
 };
 

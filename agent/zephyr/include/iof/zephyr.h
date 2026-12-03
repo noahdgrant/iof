@@ -6,8 +6,10 @@
  *   its erase pages less NVS's overhead;
  * - every setting in agent/zephyr/Kconfig that has no default, such as the retained
  *   memory, storage and receive buffer sizes and the contact limit;
- * - its flag list, named to the build as IOF_FLAGS_HEADER (see iof/flags.h), and
- *   iof_app_flag_changed, and iof_app_restart_pending when it declares a restart flag. */
+ * - its flag list, named to the build as IOF_FLAGS_HEADER (see iof/flags.h),
+ *   iof_app_flag_changed, iof_app_report_ready, and iof_app_restart_pending when it
+ *   declares a restart flag;
+ * - the device's hardware revision in iof_config, which iof_init requires. */
 #ifndef IOF_ZEPHYR_H
 #define IOF_ZEPHYR_H
 

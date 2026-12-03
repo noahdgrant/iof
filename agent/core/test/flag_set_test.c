@@ -439,6 +439,61 @@ static void test_set_flag_find_payload_cut_short(void)
     CHECK(!flag.listed && !flag.killed && !flag.in_limits && !flag.has_retry && flag.retry == 0);
 }
 
+/* The number a check of `payload_hex`, signed with key 1, gives in its set, and its
+ * outcome in `outcome`. */
+static uint64_t number_of(const char *payload_hex, bool signature_valid,
+                          enum iof_set_outcome *outcome)
+{
+    uint8_t payload[256], message[512];
+    size_t len = cose_wrap(message, esp256_kid_1, sizeof esp256_kid_1, payload,
+                           hex(payload_hex, payload));
+    struct iof_set_rules rules = rules_for(&key_1, 1);
+    struct fake_verify verify;
+    struct iof_set set;
+    memset(&set, 0xff, sizeof set);
+    fake_verify_init(&verify, signature_valid);
+    *outcome = iof_set_check(&verify.platform, &rules, message, len, &set);
+    return set.number;
+}
+
+/* A refusal of a validly signed set names it by the number under payload key 2, read
+ * whatever else the payload holds (IOF-111). */
+static void test_refusal_names_a_signed_number(void)
+{
+    enum iof_set_outcome got;
+    CHECK(number_of("a5 00 82 01 00 01 61 65 02 06 03 80 04 80", true, &got) == 6);
+    CHECK(got == IOF_SET_REFUSED_DEVICE);
+    /* Read past other keys of any type, and from a payload that is otherwise wrong. */
+    CHECK(number_of("a3 61 78 01 00 82 02 00 02 1b 00 00 00 01 00 00 00 00", true, &got) ==
+          0x100000000u);
+    CHECK(got == IOF_SET_REFUSED_VERSION);
+    CHECK(number_of("a1 02 08", true, &got) == 8);
+    CHECK(got == IOF_SET_REFUSED_MALFORMED);
+    /* No number, a number that is not a uint, a payload that is not a map or is cut short. */
+    CHECK(number_of("a1 01 61 64", true, &got) == 0);
+    CHECK(number_of("a1 02 61 38", true, &got) == 0);
+    CHECK(number_of("82 02 08", true, &got) == 0);
+    CHECK(number_of("a2 01", true, &got) == 0);
+}
+
+/* A refusal for the signature never names the number in the message, which anyone could
+ * have written; nor does a message whose envelope can't be read. */
+static void test_signature_refusal_names_no_number(void)
+{
+    enum iof_set_outcome got;
+    CHECK(number_of("a5 00 82 01 00 01 61 64 02 08 03 80 04 80", false, &got) == 0);
+    CHECK(got == IOF_SET_REFUSED_SIGNATURE);
+    uint8_t junk[] = {0x00};
+    struct iof_set_rules rules = rules_for(&key_1, 1);
+    struct fake_verify verify;
+    struct iof_set set;
+    memset(&set, 0xff, sizeof set);
+    fake_verify_init(&verify, true);
+    CHECK(iof_set_check(&verify.platform, &rules, junk, sizeof junk, &set) ==
+          IOF_SET_REFUSED_MALFORMED);
+    CHECK(set.number == 0);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -460,5 +515,7 @@ int main(int argc, char **argv)
     test_set_flag_find_first_entry_counts();
     test_set_flag_find_skips_unknown_keys();
     test_set_flag_find_payload_cut_short();
+    test_refusal_names_a_signed_number();
+    test_signature_refusal_names_no_number();
     return failures != 0;
 }
