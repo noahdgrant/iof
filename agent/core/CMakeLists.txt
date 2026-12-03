@@ -28,6 +28,24 @@ target_compile_options(core_state_test PRIVATE -Wno-unused-function)
 target_link_libraries(core_state_test PRIVATE iof_core iof_linux iof_test_support)
 add_test(NAME core_state COMMAND core_state_test)
 
+# The same test under the firmware developer's other contact settings: a shorter save
+# interval, which writes flash more often (IOF-129), and "never" (IOF-31). Each build
+# compiles the core and the Linux port again, as the settings differ from those that
+# iof_core and iof_test_support carry.
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+foreach(build "save_10;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=10" "never;IOF_CONTACT_LIMIT_NEVER")
+  list(POP_FRONT build name)
+  add_executable(core_state_${name}_test test/state_test.c ${IOF_CORE_SOURCES}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c)
+  target_include_directories(core_state_${name}_test PRIVATE include src test test/firmware
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include)
+  target_compile_definitions(core_state_${name}_test PRIVATE
+    ${IOF_TEST_FLAGS_HEADER} ${IOF_TEST_STORAGE} ${build})
+  target_compile_options(core_state_${name}_test PRIVATE -Wno-unused-function)
+  target_link_libraries(core_state_${name}_test PRIVATE zcbor OpenSSL::Crypto)
+  add_test(NAME core_state_${name} COMMAND core_state_${name}_test)
+endforeach()
+
 # The flag set check (src/flag_set.h is inside the core, so its tests reach into src).
 set(iof_protocol ${CMAKE_CURRENT_SOURCE_DIR}/../../protocol)
 set(iof_vectors ${iof_protocol}/vectors)

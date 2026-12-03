@@ -16,6 +16,7 @@
  * setting, so a firmware update that changes a size still finds every record. */
 #define ID_COMMIT 0x0001u
 #define ID_REVERTS 0x0002u
+#define ID_CONTACT 0x0003u
 #define ID_SLOT(slot) (0x1000u + 0x3000u * (uint32_t)(slot))
 #define ID_FLAG 0x8000u
 
@@ -36,8 +37,9 @@
 #define MARK_READ 1u
 #define MARK_AWAITING 2u
 
-/* The revert counter's body: the last revert number given. */
-#define REVERTS_LEN 4u
+/* A counter's body: for the revert counter the last revert number given, for the
+ * contact counter the powered-on seconds since server contact. */
+#define COUNTER_LEN 4u
 
 static struct {
     const struct iof_platform *p;
@@ -334,23 +336,30 @@ static bool load_set(const struct iof_set_rules *given, struct iof_held *held)
     return true;
 }
 
-/* Loads the revert counter. False if it is damaged; a missing counter is 0. */
-static bool load_reverts(void)
+/* Loads counter `id` into `value`. False if it is damaged; a missing counter is 0. */
+static bool load_counter(uint32_t id, uint32_t *value)
 {
     size_t len;
-    enum got got = read_record(ID_REVERTS, &len);
+    enum got got = read_record(id, &len);
+    *value = 0;
     if (got == MISSING)
         return true;
-    if (got == DAMAGED || len != REVERTS_LEN)
+    if (got == DAMAGED || len != COUNTER_LEN)
         return false;
-    st.reverts = (uint32_t)get_be(body, REVERTS_LEN);
+    *value = (uint32_t)get_be(body, COUNTER_LEN);
     return true;
 }
 
+static bool write_counter(uint32_t id, uint32_t value)
+{
+    put_be(body, value, COUNTER_LEN);
+    return write_record(id, COUNTER_LEN);
+}
+
 /* Clears the store so that every flag is off: marks the commit record, deletes the
- * flag records from the last, then the revert counter if it is damaged, then the
- * commit record. A counter that reads whole is kept, so no revert number is given twice. */
-static bool clear(bool reverts_damaged)
+ * flag records from the last, then each damaged counter, then the commit record. A
+ * counter that reads whole is kept, so no revert number is given twice. */
+static bool clear(bool reverts_damaged, bool contact_damaged)
 {
     if (!write_commit(NO_SET, 0, 0))
         return false;
@@ -358,6 +367,8 @@ static bool clear(bool reverts_damaged)
         if (st.p->store_delete(st.p->ctx, ID_FLAG + (uint32_t)--st.records) != 0)
             return false;
     if (reverts_damaged && st.p->store_delete(st.p->ctx, ID_REVERTS) != 0)
+        return false;
+    if (contact_damaged && st.p->store_delete(st.p->ctx, ID_CONTACT) != 0)
         return false;
     return st.p->store_delete(st.p->ctx, ID_COMMIT) == 0;
 }
@@ -393,19 +404,21 @@ enum iof_store_result iof_store_start(const struct iof_store_config *config,
     st.flag_count = count;
 
     enum loaded loaded = load_flags();
-    bool reverts_damaged = loaded != UNREADABLE && !load_reverts();
+    bool reverts_damaged = loaded != UNREADABLE && !load_counter(ID_REVERTS, &st.reverts);
+    uint32_t contact_s = 0;
+    bool contact_damaged = loaded != UNREADABLE && !load_counter(ID_CONTACT, &contact_s);
     /* A store that can't be read is not cleared: it may be read at the next start. */
-    if (loaded == SOME_DAMAGED || reverts_damaged ||
+    if (loaded == SOME_DAMAGED || reverts_damaged || contact_damaged ||
         (loaded == WHOLE && !load_set(config->rules, held))) {
         memset(held, 0, sizeof *held);
         held->full_report = true;
+        held->contact_s = contact_s;
         st.active = -1;
-        if (reverts_damaged)
-            st.reverts = 0;
-        if (clear(reverts_damaged))
+        if (clear(reverts_damaged, contact_damaged))
             return IOF_STORE_DAMAGED;
     } else if (loaded == WHOLE) {
         held->full_report = !held->holds_set;
+        held->contact_s = contact_s;
         if (remove_repeat() && reconcile(records))
             return IOF_STORE_OK;
     }
@@ -473,8 +486,14 @@ enum iof_store_result iof_store_next_revert(uint32_t *number)
     if (st.p == NULL)
         return IOF_STORE_ERR_CONFIG;
     *number = ++st.reverts;
-    put_be(body, st.reverts, REVERTS_LEN);
-    return write_record(ID_REVERTS, REVERTS_LEN) ? IOF_STORE_OK : IOF_STORE_ERR_IO;
+    return write_counter(ID_REVERTS, st.reverts) ? IOF_STORE_OK : IOF_STORE_ERR_IO;
+}
+
+enum iof_store_result iof_store_contact_save(uint32_t seconds)
+{
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    return write_counter(ID_CONTACT, seconds) ? IOF_STORE_OK : IOF_STORE_ERR_IO;
 }
 
 enum iof_store_result iof_store_report_delivered(void)

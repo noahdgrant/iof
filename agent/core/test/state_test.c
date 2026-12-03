@@ -71,6 +71,20 @@ static int accept_signature(void *ctx, const uint8_t *key, const struct iof_part
     return signatures_valid ? 0 : -1;
 }
 
+/* Store writes made through the agent's platform, and how many of the next ones fail. */
+static unsigned writes;
+static unsigned failing_writes;
+
+static int count_write(void *ctx, uint32_t id, const void *data, size_t len)
+{
+    writes++;
+    if (failing_writes > 0) {
+        failing_writes--;
+        return -5;
+    }
+    return iof_linux_platform(port)->store_write(ctx, id, data, len);
+}
+
 static struct iof_platform platform;
 static const uint8_t point[65] = {0x04};
 static const struct iof_key key_1 = {1, point};
@@ -88,6 +102,8 @@ static void new_device(const char *version)
     port = iof_linux_new(128, 64);
     platform = *iof_linux_platform(port);
     platform.verify_p256 = accept_signature;
+    platform.store_write = count_write;
+    failing_writes = 0;
     fail_from_callback = false;
     signatures_valid = true;
     CHECK(start(version) == 0);
@@ -722,6 +738,295 @@ static void test_undeclared_flag_number(void)
     iof_linux_free(port);
 }
 
+/* The uptime moves to `seconds` and the platform's tick runs. */
+static void tick_at(uint32_t seconds)
+{
+    iof_linux_set_uptime_s(port, seconds);
+    iof_core_tick();
+}
+
+/* Before a start, tick and contact do nothing. */
+static void test_tick_and_contact_before_a_start(void)
+{
+    new_device("1.0.0");
+    iof_linux_power_on(port);
+    struct iof_config incomplete = {&platform, NULL, "1.0.0", &key_1, 1};
+    CHECK(iof_init(&incomplete) == IOF_ERR_CONFIG);
+    writes = 0;
+    tick_at(4000000000u);
+    iof_core_contact();
+    CHECK(writes == 0);
+    CHECK(no_calls());
+    iof_linux_free(port);
+}
+
+#ifdef IOF_CONTACT_LIMIT_NEVER
+
+/* A limit of "never" turns the rule off: a trial flag that was read stays on however
+ * long the device goes without contact, and the count writes no flash (IOF-31). */
+static void test_never_reverts_for_lost_contact(void)
+{
+    new_device("1.0.0");
+    CHECK(send_filter(10, 0) == 0);
+    call_count = 0;
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    writes = 0;
+    for (uint32_t s = 1; s <= 600; s++)
+        tick_at(s);
+    tick_at(4000000000u);
+    iof_core_contact();
+    CHECK(writes == 0);
+    CHECK(no_calls());
+    CHECK(filter_was_on_trial());
+    iof_linux_free(port);
+}
+
+#else
+
+/* What this build's contact settings lead to, worked out by hand. Each build's limit
+ * is 60 seconds. */
+#if IOF_CONTACT_LIMIT_S == 60 && IOF_CONTACT_SAVE_S == 59
+/* Flash writes of the count in 60 seconds ticked one at a time: at 59. */
+#define SAVES_IN_60_S 1
+/* Boots, each ticked to the save interval, before the one where the limit passes: the
+ * first saves 59, the second passes 60 at 118. */
+#define BOOTS_UNDER_LIMIT 1
+#elif IOF_CONTACT_LIMIT_S == 60 && IOF_CONTACT_SAVE_S == 10
+/* At 10, 20, 30, 40, 50 and 60. */
+#define SAVES_IN_60_S 6
+/* Six boots save 60 in all; the seventh passes it. */
+#define BOOTS_UNDER_LIMIT 6
+#else
+#error "Work out this build's expected values"
+#endif
+
+/* new-filter on trial under set 10, read since it turned on. */
+static void read_filter_on_trial(void)
+{
+    CHECK(send_filter(10, 0) == 0);
+    call_count = 0;
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+}
+
+/* Past the limit without contact, a trial flag read since it turned on reverts, with
+ * the reason revert and a revert number that a retry names. A trial flag not yet read
+ * stays on trial, until it is read. Reaching the limit is not passing it (IOF-32). */
+static void test_lost_contact_reverts_read_trial_flags(void)
+{
+    new_device("1.0.0");
+    CHECK(receive_set(10, both, 2, NULL, 0) == 0);
+    restart("1.0.0");
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    tick_at(60);
+    CHECK(no_calls());
+    tick_at(61);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
+
+    /* new-modem was not read: it is still on trial. Read now, it reverts at the next
+     * tick, its restart handler told so. */
+    tick_at(62);
+    CHECK(no_calls());
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+    tick_at(63);
+    CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_REVERT, true));
+    restart("1.0.0");
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+
+    /* The first revert was number 1. */
+    CHECK(send_filter(11, 1) == 0);
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
+    iof_linux_free(port);
+}
+
+/* A confirmed flag does not revert for lost contact, and a flag that turns on trial
+ * again starts with no read: it reverts only once read in its new trial. */
+static void test_lost_contact_leaves_confirmed_and_new_trials(void)
+{
+    new_device("1.0.0");
+    read_filter_on_trial();
+    iof_flag_confirm(IOF_FLAG_NEW_FILTER);
+    tick_at(61);
+    CHECK(no_calls());
+    CHECK(filter_is_confirmed());
+
+    CHECK(receive_set(11, NULL, 0, NULL, 0) == 0);
+    CHECK(send_filter(12, 0) == 0);
+    call_count = 0;
+    tick_at(62);
+    CHECK(no_calls());
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    tick_at(63);
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
+    iof_linux_free(port);
+}
+
+/* A read is saved at the next tick, so a flag read in an earlier boot and not since
+ * still counts as read since it turned on. */
+static void test_a_read_counts_across_restarts(void)
+{
+    new_device("1.0.0");
+    read_filter_on_trial();
+    tick_at(1);
+    restart("1.0.0");
+    tick_at(61);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
+    iof_linux_free(port);
+}
+
+/* Powered-on time adds up across restarts, to the last save: each boot runs exactly
+ * the save interval, and the limit passes in the boot after BOOTS_UNDER_LIMIT. Time
+ * since the last save is lost at a restart (IOF-93). */
+static void test_time_adds_up_across_restarts(void)
+{
+    new_device("1.0.0");
+    read_filter_on_trial();
+    for (int boot = 0; boot < BOOTS_UNDER_LIMIT; boot++) {
+        tick_at(IOF_CONTACT_SAVE_S);
+        restart("1.0.0");
+        CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    }
+    tick_at(IOF_CONTACT_SAVE_S);
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
+    iof_linux_free(port);
+
+    /* Boots shorter than the save interval save nothing, so the limit never passes. */
+    new_device("1.0.0");
+    read_filter_on_trial();
+    for (int boot = 0; boot < 20; boot++) {
+        tick_at(IOF_CONTACT_SAVE_S - 1);
+        restart("1.0.0");
+    }
+    tick_at(60);
+    CHECK(no_calls());
+    CHECK(filter_was_on_trial());
+    iof_linux_free(port);
+}
+
+/* Only powered-on time counts: the uptime starts again at each start, and the count
+ * goes on from what was saved, not from the uptime before the power went off (IOF-92). */
+static void test_powered_off_time_does_not_count(void)
+{
+    new_device("1.0.0");
+    read_filter_on_trial();
+    tick_at(IOF_CONTACT_SAVE_S);
+    restart("1.0.0");
+    tick_at(0);
+    tick_at(60 - IOF_CONTACT_SAVE_S);
+    CHECK(no_calls());
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    tick_at(61 - IOF_CONTACT_SAVE_S);
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
+    iof_linux_free(port);
+
+    /* Time before the start does not count either. */
+    new_device("1.0.0");
+    read_filter_on_trial();
+    tick_at(1); /* saves the read */
+    iof_linux_power_on(port);
+    iof_linux_set_uptime_s(port, 1000);
+    CHECK(start("1.0.0") == 0);
+    tick_at(1060);
+    CHECK(no_calls());
+    CHECK(filter_was_on_trial());
+    iof_linux_free(port);
+}
+
+/* The count is written to flash at the developer's interval: a build with a shorter
+ * interval writes more often (IOF-129). */
+static void test_saved_at_the_interval(void)
+{
+    new_device("1.0.0");
+    writes = 0;
+    for (uint32_t s = 1; s <= 60; s++)
+        tick_at(s);
+    CHECK(writes == SAVES_IN_60_S);
+    iof_linux_free(port);
+}
+
+/* Contact starts the count again, writing flash only when the saved count is not
+ * zero; a write that fails is made again at the next tick (IOF-32, IOF-93). */
+static void test_contact_resets_the_count(void)
+{
+    new_device("1.0.0");
+    read_filter_on_trial();
+    tick_at(1); /* saves the read */
+    writes = 0;
+    tick_at(IOF_CONTACT_SAVE_S - 1);
+    iof_core_contact();
+    CHECK(writes == 0);
+    tick_at(IOF_CONTACT_SAVE_S);
+    CHECK(writes == 0); /* the count is 1 */
+    tick_at(2 * IOF_CONTACT_SAVE_S);
+    CHECK(writes == 1);
+    iof_core_contact();
+    CHECK(writes == 2);
+    iof_core_contact();
+    CHECK(writes == 2);
+    tick_at(2 * IOF_CONTACT_SAVE_S + 60);
+    CHECK(no_calls());
+    tick_at(2 * IOF_CONTACT_SAVE_S + 61);
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
+    iof_linux_free(port);
+
+    /* The write of zero fails, and is made at the next tick: after a restart the count
+     * starts from zero. */
+    new_device("1.0.0");
+    read_filter_on_trial();
+    tick_at(IOF_CONTACT_SAVE_S);
+    writes = 0;
+    failing_writes = 1;
+    iof_core_contact();
+    CHECK(writes == 1);
+    tick_at(IOF_CONTACT_SAVE_S);
+    CHECK(writes == 2);
+    restart("1.0.0");
+    tick_at(60);
+    CHECK(no_calls());
+    CHECK(filter_was_on_trial());
+    iof_linux_free(port);
+}
+
+/* A save that fails, of a read or of the count, is made again at the next tick. */
+static void test_a_failed_save_is_tried_again(void)
+{
+    new_device("1.0.0");
+    read_filter_on_trial();
+    writes = 0;
+    failing_writes = 1;
+    tick_at(1); /* the read */
+    tick_at(2);
+    CHECK(writes == 2);
+    failing_writes = 1;
+    tick_at(IOF_CONTACT_SAVE_S); /* the count */
+    tick_at(IOF_CONTACT_SAVE_S + 1);
+    CHECK(writes == 4);
+    restart("1.0.0");
+    tick_at(60 - IOF_CONTACT_SAVE_S - 1);
+    CHECK(no_calls());
+    tick_at(60 - IOF_CONTACT_SAVE_S);
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
+    iof_linux_free(port);
+}
+
+/* A read whose save fails in the tick that passes the limit still reverts the flag:
+ * the read is known in memory, and off is the safe state (IOF-32, IOF-33). */
+static void test_unsaved_read_still_reverts_for_lost_contact(void)
+{
+    new_device("1.0.0");
+    read_filter_on_trial();
+    failing_writes = 2; /* the count, then the read */
+    tick_at(61);
+    CHECK(failing_writes == 0);
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    iof_linux_free(port);
+}
+
+#endif
+
 int main(void)
 {
     test_receive_outcomes();
@@ -743,5 +1048,19 @@ int main(void)
     test_confirm_and_fail_without_storage();
     test_init_needs_every_field();
     test_undeclared_flag_number();
+    test_tick_and_contact_before_a_start();
+#ifdef IOF_CONTACT_LIMIT_NEVER
+    test_never_reverts_for_lost_contact();
+#else
+    test_lost_contact_reverts_read_trial_flags();
+    test_lost_contact_leaves_confirmed_and_new_trials();
+    test_a_read_counts_across_restarts();
+    test_time_adds_up_across_restarts();
+    test_powered_off_time_does_not_count();
+    test_saved_at_the_interval();
+    test_contact_resets_the_count();
+    test_a_failed_save_is_tried_again();
+    test_unsaved_read_still_reverts_for_lost_contact();
+#endif
     return failures != 0;
 }
