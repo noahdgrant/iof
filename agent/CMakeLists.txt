@@ -8,6 +8,14 @@ add_compile_options(-Wall -Wextra -Werror)
 
 enable_testing()
 
+# The fuzz build (scripts/fuzz.sh): clang, with every target built under AddressSanitizer
+# and UBSan, and any sanitizer finding stopping the run.
+option(IOF_FUZZ "Build the libFuzzer targets in fuzz/ (clang only)" OFF)
+if(IOF_FUZZ)
+  add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all)
+  add_link_options(-fsanitize=address,undefined)
+endif()
+
 # The firmware that builds the core names its flags and sets its contact limit;
 # IoF supplies neither. These are the Linux test build's, set once here and used
 # by iof_test_support and by the build tests in core/CMakeLists.txt.
@@ -38,3 +46,6 @@ target_compile_options(zcbor PRIVATE -Wno-unused-but-set-variable)
 add_subdirectory(core)
 target_link_libraries(iof_core PUBLIC iof_test_support)
 add_subdirectory(ports/linux)
+if(IOF_FUZZ)
+  add_subdirectory(fuzz)
+endif()
