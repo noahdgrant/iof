@@ -5,7 +5,8 @@
 # tests the C agent core, the Zephyr package when a Zephyr
 # workspace is present, the Rust code under server/ and its dependencies' licences, the
 # connector conformance suite, the Leshan connector, the Python example connector, the
-# MQTT example connector, the end-to-end test when a Zephyr workspace is present, and the
+# MQTT example connector, each release's connector tests against the current server, the
+# end-to-end test when a Zephyr workspace is present, and the
 # server image, the release archive and the install and connector guides when Docker is
 # running.
 set -euo pipefail
@@ -102,6 +103,18 @@ scripts/test-check-licences.sh
   cargo test --locked
   cargo deny --locked --config ../../server/deny.toml check licenses
 )
+
+# Each release's connector tests against the current server (IOF-110), the script's own
+# test, and a check that the tests it runs use the server it names. CI runs the script in
+# its own job, the Earlier connectors job in .github/workflows/check.yml, whose checkout
+# has the tags, so the Check job sets IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE.
+scripts/test-check-earlier-connectors.sh
+scripts/test-conformance-server-program.sh
+if [ -n "${IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE:-}" ]; then
+  echo "Earlier connectors checked by: $IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE"
+else
+  scripts/check-earlier-connectors.sh
+fi
 
 # The Python example connector's own tests, against a fake IoF. The conformance suite's
 # tests above run it against iof-server.

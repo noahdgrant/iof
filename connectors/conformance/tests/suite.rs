@@ -1,6 +1,8 @@
 //! The suite against its own stub connector: the correct stub passes every check, and a
 //! stub that breaks one rule fails the check for that rule. Each run starts the
-//! `iof-server` that server/ builds, unchanged.
+//! `iof-server` that server/ builds, unchanged, or the one IOF_CONFORMANCE_SERVER_PROGRAM
+//! names, which is how scripts/check-earlier-connectors.sh runs a release's tests against
+//! a newer server.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -12,10 +14,14 @@ const STUB: &str = env!("CARGO_BIN_EXE_iof-conformance-stub");
 /// Long enough for the stub's retries on a slow machine; a failing stub waits it out.
 const TIME_LIMIT_MS: &str = "5000";
 
-/// Builds iof-server from server/ once and returns the program.
+/// The iof-server that IOF_CONFORMANCE_SERVER_PROGRAM names, or else the one built from
+/// server/, once. The name is the tests' own: IOF_SERVER is the iof CLI's server URL.
 fn server() -> &'static PathBuf {
     static SERVER: OnceLock<PathBuf> = OnceLock::new();
     SERVER.get_or_init(|| {
+        if let Some(server) = std::env::var_os("IOF_CONFORMANCE_SERVER_PROGRAM") {
+            return PathBuf::from(server);
+        }
         let workspace = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../server");
         let target = workspace.join("target");
         let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
