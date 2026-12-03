@@ -32,6 +32,24 @@ config IOF_RECEIVE_BUFFER_SIZE
 	  largest flag set the device takes (IOF-52). The firmware developer
 	  sets it; there is no default.
 
+config IOF_SET_SLOT_SIZE
+	int "Bytes of flash for each of the two flag set slots"
+	help
+	  The agent keeps the flag set it holds and the one it is saving in two
+	  slots of this size, so it bounds the largest flag set the device takes
+	  and the flash the agent uses (IOF-51). The firmware developer sets it;
+	  there is no default.
+
+config IOF_SET_PIECE_SIZE
+	int "Bytes of flag set in each stored record"
+	help
+	  A flag set is stored in pieces of this size, each one record that adds
+	  13 bytes, so the piece size plus 13 must fit one record of the store.
+	  Each flag's record must fit in one piece: its name plus the firmware
+	  version plus 11 bytes. A firmware update that makes it smaller treats
+	  the stored set and flag records as damaged. The firmware developer
+	  sets it; there is no default.
+
 config IOF_CONTACT_LIMIT_NEVER
 	bool "Never revert for lost contact"
 	help

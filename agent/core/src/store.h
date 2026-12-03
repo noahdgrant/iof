@@ -1,0 +1,109 @@
+/* The agent's storage: the held flag set in two slots switched by one commit record,
+ * a record per flag matched by name, and reconciling those records at every start
+ * (design: agent v1, Storage; IOF-16, IOF-17, IOF-51, IOF-52). Inside the core: the
+ * firmware does not call it.
+ *
+ * The firmware developer sets three sizes as build macros, and IoF has no default
+ * for any of them:
+ *   IOF_SET_SLOT_SIZE        flash bytes for each of the two slots that hold a set
+ *   IOF_SET_PIECE_SIZE       bytes of set in each stored record. Each record adds 13
+ *                            bytes, so the piece size plus 13 must fit one record of
+ *                            the store (store_record_max). A flag's name plus the
+ *                            firmware version plus 11 bytes must fit in one piece
+ *   IOF_RECEIVE_BUFFER_SIZE  RAM bytes that hold a whole set
+ * The store keeps one copy of its state, as the agent is one per device. */
+#ifndef IOF_STORE_H
+#define IOF_STORE_H
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "flag_set.h"
+#include "iof/platform.h"
+
+/* A flag's state, numbered as in the report (protocol v1.1). A flag with no record is off. */
+enum iof_flag_state {
+    IOF_STATE_OFF = 0,
+    IOF_STATE_TRIAL = 1,
+    IOF_STATE_CONFIRMED = 2,
+    IOF_STATE_REVERTED = 3,
+};
+
+/* What the store keeps for one flag. */
+struct iof_flag_record {
+    enum iof_flag_state state;
+    uint8_t revert_reason;
+    uint32_t revert_number;
+    bool read_since_on;
+    bool awaiting_report;
+};
+
+/* What the store functions return. */
+enum iof_store_result {
+    IOF_STORE_OK = 0,
+    /* A record was damaged, or the stored set failed its check: the store was
+     * cleared, so every flag is off and a full report is due. */
+    IOF_STORE_DAMAGED = 1,
+    /* A config or flag name the store can't take, or a call before a start. */
+    IOF_STORE_ERR_CONFIG = -1,
+    /* A store read, write or delete failed, or at a start no flag record number
+     * read as missing, so nothing was cleared. After a save or a flag write what is
+     * stored is the old state or the new. After a start, every record is off, `held`
+     * holds no set, and the store takes no other call until a start succeeds: the
+     * next start finishes the work this one left. */
+    IOF_STORE_ERR_IO = -2,
+    /* A set larger than a slot or the receive buffer. */
+    IOF_STORE_ERR_TOO_LARGE = -3,
+};
+
+struct iof_store_config {
+    const struct iof_platform *platform;
+    /* The device ID and keys that the stored set is checked against again; the
+     * store fills in the rest of the rules. */
+    const struct iof_set_rules *rules;
+    /* The running firmware's version, stamped on each flag record written. */
+    const char *firmware_version;
+    /* The names of the flags the firmware declares, in its order. */
+    const char *const *flags;
+    size_t flag_count;
+};
+
+/* What the device holds after a start. */
+struct iof_held {
+    /* When true, `set` is the stored set, checked again; its payload is in the
+     * store's receive buffer. */
+    bool holds_set;
+    struct iof_set set;
+    /* The device holds no set, as at first start or after damage. */
+    bool full_report;
+};
+
+/* Loads the stored set and checks it again, loads the flag records and reconciles
+ * them with the declared flags and the firmware version:
+ *  - A declared flag with no record is off.
+ *  - A reverted record is kept, declared or not.
+ *  - A record awaiting its report is kept, declared or not.
+ *  - Any other record of a flag that is no longer declared is dropped.
+ *  - A confirmed record written by another firmware version returns to trial.
+ * Running it again gives the same result, and a power cut during it is repaired by
+ * the next. Fills `records[i]` for `config->flags[i]`. On anything but IOF_STORE_OK
+ * every record is off, `held` holds no set and a full report is due. A record longer
+ * than this build's pieces, as an update that makes them smaller leaves, is damage. */
+enum iof_store_result iof_store_start(const struct iof_store_config *config,
+                                      struct iof_flag_record *records,
+                                      struct iof_held *held);
+
+/* Stores a set that passed its check, with its number: writes it to the slot not in
+ * use, then the commit record. A power cut leaves the old set or the new one. */
+enum iof_store_result iof_store_save_set(const uint8_t *message, size_t len, uint64_t number);
+
+/* Stores the record of the declared flag `flag` (an index into config->flags). An
+ * off record not awaiting its report is deleted. */
+enum iof_store_result iof_store_flag_write(size_t flag, const struct iof_flag_record *record);
+
+/* The report carrying every waiting change was delivered: no record awaits its
+ * report any more, and records kept only for it are dropped. */
+enum iof_store_result iof_store_report_delivered(void);
+
+#endif

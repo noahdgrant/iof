@@ -1,0 +1,22 @@
+/* store.c compiled again under the sizes BUILD_SLOT, BUILD_PIECE and BUILD_BUFFER,
+ * with its functions renamed after BUILD_NAME, which names the store_build it fills. */
+#undef IOF_SET_SLOT_SIZE
+#undef IOF_SET_PIECE_SIZE
+#undef IOF_RECEIVE_BUFFER_SIZE
+#define IOF_SET_SLOT_SIZE BUILD_SLOT
+#define IOF_SET_PIECE_SIZE BUILD_PIECE
+#define IOF_RECEIVE_BUFFER_SIZE BUILD_BUFFER
+
+#define JOIN2(a, b) a##_##b
+#define JOIN(a, b) JOIN2(a, b)
+#define iof_store_start JOIN(BUILD_NAME, start)
+#define iof_store_save_set JOIN(BUILD_NAME, save_set)
+#define iof_store_flag_write JOIN(BUILD_NAME, flag_write)
+#define iof_store_report_delivered JOIN(BUILD_NAME, report_delivered)
+
+#include "store.c"
+#include "store_build.h"
+
+const struct store_build BUILD_NAME = {
+    iof_store_start, iof_store_save_set, iof_store_flag_write, iof_store_report_delivered,
+};

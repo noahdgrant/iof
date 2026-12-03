@@ -7,7 +7,7 @@ if(CONFIG_IOF)
   zephyr_library_link_libraries(mbedTLS)
 
   # These settings have no default, because the right value depends on the product.
-  set(settings IOF_RETAINED_SIZE IOF_RECEIVE_BUFFER_SIZE)
+  set(settings IOF_RETAINED_SIZE IOF_RECEIVE_BUFFER_SIZE IOF_SET_SLOT_SIZE IOF_SET_PIECE_SIZE)
   if(NOT CONFIG_IOF_CONTACT_LIMIT_NEVER)
     list(APPEND settings IOF_CONTACT_LIMIT_S IOF_CONTACT_SAVE_S)
   endif()
@@ -18,7 +18,11 @@ if(CONFIG_IOF)
   endforeach()
 
   # Kconfig settings become the core's build settings (design: agent v1).
-  zephyr_compile_definitions(IOF_RECEIVE_BUFFER_SIZE=${CONFIG_IOF_RECEIVE_BUFFER_SIZE})
+  zephyr_compile_definitions(
+    IOF_RECEIVE_BUFFER_SIZE=${CONFIG_IOF_RECEIVE_BUFFER_SIZE}
+    IOF_SET_SLOT_SIZE=${CONFIG_IOF_SET_SLOT_SIZE}
+    IOF_SET_PIECE_SIZE=${CONFIG_IOF_SET_PIECE_SIZE}
+  )
   if(CONFIG_IOF_CONTACT_LIMIT_NEVER)
     zephyr_compile_definitions(IOF_CONTACT_LIMIT_NEVER)
   else()
