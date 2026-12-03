@@ -5,7 +5,7 @@ name: Check
 # Zephyr, and it builds and tests on Linux, and so do the server, the connector
 # conformance suite, the Leshan connector and the Python and MQTT example connectors,
 # the MQTT one through a Mosquitto broker in Docker. The Zephyr job runs the Zephyr part of scripts/check.sh
-# (scripts/check-zephyr.sh) in Zephyr's CI image, and the Image job its server image
+# (scripts/check-zephyr.sh and scripts/test-footprint.sh) in Zephyr's CI image, and the Image job its server image
 # and release archive part (scripts/check-image.sh and scripts/test-release-build.sh)
 # and the install and connector guides (scripts/test-guides.sh), and the End to end job
 # its end-to-end test (scripts/test-end-to-end.sh), at the same time.
@@ -17,6 +17,11 @@ on:
 
 permissions:
   contents: read
+
+# Every run step stops at the first failing command, in a pipe too (bash -eo pipefail).
+defaults:
+  run:
+    shell: bash
 
 jobs:
   check:
@@ -95,7 +100,7 @@ jobs:
           fi
           git fetch --depth=1 origin "$BASE"
           git diff --name-only "$BASE" HEAD >"$RUNNER_TEMP/changed"
-          if grep -Eq '^(agent/|protocol/|scripts/check-zephyr\.sh$|scripts/zephyr-workspace\.sh$|\.github/workflows/check\.yml$)' "$RUNNER_TEMP/changed"; then
+          if grep -Eq '^(agent/|protocol/|tests/footprint/|scripts/check-zephyr\.sh$|scripts/footprint\.sh$|scripts/test-footprint\.sh$|scripts/zephyr-workspace\.sh$|\.github/workflows/check\.yml$)' "$RUNNER_TEMP/changed"; then
             echo zephyr=true >>"$GITHUB_OUTPUT"
           else
             echo "No change the Zephyr check reads"
@@ -112,6 +117,7 @@ jobs:
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
           scripts/check-zephyr.sh
+          scripts/test-footprint.sh
 
   end-to-end:
     name: End to end

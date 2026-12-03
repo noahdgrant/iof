@@ -5,7 +5,8 @@ name: Release
 # the server image to GitHub Container Registry as ghcr.io/<owner>/<repository>:<version>
 # for both architectures. Each architecture builds on a runner of its own, from the
 # Dockerfile, with the same commands a person runs: scripts/release-build.sh and
-# `docker build`.
+# `docker build`. It adds the agent's flash and RAM, from scripts/footprint.sh, to the
+# release notes (IOF-100).
 
 on:
   push:
@@ -13,6 +14,11 @@ on:
 
 permissions:
   contents: read
+
+# Every run step stops at the first failing command, in a pipe too (bash -eo pipefail).
+defaults:
+  run:
+    shell: bash
 
 # A release is never cancelled half-attached; a second push of the same tag waits.
 concurrency:
@@ -93,3 +99,52 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx imagetools create -t "$image:$version" \
             "$image:$version-amd64" "$image:$version-arm64"
+
+  footprint:
+    name: Footprint
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The Zephyr job's image in check.yml: the Zephyr SDK and its Python packages.
+    container:
+      image: ghcr.io/zephyrproject-rtos/ci@sha256:427a55fe95911ea97aa99fa0aedce95cb5550cbdd74f3525d23e35b2221f2335
+      options: --entrypoint /bin/bash
+    outputs:
+      section: ${{ steps.measure.outputs.section }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Zephyr workspace
+        run: scripts/zephyr-workspace.sh "$RUNNER_TEMP/zephyr-ws"
+      - name: Measure the agent
+        id: measure
+        run: |
+          export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
+          ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
+          export ZEPHYR_SDK_INSTALL_DIR
+          scripts/footprint.sh >"$RUNNER_TEMP/footprint.md"
+          { echo 'section<<END_OF_SECTION'; cat "$RUNNER_TEMP/footprint.md"; echo END_OF_SECTION; } >>"$GITHUB_OUTPUT"
+
+  notes:
+    name: Notes
+    needs: footprint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # Each command writes a file of its own, so a failed read of the notes stops the
+      # step before it edits them. A section from an earlier run is replaced.
+      - name: Add the agent's flash and RAM to the release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          SECTION: ${{ needs.footprint.outputs.section }}
+        run: |
+          gh release view "$TAG" -R "$REPO" --json body -q .body >"$RUNNER_TEMP/body.md"
+          printf '%s\n' "$SECTION" >"$RUNNER_TEMP/section.md"
+          scripts/release-notes-footprint.sh "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/section.md" >"$RUNNER_TEMP/notes.md"
+          gh release edit "$TAG" -R "$REPO" --notes-file "$RUNNER_TEMP/notes.md"

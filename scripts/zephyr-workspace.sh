@@ -13,7 +13,8 @@ if [ "$actual" != "$zephyr_commit" ]; then
   echo "zephyr v4.3.0 is $actual, expected $zephyr_commit" >&2
   exit 1
 fi
-# PSA Crypto comes from mbedtls and the core decodes with zcbor; native_sim needs no other
-# module. Zephyr's west.yml pins each module to a commit.
-west config manifest.project-filter -- '-.*,+mbedtls,+zcbor'
+# PSA Crypto comes from mbedtls and the core decodes with zcbor. native_sim needs no other
+# module; the Cortex-M board scripts/footprint.sh builds for also needs CMSIS (cmsis_6).
+# Zephyr's west.yml pins each module to a commit.
+west config manifest.project-filter -- '-.*,+mbedtls,+zcbor,+cmsis_6'
 west update --narrow -o=--depth=1
