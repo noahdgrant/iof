@@ -1,0 +1,55 @@
+//! The connector passes the conformance suite against an unchanged `iof-server`, with its
+//! devices and the connector talking through a Mosquitto broker in a container (IOF-82).
+//! It needs Docker, so it is ignored by default; scripts/check.sh runs it when Docker is
+//! running and in CI.
+
+mod common;
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use common::Broker;
+
+const ADAPTER: &str = env!("CARGO_BIN_EXE_iof-mqtt-adapter");
+
+/// Long enough for the connector's retries on a slow machine.
+const TIME_LIMIT_MS: &str = "5000";
+
+/// Builds the binary `bin` of the Cargo workspace at `workspace`, in that workspace's own
+/// target directory so the build is shared with its own tests, and returns its path.
+fn build(workspace: &str, bin: &str) -> PathBuf {
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join(workspace);
+    let target = workspace.join("target");
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_owned());
+    let status = Command::new(cargo)
+        .args(["build", "--locked", "--bin", bin, "--manifest-path"])
+        .arg(workspace.join("Cargo.toml"))
+        .arg("--target-dir")
+        .arg(&target)
+        .status()
+        .unwrap();
+    assert!(status.success(), "cannot build {bin}");
+    target.join("debug").join(bin)
+}
+
+#[test]
+#[ignore = "needs Docker"]
+fn passes_the_conformance_suite() {
+    let server = build("../../server", "iof-server");
+    let suite = build("../conformance", "iof-conformance");
+    let broker = Broker::start();
+    let output = Command::new(suite)
+        .args(["connector", "check"])
+        .arg(server)
+        .args(["--time-limit-ms", TIME_LIMIT_MS, "--"])
+        .args([ADAPTER, "--broker", &broker.address])
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "pass bytes-unchanged\npass device-id\npass key-only-on-check-in\n\
+         pass refusal-not-retried\npass unavailable-retried\n",
+        "{output:?}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}

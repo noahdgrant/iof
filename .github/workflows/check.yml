@@ -3,7 +3,8 @@ name: Check
 # Runs the repository's checks, the same command as locally (scripts/check.sh):
 # documents agree, the protocol vectors match the schema, the agent core has no
 # Zephyr, and it builds and tests on Linux, and so do the server, the connector
-# conformance suite and the Leshan connector. The Zephyr job runs the Zephyr part of scripts/check.sh
+# conformance suite, the Leshan connector and the Python and MQTT example connectors,
+# the MQTT one through a Mosquitto broker in Docker. The Zephyr job runs the Zephyr part of scripts/check.sh
 # (scripts/check-zephyr.sh) in Zephyr's CI image, and the Image job its server image
 # and release archive part (scripts/check-image.sh and scripts/test-release-build.sh)
 # and the install and connector guides (scripts/test-guides.sh), and the End to end job

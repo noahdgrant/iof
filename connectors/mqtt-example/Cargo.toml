@@ -1,0 +1,24 @@
+[package]
+name = "iof-mqtt-connector"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+description = "An example IoF connector for devices that speak MQTT through a broker"
+
+# Its own workspace, like the conformance suite: it uses IoF only through the connector
+# interface, so it shares no code with server/.
+[workspace]
+
+[dependencies]
+base64 = "0.22.1"
+clap = { version = "4.6.10", features = ["derive"] }
+hex = "0.4.3"
+http = "1.6.0"
+reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+rumqttc = { version = "0.25.1", default-features = false }
+serde_json = "1"
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync", "io-util", "io-std", "net", "signal"] }
+
+[dev-dependencies]
+axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1"] }
+tokio = { version = "1.54.1", features = ["test-util"] }
