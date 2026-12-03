@@ -2,7 +2,8 @@
 # Checks that the documents agree with each other (every requirement ID that a document
 # cites exists, and every relative link resolves), that the protocol vectors match the
 # schema, then builds and tests the C agent core, the Zephyr package when a Zephyr
-# workspace is present, and the Rust code under server/.
+# workspace is present, the Rust code under server/ and its dependencies' licences, and
+# the server image and release archive when Docker is running.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
@@ -71,4 +72,23 @@ fi
   cargo fmt --all --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
   cargo test --workspace --locked
+  # Every dependency's licence is one server/deny.toml allows (IOF-55).
+  cargo deny --locked check licenses
 )
+scripts/test-check-licences.sh
+
+# The server image, built from the Dockerfile and run as an operator runs it, and the
+# release archive scripts/release-build.sh packs from the same build. They need
+# Docker. CI checks them in its own job, the Image job in .github/workflows/check.yml, so
+# the Check job sets IOF_IMAGE_CHECKED_ELSEWHERE. Anywhere else in CI, no Docker fails.
+if [ -n "${IOF_IMAGE_CHECKED_ELSEWHERE:-}" ]; then
+  echo "Server image checked by: $IOF_IMAGE_CHECKED_ELSEWHERE"
+elif docker info >/dev/null 2>&1; then
+  scripts/check-image.sh
+  scripts/test-release-build.sh
+elif [ -n "${CI:-}" ]; then
+  echo "Docker is not running, so CI would not check the server image (see scripts/check.sh)" >&2
+  exit 1
+else
+  echo "Server image not checked: Docker is not running"
+fi

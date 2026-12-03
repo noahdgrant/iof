@@ -1,0 +1,95 @@
+name: Release
+
+# On a version tag (v0.1.0), attaches static iof-server and iof binaries for x86_64 and
+# aarch64 Linux to the GitHub release, each archive with a .sha256 file, and publishes
+# the server image to GitHub Container Registry as ghcr.io/<owner>/<repository>:<version>
+# for both architectures. Each architecture builds on a runner of its own, from the
+# Dockerfile, with the same commands a person runs: scripts/release-build.sh and
+# `docker build`.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+# A release is never cancelled half-attached; a second push of the same tag waits.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      # A release that already exists for the tag, made by hand or by release tooling,
+      # is kept, and the binaries are added to it.
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 ||
+            gh release create "$TAG" -R "$REPO" --verify-tag --generate-notes
+
+  build:
+    name: Build ${{ matrix.arch }}
+    needs: release
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      packages: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Build and attach the binaries
+        run: |
+          archive="$(scripts/release-build.sh "${TAG#v}")"
+          gh release upload "$TAG" -R "$REPO" --clobber "$archive" "$archive.sha256"
+      - name: Push the image for this architecture
+        env:
+          ACTOR: ${{ github.actor }}
+        run: |
+          image="ghcr.io/${REPO,,}:${TAG#v}-$ARCH"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker build -t "$image" .
+          docker push "$image"
+
+  image:
+    name: Image
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      packages: write
+    steps:
+      - name: Publish one image for both architectures
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          ACTOR: ${{ github.actor }}
+        run: |
+          image="ghcr.io/${REPO,,}"
+          version="${TAG#v}"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+          docker buildx imagetools create -t "$image:$version" \
+            "$image:$version-amd64" "$image:$version-arm64"

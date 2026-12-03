@@ -6,6 +6,8 @@ The checks are in `.nightshift/check`: it runs `scripts/check.sh`, which fails w
 
 The checks also need the `cddl` tool at the version `.github/workflows/check.yml` installs (`cargo install cddl --version 0.10.7 --locked`) and the Python packages pinned in `scripts/requirements.txt` (`python3 -m pip install -r scripts/requirements.txt`): `scripts/check-schema.sh` checks the vectors under `protocol/vectors` against `protocol/iof.cddl`, and `scripts/test-check-schema.sh` proves that check fails on a wrong vector.
 
+The licence check needs `cargo-deny` at the version `.github/workflows/check.yml` installs (`cargo install cargo-deny --version 0.20.2 --locked`). It checks every Rust dependency's licence against `server/deny.toml` (IOF-55), and `scripts/test-check-licences.sh` proves it refuses another licence. When Docker is running, `scripts/check.sh` also runs `scripts/check-image.sh`, which builds the server image from the `Dockerfile` and serves from it; in CI the `Image` job runs that script.
+
 The agent build needs OpenSSL 3 libcrypto development headers (`libssl-dev` on Debian and Ubuntu), which the Linux port uses to check signatures. Its first configure needs network access: CMake fetches zcbor from GitHub, at the release and SHA-256 pinned in `agent/CMakeLists.txt`.
 
 ## Build and run the change
@@ -13,6 +15,7 @@ The agent build needs OpenSSL 3 libcrypto development headers (`libssl-dev` on D
 Most of the code is not written yet, so a unit usually changes documents or adds the first code for a part. When the code exists:
 
 - **Server and tool**: build and test with `cargo` from the server's folder. Run the server against a throwaway SQLite file and a key file made for the test, and call it the way an operator or a connector would, with the `iof` tool or `curl`. A signing service is faked by a small local program.
+- **Server image and release binaries**: `docker build -t iof-server .` builds the image; the `Dockerfile` says how to run it. `scripts/release-build.sh <version>` packs the static binaries for this machine's architecture into `dist/`, as `.github/workflows/release.yml` does on a version tag. Do not push a tag or an image to see a change working.
 - **Agent core**: `scripts/check.sh` already runs a plain CMake build and test on Linux (`cmake -S agent -B <dir>`), with the Linux test platform. The platform can cut power at any storage write and force a crash, so use it to show that a set applies whole or not at all and that the right flags revert.
 - **Zephyr package**: set `ZEPHYR_BASE` and run `scripts/check.sh` (or `scripts/check-zephyr.sh` alone). It runs the tests in `agent/zephyr/tests` on `native_sim` through the Zephyr platform layer. The workspace lives outside this repository; see "Zephyr workspace" below.
 - **End to end**: the server, the reference connector and the agent on `native_sim`.

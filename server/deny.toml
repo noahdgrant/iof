@@ -1,0 +1,20 @@
+# cargo-deny's configuration: the licences IoF's Rust crates and their dependencies may
+# carry (IOF-55). scripts/check.sh runs `cargo deny check licenses`. Each licence here
+# lets the dependency be shipped in an Apache-2.0 binary; a dependency under any other
+# licence fails the check until someone reviews it and adds the licence here.
+
+[licenses]
+allow = [
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BlueOak-1.0.0",
+    "BSD-3-Clause",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
