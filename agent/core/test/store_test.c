@@ -900,6 +900,44 @@ static void test_revert_numbers(void)
     iof_linux_free(d.port);
 }
 
+/* The powered-on seconds without contact survive a restart, and survive a clearing
+ * for other damage. A damaged counter is damage: the store is cleared and the count is
+ * 0 (IOF-93). */
+static void test_contact_seconds(void)
+{
+    struct device d;
+    struct iof_held held;
+    device_new(&d, 128);
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
+    CHECK(held.contact_s == 0);
+    CHECK(iof_store_contact_save(4000000000u) == IOF_STORE_OK);
+    iof_linux_power_on(d.port);
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
+    CHECK(held.contact_s == 4000000000u);
+
+    CHECK(save(9, 200) == IOF_STORE_OK);
+    iof_linux_power_on(d.port);
+    damage(&d, 0x0001, 0x0001, FLIP_BYTE); /* the commit record */
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_DAMAGED);
+    CHECK(held.contact_s == 4000000000u);
+
+    iof_linux_power_on(d.port);
+    damage(&d, 0x0003, 0x0003, TRUNCATE);
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_DAMAGED);
+    CHECK(held.contact_s == 0);
+    iof_linux_power_on(d.port);
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
+    CHECK(held.contact_s == 0);
+
+    /* A failed save is reported, and a store that has not started saves nothing. */
+    iof_linux_cut_power_at_write(d.port, 1, false);
+    CHECK(iof_store_contact_save(5) == IOF_STORE_ERR_IO);
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_ERR_IO);
+    CHECK(held.contact_s == 0);
+    CHECK(iof_store_contact_save(5) == IOF_STORE_ERR_CONFIG);
+    iof_linux_free(d.port);
+}
+
 int main(void)
 {
     test_first_start_holds_nothing();
@@ -922,5 +960,6 @@ int main(void)
     test_refuses_what_it_cannot_store();
     test_largest_set();
     test_revert_numbers();
+    test_contact_seconds();
     return failures != 0;
 }

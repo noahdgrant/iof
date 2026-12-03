@@ -77,6 +77,9 @@ struct iof_held {
     struct iof_set set;
     /* The device holds no set, as at first start or after damage. */
     bool full_report;
+    /* Powered-on seconds without server contact, as last saved: 0 if never saved, and
+     * after a start that fails or finds the counter damaged. */
+    uint32_t contact_s;
 };
 
 /* Loads the stored set and checks it again, loads the flag records and reconciles
@@ -111,6 +114,10 @@ size_t iof_store_set_max(void);
  * number is still given and not given again until a restart, but it may be given again
  * after one. A damaged counter is cleared with the rest of the store at start. */
 enum iof_store_result iof_store_next_revert(uint32_t *number);
+
+/* Saves the powered-on seconds without server contact, which the next start gives in
+ * iof_held.contact_s. A damaged counter is cleared with the rest of the store at start. */
+enum iof_store_result iof_store_contact_save(uint32_t seconds);
 
 /* The report carrying every waiting change was delivered: no record awaits its
  * report any more, and records kept only for it are dropped. */

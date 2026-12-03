@@ -15,4 +15,19 @@
  * failed, which leaves the set held before. */
 int iof_core_receive(const uint8_t *message, size_t len);
 
+/* The platform calls this at intervals of its choosing. The core adds the uptime that
+ * passed since the start or the last tick to the powered-on time without server
+ * contact, saves that time each IOF_CONTACT_SAVE_S seconds, and saves which trial flags
+ * have read on since they turned on. Once the time passes IOF_CONTACT_LIMIT_S, each of
+ * those flags reverts and the firmware is called for it. Time since the last save is
+ * lost at a restart. Does nothing before iof_init succeeds, or when the build sets
+ * IOF_CONTACT_LIMIT_NEVER (IOF-31, IOF-32, IOF-92, IOF-93, IOF-129). */
+void iof_core_tick(void);
+
+/* The transport reached the server: the powered-on time without contact is zero
+ * again. Writes flash only when the saved time is not already zero; a write that
+ * fails is made again at the next tick. Does nothing before iof_init succeeds, or when
+ * the build sets IOF_CONTACT_LIMIT_NEVER. */
+void iof_core_contact(void);
+
 #endif

@@ -28,8 +28,9 @@
  * with a restart flag and no iof_app_restart_pending fails to link (IOF-106). */
 static void (*volatile restart_pending)(enum iof_flag flag, enum iof_reason reason);
 
-/* The revert reason of a reported failure, numbered as in the report. */
+/* Revert reasons, numbered as in the report. */
 #define REVERT_FAILURE 2
+#define REVERT_LOST_CONTACT 3
 
 /* No call to the firmware is waiting for the flag; else the reason plus one. */
 #define NO_CALL 0
@@ -42,12 +43,18 @@ static struct {
     struct iof_flag_record records[IOF_FLAG_COUNT];
     /* The call to the firmware each flag waits for, made once the lock is released. */
     uint8_t pending[IOF_FLAG_COUNT];
+    /* Powered-on seconds without server contact: counted, and as last saved. */
+    uint32_t contact_s, contact_saved_s;
+    /* The uptime at the start or the last tick. */
+    uint32_t uptime_s;
 } st;
 
 /* Set once a start succeeds; until then nothing changes state. */
 static volatile bool started;
 /* The value each flag reads. A restart flag's changes only at a start. */
 static volatile uint8_t value[IOF_FLAG_COUNT];
+/* Set when a flag reads on; the next tick saves it as read since the flag turned on. */
+static volatile uint8_t read_mark[IOF_FLAG_COUNT];
 static const char *names[IOF_FLAG_COUNT];
 
 static bool is_on(enum iof_flag_state state)
@@ -68,8 +75,10 @@ static void move(size_t i, enum iof_flag_state state, enum iof_reason reason, bo
         r->revert_reason = 0;
         r->revert_number = 0;
     }
-    if (state == IOF_STATE_TRIAL)
+    if (state == IOF_STATE_TRIAL) {
         r->read_since_on = false;
+        read_mark[i] = 0;
+    }
     if (save)
         (void)iof_store_flag_write(i, r);
     if (!started || was_on == is_on(state))
@@ -132,6 +141,7 @@ int iof_init(const struct iof_config *config)
             restart_pending = iof_flag_table[i].restart_pending;
         names[i] = iof_flag_table[i].name;
         value[i] = 0;
+        read_mark[i] = 0;
     }
     started = false;
     memset(&st, 0, sizeof st);
@@ -152,6 +162,9 @@ int iof_init(const struct iof_config *config)
         return IOF_ERR_STORE;
     st.rules.holds_set = held.holds_set;
     st.rules.held_number = held.set.number;
+    /* Only powered-on time counts: from what was saved, and from this start's uptime. */
+    st.contact_s = st.contact_saved_s = held.contact_s;
+    st.uptime_s = st.p->uptime_s(st.p->ctx);
 
     /* The held set applies again, under the version now running, so version limits
      * hold with no server contact (IOF-80) and a cut apply is finished. */
@@ -165,7 +178,10 @@ int iof_init(const struct iof_config *config)
 
 bool iof_flag_is_on(enum iof_flag flag)
 {
-    return (unsigned)flag < IOF_FLAG_COUNT && value[flag] != 0;
+    if ((unsigned)flag >= IOF_FLAG_COUNT || value[flag] == 0)
+        return false;
+    read_mark[flag] = 1;
+    return true;
 }
 
 /* Under the lock: whether the firmware may give its verdict on flag `flag`. */
@@ -191,24 +207,83 @@ void iof_flag_confirm(enum iof_flag flag)
     st.p->unlock(st.p->ctx);
 }
 
+/* Under the lock: reverts flag `i`, on trial, for `why`. Off is the safe state: the
+ * flag reverts now even if it can't be saved, and its record is saved only with a
+ * revert number that was. */
+static void revert(size_t i, uint8_t why)
+{
+    uint32_t number;
+    bool saved = iof_store_next_revert(&number) == IOF_STORE_OK;
+    move(i, IOF_STATE_REVERTED, IOF_REASON_REVERT, false);
+    st.records[i].revert_reason = why;
+    st.records[i].revert_number = number;
+    if (saved)
+        (void)iof_store_flag_write(i, &st.records[i]);
+}
+
 void iof_flag_fail(enum iof_flag flag)
 {
     if (!started)
         return;
     st.p->lock(st.p->ctx);
-    if (on_trial(flag)) {
-        uint32_t number;
-        /* Off is the safe state: the flag reverts now even if it can't be saved, and
-         * its record is saved only with a revert number that was. */
-        bool saved = iof_store_next_revert(&number) == IOF_STORE_OK;
-        move(flag, IOF_STATE_REVERTED, IOF_REASON_REVERT, false);
-        st.records[flag].revert_reason = REVERT_FAILURE;
-        st.records[flag].revert_number = number;
-        if (saved)
-            (void)iof_store_flag_write(flag, &st.records[flag]);
+    if (on_trial(flag))
+        revert(flag, REVERT_FAILURE);
+    st.p->unlock(st.p->ctx);
+    call_firmware();
+}
+
+#ifdef IOF_CONTACT_LIMIT_S
+/* Under the lock: saves the count when IOF_CONTACT_SAVE_S seconds have passed since
+ * the last save, or when contact lowered it, as after a save that failed. */
+static void save_count(void)
+{
+    if (st.contact_s >= st.contact_saved_s &&
+        st.contact_s - st.contact_saved_s < IOF_CONTACT_SAVE_S)
+        return;
+    if (iof_store_contact_save(st.contact_s) == IOF_STORE_OK)
+        st.contact_saved_s = st.contact_s;
+}
+#endif
+
+void iof_core_tick(void)
+{
+#ifdef IOF_CONTACT_LIMIT_S
+    if (!started)
+        return;
+    st.p->lock(st.p->ctx);
+    uint32_t now = st.p->uptime_s(st.p->ctx);
+    st.contact_s += now - st.uptime_s;
+    st.uptime_s = now;
+    save_count();
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
+        struct iof_flag_record *r = &st.records[i];
+        if (r->state != IOF_STATE_TRIAL)
+            continue;
+        if (read_mark[i] && !r->read_since_on) {
+            struct iof_flag_record read = *r;
+            read.read_since_on = true;
+            if (iof_store_flag_write(i, &read) == IOF_STORE_OK)
+                *r = read;
+        }
+        if (st.contact_s > IOF_CONTACT_LIMIT_S && (r->read_since_on || read_mark[i]))
+            revert(i, REVERT_LOST_CONTACT);
     }
     st.p->unlock(st.p->ctx);
     call_firmware();
+#endif
+}
+
+void iof_core_contact(void)
+{
+#ifdef IOF_CONTACT_LIMIT_S
+    if (!started)
+        return;
+    st.p->lock(st.p->ctx);
+    st.contact_s = 0;
+    if (st.contact_saved_s != 0)
+        save_count();
+    st.p->unlock(st.p->ctx);
+#endif
 }
 
 int iof_core_receive(const uint8_t *message, size_t len)
