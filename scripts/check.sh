@@ -4,8 +4,8 @@
 # schema, that the agent core's calls match the newest protocol design, then builds and
 # tests the C agent core, the Zephyr package when a Zephyr
 # workspace is present, the Rust code under server/ and its dependencies' licences, the
-# connector conformance suite, the Leshan connector, and the server image and release
-# archive when Docker is running.
+# connector conformance suite, the Leshan connector, and the server image, the release
+# archive and the install and connector guides when Docker is running.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
@@ -43,6 +43,8 @@ print(f'documents agree: {len(known)} requirements, {len(documents)} documents')
 PY
 scripts/check-schema.sh
 scripts/test-check-schema.sh
+# The reader scripts/test-guides.sh follows the guides with, which needs no Docker.
+scripts/test-guide-blocks.sh
 
 # The C agent core: no Zephyr in it, its calls as the newest protocol design lists
 # them, then a plain build and test on Linux.
@@ -83,7 +85,8 @@ fi
 scripts/test-check-licences.sh
 
 # The connector conformance suite, its own Cargo workspace on the same toolchain. Its tests
-# build iof-server from server/ and run the suite against its stub connector.
+# build iof-server from server/ and run the suite against its stub connector and against
+# a connector written from docs/connector.md (IOF-46), which needs python3.
 (
   cd connectors/conformance
   cargo fmt --check
@@ -92,8 +95,9 @@ scripts/test-check-licences.sh
   cargo deny --locked --config ../../server/deny.toml check licenses
 )
 
-# The server image, built from the Dockerfile and run as an operator runs it, and the
-# release archive scripts/release-build.sh packs from the same build. They need
+# The server image, built from the Dockerfile and run as an operator runs it, the
+# release archive scripts/release-build.sh packs from the same build, and the install and
+# connector guides, followed on a clean machine with that archive. They need
 # Docker. CI checks them in its own job, the Image job in .github/workflows/check.yml, so
 # the Check job sets IOF_IMAGE_CHECKED_ELSEWHERE. Anywhere else in CI, no Docker fails.
 if [ -n "${IOF_IMAGE_CHECKED_ELSEWHERE:-}" ]; then
@@ -101,6 +105,7 @@ if [ -n "${IOF_IMAGE_CHECKED_ELSEWHERE:-}" ]; then
 elif docker info >/dev/null 2>&1; then
   scripts/check-image.sh
   scripts/test-release-build.sh
+  scripts/test-guides.sh
 elif [ -n "${CI:-}" ]; then
   echo "Docker is not running, so CI would not check the server image (see scripts/check.sh)" >&2
   exit 1

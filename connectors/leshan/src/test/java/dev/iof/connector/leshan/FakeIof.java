@@ -66,6 +66,9 @@ final class FakeIof implements AutoCloseable {
             }
             byte[] bytes = answer.body.getBytes(StandardCharsets.UTF_8);
             exchange.getResponseHeaders().set("Content-Type", "application/json");
+            // A fresh connection per call: a reused keep-alive connection the server is closing
+            // makes a call fail with no answer, which spends an attempt the test did not script.
+            exchange.getResponseHeaders().set("Connection", "close");
             exchange.sendResponseHeaders(answer.status, bytes.length == 0 ? -1 : bytes.length);
             try (OutputStream out = exchange.getResponseBody()) {
                 out.write(bytes);

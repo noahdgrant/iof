@@ -140,6 +140,21 @@ fn correct_stub_passes() {
     assert_eq!(output.status.code(), Some(0));
 }
 
+/// A second connector, in Python, written against docs/connector.md, passes every check: the
+/// guide says all a connector needs (IOF-46).
+#[test]
+fn connector_from_the_guide_passes() {
+    let connector = fixture("guide-connector");
+    let output = suite(server(), TIME_LIMIT_MS, &[connector.to_str().unwrap()]);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "pass bytes-unchanged\npass device-id\npass key-only-on-check-in\n\
+         pass refusal-not-retried\npass unavailable-retried\n",
+        "{output:?}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
 #[test]
 fn changed_bytes_fail_bytes_unchanged() {
     let output = check_with_fault("change-bytes");
