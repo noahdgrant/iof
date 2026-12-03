@@ -22,7 +22,8 @@ const struct iof_platform *iof_linux_platform(struct iof_linux *port);
 
 void iof_linux_set_uptime_s(struct iof_linux *port, uint32_t seconds);
 
-/* Make the verify_p256 member return valid (true) or invalid (false). Starts true. */
+/* verify_p256 checks each signature with OpenSSL (true), or refuses every signature
+ * (false). Starts true. */
 void iof_linux_set_signature_valid(struct iof_linux *port, bool valid);
 
 /* Cut the power at the n-th store write or delete from now (n >= 1). If `completes`

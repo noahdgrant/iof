@@ -6,6 +6,8 @@ The checks are in `.nightshift/check`: it runs `scripts/check.sh`, which fails w
 
 The checks also need the `cddl` tool at the version `.github/workflows/check.yml` installs (`cargo install cddl --version 0.10.7 --locked`) and the Python packages pinned in `scripts/requirements.txt` (`python3 -m pip install -r scripts/requirements.txt`): `scripts/check-schema.sh` checks the vectors under `protocol/vectors` against `protocol/iof.cddl`, and `scripts/test-check-schema.sh` proves that check fails on a wrong vector.
 
+The agent build needs OpenSSL 3 libcrypto development headers (`libssl-dev` on Debian and Ubuntu), which the Linux port uses to check signatures. Its first configure needs network access: CMake fetches zcbor from GitHub, at the release and SHA-256 pinned in `agent/CMakeLists.txt`.
+
 ## Build and run the change
 
 Most of the code is not written yet, so a unit usually changes documents or adds the first code for a part. When the code exists:

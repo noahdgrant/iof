@@ -122,6 +122,8 @@ CASES = [
      1, {}, "accept"),
     ("ok-second-key", "signed with key 2, held by a device that holds keys 1 and 2",
      payload({3: [{0: "fast-boot"}]}), 2, {"keys": [1, 2]}, "accept"),
+    ("ok-large", "thirty flags, so the payload's length takes two bytes in the signed bytes",
+     payload({3: [{0: f"flag-{i:02}"} for i in range(30)]}), 1, {"storage": 1024}, "accept"),
     ("refuse-signature-key", "signed with key 2, which the device does not hold",
      payload({3: [{0: "fast-boot"}]}), 2, {}, "refuse 1"),
     ("refuse-signature-altered", "signed with key 1, then one payload byte changed",

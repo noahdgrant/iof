@@ -3,6 +3,7 @@ menuconfig IOF
 	depends on FLASH && FLASH_MAP && FLASH_PAGE_LAYOUT
 	select NVS
 	select HWINFO
+	select ZCBOR
 	select PSA_CRYPTO
 	select PSA_WANT_ALG_ECDSA
 	select PSA_WANT_ALG_SHA_256

@@ -3,6 +3,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <openssl/bn.h>
+#include <openssl/core_names.h>
+#include <openssl/ecdsa.h>
+#include <openssl/evp.h>
+#include <openssl/params.h>
+
 struct record {
     uint32_t id;
     uint8_t *data;
@@ -115,12 +121,58 @@ static int store_delete(void *ctx, uint32_t id)
     return 0;
 }
 
+/* The P-256 public key at `point`, 65 bytes uncompressed, or NULL. */
+static EVP_PKEY *p256_key(const uint8_t *point)
+{
+    OSSL_PARAM params[] = {
+        OSSL_PARAM_construct_utf8_string(OSSL_PKEY_PARAM_GROUP_NAME, "prime256v1", 0),
+        OSSL_PARAM_construct_octet_string(OSSL_PKEY_PARAM_PUB_KEY, (void *)point, 65),
+        OSSL_PARAM_construct_end(),
+    };
+    EVP_PKEY_CTX *ctx = EVP_PKEY_CTX_new_from_name(NULL, "EC", NULL);
+    EVP_PKEY *key = NULL;
+    if (ctx == NULL || EVP_PKEY_fromdata_init(ctx) != 1 ||
+        EVP_PKEY_fromdata(ctx, &key, EVP_PKEY_PUBLIC_KEY, params) != 1)
+        key = NULL;
+    EVP_PKEY_CTX_free(ctx);
+    return key;
+}
+
+/* The 64-byte r || s signature as DER, in `der`. Returns its length, or 0. */
+static int der_signature(const uint8_t *signature, unsigned char der[80])
+{
+    ECDSA_SIG *sig = ECDSA_SIG_new();
+    BIGNUM *r = BN_bin2bn(signature, 32, NULL), *s = BN_bin2bn(signature + 32, 32, NULL);
+    int len = 0;
+    if (sig != NULL && r != NULL && s != NULL && ECDSA_SIG_set0(sig, r, s) == 1) {
+        r = s = NULL; /* owned by sig */
+        unsigned char *out = der;
+        len = i2d_ECDSA_SIG(sig, &out);
+    }
+    BN_free(r);
+    BN_free(s);
+    ECDSA_SIG_free(sig);
+    return len > 0 ? len : 0;
+}
+
 static int verify_p256(void *ctx, const uint8_t *key, const struct iof_part *parts,
                        size_t count, const uint8_t *signature)
 {
     struct iof_linux *l = ctx;
-    (void)key; (void)parts; (void)count; (void)signature;
-    return l->signature_valid ? 0 : -1;
+    if (!l->signature_valid)
+        return -1;
+    unsigned char der[80];
+    int der_len = der_signature(signature, der);
+    EVP_PKEY *pkey = p256_key(key);
+    EVP_MD_CTX *md = EVP_MD_CTX_new();
+    int ok = der_len > 0 && pkey != NULL && md != NULL &&
+             EVP_DigestVerifyInit(md, NULL, EVP_sha256(), NULL, pkey) == 1;
+    for (size_t i = 0; ok && i < count; i++)
+        ok = EVP_DigestVerifyUpdate(md, parts[i].data, parts[i].len) == 1;
+    ok = ok && EVP_DigestVerifyFinal(md, der, (size_t)der_len) == 1;
+    EVP_MD_CTX_free(md);
+    EVP_PKEY_free(pkey);
+    return ok ? 0 : -1;
 }
 
 static bool reset_was_crash(void *ctx) { return ((struct iof_linux *)ctx)->crashed; }
