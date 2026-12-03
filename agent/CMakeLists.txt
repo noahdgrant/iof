@@ -16,18 +16,19 @@ if(IOF_FUZZ)
   add_link_options(-fsanitize=address,undefined)
 endif()
 
-# The firmware that builds the core names its flags and sets its contact limit;
-# IoF supplies neither. These are the Linux test build's, set once here and used
-# by iof_test_support and by the build tests in core/CMakeLists.txt.
+# The firmware that builds the core names its flags and sets its contact limit and
+# storage sizes; IoF supplies none of them. These are the Linux test build's, set once
+# here and used by iof_test_support and by the build tests in core/CMakeLists.txt.
 set(IOF_TEST_FLAGS_HEADER "IOF_FLAGS_HEADER=\"test_flags.h\"")
 set(IOF_TEST_CONTACT IOF_CONTACT_LIMIT_S=60 IOF_CONTACT_SAVE_S=59)
+set(IOF_TEST_STORAGE IOF_SET_SLOT_SIZE=256 IOF_SET_PIECE_SIZE=64 IOF_RECEIVE_BUFFER_SIZE=512)
 
 # Every test executable links this: check.h, the test firmware's flag list and
-# its contact settings.
+# its contact and storage settings.
 add_library(iof_test_support INTERFACE)
 target_include_directories(iof_test_support INTERFACE core/test core/test/firmware)
 target_compile_definitions(iof_test_support INTERFACE
-  ${IOF_TEST_FLAGS_HEADER} ${IOF_TEST_CONTACT})
+  ${IOF_TEST_FLAGS_HEADER} ${IOF_TEST_CONTACT} ${IOF_TEST_STORAGE})
 
 # The core decodes messages with zcbor (design: agent v1). The Zephyr package takes
 # Zephyr's own copy; this build fetches the release pinned here.

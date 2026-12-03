@@ -26,13 +26,13 @@ static void test_valid_and_roundtrip(void)
     char out[32];
     CHECK(iof_platform_valid(p));
     CHECK(p->store_record_max == 16);
-    CHECK(read_str(p, 1, out, sizeof out) != 0);
+    CHECK(read_str(p, 1, out, sizeof out) == IOF_ERR_NOT_FOUND);
     CHECK(write_str(p, 1, "old") == 0);
     CHECK(read_str(p, 1, out, sizeof out) == 0 && strcmp(out, "old") == 0);
     CHECK(write_str(p, 1, "new") == 0);
     CHECK(read_str(p, 1, out, sizeof out) == 0 && strcmp(out, "new") == 0);
     CHECK(p->store_delete(p->ctx, 1) == 0);
-    CHECK(read_str(p, 1, out, sizeof out) != 0);
+    CHECK(read_str(p, 1, out, sizeof out) == IOF_ERR_NOT_FOUND);
     iof_linux_free(l);
 }
 
@@ -46,7 +46,8 @@ static void test_limits(void)
     CHECK(write_str(p, 1, "12345") != 0); /* larger than store_record_max */
     CHECK(write_str(p, 1, "1234") == 0);
     size_t len;
-    CHECK(p->store_read(p->ctx, 1, out, 3, &len) != 0); /* buffer too small */
+    int rc = p->store_read(p->ctx, 1, out, 3, &len); /* buffer too small */
+    CHECK(rc != 0 && rc != IOF_ERR_NOT_FOUND);
     iof_linux_free(l);
 }
 
@@ -60,7 +61,8 @@ static void test_power_cut_write_lost(void)
     CHECK(write_str(p, 2, "a") == 0);      /* write 1 of 2 */
     CHECK(write_str(p, 1, "new") != 0);    /* write 2: the cut */
     CHECK(iof_linux_power_is_cut(l));
-    CHECK(read_str(p, 1, out, sizeof out) != 0); /* dead until power on */
+    int dead = read_str(p, 1, out, sizeof out); /* dead until power on */
+    CHECK(dead != 0 && dead != IOF_ERR_NOT_FOUND);
     CHECK(write_str(p, 3, "x") != 0);
     iof_linux_power_on(l);
     CHECK(!iof_linux_power_is_cut(l));

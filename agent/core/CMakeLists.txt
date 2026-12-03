@@ -1,5 +1,5 @@
-# The firmware that builds the core names its flag header (IOF_FLAGS_HEADER) and its
-# contact settings; agent/CMakeLists.txt sets the Linux test build's in iof_test_support.
+# The firmware that builds the core names its flag header (IOF_FLAGS_HEADER), its
+# contact settings and its storage sizes; agent/CMakeLists.txt sets the Linux test build's in iof_test_support.
 include(sources.cmake)
 add_library(iof_core ${IOF_CORE_SOURCES})
 target_include_directories(iof_core PUBLIC include)
@@ -25,6 +25,36 @@ target_include_directories(core_flag_set_test PRIVATE src)
 target_link_libraries(core_flag_set_test PRIVATE iof_core iof_test_support)
 add_test(NAME core_flag_set COMMAND core_flag_set_test ${iof_protocol}/iof.cddl)
 
+# Storage, on the Linux port's store, which can cut the power at any write. The test
+# also links store.c built under other sizes, as after a firmware update that changes them.
+add_executable(core_store_test test/store_test.c)
+foreach(build "small_buffer;256;64;128" "large_pieces;256;96;512")
+  list(GET build 0 name)
+  list(GET build 1 slot)
+  list(GET build 2 piece)
+  list(GET build 3 buffer)
+  add_library(store_${name} OBJECT test/store_build.c)
+  target_include_directories(store_${name} PRIVATE src test include)
+  target_compile_definitions(store_${name} PRIVATE
+    BUILD_NAME=${name} BUILD_SLOT=${slot} BUILD_PIECE=${piece} BUILD_BUFFER=${buffer})
+  target_link_libraries(store_${name} PRIVATE iof_test_support)
+  target_sources(core_store_test PRIVATE $<TARGET_OBJECTS:store_${name}>)
+endforeach()
+target_include_directories(core_store_test PRIVATE src)
+target_link_libraries(core_store_test PRIVATE iof_core iof_linux iof_test_support)
+add_test(NAME core_store COMMAND core_store_test)
+
+# The receive buffer is the firmware developer's RAM setting: two settings, two sizes (IOF-52).
+find_program(IOF_SIZE NAMES size REQUIRED)
+set(iof_ram_flags ${IOF_TEST_STORAGE})
+list(FILTER iof_ram_flags EXCLUDE REGEX "^IOF_RECEIVE_BUFFER_SIZE=")
+list(TRANSFORM iof_ram_flags PREPEND -D)
+add_test(NAME build_receive_buffer_sets_ram COMMAND ${CMAKE_COMMAND}
+  -DCC=${CMAKE_C_COMPILER} -DSIZE=${IOF_SIZE} -DSRC=${CMAKE_CURRENT_SOURCE_DIR}/src/store.c
+  "-DINCLUDES=-I${CMAKE_CURRENT_SOURCE_DIR}/include;-I${CMAKE_CURRENT_SOURCE_DIR}/src"
+  "-DFLAGS=${iof_ram_flags}" -DOUT=${CMAKE_CURRENT_BINARY_DIR}
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/test/ram_use.cmake)
+
 # Each shared vector is its own test, so a failure names the vector.
 add_executable(core_flag_set_vector_test test/flag_set_vector_test.c)
 target_include_directories(core_flag_set_vector_test PRIVATE src)
@@ -49,6 +79,7 @@ set(iof_core_src ${CMAKE_CURRENT_SOURCE_DIR}/src/iof.c)
 set(iof_firmware ${CMAKE_CURRENT_SOURCE_DIR}/test/firmware)
 set(iof_test_flags -D${IOF_TEST_FLAGS_HEADER})
 list(TRANSFORM IOF_TEST_CONTACT PREPEND -D OUTPUT_VARIABLE iof_contact)
+list(TRANSFORM IOF_TEST_STORAGE PREPEND -D OUTPUT_VARIABLE iof_storage)
 
 # iof_build_test(<name> <error regex, or "" to require a build> <compiler args>...)
 function(iof_build_test name fails_with)
@@ -75,6 +106,15 @@ iof_build_test(contact_save_zero "#error \"IOF_CONTACT_SAVE_S must be more than 
 iof_build_test(no_flags_header "#error \"Define IOF_FLAGS_HEADER"
   -fsyntax-only ${iof_contact} ${iof_core_src})
 
+set(iof_store_src ${CMAKE_CURRENT_SOURCE_DIR}/src/store.c)
+iof_build_test(storage_sizes "" -fsyntax-only ${iof_storage} ${iof_store_src})
+iof_build_test(no_storage_sizes "#error \"Define IOF_SET_SLOT_SIZE, IOF_SET_PIECE_SIZE and IOF_RECEIVE_BUFFER_SIZE"
+  -fsyntax-only -DIOF_SET_SLOT_SIZE=256 -DIOF_SET_PIECE_SIZE=64 ${iof_store_src})
+iof_build_test(storage_size_zero "#error \"IOF_SET_SLOT_SIZE, IOF_SET_PIECE_SIZE and IOF_RECEIVE_BUFFER_SIZE must be more than 0"
+  -fsyntax-only ${iof_storage} -UIOF_SET_PIECE_SIZE -DIOF_SET_PIECE_SIZE=0 ${iof_store_src})
+iof_build_test(slot_too_many_pieces "#error \"A slot of IOF_SET_SLOT_SIZE bytes needs more than 12288 pieces"
+  -fsyntax-only -DIOF_SET_SLOT_SIZE=12289 -DIOF_SET_PIECE_SIZE=1 -DIOF_RECEIVE_BUFFER_SIZE=1 ${iof_store_src})
+
 iof_build_test(declared_flag "" -fsyntax-only ${iof_test_flags} -DFLAG=IOF_FLAG_NEW_FILTER
   ${iof_firmware}/reads_flag.c)
 iof_build_test(undeclared_flag "undeclared[^\n]*IOF_FLAG_NEW_FILTRE|IOF_FLAG_NEW_FILTRE[^\n]*undeclared"
@@ -89,11 +129,11 @@ function(iof_link_tests link)
   set(src ${IOF_CORE_SOURCES} ${iof_firmware}/no_restart_handler.c
     -I${zcbor_SOURCE_DIR}/include $<TARGET_FILE:zcbor>)
   iof_build_test(live_flags_without_handler_${link} "" ${ARGN}
-    "-DIOF_FLAGS_HEADER=\"live_flags.h\"" ${iof_contact} ${src}
+    "-DIOF_FLAGS_HEADER=\"live_flags.h\"" ${iof_contact} ${iof_storage} ${src}
     -o ${CMAKE_CURRENT_BINARY_DIR}/live_flags_without_handler_${link})
   iof_build_test(restart_flag_without_handler_${link}
     "undefined (reference to|symbol:) [^\n]?iof_app_restart_pending"
-    ${ARGN} ${iof_test_flags} ${iof_contact} ${src}
+    ${ARGN} ${iof_test_flags} ${iof_contact} ${iof_storage} ${src}
     -o ${CMAKE_CURRENT_BINARY_DIR}/restart_flag_without_handler_${link})
 endfunction()
 

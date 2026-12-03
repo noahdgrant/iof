@@ -45,6 +45,9 @@ static int store_read(void *ctx, uint32_t id, void *buf, size_t cap, size_t *len
 	/* NVS refuses a read longer than a sector, though no record is that long. */
 	ssize_t n = nvs_read(&p->nvs, (uint16_t)id, buf, MIN(cap, p->record_max));
 
+	if (n == -ENOENT) {
+		return IOF_ERR_NOT_FOUND;
+	}
 	if (n < 0) {
 		return (int)n;
 	}

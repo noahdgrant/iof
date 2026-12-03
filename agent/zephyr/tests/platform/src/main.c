@@ -142,7 +142,7 @@ ZTEST(iof_zephyr, test_store_read_of_missing_record_fails)
 	uint8_t buf[16];
 	size_t len = 0;
 
-	zassert_true(p.store_read(p.ctx, 7, buf, sizeof(buf), &len) < 0);
+	zassert_equal(p.store_read(p.ctx, 7, buf, sizeof(buf), &len), IOF_ERR_NOT_FOUND);
 }
 
 ZTEST(iof_zephyr, test_store_read_into_too_small_buffer_fails)
@@ -151,7 +151,9 @@ ZTEST(iof_zephyr, test_store_read_into_too_small_buffer_fails)
 	size_t len = 0;
 
 	zassert_equal(p.store_write(p.ctx, 3, "too long", 8), 0);
-	zassert_true(p.store_read(p.ctx, 3, buf, sizeof(buf), &len) < 0);
+	int rc = p.store_read(p.ctx, 3, buf, sizeof(buf), &len);
+
+	zassert_true(rc < 0 && rc != IOF_ERR_NOT_FOUND);
 }
 
 ZTEST(iof_zephyr, test_store_delete_removes_the_record)
@@ -161,7 +163,7 @@ ZTEST(iof_zephyr, test_store_delete_removes_the_record)
 
 	zassert_equal(p.store_write(p.ctx, 3, "gone", 4), 0);
 	zassert_equal(p.store_delete(p.ctx, 3), 0);
-	zassert_true(p.store_read(p.ctx, 3, buf, sizeof(buf), &len) < 0);
+	zassert_equal(p.store_read(p.ctx, 3, buf, sizeof(buf), &len), IOF_ERR_NOT_FOUND);
 }
 
 ZTEST(iof_zephyr, test_store_refuses_ids_past_16_bits)

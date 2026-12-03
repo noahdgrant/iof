@@ -1,0 +1,464 @@
+#include "store.h"
+
+#include <string.h>
+
+/* Build settings. The firmware developer sets each; IoF has no default (IOF-51, IOF-52). */
+#if !defined(IOF_SET_SLOT_SIZE) || !defined(IOF_SET_PIECE_SIZE) ||                          \
+    !defined(IOF_RECEIVE_BUFFER_SIZE)
+#error "Define IOF_SET_SLOT_SIZE, IOF_SET_PIECE_SIZE and IOF_RECEIVE_BUFFER_SIZE, in bytes (see store.h)"
+#elif IOF_SET_SLOT_SIZE <= 0 || IOF_SET_PIECE_SIZE <= 0 || IOF_RECEIVE_BUFFER_SIZE <= 0
+#error "IOF_SET_SLOT_SIZE, IOF_SET_PIECE_SIZE and IOF_RECEIVE_BUFFER_SIZE must be more than 0"
+#elif (IOF_SET_SLOT_SIZE + IOF_SET_PIECE_SIZE - 1) / IOF_SET_PIECE_SIZE > 0x3000
+#error "A slot of IOF_SET_SLOT_SIZE bytes needs more than 12288 pieces: make IOF_SET_PIECE_SIZE larger"
+#endif
+
+/* Record numbers. They fit the 16 bits some stores take, and depend on no build
+ * setting, so a firmware update that changes a size still finds every record. */
+#define ID_COMMIT 0x0001u
+#define ID_SLOT(slot) (0x1000u + 0x3000u * (uint32_t)(slot))
+#define ID_FLAG 0x8000u
+
+/* Every record: format version, its own number, body length, body, CRC-32 of the rest.
+ * All numbers are big-endian. */
+#define FORMAT 1u
+#define HEAD 9u
+#define OVERHEAD (HEAD + 4u)
+
+/* The commit record's body: slot, set length, set number. A slot of NO_SET marks a
+ * store being cleared. */
+#define COMMIT_LEN 13u
+#define NO_SET 0xffu
+
+/* A flag record's body: state, marks, revert reason, revert number, then the firmware
+ * version and the flag name, each after a two-byte length. */
+#define FLAG_FIXED 11u
+#define MARK_READ 1u
+#define MARK_AWAITING 2u
+
+static struct {
+    const struct iof_platform *p;
+    const char *version;
+    const char *const *flags;
+    size_t flag_count;
+    size_t records;  /* flag records, numbered from ID_FLAG with no gap */
+    int active;      /* the slot of the held set, or -1 */
+} st;
+
+static uint8_t receive_buffer[IOF_RECEIVE_BUFFER_SIZE];
+/* One record as read or about to be written; a name kept while another is read. */
+static uint8_t scratch[IOF_SET_PIECE_SIZE + OVERHEAD];
+static uint8_t *const body = scratch + HEAD;
+static uint8_t kept_name[IOF_SET_PIECE_SIZE];
+
+static uint32_t crc32(const uint8_t *data, size_t len)
+{
+    uint32_t crc = 0xffffffffu;
+    for (size_t i = 0; i < len; i++) {
+        crc ^= data[i];
+        for (int b = 0; b < 8; b++)
+            crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
+    }
+    return ~crc;
+}
+
+static void put_be(uint8_t *out, uint64_t value, size_t bytes)
+{
+    for (size_t i = 0; i < bytes; i++)
+        out[i] = (uint8_t)(value >> (8 * (bytes - 1 - i)));
+}
+
+static uint64_t get_be(const uint8_t *in, size_t bytes)
+{
+    uint64_t value = 0;
+    for (size_t i = 0; i < bytes; i++)
+        value = (value << 8) | in[i];
+    return value;
+}
+
+enum got { GOT, MISSING, DAMAGED };
+
+/* Reads record `id` into scratch; its body is at `body`, `*len` bytes long. Only a
+ * record the store does not have is missing: a read that fails, as for a record longer
+ * than this build's pieces, is damage. */
+static enum got read_record(uint32_t id, size_t *len)
+{
+    size_t got;
+    int rc = st.p->store_read(st.p->ctx, id, scratch, sizeof scratch, &got);
+    if (rc == IOF_ERR_NOT_FOUND)
+        return MISSING;
+    if (rc != 0)
+        return DAMAGED;
+    if (got < OVERHEAD || scratch[0] != FORMAT || get_be(scratch + 1, 4) != id ||
+        get_be(scratch + 5, 4) != got - OVERHEAD ||
+        get_be(scratch + got - 4, 4) != crc32(scratch, got - 4))
+        return DAMAGED;
+    *len = got - OVERHEAD;
+    return GOT;
+}
+
+/* Writes `len` bytes at `body` as record `id`. */
+static bool write_record(uint32_t id, size_t len)
+{
+    scratch[0] = FORMAT;
+    put_be(scratch + 1, id, 4);
+    put_be(scratch + 5, len, 4);
+    put_be(scratch + HEAD + len, crc32(scratch, HEAD + len), 4);
+    return st.p->store_write(st.p->ctx, id, scratch, len + OVERHEAD) == 0;
+}
+
+static bool write_commit(uint8_t slot, uint64_t len, uint64_t number)
+{
+    body[0] = slot;
+    put_be(body + 1, len, 4);
+    put_be(body + 5, number, 8);
+    return write_record(ID_COMMIT, COMMIT_LEN);
+}
+
+/* A flag record's body as read: its fields, and where its version and name are. */
+struct flag_body {
+    struct iof_flag_record record;
+    const uint8_t *version, *name;
+    size_t version_len, name_len;
+};
+
+static bool parse_flag(size_t len, struct flag_body *f)
+{
+    if (len < FLAG_FIXED || body[0] > IOF_STATE_REVERTED || body[1] > (MARK_READ | MARK_AWAITING))
+        return false;
+    f->record.state = (enum iof_flag_state)body[0];
+    f->record.read_since_on = (body[1] & MARK_READ) != 0;
+    f->record.awaiting_report = (body[1] & MARK_AWAITING) != 0;
+    f->record.revert_reason = body[2];
+    f->record.revert_number = (uint32_t)get_be(body + 3, 4);
+    f->version_len = (size_t)get_be(body + 7, 2);
+    f->version = body + 9;
+    if (len < FLAG_FIXED + f->version_len)
+        return false;
+    f->name_len = (size_t)get_be(body + 9 + f->version_len, 2);
+    f->name = body + FLAG_FIXED + f->version_len;
+    return len == FLAG_FIXED + f->version_len + f->name_len;
+}
+
+/* Reads flag record `k`. Damage found here was not there at start: taken as a failure. */
+static bool read_flag(size_t k, struct flag_body *f)
+{
+    size_t len;
+    return read_record(ID_FLAG + (uint32_t)k, &len) == GOT && parse_flag(len, f);
+}
+
+static bool same(const uint8_t *bytes, size_t len, const char *text)
+{
+    return strlen(text) == len && memcmp(bytes, text, len) == 0;
+}
+
+/* The declared flag with this name, or flag_count. */
+static size_t declared_index(const struct flag_body *f)
+{
+    size_t i = 0;
+    while (i < st.flag_count && !same(f->name, f->name_len, st.flags[i]))
+        i++;
+    return i;
+}
+
+static void put_flag_fields(const struct iof_flag_record *r)
+{
+    body[0] = (uint8_t)r->state;
+    body[1] = (uint8_t)((r->read_since_on ? MARK_READ : 0u) |
+                        (r->awaiting_report ? MARK_AWAITING : 0u));
+    body[2] = r->revert_reason;
+    put_be(body + 3, r->revert_number, 4);
+}
+
+/* Whether the record of flag `name`, stamped with `version`, fits in one piece. */
+static bool flag_fits(const char *version, const char *name)
+{
+    return FLAG_FIXED + strlen(version) + strlen(name) <= IOF_SET_PIECE_SIZE;
+}
+
+/* Writes the record of flag `name` as record `k`, stamped with the running version.
+ * The caller has checked that it fits. */
+static bool write_flag(size_t k, const char *name, const struct iof_flag_record *r)
+{
+    size_t version_len = strlen(st.version), name_len = strlen(name);
+    put_flag_fields(r);
+    put_be(body + 7, version_len, 2);
+    memcpy(body + 9, st.version, version_len);
+    put_be(body + 9 + version_len, name_len, 2);
+    memcpy(body + FLAG_FIXED + version_len, name, name_len);
+    return write_record(ID_FLAG + (uint32_t)k, FLAG_FIXED + version_len + name_len);
+}
+
+/* Rewrites flag record `k`, just read into scratch as `f`, with the fields of `f->record`.
+ * Its version and name stay as stored, so the record can't outgrow a piece. */
+static bool rewrite_flag(size_t k, const struct flag_body *f)
+{
+    put_flag_fields(&f->record);
+    return write_record(ID_FLAG + (uint32_t)k, FLAG_FIXED + f->version_len + f->name_len);
+}
+
+/* Drops flag record `k`: the last record moves into its place, then the last is
+ * deleted. A power cut between the two leaves the last record twice, which the next
+ * start removes. */
+static bool drop_flag(size_t k)
+{
+    size_t last = st.records - 1, len;
+    if (k != last && (read_record(ID_FLAG + (uint32_t)last, &len) != GOT ||
+                      !write_record(ID_FLAG + (uint32_t)k, len)))
+        return false;
+    if (st.p->store_delete(st.p->ctx, ID_FLAG + (uint32_t)last) != 0)
+        return false;
+    st.records--;
+    return true;
+}
+
+/* Whether a record is worth keeping: it is reverted, awaits its report, or is the
+ * record of a declared flag that is not off. */
+static bool keeps(const struct iof_flag_record *r, bool declared)
+{
+    if (r->state == IOF_STATE_REVERTED || r->awaiting_report)
+        return true;
+    return declared && r->state != IOF_STATE_OFF;
+}
+
+/* What loading the flag records found. */
+enum loaded { WHOLE, SOME_DAMAGED, UNREADABLE };
+
+/* Flag record numbers stop at the end of the 16 bits some stores take. */
+#define FLAG_RECORDS_MAX (0x10000u - ID_FLAG)
+
+/* Counts the flag records and checks each one. The records run to the first missing
+ * one; when none is missing in the whole range, reads are failing, not records. */
+static enum loaded load_flags(void)
+{
+    struct flag_body f;
+    size_t len;
+    enum got got;
+    st.records = 0;
+    bool whole = true;
+    while (st.records < FLAG_RECORDS_MAX &&
+           (got = read_record(ID_FLAG + (uint32_t)st.records, &len)) != MISSING) {
+        whole = whole && got == GOT && parse_flag(len, &f);
+        st.records++;
+    }
+    if (st.records == FLAG_RECORDS_MAX) {
+        st.records = 0;
+        return UNREADABLE;
+    }
+    return whole ? WHOLE : SOME_DAMAGED;
+}
+
+/* Removes the last flag record if it repeats an earlier one, as a cut drop leaves it. */
+static bool remove_repeat(void)
+{
+    struct flag_body f;
+    if (st.records < 2)
+        return true;
+    if (!read_flag(st.records - 1, &f))
+        return false;
+    size_t name_len = f.name_len;
+    memcpy(kept_name, f.name, name_len);
+    for (size_t k = 0; k + 1 < st.records; k++) {
+        if (!read_flag(k, &f))
+            return false;
+        if (f.name_len == name_len && memcmp(f.name, kept_name, name_len) == 0)
+            return st.p->store_delete(st.p->ctx, ID_FLAG + (uint32_t)(st.records-- - 1)) == 0;
+    }
+    return true;
+}
+
+/* Brings every flag record in line with the declared flags and the running version,
+ * and fills `records` for the declared ones. */
+static bool reconcile(struct iof_flag_record *records)
+{
+    size_t k = 0;
+    while (k < st.records) {
+        struct flag_body f;
+        if (!read_flag(k, &f))
+            return false;
+        size_t i = declared_index(&f);
+        if (!keeps(&f.record, i < st.flag_count)) {
+            if (!drop_flag(k))
+                return false;
+            continue; /* record k is now the one that was last */
+        }
+        if (f.record.state == IOF_STATE_CONFIRMED && !same(f.version, f.version_len, st.version)) {
+            f.record.state = IOF_STATE_TRIAL;
+            if (!rewrite_flag(k, &f))
+                return false;
+        }
+        if (i < st.flag_count)
+            records[i] = f.record;
+        k++;
+    }
+    return true;
+}
+
+/* Loads the held set into the receive buffer and checks it again. False if the commit
+ * record, a piece or the set is damaged; true with no set if there is none. */
+static bool load_set(const struct iof_set_rules *given, struct iof_held *held)
+{
+    size_t len;
+    enum got got = read_record(ID_COMMIT, &len);
+    if (got == MISSING)
+        return true;
+    /* NO_SET is a clearing that a power cut stopped: it is finished as damage. */
+    if (got == DAMAGED || len != COMMIT_LEN || body[0] > 1)
+        return false;
+    int slot = body[0];
+    uint64_t set_len = get_be(body + 1, 4), number = get_be(body + 5, 8);
+    if (set_len == 0 || set_len > sizeof receive_buffer)
+        return false;
+
+    size_t total = 0;
+    for (uint32_t piece = 0; total < set_len; piece++) {
+        if (read_record(ID_SLOT(slot) + piece, &len) != GOT || len == 0 || len > set_len - total)
+            return false;
+        memcpy(receive_buffer + total, body, len);
+        total += len;
+    }
+
+    struct iof_set_rules rules = *given;
+    rules.holds_set = true;
+    rules.held_number = number;
+    rules.storage = sizeof receive_buffer;
+    if (iof_set_check(st.p, &rules, receive_buffer, total, &held->set) != IOF_SET_ACCEPTED ||
+        held->set.number != number)
+        return false;
+    held->holds_set = true;
+    st.active = slot;
+    return true;
+}
+
+/* Clears the store so that every flag is off: marks the commit record, deletes the
+ * flag records from the last, then deletes the commit record. */
+static bool clear(void)
+{
+    if (!write_commit(NO_SET, 0, 0))
+        return false;
+    while (st.records > 0)
+        if (st.p->store_delete(st.p->ctx, ID_FLAG + (uint32_t)--st.records) != 0)
+            return false;
+    return st.p->store_delete(st.p->ctx, ID_COMMIT) == 0;
+}
+
+/* Whether the store can take the config: a piece fits in one record and so does each
+ * declared flag's record. */
+static bool config_fits(const struct iof_store_config *c)
+{
+    if (c == NULL || c->platform == NULL || c->rules == NULL || c->firmware_version == NULL ||
+        c->platform->store_record_max < IOF_SET_PIECE_SIZE + OVERHEAD)
+        return false;
+    for (size_t i = 0; i < c->flag_count; i++)
+        if (!flag_fits(c->firmware_version, c->flags[i]))
+            return false;
+    return true;
+}
+
+enum iof_store_result iof_store_start(const struct iof_store_config *config,
+                                      struct iof_flag_record *records, struct iof_held *held)
+{
+    memset(&st, 0, sizeof st);
+    st.active = -1;
+    memset(held, 0, sizeof *held);
+    held->full_report = true;
+    size_t count = config != NULL ? config->flag_count : 0;
+    if (records != NULL)
+        memset(records, 0, count * sizeof *records);
+    if (!config_fits(config))
+        return IOF_STORE_ERR_CONFIG;
+    st.p = config->platform;
+    st.version = config->firmware_version;
+    st.flags = config->flags;
+    st.flag_count = count;
+
+    enum loaded loaded = load_flags();
+    /* A store that can't be read is not cleared: it may be read at the next start. */
+    if (loaded == SOME_DAMAGED || (loaded == WHOLE && !load_set(config->rules, held))) {
+        memset(held, 0, sizeof *held);
+        held->full_report = true;
+        st.active = -1;
+        if (clear())
+            return IOF_STORE_DAMAGED;
+    } else if (loaded == WHOLE) {
+        held->full_report = !held->holds_set;
+        if (remove_repeat() && reconcile(records))
+            return IOF_STORE_OK;
+    }
+    /* A failed start leaves work for the next: until it runs, every flag is off, no
+     * set is held and the store takes no other call. */
+    if (records != NULL)
+        memset(records, 0, count * sizeof *records);
+    memset(held, 0, sizeof *held);
+    held->full_report = true;
+    st.p = NULL;
+    return IOF_STORE_ERR_IO;
+}
+
+enum iof_store_result iof_store_save_set(const uint8_t *message, size_t len, uint64_t number)
+{
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    if (len == 0 || len > IOF_SET_SLOT_SIZE || len > sizeof receive_buffer)
+        return IOF_STORE_ERR_TOO_LARGE;
+    int slot = st.active == 0 ? 1 : 0;
+    for (size_t at = 0, piece = 0; at < len; at += IOF_SET_PIECE_SIZE, piece++) {
+        size_t n = len - at < IOF_SET_PIECE_SIZE ? len - at : IOF_SET_PIECE_SIZE;
+        memcpy(body, message + at, n);
+        if (!write_record(ID_SLOT(slot) + (uint32_t)piece, n))
+            return IOF_STORE_ERR_IO;
+    }
+    if (!write_commit((uint8_t)slot, len, number))
+        return IOF_STORE_ERR_IO;
+    st.active = slot;
+    return IOF_STORE_OK;
+}
+
+enum iof_store_result iof_store_flag_write(size_t flag, const struct iof_flag_record *record)
+{
+    if (st.p == NULL || flag >= st.flag_count || !flag_fits(st.version, st.flags[flag]))
+        return IOF_STORE_ERR_CONFIG;
+    size_t k = 0;
+    struct flag_body f;
+    for (; k < st.records; k++) {
+        if (!read_flag(k, &f))
+            return IOF_STORE_ERR_IO;
+        if (same(f.name, f.name_len, st.flags[flag]))
+            break;
+    }
+    if (!keeps(record, true)) {
+        if (k < st.records && !drop_flag(k))
+            return IOF_STORE_ERR_IO;
+        return IOF_STORE_OK;
+    }
+    if (!write_flag(k, st.flags[flag], record))
+        return IOF_STORE_ERR_IO;
+    if (k == st.records)
+        st.records++;
+    return IOF_STORE_OK;
+}
+
+enum iof_store_result iof_store_report_delivered(void)
+{
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    size_t k = 0;
+    while (k < st.records) {
+        struct flag_body f;
+        if (!read_flag(k, &f))
+            return IOF_STORE_ERR_IO;
+        if (!f.record.awaiting_report) {
+            k++;
+            continue;
+        }
+        f.record.awaiting_report = false;
+        if (!keeps(&f.record, declared_index(&f) < st.flag_count)) {
+            if (!drop_flag(k))
+                return IOF_STORE_ERR_IO;
+            continue;
+        }
+        if (!rewrite_flag(k, &f))
+            return IOF_STORE_ERR_IO;
+        k++;
+    }
+    return IOF_STORE_OK;
+}

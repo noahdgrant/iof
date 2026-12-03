@@ -40,7 +40,8 @@ must_fail() {
   fi
 }
 
-for setting in IOF_RETAINED_SIZE IOF_RECEIVE_BUFFER_SIZE IOF_CONTACT_LIMIT_S IOF_CONTACT_SAVE_S; do
+for setting in IOF_RETAINED_SIZE IOF_RECEIVE_BUFFER_SIZE IOF_SET_SLOT_SIZE IOF_SET_PIECE_SIZE \
+  IOF_CONTACT_LIMIT_S IOF_CONTACT_SAVE_S; do
   message="Set CONFIG_$setting to a whole number above 0"
   must_fail "no_$setting" "$message" "CONFIG_$setting"
   must_fail "zero_$setting" "$message" "CONFIG_$setting=0"

@@ -87,7 +87,9 @@ static int store_read(void *ctx, uint32_t id, void *buf, size_t cap, size_t *len
     if (l->cut)
         return -1;
     struct record *r = find(l, id);
-    if (r == NULL || r->len > cap)
+    if (r == NULL)
+        return IOF_ERR_NOT_FOUND;
+    if (r->len > cap)
         return -1;
     memcpy(buf, r->data, r->len);
     *len = r->len;

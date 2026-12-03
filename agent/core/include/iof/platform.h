@@ -15,10 +15,15 @@ struct iof_part {
 
 /* Every function takes the port's own state as `ctx`. Functions returning int
  * return 0 on success and a negative value on failure. */
+
+/* What store_read returns when no record has the number, and only then. It is no
+ * errno value, so a port's other failures can't be taken for it. */
+#define IOF_ERR_NOT_FOUND (-0x1000)
 struct iof_platform {
     void *ctx;
 
-    /* Numbered records. One write is atomic across a power cut. */
+    /* Numbered records. One write is atomic across a power cut. store_read fails,
+     * with an error other than IOF_ERR_NOT_FOUND, for a record longer than `cap`. */
     int (*store_read)(void *ctx, uint32_t id, void *buf, size_t cap, size_t *len);
     int (*store_write)(void *ctx, uint32_t id, const void *data, size_t len);
     int (*store_delete)(void *ctx, uint32_t id);
