@@ -32,3 +32,8 @@ tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt", "macros", "test-util"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 wiremock = "0.6.5"
+
+# The load test reports check-in times, so it runs without the harness that captures output.
+[[test]]
+name = "load"
+harness = false
