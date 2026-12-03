@@ -1,0 +1,82 @@
+//! The command tree: every command explains itself, and no flag is required.
+
+use clap::CommandFactory;
+
+use iof::Cli;
+
+/// Every leaf command, with its path from `iof`.
+fn leaves(command: &clap::Command, path: String, found: &mut Vec<(String, clap::Command)>) {
+    if command.get_subcommands().next().is_none() {
+        found.push((path.clone(), command.clone()));
+    }
+    for sub in command.get_subcommands() {
+        leaves(sub, format!("{path} {}", sub.get_name()), found);
+    }
+}
+
+#[test]
+fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
+    let mut found = Vec::new();
+    leaves(&Cli::command(), "iof".to_owned(), &mut found);
+    let names: Vec<&str> = found.iter().map(|(path, _)| path.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "iof flag new",
+            "iof flag remove",
+            "iof flag limit",
+            "iof flag set",
+            "iof flag kill",
+            "iof flag lift",
+            "iof flag retry",
+            "iof group new",
+            "iof group set",
+            "iof device list",
+            "iof device show",
+            "iof device remove",
+            "iof device report",
+            "iof key new",
+            "iof key revoke",
+            "iof change-log show",
+            "iof api show",
+        ]
+    );
+    for (path, command) in &found {
+        assert!(command.get_about().is_some(), "{path} has no summary");
+        let after = command.get_after_help().map(|text| text.to_string());
+        assert!(
+            after.is_some_and(|text| text.starts_with(&format!("Example:\n  {path}"))),
+            "{path} has no example"
+        );
+        for argument in command.get_arguments() {
+            assert!(
+                argument.is_positional() || !argument.is_required_set(),
+                "{path} requires --{}",
+                argument.get_id()
+            );
+        }
+    }
+}
+
+#[test]
+fn the_tree_is_well_formed() {
+    Cli::command().debug_assert();
+}
+
+#[test]
+fn the_help_states_each_exit_code() {
+    let help = Cli::command().render_long_help().to_string();
+    let codes = help
+        .split("Exit codes:\n")
+        .nth(1)
+        .and_then(|rest| rest.split("\n\n").next());
+    assert_eq!(
+        codes,
+        Some(
+            "  0  done\n\
+             \x20 1  the server refused the request\n\
+             \x20 2  iof could not run: a usage mistake, a missing setting, no answer from the\n\
+             \x20    server, or a change the server may have applied before its answer failed"
+        )
+    );
+}

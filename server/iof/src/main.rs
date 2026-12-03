@@ -1,7 +1,43 @@
-//! `iof`, the operator's command-line tool. It calls only the server's operator API,
-//! which does not exist yet.
+//! `iof`, the operator's command-line tool. The commands are in the library; this reads the
+//! settings, runs one and prints its answer.
 
-fn main() {
-    eprintln!("iof: no commands yet");
-    std::process::exit(2);
+use std::process::ExitCode;
+use std::time::Duration;
+
+use clap::Parser;
+use iof::{Cli, Client, Error};
+
+/// The wait before the first retry of a call that failed for a reason that can pass.
+const FIRST_WAIT: Duration = Duration::from_secs(1);
+
+/// How long one attempt waits for the server's whole answer.
+const TIMEOUT: Duration = Duration::from_secs(30);
+
+fn main() -> ExitCode {
+    let cli = Cli::parse();
+    match run(&cli) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(error) => {
+            eprintln!("iof: {error}");
+            ExitCode::from(error.exit_code())
+        }
+    }
+}
+
+fn run(cli: &Cli) -> Result<(), Error> {
+    let server = cli
+        .server
+        .as_deref()
+        .ok_or_else(|| Error::CannotRun("no server: set IOF_SERVER or pass --server".to_owned()))?;
+    let key = std::env::var("IOF_KEY")
+        .ok()
+        .filter(|key| !key.is_empty())
+        .ok_or_else(|| Error::CannotRun("no operator key: set IOF_KEY".to_owned()))?;
+    let client = Client::new(server, &key, FIRST_WAIT, TIMEOUT)?;
+    if let Some(answer) = client.run(&cli.command)? {
+        let text = serde_json::to_string_pretty(&answer)
+            .map_err(|error| Error::CannotRun(format!("cannot print the answer: {error}")))?;
+        println!("{text}");
+    }
+    Ok(())
 }

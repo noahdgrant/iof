@@ -1261,6 +1261,18 @@ dependencies = [
 [[package]]
 name = "iof"
 version = "0.1.0"
+dependencies = [
+ "axum",
+ "clap",
+ "iof-server",
+ "percent-encoding",
+ "reqwest",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "wiremock",
+]
 
 [[package]]
 name = "iof-protocol"
@@ -1887,7 +1899,9 @@ checksum = "16a1cfa75cc186dd73d5818e510e042e40927bccc9c236b061cea97e1eb08029"
 dependencies = [
  "base64 0.23.1",
  "bytes",
+ "futures-channel",
  "futures-core",
+ "futures-util",
  "http",
  "http-body",
  "http-body-util",
