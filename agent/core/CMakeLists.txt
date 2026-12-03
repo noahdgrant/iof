@@ -46,6 +46,14 @@ foreach(build "save_10;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=10" "never;IOF_
   add_test(NAME core_state_${name} COMMAND core_state_${name}_test)
 endforeach()
 
+# Reports through the transport's calls, against the shared report vectors.
+add_executable(core_report_test test/report_test.c)
+target_include_directories(core_report_test PRIVATE src)
+target_compile_options(core_report_test PRIVATE -Wno-unused-function)
+target_link_libraries(core_report_test PRIVATE iof_core iof_linux iof_test_support)
+add_test(NAME core_report COMMAND core_report_test
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../protocol/vectors/report)
+
 # The flag set check (src/flag_set.h is inside the core, so its tests reach into src).
 set(iof_protocol ${CMAKE_CURRENT_SOURCE_DIR}/../../protocol)
 set(iof_vectors ${iof_protocol}/vectors)

@@ -22,6 +22,9 @@ struct iof_config {
     const char *device_id;
     /* The running firmware's version, matched against each flag's limits. */
     const char *firmware_version;
+    /* The device's hardware revision, which a full report gives so that IoF can apply
+     * hardware limits before it signs a set. */
+    const char *hardware_revision;
     /* The public keys a flag set may be signed with: at least one. */
     const struct iof_key *keys;
     size_t key_count;
@@ -39,7 +42,9 @@ enum { IOF_ERR_CONFIG = -1, IOF_ERR_STORE = -2 };
  * missing or incomplete, the retained memory is not on a 4-byte boundary or is shorter
  * than IOF_RETAINED_BYTES(IOF_FLAG_COUNT) (iof/platform.h), or a flag's record can't
  * fit the storage, and with IOF_ERR_STORE when the store can't be read or written or a
- * crash's revert can't be saved; every flag then stays off. Calls no firmware function. */
+ * crash's revert can't be saved; every flag then stays off. The only firmware function
+ * it calls is iof_app_report_ready, last, when a start succeeds with a report due: on
+ * first start, after a firmware version change, or with changes not yet delivered. */
 int iof_init(const struct iof_config *config);
 
 /* Whether the flag is on. Off before iof_init and until a valid flag set turns it on.
@@ -56,5 +61,10 @@ void iof_flag_fail(enum iof_flag flag);
  * the firmware runs, with the reason, after the change is published and outside the
  * agent's lock, so it may call the agent. */
 void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason);
+
+/* The firmware defines this. The agent calls it, outside its lock, each time something
+ * new is waiting to be reported. The firmware decides when the transport takes the
+ * report with iof_core_report_take and sends it (IOF-101); the agent sends nothing. */
+void iof_app_report_ready(void);
 
 #endif

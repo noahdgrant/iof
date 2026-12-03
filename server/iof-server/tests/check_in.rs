@@ -33,19 +33,24 @@ async fn setup() -> Setup {
     let path = dir.path().join("iof.db");
     database::migrate(&path).await.unwrap();
     let pool = database::pool(&path).await.unwrap();
-    let key = dir.path().join("signing.pem");
-    std::fs::copy(vectors::path("keys/key-1-private.pem"), &key).unwrap();
-    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let signer = Signer::open(&SignerConfig::File {
-        path: key,
-        key_id: 1,
-    })
-    .unwrap();
+    let signer = file_signer(&dir, 1);
     Setup {
         _dir: dir,
         database: pool,
         signer,
     }
+}
+
+/// A file signer in `dir` holding only shared test key `key_id`.
+fn file_signer(dir: &tempfile::TempDir, key_id: u64) -> Signer {
+    let key = dir.path().join(format!("signing-{key_id}.pem"));
+    std::fs::copy(
+        vectors::path(&format!("keys/key-{key_id}-private.pem")),
+        &key,
+    )
+    .unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    Signer::open(&SignerConfig::File { path: key, key_id }).unwrap()
 }
 
 impl Setup {
@@ -374,6 +379,27 @@ async fn a_refused_set_is_not_offered_again() {
     assert_eq!((refused, later), (None, None));
 }
 
+/// A refusal on signature names set 0, which is not the number of the stored set, so the
+/// set is still offered: a message anyone could write on the device link cannot stop it.
+#[tokio::test]
+async fn a_signature_refusal_naming_set_0_leaves_the_set_offered() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run("INSERT INTO settings VALUES ('b', 'all', '', 'on')")
+        .await;
+    let sent = setup.check_in(None, T + 5000).await.unwrap();
+    let mut refusal = holds(3, T as u64);
+    refusal.refusal = Some(Refusal {
+        set: 0,
+        reason: RefusalReason::Signature,
+    });
+
+    let offered = setup.check_in(Some(&refusal), T + 6000).await;
+
+    assert_eq!(offered, Some(sent));
+}
+
 /// Set numbers only increase, even when the clock is behind the last one issued.
 #[tokio::test]
 async fn a_set_number_follows_the_last_when_the_clock_is_behind() {
@@ -492,22 +518,116 @@ async fn group_settings_reach_their_devices() {
     assert_eq!(payload(&sent), encode(&expected));
 }
 
+/// IOF-135: a device that refuses a set on signature lists the keys it holds, and IoF
+/// signs the set again with one of them. While the signer offers none of them, IoF offers
+/// nothing the device would refuse.
+#[tokio::test]
+async fn a_signature_refusal_with_key_ids_is_answered_with_a_held_key() {
+    let mut setup = setup().await;
+    setup.signer = file_signer(&setup._dir, 2);
+    let sent = setup.check_in(None, T).await.unwrap();
+    assert_eq!(open_sign1(&sent).0, protected(2));
+    let mut refusal = full(1, None);
+    refusal.refusal = Some(Refusal {
+        set: 0,
+        reason: RefusalReason::Signature,
+    });
+
+    let unsigned = setup.check_in(Some(&refusal), T + 1000).await;
+    let later = setup.check_in(None, T + 2000).await;
+    setup.signer = file_signer(&setup._dir, 1);
+    let resigned = setup.check_in(None, T + 3000).await.unwrap();
+
+    assert_eq!((unsigned, later), (None, None));
+    let expected = FlagSet {
+        full_report: false,
+        ..set(T + 3000)
+    };
+    assert_eq!(payload(&resigned), encode(&expected));
+}
+
+/// A set refused for its content is not signed again when the device's keys change: it
+/// would be refused again.
+#[tokio::test]
+async fn a_set_refused_for_its_content_is_not_signed_again_for_a_new_key() {
+    let mut setup = setup().await;
+    setup.check_in(None, T).await.unwrap();
+    let mut refusal = full(1, None);
+    refusal.refusal = Some(Refusal {
+        set: T as u64,
+        reason: RefusalReason::TooLarge,
+    });
+    refusal.key_ids = Some(vec![2]);
+    setup.signer = file_signer(&setup._dir, 2);
+
+    let served = setup.check_in(Some(&refusal), T + 1000).await;
+
+    assert_eq!(served, None);
+}
+
+/// A set refused for its content and signed with a key the device no longer holds does
+/// not hold back a change of content: a kill reaches the device signed with a key it holds.
+#[tokio::test]
+async fn a_kill_reaches_a_device_whose_refused_set_is_signed_with_a_key_not_held() {
+    let mut setup = setup().await;
+    setup
+        .run("INSERT INTO flags (name, created_at) VALUES ('a', 1)")
+        .await;
+    setup.check_in(Some(&full(1, None)), T).await.unwrap();
+    let mut refusal = full(2, None);
+    refusal.refusal = Some(Refusal {
+        set: T as u64,
+        reason: RefusalReason::TooLarge,
+    });
+    refusal.key_ids = Some(vec![2]);
+    setup.check_in(Some(&refusal), T + 1000).await;
+    setup.signer = file_signer(&setup._dir, 2);
+    setup
+        .run("INSERT INTO kills VALUES ('a', 'alice', 2)")
+        .await;
+
+    let sent = setup.check_in(None, T + 2000).await.unwrap();
+
+    let (header, payload, _) = open_sign1(&sent);
+    assert_eq!(header, protected(2));
+    let expected = FlagSet {
+        killed: vec!["a".to_owned()],
+        ..set(T + 2000)
+    };
+    assert_eq!(payload, encode(&expected));
+}
+
+/// A set signed with a key the device holds is served as it is, signature refusal or not.
+#[tokio::test]
+async fn a_signature_refusal_naming_a_held_key_signs_nothing_again() {
+    let mut setup = setup().await;
+    let sent = setup.check_in(None, T).await.unwrap();
+    let mut refusal = full(1, None);
+    refusal.refusal = Some(Refusal {
+        set: 0,
+        reason: RefusalReason::Signature,
+    });
+
+    let served = setup.check_in(Some(&refusal), T + 1000).await;
+
+    assert_eq!(served, Some(sent));
+}
+
 /// When no set can be signed, the report is still recorded and the stored set is served.
 #[tokio::test]
 async fn a_signer_failure_serves_the_stored_set() {
     let mut setup = setup().await;
     let first = setup.check_in(None, T).await.unwrap();
-    // The device holds only key 2, which the signer does not offer.
-    let mut report = full(1, None);
-    report.key_ids = Some(vec![2]);
     setup
         .run(
             "INSERT INTO flags (name, created_at) VALUES ('a', 1);
               INSERT INTO settings VALUES ('a', 'all', '', 'on');",
         )
         .await;
+    // The device holds key 1, but the signer now offers only key 2.
+    setup.signer = file_signer(&setup._dir, 2);
 
-    let served = setup.check_in(Some(&report), T + 1000).await;
+    let served = setup.check_in(Some(&full(1, None)), T + 1000).await;
 
     assert_eq!(served, Some(first));
     let device = iof_server::reports::device(&mut setup.database.acquire().await.unwrap(), "d")

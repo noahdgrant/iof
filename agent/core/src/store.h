@@ -75,8 +75,13 @@ struct iof_held {
      * store's receive buffer. */
     bool holds_set;
     struct iof_set set;
-    /* The device holds no set, as at first start or after damage. */
+    /* A full report is due: none was delivered from the firmware version now running,
+     * as at first start, or one was and the store was cleared since. */
     bool full_report;
+    /* The sequence number of the next report: one more than the last delivered. */
+    uint32_t sequence;
+    /* Some record of a flag no longer declared awaits its report. */
+    bool undeclared;
     /* Powered-on seconds without server contact, as last saved: 0 if never saved, and
      * after a start that fails or finds the counter damaged. */
     uint32_t contact_s;
@@ -91,7 +96,8 @@ struct iof_held {
  * A confirmed record written by another firmware version stays confirmed until
  * iof_store_new_version. Running it again gives the same result, and a power cut during it is repaired by
  * the next. Fills `records[i]` for `config->flags[i]`. On anything but IOF_STORE_OK
- * every record is off, `held` holds no set and a full report is due. A record longer
+ * every record is off, `held` holds no set nor undeclared record, and a full report
+ * is due. A record longer
  * than this build's pieces, as an update that makes them smaller leaves, is damage. */
 enum iof_store_result iof_store_start(const struct iof_store_config *config,
                                       struct iof_flag_record *records,
@@ -125,8 +131,32 @@ enum iof_store_result iof_store_next_revert(uint32_t *number);
  * iof_held.contact_s. A damaged counter is cleared with the rest of the store at start. */
 enum iof_store_result iof_store_contact_save(uint32_t seconds);
 
-/* The report carrying every waiting change was delivered: no record awaits its
- * report any more, and records kept only for it are dropped. */
-enum iof_store_result iof_store_report_delivered(void);
+/* A full report was asked for: until one is delivered, each start finds a full
+ * report due. */
+enum iof_store_result iof_store_full_report_due(void);
+
+/* A report was delivered: saves `next_sequence`, the sequence number of the next
+ * report, which the next start gives in iof_held.sequence. When the report was `full`,
+ * it also saves the running firmware version as reported, so that the next start
+ * finds no full report due. */
+enum iof_store_result iof_store_report_delivered(uint32_t next_sequence, bool full);
+
+/* The record of a flag no longer declared that awaits its report. `name` points into
+ * the store's buffer and holds until the next store call. */
+struct iof_undeclared {
+    struct iof_flag_record record;
+    const uint8_t *name;
+    size_t name_len;
+};
+
+/* Finds, from flag record `*k` on, the next record of a flag no longer declared that
+ * awaits its report, fills `u` and moves `*k` past it; start with `*k` at 0. Sets
+ * `found` false when there is none left. Records are numbered afresh by a flag write
+ * or iof_store_undeclared_reported, so a walk makes no other store call. */
+enum iof_store_result iof_store_undeclared_next(size_t *k, struct iof_undeclared *u, bool *found);
+
+/* A report holding every record that iof_store_undeclared_next finds was delivered:
+ * a reverted one stays, no longer awaiting, and any other is dropped. */
+enum iof_store_result iof_store_undeclared_reported(void);
 
 #endif

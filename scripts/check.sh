@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks that the documents agree with each other (every requirement ID that a document
 # cites exists, and every relative link resolves), that the protocol vectors match the
-# schema, then builds and tests the C agent core, the Zephyr package when a Zephyr
+# schema, that the agent core's calls match the newest protocol design, then builds and
+# tests the C agent core, the Zephyr package when a Zephyr
 # workspace is present, the Rust code under server/ and its dependencies' licences, the
 # connector conformance suite, the Leshan connector, and the server image and release
 # archive when Docker is running.
@@ -43,9 +44,12 @@ PY
 scripts/check-schema.sh
 scripts/test-check-schema.sh
 
-# The C agent core: no Zephyr in it, then a plain build and test on Linux.
+# The C agent core: no Zephyr in it, its calls as the newest protocol design lists
+# them, then a plain build and test on Linux.
 scripts/test-check-core-no-zephyr.sh
 scripts/check-core-no-zephyr.sh agent/core
+scripts/test-check-core-calls.sh
+scripts/check-core-calls.sh
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 cmake -S agent -B "$build" -DCMAKE_BUILD_TYPE=Debug

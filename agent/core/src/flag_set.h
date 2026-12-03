@@ -1,4 +1,4 @@
-/* Checking a received flag set (design: agent v1, Security; protocol v1.1, Flag set).
+/* Checking a received flag set (design: agent v1, Security; protocol v1.2, Flag set).
  * Inside the core: the firmware does not call it. */
 #ifndef IOF_FLAG_SET_H
 #define IOF_FLAG_SET_H
@@ -42,8 +42,11 @@ struct iof_set {
 };
 
 /* Checks a COSE_Sign1 flag set: parses the envelope, verifies the signature with the
- * platform, and only then decodes the payload. Fills `set` only when accepted. A set
- * with the number already held is accepted: what it changes is for the caller. */
+ * platform, and only then decodes the payload. Fills `set` when accepted. On a refusal
+ * `set` is zero but for its number: the uint under payload key 2 when the signature is
+ * valid, so that the refusal names the set it refuses, and 0 when the signature fails,
+ * the envelope can't be read or the payload has no such number. A set with the number
+ * already held is accepted: what it changes is for the caller. */
 enum iof_set_outcome iof_set_check(const struct iof_platform *platform,
                                    const struct iof_set_rules *rules,
                                    const uint8_t *message, size_t len, struct iof_set *set);

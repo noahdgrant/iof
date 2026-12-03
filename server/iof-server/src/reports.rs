@@ -134,12 +134,29 @@ pub async fn apply(
             for state in &report.states {
                 apply_state(&mut transaction, device_id, state).await?;
             }
+            let held = optional(report.held_set, "held set number")?;
+            // A set the device holds was not refused: a refusal recorded against it came
+            // from a delivery that failed or a message someone else wrote.
+            sqlx::query(
+                "UPDATE device_sets SET refusal_reason = NULL WHERE device_id = ? AND number = ?",
+            )
+            .bind(device_id)
+            .bind(held)
+            .execute(&mut *transaction)
+            .await?;
             if let Some(refusal) = report.refusal {
+                // A refusal on signature names set 0, as the device does not trust the
+                // number of a set whose signature failed: it is taken to be the current set,
+                // unless the same report holds that set.
+                let any_number = refusal.set == 0 && refusal.reason == RefusalReason::Signature;
                 sqlx::query(
-                    "UPDATE device_sets SET refusal_reason = ? WHERE device_id = ? AND number = ?",
+                    "UPDATE device_sets SET refusal_reason = ?
+                     WHERE device_id = ? AND ((? AND number IS NOT ?) OR number = ?)",
                 )
                 .bind(refusal_text(refusal.reason))
                 .bind(device_id)
+                .bind(any_number)
+                .bind(held)
                 .bind(number(refusal.set, "refused set number")?)
                 .execute(&mut *transaction)
                 .await?;

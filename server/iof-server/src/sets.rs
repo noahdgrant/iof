@@ -4,7 +4,8 @@
 //! A set is built and signed only when the content resolution gives differs from the
 //! content of the last set built for the device, or when a full report is requested and
 //! that set cannot deliver it (IOF-19, IOF-126). The last set is returned at each
-//! check-in until the device reports holding or refusing it (IOF-113).
+//! check-in until the device reports holding or refusing it (IOF-113). A set signed with
+//! a key the device's report leaves out is signed again with one it holds (IOF-135).
 
 use std::collections::{HashMap, HashSet};
 
@@ -12,7 +13,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{Connection, Row, SqliteConnection, SqlitePool};
 
 use iof_protocol::flag_set::{self, FlagSet, Limit, Version};
-use iof_protocol::report::Report;
+use iof_protocol::report::{RefusalReason, Report};
 
 use crate::reports::{self, ApplyError, Device};
 use crate::resolve::{Inputs, Resolution, Setting, resolve};
@@ -47,6 +48,10 @@ struct Stored {
     /// The hash of the set as built, numbered 0: see `content_hash`.
     content_hash: Vec<u8>,
     bytes: Vec<u8>,
+    key_id: i64,
+    /// Refused for a reason other than its signature. A refusal on signature names set 0,
+    /// which anyone who can write to the device link can cause, so it does not stop the
+    /// set being offered.
     refused: bool,
 }
 
@@ -63,11 +68,24 @@ fn content_hash(set: &FlagSet, full_report: bool) -> Vec<u8> {
     Sha256::digest(flag_set::encode(&unnumbered)).to_vec()
 }
 
-/// The set to return: the stored one, unless the device reported holding or refusing it.
-fn offered(stored: Option<Stored>, held_set: Option<u64>) -> Option<Vec<u8>> {
+impl Stored {
+    /// Whether the device reported its keys and they leave out the one this set is signed
+    /// with, so it would refuse the set on signature (IOF-135).
+    fn signed_with_a_key_not_held(&self, device: &Device) -> bool {
+        device
+            .key_ids
+            .as_ref()
+            .is_some_and(|held| !held.iter().any(|&id| id as i64 == self.key_id))
+    }
+}
+
+/// The set to return: the stored one, unless the device reported holding or refusing it,
+/// or it is signed with a key the device does not hold.
+fn offered(stored: Option<Stored>, device: &Device) -> Option<Vec<u8>> {
     stored.and_then(|stored| {
-        let held = held_set == Some(stored.number as u64);
-        (!held && !stored.refused).then_some(stored.bytes)
+        let held = device.held_set == Some(stored.number as u64);
+        let sendable = !held && !stored.refused && !stored.signed_with_a_key_not_held(device);
+        sendable.then_some(stored.bytes)
     })
 }
 
@@ -99,18 +117,18 @@ pub async fn check_in(
     report: Option<&Report>,
     now: i64,
 ) -> Result<Option<Vec<u8>>, CheckInError> {
-    let (stored, held_set, pending) = {
+    let (stored, device, pending) = {
         let mut connection = acquire(database).await?;
         decide(&mut connection, device_id, report, now).await?
     };
     let Some(pending) = pending else {
-        return Ok(offered(stored, held_set));
+        return Ok(offered(stored, &device));
     };
     let signed = match sign(signer, &pending).await {
         Ok(signed) => signed,
         Err(error) => {
             eprintln!("iof-server: cannot build a flag set for device {device_id:?}: {error}");
-            return Ok(offered(stored, held_set));
+            return Ok(offered(stored, &device));
         }
     };
     let mut connection = acquire(database).await?;
@@ -122,7 +140,7 @@ pub async fn check_in(
         .await
         .map_err(CheckInError::Database)?;
     let stored = self::stored(&mut connection, device_id).await?;
-    Ok(offered(stored, device.and_then(|device| device.held_set)))
+    Ok(device.and_then(|device| offered(stored, &device)))
 }
 
 async fn acquire(
@@ -135,14 +153,15 @@ async fn acquire(
 }
 
 /// Applies the report and decides, in one transaction, whether the device needs a new
-/// set. Returns the stored set, the set the device holds, and the set to sign if one is
-/// needed, numbered.
+/// set. Returns the stored set, the device's record, and the set to sign if one is
+/// needed, numbered. A stored set signed with a key the device does not hold is built
+/// again, so it is signed with one the device holds.
 async fn decide(
     connection: &mut SqliteConnection,
     device_id: &str,
     report: Option<&Report>,
     now: i64,
-) -> Result<(Option<Stored>, Option<u64>, Option<Pending>), CheckInError> {
+) -> Result<(Option<Stored>, Device, Option<Pending>), CheckInError> {
     // IMMEDIATE takes the write lock at once, so two check-ins cannot both read the last
     // set number and issue the same one.
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
@@ -164,7 +183,9 @@ async fn decide(
     let without = content_hash(&set, false);
     let stored = stored(&mut transaction, device_id).await?;
     let unchanged = stored.as_ref().is_some_and(|stored| {
-        if requested {
+        // An offered set signed with a key the device does not hold is signed again. A
+        // set refused for its content is not: it would be refused again whatever the key.
+        let unchanged_content = if requested {
             // The stored set delivers the request until the device holds it. A refused
             // set is not built again with the same content, which would be refused
             // again: the request waits for the next set the content needs.
@@ -174,7 +195,8 @@ async fn decide(
             // Without a request, a stored set that asks for one is still current: the
             // device's next full report answers it at no cost.
             stored.content_hash == carrying || stored.content_hash == without
-        }
+        };
+        unchanged_content && (stored.refused || !stored.signed_with_a_key_not_held(&device))
     });
     let pending = if unchanged {
         None
@@ -196,7 +218,7 @@ async fn decide(
         })
     };
     transaction.commit().await?;
-    Ok((stored, device.held_set, pending))
+    Ok((stored, device, pending))
 }
 
 /// Picks the key and signs `pending`, giving the COSE_Sign1 message and the key ID.
@@ -244,9 +266,11 @@ async fn stored(
     device_id: &str,
 ) -> Result<Option<Stored>, CheckInError> {
     let row = sqlx::query(
-        "SELECT number, content_hash, bytes, refusal_reason IS NOT NULL AS refused
+        "SELECT number, content_hash, bytes, key_id,
+             refusal_reason IS NOT NULL AND refusal_reason <> ? AS refused
          FROM device_sets WHERE device_id = ?",
     )
+    .bind(reports::refusal_text(RefusalReason::Signature))
     .bind(device_id)
     .fetch_optional(connection)
     .await?;
@@ -254,6 +278,7 @@ async fn stored(
         number: row.get("number"),
         content_hash: row.get("content_hash"),
         bytes: row.get("bytes"),
+        key_id: row.get("key_id"),
         refused: row.get("refused"),
     }))
 }

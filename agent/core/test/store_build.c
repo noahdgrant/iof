@@ -17,6 +17,9 @@
 #define iof_store_next_revert JOIN(BUILD_NAME, next_revert)
 #define iof_store_contact_save JOIN(BUILD_NAME, contact_save)
 #define iof_store_new_version JOIN(BUILD_NAME, new_version)
+#define iof_store_full_report_due JOIN(BUILD_NAME, full_report_due)
+#define iof_store_undeclared_next JOIN(BUILD_NAME, undeclared_next)
+#define iof_store_undeclared_reported JOIN(BUILD_NAME, undeclared_reported)
 
 #include "store.c"
 #include "store_build.h"
