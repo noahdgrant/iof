@@ -7,8 +7,12 @@
 #elif !defined(IOF_CONTACT_LIMIT_S) && !defined(IOF_CONTACT_LIMIT_NEVER)
 #error "Define IOF_CONTACT_LIMIT_S, the most seconds without server contact, or IOF_CONTACT_LIMIT_NEVER"
 #elif defined(IOF_CONTACT_LIMIT_S)
-#if !defined(IOF_CONTACT_SAVE_S)
+#if IOF_CONTACT_LIMIT_S <= 0
+#error "IOF_CONTACT_LIMIT_S must be more than 0"
+#elif !defined(IOF_CONTACT_SAVE_S)
 #error "Define IOF_CONTACT_SAVE_S, how often in seconds powered-on time without contact is saved"
+#elif IOF_CONTACT_SAVE_S <= 0
+#error "IOF_CONTACT_SAVE_S must be more than 0"
 #elif IOF_CONTACT_SAVE_S >= IOF_CONTACT_LIMIT_S
 #error "IOF_CONTACT_SAVE_S must be shorter than IOF_CONTACT_LIMIT_S"
 #endif

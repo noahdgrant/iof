@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Creates the Zephyr 4.3.0 workspace that scripts/check-zephyr.sh builds in, with only
+# the modules the Zephyr package needs. Usage: scripts/zephyr-workspace.sh <folder>.
+# Needs west and the Zephyr SDK; then set ZEPHYR_BASE=<folder>/zephyr.
+set -euo pipefail
+folder=${1:?usage: scripts/zephyr-workspace.sh <folder>}
+# v4.3.0. A tag can move, so the clone is checked against its commit.
+zephyr_commit=3568e1b6d5cdd51a6b964a2a1d6d29200fea2056
+west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.3.0 "$folder"
+cd "$folder"
+actual=$(git -C zephyr rev-parse HEAD)
+if [ "$actual" != "$zephyr_commit" ]; then
+  echo "zephyr v4.3.0 is $actual, expected $zephyr_commit" >&2
+  exit 1
+fi
+# PSA Crypto comes from mbedtls; native_sim needs no other module. Zephyr's west.yml
+# pins each module to a commit.
+west config manifest.project-filter -- '-.*,+mbedtls'
+west update --narrow -o=--depth=1

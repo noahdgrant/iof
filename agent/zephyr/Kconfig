@@ -1,0 +1,63 @@
+menuconfig IOF
+	bool "IoF agent"
+	depends on FLASH && FLASH_MAP && FLASH_PAGE_LAYOUT
+	select NVS
+	select HWINFO
+	select PSA_CRYPTO
+	select PSA_WANT_ALG_ECDSA
+	select PSA_WANT_ALG_SHA_256
+	select PSA_WANT_ECC_SECP_R1_256
+	select PSA_WANT_KEY_TYPE_ECC_PUBLIC_KEY
+	help
+	  The IoF agent and its Zephyr platform layer. It needs CONFIG_FLASH and
+	  CONFIG_FLASH_MAP. The flash it stores flags in is the partition that the
+	  devicetree chosen node iof,partition names.
+
+if IOF
+
+config IOF_RETAINED_SIZE
+	int "Bytes of memory kept across a restart"
+	help
+	  RAM that keeps its contents across a restart, for the read marks. The
+	  firmware developer sets it; there is no default.
+
+# The int settings have no range: Kconfig gives an unset int with a range the
+# range's low end, which would be a default. CMakeLists.txt checks them instead.
+
+config IOF_RECEIVE_BUFFER_SIZE
+	int "Bytes of RAM for the receive buffer"
+	help
+	  RAM that holds a flag set while the agent checks it, so it bounds the
+	  largest flag set the device takes (IOF-52). The firmware developer
+	  sets it; there is no default.
+
+config IOF_CONTACT_LIMIT_NEVER
+	bool "Never revert for lost contact"
+	help
+	  Trial flags never revert because the device lost contact with the
+	  server. Set this or IOF_CONTACT_LIMIT_S.
+
+if !IOF_CONTACT_LIMIT_NEVER
+
+config IOF_CONTACT_LIMIT_S
+	int "Most powered-on seconds without contact"
+	help
+	  Past this many powered-on seconds without contact, trial flags read
+	  since turning on revert. There is no default.
+
+config IOF_CONTACT_SAVE_S
+	int "Seconds between saves of powered-on time"
+	help
+	  How often powered-on time without contact is saved to flash. Must be
+	  shorter than IOF_CONTACT_LIMIT_S. There is no default.
+
+endif
+
+config IOF_READ_MARKS_IN_FLASH
+	bool "Keep read marks in flash"
+	help
+	  For a chip that clears memory on a watchdog reset. The first read of
+	  each trial flag in a boot then writes flash, and flags must be read
+	  outside interrupts.
+
+endif

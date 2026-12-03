@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Checks that the documents agree with each other (every requirement ID that a document
 # cites exists, and every relative link resolves), that the protocol vectors match the
-# schema, then builds and tests the C agent core and the Rust code under server/.
+# schema, then builds and tests the C agent core, the Zephyr package when a Zephyr
+# workspace is present, and the Rust code under server/.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
@@ -48,6 +49,21 @@ trap 'rm -rf "$build"' EXIT
 cmake -S agent -B "$build" -DCMAKE_BUILD_TYPE=Debug
 cmake --build "$build"
 CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build" --target test
+
+# The Zephyr package, on native_sim. It needs a Zephyr workspace (see
+# scripts/zephyr-workspace.sh). CI checks it in its own job, the Zephyr job in
+# .github/workflows/check.yml, so the Check job sets IOF_ZEPHYR_CHECKED_ELSEWHERE.
+# Anywhere else in CI, a missing workspace fails.
+if [ -n "${ZEPHYR_BASE:-}" ]; then
+  scripts/check-zephyr.sh
+elif [ -n "${IOF_ZEPHYR_CHECKED_ELSEWHERE:-}" ]; then
+  echo "Zephyr package checked by: $IOF_ZEPHYR_CHECKED_ELSEWHERE"
+elif [ -n "${CI:-}" ]; then
+  echo "ZEPHYR_BASE is not set, so CI would not check the Zephyr package (see scripts/check.sh)" >&2
+  exit 1
+else
+  echo "Zephyr package not checked: ZEPHYR_BASE is not set (see scripts/zephyr-workspace.sh)"
+fi
 
 # The server, the protocol crate and the `iof` tool.
 (

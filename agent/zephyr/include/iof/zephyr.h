@@ -1,0 +1,39 @@
+/* The Zephyr platform layer of the agent (design: agent v1, Zephyr package).
+ *
+ * It needs, from the firmware developer:
+ * - the devicetree chosen node `iof,partition`, naming the flash partition IoF stores
+ *   flags in. Its size is the agent's flash budget, and records are at most one of
+ *   its erase pages less NVS's overhead;
+ * - CONFIG_IOF_RETAINED_SIZE, CONFIG_IOF_RECEIVE_BUFFER_SIZE and the contact limit
+ *   settings in Kconfig;
+ * - its flag list, named to the build as IOF_FLAGS_HEADER (see iof/flags.h), and
+ *   iof_app_restart_pending when it declares a restart flag. */
+#ifndef IOF_ZEPHYR_H
+#define IOF_ZEPHYR_H
+
+#include "iof/platform.h"
+
+/* Fills `platform` with the Zephyr platform layer:
+ * - store: NVS on the `iof,partition` partition; record IDs are 0 to 0xFFFF and a
+ *   record holds at least one byte;
+ * - verify_p256: PSA Crypto. The key is an uncompressed point (0x04, X, Y: 65 bytes)
+ *   and the signature is r then s (64 bytes);
+ * - retained: CONFIG_IOF_RETAINED_SIZE bytes that a restart does not clear;
+ * - the default crash test: a watchdog or CPU lockup reset cause, a reset cause that
+ *   can't be read, or the mark iof_record_fatal leaves. reset_handled clears the
+ *   reset cause and the mark;
+ * - uptime_s: k_uptime_get; lock and unlock: a k_mutex.
+ *
+ * Returns 0 on success. Returns -ENOTSUP when the chip can report neither a watchdog
+ * nor a CPU lockup reset cause: the crash test members are then null, so the platform
+ * is incomplete and the agent will not start, and every flag reads off, until the
+ * developer sets reset_was_crash and reset_handled to a test of their own. The developer may replace the test the same
+ * way after a 0 return. Any other negative errno means the store or PSA Crypto
+ * failed to start, and `platform` is left zeroed. */
+int iof_zephyr_platform(struct iof_platform *platform);
+
+/* Call from the fatal error handler, then restart the device. The next start's
+ * default crash test then reports a crash. */
+void iof_record_fatal(void);
+
+#endif

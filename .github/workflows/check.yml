@@ -2,7 +2,8 @@ name: Check
 
 # Runs the repository's checks, the same command as locally (scripts/check.sh):
 # documents agree, the protocol vectors match the schema, the agent core has no
-# Zephyr, and it builds and tests on Linux.
+# Zephyr, and it builds and tests on Linux. The Zephyr job runs the Zephyr part of
+# scripts/check.sh (scripts/check-zephyr.sh) in Zephyr's CI image, at the same time.
 
 on:
   pull_request:
@@ -39,4 +40,51 @@ jobs:
       - name: Install Python packages
         run: python3 -m pip install -r scripts/requirements.txt
       - name: Check
+        env:
+          IOF_ZEPHYR_CHECKED_ELSEWHERE: the Zephyr job
         run: scripts/check.sh
+
+  zephyr:
+    name: Zephyr
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Zephyr's CI image v0.28.6, the one Zephyr 4.3 tests on: the Zephyr SDK, twister's
+    # Python packages and native_sim's 32-bit compiler.
+    container:
+      image: ghcr.io/zephyrproject-rtos/ci@sha256:427a55fe95911ea97aa99fa0aedce95cb5550cbdd74f3525d23e35b2221f2335
+      options: --entrypoint /bin/bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # The checkout belongs to the runner's user, not the image's.
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # A change request that touches nothing the Zephyr check reads skips the steps
+      # below, and the job still reports so it can be required. A push checks always.
+      - name: Changed paths
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then
+            echo zephyr=true >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --depth=1 origin "$BASE"
+          git diff --name-only "$BASE" HEAD >"$RUNNER_TEMP/changed"
+          if grep -Eq '^(agent/|scripts/check-zephyr\.sh$|scripts/zephyr-workspace\.sh$|\.github/workflows/check\.yml$)' "$RUNNER_TEMP/changed"; then
+            echo zephyr=true >>"$GITHUB_OUTPUT"
+          else
+            echo "No change the Zephyr check reads"
+            echo zephyr=false >>"$GITHUB_OUTPUT"
+          fi
+      - name: Zephyr workspace
+        if: steps.changed.outputs.zephyr == 'true'
+        run: scripts/zephyr-workspace.sh "$RUNNER_TEMP/zephyr-ws"
+      # The image registers the SDK under /root, but Actions sets HOME to /github/home,
+      # so CMake is told where the SDK that Zephyr names in SDK_VERSION is.
+      - name: Check the Zephyr package
+        if: steps.changed.outputs.zephyr == 'true'
+        run: |
+          export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
+          export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
+          scripts/check-zephyr.sh
