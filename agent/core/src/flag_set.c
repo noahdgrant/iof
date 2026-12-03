@@ -33,6 +33,12 @@ static size_t bstr_head(uint8_t out[9], uint64_t len)
     return 1 + bytes;
 }
 
+/* Whether a CBOR text string is `text`. */
+static bool same_text(const struct zcbor_string *s, const char *text)
+{
+    return s->len == strlen(text) && memcmp(s->value, text, s->len) == 0;
+}
+
 /* Skips the rest of the map the state is in, a key and its value at a time, so that a
  * key without a value fails. */
 static bool skip_map_entries(zcbor_state_t *s)
@@ -311,4 +317,146 @@ enum iof_set_outcome iof_set_check(const struct iof_platform *platform,
     decoded.payload_len = e.payload.len;
     *set = decoded;
     return IOF_SET_ACCEPTED;
+}
+
+/* A firmware version read as major.minor.patch (IOF-98). */
+struct triple {
+    uint64_t part[3];
+};
+
+/* Reads exactly three dot-separated runs of digits, each fitting 64 bits. */
+static bool parse_triple(const char *text, struct triple *v)
+{
+    for (int i = 0; i < 3; i++) {
+        if (*text < '0' || *text > '9')
+            return false;
+        v->part[i] = 0;
+        for (; *text >= '0' && *text <= '9'; text++) {
+            uint64_t digit = (uint64_t)(*text - '0');
+            if (v->part[i] > (UINT64_MAX - digit) / 10)
+                return false;
+            v->part[i] = v->part[i] * 10 + digit;
+        }
+        if (*text != (i < 2 ? '.' : '\0'))
+            return false;
+        text += i < 2;
+    }
+    return true;
+}
+
+/* Compares a and b: negative, zero or positive. */
+static int compare_triple(const struct triple *a, const struct triple *b)
+{
+    for (int i = 0; i < 3; i++)
+        if (a->part[i] != b->part[i])
+            return a->part[i] < b->part[i] ? -1 : 1;
+    return 0;
+}
+
+/* The firmware version a set's limits are matched against. */
+struct firmware {
+    const char *text;
+    bool is_triple;
+    struct triple triple;
+};
+
+/* One end of a range: true when the version is on the allowed side of it. `sign` is 1
+ * for the lower end and -1 for the upper. A null end allows any version; the caller
+ * checks the version is a triple. */
+static bool bound_allows(zcbor_state_t *s, const struct firmware *fw, int sign, bool *ok)
+{
+    struct triple end;
+    if (zcbor_nil_expect(s, NULL))
+        return true;
+    *ok = zcbor_list_start_decode(s) && zcbor_uint64_decode(s, &end.part[0]) &&
+          zcbor_uint64_decode(s, &end.part[1]) && zcbor_uint64_decode(s, &end.part[2]) &&
+          zcbor_list_end_decode(s);
+    return *ok && fw->is_triple && sign * compare_triple(&fw->triple, &end) >= 0;
+}
+
+/* One limit: whether the firmware version matches it (IOF-98, IOF-99). */
+static bool limit_matches(zcbor_state_t *s, const struct firmware *fw, bool *ok)
+{
+    struct zcbor_string exact;
+    if (zcbor_tstr_decode(s, &exact))
+        return same_text(&exact, fw->text);
+    if (!zcbor_list_start_decode(s)) {
+        *ok = false;
+        return false;
+    }
+    bool min = bound_allows(s, fw, 1, ok);
+    bool max = *ok && bound_allows(s, fw, -1, ok);
+    *ok = *ok && zcbor_list_end_decode(s);
+    return min && max && fw->is_triple;
+}
+
+/* One flag entry. Sets `flag` when its name is `name`. */
+static bool find_in_flag(zcbor_state_t *s, const char *name, const struct firmware *fw,
+                         struct iof_set_flag *flag)
+{
+    struct iof_set_flag entry = {false, false, true, false, 0};
+    bool named = false, ok = zcbor_map_start_decode(s);
+    while (ok && !zcbor_array_at_end(s)) {
+        uint64_t key;
+        struct zcbor_string text;
+        if (!zcbor_uint64_decode(s, &key))
+            return false;
+        if (key == 0) {
+            ok = zcbor_tstr_decode(s, &text);
+            named = ok && same_text(&text, name);
+        } else if (key == 1) {
+            entry.in_limits = false;
+            ok = zcbor_list_start_decode(s);
+            while (ok && !zcbor_array_at_end(s))
+                entry.in_limits = limit_matches(s, fw, &ok) || entry.in_limits;
+            ok = ok && zcbor_list_end_decode(s);
+        } else if (key == 2) {
+            ok = zcbor_uint64_decode(s, &entry.retry);
+            entry.has_retry = true;
+        } else {
+            ok = zcbor_any_skip(s, NULL);
+        }
+    }
+    if (!ok || !zcbor_map_end_decode(s))
+        return false;
+    if (named && !flag->listed) {
+        entry.listed = true;
+        entry.killed = flag->killed;
+        *flag = entry;
+    }
+    return true;
+}
+
+bool iof_set_flag_find(const struct iof_set *set, const char *name, const char *version,
+                       struct iof_set_flag *flag)
+{
+    ZCBOR_STATE_D(s, BACKUPS, set->payload, set->payload_len, 1, 0);
+    struct firmware fw = {version, false, {{0, 0, 0}}};
+    fw.is_triple = parse_triple(version, &fw.triple);
+    memset(flag, 0, sizeof *flag);
+    bool ok = zcbor_map_start_decode(s);
+    while (ok && !zcbor_array_at_end(s)) {
+        uint64_t key;
+        struct zcbor_string killed;
+        if (!zcbor_uint64_decode(s, &key)) {
+            ok = false;
+        } else if (key == 3) {
+            ok = zcbor_list_start_decode(s);
+            while (ok && !zcbor_array_at_end(s))
+                ok = find_in_flag(s, name, &fw, flag);
+            ok = ok && zcbor_list_end_decode(s);
+        } else if (key == 4) {
+            ok = zcbor_list_start_decode(s);
+            while (ok && !zcbor_array_at_end(s)) {
+                ok = zcbor_tstr_decode(s, &killed);
+                flag->killed = flag->killed || (ok && same_text(&killed, name));
+            }
+            ok = ok && zcbor_list_end_decode(s);
+        } else {
+            ok = zcbor_any_skip(s, NULL);
+        }
+    }
+    if (!ok)
+        memset(flag, 0, sizeof *flag);
+    return ok;
 }

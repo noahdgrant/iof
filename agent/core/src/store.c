@@ -15,6 +15,7 @@
 /* Record numbers. They fit the 16 bits some stores take, and depend on no build
  * setting, so a firmware update that changes a size still finds every record. */
 #define ID_COMMIT 0x0001u
+#define ID_REVERTS 0x0002u
 #define ID_SLOT(slot) (0x1000u + 0x3000u * (uint32_t)(slot))
 #define ID_FLAG 0x8000u
 
@@ -35,6 +36,9 @@
 #define MARK_READ 1u
 #define MARK_AWAITING 2u
 
+/* The revert counter's body: the last revert number given. */
+#define REVERTS_LEN 4u
+
 static struct {
     const struct iof_platform *p;
     const char *version;
@@ -42,6 +46,7 @@ static struct {
     size_t flag_count;
     size_t records;  /* flag records, numbered from ID_FLAG with no gap */
     int active;      /* the slot of the held set, or -1 */
+    uint32_t reverts; /* the last revert number given */
 } st;
 
 static uint8_t receive_buffer[IOF_RECEIVE_BUFFER_SIZE];
@@ -329,15 +334,31 @@ static bool load_set(const struct iof_set_rules *given, struct iof_held *held)
     return true;
 }
 
+/* Loads the revert counter. False if it is damaged; a missing counter is 0. */
+static bool load_reverts(void)
+{
+    size_t len;
+    enum got got = read_record(ID_REVERTS, &len);
+    if (got == MISSING)
+        return true;
+    if (got == DAMAGED || len != REVERTS_LEN)
+        return false;
+    st.reverts = (uint32_t)get_be(body, REVERTS_LEN);
+    return true;
+}
+
 /* Clears the store so that every flag is off: marks the commit record, deletes the
- * flag records from the last, then deletes the commit record. */
-static bool clear(void)
+ * flag records from the last, then the revert counter if it is damaged, then the
+ * commit record. A counter that reads whole is kept, so no revert number is given twice. */
+static bool clear(bool reverts_damaged)
 {
     if (!write_commit(NO_SET, 0, 0))
         return false;
     while (st.records > 0)
         if (st.p->store_delete(st.p->ctx, ID_FLAG + (uint32_t)--st.records) != 0)
             return false;
+    if (reverts_damaged && st.p->store_delete(st.p->ctx, ID_REVERTS) != 0)
+        return false;
     return st.p->store_delete(st.p->ctx, ID_COMMIT) == 0;
 }
 
@@ -372,12 +393,16 @@ enum iof_store_result iof_store_start(const struct iof_store_config *config,
     st.flag_count = count;
 
     enum loaded loaded = load_flags();
+    bool reverts_damaged = loaded != UNREADABLE && !load_reverts();
     /* A store that can't be read is not cleared: it may be read at the next start. */
-    if (loaded == SOME_DAMAGED || (loaded == WHOLE && !load_set(config->rules, held))) {
+    if (loaded == SOME_DAMAGED || reverts_damaged ||
+        (loaded == WHOLE && !load_set(config->rules, held))) {
         memset(held, 0, sizeof *held);
         held->full_report = true;
         st.active = -1;
-        if (clear())
+        if (reverts_damaged)
+            st.reverts = 0;
+        if (clear(reverts_damaged))
             return IOF_STORE_DAMAGED;
     } else if (loaded == WHOLE) {
         held->full_report = !held->holds_set;
@@ -435,6 +460,21 @@ enum iof_store_result iof_store_flag_write(size_t flag, const struct iof_flag_re
     if (k == st.records)
         st.records++;
     return IOF_STORE_OK;
+}
+
+size_t iof_store_set_max(void)
+{
+    return IOF_SET_SLOT_SIZE < IOF_RECEIVE_BUFFER_SIZE ? IOF_SET_SLOT_SIZE
+                                                       : IOF_RECEIVE_BUFFER_SIZE;
+}
+
+enum iof_store_result iof_store_next_revert(uint32_t *number)
+{
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    *number = ++st.reverts;
+    put_be(body, st.reverts, REVERTS_LEN);
+    return write_record(ID_REVERTS, REVERTS_LEN) ? IOF_STORE_OK : IOF_STORE_ERR_IO;
 }
 
 enum iof_store_result iof_store_report_delivered(void)

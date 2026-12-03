@@ -102,6 +102,16 @@ enum iof_store_result iof_store_save_set(const uint8_t *message, size_t len, uin
  * off record not awaiting its report is deleted. */
 enum iof_store_result iof_store_flag_write(size_t flag, const struct iof_flag_record *record);
 
+/* The largest set, in bytes, that the store takes: the smaller of a slot and the
+ * receive buffer. */
+size_t iof_store_set_max(void);
+
+/* Gives the next revert number and saves it, so that no number is given twice, across
+ * restarts too (protocol v1.1, Flag states). The first is 1. On IOF_STORE_ERR_IO the
+ * number is still given and not given again until a restart, but it may be given again
+ * after one. A damaged counter is cleared with the rest of the store at start. */
+enum iof_store_result iof_store_next_revert(uint32_t *number);
+
 /* The report carrying every waiting change was delivered: no record awaits its
  * report any more, and records kept only for it are dropped. */
 enum iof_store_result iof_store_report_delivered(void);

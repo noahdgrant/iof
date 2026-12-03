@@ -12,6 +12,7 @@ struct store_build {
     enum iof_store_result (*save_set)(const uint8_t *message, size_t len, uint64_t number);
     enum iof_store_result (*flag_write)(size_t flag, const struct iof_flag_record *record);
     enum iof_store_result (*report_delivered)(void);
+    size_t (*set_max)(void);
 };
 
 /* store.c built again with a 256-byte slot, 64-byte pieces and a 128-byte receive

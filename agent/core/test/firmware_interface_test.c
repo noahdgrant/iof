@@ -4,6 +4,12 @@
 #include "iof/iof.h"
 #include "iof/linux_port.h"
 
+void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
+{
+    (void)flag;
+    (void)reason;
+}
+
 void iof_app_restart_pending(enum iof_flag flag, enum iof_reason reason)
 {
     (void)flag;
@@ -39,8 +45,10 @@ static void test_init_refuses_a_missing_or_incomplete_platform(void)
 /* Started with no flag set applied, with no server: every flag reads off (IOF-2, IOF-3). */
 static void test_flags_read_off_until_a_set_is_applied(void)
 {
+    static const uint8_t point[65] = {0x04};
+    static const struct iof_key key = {1, point};
     struct iof_linux *port = iof_linux_new(256, 64);
-    struct iof_config config = {NULL};
+    struct iof_config config = {NULL, "d", "1.0.0", &key, 1};
     config.platform = iof_linux_platform(port);
 
     CHECK(iof_init(&config) == 0);

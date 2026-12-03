@@ -1,0 +1,747 @@
+/* The flag state machine through the firmware interface and iof_core_receive, on the
+ * Linux port (protocol v1.1, Flag states; design: agent v1). One test per row of the
+ * state table, then version limits, retries and restart flags. The test firmware has a
+ * live flag, new-filter, and a restart flag, new-modem. Signatures are checked by a
+ * stand-in that accepts every one unless a test says otherwise, so a test can build
+ * any set. */
+#include <string.h>
+
+#include "check.h"
+#include "flag_set_support.h"
+#include "iof/core.h"
+#include "iof/linux_port.h"
+
+/* Every call the agent makes to the firmware, in order. */
+struct call {
+    enum iof_flag flag;
+    enum iof_reason reason;
+    bool restart;        /* iof_app_restart_pending, else iof_app_flag_changed */
+    unsigned lock_depth; /* the agent's lock, held or not, during the call */
+};
+static struct call calls[16];
+static size_t call_count;
+
+static struct iof_linux *port;
+
+/* When set, iof_app_flag_changed calls iof_flag_fail on the flag, as firmware may. */
+static bool fail_from_callback;
+
+static void record(enum iof_flag flag, enum iof_reason reason, bool restart)
+{
+    if (call_count < sizeof calls / sizeof calls[0])
+        calls[call_count] = (struct call){flag, reason, restart, iof_linux_lock_depth(port)};
+    call_count++;
+}
+
+void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
+{
+    record(flag, reason, false);
+    if (fail_from_callback)
+        iof_flag_fail(flag);
+}
+
+void iof_app_restart_pending(enum iof_flag flag, enum iof_reason reason)
+{
+    record(flag, reason, true);
+}
+
+/* Exactly one call was made since the last check, and it was this one, outside the lock. */
+static bool called_once(enum iof_flag flag, enum iof_reason reason, bool restart)
+{
+    bool ok = call_count == 1 && calls[0].flag == flag && calls[0].reason == reason &&
+              calls[0].restart == restart && calls[0].lock_depth == 0;
+    call_count = 0;
+    return ok;
+}
+
+static bool no_calls(void)
+{
+    bool ok = call_count == 0;
+    call_count = 0;
+    return ok;
+}
+
+/* When clear, the stand-in refuses every signature. */
+static bool signatures_valid;
+
+static int accept_signature(void *ctx, const uint8_t *key, const struct iof_part *parts,
+                            size_t count, const uint8_t *signature)
+{
+    (void)ctx, (void)key, (void)parts, (void)count, (void)signature;
+    return signatures_valid ? 0 : -1;
+}
+
+static struct iof_platform platform;
+static const uint8_t point[65] = {0x04};
+static const struct iof_key key_1 = {1, point};
+
+static int start(const char *version)
+{
+    struct iof_config config = {&platform, "d", version, &key_1, 1};
+    call_count = 0;
+    return iof_init(&config);
+}
+
+/* A new device with nothing stored, started on firmware `version`. */
+static void new_device(const char *version)
+{
+    port = iof_linux_new(128, 64);
+    platform = *iof_linux_platform(port);
+    platform.verify_p256 = accept_signature;
+    fail_from_callback = false;
+    signatures_valid = true;
+    CHECK(start(version) == 0);
+}
+
+/* A power cycle, after which the device runs firmware `version`. */
+static void restart(const char *version)
+{
+    iof_linux_power_on(port);
+    CHECK(start(version) == 0);
+}
+
+/* A firmware version limit: text that matches exactly, or a range whose ends, each
+ * {major, minor, patch} or NULL for an open end, are included. */
+struct limit {
+    const char *exact;
+    const unsigned *min, *max;
+};
+
+/* One flag a set lists: its name, its limits, and the revert number it retries, or 0. */
+struct flag {
+    const char *name;
+    const struct limit *limits;
+    size_t limit_count;
+    uint32_t retry;
+};
+
+static size_t put_text(uint8_t *out, const char *text)
+{
+    size_t n = cbor_head(out, 3, strlen(text));
+    memcpy(out + n, text, strlen(text));
+    return n + strlen(text);
+}
+
+static size_t put_bound(uint8_t *out, const unsigned *v)
+{
+    if (v == NULL) {
+        out[0] = 0xf6;
+        return 1;
+    }
+    size_t n = cbor_head(out, 4, 3);
+    for (int i = 0; i < 3; i++)
+        n += cbor_head(out + n, 0, v[i]);
+    return n;
+}
+
+static size_t put_flag(uint8_t *out, const struct flag *f)
+{
+    size_t n = cbor_head(out, 5, 1 + (f->limit_count > 0) + (f->retry != 0));
+    n += cbor_head(out + n, 0, 0);
+    n += put_text(out + n, f->name);
+    if (f->limit_count > 0) {
+        n += cbor_head(out + n, 0, 1);
+        n += cbor_head(out + n, 4, f->limit_count);
+        for (size_t i = 0; i < f->limit_count; i++) {
+            const struct limit *l = &f->limits[i];
+            if (l->exact != NULL) {
+                n += put_text(out + n, l->exact);
+            } else {
+                n += cbor_head(out + n, 4, 2);
+                n += put_bound(out + n, l->min);
+                n += put_bound(out + n, l->max);
+            }
+        }
+    }
+    if (f->retry != 0) {
+        n += cbor_head(out + n, 0, 2);
+        n += cbor_head(out + n, 0, f->retry);
+    }
+    return n;
+}
+
+/* Signs `payload` and delivers it. */
+static int receive_payload(const uint8_t *payload, size_t len)
+{
+    uint8_t message[512];
+    return iof_core_receive(message, cose_wrap(message, esp256_kid_1, sizeof esp256_kid_1,
+                                               payload, len));
+}
+
+/* Delivers set `number` for device "d", listing `flags` and killing `killed`. */
+static int receive_set(uint64_t number, const struct flag *flags, size_t flag_count,
+                       const char *const *killed, size_t killed_count)
+{
+    uint8_t payload[400];
+    size_t n = 0;
+    n += cbor_head(payload + n, 5, 5);
+    static const uint8_t version_and_device[] = {0x00, 0x82, 0x01, 0x00, 0x01, 0x61, 0x64};
+    memcpy(payload + n, version_and_device, sizeof version_and_device);
+    n += sizeof version_and_device;
+    n += cbor_head(payload + n, 0, 2);
+    n += cbor_head(payload + n, 0, number);
+    n += cbor_head(payload + n, 0, 3);
+    n += cbor_head(payload + n, 4, flag_count);
+    for (size_t i = 0; i < flag_count; i++)
+        n += put_flag(payload + n, &flags[i]);
+    n += cbor_head(payload + n, 0, 4);
+    n += cbor_head(payload + n, 4, killed_count);
+    for (size_t i = 0; i < killed_count; i++)
+        n += put_text(payload + n, killed[i]);
+    return receive_payload(payload, n);
+}
+
+static const struct flag filter = {"new-filter", NULL, 0, 0};
+static const struct flag modem = {"new-modem", NULL, 0, 0};
+static const struct flag both[] = {{"new-filter", NULL, 0, 0}, {"new-modem", NULL, 0, 0}};
+static const char *const killed_filter[] = {"new-filter"};
+static const char *const killed_modem[] = {"new-modem"};
+
+/* A flag set to `number` listing only new-filter, retrying `retry` (0 for none). */
+static int send_filter(uint64_t number, uint32_t retry)
+{
+    struct flag f = filter;
+    f.retry = retry;
+    return receive_set(number, &f, 1, NULL, 0);
+}
+
+/* new-filter is on trial: it reads on and a failure reverts it. Leaves it reverted. */
+static bool filter_was_on_trial(void)
+{
+    bool on = iof_flag_is_on(IOF_FLAG_NEW_FILTER);
+    iof_flag_fail(IOF_FLAG_NEW_FILTER);
+    return on && !iof_flag_is_on(IOF_FLAG_NEW_FILTER) &&
+           called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false);
+}
+
+/* new-filter is confirmed: it reads on and a failure is ignored. */
+static bool filter_is_confirmed(void)
+{
+    bool on = iof_flag_is_on(IOF_FLAG_NEW_FILTER);
+    iof_flag_fail(IOF_FLAG_NEW_FILTER);
+    return on && iof_flag_is_on(IOF_FLAG_NEW_FILTER) && no_calls();
+}
+
+/* Row: off to on trial, when the held set lists the flag, the firmware version is
+ * within its limits and it isn't reverted. It stays on trial across power cycles and
+ * time until confirmed (IOF-23, IOF-87). */
+static void test_off_to_trial(void)
+{
+    new_device("1.0.0");
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(send_filter(10, 0) == 0);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
+
+    iof_linux_set_uptime_s(port, 4000000000u);
+    restart("1.0.0");
+    restart("1.0.0");
+    CHECK(no_calls()); /* a start calls no firmware function */
+    CHECK(filter_was_on_trial());
+    iof_linux_free(port);
+}
+
+/* Row: on trial to confirmed, when the firmware confirms it. A confirmed flag stays on
+ * when the firmware reports a failure, across restarts too (IOF-24, IOF-28). */
+static void test_trial_to_confirmed(void)
+{
+    new_device("1.0.0");
+    CHECK(send_filter(10, 0) == 0);
+    call_count = 0;
+    iof_flag_confirm(IOF_FLAG_NEW_FILTER);
+    CHECK(no_calls()); /* the value did not change */
+    CHECK(filter_is_confirmed());
+    restart("1.0.0");
+    CHECK(filter_is_confirmed());
+    iof_linux_free(port);
+}
+
+/* Row: on trial to reverted, by a reported failure. The flag stays off through new
+ * sets that list it, power cycles and firmware updates, until a retry (IOF-28, IOF-30).
+ * Confirm and fail are then ignored. */
+static void test_trial_to_reverted(void)
+{
+    new_device("1.0.0");
+    CHECK(send_filter(10, 0) == 0);
+    call_count = 0;
+    CHECK(filter_was_on_trial());
+
+    iof_flag_confirm(IOF_FLAG_NEW_FILTER);
+    iof_flag_fail(IOF_FLAG_NEW_FILTER);
+    CHECK(send_filter(11, 0) == 0);
+    CHECK(send_filter(12, 7) == 0); /* a retry of another revert */
+    restart("1.0.0");
+    restart("2.0.0");
+    CHECK(send_filter(13, 0) == 0);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(no_calls());
+    iof_linux_free(port);
+}
+
+/* Row: confirmed to on trial, when the firmware version changes (IOF-29). A restart on
+ * the same version keeps it confirmed. */
+static void test_confirmed_to_trial_on_firmware_change(void)
+{
+    new_device("1.0.0");
+    CHECK(send_filter(10, 0) == 0);
+    iof_flag_confirm(IOF_FLAG_NEW_FILTER);
+    call_count = 0;
+    restart("1.0.0");
+    CHECK(filter_is_confirmed());
+    restart("1.0.1");
+    CHECK(filter_was_on_trial());
+    iof_linux_free(port);
+}
+
+/* Row: on trial or confirmed to off, when the set no longer lists the flag (reason
+ * change) or kills it (reason kill). Turning on again starts a new trial. */
+static void test_trial_or_confirmed_to_off(void)
+{
+    for (int confirmed = 0; confirmed < 2; confirmed++) {
+        new_device("1.0.0");
+        CHECK(send_filter(10, 0) == 0);
+        if (confirmed)
+            iof_flag_confirm(IOF_FLAG_NEW_FILTER);
+        call_count = 0;
+        CHECK(receive_set(11, NULL, 0, NULL, 0) == 0);
+        CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+        CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
+        restart("1.0.0");
+        CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+
+        CHECK(send_filter(12, 0) == 0);
+        CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
+        if (confirmed)
+            iof_flag_confirm(IOF_FLAG_NEW_FILTER);
+        /* A kill wins over a listing in the same set. */
+        CHECK(receive_set(13, &filter, 1, killed_filter, 1) == 0);
+        CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+        CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_KILL, false));
+        CHECK(receive_set(14, NULL, 0, killed_filter, 1) == 0);
+        CHECK(no_calls());
+        restart("1.0.0");
+        CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+
+        CHECK(send_filter(15, 0) == 0);
+        call_count = 0;
+        CHECK(filter_was_on_trial()); /* a new trial, though it was confirmed before */
+        iof_linux_free(port);
+    }
+}
+
+static const unsigned v1_0_0[] = {1, 0, 0}, v1_2_0[] = {1, 2, 0};
+static const struct limit up_to_1_2[] = {{NULL, v1_0_0, v1_2_0}};
+
+/* Row: on trial or confirmed to off, when the firmware version leaves the flag's limits.
+ * The device does it with no server contact, at the next start, and the flag turns on
+ * again on a firmware version within them (IOF-78, IOF-79, IOF-80). */
+static void test_version_leaving_limits_offline(void)
+{
+    struct flag limited = {"new-filter", up_to_1_2, 1, 0};
+    for (int confirmed = 0; confirmed < 2; confirmed++) {
+        new_device("1.2.0");
+        CHECK(receive_set(10, &limited, 1, NULL, 0) == 0);
+        CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+        if (confirmed)
+            iof_flag_confirm(IOF_FLAG_NEW_FILTER);
+        restart("1.3.0");
+        CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+        restart("1.3.0");
+        CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+        restart("1.2.0");
+        CHECK(filter_was_on_trial());
+        iof_linux_free(port);
+    }
+
+    /* A set whose limits exclude the running version leaves the flag off. */
+    new_device("1.3.0");
+    CHECK(receive_set(10, &limited, 1, NULL, 0) == 0);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(no_calls());
+    iof_linux_free(port);
+}
+
+/* Whether new-filter turns on under `limits` on firmware `version`. */
+static bool on_under(const struct limit *limits, size_t count, const char *version)
+{
+    struct flag f = {"new-filter", limits, count, 0};
+    new_device(version);
+    CHECK(receive_set(10, &f, 1, NULL, 0) == 0);
+    bool on = iof_flag_is_on(IOF_FLAG_NEW_FILTER);
+    iof_linux_free(port);
+    return on;
+}
+
+/* Limits: single versions given exactly, in any form, and ranges of major.minor.patch
+ * that include both ends, open at either (IOF-76, IOF-98, IOF-99). */
+static void test_version_limits(void)
+{
+    static const unsigned v1_2_3[] = {1, 2, 3}, v1_10_0[] = {1, 10, 0}, v2_0_0[] = {2, 0, 0};
+    static const struct limit range[] = {{NULL, v1_2_3, v1_10_0}};
+    CHECK(!on_under(range, 1, "1.2.2"));
+    CHECK(on_under(range, 1, "1.2.3"));
+    CHECK(on_under(range, 1, "1.9.99"));
+    CHECK(on_under(range, 1, "1.10.0"));
+    CHECK(!on_under(range, 1, "1.10.1"));
+    CHECK(!on_under(range, 1, "0.99.99"));
+    CHECK(!on_under(range, 1, "2.0.0"));
+    CHECK(on_under(range, 1, "01.02.03"));
+
+    static const struct limit at_least[] = {{NULL, v1_2_3, NULL}};
+    CHECK(!on_under(at_least, 1, "1.2.2"));
+    CHECK(on_under(at_least, 1, "99.0.0"));
+    static const struct limit at_most[] = {{NULL, NULL, v1_2_3}};
+    CHECK(on_under(at_most, 1, "0.0.0"));
+    CHECK(!on_under(at_most, 1, "1.2.4"));
+    static const struct limit any[] = {{NULL, NULL, NULL}};
+    CHECK(on_under(any, 1, "7.7.7"));
+
+    /* A version in any other form matches no range, only an exact limit. */
+    CHECK(!on_under(any, 1, "1.2.3-beta"));
+    CHECK(!on_under(any, 1, "1.2"));
+    CHECK(!on_under(any, 1, "1.2.3.4"));
+    CHECK(!on_under(any, 1, "1..3"));
+    CHECK(!on_under(any, 1, "1.2.18446744073709551616")); /* 2^64 */
+    CHECK(on_under(any, 1, "1.2.18446744073709551615"));
+    static const struct limit exact[] = {{"1.2.3-beta", NULL, NULL}};
+    CHECK(on_under(exact, 1, "1.2.3-beta"));
+    CHECK(!on_under(exact, 1, "1.2.3"));
+    static const struct limit exact_triple[] = {{"1.2.3", NULL, NULL}};
+    CHECK(on_under(exact_triple, 1, "1.2.3"));
+    CHECK(!on_under(exact_triple, 1, "01.2.3"));
+
+    /* Any one of several limits admits the version. */
+    static const struct limit several[] = {{"dev-build", NULL, NULL}, {NULL, v2_0_0, NULL}};
+    CHECK(on_under(several, 2, "dev-build"));
+    CHECK(on_under(several, 2, "2.0.0"));
+    CHECK(!on_under(several, 2, "1.0.0"));
+}
+
+/* Row: reverted to off, then on trial if still listed, when the set carries a retry
+ * for this revert. A retry names one revert: an old or repeated retry clears nothing
+ * newer (IOF-30, IOF-116). */
+static void test_retry_clears_only_the_revert_it_names(void)
+{
+    new_device("1.0.0");
+    CHECK(send_filter(10, 0) == 0);
+    call_count = 0;
+    CHECK(filter_was_on_trial()); /* revert 1 */
+    CHECK(send_filter(11, 2) == 0);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(send_filter(12, 1) == 0);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
+
+    CHECK(filter_was_on_trial()); /* revert 2 */
+    CHECK(send_filter(13, 1) == 0); /* the old retry, in a newer set */
+    restart("1.0.0");               /* the held set still carries it */
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(no_calls());
+    CHECK(send_filter(14, 2) == 0);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
+    restart("1.0.0");
+    CHECK(filter_was_on_trial()); /* revert 3, numbered after a restart */
+    CHECK(send_filter(15, 3) == 0);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    iof_linux_free(port);
+}
+
+/* A retry clears the revert but the flag turns on only if the set lists it within its
+ * limits; outside them it is off, and on trial on a firmware within them. */
+static void test_retry_outside_limits(void)
+{
+    new_device("1.3.0");
+    CHECK(send_filter(10, 0) == 0);
+    call_count = 0;
+    CHECK(filter_was_on_trial()); /* revert 1 */
+    struct flag limited = {"new-filter", up_to_1_2, 1, 1};
+    CHECK(receive_set(11, &limited, 1, NULL, 0) == 0);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(no_calls());
+    limited.retry = 0;
+    CHECK(receive_set(12, &limited, 1, NULL, 0) == 0);
+    restart("1.2.0");
+    CHECK(filter_was_on_trial());
+    iof_linux_free(port);
+}
+
+/* A restart flag changes state at once and its value at the next start; the restart
+ * handler gets the reason each time: change, kill or revert (IOF-85, IOF-87, IOF-105,
+ * IOF-107). iof_app_flag_changed is not called for it. */
+static void test_restart_flag(void)
+{
+    new_device("1.0.0");
+    CHECK(receive_set(10, &modem, 1, NULL, 0) == 0);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+    CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_CHANGE, true));
+    restart("1.0.0");
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+
+    /* Kill: off from the next start. */
+    CHECK(receive_set(11, NULL, 0, killed_modem, 1) == 0);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+    CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_KILL, true));
+    restart("1.0.0");
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+
+    /* Revert: off from the next start, where it stays. */
+    CHECK(receive_set(12, &modem, 1, NULL, 0) == 0);
+    CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_CHANGE, true));
+    restart("1.0.0");
+    iof_flag_fail(IOF_FLAG_NEW_MODEM);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+    CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_REVERT, true));
+    restart("1.0.0");
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+    CHECK(receive_set(13, &modem, 1, NULL, 0) == 0);
+    CHECK(no_calls());
+    iof_linux_free(port);
+
+    /* Unlisted: off from the next start. */
+    new_device("1.0.0");
+    CHECK(receive_set(10, &modem, 1, NULL, 0) == 0);
+    restart("1.0.0");
+    iof_flag_confirm(IOF_FLAG_NEW_MODEM);
+    call_count = 0;
+    CHECK(receive_set(11, NULL, 0, NULL, 0) == 0);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+    CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_CHANGE, true));
+    restart("1.0.0");
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+    iof_linux_free(port);
+}
+
+/* Confirm is ignored while a restart flag waits to turn on: its new behaviour has not
+ * run, so it is still on trial after the restart. */
+static void test_restart_flag_waiting_is_not_confirmed(void)
+{
+    new_device("1.0.0");
+    CHECK(receive_set(10, &modem, 1, NULL, 0) == 0);
+    iof_flag_confirm(IOF_FLAG_NEW_MODEM);
+    restart("1.0.0");
+    iof_flag_fail(IOF_FLAG_NEW_MODEM);
+    CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_REVERT, true));
+    restart("1.0.0");
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
+    iof_linux_free(port);
+}
+
+/* One set changes both kinds of flag: each gets its own call, in flag order. */
+static void test_one_set_changes_both_kinds(void)
+{
+    new_device("1.0.0");
+    CHECK(receive_set(10, both, 2, NULL, 0) == 0);
+    CHECK(call_count == 2);
+    CHECK(calls[0].flag == IOF_FLAG_NEW_FILTER && !calls[0].restart);
+    CHECK(calls[1].flag == IOF_FLAG_NEW_MODEM && calls[1].restart);
+    CHECK(calls[1].reason == IOF_REASON_CHANGE && calls[1].lock_depth == 0);
+    iof_linux_free(port);
+}
+
+/* Firmware may call the agent from a callback: a flag failed as it turns on reverts. */
+static void test_callback_calls_the_agent(void)
+{
+    new_device("1.0.0");
+    fail_from_callback = true;
+    CHECK(send_filter(10, 0) == 0);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(call_count == 2);
+    CHECK(calls[1].reason == IOF_REASON_REVERT && calls[1].lock_depth == 0);
+    iof_linux_free(port);
+}
+
+/* What a set does when it is refused, repeated, or can't be stored. */
+static void test_receive_outcomes(void)
+{
+    uint8_t junk[] = {0x00};
+    CHECK(iof_core_receive(junk, 1) == IOF_ERR_CONFIG); /* before a start */
+
+    new_device("1.0.0");
+    CHECK(iof_core_receive(junk, 1) == 6); /* malformed */
+    CHECK(send_filter(10, 0) == 0);
+    call_count = 0;
+    CHECK(receive_set(9, NULL, 0, NULL, 0) == 3); /* older */
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    /* The set already held changes nothing, even with other contents. */
+    CHECK(receive_set(10, NULL, 0, NULL, 0) == 0);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(no_calls());
+    restart("1.0.0");
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+
+    /* A set that can't be stored changes nothing, and the old one stays held. */
+    iof_linux_cut_power_at_write(port, 1, false);
+    CHECK(receive_set(11, NULL, 0, NULL, 0) == IOF_ERR_STORE);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(no_calls());
+    restart("1.0.0");
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(receive_set(11, NULL, 0, NULL, 0) == 0);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    iof_linux_free(port);
+}
+
+/* Set 11 for device "d", listing nothing, with key 6 holding zero bytes enough that
+ * the signed message is `message_len` bytes long. */
+static int receive_padded(size_t message_len)
+{
+    static const uint8_t head[] = {0xa6, 0x00, 0x82, 0x01, 0x00, 0x01, 0x61, 0x64, 0x02,
+                                   0x0b, 0x03, 0x80, 0x04, 0x80, 0x06, 0x59};
+    uint8_t payload[400] = {0}, message[512];
+    size_t padding = 200, len = 0;
+    for (int i = 0; i < 3 && len != message_len; i++) {
+        if (len != 0)
+            padding = padding + message_len - len;
+        memcpy(payload, head, sizeof head);
+        payload[sizeof head] = (uint8_t)(padding >> 8);
+        payload[sizeof head + 1] = (uint8_t)padding;
+        len = cose_wrap(message, esp256_kid_1, sizeof esp256_kid_1, payload,
+                        sizeof head + 2 + padding);
+    }
+    CHECK(len == message_len);
+    return iof_core_receive(message, len);
+}
+
+/* Each refusal through iof_core_receive changes nothing: new-filter stays on trial
+ * under set 10, which stays held. */
+static void test_receive_refusals(void)
+{
+    static const uint8_t other_device[] = {0xa5, 0x00, 0x82, 0x01, 0x00, 0x01, 0x61,
+                                           0x65, 0x02, 0x0b, 0x03, 0x80, 0x04, 0x80};
+    static const uint8_t version_2[] = {0xa5, 0x00, 0x82, 0x02, 0x00, 0x01, 0x61,
+                                        0x64, 0x02, 0x0b, 0x03, 0x80, 0x04, 0x80};
+    new_device("1.0.0");
+    CHECK(send_filter(10, 0) == 0);
+    call_count = 0;
+
+    signatures_valid = false;
+    CHECK(receive_set(11, NULL, 0, NULL, 0) == 1); /* signature */
+    signatures_valid = true;
+    CHECK(receive_payload(other_device, sizeof other_device) == 2); /* another device */
+    /* The test build stores a set of up to 256 bytes: its 256-byte slot. */
+    CHECK(receive_padded(257) == 4); /* too large */
+    CHECK(receive_payload(version_2, sizeof version_2) == 5); /* protocol version */
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(no_calls());
+    restart("1.0.0");
+    CHECK(filter_was_on_trial());
+
+    /* One byte less fits. */
+    CHECK(receive_padded(256) == 0);
+    iof_linux_free(port);
+}
+
+/* A power cut after the set is stored, before a flag's record is: the next start
+ * brings the flag in line with the held set. */
+static void test_power_cut_after_the_commit(void)
+{
+    new_device("1.0.0");
+    /* Writes: the set's two pieces and the commit record, then the flag record. */
+    iof_linux_cut_power_at_write(port, 4, false);
+    CHECK(send_filter(10, 0) == 0);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    restart("1.0.0");
+    CHECK(filter_was_on_trial());
+    iof_linux_free(port);
+}
+
+/* Storage failing under confirm or fail: off is the safe state. A failure that can't
+ * be saved still turns the flag off now, and it is on trial after a restart; a confirm
+ * that can't be saved leaves it on trial. */
+static void test_confirm_and_fail_without_storage(void)
+{
+    new_device("1.0.0");
+    CHECK(send_filter(10, 0) == 0);
+    call_count = 0;
+    iof_linux_cut_power_at_write(port, 1, false);
+    iof_flag_confirm(IOF_FLAG_NEW_FILTER);
+    CHECK(filter_was_on_trial());
+    restart("1.0.0");
+    /* Revert 1 was not saved, so its number is given again. */
+    CHECK(filter_was_on_trial());
+    CHECK(send_filter(11, 1) == 0);
+    CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
+
+    /* The counter is saved, the flag's record is not. */
+    iof_linux_cut_power_at_write(port, 2, false);
+    CHECK(filter_was_on_trial());
+    CHECK(iof_linux_power_is_cut(port));
+    restart("1.0.0");
+    CHECK(filter_was_on_trial());
+    iof_linux_free(port);
+}
+
+/* Each config field is required; a start that fails leaves every flag off. */
+static void test_init_needs_every_field(void)
+{
+    new_device("1.0.0");
+    CHECK(send_filter(10, 0) == 0);
+    iof_linux_power_on(port);
+    struct iof_config full = {&platform, "d", "1.0.0", &key_1, 1}, c;
+    c = full, c.device_id = NULL;
+    CHECK(iof_init(&c) == IOF_ERR_CONFIG);
+    c = full, c.firmware_version = NULL;
+    CHECK(iof_init(&c) == IOF_ERR_CONFIG);
+    c = full, c.keys = NULL;
+    CHECK(iof_init(&c) == IOF_ERR_CONFIG);
+    c = full, c.key_count = 0;
+    CHECK(iof_init(&c) == IOF_ERR_CONFIG);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    CHECK(iof_core_receive((const uint8_t *)"", 0) == IOF_ERR_CONFIG);
+
+    /* A flag record that can't fit one piece of storage. */
+    static const char long_version[80] =
+        "1.0.0-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    c = full, c.firmware_version = long_version;
+    CHECK(iof_init(&c) == IOF_ERR_CONFIG);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+
+    /* A store that can't be read. */
+    iof_linux_cut_power_at_write(port, 1, false);
+    CHECK(platform.store_delete(platform.ctx, 0xffff) != 0);
+    CHECK(iof_init(&full) == IOF_ERR_STORE);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    restart("1.0.0");
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    iof_linux_free(port);
+}
+
+/* A flag outside the declared list reads off and is ignored. */
+static void test_undeclared_flag_number(void)
+{
+    new_device("1.0.0");
+    CHECK(receive_set(10, both, 2, NULL, 0) == 0);
+    call_count = 0;
+    CHECK(!iof_flag_is_on(IOF_FLAG_COUNT));
+    CHECK(!iof_flag_is_on((enum iof_flag)-1));
+    iof_flag_confirm(IOF_FLAG_COUNT);
+    iof_flag_fail(IOF_FLAG_COUNT);
+    CHECK(no_calls());
+    iof_linux_free(port);
+}
+
+int main(void)
+{
+    test_receive_outcomes();
+    test_receive_refusals();
+    test_off_to_trial();
+    test_trial_to_confirmed();
+    test_trial_to_reverted();
+    test_confirmed_to_trial_on_firmware_change();
+    test_trial_or_confirmed_to_off();
+    test_version_leaving_limits_offline();
+    test_version_limits();
+    test_retry_clears_only_the_revert_it_names();
+    test_retry_outside_limits();
+    test_restart_flag();
+    test_restart_flag_waiting_is_not_confirmed();
+    test_one_set_changes_both_kinds();
+    test_callback_calls_the_agent();
+    test_power_cut_after_the_commit();
+    test_confirm_and_fail_without_storage();
+    test_init_needs_every_field();
+    test_undeclared_flag_number();
+    return failures != 0;
+}
