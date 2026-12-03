@@ -3,6 +3,11 @@ if(CONFIG_IOF)
   include(${CMAKE_CURRENT_LIST_DIR}/../core/sources.cmake)
   zephyr_library_sources(${IOF_CORE_SOURCES} src/platform.c)
   zephyr_include_directories(include ${CMAKE_CURRENT_LIST_DIR}/../core/include)
+  if(CONFIG_IOF_LWM2M)
+    zephyr_library_sources(src/lwm2m.c)
+    # A private LwM2M object needs Zephyr's internal LwM2M headers.
+    zephyr_library_include_directories(${ZEPHYR_BASE}/subsys/net/lib/lwm2m)
+  endif()
   # PSA Crypto's headers, which only reach a library that links mbedTLS.
   zephyr_library_link_libraries(mbedTLS)
 
@@ -11,11 +16,18 @@ if(CONFIG_IOF)
   if(NOT CONFIG_IOF_CONTACT_LIMIT_NEVER)
     list(APPEND settings IOF_CONTACT_LIMIT_S IOF_CONTACT_SAVE_S)
   endif()
+  if(CONFIG_IOF_LWM2M)
+    list(APPEND settings IOF_LWM2M_OBJECT_ID IOF_LWM2M_REPORT_SIZE)
+  endif()
   foreach(setting ${settings})
     if(NOT "${CONFIG_${setting}}" MATCHES "^[1-9][0-9]*$")
       message(FATAL_ERROR "Set CONFIG_${setting} to a whole number above 0: IoF has no default for it (see agent/zephyr/Kconfig)")
     endif()
   endforeach()
+  # LwM2M uses 65535 for no ID.
+  if(CONFIG_IOF_LWM2M AND CONFIG_IOF_LWM2M_OBJECT_ID GREATER 65534)
+    message(FATAL_ERROR "Set CONFIG_IOF_LWM2M_OBJECT_ID to an LwM2M object ID from 1 to 65534")
+  endif()
 
   # Kconfig settings become the core's build settings (design: agent v1).
   zephyr_compile_definitions(
