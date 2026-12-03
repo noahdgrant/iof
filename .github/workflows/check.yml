@@ -2,8 +2,8 @@ name: Check
 
 # Runs the repository's checks, the same command as locally (scripts/check.sh):
 # documents agree, the protocol vectors match the schema, the agent core has no
-# Zephyr, and it builds and tests on Linux, and so do the server and the Leshan
-# connector. The Zephyr job runs the Zephyr part of scripts/check.sh
+# Zephyr, and it builds and tests on Linux, and so do the server, the connector
+# conformance suite and the Leshan connector. The Zephyr job runs the Zephyr part of scripts/check.sh
 # (scripts/check-zephyr.sh) in Zephyr's CI image, and the Image job its server image
 # and release archive part (scripts/check-image.sh and scripts/test-release-build.sh),
 # at the same time.

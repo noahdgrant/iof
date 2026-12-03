@@ -36,6 +36,7 @@ flowchart LR
 | Device agent core, portable | C | `agent/core` |
 | Zephyr package | C | `agent/zephyr` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
+| Connector conformance suite, the tests every connector must pass | Rust | `connectors/conformance` |
 
 A Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, MQTT, a web interface and a Rust LwM2M server are planned for after the MVP.
 
@@ -45,6 +46,7 @@ A Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, MQTT, a web inter
 - [Protocol design](design/protocol/v1.1.md): the messages and the connector interface.
 - [Agent design](design/agent/v1.md): the device side, including crash detection and storage.
 - [Server design](design/server/v1.1.md): how flags are resolved, signed and delivered.
+- [Connector conformance suite](connectors/conformance/README.md): how to test a connector, and the adapter it ships for the tests.
 - [Research](research/) and the [roadmap](research/2026-11-18-iot-feature-flags-roadmap.md): the survey of existing flag systems and the reasoning behind this one.
 
 ## Licence
