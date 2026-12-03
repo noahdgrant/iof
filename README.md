@@ -37,9 +37,10 @@ flowchart LR
 | Zephyr package | C | `agent/zephyr` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
 | Example connector for a TCP line protocol | Python | `connectors/python-example` |
+| Example connector for MQTT | Rust | `connectors/mqtt-example` |
 | Connector conformance suite, the tests every connector must pass | Rust | `connectors/conformance` |
 
-A Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, MQTT, a web interface and a Rust LwM2M server are planned for after the MVP.
+A Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, an MQTT transport for the agent, a web interface and a Rust LwM2M server are planned for after the MVP.
 
 ## Read more
 

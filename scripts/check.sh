@@ -5,8 +5,9 @@
 # tests the C agent core, the Zephyr package when a Zephyr
 # workspace is present, the Rust code under server/ and its dependencies' licences, the
 # connector conformance suite, the Leshan connector, the Python example connector, the
-# end-to-end test when a Zephyr workspace is present, and the server image, the release
-# archive and the install and connector guides when Docker is running.
+# MQTT example connector, the end-to-end test when a Zephyr workspace is present, and the
+# server image, the release archive and the install and connector guides when Docker is
+# running.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
@@ -100,6 +101,26 @@ scripts/test-check-licences.sh
 # The Python example connector's own tests, against a fake IoF. The conformance suite's
 # tests above run it against iof-server.
 (cd connectors/python-example && python3 -m unittest)
+
+# The MQTT example connector, its own Cargo workspace on the same toolchain. Its test that
+# runs the conformance suite against it (IOF-82), and its test of its side of the broker,
+# start a Mosquitto broker in Docker, so they run when Docker is running and always in CI,
+# where the Check job has Docker.
+(
+  cd connectors/mqtt-example
+  cargo fmt --check
+  cargo clippy --all-targets --locked -- -D warnings
+  cargo test --locked
+  cargo deny --locked --config ../../server/deny.toml check licenses
+  if docker info >/dev/null 2>&1; then
+    cargo test --locked --test conformance --test device_server -- --ignored
+  elif [ -n "${CI:-}" ]; then
+    echo "Docker is not running, so CI would not run the MQTT example connector's Docker tests (see scripts/check.sh)" >&2
+    exit 1
+  else
+    echo "MQTT example connector's Docker tests not run: Docker is not running"
+  fi
+)
 
 # The server image, built from the Dockerfile and run as an operator runs it, the
 # release archive scripts/release-build.sh packs from the same build, and the install and
