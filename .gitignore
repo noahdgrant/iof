@@ -1,2 +1,4 @@
 # What scripts/release-build.sh packs.
 /dist/
+# What Python writes when the connectors under connectors/ run.
+__pycache__/

@@ -1,0 +1,408 @@
+"""Tests of the device server and connector, with a device on the line protocol at one
+side and a fake IoF at the other (the network boundary)."""
+
+import http.server
+import io
+import json
+import os
+import queue
+import re
+import socket
+import threading
+import time
+import unittest
+from contextlib import redirect_stderr
+from unittest import mock
+
+import iof_connector
+
+KEY = "iof_connector_test"
+WAIT_S = 10
+
+
+class FakeIoF(http.server.ThreadingHTTPServer):
+    """Answers each request with the next of `answers`: (status, body bytes), (status,
+    body bytes, headers), or None to close the connection without answering. A
+    `Content-Length` in headers is sent as given, and the connection closes after the
+    body, so a length longer than the body cuts the answer off mid-way. Records every
+    request in `requests`."""
+
+    def __init__(self, answers):
+        self.answers = queue.Queue()
+        for answer in answers:
+            self.answers.put(answer)
+        self.requests = queue.Queue()
+        super().__init__(("127.0.0.1", 0), _FakeHandler)
+        threading.Thread(target=self.serve_forever, daemon=True).start()
+
+    @property
+    def url(self):
+        return f"http://127.0.0.1:{self.server_address[1]}"
+
+    def next_request(self):
+        return self.requests.get(timeout=WAIT_S)
+
+
+class _FakeHandler(http.server.BaseHTTPRequestHandler):
+    def do_POST(self):
+        body = self.rfile.read(int(self.headers["Content-Length"]))
+        self.server.requests.put(
+            {"path": self.path, "authorization": self.headers["Authorization"],
+             "body": json.loads(body)}
+        )
+        self._answer()
+
+    def do_GET(self):
+        self.server.requests.put(
+            {"path": self.path, "authorization": self.headers["Authorization"], "body": None}
+        )
+        self._answer()
+
+    def _answer(self):
+        answer = self.server.answers.get(timeout=WAIT_S)
+        if answer is None:
+            self.close_connection = True
+            return
+        status, payload, *headers = answer
+        headers = headers[0] if headers else {}
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        if "Content-Length" in headers:
+            # A declared length the body does not reach: the connection drops mid-body.
+            self.close_connection = True
+        else:
+            self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def log_message(self, *arguments):
+        pass
+
+
+class Stderr(io.StringIO):
+    """Captures the log, and lets a test wait for a line instead of sleeping."""
+
+    def __init__(self):
+        super().__init__()
+        self._written = threading.Condition()
+
+    def write(self, text):
+        with self._written:
+            count = super().write(text)
+            self._written.notify_all()
+            return count
+
+    def wait_for(self, text):
+        with self._written:
+            if not self._written.wait_for(lambda: text in self.getvalue(), timeout=WAIT_S):
+                raise AssertionError(f"{text!r} was never logged")
+
+
+class Device:
+    def __init__(self, address):
+        self.socket = socket.create_connection(address, timeout=WAIT_S)
+        self.lines = self.socket.makefile("rb")
+
+    def say(self, line):
+        self.socket.sendall(line.encode() + b"\n")
+        return self.hear()
+
+    def hear(self):
+        return self.lines.readline().decode().rstrip("\n")
+
+
+class ConnectorTest(unittest.TestCase):
+    def start(self, answers, max_line_bytes=4096):
+        self.iof = FakeIoF(answers)
+        self.addCleanup(self.iof.server_close)
+        self.addCleanup(self.iof.shutdown)
+        self.stderr = Stderr()
+        stderr = redirect_stderr(self.stderr)
+        stderr.__enter__()
+        self.addCleanup(stderr.__exit__, None, None, None)
+        server = iof_connector.serve(("127.0.0.1", 0), self.iof.url, KEY, 1, 4, WAIT_S * 1000, max_line_bytes)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.address = server.server_address
+        return server
+
+    def device(self, device_id):
+        device = Device(self.address)
+        self.addCleanup(device.socket.close)
+        self.assertEqual(device.say(f"HELLO {device_id}"), "OK")
+        return device
+
+    def test_report_goes_to_iof_unaltered_and_the_set_back_to_the_device(self):
+        self.start([(200, b'{"flag_set": "0qBD"}')])
+        device = self.device("dev/1 ü")
+        self.assertEqual(device.say("REPORT A1FF00"), "OK")
+        self.assertEqual(
+            self.iof.next_request(),
+            {"path": "/connector/v1/devices/dev%2F1%20%C3%BC/check-ins",
+             "authorization": "Bearer iof_connector_test",
+             "body": {"report": "of8A"}},
+        )
+        self.assertEqual(device.hear(), "SET d2a043")
+
+    def test_check_in_without_a_report_sends_an_empty_body(self):
+        self.start([(200, b"{}"), (200, b'{"flag_set": "AQ=="}')])
+        device = self.device("d")
+        self.assertEqual(device.say("CHECKIN"), "OK")
+        self.assertEqual(self.iof.next_request()["body"], {})
+        # 200 {} delivers nothing: the next line the device hears is the next answer's set.
+        self.assertEqual(device.say("CHECKIN"), "OK")
+        self.assertEqual(device.hear(), "SET 01")
+
+    def test_refusal_reaches_the_device_and_is_not_sent_again(self):
+        self.start([(400, b'{"error": "malformed"}'), (200, b'{"flag_set": "Ag=="}')])
+        device = self.device("d")
+        device.say("REPORT 01")
+        self.assertEqual(device.hear(), "REFUSED")
+        device.say("REPORT 02")
+        self.assertEqual(device.hear(), "SET 02")
+        self.iof.next_request()
+        self.assertEqual(self.iof.next_request()["body"], {"report": "Ag=="})
+        self.assertIn("IoF refused the report: malformed", self.stderr.getvalue())
+
+    def test_unavailable_or_no_answer_keeps_the_report_and_tries_again(self):
+        self.start([(503, b""), (429, b""), None, (500, b""), (200, b'{"flag_set": "Aw=="}')])
+        device = self.device("d")
+        device.say("REPORT 03")
+        self.assertEqual(device.hear(), "SET 03")
+        bodies = [self.iof.next_request()["body"] for _ in range(5)]
+        self.assertEqual(bodies, [{"report": "Aw=="}] * 5)
+        # Each wait doubles, up to the longest the operator set.
+        waits = re.findall(r"will try again in (\d+) ms", self.stderr.getvalue())
+        self.assertEqual(waits, ["1", "2", "4", "4"])
+
+    def test_reports_go_in_order_one_at_a_time(self):
+        self.start([(503, b""), (200, b"{}"), (200, b'{"flag_set": "BQ=="}')])
+        device = self.device("d")
+        device.say("REPORT 04")
+        device.say("REPORT 05")
+        self.assertEqual(device.hear(), "SET 05")
+        bodies = [self.iof.next_request()["body"]["report"] for _ in range(3)]
+        self.assertEqual(bodies, ["BA==", "BA==", "BQ=="])
+
+    def test_rejected_key_or_unlisted_answer_stops_calls_and_keeps_the_report(self):
+        for status, cause in [(401, "the connector key is wrong or revoked"),
+                              (403, "the connector key is wrong or revoked"),
+                              (404, "IoF's URL may be wrong")]:
+            with self.subTest(status=status):
+                # The answer is withheld until the second report is queued behind the first.
+                self.start([])
+                device = self.device("d")
+                device.say("REPORT 01")
+                device.say("REPORT 02")
+                self.assertEqual(self.iof.next_request()["body"], {"report": "AQ=="})
+                self.iof.answers.put((status, b'{"error": "unknown key"}'))
+                self.iof.answers.put((200, b'{"flag_set": "Ag=="}'))
+                with self.assertRaises(queue.Empty):
+                    self.iof.requests.get(timeout=0.3)
+                self.assertIn(f"IoF answered {status} (unknown key): {cause}", self.stderr.getvalue())
+                self.assertIn("connector has stopped calling IoF", self.stderr.getvalue())
+
+    def test_stop_applies_to_every_device(self):
+        self.start([(401, b'{"error": "unknown key"}'), (200, b"{}")])
+        first = self.device("a")
+        first.say("REPORT 01")
+        self.iof.next_request()
+        self.stderr.wait_for("connector has stopped calling IoF")
+        second = self.device("b")
+        self.assertEqual(second.say("REPORT 02"), "OK")
+        with self.assertRaises(queue.Empty):
+            self.iof.requests.get(timeout=0.3)
+
+    def test_devices_call_iof_independently(self):
+        # The first device's answer is withheld while the second device's call is made.
+        self.start([])
+        first = self.device("a")
+        second = self.device("b")
+        first.say("REPORT 01")
+        self.assertEqual(self.iof.next_request()["path"], "/connector/v1/devices/a/check-ins")
+        second.say("REPORT 02")
+        self.assertEqual(self.iof.next_request()["path"], "/connector/v1/devices/b/check-ins")
+        self.iof.answers.put((200, b"{}"))
+        self.iof.answers.put((200, b"{}"))
+
+    def test_check_in_that_cannot_be_queued_is_not_acknowledged(self):
+        self.start([(200, b'{"flag_set": "Cg=="}')])
+        device = self.device("d")
+        with mock.patch.object(threading.Thread, "start",
+                               side_effect=RuntimeError("can't start new thread")):
+            self.assertEqual(device.say("REPORT 01"),
+                             "ERROR the device server cannot take the check-in now")
+        self.assertIn("device 'd': cannot take the check-in now", self.stderr.getvalue())
+        # Nothing was left queued for the device, so the next check-in is the one IoF sees.
+        self.assertEqual(device.say("REPORT 02"), "OK")
+        self.assertEqual(self.iof.next_request()["body"], {"report": "Ag=="})
+        self.assertEqual(device.hear(), "SET 0a")
+
+    def test_redirect_is_not_followed(self):
+        self.start([(302, b"", {"Location": "/elsewhere"}), (200, b"{}")])
+        device = self.device("d")
+        device.say("REPORT 06")
+        self.assertEqual(self.iof.next_request()["path"], "/connector/v1/devices/d/check-ins")
+        with self.assertRaises(queue.Empty):
+            self.iof.requests.get(timeout=0.3)
+        self.assertIn("IoF answered 302", self.stderr.getvalue())
+
+    def test_answer_that_is_not_a_check_in_answer_drops_the_report(self):
+        self.start([(200, b"not json"), (200, b'{"flag_set": "!!"}'), (200, b'{"flag_set": "Bw=="}')])
+        device = self.device("d")
+        device.say("REPORT 01")
+        device.say("REPORT 02")
+        device.say("CHECKIN")
+        self.assertEqual(device.hear(), "SET 07")
+        self.assertEqual(self.stderr.getvalue().count("not a check-in answer"), 2)
+
+    def test_set_for_a_device_not_connected_is_dropped(self):
+        server = self.start([(200, b'{"flag_set": "CQ=="}')])
+        server.send_to_device("gone", "set", b"\x08")
+        device = self.device("gone")
+        device.say("CHECKIN")
+        self.assertEqual(device.hear(), "SET 09")
+
+    def test_malformed_lines_are_answered_with_errors(self):
+        self.start([])
+        device = Device(self.address)
+        self.addCleanup(device.socket.close)
+        self.assertEqual(device.say("CHECKIN"), "ERROR say HELLO with the device ID first")
+        self.assertEqual(device.say("HELLO"), "ERROR HELLO needs a device ID")
+        self.assertEqual(device.say("HELLO d"), "OK")
+        self.assertEqual(device.say("HELLO e"), "ERROR this connection already said HELLO")
+        self.assertEqual(device.say("REPORT zz"), "ERROR REPORT needs the report as hex")
+        self.assertEqual(device.say("REPORT"), "ERROR REPORT needs the report as hex")
+        self.assertEqual(device.say("CHECKIN now"), "ERROR unknown line 'CHECKIN'")
+        self.assertEqual(device.say("PING"), "ERROR unknown line 'PING'")
+        device.socket.sendall(b"\xff\n")
+        self.assertEqual(device.hear(), "ERROR the line is not UTF-8")
+        self.assertTrue(self.iof.requests.empty())
+
+    def test_line_too_long_closes_the_connection(self):
+        self.start([], max_line_bytes=16)
+        device = Device(self.address)
+        self.addCleanup(device.socket.close)
+        self.assertEqual(device.say("REPORT " + "00" * 8),
+                         "ERROR the line is longer than this device server accepts")
+        self.assertEqual(device.hear(), "")
+
+
+class WorkerTest(unittest.TestCase):
+    """The connector alone, with a fake IoF and the device server's part played by a
+    `deliver` the test owns."""
+
+    def start(self, answers, deliver):
+        self.iof = FakeIoF(answers)
+        self.addCleanup(self.iof.server_close)
+        self.addCleanup(self.iof.shutdown)
+        self.stderr = Stderr()
+        stderr = redirect_stderr(self.stderr)
+        stderr.__enter__()
+        self.addCleanup(stderr.__exit__, None, None, None)
+        connector = iof_connector.Connector(self.iof.url, KEY, 0.001, 0.004, WAIT_S, deliver)
+        self.addCleanup(connector.stop)
+        return connector
+
+    def test_failed_delivery_does_not_stop_the_device_check_ins(self):
+        delivered = queue.Queue()
+
+        def deliver(device_id, kind, flag_set):
+            delivered.put(flag_set)
+            if flag_set == b"\x01":
+                # What a write to a connection the device has just closed raises.
+                raise ValueError("I/O operation on closed file")
+
+        connector = self.start([(200, b'{"flag_set": "AQ=="}'), (200, b'{"flag_set": "Ag=="}')],
+                               deliver)
+        connector.check_in("d", None)
+        self.assertEqual(delivered.get(timeout=WAIT_S), b"\x01")
+        connector.check_in("d", None)
+        self.assertEqual(delivered.get(timeout=WAIT_S), b"\x02")
+        self.assertIn("device 'd': could not pass IoF's answer on", self.stderr.getvalue())
+
+    def test_answer_that_drops_mid_body_does_not_stop_the_device_check_ins(self):
+        delivered = queue.Queue()
+        connector = self.start(
+            [(503, b"short", {"Content-Length": "100"}), (200, b'{"flag_set": "AQ=="}'),
+             (200, b'{"flag_set": "Ag=="}')],
+            lambda device_id, kind, flag_set: delivered.put(flag_set))
+        connector.check_in("d", None)
+        self.assertEqual(delivered.get(timeout=WAIT_S), b"\x01")
+        connector.check_in("d", None)
+        self.assertEqual(delivered.get(timeout=WAIT_S), b"\x02")
+        self.assertIn("device 'd': IoF did not answer", self.stderr.getvalue())
+
+    def test_call_that_fails_unexpectedly_stops_calls_and_keeps_the_report(self):
+        connector = self.start([(200, b"{}")], lambda device_id, kind, flag_set: None)
+        # A report that is not bytes makes building the call raise.
+        connector.check_in("d", "not bytes")
+        self.stderr.wait_for("device 'd': the call to IoF failed (TypeError(")
+        self.stderr.wait_for("connector has stopped calling IoF. Fix it and restart the connector.")
+        connector.check_in("e", None)
+        with self.assertRaises(queue.Empty):
+            self.iof.requests.get(timeout=0.3)
+        self.assertNotIn("will try again", self.stderr.getvalue())
+
+    def test_devices_that_stop_checking_in_leave_no_thread_behind(self):
+        delivered = queue.Queue()
+        devices = 20
+        connector = self.start([(200, b'{"flag_set": "AQ=="}')] * (devices + 1),
+                               lambda device_id, kind, flag_set: delivered.put(device_id))
+        before = set(threading.enumerate())
+        for number in range(devices):
+            connector.check_in(f"d{number}", None)
+        self.assertEqual(sorted(delivered.get(timeout=WAIT_S) for _ in range(devices)),
+                         sorted(f"d{number}" for number in range(devices)))
+        deadline = time.monotonic() + WAIT_S
+        for thread in set(threading.enumerate()) - before:
+            thread.join(timeout=max(0, deadline - time.monotonic()))
+        self.assertEqual(set(threading.enumerate()), before)
+        # A device that checks in again gets a new worker.
+        connector.check_in("d0", None)
+        self.assertEqual(delivered.get(timeout=WAIT_S), "d0")
+
+
+class CommandLineTest(unittest.TestCase):
+    def test_missing_key_is_a_usage_error(self):
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), self.assertRaises(SystemExit) as exit:
+            iof_connector.main(["--listen", "127.0.0.1:0", "--iof-url", "http://x",
+                                "--retry-ms", "1", "--retry-max-ms", "1", "--timeout-ms", "1",
+                                "--max-line-bytes", "1"])
+        self.assertEqual(exit.exception.code, 2)
+        self.assertIn("IOF_CONNECTOR_KEY is not set", stderr.getvalue())
+
+    def test_key_that_is_not_a_header_value_is_a_usage_error_that_hides_the_key(self):
+        for key in ["secretkey\r", "secret key", "secret\u2019key"]:
+            stderr = io.StringIO()
+            with mock.patch.dict(os.environ, {"IOF_CONNECTOR_KEY": key}), \
+                    redirect_stderr(stderr), self.assertRaises(SystemExit) as exit:
+                iof_connector.main(["--listen", "127.0.0.1:0", "--iof-url", "http://x",
+                                    "--retry-ms", "1", "--retry-max-ms", "1",
+                                    "--timeout-ms", "1", "--max-line-bytes", "1"])
+            self.assertEqual(exit.exception.code, 2)
+            self.assertIn("IOF_CONNECTOR_KEY may hold only printable ASCII without spaces",
+                          stderr.getvalue())
+            self.assertNotIn("secret", stderr.getvalue())
+
+    def test_bad_values_are_usage_errors(self):
+        for arguments, message in [
+            (["--listen", "7000"], "'7000' is not HOST:PORT"),
+            (["--retry-ms", "0"], "'0' is not a whole number above 0"),
+        ]:
+            stderr = io.StringIO()
+            base = {"--listen": "127.0.0.1:0", "--iof-url": "http://x", "--retry-ms": "1",
+                    "--retry-max-ms": "1", "--timeout-ms": "1", "--max-line-bytes": "1"}
+            base[arguments[0]] = arguments[1]
+            argv = [part for pair in base.items() for part in pair]
+            with redirect_stderr(stderr), self.assertRaises(SystemExit) as exit:
+                iof_connector.main(argv)
+            self.assertEqual(exit.exception.code, 2)
+            self.assertIn(message, stderr.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
