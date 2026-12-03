@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""A second connector, in Python, written against docs/connector.md, with its adapter.
+
+Its device server is the adapter: a simulated device's report is a check-in, and what
+IoF answers goes to the device. It uses only the Python standard library. The suite's
+tests run it, so a rule the guide leaves out or gets wrong fails a check (IOF-46).
+"""
+import base64
+import json
+import queue
+import sys
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+# The guide's step 3: give the HTTP client a timeout of its own.
+TIMEOUT_S = 10
+# Calls go straight to the URL the adapter is given, whatever proxy the environment names.
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def log(text):
+    print(f'guide-connector: {text}', file=sys.stderr, flush=True)
+
+
+class Device:
+    """One device: a queue of its reports, sent one at a time in order, and what it got."""
+
+    def __init__(self, device_id, iof_url, key):
+        self.reports = queue.Queue()
+        self.inbox = queue.Queue()
+        path = '/connector/v1/devices/' + urllib.parse.quote(device_id, safe='') + '/check-ins'
+        self.url = iof_url.rstrip('/') + path
+        self.key = key
+        threading.Thread(target=self.send_reports, daemon=True).start()
+
+    def send_reports(self):
+        while True:
+            report = self.reports.get()
+            body = {} if report is None else {'report': base64.b64encode(report).decode()}
+            received = self.check_in(json.dumps(body).encode())
+            if received is not None:
+                self.inbox.put(received)
+
+    def check_in(self, body):
+        """Calls IoF until it answers 200 or 400, and returns what the device gets."""
+        wait = 0.01
+        while True:
+            request = urllib.request.Request(self.url, data=body, method='POST', headers={
+                'Authorization': f'Bearer {self.key}',
+                'Content-Type': 'application/json',
+            })
+            try:
+                with OPENER.open(request, timeout=TIMEOUT_S) as response:
+                    answer = json.loads(response.read())
+                if 'flag_set' in answer:
+                    return ('set', base64.b64decode(answer['flag_set'], validate=True))
+                return None
+            except urllib.error.HTTPError as error:
+                if error.code == 400:
+                    log(f'IoF refused the report: {error.code}')
+                    return ('refusal', None)
+                if error.code in (401, 403):
+                    # The key is wrong: alert the operator, keep the report and try again
+                    # until IoF accepts a key.
+                    failure = f'IoF refused the connector key: {error.code}'
+                else:
+                    failure = str(error.code)
+            except (urllib.error.URLError, OSError) as error:
+                failure = str(error)
+            log(f'check-in failed ({failure}); trying again')
+            time.sleep(wait)
+            wait = min(wait * 2, 1.0)
+
+
+def main():
+    iof_url, key, devices = None, None, {}
+    for line in sys.stdin:
+        request = json.loads(line)
+        reply = {'id': request.get('id'), 'ok': True}
+        op = request.get('op')
+        if op == 'start':
+            iof_url, key = request['iof_url'], request['connector_key']
+        elif op == 'device_send':
+            device_id = request['device_id']
+            if device_id not in devices:
+                devices[device_id] = Device(device_id, iof_url, key)
+            report = request.get('report')
+            devices[device_id].reports.put(None if report is None else bytes.fromhex(report))
+        elif op == 'device_receive':
+            device = devices.get(request['device_id'])
+            try:
+                kind, flag_set = device.inbox.get(timeout=request['timeout_ms'] / 1000)
+                reply['received'] = kind
+                if kind == 'set':
+                    reply['flag_set'] = flag_set.hex()
+            except (AttributeError, queue.Empty):
+                reply['received'] = 'nothing'
+        elif op == 'stop':
+            print(json.dumps(reply), flush=True)
+            return
+        else:
+            reply = {'id': request.get('id'), 'ok': False, 'error': f'unknown op {op!r}'}
+        print(json.dumps(reply), flush=True)
+
+
+main()

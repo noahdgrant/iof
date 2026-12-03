@@ -1,0 +1,212 @@
+# Install IoF
+
+This guide takes an operator from a clean Linux machine to a running IoF server, with an operator key for the `iof` command-line tool and a connector key for a connector. Everything runs on your machine; IoF calls no service run by its author.
+
+It installs the release binaries and runs the server under systemd. [Run it in a container](#run-it-in-a-container) does the same with the server image. `scripts/test-guides.sh` follows this guide on a clean Debian machine, block by block.
+
+## What you need
+
+- A Linux machine, x86_64 or aarch64, with `sudo`, `curl`, `openssl` and a CA trust store (the `ca-certificates` package on Debian and Ubuntu).
+- A host name your connectors and operators can reach, and a TLS certificate for it: the certificate chain in `fullchain.pem` and its private key in `privkey.pem`, in the directory you run these commands from. This guide calls the host `iof.example.net` and uses port 8443; use yours.
+
+The server reads one configuration file and writes one SQLite file. There is nothing else to set up.
+
+## 1. Install the binaries
+
+Download the archive for this machine and its checksum from the [releases page](https://github.com/noahdgrant/iof/releases):
+
+<!-- guide-test: skip, the test builds this archive with scripts/release-build.sh instead -->
+```sh
+VERSION=0.1.0   # the release you want
+curl -fLO "https://github.com/noahdgrant/iof/releases/download/v$VERSION/iof-$VERSION-$(uname -m)-unknown-linux-musl.tar.gz"
+curl -fLO "https://github.com/noahdgrant/iof/releases/download/v$VERSION/iof-$VERSION-$(uname -m)-unknown-linux-musl.tar.gz.sha256"
+```
+
+Check it, unpack it and install both programs:
+
+```sh
+sha256sum -c iof-*-unknown-linux-musl.tar.gz.sha256
+tar -xzf iof-*-unknown-linux-musl.tar.gz
+sudo install -m 755 iof-*-unknown-linux-musl/iof-server iof-*-unknown-linux-musl/iof /usr/local/bin/
+iof-server --version
+```
+
+`iof-server` is the server. `iof` is the operator's tool, and it can live on any machine that reaches the server. Both are static, so they need no other library.
+
+To build the archive yourself instead, run this in a checkout of the repository on a machine with Docker, then continue from `sha256sum` in its `dist/` directory:
+
+<!-- guide-test: skip, scripts/test-release-build.sh checks this build -->
+```sh
+scripts/release-build.sh 0.1.0
+```
+
+## 2. Make a user and the directories
+
+The server runs as its own user, `iof`, which owns the data directory and the key files. The configuration belongs to root, and `iof` can read it.
+
+```sh
+sudo useradd --system --home-dir /var/lib/iof --shell /usr/sbin/nologin iof
+sudo install -d -o iof -g iof -m 700 /var/lib/iof
+sudo install -d -o root -g iof -m 750 /etc/iof
+```
+
+## 3. Make the signing key
+
+IoF signs every flag set with a P-256 private key, and devices check the signature with its public half. The server refuses to start if anyone but the key file's owner can read it, so the key is made unreadable to others from the start:
+
+```sh
+(umask 077 && sudo openssl ecparam -name prime256v1 -genkey -noout -out /etc/iof/signing-key.pem)
+sudo chown iof:iof /etc/iof/signing-key.pem
+```
+
+Keep a copy somewhere safe and offline. Anyone who holds it can sign flag sets your devices accept, and if it is lost, no device accepts a new set until it runs firmware that holds a new public key.
+
+The firmware developer builds the public key into the firmware, with a key ID: a number you choose, which this guide sets to 1. This prints the public key as the 65 bytes of an uncompressed P-256 point, the bytes the `point` of a `struct iof_key` in [`agent/core/include/iof/key.h`](../agent/core/include/iof/key.h) points to. The key ID goes in its `id`:
+
+```sh
+sudo openssl ec -in /etc/iof/signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 65 | od -An -tx1
+```
+
+To keep the key in a signing service instead of a file, see `[signer]` in step 5.
+
+## 4. Install the TLS certificate
+
+```sh
+sudo install -o iof -g iof -m 600 fullchain.pem /etc/iof/tls-cert.pem
+sudo install -o iof -g iof -m 600 privkey.pem /etc/iof/tls-key.pem
+```
+
+`iof` and connectors check the certificate against the trust store of the machine they run on. If your certificate comes from your own CA, add the CA to the trust store of each of those machines.
+
+## 5. Write the configuration
+
+The values below are an example. Each one depends on your fleet, so IoF has no default for any of them and refuses to start without them; the table after the file says how to choose.
+
+```sh
+sudo tee /etc/iof/iof.toml >/dev/null <<'EOF'
+listen = "0.0.0.0:8443"
+database = "/var/lib/iof/iof.db"
+tls_cert = "/etc/iof/tls-cert.pem"
+tls_key = "/etc/iof/tls-key.pem"
+max_body_bytes = 65536
+request_timeout_seconds = 30
+rate_limit_requests = 600
+rate_limit_window_seconds = 60
+
+[signer]
+kind = "file"
+path = "/etc/iof/signing-key.pem"
+key_id = 1
+EOF
+sudo chown root:iof /etc/iof/iof.toml
+sudo chmod 640 /etc/iof/iof.toml
+```
+
+| Key | How to choose it |
+|---|---|
+| `listen` | The address and port the server listens on. |
+| `database` | The SQLite file. Put it in `/var/lib/iof`, which only `iof` can read: it holds every device's state and the change log. |
+| `tls_cert`, `tls_key` | The certificate chain and private key, in PEM. Without them, the server needs `insecure_http = true` and serves plain HTTP. Keys travel in every request, so serve plain HTTP only behind a proxy that adds TLS, on a network nobody else can read. |
+| `max_body_bytes` | The largest request the server accepts; larger ones get 413. A check-in carries one report in base64, a third larger than the report, so set it above that for the largest report your firmware sends. The firmware developer knows how large that can be. |
+| `request_timeout_seconds` | How long the server waits for a request, from the TLS handshake to its answer; slower ones get 408. Allow for the slowest network between a connector and the server, and for the signer. |
+| `rate_limit_requests`, `rate_limit_window_seconds` | Each peer address (an IPv6 /64 counts as one) may make this many requests in each window; the rest get 429. A connector is one peer for all its devices, so allow the most check-ins one connector makes in a window, with room to spare. A connector tries a refused check-in again later. |
+| `[signer]` | `kind = "file"` with the key's `path` and its `key_id`, as above. Or `kind = "service"` with `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, for a signing service you run; the [server design](../design/server/v1.1.md) gives the service's two calls. |
+| `restore_on_lift` | Optional. When a kill is lifted, IoF deletes the flag's settings, so it stays off until an operator sets it again. `true` keeps them instead. |
+
+## 6. Create the first operator key
+
+`iof-server init` creates the database and the first operator key, and prints the key once. IoF keeps only its fingerprint, so store the key in your password manager now. The name, here `alice`, is yours: the change log names you by it.
+
+```sh
+IOF_KEY="$(sudo -u iof iof-server init /etc/iof/iof.toml alice)"
+export IOF_KEY
+echo "$IOF_KEY"
+```
+
+`init` refuses to make a second operator key while one is live. Make more, one per person, with `iof key new <name> operator`.
+
+## 7. Start the server
+
+Install a systemd unit and start it:
+
+<!-- guide-test: skip, the test machine has no systemd: it starts the server by hand, as below -->
+```sh
+sudo tee /etc/systemd/system/iof-server.service >/dev/null <<'EOF'
+[Unit]
+Description=IoF server
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=iof
+Group=iof
+ExecStart=/usr/local/bin/iof-server serve /etc/iof/iof.toml
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now iof-server
+journalctl -u iof-server -n 5
+```
+
+On a machine without systemd, give your own supervisor this command:
+
+<!-- guide-test: background -->
+```sh
+sudo -u iof iof-server serve /etc/iof/iof.toml
+```
+
+The server applies any database migrations, then logs `iof-server: serving https://0.0.0.0:8443` on stderr, and one line per request after it. If it stops instead, the line before names what to fix in the configuration or the files. A second copy on the same database refuses to start.
+
+## 8. Check it with `iof`
+
+`iof` reads the server's URL and your operator key from the environment:
+
+```sh
+export IOF_SERVER=https://iof.example.net:8443
+iof device list
+```
+
+It prints `{"devices": []}`: no device has checked in yet. `iof --help` lists every command.
+
+## 9. Create a connector key
+
+Each connector calls the server with a connector key of its own, which works only for the check-in call:
+
+```sh
+iof key new leshan connector
+```
+
+Give the `key` it prints to whoever runs the connector: the [Leshan connector](../connectors/leshan/README.md), or one written with the [connector guide](connector.md). `iof key revoke <id> --yes` stops a key working.
+
+## Back up and upgrade
+
+Back up while the server runs, then copy the backup off the machine with a copy of the signing key. `iof-server backup` refuses a file that already holds data, so each backup goes to a new file, named for the day with a random end:
+
+<!-- guide-test: again -->
+```sh
+sudo -u iof iof-server backup /etc/iof/iof.toml "$(sudo -u iof mktemp "/var/lib/iof/iof-backup-$(date +%Y%m%d)-XXXXXX.db")"
+```
+
+To restore, stop the server and run `sudo -u iof iof-server restore /etc/iof/iof.toml <backup>`. It brings back the state at the time of the backup and loses every later change, kills included.
+
+To upgrade, back up, stop the server, install the new binaries as in step 1, and start it. It applies the new release's migrations as it starts. They only go forward, so going back to the old release means restoring the backup.
+
+## Run it in a container
+
+The server image holds `iof-server` alone and runs it as user 65532, with the database in the volume at `/var/lib/iof`. Make the files in `/etc/iof` as in steps 3 to 5, set `database = "/var/lib/iof/iof.db"`, and give user 65532 the files the user `iof` owned above:
+
+<!-- guide-test: skip, scripts/check-image.sh runs the image this way -->
+```sh
+sudo chown 65532:65532 /etc/iof/signing-key.pem /etc/iof/tls-cert.pem /etc/iof/tls-key.pem
+sudo chmod 644 /etc/iof/iof.toml
+sudo chmod 755 /etc/iof
+IMAGE=ghcr.io/noahdgrant/iof:0.1.0   # the release you want
+sudo docker run --rm -v /etc/iof:/etc/iof:ro -v iof-data:/var/lib/iof "$IMAGE" init /etc/iof/iof.toml alice
+sudo docker run -d --name iof-server --restart unless-stopped \
+  -v /etc/iof:/etc/iof:ro -v iof-data:/var/lib/iof -p 8443:8443 "$IMAGE"
+```
+
+The other `iof-server` commands run the same way, for example `backup` with a second volume to write to. Install `iof` from the release archive, as in step 1.

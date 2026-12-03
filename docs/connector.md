@@ -1,0 +1,80 @@
+# Write a connector
+
+A connector carries IoF's two messages through the device server your devices already use: the flag set from IoF to a device, and the report from a device to IoF. This guide is for the integrator who writes one, for any device server and any device protocol, with no change to IoF. It covers the one call a connector makes, what to do with each answer, what the device side needs, and how to prove the connector with the conformance suite.
+
+"Connector interface" in the [protocol design](../design/protocol/v1.1.md#connector-interface) defines the call, its answers and the rules a connector keeps; this guide says how to meet them. The [Leshan connector](../connectors/leshan/README.md) is a worked example for LwM2M. `scripts/test-guides.sh` runs this guide's `sh` blocks against a server installed with the [install guide](install.md).
+
+## How it works
+
+At each check-in, when a device makes contact with its device server, the connector makes one HTTPS call to IoF, naming the device and carrying the report the device sent, if it sent one. IoF answers with a flag set for that device when it has one to send, and the connector passes it to the device.
+
+Both messages are opaque bytes to a connector. It never reads, changes, stores or makes either one: the device's agent checks each flag set's signature, and IoF checks each report. So a connector needs no CBOR library and no key but its connector key.
+
+## 1. Get a connector key
+
+An operator creates one connector key for each connector, as in step 9 of the [install guide](install.md). The key is printed once, as the `key` of the answer:
+
+```sh
+IOF_CONNECTOR_KEY="$(iof key new my-connector connector | sed -n 's/.*"key": "\([^"]*\)".*/\1/p')"
+```
+
+Keep it where your device server keeps its secrets, never in the code or a log. It lets its holder read any device's flag set and send reports in any device's name, and it works on the check-in call alone: IoF refuses it on every other route, and a connector sends it on no other request.
+
+## 2. Make the check-in call
+
+```
+POST /connector/v1/devices/{device_id}/check-ins
+Authorization: Bearer <connector key>
+Content-Type: application/json
+
+{"report": "<base64>"}  or  {}
+```
+
+- `{device_id}` is the device ID the firmware gives the IoF agent, percent-encoded. Your device server knows the device by its own name for it, such as the LwM2M endpoint name; mapping that name to the device ID is the connector's job. When the two differ, IoF answers 400, because the report names another device. Serve no device whose ID is empty, `.` or `..`: a proxy would read that path as another route.
+- The body carries the report the device sent, in base64 with padding (RFC 4648, section 4). When the device made contact with no report, the body is `{}`.
+
+With `curl`, a check-in from a device with no report:
+
+```sh
+curl --fail-with-body -sS -X POST \
+  -H "Authorization: Bearer $IOF_CONNECTOR_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{}' \
+  "$IOF_SERVER/connector/v1/devices/sensor-17/check-ins"
+```
+
+IoF has not seen `sensor-17` before, so it answers `200` with a flag set that turns nothing on and asks the device for a full report: `{"flag_set":"0oRGogEo..."}`. The device's next report, sent in its next check-in, tells IoF its firmware version and the flags it declares.
+
+## 3. Act on the answer
+
+The table of answers and the four rules a connector keeps are in [Connector interface](../design/protocol/v1.1.md#connector-interface). Read them first; what follows is how to keep them, and why each one holds.
+
+- **On 200,** pass the flag set, if the answer holds one, to the device while it is reachable: decode the base64 and send the bytes as they are. Don't keep a set to pass on later: the next check-in fetches the current one.
+- **On 400,** tell the device, or the adapter that plays it, that IoF refused its report, and never send that report again: it will be refused every time.
+- **On 401 or 403,** the key is wrong, revoked or not a connector key. Alert the connector's operator, and keep the reports you hold until you have a key IoF accepts.
+- **On 429, 5xx or no answer,** keep the report and try again. Wait longer after each failure, so a busy server is not made busier.
+- **Call even with nothing to report,** because IoF may have a set for the device.
+- **Keep the report until IoF answers 200 or 400.** Once your device server acknowledges a report, the agent counts it as delivered and does not send it again, so the connector is the only one holding it.
+- **Send one device's reports one at a time, in order,** for example from one queue per device. IoF ignores a changes-only report older than one it has already recorded. Calls for different devices can run at the same time.
+
+IoF answers each check-in within the server's request timeout, which its operator sets. Give your HTTP client a timeout of its own, and run the calls off your device server's own threads, so a slow IoF does not stall the devices.
+
+## 4. The device side
+
+On the device, the IoF agent's transport carries the same two messages over your device protocol: it hands each flag set to the agent's core, takes the report the core has ready, and tells the core when the device server acknowledged it. "Agent core and transport" in the [protocol design](../design/protocol/v1.1.md) gives the calls. For LwM2M, the Zephyr package's transport and the Leshan connector already agree on an object; for any other protocol, choose how the bytes travel, such as a topic or a resource of your own, and write the transport and the connector to match. A large flag set may arrive in pieces, and the transport passes it to the core only when it is whole.
+
+## 5. Prove it with the conformance suite
+
+The [connector conformance suite](../connectors/conformance/README.md) checks the rules above against an unchanged `iof-server`. It runs your connector through an adapter, a small program you ship with it, that plays the devices: it starts your connector against a URL and key the suite gives it, makes simulated devices send reports, and says what each device received. The suite's README gives the adapter's JSON lines and every check.
+
+Build the suite and `iof-server` from a checkout of the repository, with the Rust toolchain it pins, and run the suite against your adapter:
+
+<!-- guide-test: skip, the suite's own tests run it against a connector written from this guide -->
+```sh
+(cd server && cargo build --release --bin iof-server)
+(cd connectors/conformance && cargo build --release)
+connectors/conformance/target/release/iof-conformance connector check \
+  server/target/release/iof-server -- path/to/your-adapter
+```
+
+It prints `pass <check>` or `fail <check>: <reason>` for each check, and exits 0 when the connector passes all of them. A connector that passes carries IoF's messages correctly.
