@@ -5,8 +5,9 @@ name: Release
 # the server image to GitHub Container Registry as ghcr.io/<owner>/<repository>:<version>
 # for both architectures. Each architecture builds on a runner of its own, from the
 # Dockerfile, with the same commands a person runs: scripts/release-build.sh and
-# `docker build`. It adds the agent's flash and RAM, from scripts/footprint.sh, to the
-# release notes (IOF-100).
+# `docker build`. Nothing is released until every earlier release's connector tests pass
+# against this server (IOF-110). It adds the agent's flash and RAM, from
+# scripts/footprint.sh, to the release notes (IOF-100).
 
 on:
   push:
@@ -26,8 +27,14 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The same check as the Earlier connectors job in check.yml, on the tagged tree.
+  earlier-connectors:
+    name: Earlier connectors
+    uses: ./.github/workflows/earlier-connectors.yml
+
   release:
     name: Release
+    needs: earlier-connectors
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:

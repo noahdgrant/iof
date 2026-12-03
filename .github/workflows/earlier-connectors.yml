@@ -1,0 +1,35 @@
+name: Earlier connectors
+
+# Every release's connector tests against this server (IOF-110), with
+# scripts/check-earlier-connectors.sh. check.yml calls it on every change request, since
+# any change to the server can break an earlier connector, and release.yml calls it
+# before it releases. Docker runs the MQTT example connector's broker.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  earlier-connectors:
+    name: Earlier connectors
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      # The tags name the releases.
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      # A release's conformance tests check the reports they build with the cddl tool.
+      - name: Cache cddl
+        id: cddl-cache
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cargo/bin/cddl
+          key: cddl-0.10.7-${{ runner.os }}
+      - name: Install cddl
+        if: steps.cddl-cache.outputs.cache-hit != 'true'
+        run: cargo install cddl --version 0.10.7 --locked
+      - name: Run each release's connector tests
+        run: scripts/check-earlier-connectors.sh

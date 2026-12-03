@@ -8,7 +8,9 @@ name: Check
 # (scripts/check-zephyr.sh and scripts/test-footprint.sh) in Zephyr's CI image, and the Image job its server image
 # and release archive part (scripts/check-image.sh and scripts/test-release-build.sh)
 # and the install and connector guides (scripts/test-guides.sh), and the End to end job
-# its end-to-end test (scripts/test-end-to-end.sh), at the same time.
+# its end-to-end test (scripts/test-end-to-end.sh), and the Earlier connectors job
+# each release's connector tests against the current server
+# (scripts/check-earlier-connectors.sh), at the same time.
 
 on:
   pull_request:
@@ -71,6 +73,7 @@ jobs:
           IOF_ZEPHYR_CHECKED_ELSEWHERE: the Zephyr job
           IOF_IMAGE_CHECKED_ELSEWHERE: the Image job
           IOF_END_TO_END_CHECKED_ELSEWHERE: the End to end job
+          IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE: the Earlier connectors job
         run: scripts/check.sh
 
   zephyr:
@@ -176,6 +179,12 @@ jobs:
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
           scripts/test-end-to-end.sh
+
+  # Every release's connector tests against this server (IOF-110). It runs on every
+  # change request, since any change to the server can break an earlier connector.
+  earlier-connectors:
+    name: Earlier connectors
+    uses: ./.github/workflows/earlier-connectors.yml
 
   image:
     name: Image

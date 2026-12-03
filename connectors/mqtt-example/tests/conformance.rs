@@ -1,7 +1,9 @@
 //! The connector passes the conformance suite against an unchanged `iof-server`, with its
 //! devices and the connector talking through a Mosquitto broker in a container (IOF-82).
 //! It needs Docker, so it is ignored by default; scripts/check.sh runs it when Docker is
-//! running and in CI.
+//! running and in CI. The server is the one built from server/, or the one
+//! IOF_CONFORMANCE_SERVER_PROGRAM names, which is how scripts/check-earlier-connectors.sh
+//! runs a release's connector against a newer server (IOF-110).
 
 mod common;
 
@@ -35,7 +37,8 @@ fn build(workspace: &str, bin: &str) -> PathBuf {
 #[test]
 #[ignore = "needs Docker"]
 fn passes_the_conformance_suite() {
-    let server = build("../../server", "iof-server");
+    let server = std::env::var_os("IOF_CONFORMANCE_SERVER_PROGRAM")
+        .map_or_else(|| build("../../server", "iof-server"), PathBuf::from);
     let suite = build("../conformance", "iof-conformance");
     let broker = Broker::start();
     let output = Command::new(suite)
