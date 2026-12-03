@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "iof/key.h"
 #include "iof/platform.h"
 
 /* The outcome of a check. A refusal's value is its reason-* rule in protocol/iof.cddl. */
@@ -18,12 +19,6 @@ enum iof_set_outcome {
     IOF_SET_REFUSED_TOO_LARGE = 4,
     IOF_SET_REFUSED_VERSION = 5,
     IOF_SET_REFUSED_MALFORMED = 6,
-};
-
-/* A public key the firmware holds: its key ID and its P-256 point, 65 bytes uncompressed. */
-struct iof_key {
-    uint64_t id;
-    const uint8_t *point;
 };
 
 /* What the device knows when a set arrives. */
@@ -52,5 +47,27 @@ struct iof_set {
 enum iof_set_outcome iof_set_check(const struct iof_platform *platform,
                                    const struct iof_set_rules *rules,
                                    const uint8_t *message, size_t len, struct iof_set *set);
+
+/* What an accepted set says about one flag. */
+struct iof_set_flag {
+    /* The set lists the flag under key 3. */
+    bool listed;
+    /* The set names the flag as killed under key 4. */
+    bool killed;
+    /* The flag has no limits, or one of them matches the firmware version. */
+    bool in_limits;
+    /* The revert number the set retries, when `has_retry`. */
+    bool has_retry;
+    uint64_t retry;
+};
+
+/* Fills `flag` with what `set`, accepted by iof_set_check and its payload still in
+ * place, says about the flag `name` on firmware `version` (protocol v1.1, Flag set). A
+ * limit given as text matches only that exact version; a range matches only a version
+ * of three dot-separated runs of digits, each end included. When the set lists a name
+ * twice, the first entry counts. Returns false, with nothing listed, if the payload
+ * can't be read. */
+bool iof_set_flag_find(const struct iof_set *set, const char *name, const char *version,
+                       struct iof_set_flag *flag);
 
 #endif

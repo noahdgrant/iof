@@ -10,6 +10,12 @@
 
 #include "fake_hwinfo.h"
 
+void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
+{
+	ARG_UNUSED(flag);
+	ARG_UNUSED(reason);
+}
+
 void iof_app_restart_pending(enum iof_flag flag, enum iof_reason reason)
 {
 	ARG_UNUSED(flag);
@@ -17,7 +23,15 @@ void iof_app_restart_pending(enum iof_flag flag, enum iof_reason reason)
 }
 
 static struct iof_platform platform;
-static const struct iof_config config = {.platform = &platform};
+static const uint8_t point[65] = {0x04};
+static const struct iof_key key = {.id = 1, .point = point};
+static const struct iof_config config = {
+	.platform = &platform,
+	.device_id = "d",
+	.firmware_version = "1.0.0",
+	.keys = &key,
+	.key_count = 1,
+};
 
 static void before(void *fixture)
 {

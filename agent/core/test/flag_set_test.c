@@ -1,6 +1,7 @@
 /* The flag set check, case by case, with a platform whose signature check the test
  * sets (IOF-36 to IOF-38, IOF-90, IOF-111). The shared vectors run in
- * flag_set_vector_test.c. Takes the path of protocol/iof.cddl. */
+ * flag_set_vector_test.c. Then what an accepted set says about one flag. Takes the path
+ * of protocol/iof.cddl. */
 #include <stdlib.h>
 
 #include "check.h"
@@ -365,6 +366,79 @@ static void test_refuses_a_set_too_large(void)
     CHECK(iof_set_check(&verify.platform, &rules, message, len, &set) == IOF_SET_ACCEPTED);
 }
 
+/* What a set with `payload_hex`, signed with key 1 and accepted, says about flag
+ * `name` on firmware `version`. */
+static struct iof_set_flag find(const char *payload_hex, const char *name, const char *version)
+{
+    uint8_t payload[256], message[512];
+    size_t len = cose_wrap(message, esp256_kid_1, sizeof esp256_kid_1, payload,
+                           hex(payload_hex, payload));
+    struct iof_set_rules rules = rules_for(&key_1, 1);
+    struct fake_verify verify;
+    struct iof_set set;
+    struct iof_set_flag flag = {true, true, true, true, 99};
+    fake_verify_init(&verify, true);
+    CHECK(iof_set_check(&verify.platform, &rules, message, len, &set) == IOF_SET_ACCEPTED);
+    CHECK(iof_set_flag_find(&set, name, version, &flag));
+    return flag;
+}
+
+/* Key 4 before key 3: the kill still reaches the flag listed after it. */
+static void test_set_flag_find_kill_before_the_flags(void)
+{
+    const char *payload = "a5 00 82 01 00 01 61 64 02 06 04 81 61 61 03 82 a1 00 61 61"
+                          " a1 00 61 62";
+    struct iof_set_flag a = find(payload, "a", "1.0.0");
+    CHECK(a.listed && a.killed && a.in_limits && !a.has_retry);
+    struct iof_set_flag b = find(payload, "b", "1.0.0");
+    CHECK(b.listed && !b.killed && b.in_limits);
+    struct iof_set_flag c = find(payload, "c", "1.0.0");
+    CHECK(!c.listed && !c.killed && !c.in_limits && !c.has_retry);
+}
+
+/* A name listed twice: the first entry counts, in either order. */
+static void test_set_flag_find_first_entry_counts(void)
+{
+    /* "a" limited to "1.0", then "a" with no limits and retrying 7 */
+    struct iof_set_flag f = find("a5 00 82 01 00 01 61 64 02 06 03 82 a2 00 61 61 01 81 63 31"
+                                 " 2e 30 a2 00 61 61 02 07 04 80",
+                                 "a", "2.0");
+    CHECK(f.listed && !f.in_limits && !f.has_retry);
+    /* the same two entries the other way round */
+    f = find("a5 00 82 01 00 01 61 64 02 06 03 82 a2 00 61 61 02 07 a2 00 61 61 01 81 63 31"
+             " 2e 30 04 80",
+             "a", "2.0");
+    CHECK(f.listed && f.in_limits && f.has_retry && f.retry == 7);
+}
+
+/* Keys the agent does not know are skipped, in the set and in a flag entry. */
+static void test_set_flag_find_skips_unknown_keys(void)
+{
+    /* key 6 = [1, 2] in the set; key 9 = {1: 2} in the entry, before its name */
+    struct iof_set_flag f = find("a6 06 82 01 02 00 82 01 00 01 61 64 02 06 03 81 a3 09 a1 01"
+                                 " 02 00 61 61 02 07 04 80",
+                                 "a", "1.0.0");
+    CHECK(f.listed && !f.killed && f.in_limits && f.has_retry && f.retry == 7);
+}
+
+/* A payload cut short reads as nothing listed, so the flag is off. */
+static void test_set_flag_find_payload_cut_short(void)
+{
+    uint8_t payload[256], message[512];
+    size_t len = cose_wrap(message, esp256_kid_1, sizeof esp256_kid_1, payload,
+                           hex("a5 00 82 01 00 01 61 64 02 06 03 81 a1 00 61 61 04 81 61 61",
+                               payload));
+    struct iof_set_rules rules = rules_for(&key_1, 1);
+    struct fake_verify verify;
+    struct iof_set set;
+    struct iof_set_flag flag = {true, true, true, true, 99};
+    fake_verify_init(&verify, true);
+    CHECK(iof_set_check(&verify.platform, &rules, message, len, &set) == IOF_SET_ACCEPTED);
+    set.payload_len--;
+    CHECK(!iof_set_flag_find(&set, "a", "1.0.0", &flag));
+    CHECK(!flag.listed && !flag.killed && !flag.in_limits && !flag.has_retry && flag.retry == 0);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -382,5 +456,9 @@ int main(int argc, char **argv)
     test_refuses_another_device();
     test_refuses_an_older_set();
     test_refuses_a_set_too_large();
+    test_set_flag_find_kill_before_the_flags();
+    test_set_flag_find_first_entry_counts();
+    test_set_flag_find_skips_unknown_keys();
+    test_set_flag_find_payload_cut_short();
     return failures != 0;
 }

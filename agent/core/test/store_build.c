@@ -13,10 +13,13 @@
 #define iof_store_save_set JOIN(BUILD_NAME, save_set)
 #define iof_store_flag_write JOIN(BUILD_NAME, flag_write)
 #define iof_store_report_delivered JOIN(BUILD_NAME, report_delivered)
+#define iof_store_set_max JOIN(BUILD_NAME, set_max)
+#define iof_store_next_revert JOIN(BUILD_NAME, next_revert)
 
 #include "store.c"
 #include "store_build.h"
 
 const struct store_build BUILD_NAME = {
     iof_store_start, iof_store_save_set, iof_store_flag_write, iof_store_report_delivered,
+    iof_store_set_max,
 };

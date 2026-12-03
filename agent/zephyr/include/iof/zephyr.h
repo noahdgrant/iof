@@ -7,7 +7,7 @@
  * - every setting in agent/zephyr/Kconfig that has no default, such as the retained
  *   memory, storage and receive buffer sizes and the contact limit;
  * - its flag list, named to the build as IOF_FLAGS_HEADER (see iof/flags.h), and
- *   iof_app_restart_pending when it declares a restart flag. */
+ *   iof_app_flag_changed, and iof_app_restart_pending when it declares a restart flag. */
 #ifndef IOF_ZEPHYR_H
 #define IOF_ZEPHYR_H
 

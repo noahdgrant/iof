@@ -15,6 +15,7 @@
 /* This test's own build of store.c. */
 static const struct store_build main_build = {
     iof_store_start, iof_store_save_set, iof_store_flag_write, iof_store_report_delivered,
+    iof_store_set_max,
 };
 
 static bool signature_valid = true;
@@ -848,6 +849,57 @@ static void test_refuses_what_it_cannot_store(void)
     iof_linux_free(d.port);
 }
 
+/* The largest set is the smaller of a slot and the receive buffer (IOF-51, IOF-52). */
+static void test_largest_set(void)
+{
+    CHECK(main_build.set_max() == 256);    /* a 256-byte slot, a 512-byte buffer */
+    CHECK(small_buffer.set_max() == 128);  /* a 256-byte slot, a 128-byte buffer */
+}
+
+/* Revert numbers start at 1 and rise by one, across restarts and across a clearing for
+ * other damage, so a retry names one revert. A damaged counter is cleared with the rest. */
+static void test_revert_numbers(void)
+{
+    struct device d;
+    struct iof_held held;
+    uint32_t n = 0;
+    device_new(&d, 128);
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
+    CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 1);
+    CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 2);
+    iof_linux_power_on(d.port);
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
+    CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 3);
+
+    /* A number whose save fails is still given, and not again before a restart. */
+    iof_linux_cut_power_at_write(d.port, 1, false);
+    CHECK(iof_store_next_revert(&n) == IOF_STORE_ERR_IO && n == 4);
+    CHECK(iof_store_next_revert(&n) == IOF_STORE_ERR_IO && n == 5);
+    iof_linux_power_on(d.port);
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
+    CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 4);
+
+    /* Damage elsewhere clears the store but keeps the counter. */
+    CHECK(save(9, 200) == IOF_STORE_OK);
+    iof_linux_power_on(d.port);
+    damage(&d, 0x0001, 0x0001, FLIP_BYTE); /* the commit record */
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_DAMAGED);
+    CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 5);
+
+    /* A damaged counter is damage: the store is cleared and numbers start again. */
+    iof_linux_power_on(d.port);
+    damage(&d, 0x0002, 0x0002, FLIP_BYTE);
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_DAMAGED);
+    CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 1);
+
+    /* A store that has not started gives none. */
+    iof_linux_cut_power_at_write(d.port, 1, false);
+    CHECK(iof_store_next_revert(&n) == IOF_STORE_ERR_IO);
+    CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_ERR_IO);
+    CHECK(iof_store_next_revert(&n) == IOF_STORE_ERR_CONFIG);
+    iof_linux_free(d.port);
+}
+
 int main(void)
 {
     test_first_start_holds_nothing();
@@ -868,5 +920,7 @@ int main(void)
     test_a_firmware_update_that_changes_the_sizes();
     test_rewriting_an_undeclared_record_under_a_longer_version();
     test_refuses_what_it_cannot_store();
+    test_largest_set();
+    test_revert_numbers();
     return failures != 0;
 }

@@ -5,7 +5,10 @@
 
 #include <stdbool.h>
 
+#include <stddef.h>
+
 #include "iof/flags.h"
+#include "iof/key.h"
 #include "iof/platform.h"
 
 #ifndef IOF_FLAGS_HEADER
@@ -15,20 +18,38 @@
 
 struct iof_config {
     const struct iof_platform *platform;
+    /* The device ID that a flag set must name. */
+    const char *device_id;
+    /* The running firmware's version, matched against each flag's limits. */
+    const char *firmware_version;
+    /* The public keys a flag set may be signed with: at least one. */
+    const struct iof_key *keys;
+    size_t key_count;
 };
 
-/* iof_init returns 0 or one of these. */
-enum { IOF_ERR_CONFIG = -1 };
+/* iof_init and iof_core_receive return 0 or one of these. */
+enum { IOF_ERR_CONFIG = -1, IOF_ERR_STORE = -2 };
 
-/* Starts the agent. Fails with IOF_ERR_CONFIG when config or its platform is
- * missing or incomplete; every flag then stays off. */
+/* Starts the agent: loads the held set and the flag states, and publishes the values
+ * firmware reads, restart flags included (protocol v1.1, Flag states). Fails with
+ * IOF_ERR_CONFIG when config, its platform or a field is missing or incomplete, or a
+ * flag's record can't fit the storage, and with IOF_ERR_STORE when the store can't be
+ * read; every flag then stays off. Calls no firmware function. */
 int iof_init(const struct iof_config *config);
 
-/* Whether the flag is on. Off before iof_init and until a valid flag set turns it on. */
+/* Whether the flag is on. Off before iof_init and until a valid flag set turns it on.
+ * A restart flag keeps the value it had at start until the next start. */
 bool iof_flag_is_on(enum iof_flag flag);
 
-/* The firmware's verdict on a flag on trial. Ignored unless the flag is on trial. */
+/* The firmware's verdict on a flag on trial. Ignored unless the flag is on trial, and
+ * confirm is ignored while a restart flag waits for a restart to turn on. A failure
+ * reverts the flag: off at once for a live flag, from the next start for a restart flag. */
 void iof_flag_confirm(enum iof_flag flag);
 void iof_flag_fail(enum iof_flag flag);
+
+/* The firmware defines this. The agent calls it when a live flag turns on or off while
+ * the firmware runs, with the reason, after the change is published and outside the
+ * agent's lock, so it may call the agent. */
+void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason);
 
 #endif

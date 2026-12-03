@@ -17,6 +17,17 @@ add_executable(core_firmware_interface_test test/firmware_interface_test.c)
 target_link_libraries(core_firmware_interface_test PRIVATE iof_core iof_linux iof_test_support)
 add_test(NAME core_firmware_interface COMMAND core_firmware_interface_test)
 
+# The flag state machine, through the firmware interface and iof_core_receive. It
+# reaches into src only for flag_set_support.h, which builds the sets it sends.
+add_executable(core_state_test test/state_test.c)
+target_include_directories(core_state_test PRIVATE src)
+# It signs with cose_wrap and checks signatures with its own stand-in, which accepts
+# every one unless a test says otherwise. The stand-in runs on the Linux port's platform
+# context, so flag_set_support.h's fake signature check, which needs its own, is unused.
+target_compile_options(core_state_test PRIVATE -Wno-unused-function)
+target_link_libraries(core_state_test PRIVATE iof_core iof_linux iof_test_support)
+add_test(NAME core_state COMMAND core_state_test)
+
 # The flag set check (src/flag_set.h is inside the core, so its tests reach into src).
 set(iof_protocol ${CMAKE_CURRENT_SOURCE_DIR}/../../protocol)
 set(iof_vectors ${iof_protocol}/vectors)
