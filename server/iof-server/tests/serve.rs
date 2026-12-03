@@ -3,14 +3,12 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::sync::Arc;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_iof-server");
-
-/// `serve` does not open the signer yet, so its key file need not exist.
-const SIGNER: &str = "[signer]\nkind = \"file\"\npath = \"signing.pem\"\nkey_id = 1\n";
 
 struct Workspace {
     dir: tempfile::TempDir,
@@ -41,11 +39,25 @@ impl Workspace {
     fn config_with_edge(&self, extra: &str, edge: &str) -> PathBuf {
         let path = self.path("iof.toml");
         let body = format!(
-            "listen = \"127.0.0.1:0\"\ndatabase = \"{}\"\nmax_body_bytes = 100\n{edge}{extra}{SIGNER}",
-            self.path("iof.db").display()
+            "listen = \"127.0.0.1:0\"\ndatabase = \"{}\"\nmax_body_bytes = 100\n{edge}{extra}{}",
+            self.path("iof.db").display(),
+            self.signer()
         );
         std::fs::write(&path, body).unwrap();
         path
+    }
+
+    /// The `[signer]` table for a key file holding the shared test key 1, which `serve`
+    /// opens before it listens.
+    fn signer(&self) -> String {
+        let key = self.path("signing.pem");
+        let vectors = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../protocol/vectors/keys");
+        std::fs::copy(vectors.join("key-1-private.pem"), &key).unwrap();
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+        format!(
+            "[signer]\nkind = \"file\"\npath = \"{}\"\nkey_id = 1\n",
+            key.display()
+        )
     }
 
     /// A self-signed certificate for 127.0.0.1, written as the operator's PEM files.
@@ -609,4 +621,23 @@ fn lifting_a_kill_follows_restore_on_lift_in_the_config() {
         [("new-radio".to_owned(), "all".to_owned(), "on".to_owned())]
     );
     assert_eq!(cleared, []);
+}
+
+#[test]
+fn it_will_not_start_with_a_key_file_others_can_read() {
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\n");
+    let key = workspace.path("signing.pem");
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o644)).unwrap();
+
+    let output = run(&[Path::new("serve"), &config]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "iof-server: the key file {} can be read by others than its owner; run chmod 600 on it\n",
+            key.display()
+        )
+    );
 }

@@ -1,0 +1,547 @@
+//! A check-in, as the connector call makes it: the report is applied, the device is
+//! resolved, a set is built and signed only when its content changed or a full report was
+//! requested, and the stored set is returned until the device holds or refuses it.
+
+use std::os::unix::fs::PermissionsExt;
+
+use p256::ecdsa::signature::Verifier;
+use p256::ecdsa::{Signature, VerifyingKey};
+use sqlx::SqlitePool;
+
+use iof_protocol::flag_set::{Flag, FlagSet, Limit, Version, encode, protected, to_be_signed};
+use iof_protocol::report::{
+    Declared, FlagState, Full, Refusal, RefusalReason, Report, RevertReason, State,
+};
+use iof_protocol::vectors::{self, open_sign1};
+use iof_server::config::SignerConfig;
+use iof_server::database;
+use iof_server::sets::{CheckInError, check_in};
+use iof_server::signer::Signer;
+
+/// The time of the first check-in, in Unix milliseconds.
+const T: i64 = 1_764_547_200_000;
+
+struct Setup {
+    _dir: tempfile::TempDir,
+    database: SqlitePool,
+    signer: Signer,
+}
+
+/// A migrated database and a file signer holding the shared test key 1.
+async fn setup() -> Setup {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("iof.db");
+    database::migrate(&path).await.unwrap();
+    let pool = database::pool(&path).await.unwrap();
+    let key = dir.path().join("signing.pem");
+    std::fs::copy(vectors::path("keys/key-1-private.pem"), &key).unwrap();
+    std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let signer = Signer::open(&SignerConfig::File {
+        path: key,
+        key_id: 1,
+    })
+    .unwrap();
+    Setup {
+        _dir: dir,
+        database: pool,
+        signer,
+    }
+}
+
+impl Setup {
+    async fn check_in(&mut self, report: Option<&Report>, now: i64) -> Option<Vec<u8>> {
+        check_in(&self.database, &self.signer, "d", report, now)
+            .await
+            .unwrap()
+    }
+
+    async fn run(&mut self, sql: &'static str) {
+        sqlx::raw_sql(sql).execute(&self.database).await.unwrap();
+    }
+}
+
+/// The payload of a set, after checking that it is a COSE_Sign1 message whose signature
+/// by test key 1 verifies.
+fn payload(message: &[u8]) -> Vec<u8> {
+    let (header, payload, signature) = open_sign1(message);
+    let signature = Signature::from_slice(&signature).unwrap();
+    assert_eq!(header, protected(1));
+    let point = vectors::read("keys/key-1-public.hex");
+    VerifyingKey::from_sec1_bytes(&point)
+        .unwrap()
+        .verify(&to_be_signed(&header, &payload), &signature)
+        .unwrap();
+    payload
+}
+
+/// A set for device `d` with number `number` and nothing listed.
+fn set(number: i64) -> FlagSet {
+    FlagSet {
+        device_id: "d".to_owned(),
+        number: number as u64,
+        flags: Vec::new(),
+        killed: Vec::new(),
+        full_report: false,
+    }
+}
+
+fn on(name: &str) -> Flag {
+    Flag {
+        name: name.to_owned(),
+        limits: Vec::new(),
+        retry: None,
+    }
+}
+
+/// A full report from `d`: firmware 1.0.0 on revision r1, declaring `a` and `b`,
+/// holding `held` and key 1.
+fn full(sequence: u64, held: Option<u64>) -> Report {
+    Report {
+        version: (1, 0),
+        device_id: "d".to_owned(),
+        sequence,
+        held_set: held,
+        full: Some(Full {
+            firmware_version: "1.0.0".to_owned(),
+            hardware_revision: "r1".to_owned(),
+            declared: vec![
+                Declared {
+                    name: "a".to_owned(),
+                    restart: false,
+                },
+                Declared {
+                    name: "b".to_owned(),
+                    restart: false,
+                },
+            ],
+        }),
+        states: Vec::new(),
+        refusal: None,
+        key_ids: Some(vec![1]),
+    }
+}
+
+/// A changes-only report from `d` that says it holds `held`.
+fn holds(sequence: u64, held: u64) -> Report {
+    Report {
+        full: None,
+        key_ids: None,
+        held_set: Some(held),
+        ..full(sequence, None)
+    }
+}
+
+/// Flags `a`, `b` and `c` exist, `a` is on for all devices, and `d` has reported in full
+/// and holds the set it was sent at `T`. Returns that set's number.
+async fn settled(setup: &mut Setup) -> i64 {
+    setup
+        .run(
+            "INSERT INTO flags (name, created_at) VALUES ('a', 1), ('b', 1), ('c', 1);
+             INSERT INTO settings VALUES ('a', 'all', '', 'on');",
+        )
+        .await;
+    let sent = setup.check_in(Some(&full(1, None)), T).await.unwrap();
+    assert_eq!(
+        payload(&sent),
+        encode(&FlagSet {
+            flags: vec![on("a")],
+            ..set(T)
+        })
+    );
+    assert_eq!(setup.check_in(Some(&holds(2, T as u64)), T + 1).await, None);
+    T
+}
+
+#[tokio::test]
+async fn a_new_device_gets_an_empty_set_that_asks_for_a_full_report() {
+    let mut setup = setup().await;
+
+    let sent = setup.check_in(None, T).await.unwrap();
+
+    let expected = FlagSet {
+        full_report: true,
+        ..set(T)
+    };
+    assert_eq!(payload(&sent), encode(&expected));
+}
+
+/// IOF-113, IOF-19: the same set, not a new one, until the device holds it.
+#[tokio::test]
+async fn the_stored_set_is_offered_again_until_the_device_holds_it() {
+    let mut setup = setup().await;
+    let first = setup.check_in(None, T).await.unwrap();
+
+    let second = setup.check_in(None, T + 1000).await.unwrap();
+    let third = setup.check_in(Some(&full(1, None)), T + 2000).await;
+
+    assert_eq!(second, first);
+    // The full report ends the request, and the device declares no flag that exists, so
+    // the content is unchanged and the set still unheld.
+    assert_eq!(third, Some(first.clone()));
+    assert_eq!(
+        setup.check_in(Some(&holds(2, T as u64)), T + 3000).await,
+        None
+    );
+}
+
+/// IOF-19: once the device holds the set and nothing changed, a check-in returns nothing.
+#[tokio::test]
+async fn nothing_is_returned_while_nothing_changed() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+
+    let idle = [
+        setup.check_in(None, T + 1000).await,
+        setup.check_in(Some(&holds(3, T as u64)), T + 2000).await,
+    ];
+
+    assert_eq!(idle, [None, None]);
+}
+
+/// IOF-15: changes made while the device was away arrive as one set with the last state.
+#[tokio::test]
+async fn a_device_that_missed_changes_gets_the_current_set() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run("INSERT INTO settings VALUES ('b', 'all', '', 'on')")
+        .await;
+    setup
+        .run("UPDATE settings SET value = 'off' WHERE flag = 'b'")
+        .await;
+    setup
+        .run("INSERT INTO settings VALUES ('b', 'device', 'd', 'on'), ('c', 'device', 'd', 'on')")
+        .await;
+
+    let sent = setup.check_in(None, T + 5000).await.unwrap();
+
+    let expected = FlagSet {
+        flags: vec![on("a"), on("b")],
+        ..set(T + 5000)
+    };
+    // `c` is set on but `d` does not declare it, so it is left out.
+    assert_eq!(payload(&sent), encode(&expected));
+}
+
+/// A set is built only when its content changed: a change undone before the device
+/// checks in signs nothing.
+#[tokio::test]
+async fn a_change_undone_before_the_check_in_builds_no_set() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run("INSERT INTO settings VALUES ('b', 'device', 'd', 'on')")
+        .await;
+    setup.run("DELETE FROM settings WHERE flag = 'b'").await;
+
+    assert_eq!(setup.check_in(None, T + 5000).await, None);
+}
+
+/// IOF-35: a kill is in the device's next set, and the flag is no longer listed on.
+#[tokio::test]
+async fn a_killed_flag_is_off_in_the_next_set() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run("INSERT INTO kills VALUES ('a', 'alice', 2)")
+        .await;
+
+    let sent = setup.check_in(None, T + 5000).await.unwrap();
+
+    let expected = FlagSet {
+        killed: vec!["a".to_owned()],
+        ..set(T + 5000)
+    };
+    assert_eq!(payload(&sent), encode(&expected));
+}
+
+/// IOF-126: an operator's request for a full report builds a new set with the same
+/// content, once.
+#[tokio::test]
+async fn a_full_report_request_builds_one_new_set_that_carries_it() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run("UPDATE devices SET full_report_requested = 1")
+        .await;
+
+    let sent = setup.check_in(None, T + 5000).await.unwrap();
+    let again = setup.check_in(None, T + 6000).await.unwrap();
+
+    let expected = FlagSet {
+        flags: vec![on("a")],
+        full_report: true,
+        ..set(T + 5000)
+    };
+    assert_eq!(payload(&sent), encode(&expected));
+    assert_eq!(again, sent);
+}
+
+/// A full report that ends the request does not build a set just to drop the request.
+#[tokio::test]
+async fn the_full_report_that_answers_a_request_builds_no_set() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run("UPDATE devices SET full_report_requested = 1")
+        .await;
+    setup.check_in(None, T + 5000).await.unwrap();
+
+    let answered = setup
+        .check_in(Some(&full(3, Some((T + 5000) as u64))), T + 6000)
+        .await;
+
+    assert_eq!(answered, None);
+}
+
+/// IOF-126: a request for a full report reaches a device that already holds a set asking
+/// for one, as a new set, since the device answered the one it holds.
+#[tokio::test]
+async fn a_full_report_request_reaches_a_device_holding_a_set_that_asked_for_one() {
+    let mut setup = setup().await;
+    setup.check_in(None, T).await.unwrap();
+    assert_eq!(
+        setup
+            .check_in(Some(&full(1, Some(T as u64))), T + 1000)
+            .await,
+        None
+    );
+    setup
+        .run("UPDATE devices SET full_report_requested = 1")
+        .await;
+
+    let sent = setup.check_in(None, T + 2000).await;
+
+    let expected = FlagSet {
+        full_report: true,
+        ..set(T + 2000)
+    };
+    assert_eq!(sent.map(|sent| payload(&sent)), Some(encode(&expected)));
+}
+
+/// IOF-19: a refused set that carries a request for a full report is not built again with
+/// the same content, which the device would refuse again. The request waits for the next
+/// set the content needs, and goes with it.
+#[tokio::test]
+async fn a_refused_set_carrying_a_request_is_not_rebuilt_until_the_content_changes() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run("UPDATE devices SET full_report_requested = 1")
+        .await;
+    setup.check_in(None, T + 1000).await.unwrap();
+    let mut refusal = holds(3, T as u64);
+    refusal.refusal = Some(Refusal {
+        set: (T + 1000) as u64,
+        reason: RefusalReason::TooLarge,
+    });
+
+    let refused = setup.check_in(Some(&refusal), T + 2000).await;
+    let later = setup.check_in(None, T + 3000).await;
+    setup
+        .run("INSERT INTO settings VALUES ('b', 'all', '', 'on')")
+        .await;
+    let changed = setup.check_in(None, T + 4000).await;
+
+    let expected = FlagSet {
+        flags: vec![on("a"), on("b")],
+        full_report: true,
+        ..set(T + 4000)
+    };
+    assert_eq!(
+        (refused, later, changed.map(|sent| payload(&sent))),
+        (None, None, Some(encode(&expected)))
+    );
+}
+
+#[tokio::test]
+async fn a_refused_set_is_not_offered_again() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run("INSERT INTO settings VALUES ('b', 'all', '', 'on')")
+        .await;
+    setup.check_in(None, T + 5000).await.unwrap();
+    let mut refusal = holds(3, T as u64);
+    refusal.refusal = Some(Refusal {
+        set: (T + 5000) as u64,
+        reason: RefusalReason::TooLarge,
+    });
+
+    let refused = setup.check_in(Some(&refusal), T + 6000).await;
+    let later = setup.check_in(None, T + 7000).await;
+
+    assert_eq!((refused, later), (None, None));
+}
+
+/// Set numbers only increase, even when the clock is behind the last one issued.
+#[tokio::test]
+async fn a_set_number_follows_the_last_when_the_clock_is_behind() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run("INSERT INTO settings VALUES ('b', 'all', '', 'on')")
+        .await;
+
+    let sent = setup.check_in(None, T - 60_000).await.unwrap();
+
+    let expected = FlagSet {
+        flags: vec![on("a"), on("b")],
+        ..set(T + 1)
+    };
+    assert_eq!(payload(&sent), encode(&expected));
+}
+
+/// The set carries a flag's firmware limits and its retry, and leaves out a flag outside
+/// its hardware limits and one the device reverted without a retry.
+#[tokio::test]
+async fn limits_retries_and_reverts_reach_the_set() {
+    let mut setup = setup().await;
+    setup
+        .run(
+            "INSERT INTO flags (name, created_at) VALUES ('a', 1), ('b', 1), ('c', 1), ('e', 1);
+             INSERT INTO settings VALUES ('a', 'all', '', 'on'), ('b', 'all', '', 'on'),
+                 ('c', 'all', '', 'on'), ('e', 'all', '', 'on');
+             INSERT INTO flag_limits (flag, kind, value) VALUES ('a', 'firmware_exact', '0.9.0-rc1');
+             INSERT INTO flag_limits (flag, kind, range_min, range_max)
+                 VALUES ('a', 'firmware_range', '1.0.0', NULL),
+                        ('a', 'firmware_range', NULL, '0.5.0');
+             INSERT INTO flag_limits (flag, kind, value) VALUES ('c', 'hardware', 'r2');",
+        )
+        .await;
+    let mut report = full(1, None);
+    report.full.as_mut().unwrap().declared = ["a", "b", "c", "e"]
+        .map(|name| Declared {
+            name: name.to_owned(),
+            restart: false,
+        })
+        .to_vec();
+    let revert = |name: &str, number| State {
+        name: name.to_owned(),
+        state: FlagState::Reverted,
+        waiting_for_restart: false,
+        revert_reason: Some(RevertReason::Failure),
+        revert_number: Some(number),
+    };
+    report.states = vec![revert("b", 4), revert("e", 5)];
+    setup.check_in(Some(&report), T).await;
+    iof_server::reports::retry(
+        &mut setup.database.acquire().await.unwrap(),
+        "b",
+        Some("d"),
+        "alice",
+        T,
+    )
+    .await
+    .unwrap();
+
+    let sent = setup.check_in(None, T + 1000).await.unwrap();
+
+    let version = |major, minor, patch| Version {
+        major,
+        minor,
+        patch,
+    };
+    let expected = FlagSet {
+        flags: vec![
+            Flag {
+                limits: vec![
+                    Limit::Exact("0.9.0-rc1".to_owned()),
+                    Limit::Range {
+                        min: Some(version(1, 0, 0)),
+                        max: None,
+                    },
+                    Limit::Range {
+                        min: None,
+                        max: Some(version(0, 5, 0)),
+                    },
+                ],
+                ..on("a")
+            },
+            Flag {
+                retry: Some(4),
+                ..on("b")
+            },
+        ],
+        ..set(T + 1000)
+    };
+    assert_eq!(payload(&sent), encode(&expected));
+}
+
+/// A group's setting reaches the devices in it, and any group that sets a flag off wins.
+#[tokio::test]
+async fn group_settings_reach_their_devices() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run(
+            "INSERT INTO groups VALUES ('g1', 1), ('g2', 1), ('g3', 1);
+             INSERT INTO group_devices VALUES ('g1', 'd'), ('g2', 'd'), ('g3', 'other');
+             INSERT INTO settings VALUES ('b', 'group', 'g1', 'on'),
+                 ('a', 'group', 'g1', 'on'), ('a', 'group', 'g2', 'off'),
+                 ('b', 'group', 'g3', 'off');",
+        )
+        .await;
+
+    let sent = setup.check_in(None, T + 5000).await.unwrap();
+
+    let expected = FlagSet {
+        flags: vec![on("b")],
+        ..set(T + 5000)
+    };
+    assert_eq!(payload(&sent), encode(&expected));
+}
+
+/// When no set can be signed, the report is still recorded and the stored set is served.
+#[tokio::test]
+async fn a_signer_failure_serves_the_stored_set() {
+    let mut setup = setup().await;
+    let first = setup.check_in(None, T).await.unwrap();
+    // The device holds only key 2, which the signer does not offer.
+    let mut report = full(1, None);
+    report.key_ids = Some(vec![2]);
+    setup
+        .run(
+            "INSERT INTO flags (name, created_at) VALUES ('a', 1);
+              INSERT INTO settings VALUES ('a', 'all', '', 'on');",
+        )
+        .await;
+
+    let served = setup.check_in(Some(&report), T + 1000).await;
+
+    assert_eq!(served, Some(first));
+    let device = iof_server::reports::device(&mut setup.database.acquire().await.unwrap(), "d")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(device.report_sequence, Some(1));
+}
+
+#[tokio::test]
+async fn a_signer_failure_with_no_stored_set_serves_nothing() {
+    let mut setup = setup().await;
+    let mut report = full(1, None);
+    report.key_ids = Some(vec![2]);
+
+    assert_eq!(setup.check_in(Some(&report), T).await, None);
+}
+
+#[tokio::test]
+async fn a_report_naming_another_device_is_invalid_and_records_nothing() {
+    let setup = setup().await;
+    let mut report = full(1, None);
+    report.device_id = "other".to_owned();
+
+    let result = check_in(&setup.database, &setup.signer, "d", Some(&report), T).await;
+
+    assert_eq!(
+        result,
+        Err(CheckInError::Invalid(
+            "the report names device \"other\", not \"d\"".to_owned()
+        ))
+    );
+    let device = iof_server::reports::device(&mut setup.database.acquire().await.unwrap(), "d")
+        .await
+        .unwrap();
+    assert_eq!(device, None);
+}

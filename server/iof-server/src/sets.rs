@@ -1,0 +1,377 @@
+//! A check-in and the flag set it returns. See "What happens at a check-in" in
+//! `design/server/v1.1.md`.
+//!
+//! A set is built and signed only when the content resolution gives differs from the
+//! content of the last set built for the device, or when a full report is requested and
+//! that set cannot deliver it (IOF-19, IOF-126). The last set is returned at each
+//! check-in until the device reports holding or refusing it (IOF-113).
+
+use std::collections::{HashMap, HashSet};
+
+use sha2::{Digest, Sha256};
+use sqlx::{Connection, Row, SqliteConnection, SqlitePool};
+
+use iof_protocol::flag_set::{self, FlagSet, Limit, Version};
+use iof_protocol::report::Report;
+
+use crate::reports::{self, ApplyError, Device};
+use crate::resolve::{Inputs, Resolution, Setting, resolve};
+use crate::signer::Signer;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CheckInError {
+    /// The report can never be applied, such as one naming another device. The connector
+    /// drops it.
+    Invalid(String),
+    Database(String),
+}
+
+impl From<ApplyError> for CheckInError {
+    fn from(error: ApplyError) -> Self {
+        match error {
+            ApplyError::Invalid(message) => Self::Invalid(message),
+            ApplyError::Database(message) => Self::Database(message),
+        }
+    }
+}
+
+impl From<sqlx::Error> for CheckInError {
+    fn from(error: sqlx::Error) -> Self {
+        Self::Database(error.to_string())
+    }
+}
+
+/// The last set built for a device.
+struct Stored {
+    number: i64,
+    /// The hash of the set as built, numbered 0: see `content_hash`.
+    content_hash: Vec<u8>,
+    bytes: Vec<u8>,
+    refused: bool,
+}
+
+/// The hash `device_sets` keeps of a set: SHA-256 of its payload numbered 0. The request
+/// for a full report is in it, so comparing the hashes of the same content with and
+/// without the request tells both whether the content changed and whether the stored set
+/// asks for a full report.
+fn content_hash(set: &FlagSet, full_report: bool) -> Vec<u8> {
+    let unnumbered = FlagSet {
+        number: 0,
+        full_report,
+        ..set.clone()
+    };
+    Sha256::digest(flag_set::encode(&unnumbered)).to_vec()
+}
+
+/// The set to return: the stored one, unless the device reported holding or refusing it.
+fn offered(stored: Option<Stored>, held_set: Option<u64>) -> Option<Vec<u8>> {
+    stored.and_then(|stored| {
+        let held = held_set == Some(stored.number as u64);
+        (!held && !stored.refused).then_some(stored.bytes)
+    })
+}
+
+/// A set to sign: decided and numbered, with no signature yet.
+struct Pending {
+    set: FlagSet,
+    hash: Vec<u8>,
+    key_ids: Option<Vec<u64>>,
+}
+
+/// Serves one check-in from `device_id` at `now` (Unix milliseconds), with the report it
+/// carries: applies the report, resolves the device, builds and signs a set if the
+/// content changed or a full report is requested that the stored set cannot deliver, and
+/// returns the device's set unless it reported holding or refusing it.
+///
+/// A connection is taken from the pool only to read and write the database, never while the signer is called,
+/// so a slow or failing signer does not hold up other requests. Applying the report,
+/// deciding and numbering the set is one transaction; storing the signed set is another,
+/// which keeps the device's set as it is if another check-in decided later and stored a
+/// set meanwhile.
+///
+/// When the signer fails, the report is still recorded and the last set built is served
+/// as if nothing had changed; the change waits for a later check-in. The failure is
+/// written on stderr. A number reserved for the set that was not built is skipped.
+pub async fn check_in(
+    database: &SqlitePool,
+    signer: &Signer,
+    device_id: &str,
+    report: Option<&Report>,
+    now: i64,
+) -> Result<Option<Vec<u8>>, CheckInError> {
+    let (stored, held_set, pending) = {
+        let mut connection = acquire(database).await?;
+        decide(&mut connection, device_id, report, now).await?
+    };
+    let Some(pending) = pending else {
+        return Ok(offered(stored, held_set));
+    };
+    let signed = match sign(signer, &pending).await {
+        Ok(signed) => signed,
+        Err(error) => {
+            eprintln!("iof-server: cannot build a flag set for device {device_id:?}: {error}");
+            return Ok(offered(stored, held_set));
+        }
+    };
+    let mut connection = acquire(database).await?;
+    if store(&mut connection, &pending, &signed).await? {
+        return Ok(Some(signed.0));
+    }
+    // Another check-in decided later and stored its set: offer that one.
+    let device = reports::device(&mut connection, device_id)
+        .await
+        .map_err(CheckInError::Database)?;
+    let stored = self::stored(&mut connection, device_id).await?;
+    Ok(offered(stored, device.and_then(|device| device.held_set)))
+}
+
+async fn acquire(
+    database: &SqlitePool,
+) -> Result<sqlx::pool::PoolConnection<sqlx::Sqlite>, CheckInError> {
+    database
+        .acquire()
+        .await
+        .map_err(|error| CheckInError::Database(error.to_string()))
+}
+
+/// Applies the report and decides, in one transaction, whether the device needs a new
+/// set. Returns the stored set, the set the device holds, and the set to sign if one is
+/// needed, numbered.
+async fn decide(
+    connection: &mut SqliteConnection,
+    device_id: &str,
+    report: Option<&Report>,
+    now: i64,
+) -> Result<(Option<Stored>, Option<u64>, Option<Pending>), CheckInError> {
+    // IMMEDIATE takes the write lock at once, so two check-ins cannot both read the last
+    // set number and issue the same one.
+    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+    reports::apply(&mut transaction, device_id, report, now).await?;
+    let device = reports::device(&mut transaction, device_id)
+        .await
+        .map_err(CheckInError::Database)?
+        .expect("apply creates the device");
+    let (flags, killed) = content(&mut transaction, &device).await?;
+    let requested = device.full_report_requested;
+    let mut set = FlagSet {
+        device_id: device_id.to_owned(),
+        number: 0,
+        flags,
+        killed,
+        full_report: requested,
+    };
+    let carrying = content_hash(&set, true);
+    let without = content_hash(&set, false);
+    let stored = stored(&mut transaction, device_id).await?;
+    let unchanged = stored.as_ref().is_some_and(|stored| {
+        if requested {
+            // The stored set delivers the request until the device holds it. A refused
+            // set is not built again with the same content, which would be refused
+            // again: the request waits for the next set the content needs.
+            let held = device.held_set == Some(stored.number as u64);
+            stored.content_hash == carrying && !held
+        } else {
+            // Without a request, a stored set that asks for one is still current: the
+            // device's next full report answers it at no cost.
+            stored.content_hash == carrying || stored.content_hash == without
+        }
+    });
+    let pending = if unchanged {
+        None
+    } else {
+        let last: i64 = sqlx::query_scalar("SELECT last_set_number FROM meta")
+            .fetch_one(&mut *transaction)
+            .await?;
+        // Numbers only increase, and keep rising after a restore while the clock is right.
+        let number = (last + 1).max(now);
+        sqlx::query("UPDATE meta SET last_set_number = ?")
+            .bind(number)
+            .execute(&mut *transaction)
+            .await?;
+        set.number = number as u64;
+        Some(Pending {
+            set,
+            hash: if requested { carrying } else { without },
+            key_ids: device.key_ids.clone(),
+        })
+    };
+    transaction.commit().await?;
+    Ok((stored, device.held_set, pending))
+}
+
+/// Picks the key and signs `pending`, giving the COSE_Sign1 message and the key ID.
+async fn sign(signer: &Signer, pending: &Pending) -> Result<(Vec<u8>, i64), String> {
+    let key_id = signer.key_for(pending.key_ids.as_deref()).await?;
+    let key =
+        i64::try_from(key_id).map_err(|_| format!("the key ID {key_id} is too large to store"))?;
+    let payload = flag_set::encode(&pending.set);
+    let header = flag_set::protected(key_id);
+    let signature = signer
+        .sign(key_id, &flag_set::to_be_signed(&header, &payload))
+        .await?;
+    Ok((flag_set::envelope(&header, &payload, &signature), key))
+}
+
+/// Stores the signed set as the device's last set unless a set with a higher number is
+/// stored. Returns whether it was stored.
+async fn store(
+    connection: &mut SqliteConnection,
+    pending: &Pending,
+    (bytes, key): &(Vec<u8>, i64),
+) -> Result<bool, CheckInError> {
+    // Sets are decided one at a time, so the higher number is the later decision and its
+    // content is at least as new: it wins whichever signature comes back first.
+    let done = sqlx::query(
+        "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason)
+         VALUES (?1, ?2, ?3, ?4, ?5, NULL)
+         ON CONFLICT (device_id) DO UPDATE SET number = excluded.number,
+             content_hash = excluded.content_hash, bytes = excluded.bytes,
+             key_id = excluded.key_id, refusal_reason = NULL
+         WHERE excluded.number > device_sets.number",
+    )
+    .bind(&pending.set.device_id)
+    .bind(pending.set.number as i64)
+    .bind(&pending.hash)
+    .bind(bytes)
+    .bind(key)
+    .execute(connection)
+    .await?;
+    Ok(done.rows_affected() == 1)
+}
+
+async fn stored(
+    connection: &mut SqliteConnection,
+    device_id: &str,
+) -> Result<Option<Stored>, CheckInError> {
+    let row = sqlx::query(
+        "SELECT number, content_hash, bytes, refusal_reason IS NOT NULL AS refused
+         FROM device_sets WHERE device_id = ?",
+    )
+    .bind(device_id)
+    .fetch_optional(connection)
+    .await?;
+    Ok(row.map(|row| Stored {
+        number: row.get("number"),
+        content_hash: row.get("content_hash"),
+        bytes: row.get("bytes"),
+        refused: row.get("refused"),
+    }))
+}
+
+/// The desired content of the device's set: the flags listed on, ordered by name, and
+/// the names of killed flags. Only flags the device declared and IoF has are resolved.
+async fn content(
+    connection: &mut SqliteConnection,
+    device: &Device,
+) -> Result<(Vec<flag_set::Flag>, Vec<String>), CheckInError> {
+    let declared: HashSet<&str> = device
+        .declared
+        .iter()
+        .flatten()
+        .map(|flag| flag.name.as_str())
+        .collect();
+    let flags: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT f.name, k.flag IS NOT NULL FROM flags f LEFT JOIN kills k ON k.flag = f.name
+         ORDER BY f.name",
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut hardware: HashMap<String, Vec<String>> = HashMap::new();
+    let mut firmware: HashMap<String, Vec<Limit>> = HashMap::new();
+    let limits: Vec<LimitRow> = sqlx::query_as(
+        "SELECT flag, kind, value, range_min, range_max FROM flag_limits ORDER BY id",
+    )
+    .fetch_all(&mut *connection)
+    .await?;
+    for (flag, kind, value, min, max) in limits {
+        match kind.as_str() {
+            "hardware" => hardware
+                .entry(flag)
+                .or_default()
+                .push(value.unwrap_or_default()),
+            "firmware_exact" => firmware
+                .entry(flag)
+                .or_default()
+                .push(Limit::Exact(value.unwrap_or_default())),
+            _ => {
+                let range = Limit::Range {
+                    min: end(&flag, min)?,
+                    max: end(&flag, max)?,
+                };
+                firmware.entry(flag).or_default().push(range);
+            }
+        }
+    }
+    let mut settings: HashMap<String, Inputs> = HashMap::new();
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT flag, scope, value FROM settings
+         WHERE scope = 'all' OR (scope = 'device' AND scope_id = ?1)
+            OR (scope = 'group' AND scope_id IN
+                (SELECT group_name FROM group_devices WHERE device_id = ?1))",
+    )
+    .bind(&device.id)
+    .fetch_all(connection)
+    .await?;
+    for (flag, scope, value) in rows {
+        let value = if value == "on" {
+            Setting::On
+        } else {
+            Setting::Off
+        };
+        let inputs = settings.entry(flag).or_default();
+        match scope.as_str() {
+            "all" => inputs.all_devices_setting = Some(value),
+            "device" => inputs.device_setting = Some(value),
+            _ => inputs.group_settings.push(value),
+        }
+    }
+    let mut on = Vec::new();
+    let mut killed = Vec::new();
+    for (name, is_killed) in flags {
+        let reported = device.flags.iter().find(|flag| flag.name == name);
+        let firmware_limits = firmware.remove(&name).unwrap_or_default();
+        let inputs = Inputs {
+            declared: declared.contains(name.as_str()),
+            killed: is_killed,
+            hardware_limits: hardware.remove(&name).unwrap_or_default(),
+            hardware_revision: device.hardware_revision.clone(),
+            reverted_without_retry: reported.is_some_and(|flag| flag.reverted_without_retry),
+            firmware_limits: firmware_limits.clone(),
+            firmware_version: device.firmware_version.clone(),
+            ..settings.remove(&name).unwrap_or_default()
+        };
+        let resolution = resolve(&inputs);
+        if resolution == Resolution::Killed {
+            killed.push(name);
+        } else if resolution.listed_on() {
+            on.push(flag_set::Flag {
+                limits: firmware_limits,
+                retry: reported.and_then(|flag| flag.retry),
+                name,
+            });
+        }
+    }
+    Ok((on, killed))
+}
+
+/// A row of `flag_limits`: flag, kind, value, range start and range end.
+type LimitRow = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+/// One end of a stored firmware range. An end that is not major.minor.patch is refused
+/// rather than read as open, which would widen the range.
+fn end(flag: &str, text: Option<String>) -> Result<Option<Version>, CheckInError> {
+    text.map(|text| {
+        Version::parse(&text).ok_or_else(|| {
+            CheckInError::Database(format!(
+                "flag {flag:?} has the firmware range end {text:?}, which is not major.minor.patch"
+            ))
+        })
+    })
+    .transpose()
+}

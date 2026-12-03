@@ -2,7 +2,7 @@
 //! the firmware and hardware limits, each as a table of literal cases.
 
 use Setting::{Off, On};
-use iof_server::resolve::{FirmwareLimit, Inputs, Level, Resolution, Setting, Version, resolve};
+use iof_server::resolve::{Inputs, Level, Limit, Resolution, Setting, Version, resolve};
 
 fn version(major: u64, minor: u64, patch: u64) -> Version {
     Version {
@@ -12,15 +12,15 @@ fn version(major: u64, minor: u64, patch: u64) -> Version {
     }
 }
 
-fn range(min: Option<(u64, u64, u64)>, max: Option<(u64, u64, u64)>) -> FirmwareLimit {
-    FirmwareLimit::Range {
+fn range(min: Option<(u64, u64, u64)>, max: Option<(u64, u64, u64)>) -> Limit {
+    Limit::Range {
         min: min.map(|(a, b, c)| version(a, b, c)),
         max: max.map(|(a, b, c)| version(a, b, c)),
     }
 }
 
-fn exact(text: &str) -> FirmwareLimit {
-    FirmwareLimit::Exact(text.to_owned())
+fn exact(text: &str) -> Limit {
+    Limit::Exact(text.to_owned())
 }
 
 /// The device's own setting, its groups' settings, all devices' setting, and the result.
@@ -204,7 +204,7 @@ fn hardware_limits() {
 
 /// A flag's firmware limits, the device's version, and whether it is inside them. An empty
 /// list is no firmware limit.
-type FirmwareCase = (Vec<FirmwareLimit>, Option<&'static str>, bool);
+type FirmwareCase = (Vec<Limit>, Option<&'static str>, bool);
 
 /// IOF-78, IOF-79, IOF-98, IOF-99: a flag set on is outside its firmware limits unless one
 /// limit matches the device's version.
