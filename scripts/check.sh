@@ -4,9 +4,9 @@
 # schema, that the agent core's calls match the newest protocol design, then builds and
 # tests the C agent core, the Zephyr package when a Zephyr
 # workspace is present, the Rust code under server/ and its dependencies' licences, the
-# connector conformance suite, the Leshan connector, the Python example connector, and
-# the server image, the release archive and the install and connector guides when Docker
-# is running.
+# connector conformance suite, the Leshan connector, the Python example connector, the
+# end-to-end test when a Zephyr workspace is present, and the server image, the release
+# archive and the install and connector guides when Docker is running.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
@@ -136,3 +136,19 @@ fi
   esac
   ./mvnw --batch-mode --no-transfer-progress verify
 )
+
+# The end-to-end test: the agent on native_sim, the Leshan connector and the server, on
+# LwM2M 1.0 and 1.1, dropping each message in turn (IOF-47, IOF-49). It needs a Zephyr
+# workspace as the Zephyr package does. CI runs it in its own job, the End to end job in
+# .github/workflows/check.yml, so the Check job sets IOF_END_TO_END_CHECKED_ELSEWHERE.
+# Anywhere else in CI, a missing workspace fails.
+if [ -n "${ZEPHYR_BASE:-}" ]; then
+  scripts/test-end-to-end.sh
+elif [ -n "${IOF_END_TO_END_CHECKED_ELSEWHERE:-}" ]; then
+  echo "End-to-end test run by: $IOF_END_TO_END_CHECKED_ELSEWHERE"
+elif [ -n "${CI:-}" ]; then
+  echo "ZEPHYR_BASE is not set, so CI would not run the end-to-end test (see scripts/check.sh)" >&2
+  exit 1
+else
+  echo "End-to-end test not run: ZEPHYR_BASE is not set (see scripts/zephyr-workspace.sh)"
+fi

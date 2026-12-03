@@ -19,7 +19,7 @@ Most of the code is not written yet, so a unit usually changes documents or adds
 - **Agent core**: `scripts/check.sh` already runs a plain CMake build and test on Linux (`cmake -S agent -B <dir>`), with the Linux test platform. The platform can cut power at any storage write and force a crash, so use it to show that a set applies whole or not at all and that the right flags revert.
 - **Zephyr package**: set `ZEPHYR_BASE` and run `scripts/check.sh` (or `scripts/check-zephyr.sh` alone). It runs the tests in `agent/zephyr/tests` on `native_sim` through the Zephyr platform layer. The workspace lives outside this repository; see "Zephyr workspace" below.
 - **Leshan connector**: `scripts/check.sh` builds and tests it with `connectors/leshan/mvnw verify`, which needs the JDK release `connectors/leshan/.java-version` names (from any vendor; the check refuses another, so point `JAVA_HOME` at it) and network access on its first run to fetch Maven and the dependencies. Its tests run a real Leshan server between Leshan clients registered on LwM2M 1.0 and 1.1 and a fake IoF over HTTP.
-- **End to end**: the server, the reference connector and the agent on `native_sim`.
+- **End to end**: `scripts/test-end-to-end.sh [1.0|1.1]` runs the agent on `native_sim` (the device application in `tests/end-to-end/device`) against the reference connector on a Leshan server (`EndToEnd` in the connector's tests) and `iof-server`, once with nothing dropped and then dropping each datagram between device and Leshan in turn. It needs everything the Zephyr package and the Leshan connector need, and the logs of a failed case are printed. `scripts/check.sh` runs it when `ZEPHYR_BASE` is set; in CI the `End to end` job runs it.
 
 ## Zephyr workspace
 

@@ -6,7 +6,8 @@ name: Check
 # conformance suite and the Leshan connector. The Zephyr job runs the Zephyr part of scripts/check.sh
 # (scripts/check-zephyr.sh) in Zephyr's CI image, and the Image job its server image
 # and release archive part (scripts/check-image.sh and scripts/test-release-build.sh)
-# and the install and connector guides (scripts/test-guides.sh), at the same time.
+# and the install and connector guides (scripts/test-guides.sh), and the End to end job
+# its end-to-end test (scripts/test-end-to-end.sh), at the same time.
 
 on:
   pull_request:
@@ -63,6 +64,7 @@ jobs:
         env:
           IOF_ZEPHYR_CHECKED_ELSEWHERE: the Zephyr job
           IOF_IMAGE_CHECKED_ELSEWHERE: the Image job
+          IOF_END_TO_END_CHECKED_ELSEWHERE: the End to end job
         run: scripts/check.sh
 
   zephyr:
@@ -109,6 +111,64 @@ jobs:
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
           scripts/check-zephyr.sh
+
+  end-to-end:
+    name: End to end
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The Zephyr job's image, for native_sim; the JDK and Rust are added below.
+    container:
+      image: ghcr.io/zephyrproject-rtos/ci@sha256:427a55fe95911ea97aa99fa0aedce95cb5550cbdd74f3525d23e35b2221f2335
+      options: --entrypoint /bin/bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # A change request that touches nothing the test builds or runs skips the steps
+      # below, and the job still reports so it can be required. A push checks always.
+      - name: Changed paths
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -z "$BASE" ]; then
+            echo e2e=true >>"$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git fetch --depth=1 origin "$BASE"
+          git diff --name-only "$BASE" HEAD >"$RUNNER_TEMP/changed"
+          if grep -Eq '^(agent/|protocol/|server/|connectors/leshan/|tests/end-to-end/|scripts/test-end-to-end\.sh$|scripts/zephyr-workspace\.sh$|\.github/workflows/check\.yml$)' "$RUNNER_TEMP/changed"; then
+            echo e2e=true >>"$GITHUB_OUTPUT"
+          else
+            echo "No change the end-to-end test reads"
+            echo e2e=false >>"$GITHUB_OUTPUT"
+          fi
+      - name: Zephyr workspace
+        if: steps.changed.outputs.e2e == 'true'
+        run: scripts/zephyr-workspace.sh "$RUNNER_TEMP/zephyr-ws"
+      # The test builds the Leshan connector with Maven on this JDK.
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        if: steps.changed.outputs.e2e == 'true'
+        with:
+          distribution: temurin
+          java-version-file: connectors/leshan/.java-version
+          cache: maven
+          cache-dependency-path: connectors/leshan/pom.xml
+      # rustup 1.28.2, checked against its checksum. It installs the toolchain
+      # server/rust-toolchain.toml pins when the test first runs cargo.
+      - name: Install rustup
+        if: steps.changed.outputs.e2e == 'true'
+        run: |
+          wget -q -O "$RUNNER_TEMP/rustup-init" https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
+          echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  $RUNNER_TEMP/rustup-init" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/rustup-init"
+          "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
+      - name: Run the end-to-end test
+        if: steps.changed.outputs.e2e == 'true'
+        run: |
+          export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
+          export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
+          scripts/test-end-to-end.sh
 
   image:
     name: Image
