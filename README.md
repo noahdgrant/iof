@@ -47,8 +47,8 @@ A Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, an MQTT transport
 - [Install guide](docs/install.md): run IoF on your own machine.
 - [Connector guide](docs/connector.md): connect your device server to IoF.
 - [Requirements v1](requirements/iof/v1.md): what the MVP must do.
-- [Protocol design](design/protocol/v1.1.md): the messages and the connector interface.
-- [Agent design](design/agent/v1.md): the device side, including crash detection and storage.
+- [Protocol design](design/protocol/v1.2.md): the messages and the connector interface.
+- [Agent design](design/agent/v1.3.md): the device side, including crash detection and storage.
 - [Server design](design/server/v1.1.md): how flags are resolved, signed and delivered.
 - [Connector conformance suite](connectors/conformance/README.md): how to test a connector, and the adapter it ships for the tests.
 - [Research](research/) and the [roadmap](research/2026-11-18-iot-feature-flags-roadmap.md): the survey of existing flag systems and the reasoning behind this one.
