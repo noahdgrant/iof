@@ -3,7 +3,9 @@
 #include <string.h>
 
 #include <zephyr/drivers/hwinfo.h>
+#include <zephyr/irq_offload.h>
 #include <zephyr/kernel.h>
+#include <zephyr/storage/flash_map.h>
 #include <zephyr/ztest.h>
 
 #include "iof/platform.h"
@@ -18,10 +20,15 @@ static void *setup(void)
 	return NULL;
 }
 
-/* Each test starts on a chip that reports power-on, with the store emptied. */
+/* Each test starts on a chip that reports power-on, with the store's partition erased. */
 static void before(void *fixture)
 {
 	ARG_UNUSED(fixture);
+	const struct flash_area *fa;
+
+	zassert_equal(flash_area_open(FIXED_PARTITION_ID(storage_partition), &fa), 0);
+	zassert_equal(flash_area_erase(fa, 0, fa->fa_size), 0);
+	flash_area_close(fa);
 	fake_hwinfo = (struct fake_hwinfo){
 		.supported = RESET_POR | RESET_SOFTWARE | RESET_WATCHDOG | RESET_CPU_LOCKUP,
 		.cause = RESET_POR,
@@ -29,9 +36,6 @@ static void before(void *fixture)
 	zassert_equal(iof_zephyr_platform(&p), 0);
 	p.reset_handled(p.ctx);
 	fake_hwinfo.cause = RESET_POR;
-	for (uint32_t id = 0; id < 8; id++) {
-		(void)p.store_delete(p.ctx, id);
-	}
 }
 
 ZTEST_SUITE(iof_zephyr, NULL, setup, before, NULL, NULL);
@@ -298,6 +302,9 @@ ZTEST(iof_zephyr, test_lockup_reset_is_a_crash)
 	zassert_true(p.reset_was_crash(p.ctx));
 }
 
+/* With read marks in flash iof_record_fatal leaves no mark: it waits for the watchdog,
+ * which tests/fatal_error shows. */
+#ifndef CONFIG_IOF_READ_MARKS_IN_FLASH
 ZTEST(iof_zephyr, test_fatal_mark_is_a_crash_until_handled)
 {
 	fake_hwinfo.cause = RESET_SOFTWARE;
@@ -313,6 +320,7 @@ ZTEST(iof_zephyr, test_fatal_mark_counts_when_the_cause_cannot_be_read)
 	fake_hwinfo.no_reset_cause = true;
 	zassert_true(p.reset_was_crash(p.ctx));
 }
+#endif
 
 /* Off is the safe state: a cause that can't be read counts as a crash. */
 ZTEST(iof_zephyr, test_unreadable_reset_cause_is_a_crash)
@@ -384,8 +392,29 @@ ZTEST(iof_zephyr, test_kconfig_limits_become_core_macros)
 #ifdef IOF_CONTACT_LIMIT_NEVER
 	ztest_test_fail();
 #endif
-#ifdef IOF_READ_MARKS_IN_FLASH
+}
+#endif
+
+ZTEST(iof_zephyr, test_kconfig_read_marks_in_flash_becomes_core_macro)
+{
+#if defined(CONFIG_IOF_READ_MARKS_IN_FLASH) != defined(IOF_READ_MARKS_IN_FLASH)
 	ztest_test_fail();
 #endif
 }
-#endif
+
+/* Interrupts */
+
+static volatile bool offloaded_in_interrupt;
+
+static void ask_in_interrupt(const void *arg)
+{
+	ARG_UNUSED(arg);
+	offloaded_in_interrupt = p.in_interrupt(p.ctx);
+}
+
+ZTEST(iof_zephyr, test_in_interrupt_tells_an_interrupt_from_a_thread)
+{
+	zassert_false(p.in_interrupt(p.ctx));
+	irq_offload(ask_in_interrupt, NULL);
+	zassert_true(offloaded_in_interrupt);
+}

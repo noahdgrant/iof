@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds the Zephyr package into its test applications on Zephyr's native_sim and runs
-# the tests there, then checks that each setting IoF has no default for stops the build
+# the tests there, and the fatal error test on the emulated Cortex-M board mps2/an385 and
+# on native_sim, then checks that each setting IoF has no default for stops the build
 # when it is missing or wrong. Needs a Zephyr 4.3 workspace: ZEPHYR_BASE names its
 # zephyr folder, and the Zephyr SDK and the workspace's Python packages are installed.
 set -euo pipefail
@@ -11,12 +12,80 @@ app=agent/zephyr/tests/platform
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 python3 "$ZEPHYR_BASE/scripts/twister" --testsuite-root agent/zephyr/tests \
-  --platform native_sim --outdir "$out/twister" --inline-logs
+  --platform native_sim --platform mps2/an385 --outdir "$out/twister" --inline-logs
+
+failures=0
+
+# The fatal error test (agent/zephyr/tests/fatal_error) on native_sim, which has no
+# watchdog, so this plays it. The device must stop in its fatal error handler: one that
+# prints more, or ends, within the watchdog's period fails. It is then stopped and started
+# again on the same flash, after a watchdog reset.
+fatal="$out/fatal_error"
+if ! { cmake -GNinja -S agent/zephyr/tests/fatal_error -B "$fatal" -DBOARD=native_sim &&
+  cmake --build "$fatal"; } >"$fatal.log" 2>&1; then
+  cat "$fatal.log"
+  exit 1
+fi
+watchdog_s=2
+# Bounds that end the run when the device never reaches its handler: --stop_at, in the
+# device's own time, ends it when it returns from main and idles; the read timeout ends
+# it when it hangs. A device that waits in its handler with interrupts locked never
+# advances its own time, so --stop_at does not end it there.
+stop_s=10
+line_s=30
+mkfifo "$out/console"
+"$fatal/zephyr/zephyr.exe" --flash="$out/flash.bin" --stop_at="$stop_s" >"$out/console" 2>&1 &
+device=$!
+stopped=false
+why="the device ended before its fatal error handler"
+read_on=false
+while :; do
+  rc=0
+  IFS= read -r -t "$line_s" line || rc=$?
+  if [ "$rc" -gt 128 ]; then
+    why="the device printed nothing for $line_s s before its fatal error handler"
+    break
+  elif [ "$rc" -ne 0 ]; then
+    break
+  fi
+  echo "$line"
+  if [ "$line" = "fatal-error: in the fatal error handler" ]; then
+    if ! $read_on; then
+      why="flag-a must read on before the fatal error"
+      break
+    fi
+    rc=0
+    IFS= read -r -t "$watchdog_s" line || rc=$?
+    if [ "$rc" -gt 128 ]; then
+      stopped=true
+    else
+      [ "$rc" -eq 0 ] && echo "$line"
+      why="the device did not stop in its fatal error handler"
+    fi
+    break
+  fi
+  [ "$line" = "fatal-error: flag-a=on" ] && read_on=true
+done <"$out/console"
+kill -9 "$device" 2>/dev/null || true
+wait "$device" 2>/dev/null || true
+if ! $stopped; then
+  echo "FAIL fatal_error native_sim: $why"
+  failures=$((failures + 1))
+else
+  after="$("$fatal/zephyr/zephyr.exe" --flash="$out/flash.bin" --stop_at=2 \
+    -testargs watchdog 2>&1)" || true
+  echo "$after"
+  if grep -qx "fatal-error: flag-a=off flag-b=on" <<<"$after"; then
+    echo "PASS fatal_error native_sim"
+  else
+    echo "FAIL fatal_error native_sim: after the watchdog reset, flag-a must read off and flag-b on"
+    failures=$((failures + 1))
+  fi
+fi
 
 # must_fail <name> <message> <setting to drop or set>... [-- <cmake args>...]
 # Builds the agent library of the test application $app with its prj.conf less each CONFIG_X
 # named and plus each CONFIG_X=v given, and passes when the build fails with <message>.
-failures=0
 must_fail() {
   local name=$1 message=$2 dir="$out/$1" conf="$out/$1.conf"
   shift 2
@@ -53,8 +122,6 @@ must_fail contact_save_at_limit '#error "IOF_CONTACT_SAVE_S must be shorter than
 # The test application declares two flags, so its read marks need 20 bytes.
 must_fail retained_too_small "CONFIG_IOF_RETAINED_SIZE is too small for the declared flags" \
   CONFIG_IOF_RETAINED_SIZE=19
-must_fail read_marks_in_flash '#error "IOF_READ_MARKS_IN_FLASH is not supported yet' \
-  CONFIG_IOF_READ_MARKS_IN_FLASH=y
 : >"$out/no_chosen.overlay"
 must_fail no_chosen_partition '#error "Set the devicetree chosen node iof,partition' \
   -- -DDTC_OVERLAY_FILE="$out/no_chosen.overlay"

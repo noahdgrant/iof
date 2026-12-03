@@ -145,7 +145,15 @@ static void reset_handled(void *ctx)
 
 void iof_record_fatal(void)
 {
+#ifdef CONFIG_IOF_READ_MARKS_IN_FLASH
+	/* The chip may clear memory on any restart, so a mark would not last: the watchdog
+	 * resets the device instead, and its reset cause is the crash. */
+	(void)arch_irq_lock();
+	for (;;) {
+	}
+#else
 	fatal_mark = FATAL_MARK;
+#endif
 }
 
 static uint32_t uptime_s(void *ctx)
@@ -166,6 +174,12 @@ static void unlock(void *ctx)
 	struct zephyr_port *p = ctx;
 
 	(void)k_mutex_unlock(&p->mutex);
+}
+
+static bool in_interrupt(void *ctx)
+{
+	ARG_UNUSED(ctx);
+	return k_is_in_isr();
 }
 
 /* Mounts NVS on the partition, one erase page per sector. Sets the largest record. */
@@ -228,6 +242,7 @@ int iof_zephyr_platform(struct iof_platform *platform)
 		.uptime_s = uptime_s,
 		.lock = lock,
 		.unlock = unlock,
+		.in_interrupt = in_interrupt,
 	};
 
 	uint32_t supported = 0;

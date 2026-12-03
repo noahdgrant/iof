@@ -28,12 +28,14 @@ target_compile_options(core_state_test PRIVATE -Wno-unused-function)
 target_link_libraries(core_state_test PRIVATE iof_core iof_linux iof_test_support)
 add_test(NAME core_state COMMAND core_state_test)
 
-# The same test under the firmware developer's other contact settings: a shorter save
-# interval, which writes flash more often (IOF-129), and "never" (IOF-31). Each build
+# The same test under the firmware developer's other settings: a shorter save interval,
+# which writes flash more often (IOF-129), "never" (IOF-31), and read marks kept in
+# flash, for a chip that clears memory on a watchdog reset (IOF-25, IOF-133). Each build
 # compiles the core and the Linux port again, as the settings differ from those that
 # iof_core and iof_test_support carry.
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
-foreach(build "save_10;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=10" "never;IOF_CONTACT_LIMIT_NEVER")
+foreach(build "save_10;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=10" "never;IOF_CONTACT_LIMIT_NEVER"
+    "marks_in_flash;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=59;IOF_READ_MARKS_IN_FLASH")
   list(POP_FRONT build name)
   add_executable(core_state_${name}_test test/state_test.c ${IOF_CORE_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c)
@@ -63,17 +65,16 @@ target_link_libraries(core_flag_set_test PRIVATE iof_core iof_test_support)
 add_test(NAME core_flag_set COMMAND core_flag_set_test ${iof_protocol}/iof.cddl)
 
 # Storage, on the Linux port's store, which can cut the power at any write. The test
-# also links store.c built under other sizes, as after a firmware update that changes them.
+# also links store.c built under other sizes, as after a firmware update that changes them,
+# and built with read marks in flash, which bounds the declared flags.
 add_executable(core_store_test test/store_test.c)
-foreach(build "small_buffer;256;64;128" "large_pieces;256;96;512")
-  list(GET build 0 name)
-  list(GET build 1 slot)
-  list(GET build 2 piece)
-  list(GET build 3 buffer)
+foreach(build "small_buffer;256;64;128" "large_pieces;256;96;512"
+    "marks_in_flash;256;64;512;IOF_READ_MARKS_IN_FLASH")
+  list(POP_FRONT build name slot piece buffer)
   add_library(store_${name} OBJECT test/store_build.c)
   target_include_directories(store_${name} PRIVATE src test include)
   target_compile_definitions(store_${name} PRIVATE
-    BUILD_NAME=${name} BUILD_SLOT=${slot} BUILD_PIECE=${piece} BUILD_BUFFER=${buffer})
+    BUILD_NAME=${name} BUILD_SLOT=${slot} BUILD_PIECE=${piece} BUILD_BUFFER=${buffer} ${build})
   target_link_libraries(store_${name} PRIVATE iof_test_support)
   target_sources(core_store_test PRIVATE $<TARGET_OBJECTS:store_${name}>)
 endforeach()
@@ -140,8 +141,6 @@ iof_build_test(contact_limit_zero "#error \"IOF_CONTACT_LIMIT_S must be more tha
   -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=0 -DIOF_CONTACT_SAVE_S=-1 ${iof_core_src})
 iof_build_test(contact_save_zero "#error \"IOF_CONTACT_SAVE_S must be more than 0"
   -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=60 -DIOF_CONTACT_SAVE_S=0 ${iof_core_src})
-iof_build_test(read_marks_in_flash "#error \"IOF_READ_MARKS_IN_FLASH is not supported yet"
-  -fsyntax-only ${iof_test_flags} ${iof_contact} -DIOF_READ_MARKS_IN_FLASH ${iof_core_src})
 iof_build_test(no_flags_header "#error \"Define IOF_FLAGS_HEADER"
   -fsyntax-only ${iof_contact} ${iof_core_src})
 

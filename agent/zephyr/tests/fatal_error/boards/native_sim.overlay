@@ -1,0 +1,5 @@
+/ {
+	chosen {
+		iof,partition = &storage_partition;
+	};
+};

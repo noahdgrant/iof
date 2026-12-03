@@ -8,3 +8,6 @@ tests:
   iof.zephyr.platform.no_contact_limit:
     extra_configs:
       - CONFIG_IOF_CONTACT_LIMIT_NEVER=y
+  iof.zephyr.platform.read_marks_in_flash:
+    extra_configs:
+      - CONFIG_IOF_READ_MARKS_IN_FLASH=y

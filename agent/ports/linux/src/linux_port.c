@@ -181,6 +181,12 @@ static bool reset_was_crash(void *ctx) { return ((struct iof_linux *)ctx)->crash
 static void reset_handled(void *ctx) { ((struct iof_linux *)ctx)->crashed = false; }
 static uint32_t uptime_s(void *ctx) { return ((struct iof_linux *)ctx)->uptime_s; }
 static void lock(void *ctx) { ((struct iof_linux *)ctx)->lock_depth++; }
+/* A test runs no interrupts; one that needs a read in an interrupt replaces this. */
+static bool in_interrupt(void *ctx)
+{
+    (void)ctx;
+    return false;
+}
 static void unlock(void *ctx)
 {
     struct iof_linux *l = ctx;
@@ -215,6 +221,7 @@ struct iof_linux *iof_linux_new(size_t record_max, size_t retained_len)
         .uptime_s = uptime_s,
         .lock = lock,
         .unlock = unlock,
+        .in_interrupt = in_interrupt,
     };
     return l;
 }

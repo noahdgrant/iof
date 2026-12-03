@@ -1,0 +1,22 @@
+# native_sim has no watchdog: scripts/check-zephyr.sh plays it for this application there.
+common:
+  tags: iof
+tests:
+  iof.zephyr.fatal_error:
+    platform_allow: mps2/an385
+    integration_platforms:
+      - mps2/an385
+    # The test raises a fatal error on purpose.
+    ignore_faults: true
+    # A device that restarts without its watchdog never prints the watchdog reset.
+    timeout: 30
+    harness: console
+    harness_config:
+      type: multi_line
+      ordered: true
+      regex:
+        - "fatal-error: power on"
+        - "fatal-error: flag-a=on"
+        - "fatal-error: in the fatal error handler"
+        - "fatal-error: watchdog reset"
+        - "fatal-error: flag-a=off flag-b=on"

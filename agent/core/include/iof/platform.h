@@ -54,10 +54,16 @@ struct iof_platform {
     /* Guard changes of state. */
     void (*lock)(void *ctx);
     void (*unlock)(void *ctx);
+
+    /* Whether the caller runs in an interrupt. Needed only by a build that sets
+     * IOF_READ_MARKS_IN_FLASH, whose agent will not start without it: a read in an
+     * interrupt can't write flash, so it returns off. */
+    bool (*in_interrupt)(void *ctx);
 };
 
-/* True when every function and the retained memory are present. The core will
- * check this when it starts. */
+/* True when every function and the retained memory are present; in_interrupt counts
+ * only in a build that sets IOF_READ_MARKS_IN_FLASH. The core will check this when it
+ * starts. */
 bool iof_platform_valid(const struct iof_platform *platform);
 
 #endif

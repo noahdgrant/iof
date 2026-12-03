@@ -654,7 +654,7 @@ static void restart_with_an_undeclared_revert(void)
     static const char *const old[] = {"old-flag"};
     struct iof_set_rules rules = {"d", &key_1, 1, false, 0, 0};
     struct iof_store_config store = {&platform, &rules, "1.0", old, 1};
-    struct iof_flag_record record = {IOF_STATE_REVERTED, 2, 4, true, true};
+    struct iof_flag_record record = {IOF_STATE_REVERTED, 2, 4, true, true, 0};
     struct iof_flag_record loaded;
     struct iof_held held;
     iof_linux_power_on(port);

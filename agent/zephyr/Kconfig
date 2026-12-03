@@ -77,9 +77,13 @@ endif
 config IOF_READ_MARKS_IN_FLASH
 	bool "Keep read marks in flash"
 	help
-	  For a chip that clears memory on a watchdog reset: the first read of
-	  each trial flag in a boot is to write flash. Not supported yet, so
-	  setting it fails the build.
+	  For a chip that clears memory on a watchdog reset. Each start writes
+	  flash twice, its boot number as starting then as done, and the first
+	  read of each trial flag in a boot writes the flag's read mark into
+	  its record in flash, so it may block. A first read in an interrupt,
+	  or one whose mark can't be written, returns off. iof_record_fatal
+	  does not return: it locks interrupts and waits for the watchdog to
+	  reset the device, so the firmware developer must run a watchdog.
 
 config IOF_LWM2M
 	bool "LwM2M transport"

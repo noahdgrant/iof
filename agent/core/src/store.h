@@ -9,7 +9,8 @@
  *   IOF_SET_PIECE_SIZE       bytes of set in each stored record. Each record adds 13
  *                            bytes, so the piece size plus 13 must fit one record of
  *                            the store (store_record_max). A flag's name plus the
- *                            firmware version plus 11 bytes must fit in one piece
+ *                            firmware version plus 11 bytes, 15 with read marks in
+ *                            flash, must fit in one piece
  *   IOF_RECEIVE_BUFFER_SIZE  RAM bytes that hold a whole set
  * The store keeps one copy of its state, as the agent is one per device. */
 #ifndef IOF_STORE_H
@@ -37,6 +38,9 @@ struct iof_flag_record {
     uint32_t revert_number;
     bool read_since_on;
     bool awaiting_report;
+    /* The number of the boot in which the flag's read mark was written, or 0 for none.
+     * Stored only by a build that sets IOF_READ_MARKS_IN_FLASH. */
+    uint32_t read_boot;
 };
 
 /* What the store functions return. */
@@ -104,7 +108,7 @@ enum iof_store_result iof_store_start(const struct iof_store_config *config,
                                       struct iof_held *held);
 
 /* After a start: returns each confirmed record written by another firmware version to
- * trial, and updates `records` (as filled by the start) for the declared ones (design:
+ * trial, with no read mark, and updates `records` (as filled by the start) for the declared ones (design:
  * agent v1, Startup step 4; IOF-29). Running it again gives the same result, and a
  * power cut during it is finished by the next start that runs it. */
 enum iof_store_result iof_store_new_version(struct iof_flag_record *records);
@@ -158,5 +162,25 @@ enum iof_store_result iof_store_undeclared_next(size_t *k, struct iof_undeclared
 /* A report holding every record that iof_store_undeclared_next finds was delivered:
  * a reverted one stays, no longer awaiting, and any other is dropped. */
 enum iof_store_result iof_store_undeclared_reported(void);
+
+/* Read marks in flash, for a build that sets IOF_READ_MARKS_IN_FLASH (design: agent
+ * v1.4, Crash detection and read marks). Each mark is kept in its flag's record, as
+ * iof_flag_record.read_boot; the boot record says which boot it was written in. */
+struct iof_boot {
+    /* The boot's number. */
+    uint32_t number;
+    /* The first boot whose read marks count should this one crash: this one, or, while
+     * the crash of an earlier boot is not yet handled, that boot. */
+    uint32_t first;
+    /* Its start is done. */
+    bool done;
+};
+
+/* Gives the boot record as iof_store_boot_save last saved it. IOF_STORE_DAMAGED, with
+ * `*boot` all 0, when it is missing, damaged or can't be read: which boot ended is then
+ * unknown. The store's clearing keeps it. */
+enum iof_store_result iof_store_boot(struct iof_boot *boot);
+/* Saves the boot record. One write. */
+enum iof_store_result iof_store_boot_save(const struct iof_boot *boot);
 
 #endif

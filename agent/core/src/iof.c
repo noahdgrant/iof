@@ -23,13 +23,6 @@
 #endif
 #endif
 
-/* Read marks in flash are not built yet: a build that asks for them fails, rather than
- * keep them only in memory a watchdog reset may clear (design: agent v1, Crash
- * detection and read marks). */
-#ifdef IOF_READ_MARKS_IN_FLASH
-#error "IOF_READ_MARKS_IN_FLASH is not supported yet: read marks are kept only in retained memory"
-#endif
-
 /* Each restart flag's handler, stored by iof_init. The store is volatile so that no
  * optimiser or removal of unused sections drops it: a firmware that starts the agent
  * with a restart flag and no iof_app_restart_pending fails to link (IOF-106). */
@@ -108,6 +101,11 @@ static struct {
     bool any_taken;
     /* iof_app_report_ready is owed, once the lock is released. */
     bool ready;
+
+#ifdef IOF_READ_MARKS_IN_FLASH
+    /* This boot's record: its number, which each mark written in it holds. */
+    struct iof_boot boot;
+#endif
 } st;
 
 /* The retained memory, as words. Written only by a start, and once a start succeeds by
@@ -121,6 +119,11 @@ static volatile uint8_t value[IOF_FLAG_COUNT];
 /* Set when a flag reads on; the next tick saves it as read since the flag turned on. */
 static volatile uint8_t read_mark[IOF_FLAG_COUNT];
 static const char *names[IOF_FLAG_COUNT];
+#ifdef IOF_READ_MARKS_IN_FLASH
+/* Set while the flag reads on, is on trial and has no mark from this boot in flash:
+ * its next read writes one. */
+static volatile uint8_t mark_due[IOF_FLAG_COUNT];
+#endif
 
 static bool is_on(enum iof_flag_state state)
 {
@@ -162,12 +165,26 @@ static void move(size_t i, enum iof_flag_state state, enum iof_reason reason, bo
     if (state == IOF_STATE_TRIAL) {
         r->read_since_on = false;
         read_mark[i] = 0;
+#ifdef IOF_READ_MARKS_IN_FLASH
+        /* As in retained memory below: a live flag's new trial counts only reads from
+         * now, and a restart flag's only reads of this boot. */
+        if (iof_flag_table[i].kind == IOF_LIVE || r->read_boot != st.boot.number)
+            r->read_boot = 0;
+#endif
     }
     if (save)
         (void)iof_store_flag_write(i, r);
-    if (!started || was_on == is_on(state))
+    if (!started)
         return;
-    if (iof_flag_table[i].kind == IOF_LIVE) {
+    bool live = iof_flag_table[i].kind == IOF_LIVE;
+#ifdef IOF_READ_MARKS_IN_FLASH
+    /* Before a live flag's value turns on, so that its first read finds the mark due. */
+    mark_due[i] = (live ? is_on(state) : value[i] != 0) && state == IOF_STATE_TRIAL &&
+                  r->read_boot != st.boot.number;
+#endif
+    if (was_on == is_on(state))
+        return;
+    if (live) {
         /* A crash reverts a live flag only for reads since its value last turned on. A
          * restart flag's value holds for the boot, so a read of it still counts. */
         if (is_on(state))
@@ -273,6 +290,22 @@ static bool read_previous_boot(bool crashed)
     return starting;
 }
 
+#ifdef IOF_READ_MARKS_IN_FLASH
+/* Startup step 2 with read marks in flash (design: agent v1.4, Startup), once the store
+ * is loaded and only after a crash: each flag's mark counts when it was written in a
+ * boot from `ended.first` to `ended.number`, the boot that ended. Older marks are
+ * ignored. If that boot can't be told, every mark is unreadable. */
+static void read_flash_marks(bool boot_known, const struct iof_boot *ended)
+{
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
+        uint32_t b = st.records[i].read_boot;
+        st.previous[i] = !boot_known                                 ? UNREADABLE
+                         : b >= ended->first && b <= ended->number ? READ
+                                                                     : UNREAD;
+    }
+}
+#endif
+
 /* Startup step 3 (design: agent v1.3, Startup), after a crash: reverts each flag that
  * was on trial in the boot that crashed and was read as on then (IOF-25). If any mark
  * can't be read, none is trusted and every flag on trial reverts (IOF-133). It comes
@@ -308,6 +341,9 @@ int iof_init(const struct iof_config *config)
         names[i] = iof_flag_table[i].name;
         value[i] = 0;
         read_mark[i] = 0;
+#ifdef IOF_READ_MARKS_IN_FLASH
+        mark_due[i] = 0;
+#endif
     }
     started = false;
     memset(&st, 0, sizeof st);
@@ -343,6 +379,29 @@ int iof_init(const struct iof_config *config)
     /* Only powered-on time counts: from what was saved, and from this start's uptime. */
     st.contact_s = st.contact_saved_s = held.contact_s;
     st.uptime_s = st.p->uptime_s(st.p->ctx);
+#ifdef IOF_READ_MARKS_IN_FLASH
+    /* This boot's number, one higher, saved as starting before any crash is handled,
+     * with the first boot whose marks count should it crash: the boot that crashed,
+     * until handled, or one before whose start did not finish carries its own. A crash
+     * of a start that did not finish publishes every flag off, as the startup word does
+     * in retained memory, which a watchdog reset may clear. Marks are not erased: those
+     * of older boots are ignored. A number that can't be saved fails the start, as
+     * marks written under it would not be found. When the boot that ended can't be
+     * told, numbers start again; an old mark that matches one then can only revert a
+     * flag. */
+    struct iof_boot ended;
+    bool boot_known = iof_store_boot(&ended) == IOF_STORE_OK;
+    if (crashed)
+        read_flash_marks(boot_known, &ended);
+    previous_starting = previous_starting || !boot_known || !ended.done;
+    st.boot.number = boot_known ? ended.number + 1 : 1;
+    st.boot.first = !crashed || !boot_known ? st.boot.number
+                    : ended.done             ? ended.number
+                                             : ended.first;
+    st.boot.done = false;
+    if (iof_store_boot_save(&st.boot) != IOF_STORE_OK)
+        return IOF_ERR_STORE;
+#endif
 
     /* Step 3. A revert that can't be saved fails the start, and leaves the marks and
      * the crash for the next. */
@@ -368,13 +427,29 @@ int iof_init(const struct iof_config *config)
     /* Step 6, and step 5's publishing: reads return off until step 6 completes, so the
      * values are published after it and no read of this boot is lost to the clearing.
      * A crash during the last start publishes every flag as off for this boot, so a
-     * fault in applying flags can't restart the device forever. */
+     * fault in applying flags can't restart the device forever. A read may write its
+     * mark once the values are published, so they are published under the lock, which
+     * that read waits for until the start's last store write is done. */
     for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
         retained[WORD_MARKS + i] = MARK_UNREAD;
     retained[WORD_STARTUP] = STARTUP_DONE;
+    st.p->lock(st.p->ctx);
     bool all_off = crashed && previous_starting;
-    for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
-        value[i] = !all_off && is_on(st.records[i].state);
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
+        bool on = !all_off && is_on(st.records[i].state);
+#ifdef IOF_READ_MARKS_IN_FLASH
+        mark_due[i] = on && st.records[i].state == IOF_STATE_TRIAL;
+#endif
+        value[i] = on;
+    }
+#ifdef IOF_READ_MARKS_IN_FLASH
+    /* The start is done, once flags are published. Should this write fail, a crash in
+     * this boot is taken as one during startup: every flag reads off for the next. */
+    st.boot.first = st.boot.number;
+    st.boot.done = true;
+    (void)iof_store_boot_save(&st.boot);
+#endif
+    st.p->unlock(st.p->ctx);
     started = true;
     st.ready = false;
     if (report_due())
@@ -382,10 +457,39 @@ int iof_init(const struct iof_config *config)
     return 0;
 }
 
+#ifdef IOF_READ_MARKS_IN_FLASH
+/* The first read of flag `flag` on trial in a boot writes its mark to flash, in its
+ * record, under the lock, so the read may block. False, having written nothing, when
+ * the read runs in an interrupt or the write fails: the read then returns off, so no
+ * crash follows a read that went unrecorded (design: agent v1.4, Crash detection and read marks). */
+static bool write_mark(enum iof_flag flag)
+{
+    if (st.p->in_interrupt(st.p->ctx))
+        return false;
+    st.p->lock(st.p->ctx);
+    bool written = !mark_due[flag];
+    if (!written) {
+        struct iof_flag_record marked = st.records[flag];
+        marked.read_boot = st.boot.number;
+        written = iof_store_flag_write(flag, &marked) == IOF_STORE_OK;
+        if (written) {
+            st.records[flag] = marked;
+            mark_due[flag] = 0;
+        }
+    }
+    st.p->unlock(st.p->ctx);
+    return written;
+}
+#endif
+
 bool iof_flag_is_on(enum iof_flag flag)
 {
     if ((unsigned)flag >= IOF_FLAG_COUNT || value[flag] == 0)
         return false;
+#ifdef IOF_READ_MARKS_IN_FLASH
+    if (mark_due[flag] && !write_mark(flag))
+        return false;
+#endif
     read_mark[flag] = 1;
     /* A read is marked only when it returns on (design: agent v1, Crash detection). */
     retained[WORD_MARKS + flag] = MARK_READ;
@@ -412,6 +516,9 @@ void iof_flag_confirm(enum iof_flag flag)
         if (iof_store_flag_write(flag, &confirmed) == IOF_STORE_OK) {
             st.records[flag] = confirmed;
             mark(flag);
+#ifdef IOF_READ_MARKS_IN_FLASH
+            mark_due[flag] = 0;
+#endif
         }
     }
     st.p->unlock(st.p->ctx);

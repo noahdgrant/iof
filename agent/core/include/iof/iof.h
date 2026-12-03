@@ -41,14 +41,19 @@ enum { IOF_ERR_CONFIG = -1, IOF_ERR_STORE = -2 };
  * off for this boot. Fails with IOF_ERR_CONFIG when config, its platform or a field is
  * missing or incomplete, the retained memory is not on a 4-byte boundary or is shorter
  * than IOF_RETAINED_BYTES(IOF_FLAG_COUNT) (iof/platform.h), or a flag's record can't
- * fit the storage, and with IOF_ERR_STORE when the store can't be read or written or a
- * crash's revert can't be saved; every flag then stays off. The only firmware function
+ * fit the storage, or the build sets IOF_READ_MARKS_IN_FLASH and the platform has no
+ * in_interrupt; and with IOF_ERR_STORE when the store can't be read or written, a
+ * crash's revert can't be saved or, with IOF_READ_MARKS_IN_FLASH, the boot record
+ * can't be saved as starting; every flag then stays off. The only firmware function
  * it calls is iof_app_report_ready, last, when a start succeeds with a report due: on
  * first start, after a firmware version change, or with changes not yet delivered. */
 int iof_init(const struct iof_config *config);
 
 /* Whether the flag is on. Off before iof_init and until a valid flag set turns it on.
- * A restart flag keeps the value it had at start until the next start. */
+ * A restart flag keeps the value it had at start until the next start. When the build
+ * sets IOF_READ_MARKS_IN_FLASH, the first read of a flag on trial in a boot writes its
+ * read mark to flash and may block; in an interrupt, or when the write fails, it writes
+ * nothing and returns off, and a later read tries again (design: agent v1.4). */
 bool iof_flag_is_on(enum iof_flag flag);
 
 /* The firmware's verdict on a flag on trial. Ignored unless the flag is on trial, and
