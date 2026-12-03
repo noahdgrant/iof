@@ -1,0 +1,19 @@
+/* The board's simulated flash holds the agent's partition. */
+&flash_sim0 {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		iof_partition: partition@0 {
+			label = "iof";
+			reg = <0x00000000 0x8000>;
+		};
+	};
+};
+
+/ {
+	chosen {
+		iof,partition = &iof_partition;
+	};
+};

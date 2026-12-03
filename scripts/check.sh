@@ -47,6 +47,8 @@ scripts/check-schema.sh
 scripts/test-check-schema.sh
 # The reader scripts/test-guides.sh follows the guides with, which needs no Docker.
 scripts/test-guide-blocks.sh
+# How the release workflow puts the agent's flash and RAM in the release notes (IOF-100).
+scripts/test-release-notes-footprint.sh
 
 # The C agent core: no Zephyr in it, its calls as the newest protocol design lists
 # them, then a plain build and test on Linux.
@@ -60,12 +62,15 @@ cmake -S agent -B "$build" -DCMAKE_BUILD_TYPE=Debug
 cmake --build "$build"
 CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build" --target test
 
-# The Zephyr package, on native_sim. It needs a Zephyr workspace (see
-# scripts/zephyr-workspace.sh). CI checks it in its own job, the Zephyr job in
+# The Zephyr package, on native_sim, and the agent's flash and RAM on an emulated
+# Cortex-M board. They need a Zephyr workspace (see
+# scripts/zephyr-workspace.sh). CI checks them in its own job, the Zephyr job in
 # .github/workflows/check.yml, so the Check job sets IOF_ZEPHYR_CHECKED_ELSEWHERE.
 # Anywhere else in CI, a missing workspace fails.
 if [ -n "${ZEPHYR_BASE:-}" ]; then
   scripts/check-zephyr.sh
+  # The agent's flash and RAM, which the release workflow publishes (IOF-100).
+  scripts/test-footprint.sh
 elif [ -n "${IOF_ZEPHYR_CHECKED_ELSEWHERE:-}" ]; then
   echo "Zephyr package checked by: $IOF_ZEPHYR_CHECKED_ELSEWHERE"
 elif [ -n "${CI:-}" ]; then
