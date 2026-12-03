@@ -52,12 +52,17 @@ import org.eclipse.leshan.core.response.ResponseCallback;
 import org.eclipse.leshan.core.response.SendResponse;
 import org.eclipse.leshan.core.response.WriteResponse;
 import org.eclipse.leshan.core.endpoint.EndPointUriHandler;
+import org.eclipse.leshan.transport.californium.client.endpoint.CaliforniumClientEndpoint;
 import org.eclipse.leshan.transport.californium.client.endpoint.CaliforniumClientEndpointsProvider;
+import org.eclipse.californium.core.coap.option.BlockOption;
+import org.eclipse.californium.core.coap.Request;
+import org.eclipse.californium.core.network.interceptors.MessageInterceptor;
 
 /**
  * A device as the connector meets it: a Leshan client with the IoF object, registered on
  * LwM2M 1.0 or 1.1. It records each flag set written to it and sends its report by Send
- * (1.1) or Notify (1.0), as the agent's LwM2M transport does.
+ * (1.1) or Notify (1.0), as the agent's LwM2M transport does. It also records the Size1 of
+ * the first block of each block-wise write to its Flag Set resource, as it arrives on the wire.
  */
 final class TestDevice implements AutoCloseable {
 
@@ -68,6 +73,7 @@ final class TestDevice implements AutoCloseable {
     private final LeshanClient client;
     private final IofObject object = new IofObject();
     private final BlockingQueue<String> clientEvents = new LinkedBlockingQueue<>();
+    private final BlockingQueue<Integer> firstBlockSize1 = new LinkedBlockingQueue<>();
     private final Sender sender = new Sender();
     private final int objectId;
 
@@ -114,6 +120,36 @@ final class TestDevice implements AutoCloseable {
     void start() throws InterruptedException {
         client.start();
         awaitClient("registered");
+        // Added once the endpoint exists. A test that looks at a write makes it after start.
+        LwM2mServer server = client.getRegisteredServers().values().iterator().next();
+        ((CaliforniumClientEndpoint) client.getEndpoint(server)).getCoapEndpoint()
+                .addInterceptor(new MessageInterceptor() {
+                    @Override
+                    public void receiveRequest(Request request) {
+                        BlockOption block1 = request.getOptions().getBlock1();
+                        if (block1 != null && block1.getNum() == 0
+                                && request.getOptions().getUriPathString().equals(flagSetPath())) {
+                            Integer size1 = request.getOptions().getSize1();
+                            firstBlockSize1.add(size1 == null ? -1 : size1);
+                        }
+                    }
+                });
+    }
+
+    private String flagSetPath() {
+        return objectId + "/0/" + IofConnector.FLAG_SET;
+    }
+
+    /**
+     * Waits for the first block of the next block-wise write to the Flag Set resource, and
+     * returns its Size1, or -1 when it has none.
+     */
+    int nextFirstBlockSize1() throws InterruptedException {
+        Integer size1 = firstBlockSize1.poll(10, TimeUnit.SECONDS);
+        if (size1 == null) {
+            throw new AssertionError("no block-wise flag set write reached the device");
+        }
+        return size1;
     }
 
     /** Deregisters the device and stops it; {@link #start} registers it again. */

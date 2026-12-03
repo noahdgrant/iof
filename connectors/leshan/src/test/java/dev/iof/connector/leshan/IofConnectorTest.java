@@ -10,6 +10,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.BlockingQueue;
@@ -197,6 +198,25 @@ class IofConnectorTest {
         device.notifyReport(REPORT);
         await("notified device-1");
         assertEquals("{\"report\":\"" + REPORT_BASE64 + "\"}", iof.nextCall().body);
+    }
+
+    @Test
+    void aFlagSetLargerThanOneBlockIsWrittenWithItsWholeSizeInSize1OnTheFirstBlock() throws Exception {
+        // Larger than one CoAP message, so it goes block-wise. Zephyr keeps only the first
+        // block of a block-wise write that has no Size1.
+        byte[] flagSet = new byte[3000];
+        for (int i = 0; i < flagSet.length; i++) {
+            flagSet[i] = (byte) i;
+        }
+        TestDevice device = device("device-1", Version.V1_1, OBJECT);
+        device.start();
+        assertEquals("{}", iof.nextCall().body);
+
+        iof.answer(200, "{\"flag_set\":\"" + Base64.getEncoder().encodeToString(flagSet) + "\"}");
+        device.update();
+
+        assertEquals(3000, device.nextFirstBlockSize1());
+        assertArrayEquals(flagSet, device.nextFlagSet());
     }
 
     @Test
