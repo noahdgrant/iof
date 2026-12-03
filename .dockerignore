@@ -1,0 +1,4 @@
+# The image builds from server/ alone.
+*
+!server/
+server/target/

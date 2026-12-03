@@ -1,0 +1,39 @@
+# The IoF server image: iof-server, a static binary, on a minimal base, as a user who is not root.
+#
+#   docker build -t iof-server .
+#   docker run -v /etc/iof:/etc/iof:ro -v iof-data:/var/lib/iof -p 8443:8443 iof-server
+#
+# The image sets no configuration. The operator writes /etc/iof/iof.toml (the keys are in
+# the server design) and mounts it with the key and certificate files it names. The
+# database belongs in /var/lib/iof, a volume; set `database = "/var/lib/iof/iof.db"`.
+# The server runs as user 65532 and refuses a key or credential file others can read, so
+# such a file is owned by 65532 with mode 0600, or the container runs with --user set to
+# the files' owner. The other commands run the same way:
+#   docker run ... iof-server init /etc/iof/iof.toml alice
+#
+# The stage `binaries` holds the static iof-server and iof for this platform, which
+# scripts/release-build.sh packs for a release.
+
+# Rust 1.95.0, the version server/rust-toolchain.toml pins, on Alpine, so the build links
+# against musl and the binaries are static.
+FROM rust:1.95.0-alpine3.22@sha256:064dfc925d68d1a63f4fd2871bd7dc6e6ea56692989a487185855d62885d90aa AS build
+WORKDIR /src/server
+COPY server/ ./
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/server/target \
+    cargo build --release --locked --bin iof-server --bin iof \
+    && mkdir -p /out/bin /out/data \
+    && cp target/release/iof-server target/release/iof /out/bin/
+
+FROM scratch AS binaries
+COPY --from=build /out/bin/ /
+
+# Distroless static, non-root variant: CA certificates for the signing service's HTTPS, and
+# user 65532, no shell.
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
+COPY --from=build /out/bin/iof-server /usr/local/bin/iof-server
+COPY --from=build --chown=65532:65532 /out/data /var/lib/iof
+USER 65532:65532
+VOLUME /var/lib/iof
+ENTRYPOINT ["/usr/local/bin/iof-server"]
+CMD ["serve", "/etc/iof/iof.toml"]
