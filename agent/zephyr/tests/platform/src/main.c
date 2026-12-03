@@ -375,9 +375,6 @@ ZTEST(iof_zephyr, test_kconfig_never_becomes_core_macros)
 #ifdef IOF_CONTACT_LIMIT_S
 	ztest_test_fail();
 #endif
-#ifndef IOF_READ_MARKS_IN_FLASH
-	ztest_test_fail();
-#endif
 }
 #else
 ZTEST(iof_zephyr, test_kconfig_limits_become_core_macros)

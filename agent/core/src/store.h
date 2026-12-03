@@ -83,19 +83,25 @@ struct iof_held {
 };
 
 /* Loads the stored set and checks it again, loads the flag records and reconciles
- * them with the declared flags and the firmware version:
+ * them with the declared flags:
  *  - A declared flag with no record is off.
  *  - A reverted record is kept, declared or not.
  *  - A record awaiting its report is kept, declared or not.
  *  - Any other record of a flag that is no longer declared is dropped.
- *  - A confirmed record written by another firmware version returns to trial.
- * Running it again gives the same result, and a power cut during it is repaired by
+ * A confirmed record written by another firmware version stays confirmed until
+ * iof_store_new_version. Running it again gives the same result, and a power cut during it is repaired by
  * the next. Fills `records[i]` for `config->flags[i]`. On anything but IOF_STORE_OK
  * every record is off, `held` holds no set and a full report is due. A record longer
  * than this build's pieces, as an update that makes them smaller leaves, is damage. */
 enum iof_store_result iof_store_start(const struct iof_store_config *config,
                                       struct iof_flag_record *records,
                                       struct iof_held *held);
+
+/* After a start: returns each confirmed record written by another firmware version to
+ * trial, and updates `records` (as filled by the start) for the declared ones (design:
+ * agent v1, Startup step 4; IOF-29). Running it again gives the same result, and a
+ * power cut during it is finished by the next start that runs it. */
+enum iof_store_result iof_store_new_version(struct iof_flag_record *records);
 
 /* Stores a set that passed its check, with its number: writes it to the slot not in
  * use, then the commit record. A power cut leaves the old set or the new one. */

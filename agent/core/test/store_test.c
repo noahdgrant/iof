@@ -282,12 +282,14 @@ static void write_records(struct device *d, const char *const *names, size_t cou
         CHECK(iof_store_flag_write(i, records[i]) == IOF_STORE_OK);
 }
 
-/* What a start that declares `names` under firmware 2.0.0 finds. */
+/* What a start that declares `names` under firmware 2.0.0 finds, once it has
+ * returned confirmed flags of another version to trial. */
 static void look(struct device *d, const char *const *names, size_t count,
                  struct iof_flag_record *records, struct iof_held *held)
 {
     iof_linux_power_on(d->port);
     CHECK(start(d, "2.0.0", names, count, records, held) == IOF_STORE_OK);
+    CHECK(iof_store_new_version(records) == IOF_STORE_OK);
 }
 
 static const char *const mix_names[] = {
@@ -313,7 +315,12 @@ static void test_reconcile_rules(void)
     struct iof_held held;
     device_new(&d, 128);
     write_records(&d, mix_names, 7, mix_records);
-    look(&d, mix_declared, 3, records, &held);
+    /* The start alone keeps a confirmed flag of another version confirmed, so a crash
+     * revert, which comes between, finds it as the boot before ran it. */
+    iof_linux_power_on(d.port);
+    CHECK(start(&d, "2.0.0", mix_declared, 3, records, &held) == IOF_STORE_OK);
+    CHECK(records_equal(&records[0], &confirmed));
+    CHECK(iof_store_new_version(records) == IOF_STORE_OK);
     CHECK(records_equal(&records[0], &trial));
     CHECK(records_equal(&records[1], &trial_read));
     CHECK(records_equal(&records[2], &reverted));
@@ -327,9 +334,10 @@ static void test_reconcile_rules(void)
     iof_linux_free(d.port);
 }
 
-/* Reconcile gives the same result however often it runs: a second start writes
- * nothing, and a power cut at any of its writes is finished by the next start. The
- * start that the cut stops holds no set and takes no save; the next one holds it. */
+/* Reconcile and the return to trial give the same result however often they run: a
+ * second start writes nothing, and a power cut at any of their writes is finished by
+ * the next start. A start that the cut stops holds no set and takes no save; the next
+ * one holds it. */
 static void test_reconcile_is_idempotent_across_power_cuts(void)
 {
     unsigned writes = 0;
@@ -345,22 +353,28 @@ static void test_reconcile_is_idempotent_across_power_cuts(void)
             iof_linux_power_on(d.port);
             iof_linux_cut_power_at_write(d.port, n, lands);
             enum iof_store_result result = start(&d, "2.0.0", mix_declared, 3, records, &held);
+            bool loaded = result == IOF_STORE_OK;
+            if (loaded)
+                result = iof_store_new_version(records);
             if (!iof_linux_power_is_cut(d.port)) {
                 CHECK(result == IOF_STORE_OK);
                 /* Again, with any write cutting the power: there is none. */
                 iof_linux_cut_power_at_write(d.port, 1, false);
                 CHECK(start(&d, "2.0.0", mix_declared, 3, records, &held) == IOF_STORE_OK);
+                CHECK(iof_store_new_version(records) == IOF_STORE_OK);
                 CHECK(!iof_linux_power_is_cut(d.port));
                 done = true;
                 iof_linux_free(d.port);
                 break;
             }
             CHECK(result == IOF_STORE_ERR_IO);
-            for (size_t i = 0; i < 3; i++)
-                CHECK(records_equal(&records[i], &off));
-            CHECK(!held.holds_set);
-            CHECK(held.full_report);
-            CHECK(save(10, 200) == IOF_STORE_ERR_CONFIG);
+            if (!loaded) {
+                for (size_t i = 0; i < 3; i++)
+                    CHECK(records_equal(&records[i], &off));
+                CHECK(!held.holds_set);
+                CHECK(held.full_report);
+                CHECK(save(10, 200) == IOF_STORE_ERR_CONFIG);
+            }
             look(&d, mix_declared, 3, records, &held);
             CHECK(holds(&held, 9, 200));
             look(&d, mix_names, 7, records, &held);
@@ -759,7 +773,7 @@ static void test_a_firmware_update_that_changes_the_sizes(void)
     iof_linux_free(d.port);
 }
 
-/* A record of a flag no longer declared that a start returns to trial, or a delivered
+/* A record of a flag no longer declared that a new version returns to trial, or a delivered
  * report rewrites, keeps the firmware version it was written with, so a longer running
  * version can't make it outgrow a piece. 11 + 5 + 48 bytes fill a 64-byte piece. */
 static void test_rewriting_an_undeclared_record_under_a_longer_version(void)
@@ -773,10 +787,11 @@ static void test_rewriting_an_undeclared_record_under_a_longer_version(void)
     struct iof_held held;
     device_new(&d, 77);
     write_records(&d, names, 2, written);
-    iof_linux_power_on(d.port);
-    CHECK(start(&d, "2.0.0-rc1", NULL, 0, NULL, &held) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
-    CHECK(start(&d, "2.0.0-rc1", NULL, 0, NULL, &held) == IOF_STORE_OK);
+    for (int i = 0; i < 2; i++) {
+        iof_linux_power_on(d.port);
+        CHECK(start(&d, "2.0.0-rc1", NULL, 0, NULL, &held) == IOF_STORE_OK);
+        CHECK(iof_store_new_version(NULL) == IOF_STORE_OK);
+    }
     iof_linux_power_on(d.port);
     CHECK(start(&d, "1.0.0", names, 2, records, &held) == IOF_STORE_OK);
     CHECK(records_equal(&records[0], &trial_awaiting));
@@ -806,6 +821,7 @@ static void test_refuses_what_it_cannot_store(void)
     CHECK(iof_store_save_set((const uint8_t *)"x", 1, 1) == IOF_STORE_ERR_CONFIG);
     CHECK(iof_store_flag_write(0, &confirmed) == IOF_STORE_ERR_CONFIG);
     CHECK(iof_store_report_delivered() == IOF_STORE_ERR_CONFIG);
+    CHECK(iof_store_new_version(records) == IOF_STORE_ERR_CONFIG);
     struct iof_store_config config = {NULL, &rules, "1.0.0", NULL, 0};
     CHECK(iof_store_start(&config, records, &held) == IOF_STORE_ERR_CONFIG);
     config.platform = &d.platform;

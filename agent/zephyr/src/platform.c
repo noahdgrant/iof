@@ -1,5 +1,7 @@
 #include "iof/zephyr.h"
 
+#include "iof/iof.h"
+
 #include <errno.h>
 #include <string.h>
 
@@ -27,6 +29,8 @@
 #define FATAL_MARK 0x1f0fa7a1u
 
 static uint8_t retained[CONFIG_IOF_RETAINED_SIZE] __noinit __aligned(4);
+BUILD_ASSERT(CONFIG_IOF_RETAINED_SIZE >= IOF_RETAINED_BYTES(IOF_FLAG_COUNT),
+	     "CONFIG_IOF_RETAINED_SIZE is too small for the declared flags: see IOF_RETAINED_BYTES");
 static uint32_t fatal_mark __noinit;
 
 static struct zephyr_port {

@@ -273,8 +273,8 @@ static bool remove_repeat(void)
     return true;
 }
 
-/* Brings every flag record in line with the declared flags and the running version,
- * and fills `records` for the declared ones. */
+/* Brings every flag record in line with the declared flags, and fills `records` for
+ * the declared ones. */
 static bool reconcile(struct iof_flag_record *records)
 {
     size_t k = 0;
@@ -287,11 +287,6 @@ static bool reconcile(struct iof_flag_record *records)
             if (!drop_flag(k))
                 return false;
             continue; /* record k is now the one that was last */
-        }
-        if (f.record.state == IOF_STATE_CONFIRMED && !same(f.version, f.version_len, st.version)) {
-            f.record.state = IOF_STATE_TRIAL;
-            if (!rewrite_flag(k, &f))
-                return false;
         }
         if (i < st.flag_count)
             records[i] = f.record;
@@ -472,6 +467,26 @@ enum iof_store_result iof_store_flag_write(size_t flag, const struct iof_flag_re
         return IOF_STORE_ERR_IO;
     if (k == st.records)
         st.records++;
+    return IOF_STORE_OK;
+}
+
+enum iof_store_result iof_store_new_version(struct iof_flag_record *records)
+{
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    for (size_t k = 0; k < st.records; k++) {
+        struct flag_body f;
+        if (!read_flag(k, &f))
+            return IOF_STORE_ERR_IO;
+        if (f.record.state != IOF_STATE_CONFIRMED || same(f.version, f.version_len, st.version))
+            continue;
+        f.record.state = IOF_STATE_TRIAL;
+        if (!rewrite_flag(k, &f))
+            return IOF_STORE_ERR_IO;
+        size_t i = declared_index(&f);
+        if (i < st.flag_count)
+            records[i] = f.record;
+    }
     return IOF_STORE_OK;
 }
 

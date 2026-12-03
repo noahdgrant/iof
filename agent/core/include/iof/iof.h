@@ -30,11 +30,16 @@ struct iof_config {
 /* iof_init and iof_core_receive return 0 or one of these. */
 enum { IOF_ERR_CONFIG = -1, IOF_ERR_STORE = -2 };
 
-/* Starts the agent: loads the held set and the flag states, and publishes the values
- * firmware reads, restart flags included (protocol v1.1, Flag states). Fails with
- * IOF_ERR_CONFIG when config, its platform or a field is missing or incomplete, or a
- * flag's record can't fit the storage, and with IOF_ERR_STORE when the store can't be
- * read; every flag then stays off. Calls no firmware function. */
+/* Starts the agent (design: agent v1.3, Startup): loads the held set and the flag
+ * states; after a crash, which the platform's crash test reports, reverts each flag on
+ * trial that was read as on in the boot that crashed, or every one if that can't be
+ * told; and publishes the values firmware reads, restart flags included (protocol v1.1,
+ * Flag states). When the boot before crashed while it was starting, every flag reads
+ * off for this boot. Fails with IOF_ERR_CONFIG when config, its platform or a field is
+ * missing or incomplete, the retained memory is not on a 4-byte boundary or is shorter
+ * than IOF_RETAINED_BYTES(IOF_FLAG_COUNT) (iof/platform.h), or a flag's record can't
+ * fit the storage, and with IOF_ERR_STORE when the store can't be read or written or a
+ * crash's revert can't be saved; every flag then stays off. Calls no firmware function. */
 int iof_init(const struct iof_config *config);
 
 /* Whether the flag is on. Off before iof_init and until a valid flag set turns it on.
