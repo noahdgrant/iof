@@ -2,10 +2,11 @@ name: Check
 
 # Runs the repository's checks, the same command as locally (scripts/check.sh):
 # documents agree, the protocol vectors match the schema, the agent core has no
-# Zephyr, and it builds and tests on Linux. The Zephyr job runs the Zephyr part of
-# scripts/check.sh (scripts/check-zephyr.sh) in Zephyr's CI image, and the Image job
-# its server image and release archive part (scripts/check-image.sh and
-# scripts/test-release-build.sh), at the same time.
+# Zephyr, and it builds and tests on Linux, and so do the server and the Leshan
+# connector. The Zephyr job runs the Zephyr part of scripts/check.sh
+# (scripts/check-zephyr.sh) in Zephyr's CI image, and the Image job its server image
+# and release archive part (scripts/check-image.sh and scripts/test-release-build.sh),
+# at the same time.
 
 on:
   pull_request:
@@ -51,6 +52,13 @@ jobs:
           cache-dependency-path: scripts/requirements.txt
       - name: Install Python packages
         run: python3 -m pip install -r scripts/requirements.txt
+      # scripts/check.sh builds and tests the Leshan connector with Maven on this JDK.
+      - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        with:
+          distribution: temurin
+          java-version-file: connectors/leshan/.java-version
+          cache: maven
+          cache-dependency-path: connectors/leshan/pom.xml
       - name: Check
         env:
           IOF_ZEPHYR_CHECKED_ELSEWHERE: the Zephyr job
