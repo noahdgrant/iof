@@ -46,6 +46,7 @@ A Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, an MQTT transport
 
 - [Install guide](docs/install.md): run IoF on your own machine.
 - [Connector guide](docs/connector.md): connect your device server to IoF.
+- [Release guide](docs/release.md): how a release is made, with release-please.
 - [Requirements v1](requirements/iof/v1.md): what the MVP must do.
 - [Protocol design](design/protocol/v1.2.md): the messages and the connector interface.
 - [Agent design](design/agent/v1.4.md): the device side, including crash detection and storage.

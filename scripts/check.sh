@@ -55,6 +55,11 @@ scripts/test-check-schema.sh
 scripts/test-guide-blocks.sh
 # How the release workflow puts the agent's flash and RAM in the release notes (IOF-100).
 scripts/test-release-notes-footprint.sh
+# Which tag the release workflow releases, and whether it publishes it, for each trigger.
+scripts/test-release-tag.sh
+# Every manifest carries the release version and is one release-please bumps, so a
+# released build reports its release's version.
+scripts/test-check-release-version.sh
 
 # The C agent core: no Zephyr in it, its calls as the newest protocol design lists
 # them, then a plain build and test on Linux.

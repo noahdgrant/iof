@@ -7,6 +7,12 @@ name: Earlier connectors
 
 on:
   workflow_call:
+    inputs:
+      # The release to check, when the run is not on its tag: release.yml's run on main
+      # for the release release-please has just tagged. By default, the run's own commit.
+      ref:
+        type: string
+        default: ''
 
 permissions:
   contents: read
@@ -20,6 +26,7 @@ jobs:
       # The tags name the releases.
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
       # A release's conformance tests check the reports they build with the cddl tool.
       - name: Cache cddl
