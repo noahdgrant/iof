@@ -47,6 +47,21 @@ case_() {
   expect "$name" "$want" "$(parts "$name" "$@")"
 }
 
+# worktree <name> <want> <committed file> <changed file> <untracked file>: with --worktree,
+# a change not yet committed and a new file count, beside the committed one.
+worktree() {
+  local repo="$work/$1"
+  git clone -q "$work/origin" "$repo"
+  mkdir -p "$repo/$(dirname "$3")" "$repo/$(dirname "$4")" "$repo/$(dirname "$5")"
+  echo committed >"$repo/$3"
+  echo committed >"$repo/$4"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m change
+  echo changed >>"$repo/$4"
+  echo new >"$repo/$5"
+  expect "$1" "$2" "$(cd "$repo" && "$script" --worktree "$base")"
+}
+
 case_ one-part 'protocol' scripts/test-check-schema.sh
 case_ leshan $'leshan\nend-to-end' connectors/leshan/src/main/java/dev/iof/connector/leshan/IofClient.java
 # A manifest carries the release version, which the docs part checks.
@@ -58,6 +73,8 @@ case_ server $'server\nconformance\nearlier-connectors\nmqtt-example\nimage\nend
 case_ fuzz-target $'core\nzephyr\nend-to-end\nfuzz' agent/fuzz/flag_set_fuzz.c
 case_ fuzz-script 'fuzz' scripts/fuzz.sh
 case_ doc-links 'docs' scripts/doc-links.py
+worktree worktree $'docs\nprotocol\nleshan\nend-to-end' README.md scripts/test-check-schema.sh \
+  connectors/leshan/src/main/java/dev/iof/connector/leshan/New.java
 case_ protocol $'protocol\ncore\nzephyr\nserver\nconformance\nearlier-connectors\nmqtt-example\nend-to-end\nfuzz' \
   protocol/vectors/flag-set/new.cbor
 case_ connector-tests $'conformance\nearlier-connectors\nmqtt-example' connectors/conformance/tests/suite.rs

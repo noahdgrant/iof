@@ -3,6 +3,10 @@
 #
 #   scripts/check.sh [part...]    run the parts named, or every part when none is named
 #   scripts/check.sh --list       print every part, one per line, in the order they run
+#   scripts/check.sh --changed    run the parts the work in progress affects: those
+#                                 scripts/changed-parts.sh prints for the working tree
+#                                 against the merge base with origin/main, or every part
+#                                 when that does not resolve (what ns runs)
 #
 # The parts, in order: docs (documents agree: every requirement ID a document cites
 # exists, every relative link resolves, the README links approved versions; with the
@@ -29,6 +33,14 @@ if [ "${1:-}" = --list ] && [ $# -eq 1 ]; then
   printf '%s\n' "${parts[@]}"
   exit 0
 fi
+if [ "${1:-}" = --changed ] && [ $# -eq 1 ]; then
+  # Fuzz is a workflow of its own, not a part of this script. No parts left, as when only
+  # a fuzz target changed, runs every part.
+  base="$(git merge-base origin/main HEAD 2>/dev/null || true)"
+  changed="$(scripts/changed-parts.sh --worktree "$base" | grep -vx fuzz || true)"
+  # shellcheck disable=SC2086 # one part per word
+  set -- $changed
+fi
 for part in "$@"; do
   known=false
   for each in "${parts[@]}"; do [ "$part" != "$each" ] || known=true; done
@@ -38,8 +50,8 @@ for part in "$@"; do
   fi
 done
 # Every check is registered here, so .nightshift/check must run only this script.
-if [ "$(cat .nightshift/check)" != "scripts/check.sh" ]; then
-  echo ".nightshift/check: must hold only scripts/check.sh; add checks to scripts/check.sh" >&2
+if [ "$(cat .nightshift/check)" != "scripts/check.sh --changed" ]; then
+  echo ".nightshift/check: must hold only scripts/check.sh --changed; add checks to scripts/check.sh" >&2
   exit 1
 fi
 # Which parts CI runs for a change request (scripts/changed-parts.sh).
