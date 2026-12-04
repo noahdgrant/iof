@@ -11,6 +11,12 @@ name: Check
 # its end-to-end test (scripts/test-end-to-end.sh), and the Earlier connectors job
 # each release's connector tests against the current server
 # (scripts/check-earlier-connectors.sh), at the same time.
+#
+# On a change request each job runs only the parts of the checks whose files changed:
+# scripts/changed-parts.sh reads them from scripts/check-paths.txt, the one list of the
+# files each part reads. A change to that list, to scripts/check.sh or to a workflow runs
+# every part, and so does a push to main. A job whose parts are skipped still reports,
+# and passes, so every job can be required.
 
 on:
   pull_request:
@@ -32,49 +38,74 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # The parts of scripts/check.sh this change request runs, from the files it changes
+      # (scripts/changed-parts.sh); a push runs every part. The Zephyr, Image and End to
+      # end jobs run their own parts, and Fuzz is a workflow of its own. With no part
+      # left, the steps below are skipped and the job still reports, so it can be required.
+      - name: Changed parts
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          parts="$(scripts/changed-parts.sh "$BASE")"
+          check=""
+          for part in $parts; do
+            case "$part" in
+              zephyr | image | end-to-end | fuzz) ;;
+              *) check="$check $part" ;;
+            esac
+          done
+          echo "Parts to check:${check:- none}"
+          echo "check=${check# }" >>"$GITHUB_OUTPUT"
       # check-schema.sh validates the protocol vectors with the cddl tool.
       - name: Cache cddl
+        if: steps.changed.outputs.check != ''
         id: cddl-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cargo/bin/cddl
           key: cddl-0.10.7-${{ runner.os }}
       - name: Install cddl
-        if: steps.cddl-cache.outputs.cache-hit != 'true'
+        if: steps.changed.outputs.check != '' && steps.cddl-cache.outputs.cache-hit != 'true'
         run: cargo install cddl --version 0.10.7 --locked
       # scripts/check.sh checks the dependencies' licences with cargo-deny.
       - name: Cache cargo-deny
+        if: steps.changed.outputs.check != ''
         id: cargo-deny-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cargo/bin/cargo-deny
           key: cargo-deny-0.20.2-${{ runner.os }}
       - name: Install cargo-deny
-        if: steps.cargo-deny-cache.outputs.cache-hit != 'true'
+        if: steps.changed.outputs.check != '' && steps.cargo-deny-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-deny --version 0.20.2 --locked
       # signed-vectors.py and test-check-schema.sh need the packages pinned in
       # scripts/requirements.txt.
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
+        if: steps.changed.outputs.check != ''
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: scripts/requirements.txt
       - name: Install Python packages
+        if: steps.changed.outputs.check != ''
         run: python3 -m pip install -r scripts/requirements.txt
       # scripts/check.sh builds and tests the Leshan connector with Maven on this JDK.
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        if: steps.changed.outputs.check != ''
         with:
           distribution: temurin
           java-version-file: connectors/leshan/.java-version
           cache: maven
           cache-dependency-path: connectors/leshan/pom.xml
       - name: Check
+        if: steps.changed.outputs.check != ''
         env:
-          IOF_ZEPHYR_CHECKED_ELSEWHERE: the Zephyr job
-          IOF_IMAGE_CHECKED_ELSEWHERE: the Image job
-          IOF_END_TO_END_CHECKED_ELSEWHERE: the End to end job
           IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE: the Earlier connectors job
-        run: scripts/check.sh
+          PARTS: ${{ steps.changed.outputs.check }}
+        run: |
+          read -ra parts <<<"$PARTS"
+          scripts/check.sh "${parts[@]}"
 
   zephyr:
     name: Zephyr
@@ -90,32 +121,24 @@ jobs:
       # The checkout belongs to the runner's user, not the image's.
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      # A change request that touches nothing the Zephyr check reads skips the steps
-      # below, and the job still reports so it can be required. A push checks always.
-      - name: Changed paths
+      # The parts of the checks this change request runs, from the files it changes
+      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
+      # reports, so the job can be required.
+      - name: Changed parts
         id: changed
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -z "$BASE" ]; then
-            echo zephyr=true >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git fetch --depth=1 origin "$BASE"
-          git diff --name-only "$BASE" HEAD >"$RUNNER_TEMP/changed"
-          if grep -Eq '^(agent/|protocol/|tests/footprint/|scripts/check-zephyr\.sh$|scripts/footprint\.sh$|scripts/test-footprint\.sh$|scripts/zephyr-workspace\.sh$|\.github/workflows/check\.yml$)' "$RUNNER_TEMP/changed"; then
-            echo zephyr=true >>"$GITHUB_OUTPUT"
-          else
-            echo "No change the Zephyr check reads"
-            echo zephyr=false >>"$GITHUB_OUTPUT"
-          fi
+          parts="$(scripts/changed-parts.sh "$BASE")"
+          echo "Parts to check: ${parts//$'\n'/ }"
+          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       - name: Zephyr workspace
-        if: steps.changed.outputs.zephyr == 'true'
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' zephyr ')
         run: scripts/zephyr-workspace.sh "$RUNNER_TEMP/zephyr-ws"
       # The image registers the SDK under /root, but Actions sets HOME to /github/home,
       # so CMake is told where the SDK that Zephyr names in SDK_VERSION is.
       - name: Check the Zephyr package
-        if: steps.changed.outputs.zephyr == 'true'
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' zephyr ')
         run: |
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
@@ -134,31 +157,23 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      # A change request that touches nothing the test builds or runs skips the steps
-      # below, and the job still reports so it can be required. A push checks always.
-      - name: Changed paths
+      # The parts of the checks this change request runs, from the files it changes
+      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
+      # reports, so the job can be required.
+      - name: Changed parts
         id: changed
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -z "$BASE" ]; then
-            echo e2e=true >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git fetch --depth=1 origin "$BASE"
-          git diff --name-only "$BASE" HEAD >"$RUNNER_TEMP/changed"
-          if grep -Eq '^(agent/|protocol/|server/|connectors/leshan/|tests/end-to-end/|scripts/test-end-to-end\.sh$|scripts/zephyr-workspace\.sh$|\.github/workflows/check\.yml$)' "$RUNNER_TEMP/changed"; then
-            echo e2e=true >>"$GITHUB_OUTPUT"
-          else
-            echo "No change the end-to-end test reads"
-            echo e2e=false >>"$GITHUB_OUTPUT"
-          fi
+          parts="$(scripts/changed-parts.sh "$BASE")"
+          echo "Parts to check: ${parts//$'\n'/ }"
+          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       - name: Zephyr workspace
-        if: steps.changed.outputs.e2e == 'true'
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         run: scripts/zephyr-workspace.sh "$RUNNER_TEMP/zephyr-ws"
       # The test builds the Leshan connector with Maven on this JDK.
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        if: steps.changed.outputs.e2e == 'true'
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         with:
           distribution: temurin
           java-version-file: connectors/leshan/.java-version
@@ -167,21 +182,22 @@ jobs:
       # rustup 1.28.2, checked against its checksum. It installs the toolchain
       # server/rust-toolchain.toml pins when the test first runs cargo.
       - name: Install rustup
-        if: steps.changed.outputs.e2e == 'true'
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         run: |
           wget -q -O "$RUNNER_TEMP/rustup-init" https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
           echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  $RUNNER_TEMP/rustup-init" | sha256sum -c
           chmod +x "$RUNNER_TEMP/rustup-init"
           "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
       - name: Run the end-to-end test
-        if: steps.changed.outputs.e2e == 'true'
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         run: |
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
           scripts/test-end-to-end.sh
 
-  # Every release's connector tests against this server (IOF-110). It runs on every
-  # change request, since any change to the server can break an earlier connector.
+  # Every release's connector tests against this server (IOF-110), on every change
+  # request that changes what can break an earlier connector: the server, the protocol
+  # or the connector tests (the earlier-connectors part of scripts/check-paths.txt).
   earlier-connectors:
     name: Earlier connectors
     uses: ./.github/workflows/earlier-connectors.yml
@@ -192,31 +208,23 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # A change request that touches nothing the image is built from skips the check,
-      # and the job still reports so it can be required. A push checks always.
-      - name: Changed paths
+      # The parts of the checks this change request runs, from the files it changes
+      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
+      # reports, so the job can be required.
+      - name: Changed parts
         id: changed
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
-          if [ -z "$BASE" ]; then
-            echo image=true >>"$GITHUB_OUTPUT"
-            exit 0
-          fi
-          git fetch --depth=1 origin "$BASE"
-          git diff --name-only "$BASE" HEAD >"$RUNNER_TEMP/changed"
-          if grep -Eq '^(server/|Dockerfile$|\.dockerignore$|scripts/check-image\.sh$|scripts/release-build\.sh$|scripts/test-release-build\.sh$|scripts/test-guides\.sh$|scripts/guide-blocks\.py$|docs/install\.md$|docs/connector\.md$|LICENSE$|\.github/workflows/check\.yml$)' "$RUNNER_TEMP/changed"; then
-            echo image=true >>"$GITHUB_OUTPUT"
-          else
-            echo "No change the image check reads"
-            echo image=false >>"$GITHUB_OUTPUT"
-          fi
+          parts="$(scripts/changed-parts.sh "$BASE")"
+          echo "Parts to check: ${parts//$'\n'/ }"
+          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       - name: Check the server image
-        if: steps.changed.outputs.image == 'true'
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' image ')
         run: scripts/check-image.sh
       - name: Check the release archive
-        if: steps.changed.outputs.image == 'true'
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' image ')
         run: scripts/test-release-build.sh
       - name: Follow the install and connector guides
-        if: steps.changed.outputs.image == 'true'
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' image ')
         run: scripts/test-guides.sh
