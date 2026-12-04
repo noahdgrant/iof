@@ -1,0 +1,95 @@
+# The files each part of the checks reads, the only list of them. scripts/changed-parts.sh
+# reads it to tell CI which parts a change request runs: each part with a pattern here
+# that matches a changed file. A file `all` matches, or one no pattern matches, runs every
+# part. The parts are scripts/check.sh's, in its order, then fuzz (the Fuzz workflow).
+# Each line is a part and an extended regular expression matched against a changed
+# file's path from the repository's root.
+
+# How the checks run and how they are chosen.
+all ^\.github/workflows/
+all ^\.nightshift/check$
+all ^scripts/check\.sh$
+all ^scripts/check-paths\.txt$
+all ^scripts/(test-)?changed-parts\.sh$
+
+# The documents, and the files they link to that are not documents
+# (scripts/test-changed-parts.sh checks every such file runs this part).
+docs \.md$
+docs ^LICENSE$
+docs ^agent/core/include/iof/key\.h$
+docs ^scripts/(test-)?guide-blocks\.(py|sh)$
+docs ^scripts/(test-)?release-notes-footprint\.sh$
+docs ^scripts/check-earlier-connectors\.sh$
+docs ^scripts/doc-links\.py$
+# The release workflow's tag and the release version every manifest carries.
+docs ^scripts/(test-)?release-tag\.sh$
+docs ^scripts/(check|test-check)-release-version\.(py|sh)$
+docs ^\.release-please-manifest\.json$
+docs ^release-please-config\.json$
+docs (^|/)Cargo\.(toml|lock)$
+docs (^|/)pom\.xml$
+
+protocol ^protocol/
+protocol ^scripts/(test-)?check-schema\.sh$
+protocol ^scripts/signed-vectors\.py$
+protocol ^scripts/requirements\.txt$
+
+core ^agent/
+core ^protocol/
+core ^design/protocol/
+core ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
+
+zephyr ^agent/
+zephyr ^protocol/
+zephyr ^tests/footprint/
+zephyr ^scripts/(check-zephyr|footprint|test-footprint|zephyr-workspace)\.sh$
+
+server ^server/
+server ^protocol/
+server ^design/server/
+server ^scripts/test-check-licences\.sh$
+
+# The suite's tests build iof-server and run the Python example connector.
+conformance ^connectors/conformance/
+conformance ^connectors/python-example/
+conformance ^server/
+conformance ^protocol/
+
+# The current server against each release's connector tests (IOF-110), and the tests of
+# the connector workspaces scripts/conformance-workspaces.sh lists.
+earlier-connectors ^server/
+earlier-connectors ^protocol/
+earlier-connectors ^connectors/(conformance|mqtt-example)/
+earlier-connectors ^scripts/(check-earlier-connectors|test-check-earlier-connectors|test-conformance-server-program|conformance-workspaces)\.sh$
+
+python-example ^connectors/python-example/
+
+# Its conformance test builds iof-server and runs the suite.
+mqtt-example ^connectors/mqtt-example/
+mqtt-example ^connectors/conformance/
+mqtt-example ^server/
+mqtt-example ^protocol/
+
+image ^server/
+image ^Dockerfile$
+image ^\.dockerignore$
+image ^LICENSE$
+image ^docs/(install|connector)\.md$
+image ^scripts/(check-image|release-build|test-release-build|test-guides)\.sh$
+image ^scripts/guide-blocks\.py$
+
+leshan ^connectors/leshan/
+
+end-to-end ^agent/
+end-to-end ^protocol/
+end-to-end ^server/
+end-to-end ^connectors/leshan/
+end-to-end ^tests/end-to-end/
+end-to-end ^scripts/(test-end-to-end|zephyr-workspace)\.sh$
+
+# The parsers of the flag set, built from the core, and their seeds.
+fuzz ^agent/CMakeLists\.txt$
+fuzz ^agent/core/
+fuzz ^agent/fuzz/
+fuzz ^protocol/vectors/
+fuzz ^scripts/fuzz\.sh$
