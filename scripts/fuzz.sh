@@ -51,3 +51,4 @@ regressions="agent/fuzz/regressions/$target"
 "$build/fuzz/fuzz_$target" -max_total_time="$seconds" \
   -timeout="${IOF_FUZZ_INPUT_TIMEOUT_S:-10}" -artifact_prefix="$crashes/" \
   "$corpus" "$seeds" $regressions
+# test: unit 91 path filter
