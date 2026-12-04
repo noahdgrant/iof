@@ -73,6 +73,10 @@ case_ server $'server\nconformance\nearlier-connectors\nmqtt-example\nimage\nend
 case_ fuzz-target $'core\nzephyr\nend-to-end\nfuzz' agent/fuzz/flag_set_fuzz.c
 case_ fuzz-script 'fuzz' scripts/fuzz.sh
 case_ doc-links 'docs' scripts/doc-links.py
+# scripts/check-zephyr.sh builds the end-to-end device for the board of the hardware tests.
+case_ end-to-end-device $'zephyr\nend-to-end' tests/end-to-end/device/prj.conf
+# The end-to-end tests on native_sim and on the board share their library.
+case_ end-to-end-lib $'docs\nend-to-end' scripts/end-to-end-lib.sh
 worktree worktree $'docs\nprotocol\nleshan\nend-to-end' README.md scripts/test-check-schema.sh \
   connectors/leshan/src/main/java/dev/iof/connector/leshan/New.java
 case_ protocol $'protocol\ncore\nzephyr\nserver\nconformance\nearlier-connectors\nmqtt-example\nend-to-end\nfuzz' \

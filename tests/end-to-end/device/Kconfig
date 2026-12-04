@@ -1,0 +1,11 @@
+# The end-to-end device's own settings.
+config E2E_SERVER_URI
+	string "The Leshan server's URI, on a board with no test arguments"
+	depends on !ARCH_POSIX
+
+# The USB device options of Zephyr's samples, which start the board's USB (CDC-NCM).
+if USB_DEVICE_STACK_NEXT
+source "samples/subsys/usb/common/Kconfig.sample_usbd"
+endif
+
+source "Kconfig.zephyr"

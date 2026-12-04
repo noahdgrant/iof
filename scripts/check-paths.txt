@@ -22,6 +22,7 @@ docs ^scripts/(test-)?release-notes-footprint\.sh$
 docs ^scripts/check-earlier-connectors\.sh$
 docs ^scripts/(doc-links\.py|test-doc-links\.sh)$
 docs ^scripts/(check|test-check)-docs\.(py|sh)$
+docs ^scripts/(test-board|end-to-end-lib)\.sh$
 # The release workflow's tag and the release version every manifest carries.
 docs ^scripts/(test-)?release-tag\.sh$
 docs ^scripts/(check|test-check)-release-version\.(py|sh)$
@@ -44,6 +45,7 @@ core ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
 zephyr ^agent/
 zephyr ^protocol/
 zephyr ^tests/footprint/
+zephyr ^tests/end-to-end/device/
 zephyr ^scripts/(check-zephyr|footprint|test-footprint|zephyr-workspace)\.sh$
 
 server ^server/
@@ -87,7 +89,7 @@ end-to-end ^protocol/
 end-to-end ^server/
 end-to-end ^connectors/leshan/
 end-to-end ^tests/end-to-end/
-end-to-end ^scripts/(test-end-to-end|zephyr-workspace)\.sh$
+end-to-end ^scripts/(test-end-to-end|end-to-end-lib|zephyr-workspace)\.sh$
 
 # The parsers of the flag set, built from the core, and their seeds.
 fuzz ^agent/CMakeLists\.txt$

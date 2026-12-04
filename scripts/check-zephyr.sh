@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Zephyr package into its test applications on Zephyr's native_sim and runs
 # the tests there, and the fatal error test on the emulated Cortex-M board mps2/an385 and
-# on native_sim, then checks that each setting IoF has no default for stops the build
+# on native_sim, then builds the end-to-end device for the board of the hardware tests on
+# LwM2M 1.0 and 1.1, and checks that each setting IoF has no default for stops the build
 # when it is missing or wrong. Needs a Zephyr 4.3 workspace: ZEPHYR_BASE names its
 # zephyr folder, and the Zephyr SDK and the workspace's Python packages are installed.
 set -euo pipefail
@@ -82,6 +83,23 @@ else
     failures=$((failures + 1))
   fi
 fi
+
+# The end-to-end device (tests/end-to-end/device) for the board of the hardware tests
+# (scripts/test-board.sh), on both LwM2M versions, so a change that breaks it fails here.
+board=stm32l476g_disco
+for version in 1.0 1.1; do
+  extra=()
+  [ "$version" = 1.0 ] || extra=(-DEXTRA_CONF_FILE=overlay-1.1.conf)
+  dir="$out/device-$board-$version"
+  if { cmake -GNinja -S tests/end-to-end/device -B "$dir" -DBOARD="$board" "${extra[@]}" &&
+    cmake --build "$dir"; } >"$dir.log" 2>&1; then
+    echo "PASS build_device_${board}_lwm2m_$version"
+  else
+    cat "$dir.log"
+    echo "FAIL build_device_${board}_lwm2m_$version"
+    failures=$((failures + 1))
+  fi
+done
 
 # must_fail <name> <message> <setting to drop or set>... [-- <cmake args>...]
 # Builds the agent library of the test application $app with its prj.conf less each CONFIG_X
