@@ -1,17 +1,39 @@
 name: Release
 
-# On a version tag (v0.1.0), attaches static iof-server and iof binaries for x86_64 and
+# On each push to main, release-please keeps a release change request open with the next
+# version, the version bumped in every manifest and the changelog from the Conventional
+# Commit titles (release-please-config.json). Merging that change request makes a draft
+# release and its tag, and the same run releases that tag. A tag made with the default
+# token starts no other workflow, so the release steps run here and not on the tag. A
+# v* tag pushed by hand releases too, from its own run. Run by hand with a tag that exists,
+# it runs the release steps for that tag again (docs/release.md).
+#
+# For the tag (v0.1.0), it attaches static iof-server and iof binaries for x86_64 and
 # aarch64 Linux to the GitHub release, each archive with a .sha256 file, and publishes
 # the server image to GitHub Container Registry as ghcr.io/<owner>/<repository>:<version>
 # for both architectures. Each architecture builds on a runner of its own, from the
 # Dockerfile, with the same commands a person runs: scripts/release-build.sh and
 # `docker build`. Nothing is released until every earlier release's connector tests pass
 # against this server (IOF-110). It adds the agent's flash and RAM, from
-# scripts/footprint.sh, to the release notes (IOF-100).
+# scripts/footprint.sh, to the release notes (IOF-100). Then it publishes the release, when
+# release-please made it or a run by hand asks to; a release for a tag pushed by hand is
+# left a draft or public as it is.
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The tag to release again, such as v0.2.0
+        required: true
+        type: string
+      publish:
+        description: Publish the release once its steps pass
+        required: true
+        default: true
+        type: boolean
 
 permissions:
   contents: read
@@ -21,39 +43,104 @@ defaults:
   run:
     shell: bash
 
-# A release is never cancelled half-attached; a second push of the same tag waits.
+# A release is never cancelled half-attached; a second push of the same tag waits. A
+# push to main that waits behind another may be replaced by a later one, which makes any
+# release the first would have made: release-please finds the merged release change
+# request still marked pending.
 concurrency:
-  group: release-${{ github.ref }}
+  group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
+  # Names the tag to release, or none, and whether to publish its release:
+  # scripts/release-tag.sh.
+  release-please:
+    name: Release please
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      publish: ${{ steps.tag.outputs.publish }}
+    steps:
+      # The release and its tag, with the default token, so the tag starts no other run.
+      - name: Release a merged release change request
+        id: release
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          skip-github-pull-request: true
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          sparse-checkout: scripts/release-tag.sh
+          sparse-checkout-cone-mode: false
+      - name: Name the tag
+        id: tag
+        env:
+          EVENT: ${{ github.event_name }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          CREATED: ${{ steps.release.outputs.release_created }}
+          CREATED_TAG: ${{ steps.release.outputs.tag_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_PUBLISH: ${{ inputs.publish }}
+        run: scripts/release-tag.sh >>"$GITHUB_OUTPUT"
+
+  # The change request, with RELEASE_PLEASE_TOKEN, a person's or an app's token, so its
+  # pushes start the required checks: the default token's start nothing. No release job
+  # needs it, so its failure, such as an expired token, stops no release. It runs after
+  # the release, which release-please must find tagged before it opens the next one.
+  release-change-request:
+    name: Release change request
+    needs: release-please
+    if: github.event_name == 'push' && github.ref_type == 'branch'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      issues: write
+      pull-requests: write
+    steps:
+      - name: Open or update the release change request
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
+          skip-github-release: true
+
   # The same check as the Earlier connectors job in check.yml, on the tagged tree.
   earlier-connectors:
     name: Earlier connectors
+    needs: release-please
+    if: needs.release-please.outputs.tag != ''
     uses: ./.github/workflows/earlier-connectors.yml
+    with:
+      ref: ${{ needs.release-please.outputs.tag }}
 
   release:
     name: Release
-    needs: earlier-connectors
+    needs: [release-please, earlier-connectors]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
-      # A release that already exists for the tag, made by hand or by release tooling,
+      # A release that already exists for the tag, made by hand or by release-please,
       # is kept, and the binaries are added to it.
       - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.release-please.outputs.tag }}
         run: |
           gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 ||
             gh release create "$TAG" -R "$REPO" --verify-tag --generate-notes
 
   build:
     name: Build ${{ matrix.arch }}
-    needs: release
+    needs: [release-please, release]
     strategy:
       matrix:
         include:
@@ -69,10 +156,12 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       REPO: ${{ github.repository }}
-      TAG: ${{ github.ref_name }}
+      TAG: ${{ needs.release-please.outputs.tag }}
       ARCH: ${{ matrix.arch }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
       - name: Build and attach the binaries
         run: |
           archive="$(scripts/release-build.sh "${TAG#v}")"
@@ -88,7 +177,7 @@ jobs:
 
   image:
     name: Image
-    needs: build
+    needs: [release-please, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -98,7 +187,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.release-please.outputs.tag }}
           ACTOR: ${{ github.actor }}
         run: |
           image="ghcr.io/${REPO,,}"
@@ -109,7 +198,7 @@ jobs:
 
   footprint:
     name: Footprint
-    needs: release
+    needs: [release-please, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # The Zephyr job's image in check.yml: the Zephyr SDK and its Python packages.
@@ -120,6 +209,8 @@ jobs:
       section: ${{ steps.measure.outputs.section }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Zephyr workspace
@@ -135,23 +226,44 @@ jobs:
 
   notes:
     name: Notes
-    needs: footprint
+    needs: [release-please, footprint]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
       # Each command writes a file of its own, so a failed read of the notes stops the
       # step before it edits them. A section from an earlier run is replaced.
       - name: Add the agent's flash and RAM to the release notes
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          TAG: ${{ github.ref_name }}
+          TAG: ${{ needs.release-please.outputs.tag }}
           SECTION: ${{ needs.footprint.outputs.section }}
         run: |
           gh release view "$TAG" -R "$REPO" --json body -q .body >"$RUNNER_TEMP/body.md"
           printf '%s\n' "$SECTION" >"$RUNNER_TEMP/section.md"
           scripts/release-notes-footprint.sh "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/section.md" >"$RUNNER_TEMP/notes.md"
           gh release edit "$TAG" -R "$REPO" --notes-file "$RUNNER_TEMP/notes.md"
+
+  # release-please makes a draft, so its release is public only once the earlier
+  # connectors pass and the binaries, the image and the footprint are in. A release for a
+  # tag pushed by hand is left a draft or public as it is.
+  publish:
+    name: Publish
+    needs: [release-please, image, notes]
+    if: needs.release-please.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: gh release edit "$TAG" -R "$REPO" --draft=false
