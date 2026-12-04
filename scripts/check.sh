@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks that the documents agree with each other (every requirement ID that a document
-# cites exists, and every relative link resolves), that the protocol vectors match the
+# cites exists, every relative link resolves, and the README links approved versions), that the protocol vectors match the
 # schema, that the agent core's calls match the newest protocol design, then builds and
 # tests the C agent core, the Zephyr package when a Zephyr
 # workspace is present, the Rust code under server/ and its dependencies' licences, the
@@ -38,6 +38,11 @@ for path in sorted(documents):
             continue
         if not (path.parent / target.split('#')[0]).exists():
             problems.append(f'{path}: link to {target} does not resolve')
+
+# The README links the approved version of each design and of the requirements.
+for target in re.findall(r'\]\(((?:design|requirements)/[^)\s#]+)', (root / 'README.md').read_text()):
+    if (root / target).exists() and not re.search(r'^\| Status \| Approved \|$', (root / target).read_text(), re.M):
+        problems.append(f'README.md: links {target}, whose Status is not Approved')
 
 if problems:
     print('\n'.join(problems))

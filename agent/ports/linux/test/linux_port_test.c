@@ -195,6 +195,7 @@ static void test_signature_and_lock(void)
     CHECK(iof_linux_lock_depth(l) == 0);
     p->unlock(p->ctx);
     CHECK(iof_linux_lock_depth(l) == 0);
+    CHECK(!p->in_interrupt(p->ctx));
     iof_linux_free(l);
 }
 

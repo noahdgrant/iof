@@ -19,6 +19,7 @@
 #define ID_CONTACT 0x0003u
 #define ID_SEQUENCE 0x0004u
 #define ID_REPORTED 0x0005u
+#define ID_BOOT 0x0006u
 #define ID_SLOT(slot) (0x1000u + 0x3000u * (uint32_t)(slot))
 #define ID_FLAG 0x8000u
 
@@ -34,10 +35,22 @@
 #define NO_SET 0xffu
 
 /* A flag record's body: state, marks, revert reason, revert number, then the firmware
- * version and the flag name, each after a two-byte length. */
+ * version and the flag name, each after a two-byte length, then, only when it has one,
+ * the four-byte number of the boot its read mark was written in. A build without read
+ * marks in flash writes none, and drops one it rewrites. */
 #define FLAG_FIXED 11u
 #define MARK_READ 1u
 #define MARK_AWAITING 2u
+#define READ_BOOT_LEN 4u
+#ifdef IOF_READ_MARKS_IN_FLASH
+#define READ_BOOT_MAX READ_BOOT_LEN
+#else
+#define READ_BOOT_MAX 0u
+#endif
+
+/* The boot record's body: this boot's number, the first boot whose read marks count
+ * should this boot crash, and whether its start is done. */
+#define BOOT_LEN 9u
 
 /* A counter's body: for the revert counter the last revert number given, for the
  * contact counter the powered-on seconds since server contact, for the sequence counter
@@ -147,7 +160,9 @@ static bool parse_flag(size_t len, struct flag_body *f)
         return false;
     f->name_len = (size_t)get_be(body + 9 + f->version_len, 2);
     f->name = body + FLAG_FIXED + f->version_len;
-    return len == FLAG_FIXED + f->version_len + f->name_len;
+    size_t fixed = FLAG_FIXED + f->version_len + f->name_len;
+    f->record.read_boot = len == fixed + READ_BOOT_LEN ? (uint32_t)get_be(body + fixed, 4) : 0;
+    return len == fixed || len == fixed + READ_BOOT_LEN;
 }
 
 /* Reads flag record `k`. Damage found here was not there at start: taken as a failure. */
@@ -180,10 +195,23 @@ static void put_flag_fields(const struct iof_flag_record *r)
     put_be(body + 3, r->revert_number, 4);
 }
 
-/* Whether the record of flag `name`, stamped with `version`, fits in one piece. */
+/* Whether the record of flag `name`, stamped with `version` and with a read mark when
+ * this build keeps them, fits in one piece. */
 static bool flag_fits(const char *version, const char *name)
 {
-    return FLAG_FIXED + strlen(version) + strlen(name) <= IOF_SET_PIECE_SIZE;
+    return FLAG_FIXED + READ_BOOT_MAX + strlen(version) + strlen(name) <= IOF_SET_PIECE_SIZE;
+}
+
+/* Writes record `k`, whose body up to its read mark is `fixed` bytes long: the mark,
+ * when this build keeps them and `r` has one, then the record. */
+static bool write_flag_body(size_t k, size_t fixed, const struct iof_flag_record *r)
+{
+    size_t len = fixed;
+    if (READ_BOOT_MAX != 0 && r->read_boot != 0) {
+        put_be(body + fixed, r->read_boot, READ_BOOT_LEN);
+        len += READ_BOOT_LEN;
+    }
+    return write_record(ID_FLAG + (uint32_t)k, len);
 }
 
 /* Writes the record of flag `name` as record `k`, stamped with the running version.
@@ -196,15 +224,16 @@ static bool write_flag(size_t k, const char *name, const struct iof_flag_record 
     memcpy(body + 9, st.version, version_len);
     put_be(body + 9 + version_len, name_len, 2);
     memcpy(body + FLAG_FIXED + version_len, name, name_len);
-    return write_record(ID_FLAG + (uint32_t)k, FLAG_FIXED + version_len + name_len);
+    return write_flag_body(k, FLAG_FIXED + version_len + name_len, r);
 }
 
 /* Rewrites flag record `k`, just read into scratch as `f`, with the fields of `f->record`.
- * Its version and name stay as stored, so the record can't outgrow a piece. */
+ * Its version and name stay as stored, and its read mark, if any, was stored too, so
+ * the record can't outgrow a piece. */
 static bool rewrite_flag(size_t k, const struct flag_body *f)
 {
     put_flag_fields(&f->record);
-    return write_record(ID_FLAG + (uint32_t)k, FLAG_FIXED + f->version_len + f->name_len);
+    return write_flag_body(k, FLAG_FIXED + f->version_len + f->name_len, &f->record);
 }
 
 /* Drops flag record `k`: the last record moves into its place, then the last is
@@ -500,6 +529,8 @@ enum iof_store_result iof_store_new_version(struct iof_flag_record *records)
         if (f.record.state != IOF_STATE_CONFIRMED || same(f.version, f.version_len, st.version))
             continue;
         f.record.state = IOF_STATE_TRIAL;
+        /* A new trial: no read before it counts. */
+        f.record.read_boot = 0;
         if (!rewrite_flag(k, &f))
             return IOF_STORE_ERR_IO;
         size_t i = declared_index(&f);
@@ -599,4 +630,28 @@ enum iof_store_result iof_store_undeclared_reported(void)
         k++;
     }
     return IOF_STORE_OK;
+}
+
+enum iof_store_result iof_store_boot(struct iof_boot *boot)
+{
+    memset(boot, 0, sizeof *boot);
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    size_t len;
+    if (read_record(ID_BOOT, &len) != GOT || len != BOOT_LEN)
+        return IOF_STORE_DAMAGED;
+    boot->number = (uint32_t)get_be(body, 4);
+    boot->first = (uint32_t)get_be(body + 4, 4);
+    boot->done = body[8] != 0;
+    return IOF_STORE_OK;
+}
+
+enum iof_store_result iof_store_boot_save(const struct iof_boot *boot)
+{
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    put_be(body, boot->number, 4);
+    put_be(body + 4, boot->first, 4);
+    body[8] = boot->done ? 1 : 0;
+    return write_record(ID_BOOT, BOOT_LEN) ? IOF_STORE_OK : IOF_STORE_ERR_IO;
 }

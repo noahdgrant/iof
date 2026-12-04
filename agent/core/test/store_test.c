@@ -3,6 +3,7 @@
  * pieces and a 512-byte receive buffer; store_build.h has two builds with other sizes.
  * Signatures are checked by a stand-in that the test sets, so that a set can be built
  * at any size. */
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
@@ -135,17 +136,17 @@ static bool records_equal(const struct iof_flag_record *a, const struct iof_flag
 {
     return a->state == b->state && a->revert_reason == b->revert_reason &&
            a->revert_number == b->revert_number && a->read_since_on == b->read_since_on &&
-           a->awaiting_report == b->awaiting_report;
+           a->awaiting_report == b->awaiting_report && a->read_boot == b->read_boot;
 }
 
-static const struct iof_flag_record off = {IOF_STATE_OFF, 0, 0, false, false};
-static const struct iof_flag_record trial = {IOF_STATE_TRIAL, 0, 0, false, false};
-static const struct iof_flag_record trial_read = {IOF_STATE_TRIAL, 0, 0, true, false};
-static const struct iof_flag_record confirmed = {IOF_STATE_CONFIRMED, 0, 0, false, false};
-static const struct iof_flag_record confirmed_awaiting = {IOF_STATE_CONFIRMED, 0, 0, false, true};
-static const struct iof_flag_record trial_awaiting = {IOF_STATE_TRIAL, 0, 0, false, true};
-static const struct iof_flag_record reverted = {IOF_STATE_REVERTED, 2, 7, true, false};
-static const struct iof_flag_record reverted_awaiting = {IOF_STATE_REVERTED, 1, 3, false, true};
+static const struct iof_flag_record off = {IOF_STATE_OFF, 0, 0, false, false, 0};
+static const struct iof_flag_record trial = {IOF_STATE_TRIAL, 0, 0, false, false, 0};
+static const struct iof_flag_record trial_read = {IOF_STATE_TRIAL, 0, 0, true, false, 0};
+static const struct iof_flag_record confirmed = {IOF_STATE_CONFIRMED, 0, 0, false, false, 0};
+static const struct iof_flag_record confirmed_awaiting = {IOF_STATE_CONFIRMED, 0, 0, false, true, 0};
+static const struct iof_flag_record trial_awaiting = {IOF_STATE_TRIAL, 0, 0, false, true, 0};
+static const struct iof_flag_record reverted = {IOF_STATE_REVERTED, 2, 7, true, false, 0};
+static const struct iof_flag_record reverted_awaiting = {IOF_STATE_REVERTED, 1, 3, false, true, 0};
 
 /* First start: no set, every flag off, a full report due. */
 static void test_first_start_holds_nothing(void)
@@ -1051,6 +1052,98 @@ static void test_contact_seconds(void)
     iof_linux_free(d.port);
 }
 
+/* The boot record of read marks in flash (design: agent v1.4, Crash detection and read
+ * marks) survives a restart and a clearing for other damage; a missing or damaged one is
+ * unknown. */
+static void test_boot_record(void)
+{
+    struct device d;
+    struct iof_held held;
+    struct iof_flag_record records[2];
+    struct iof_boot boot = {9, 9, true};
+    device_new(&d, 128);
+    CHECK(start(&d, "1.0.0", declared, 2, records, &held) == IOF_STORE_OK);
+    CHECK(iof_store_boot(&boot) == IOF_STORE_DAMAGED);
+    CHECK(boot.number == 0 && boot.first == 0 && !boot.done);
+    CHECK(iof_store_boot_save(&(struct iof_boot){4000000000u, 3999999999u, false}) == IOF_STORE_OK);
+
+    CHECK(save(9, 200) == IOF_STORE_OK);
+    iof_linux_power_on(d.port);
+    damage(&d, 0x0001, 0x0001, FLIP_BYTE); /* the commit record */
+    CHECK(start(&d, "1.0.0", declared, 2, records, &held) == IOF_STORE_DAMAGED);
+    CHECK(iof_store_boot(&boot) == IOF_STORE_OK);
+    CHECK(boot.number == 4000000000u && boot.first == 3999999999u && !boot.done);
+    CHECK(iof_store_boot_save(&(struct iof_boot){7, 7, true}) == IOF_STORE_OK);
+    CHECK(iof_store_boot(&boot) == IOF_STORE_OK);
+    CHECK(boot.number == 7 && boot.first == 7 && boot.done);
+
+    iof_linux_power_on(d.port);
+    damage(&d, 0x0006, 0x0006, FLIP_BYTE);
+    CHECK(start(&d, "1.0.0", declared, 2, records, &held) == IOF_STORE_OK);
+    CHECK(iof_store_boot(&boot) == IOF_STORE_DAMAGED && boot.number == 0);
+
+    iof_linux_cut_power_at_write(d.port, 1, false);
+    CHECK(iof_store_boot_save(&(struct iof_boot){1, 1, true}) == IOF_STORE_ERR_IO);
+    /* A store that has not started has none. */
+    CHECK(start(&d, "1.0.0", declared, 2, records, &held) == IOF_STORE_ERR_IO);
+    CHECK(iof_store_boot(&boot) == IOF_STORE_ERR_CONFIG);
+    CHECK(iof_store_boot_save(&boot) == IOF_STORE_ERR_CONFIG);
+    iof_linux_free(d.port);
+}
+
+/* With read marks in flash, each flag's read mark is kept in its own record, so a start
+ * takes as many declared flags as without: here 4097. A build without them keeps no
+ * mark, drops one it rewrites, and fits a longer name in a piece. */
+static void test_read_marks_in_flag_records(void)
+{
+    static char names[4097][8];
+    static const char *flags[4097];
+    static struct iof_flag_record records[4097];
+    struct device d;
+    struct iof_held held;
+    for (size_t i = 0; i < 4097; i++) {
+        snprintf(names[i], sizeof names[i], "f%zu", i);
+        flags[i] = names[i];
+    }
+    device_new(&d, 128);
+    CHECK(start_on(&marks_in_flash, &d, "1.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
+    struct iof_flag_record marked = {IOF_STATE_TRIAL, 0, 0, false, true, 4000000000u};
+    CHECK(marks_in_flash.flag_write(4096, &marked) == IOF_STORE_OK);
+    iof_linux_power_on(d.port);
+    CHECK(start_on(&marks_in_flash, &d, "1.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
+    CHECK(records_equal(&records[4096], &marked));
+    CHECK(records_equal(&records[4095], &off));
+
+    /* The main build reads the mark and writes none. */
+    iof_linux_power_on(d.port);
+    CHECK(start(&d, "1.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
+    CHECK(records[4096].read_boot == 4000000000u);
+    CHECK(iof_store_flag_write(4096, &records[4096]) == IOF_STORE_OK);
+    iof_linux_power_on(d.port);
+    CHECK(start_on(&marks_in_flash, &d, "1.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
+    marked.read_boot = 0;
+    CHECK(records_equal(&records[4096], &marked));
+
+    /* A confirmed flag returned to trial by a new firmware version loses its mark. */
+    struct iof_flag_record confirmed_marked = {IOF_STATE_CONFIRMED, 0, 0, false, false, 5};
+    CHECK(marks_in_flash.flag_write(0, &confirmed_marked) == IOF_STORE_OK);
+    iof_linux_power_on(d.port);
+    CHECK(start(&d, "2.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
+    CHECK(records[0].read_boot == 5);
+    CHECK(iof_store_new_version(records) == IOF_STORE_OK);
+    CHECK(records[0].state == IOF_STATE_TRIAL && records[0].read_boot == 0);
+    iof_linux_free(d.port);
+
+    /* 11 bytes, a 5-byte version and a 48-byte name fill a 64-byte piece: a mark
+     * does not fit. */
+    static const char *const long_name[] = {"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"};
+    device_new(&d, 128);
+    CHECK(start_on(&marks_in_flash, &d, "1.0.0", long_name, 1, records, &held) ==
+          IOF_STORE_ERR_CONFIG);
+    CHECK(start_on(&small_buffer, &d, "1.0.0", long_name, 1, records, &held) == IOF_STORE_OK);
+    iof_linux_free(d.port);
+}
+
 int main(void)
 {
     test_first_start_holds_nothing();
@@ -1075,5 +1168,7 @@ int main(void)
     test_revert_numbers();
     test_contact_seconds();
     test_report_sequence_and_version();
+    test_boot_record();
+    test_read_marks_in_flag_records();
     return failures != 0;
 }

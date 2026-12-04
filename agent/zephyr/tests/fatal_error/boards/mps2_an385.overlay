@@ -1,0 +1,22 @@
+/* The simulated flash is kept in RAM that the program does not load or clear, so it
+ * keeps its contents across QEMU's reset, as flash does. Power-on RAM reads 0x00, the
+ * simulated flash's erase value. */
+/ {
+	chosen {
+		iof,partition = &storage_partition;
+	};
+
+	sim_flash_ram: memory@203f8000 {
+		compatible = "zephyr,memory-region", "mmio-sram";
+		reg = <0x203f8000 0x8000>;
+		zephyr,memory-region = "SIM_FLASH";
+	};
+};
+
+&sram0 {
+	reg = <0x20000000 0x3f8000>;
+};
+
+&sim_flash_controller {
+	memory-region = <&sim_flash_ram>;
+};

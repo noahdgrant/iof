@@ -21,5 +21,8 @@ extern const struct store_build small_buffer;
 /* store.c built again with a 256-byte slot, 96-byte pieces and a 512-byte receive
  * buffer. */
 extern const struct store_build large_pieces;
+/* store.c built again with a 256-byte slot, 64-byte pieces, a 512-byte receive buffer
+ * and IOF_READ_MARKS_IN_FLASH. */
+extern const struct store_build marks_in_flash;
 
 #endif

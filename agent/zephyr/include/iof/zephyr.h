@@ -24,7 +24,7 @@
  * - the default crash test: a watchdog or CPU lockup reset cause, a reset cause that
  *   can't be read, or the mark iof_record_fatal leaves. reset_handled clears the
  *   reset cause and the mark;
- * - uptime_s: k_uptime_get; lock and unlock: a k_mutex.
+ * - uptime_s: k_uptime_get; lock and unlock: a k_mutex; in_interrupt: k_is_in_isr.
  *
  * Returns 0 on success. Returns -ENOTSUP when the chip can report neither a watchdog
  * nor a CPU lockup reset cause: the crash test members are then null, so the platform
@@ -35,7 +35,11 @@
 int iof_zephyr_platform(struct iof_platform *platform);
 
 /* Call from the fatal error handler, then restart the device. The next start's
- * default crash test then reports a crash. */
+ * default crash test then reports a crash.
+ *
+ * With CONFIG_IOF_READ_MARKS_IN_FLASH it leaves no mark and does not return: it locks
+ * interrupts and waits for the watchdog to reset the device, and the watchdog reset
+ * cause is the crash. The firmware developer must run a watchdog in that mode. */
 void iof_record_fatal(void);
 
 #endif
