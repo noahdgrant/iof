@@ -1,1 +1,1 @@
-scripts/check.sh $(scripts/changed-parts.sh --worktree "$(git merge-base origin/main HEAD 2>/dev/null)" | grep -vx fuzz)
+scripts/check.sh --changed
