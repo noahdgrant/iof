@@ -36,7 +36,7 @@ docs ^scripts/(check|test-check)-docs\.(py|sh)$
 docs ^skills/
 docs ^agent/(core|zephyr)/include/
 docs ^scripts/(check|test-check)-skills\.(py|sh)$
-docs ^scripts/(test-board|test-board-crashes|test-board-linux|test-board-nuttx|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
+docs ^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-linux|test-board-nuttx|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 docs ^spikes/set-size/run\.sh$
 # The end-to-end test's drop loop, in scripts/end-to-end-lib.sh above.
 docs ^scripts/test-end-to-end-drops\.sh$
@@ -76,6 +76,7 @@ zephyr ^gateways/zephyr/
 zephyr ^protocol/
 zephyr ^tests/footprint/
 zephyr ^tests/end-to-end/(device|serial-device)/
+zephyr ^tests/end-to-end/mqtt-device/
 zephyr ^tests/signing-time/
 zephyr ^tests/board-crash/
 zephyr ^scripts/(check-zephyr|board-lib|footprint|test-footprint|zephyr-workspace)\.sh$
@@ -143,10 +144,11 @@ end-to-end ^connectors/leshan/
 end-to-end ^connectors/python-example/
 end-to-end ^connectors/serial-example/
 end-to-end ^connectors/ble-gateway/
+end-to-end ^connectors/mqtt-example/
 end-to-end ^tests/end-to-end/
 end-to-end ^agent/zephyr/
 end-to-end ^gateways/zephyr/
-end-to-end ^scripts/(test-end-to-end|test-end-to-end-serial|test-ble-end-to-end|test-ble-radio|end-to-end-lib|zephyr-workspace|fetch-maven)\.sh$
+end-to-end ^scripts/(test-end-to-end|test-end-to-end-mqtt|test-end-to-end-serial|test-ble-end-to-end|test-ble-radio|end-to-end-lib|zephyr-workspace|fetch-maven)\.sh$
 
 # The parsers of the flag set, built from the core, and their seeds.
 fuzz ^agent/CMakeLists\.txt$

@@ -9,7 +9,8 @@ name: Check
 # (scripts/check-zephyr.sh and scripts/test-footprint.sh) in Zephyr's CI image, and the Image job its server image
 # and release archive part (scripts/check-image.sh and scripts/test-release-build.sh)
 # and the install and connector guides (scripts/test-guides.sh), and the End to end job
-# its end-to-end tests (scripts/test-end-to-end.sh and scripts/test-end-to-end-serial.sh and scripts/test-ble-end-to-end.sh and scripts/test-ble-radio.sh), and the Earlier connectors job
+# its end-to-end tests (scripts/test-end-to-end.sh, scripts/test-ble-end-to-end.sh, scripts/test-ble-radio.sh,
+# scripts/test-end-to-end-serial.sh and scripts/test-end-to-end-mqtt.sh), and the Earlier connectors job
 # each release's connector tests against the current server
 # (scripts/check-earlier-connectors.sh), at the same time.
 #
@@ -306,6 +307,21 @@ jobs:
           scripts/test-ble-end-to-end.sh
           scripts/test-ble-radio.sh
           scripts/test-end-to-end-serial.sh
+      # The MQTT end-to-end test's broker. The job runs in a container, which has no
+      # Docker, so Mosquitto comes from the image's Ubuntu 24.04 packages, pinned.
+      - name: Install Mosquitto
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
+        run: |
+          sudo=""
+          [ "$(id -u)" -eq 0 ] || sudo=sudo
+          $sudo apt-get update -qq
+          $sudo apt-get install -y -qq --no-install-recommends mosquitto=2.0.18-1build3
+      - name: Run the MQTT end-to-end test
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
+        run: |
+          export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
+          export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
+          scripts/test-end-to-end-mqtt.sh
 
   # Every release's connector tests against this server (IOF-110), on every change
   # request that changes what can break an earlier connector: the server, the protocol

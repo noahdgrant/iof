@@ -1,0 +1,15 @@
+# The MQTT end-to-end device's own settings.
+config E2E_BROKER_ADDRESS
+	string "The broker's IPv4 address, on a board with no test arguments"
+	depends on !ARCH_POSIX
+
+config E2E_BROKER_PORT
+	int "The broker's port, on a board with no test arguments"
+	depends on !ARCH_POSIX
+
+# The USB device options of Zephyr's samples, which start the board's USB (CDC-NCM).
+if USB_DEVICE_STACK_NEXT
+source "samples/subsys/usb/common/Kconfig.sample_usbd"
+endif
+
+source "Kconfig.zephyr"

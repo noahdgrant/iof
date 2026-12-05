@@ -143,4 +143,24 @@ config IOF_BLE_REQUIRE_ENCRYPTION
 
 endif
 
+config IOF_MQTT
+	bool "MQTT transport"
+	depends on MQTT_LIB
+	help
+	  The transport over the application's MQTT client (see iof/mqtt.h),
+	  on MQTT 3.1.1 or 5, whichever the application connects with. Off
+	  unless set, because an application may use MQTT for its own messages
+	  and carry IoF another way.
+
+if IOF_MQTT
+
+config IOF_MQTT_REPORT_SIZE
+	int "Bytes of RAM for a report"
+	help
+	  The largest report the transport sends. A full report lists every
+	  declared flag, so the size grows with them. The firmware developer
+	  sets it; there is no default.
+
+endif
+
 endif
