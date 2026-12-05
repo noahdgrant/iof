@@ -42,4 +42,4 @@ Install the Zephyr SDK separately and point `ZEPHYR_SDK_INSTALL_DIR` at it. SDK 
 
 - Do not call anything proved on hardware unless it ran on a board. Power cuts, watchdog resets, lockups and flash wear on a real chip cannot be shown from a workspace. Say it is unproven and name the board test that would prove it, rather than guessing.
 - Do not use a real signing key, a real device server or a real fleet to see a change working. Make a key and a fake for the test.
-- Do not run `ns run`, `ns auto`, `ns triage` or `ns upgrade` against this repository's own forge to see a change working. They change real issues, labels and change requests.
+- Do not run `ns unit run`, `ns runner start`, `ns unit triage` or `ns pin set` against this repository's own forge to see a change working. They change real issues, labels and change requests.
