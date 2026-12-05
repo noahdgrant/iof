@@ -1,7 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["iof-protocol", "iof-server", "iof"]
+members = ["iof-protocol", "iof-server", "iof-cli"]
 
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
+repository = "https://github.com/noahdgrant/iof"

@@ -3,6 +3,9 @@ name = "iof-server"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+description = "The IoF server: it keeps the flags and answers each device check-in with its signed flag set"
+readme = "../../README.md"
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }
@@ -24,7 +27,7 @@ toml = "1.2.3"
 tower-http = { version = "0.7.1", features = ["limit", "timeout"] }
 
 [dev-dependencies]
-iof-protocol = { path = "../iof-protocol", features = ["test-support"] }
+iof-protocol = { version = "0.1.0", path = "../iof-protocol", features = ["test-support"] }
 minicbor = { version = "2.3.1", default-features = false, features = ["alloc"] }
 p256 = { version = "0.13.2", features = ["ecdsa", "pem"] }
 rcgen = { version = "0.14.10", default-features = false, features = ["ring", "pem"] }

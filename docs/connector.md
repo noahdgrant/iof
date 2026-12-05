@@ -67,7 +67,15 @@ On the device, the IoF agent's transport carries the same two messages over your
 
 The [connector conformance suite](../connectors/conformance/README.md) checks the rules above against an unchanged `iof-server`. It runs your connector through an adapter, a small program you ship with it, that plays the devices: it starts your connector against a URL and key the suite gives it, makes simulated devices send reports, and says what each device received. The suite's README gives the adapter's JSON lines and every check.
 
-Build the suite and `iof-server` from a checkout of the repository, with the Rust toolchain it pins, and run the suite against your adapter:
+With a Rust toolchain, install the suite and `iof-server` from crates.io and run the suite against your adapter:
+
+<!-- guide-test: skip, the suite's own tests run it against a connector written from this guide -->
+```sh
+cargo install iof-conformance iof-server --locked
+iof-conformance connector check "$(command -v iof-server)" -- path/to/your-adapter
+```
+
+Or build both from a checkout of the repository, with the Rust toolchain it pins:
 
 <!-- guide-test: skip, the suite's own tests run it against a connector written from this guide -->
 ```sh

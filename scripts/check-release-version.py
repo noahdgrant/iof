@@ -4,13 +4,15 @@
 The version is the one .release-please-manifest.json gives the repository. A manifest
 carries it in each of these places, and each must equal it:
 
-    Cargo.toml   the package version, and the version of each path dependency
+    Cargo.toml   the package version, and the version of each path dependency, of
+                 any kind (dependencies, dev-dependencies, build-dependencies)
     Cargo.lock   the version of each package of the repository (one with no source)
     pom.xml      the project version
 
 Each file with such a place must be in the extra-files of release-please-config.json,
 and a Cargo.toml path dependency or a Cargo.lock package must be named in one of that
-file's jsonpaths, so that a release bumps it with the rest. Otherwise a release would
+file's jsonpaths, a path dependency with its table, so that a release bumps it with the
+rest. Otherwise a release would
 leave it behind, and a released build would report the wrong version, or cargo would
 refuse a lock file that no longer matches. Files under spikes/ and build output are not
 released and are skipped.
@@ -25,7 +27,12 @@ import tomllib
 import xml.etree.ElementTree as ElementTree
 
 SKIPPED = {'.git', 'target', 'node_modules', 'spikes', 'build'}
-DEPENDENCY_TABLES = ('dependencies', 'dev-dependencies', 'build-dependencies')
+# Each table of dependencies, and what a problem calls one of its entries.
+DEPENDENCY_TABLES = {
+    'dependencies': 'dependency',
+    'dev-dependencies': 'dev-dependency',
+    'build-dependencies': 'build-dependency',
+}
 
 
 def cargo_toml(data):
@@ -33,10 +40,10 @@ def cargo_toml(data):
     package = data.get('package', {})
     if 'version' in package:
         yield 'package', package['name'], package['version']
-    for table in DEPENDENCY_TABLES:
+    for table, what in DEPENDENCY_TABLES.items():
         for name, spec in data.get(table, {}).items():
             if isinstance(spec, dict) and 'path' in spec and 'version' in spec:
-                yield 'dependency', name, spec['version']
+                yield what, name, spec['version']
 
 
 def cargo_lock(data):
@@ -51,6 +58,14 @@ def pom_xml(path):
     for child in ElementTree.parse(path).getroot():
         if child.tag.rsplit('}', 1)[-1] == 'version':
             yield 'project', None, (child.text or '').strip()
+
+
+def bumped(jsonpath, what, name):
+    """Whether a jsonpath of release-please-config.json names this place's version."""
+    if what == 'package':
+        return f"'{name}'" in jsonpath
+    table = next(table for table, each in DEPENDENCY_TABLES.items() if each == what)
+    return any(f"{prefix}['{name}'].version" == jsonpath for prefix in (f'$.{table}', f"$['{table}']"))
 
 
 def places(path):
@@ -95,8 +110,8 @@ def main():
             label = what if name is None else f'{what} {name}'
             if carried != version:
                 problems.append(f'{relative}: {label} is {carried}, not {version}')
-            if path.name == 'Cargo.lock' or what == 'dependency':
-                if not any(f"'{name}'" in jsonpath for jsonpath in jsonpaths[relative]):
+            if path.name == 'Cargo.lock' or what in DEPENDENCY_TABLES.values():
+                if not any(bumped(jsonpath, what, name) for jsonpath in jsonpaths[relative]):
                     problems.append(f'{relative}: {label} is not named in its jsonpath')
 
     if problems:

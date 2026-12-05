@@ -62,6 +62,8 @@ scripts/test-changed-parts.sh
 check_docs() {
   python3 scripts/check-docs.py
   scripts/test-check-docs.sh
+  # How scripts/doc-links.py finds the documents and their links.
+  scripts/test-doc-links.sh
   # The reader scripts/test-guides.sh follows the guides with, which needs no Docker.
   scripts/test-guide-blocks.sh
   # How the release workflow puts the agent's flash and RAM in the release notes (IOF-100).
@@ -71,6 +73,8 @@ check_docs() {
   # Every manifest carries the release version and is one release-please bumps, so a
   # released build reports its release's version.
   scripts/test-check-release-version.sh
+  # How the release workflow publishes the Rust packages to crates.io.
+  scripts/test-publish-crates.sh
 }
 
 # The protocol vectors match the schema.
@@ -111,7 +115,7 @@ check_zephyr() {
   fi
 }
 
-# The server, the protocol crate and the `iof` tool.
+# The server, the protocol crate and the `iof` tool (package iof-cli).
 check_server() {
   (
     cd server
@@ -120,6 +124,10 @@ check_server() {
     cargo test --workspace --locked
     # Every dependency's licence is one server/deny.toml allows (IOF-55).
     cargo deny --locked check licenses
+    # Each package would publish to crates.io as scripts/publish-crates.sh publishes it,
+    # built from what it would upload. Cargo stands in a local copy for a package of the
+    # workspace crates.io does not have at this version yet.
+    cargo publish --workspace --dry-run --locked --allow-dirty
   )
   scripts/test-check-licences.sh
 }
@@ -135,6 +143,10 @@ check_conformance() {
     cargo clippy --all-targets --locked -- -D warnings
     cargo test --locked
     cargo deny --locked --config ../../server/deny.toml check licenses
+    # It would publish to crates.io, built from what it would upload. Its tests'
+    # iof-protocol is another workspace's, which crates.io may not have at this version
+    # until the release publishes it first, so the server's copy stands in.
+    cargo package --locked --allow-dirty --config 'patch.crates-io.iof-protocol.path="../../server/iof-protocol"'
   )
 }
 

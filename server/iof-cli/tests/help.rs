@@ -2,7 +2,7 @@
 
 use clap::CommandFactory;
 
-use iof::Cli;
+use iof_cli::Cli;
 
 /// Every leaf command, with its path from `iof`.
 fn leaves(command: &clap::Command, path: String, found: &mut Vec<(String, clap::Command)>) {

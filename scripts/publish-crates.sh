@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Publishes the Rust packages to crates.io at the release's version, each after the
+# packages it depends on: iof-protocol, iof-server, iof-cli (the `iof` command) and
+# iof-conformance. The release workflow runs it from the tagged tree, after every other
+# release step and before the release is published (docs/release.md).
+#
+#   scripts/publish-crates.sh <version>    such as 0.2.0
+#
+# A package whose version crates.io has already is skipped, so a repeated run publishes
+# only what an earlier one did not. With no CARGO_REGISTRY_TOKEN it publishes nothing,
+# prints a notice for the workflow's summary and passes, so the release still goes out.
+# IOF_CRATES_INDEX names the index to ask (default: the crates.io sparse index).
+# Exits 2 with no version, otherwise as the first `cargo publish` that fails.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+version="${1:-}"
+if [ -z "$version" ]; then
+  echo "publish-crates: name the version to publish, such as 0.2.0" >&2
+  exit 2
+fi
+if [ -z "${CARGO_REGISTRY_TOKEN:-}" ]; then
+  echo "::notice title=crates.io::CARGO_REGISTRY_TOKEN is not set, so no package was published to crates.io (docs/release.md)"
+  exit 0
+fi
+index="${IOF_CRATES_INDEX:-https://index.crates.io}"
+
+# published <name>: whether crates.io has <name> at $version. Every name here is four
+# letters or more, which the index files under <first two>/<next two>/<name>.
+published() {
+  local entries
+  entries="$(curl -fsS "$index/${1:0:2}/${1:2:2}/$1" 2>/dev/null)" || return 1
+  grep -qF "\"vers\":\"$version\"" <<<"$entries"
+}
+
+# Each package with the directory of its Cargo workspace, dependencies first. Each
+# directory's rust-toolchain.toml picks the toolchain, so cargo runs from there.
+for entry in server:iof-protocol server:iof-server server:iof-cli connectors/conformance:iof-conformance; do
+  directory="${entry%%:*}"
+  name="${entry#*:}"
+  if published "$name"; then
+    echo "$name $version is on crates.io already"
+    continue
+  fi
+  (cd "$directory" && cargo publish --locked -p "$name")
+done
