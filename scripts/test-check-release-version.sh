@@ -88,6 +88,11 @@ repo
 sed -i "/dependencies\['lib'\]/d" "$work/repo/release-please-config.json"
 check 'a path dependency no jsonpath bumps' fail 'app/Cargo.toml: dependency lib is not named in its jsonpath'
 
+# A jsonpath that bumps the same name in another table does not bump this one.
+repo
+printf '[dev-dependencies]\nlib = { version = "1.2.0", path = "../lib" }\n' >>"$work/repo/app/Cargo.toml"
+check 'a path dev-dependency only a dependencies jsonpath names' fail 'app/Cargo.toml: dev-dependency lib is not named in its jsonpath'
+
 repo
 printf '[dev-dependencies]\nlib = { path = "../lib" }\n' >>"$work/repo/lib/Cargo.toml"
 check 'a path dependency with no version' pass ''

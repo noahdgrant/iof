@@ -5,7 +5,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
-use iof::{Cli, Client, Error};
+use iof_cli::{Cli, Client, Error};
 
 /// The wait before the first retry of a call that failed for a reason that can pass.
 const FIRST_WAIT: Duration = Duration::from_secs(1);

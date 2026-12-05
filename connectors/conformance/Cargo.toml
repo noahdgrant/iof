@@ -3,6 +3,8 @@ name = "iof-conformance"
 version = "0.1.0"
 edition = "2024"
 license = "Apache-2.0"
+repository = "https://github.com/noahdgrant/iof"
+readme = "README.md"
 description = "The tests a connector must pass, run against an unchanged iof-server"
 
 # Its own workspace: it tests iof-server as a program, so the suite shares no code with
@@ -22,4 +24,4 @@ tempfile = "3.27.0"
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "net", "io-util", "io-std", "process", "sync"] }
 
 [dev-dependencies]
-iof-protocol = { path = "../../server/iof-protocol" }
+iof-protocol = { version = "0.1.0", path = "../../server/iof-protocol" }

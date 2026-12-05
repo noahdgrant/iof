@@ -22,13 +22,15 @@
   "packages": {
     ".": {
       "extra-files": [
-        { "type": "toml", "path": "server/iof/Cargo.toml", "jsonpath": "$.package.version" },
-        { "type": "toml", "path": "server/iof/Cargo.toml", "jsonpath": "$['dev-dependencies']['iof-server'].version" },
+        { "type": "toml", "path": "server/iof-cli/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "server/iof-cli/Cargo.toml", "jsonpath": "$['dev-dependencies']['iof-server'].version" },
         { "type": "toml", "path": "server/iof-server/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "server/iof-server/Cargo.toml", "jsonpath": "$.dependencies['iof-protocol'].version" },
+        { "type": "toml", "path": "server/iof-server/Cargo.toml", "jsonpath": "$['dev-dependencies']['iof-protocol'].version" },
         { "type": "toml", "path": "server/iof-protocol/Cargo.toml", "jsonpath": "$.package.version" },
-        { "type": "toml", "path": "server/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'iof' || @.name.value == 'iof-server' || @.name.value == 'iof-protocol')].version" },
+        { "type": "toml", "path": "server/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'iof-cli' || @.name.value == 'iof-server' || @.name.value == 'iof-protocol')].version" },
         { "type": "toml", "path": "connectors/conformance/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "connectors/conformance/Cargo.toml", "jsonpath": "$['dev-dependencies']['iof-protocol'].version" },
         { "type": "toml", "path": "connectors/conformance/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'iof-conformance' || @.name.value == 'iof-protocol')].version" },
         { "type": "toml", "path": "connectors/mqtt-example/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "connectors/mqtt-example/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'iof-mqtt-connector')].version" },

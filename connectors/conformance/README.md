@@ -4,6 +4,15 @@ The tests a connector must pass to carry flag sets and reports between devices a
 
 ## Run it
 
+Install the suite and the server from crates.io, with a Rust toolchain, and run the suite against your adapter:
+
+```sh
+cargo install iof-conformance iof-server --locked
+iof-conformance connector check "$(command -v iof-server)" -- path/to/your-adapter --its-flags
+```
+
+Or build it from a checkout of the repository:
+
 ```sh
 cargo build --release
 target/release/iof-conformance connector check path/to/iof-server -- path/to/your-adapter --its-flags

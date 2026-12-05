@@ -33,6 +33,13 @@ iof-server --version
 
 `iof-server` is the server. `iof` is the operator's tool, and it can live on any machine that reaches the server. Both are static, so they need no other library.
 
+With a Rust toolchain, you can instead install the `iof` command from crates.io:
+
+<!-- guide-test: skip, the test installs the iof built from this checkout -->
+```sh
+cargo install iof-cli --locked
+```
+
 To build the archive yourself instead, run this in a checkout of the repository on a machine with Docker, then continue from `sha256sum` in its `dist/` directory:
 
 <!-- guide-test: skip, scripts/test-release-build.sh checks this build -->

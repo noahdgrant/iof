@@ -20,11 +20,12 @@ docs ^agent/core/include/iof/key\.h$
 docs ^scripts/(test-)?guide-blocks\.(py|sh)$
 docs ^scripts/(test-)?release-notes-footprint\.sh$
 docs ^scripts/check-earlier-connectors\.sh$
-docs ^scripts/doc-links\.py$
+docs ^scripts/(doc-links\.py|test-doc-links\.sh)$
 docs ^scripts/(check|test-check)-docs\.(py|sh)$
 # The release workflow's tag and the release version every manifest carries.
 docs ^scripts/(test-)?release-tag\.sh$
 docs ^scripts/(check|test-check)-release-version\.(py|sh)$
+docs ^scripts/(test-)?publish-crates\.sh$
 docs ^\.release-please-manifest\.json$
 docs ^release-please-config\.json$
 docs (^|/)Cargo\.(toml|lock)$

@@ -3,7 +3,8 @@
 `<document>\t<target>\t<linked path>`, the only place the links are found.
 
 The documents are the *.md files under the current directory, outside any directory
-whose name starts with a dot. A link is a Markdown `](target)`; a target that is a URL,
+whose name starts with a dot and any target/ directory, Cargo's build output, where
+`cargo package` copies a package's README. A link is a Markdown `](target)`; a target that is a URL,
 an address or a fragment of the same document is left out. The linked path is the target
 resolved against the document's directory, without its fragment.
 
@@ -19,7 +20,10 @@ import re
 
 def documents(root=pathlib.Path('.')):
     """The documents under root, in order."""
-    return sorted(p for p in root.rglob('*.md') if not any(part.startswith('.') for part in p.parts))
+    return sorted(
+        p for p in root.rglob('*.md')
+        if not any(part.startswith('.') or part == 'target' for part in p.relative_to(root).parts)
+    )
 
 
 def links(document):
