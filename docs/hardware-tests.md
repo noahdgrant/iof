@@ -59,6 +59,26 @@ It prints `PASS` or `FAIL` for each step: the first set reaches IoF at registrat
 
 Only one program may read the console at a time: two readers split its bytes. Close any terminal open on `/dev/ttyACM0` before you run the script.
 
+## Measure signature checking time
+
+[`scripts/measure-board-signing.sh`](../scripts/measure-board-signing.sh) times one ECDSA P-256 verification and SHA-256 on the board, with Zephyr's default mbedTLS and with the p256-m driver. It needs only the ST-Link cable and OpenOCD on the Pi:
+
+```sh
+scripts/measure-board-signing.sh pi@raspberrypi
+```
+
+For each configuration it builds the application in `tests/signing-time` for the board, flashes it and prints the build's flash and RAM and the times the board reports. The [signing cost spike](../research/2026-12-04-signing-cost-spike.md) gives the figures it measured and the sizes of flag sets and reports.
+
+### p256-m, on a chip with no crypto accelerator
+
+The agent checks each flag set's signature with PSA Crypto. On a Cortex-M chip with no crypto accelerator, Zephyr's default mbedTLS does that in software: on this board one check takes 4.5 s, and the Zephyr LwM2M transport holds the system work queue while it runs. mbedTLS's p256-m driver does the same check in 0.53 s and takes about 12 KB less flash, with no more RAM. It handles the P-256 curve only, the one the agent uses. To use it, add this to the firmware's configuration:
+
+```
+CONFIG_MBEDTLS_PSA_P256M_DRIVER_ENABLED=y
+```
+
+The agent does not turn it on: whether to use it is the firmware developer's decision.
+
 ## Cut the board's power
 
 On a Pi 4, `uhubctl` switches the power of all of its USB ports together, which cuts the board and its ST-Link:

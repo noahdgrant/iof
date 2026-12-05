@@ -1,0 +1,10 @@
+[package]
+name = "set-size-flag-set"
+edition = "2024"
+publish = false
+
+[dependencies]
+iof-protocol = { path = "../../../server/iof-protocol" }
+
+# Not a member of the server's workspace.
+[workspace]
