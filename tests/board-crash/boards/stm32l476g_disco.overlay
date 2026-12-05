@@ -1,0 +1,32 @@
+/* The STM32L476 Discovery kit, the board of the hardware tests (agent design 1.5): the
+ * flag store and the independent watchdog, as tests/end-to-end/device has them. */
+/ {
+	chosen {
+		iof,partition = &storage_partition;
+	};
+	aliases {
+		watchdog0 = &iwdg;
+	};
+};
+
+&iwdg {
+	status = "okay";
+};
+
+/* The flag store is the last 64 KB, at 0x080f0000: scripts/test-board-crashes.sh erases it. */
+&flash0 {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		slot0_partition: partition@0 {
+			label = "image-0";
+			reg = <0x00000000 DT_SIZE_K(960)>;
+		};
+		storage_partition: partition@f0000 {
+			label = "storage";
+			reg = <0x000f0000 DT_SIZE_K(64)>;
+		};
+	};
+};

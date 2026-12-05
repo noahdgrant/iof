@@ -1,11 +1,11 @@
 # Run the hardware tests
 
-The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller. [Agent design 1.5](../design/agent/v1.5.md) says why. This guide sets up the rig and runs the end-to-end happy path on the board with [`scripts/test-board.sh`](../scripts/test-board.sh).
+The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller. [Agent design 1.5](../design/agent/v1.5.md) says why. This guide sets up the rig, runs the end-to-end happy path on the board with [`scripts/test-board.sh`](../scripts/test-board.sh), and runs the agent's crash and power-cut tests with [`scripts/test-board-crashes.sh`](../scripts/test-board-crashes.sh).
 
 ## What you need
 
 - The STM32L476 Discovery kit (32L476GDISCOVERY).
-- A Raspberry Pi 4 on Raspberry Pi OS 11, that you reach with `ssh` without a password.
+- A Raspberry Pi 4 on Raspberry Pi OS 11, that you reach with `ssh` without a password, and where your user runs `sudo` without a password, as the `pi` user does.
 - Two USB cables: USB-A to mini-B, and USB-A to micro-B. The micro-B one must carry data, not only power.
 - A Linux machine to run the script on, with a Zephyr 4.3 workspace (`scripts/zephyr-workspace.sh`, then set `ZEPHYR_BASE`), the Zephyr SDK, `cargo`, the JDK that `connectors/leshan/.java-version` names, and `python3`. It may be behind NAT: the Pi reaches it through `ssh -R`.
 
@@ -59,6 +59,30 @@ It prints `PASS` or `FAIL` for each step: the first set reaches IoF at registrat
 
 Only one program may read the console at a time: two readers split its bytes. Close any terminal open on `/dev/ttyACM0` before you run the script.
 
+## 4. Run the crash tests
+
+On the Linux machine, from the repository's root:
+
+```sh
+scripts/test-board-crashes.sh pi@raspberrypi
+```
+
+It needs only the Zephyr workspace and the Zephyr SDK on this machine, and on the Pi OpenOCD and `uhubctl`. The board's Ethernet is not used.
+
+The script builds the crash test application (`tests/board-crash`) for the board in two forms: with read marks in retained memory, and with read marks in flash (`CONFIG_IOF_READ_MARKS_IN_FLASH`). For each form it runs five cases. Each case erases all of the board's flash, the flag store with it, flashes the application and waits until it has taken a flag set that puts `flag-a` and `flag-b` on trial and has read `flag-a` as on. The application has started the board's independent watchdog and feeds it. The script then ends the boot by a command on the board's console:
+
+| Case | How the boot ends | What the next start must say |
+|---|---|---|
+| `watchdog` | the application stops feeding the watchdog | a watchdog reset; `flag-a` reverted, `flag-b` on trial (IOF-25) |
+| `lockup` | the core locks up; this chip does not reset on a lockup, so the watchdog does | a watchdog reset; `flag-a` reverted, `flag-b` on trial (IOF-25) |
+| `fatal` | a fatal error, whose handler calls `iof_record_fatal` | a software reset with read marks in retained memory, a watchdog reset with read marks in flash; `flag-a` reverted, `flag-b` on trial (IOF-25) |
+| `power` | the Pi cuts the board's power, then turns it on | a power-on or brown-out reset; both flags on trial (IOF-26) |
+| `confirmed` | the application confirms `flag-a`, then stops feeding the watchdog | a watchdog reset; `flag-a` confirmed, `flag-b` on trial (IOF-27) |
+
+The application prints the reset cause and each flag's state at each start, from the agent's report, so printing them reads no flag. The script prints `PASS` or `FAIL` for each case, with that line, and shows the board's console when a case fails. It exits non-zero when a case fails, leaves the board powered, and stops what it started on the Pi.
+
+As with the board test, close any terminal open on `/dev/ttyACM0` first.
+
 ## Measure signature checking time
 
 [`scripts/measure-board-signing.sh`](../scripts/measure-board-signing.sh) times one ECDSA P-256 verification and SHA-256 on the board, with Zephyr's default mbedTLS and with the p256-m driver. It needs only the ST-Link cable and OpenOCD on the Pi:
@@ -81,10 +105,15 @@ The agent does not turn it on: whether to use it is the firmware developer's dec
 
 ## Cut the board's power
 
-On a Pi 4, `uhubctl` switches the power of all of its USB ports together, which cuts the board and its ST-Link:
+On a Pi 4, `uhubctl` switches the power of all of its USB ports together, which cuts the board and its ST-Link. On the Pi's Linux 6.1 kernel, a port that holds a device with a bound driver, such as the ST-Link, is turned on again at once, so the crash tests first disable each port in sysfs. To cut the power and turn it on again:
 
 ```sh
-sudo uhubctl                     # lists the hubs it can switch, and the board on its port
-sudo uhubctl -l <hub> -a off     # <hub> is the location it lists, such as 1-1
-sudo uhubctl -l <hub> -a on
+# off
+for p in /sys/bus/usb/devices/1-1:1.0/1-1-port{1..4}; do echo 1 | sudo tee $p/disable; done
+sudo uhubctl -l 1-1 -a off; sudo uhubctl -l 2 -a off
+# on
+for p in /sys/bus/usb/devices/1-1:1.0/1-1-port{1..4}; do echo 0 | sudo tee $p/disable; done
+sudo uhubctl -l 2 -a on; sudo uhubctl -l 1-1 -a on
 ```
+
+`sudo uhubctl` alone lists the hubs it can switch. The board's console goes with the ST-Link, and comes back as `/dev/ttyACM0` a few seconds after the power is on: the script opens it again, and asks the application to print its start line again until it does: the board drops what reaches it just after the power comes back.
