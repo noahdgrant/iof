@@ -1,0 +1,15 @@
+/* The board's RNG, which takes its clock from the 48 MHz MSI locked to the board's
+ * 32.768 kHz crystal, as in the end-to-end device's overlay. */
+&clk_lse {
+	status = "okay";
+};
+
+&clk_msi {
+	status = "okay";
+	msi-pll-mode;
+	msi-range = <11>; /* 48 MHz */
+};
+
+&rng {
+	status = "okay";
+};

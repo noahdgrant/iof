@@ -2,7 +2,8 @@
 # Builds the Zephyr package into its test applications on Zephyr's native_sim and runs
 # the tests there, and the fatal error test on the emulated Cortex-M board mps2/an385 and
 # on native_sim, then builds the end-to-end device for the board of the hardware tests on
-# LwM2M 1.0 and 1.1, and checks that each setting IoF has no default for stops the build
+# LwM2M 1.0 and 1.1, and the signature timing application for that board with Zephyr's
+# default mbedTLS and with p256-m, and checks that each setting IoF has no default for stops the build
 # when it is missing or wrong. Needs a Zephyr 4.3 workspace: ZEPHYR_BASE names its
 # zephyr folder, and the Zephyr SDK and the workspace's Python packages are installed.
 set -euo pipefail
@@ -86,7 +87,8 @@ fi
 
 # The end-to-end device (tests/end-to-end/device) for the board of the hardware tests
 # (scripts/test-board.sh), on both LwM2M versions, so a change that breaks it fails here.
-board=stm32l476g_disco
+# shellcheck source=scripts/board-lib.sh
+. scripts/board-lib.sh
 for version in 1.0 1.1; do
   extra=()
   [ "$version" = 1.0 ] || extra=(-DEXTRA_CONF_FILE=overlay-1.1.conf)
@@ -97,6 +99,23 @@ for version in 1.0 1.1; do
   else
     cat "$dir.log"
     echo "FAIL build_device_${board}_lwm2m_$version"
+    failures=$((failures + 1))
+  fi
+done
+
+# The signature timing application (tests/signing-time) for the same board, with each
+# mbedTLS configuration scripts/measure-board-signing.sh measures, so a change that
+# breaks it fails here.
+for config in default p256m; do
+  extra=()
+  [ "$config" = default ] || extra=(-DEXTRA_CONF_FILE=p256m.conf)
+  dir="$out/signing-time-$board-$config"
+  if { cmake -GNinja -S tests/signing-time -B "$dir" -DBOARD="$board" "${extra[@]}" &&
+    cmake --build "$dir"; } >"$dir.log" 2>&1; then
+    echo "PASS build_signing_time_${board}_$config"
+  else
+    cat "$dir.log"
+    echo "FAIL build_signing_time_${board}_$config"
     failures=$((failures + 1))
   fi
 done

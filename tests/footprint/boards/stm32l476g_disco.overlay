@@ -1,0 +1,20 @@
+/* The board of the hardware tests: the agent's partition is the last 32 KB of flash,
+ * as large as the one on mps2/an385. */
+&flash0 {
+	partitions {
+		compatible = "fixed-partitions";
+		#address-cells = <1>;
+		#size-cells = <1>;
+
+		iof_partition: partition@f8000 {
+			label = "iof";
+			reg = <0x000f8000 DT_SIZE_K(32)>;
+		};
+	};
+};
+
+/ {
+	chosen {
+		iof,partition = &iof_partition;
+	};
+};

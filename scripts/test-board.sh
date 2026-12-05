@@ -37,15 +37,12 @@ for version in "${versions[@]}"; do
     *) echo "test-board: unknown LwM2M version $version: give 1.0 or 1.1" >&2; exit 2 ;;
   esac
 done
-board=stm32l476g_disco
 object_id=32769
 # How long each step may take to pass, in seconds: USB enumerates before the board
 # registers.
 step_limit=120
-# The board's console: the ST-Link's serial port on the Pi.
-console=/dev/ttyACM0
-# OpenOCD flashes it: st-flash 1.6.1, the one Raspberry Pi OS 11 has, fails on this chip.
-openocd="openocd -f board/stm32l4discovery.cfg"
+# shellcheck source=scripts/board-lib.sh
+. scripts/board-lib.sh
 
 out="$(mktemp -d)"
 remote=""
@@ -54,9 +51,8 @@ pids=()
 # pattern that matched the remote shell's own command line would kill that shell first.
 stop_all() {
   if [ -n "$remote" ]; then
-    # shellcheck disable=SC2016
-    ssh "$pi" 'pkill -x socat; pkill -f "^cat /dev/ttyACM0"; pkill -f "^java .*dev\.iof\.connector\.leshan\.EndToEnd"' ||
-      true
+    board_console_stop
+    ssh "$pi" 'pkill -x socat; pkill -f "^java .*dev\.iof\.connector\.leshan\.EndToEnd"' || true
   fi
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
   for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
@@ -64,7 +60,7 @@ stop_all() {
 }
 cleanup() {
   stop_all
-  [ -z "$remote" ] || ssh "$pi" "rm -rf '$remote'" || true
+  board_remote_remove
   rm -rf "$out"
 }
 trap cleanup EXIT
@@ -96,7 +92,7 @@ for version in "${versions[@]}"; do
 done
 
 # The connector and the images go to a new folder on the Pi.
-remote="$(ssh "$pi" mktemp -d)" || fail "cannot reach the Pi at $pi"
+board_remote_make || fail "cannot reach the Pi at $pi"
 scp -q -r "$out/connector/." "$pi:$remote/" || fail "cannot copy the connector and the images to $pi"
 
 # step_failed <dir> <why>: prints FAIL and the case's logs.
@@ -112,8 +108,7 @@ run_case() {
   mkdir "$dir"
   # Nothing runs on the board while its services start: erasing all of its flash erases
   # the flag store, so the device it is flashed with next starts fresh.
-  ssh "$pi" "$openocd -c 'init; reset halt; stm32l4x mass_erase 0; shutdown'" \
-    >"$dir/erase.log" 2>&1 || { cat "$dir/erase.log" >&2; step_failed "$dir" "$what: the board was not erased"; return 1; }
+  board_erase "$dir/erase.log" || { cat "$dir/erase.log" >&2; step_failed "$dir" "$what: the board was not erased"; return 1; }
 
   # iof-server, on this machine, with the flag off for every device.
   start_server "$dir"
@@ -130,13 +125,11 @@ run_case() {
   ssh "$pi" "exec socat UDP4-LISTEN:5683,fork,reuseaddr UDP4:127.0.0.1:$relay_port" \
     >"$dir/socat.log" 2>&1 &
   pids+=($!)
-  ssh "$pi" "stty -F $console 115200 raw -echo && exec stdbuf -oL cat $console" 2>&1 |
-    stdbuf -oL tr -d '\r' >"$dir/device.log" &
+  board_console "$dir/device.log"
   pids+=($!)
 
   # The device, flashed and started.
-  ssh "$pi" "$openocd -c 'program $remote/device-$version/zephyr.elf verify reset exit'" \
-    >"$dir/flash.log" 2>&1 || { cat "$dir/flash.log" >&2; step_failed "$dir" "$what: the board was not flashed"; return 1; }
+  board_flash "$remote/device-$version/zephyr.elf" "$dir/flash.log" || { cat "$dir/flash.log" >&2; step_failed "$dir" "$what: the board was not flashed"; return 1; }
 
   local deadline=$((SECONDS + step_limit)) mark
   until_by "$deadline" passed "$dir" "$version" off || {
