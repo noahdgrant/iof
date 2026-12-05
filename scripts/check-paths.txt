@@ -22,7 +22,7 @@ docs ^scripts/(test-)?release-notes-footprint\.sh$
 docs ^scripts/check-earlier-connectors\.sh$
 docs ^scripts/(doc-links\.py|test-doc-links\.sh)$
 docs ^scripts/(check|test-check)-docs\.(py|sh)$
-docs ^scripts/(test-board|end-to-end-lib|board-lib|measure-board-signing)\.sh$
+docs ^scripts/(test-board|test-board-crashes|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 docs ^spikes/set-size/run\.sh$
 # The release workflow's tag and the release version every manifest carries.
 docs ^scripts/(test-)?release-tag\.sh$
@@ -48,6 +48,7 @@ zephyr ^protocol/
 zephyr ^tests/footprint/
 zephyr ^tests/end-to-end/device/
 zephyr ^tests/signing-time/
+zephyr ^tests/board-crash/
 zephyr ^scripts/(check-zephyr|board-lib|footprint|test-footprint|zephyr-workspace)\.sh$
 
 server ^server/

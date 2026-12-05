@@ -2,10 +2,11 @@
 # Builds the Zephyr package into its test applications on Zephyr's native_sim and runs
 # the tests there, and the fatal error test on the emulated Cortex-M board mps2/an385 and
 # on native_sim, then builds the end-to-end device for the board of the hardware tests on
-# LwM2M 1.0 and 1.1, and the signature timing application for that board with Zephyr's
-# default mbedTLS and with p256-m, and checks that each setting IoF has no default for stops the build
-# when it is missing or wrong. Needs a Zephyr 4.3 workspace: ZEPHYR_BASE names its
-# zephyr folder, and the Zephyr SDK and the workspace's Python packages are installed.
+# LwM2M 1.0 and 1.1, its crash test application in both forms, and the signature timing
+# application for that board with Zephyr's default mbedTLS and with p256-m, and checks
+# that each setting IoF has no default for stops the build when it is missing or wrong.
+# Needs a Zephyr 4.3 workspace: ZEPHYR_BASE names its zephyr folder, and the Zephyr SDK
+# and the workspace's Python packages are installed.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
@@ -99,6 +100,22 @@ for version in 1.0 1.1; do
   else
     cat "$dir.log"
     echo "FAIL build_device_${board}_lwm2m_$version"
+    failures=$((failures + 1))
+  fi
+done
+
+# The crash test application (tests/board-crash) for the same board, with read marks in
+# retained memory and in flash (scripts/test-board-crashes.sh).
+for form in retained flash; do
+  extra=()
+  [ "$form" = retained ] || extra=(-DEXTRA_CONF_FILE=overlay-flash.conf)
+  dir="$out/board-crash-$form"
+  if { cmake -GNinja -S tests/board-crash -B "$dir" -DBOARD="$board" "${extra[@]}" &&
+    cmake --build "$dir"; } >"$dir.log" 2>&1; then
+    echo "PASS build_board_crash_${board}_$form"
+  else
+    cat "$dir.log"
+    echo "FAIL build_board_crash_${board}_$form"
     failures=$((failures + 1))
   fi
 done

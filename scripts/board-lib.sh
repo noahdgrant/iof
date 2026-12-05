@@ -1,8 +1,9 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 # The rig of the hardware tests (docs/hardware-tests.md): the board, and how the Raspberry
-# Pi it is plugged into flashes it and reads its console. Sourced by scripts/test-board.sh
-# and scripts/measure-board-signing.sh, which set pi to the Pi's ssh destination before
-# calling these; scripts/check-zephyr.sh takes the board from here.
+# Pi it is plugged into flashes it and reads its console. Sourced by scripts/test-board.sh,
+# scripts/test-board-crashes.sh and scripts/measure-board-signing.sh, which set pi to the
+# Pi's ssh destination before calling these; scripts/check-zephyr.sh takes the board from
+# here.
 
 # The STM32L476 Discovery kit: a Cortex-M4F with no crypto accelerator.
 board=stm32l476g_disco
