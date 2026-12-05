@@ -1,6 +1,6 @@
 # Make a release
 
-IoF has one version for the whole repository: the server, the `iof` command (package `iof-cli`), the conformance suite, the Leshan connector and the MQTT example connector all carry it, and a release tag `vX.Y.Z` names it. [release-please](https://github.com/googleapis/release-please) writes the version and the changelog. A person decides when to release by merging a change request.
+IoF has one version for the whole repository: the server, the `iof` command (package `iof-cli`), the Rust client for the operator API (`iof-client`), the conformance suite, the Leshan connector and the MQTT example connector all carry it, and a release tag `vX.Y.Z` names it. [release-please](https://github.com/googleapis/release-please) writes the version and the changelog. A person decides when to release by merging a change request.
 
 ## How a release is made
 
@@ -15,7 +15,7 @@ The change request is opened in a job of its own, `Release change request`, whic
 
 ## What goes to crates.io
 
-The `Crates` job publishes four Rust packages at the release's version, each after the packages it depends on: `iof-protocol`, `iof-server`, `iof-cli` and `iof-conformance`. An operator then gets the `iof` command with `cargo install iof-cli`, and an integrator the conformance suite with `cargo install iof-conformance`. The package of the `iof` command is `iof-cli` because the crate name `iof` belongs to another project on crates.io.
+The `Crates` job publishes five Rust packages at the release's version, each after the packages it depends on: `iof-protocol`, `iof-server`, `iof-client`, `iof-cli` and `iof-conformance`. An operator then gets the `iof` command with `cargo install iof-cli`, an operator's own Rust tools the API's client with `cargo add iof-client`, and an integrator the conformance suite with `cargo install iof-conformance`. The package of the `iof` command is `iof-cli` because the crate name `iof` belongs to another project on crates.io.
 
 It runs after every other release step has passed and before the release is published, and only when the release is to be published: a version on crates.io can be yanked but never deleted. `scripts/publish-crates.sh` skips a package whose version crates.io has already, so a repeated run publishes only what an earlier one did not. `scripts/check.sh` runs `cargo publish --dry-run` for the server's packages and `cargo package` for the conformance suite, so a change that would stop them publishing fails the checks.
 
@@ -35,7 +35,7 @@ The change request is opened with the `RELEASE_PLEASE_TOKEN` secret, a person's 
 
 The release and its tag are made with the workflow's own token, so the tag starts no second run of the workflow.
 
-The packages are published to crates.io with the `CARGO_REGISTRY_TOKEN` secret, a crates.io API token with the scopes `publish-new` and `publish-update`. To make or renew it, sign in to crates.io as an owner of the packages, open Account Settings, then API Tokens, make a token with those two scopes, and set it as the repository secret `CARGO_REGISTRY_TOKEN` (Settings, Secrets and variables, Actions). Once the packages exist, you can limit the token to the crates `iof-protocol`, `iof-server`, `iof-cli` and `iof-conformance`. When a token expires, the `Crates` job fails and the release stays a draft; renew the token and re-run that job.
+The packages are published to crates.io with the `CARGO_REGISTRY_TOKEN` secret, a crates.io API token with the scopes `publish-new` and `publish-update`. To make or renew it, sign in to crates.io as an owner of the packages, open Account Settings, then API Tokens, make a token with those two scopes, and set it as the repository secret `CARGO_REGISTRY_TOKEN` (Settings, Secrets and variables, Actions). Once the packages exist, you can limit the token to the crates `iof-protocol`, `iof-server`, `iof-client`, `iof-cli` and `iof-conformance`. When a token expires, the `Crates` job fails and the release stays a draft; renew the token and re-run that job.
 
 ## A release by hand
 

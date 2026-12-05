@@ -1,0 +1,629 @@
+//! A client for the operator API of an IoF server (IOF-157): flags, groups, devices, keys
+//! and the change log. Each method is one route of the API, as "Operator API" in
+//! `design/server/v1.1.md` lists them, and answers with that route's answer or the API's
+//! error as a Rust type. The `iof` command makes every call through it (IOF-44).
+//!
+//! ```no_run
+//! # async fn example() -> Result<(), iof_client::Error> {
+//! use std::time::Duration;
+//! use iof_client::{Client, Scope, Setting};
+//!
+//! let client = Client::new(
+//!     "https://iof.example.net",
+//!     "operator-key",
+//!     Duration::from_secs(1),
+//!     Duration::from_secs(30),
+//! )?;
+//! client.set_flag("dark-mode", Scope::Group("beta"), Setting::On).await?;
+//! # Ok(())
+//! # }
+//! ```
+
+use std::fmt;
+use std::time::Duration;
+
+use percent_encoding::percent_decode_str;
+use reqwest::{Method, StatusCode, Url};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+/// How many times a call that fails for a reason that can pass is made before giving up.
+pub const ATTEMPTS: u32 = 3;
+
+/// Why a call did not do what was asked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Error {
+    /// 400: the server refused what was sent, such as an empty name or a bad version.
+    BadRequest(String),
+    /// 401: the key is missing, unknown or revoked.
+    Unauthorized(String),
+    /// 403: the key may not make this call, such as a connector key.
+    Forbidden(String),
+    /// 404: no flag, group, device or key has that name or ID.
+    NotFound(String),
+    /// 409: the name is in use, or the call does not fit the flag's state.
+    Conflict(String),
+    /// Any other error status, such as 408, 413, 429 or a 5xx, with the server's reason, or
+    /// "no reason given" when the answer carried none (a proxy's, say).
+    Status { status: u16, message: String },
+    /// A call that changes something failed in a way that leaves it unknown whether the
+    /// server applied it. Check before making it again.
+    MaybeApplied(String),
+    /// No answer, or an answer that broke off.
+    Unreachable(String),
+    /// The answer is not one the operator API gives: not JSON, or not the route's shape.
+    InvalidAnswer(String),
+    /// The call cannot be made: the server URL or a name cannot be used.
+    InvalidRequest(String),
+}
+
+impl Error {
+    /// The HTTP status of an error the server answered with, or `None` for any other.
+    pub fn status(&self) -> Option<u16> {
+        match self {
+            Error::BadRequest(_) => Some(400),
+            Error::Unauthorized(_) => Some(401),
+            Error::Forbidden(_) => Some(403),
+            Error::NotFound(_) => Some(404),
+            Error::Conflict(_) => Some(409),
+            Error::Status { status, .. } => Some(*status),
+            _ => None,
+        }
+    }
+
+    fn refused(status: u16, message: String) -> Self {
+        match status {
+            400 => Error::BadRequest(message),
+            401 => Error::Unauthorized(message),
+            403 => Error::Forbidden(message),
+            404 => Error::NotFound(message),
+            409 => Error::Conflict(message),
+            status => Error::Status { status, message },
+        }
+    }
+
+    /// The server's reason for a refusal, or the whole message for any other error.
+    fn message(&self) -> &str {
+        match self {
+            Error::BadRequest(message)
+            | Error::Unauthorized(message)
+            | Error::Forbidden(message)
+            | Error::NotFound(message)
+            | Error::Conflict(message)
+            | Error::Status { message, .. }
+            | Error::MaybeApplied(message)
+            | Error::Unreachable(message)
+            | Error::InvalidAnswer(message)
+            | Error::InvalidRequest(message) => message,
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.status() {
+            Some(status) => write!(
+                formatter,
+                "the server refused the request ({status}): {}",
+                self.message()
+            ),
+            None => formatter.write_str(self.message()),
+        }
+    }
+}
+
+impl std::error::Error for Error {}
+
+/// A flag's setting at one level.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Setting {
+    On,
+    Off,
+    /// No setting at this level, so a lower-precedence level decides.
+    Unset,
+}
+
+/// Where a setting applies.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scope<'a> {
+    AllDevices,
+    Group(&'a str),
+    Device(&'a str),
+}
+
+/// The kind of key to create.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyKind {
+    Operator,
+    Connector,
+}
+
+/// A flag's firmware and hardware limits. Empty lists mean no limits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Limits {
+    pub firmware: Vec<FirmwareLimit>,
+    /// The hardware revisions the flag may run on.
+    pub hardware: Vec<String>,
+}
+
+/// A firmware version the flag may run on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FirmwareLimit {
+    /// This version, exactly.
+    Exact(String),
+    /// The major.minor.patch versions from `min` to `max`, both included. A missing end is
+    /// open; the server refuses a range with neither.
+    #[serde(untagged)]
+    Range {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        min: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        max: Option<String>,
+    },
+}
+
+// The answers. Each is the route's JSON answer, as the server's OpenAPI document describes
+// it. A value the API takes from a fixed list is a string, so a server that adds a value
+// does not break a client built before it.
+
+/// A flag, as created.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Flag {
+    pub name: String,
+    pub description: String,
+    /// Unix milliseconds.
+    pub created_at: i64,
+}
+
+/// A group, as created.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Group {
+    pub name: String,
+    /// Unix milliseconds.
+    pub created_at: i64,
+}
+
+/// How many devices a retry reached.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Retried {
+    pub retried: u64,
+}
+
+/// Every device that has checked in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Devices {
+    pub devices: Vec<Device>,
+}
+
+/// A device: what it last reported, and each flag's state on it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Device {
+    pub id: String,
+    /// Unix milliseconds.
+    pub first_check_in: i64,
+    /// Unix milliseconds.
+    pub last_check_in: i64,
+    pub firmware_version: Option<String>,
+    pub hardware_revision: Option<String>,
+    /// Major and minor.
+    pub protocol_version: Option<[u64; 2]>,
+    pub key_ids: Option<Vec<u64>>,
+    pub held_set: Option<u64>,
+    pub full_report_requested: bool,
+    pub refusal: Option<Refusal>,
+    /// Every flag IoF has, ordered by name.
+    pub flags: Vec<DeviceFlag>,
+    /// Flags the firmware declares that IoF has no flag for.
+    pub unknown_flags: Vec<String>,
+}
+
+/// The last flag set the device refused.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Refusal {
+    pub set: u64,
+    /// `signature`, `device`, `older`, `too_large`, `version` or `malformed`.
+    pub reason: String,
+}
+
+/// One flag on one device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeviceFlag {
+    pub name: String,
+    /// What IoF wants the device to run, and why: `unsupported`, `killed`,
+    /// `outside_hardware_limits`, `reverted`, `outside_firmware_limits`, `on` or `off`.
+    pub resolution: String,
+    /// The level whose setting decided an `on`, `off` or `outside_firmware_limits`
+    /// resolution: `device`, `group` or `all_devices`.
+    pub level: Option<String>,
+    /// The state the device last reported: `off`, `on_trial`, `confirmed` or `reverted`.
+    pub state: Option<String>,
+    pub waiting_for_restart: bool,
+    /// `reset`, `failure` or `lost_contact`.
+    pub revert_reason: Option<String>,
+    pub revert_number: Option<u64>,
+    /// The revert number an operator's retry clears.
+    pub retry: Option<u64>,
+    /// The device runs the flag on and IoF wants it off, or the reverse.
+    pub pending: bool,
+}
+
+/// A key, as created. `key` is shown this once and never again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatedKey {
+    pub id: i64,
+    pub name: String,
+    /// `operator` or `connector`.
+    pub kind: String,
+    pub key: String,
+}
+
+/// Every change, oldest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChangeLog {
+    pub entries: Vec<Entry>,
+}
+
+/// One change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Entry {
+    pub id: i64,
+    /// Unix milliseconds.
+    pub at: i64,
+    /// The name of the key that made the change.
+    pub by: String,
+    /// What was done, such as `create_flag` or `kill`.
+    pub action: String,
+    /// What it was done to, which differs by action.
+    pub detail: Value,
+}
+
+/// Whether a failed attempt can pass when it is made again.
+#[derive(Clone, Copy, PartialEq)]
+enum Retry {
+    /// It would fail the same way.
+    Never,
+    /// The server can't have applied it: no connection, a 429 or a 503.
+    Unapplied,
+    /// The server may have applied it before the answer was lost or a proxy gave up, so
+    /// made again it can get another answer.
+    MaybeApplied,
+}
+
+/// Why one attempt at a call failed, and whether making it again can pass.
+struct Failure {
+    error: Error,
+    retry: Retry,
+}
+
+impl Failure {
+    /// The caller's error. A call other than a GET that the server may have applied cannot
+    /// be said to have failed, whatever the error, so it is `MaybeApplied`.
+    fn into_error(self, method: &Method) -> Error {
+        if self.retry != Retry::MaybeApplied || method == Method::GET {
+            return self.error;
+        }
+        let what = match self.error.status() {
+            Some(status) => format!("the server answered {status}: {}", self.error.message()),
+            None => self.error.message().to_owned(),
+        };
+        Error::MaybeApplied(format!(
+            "{what}; it may have been applied, so check before running it again"
+        ))
+    }
+}
+
+/// Called before each retry with the error of the attempt that failed and its number.
+type OnRetry = Box<dyn Fn(&Error, u32) + Send + Sync>;
+
+/// The operator API of one server, called with one operator key.
+pub struct Client {
+    http: reqwest::Client,
+    base: Url,
+    key: String,
+    first_wait: Duration,
+    on_retry: Option<OnRetry>,
+}
+
+impl Client {
+    /// `server` is the server's URL, such as `https://iof.example.net`; a path in it is
+    /// kept. `first_wait` is the wait before the first retry; each later wait doubles it.
+    /// `timeout` is how long one attempt waits for the whole answer.
+    pub fn new(
+        server: &str,
+        key: &str,
+        first_wait: Duration,
+        timeout: Duration,
+    ) -> Result<Self, Error> {
+        let base = Url::parse(server)
+            .ok()
+            .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
+            .ok_or_else(|| {
+                Error::InvalidRequest(format!(
+                    "the server URL \"{server}\" is not an http or https URL"
+                ))
+            })?;
+        let http = reqwest::Client::builder()
+            .timeout(timeout)
+            .build()
+            .map_err(|error| Error::InvalidRequest(format!("cannot set up calls: {error}")))?;
+        Ok(Self {
+            http,
+            base,
+            key: key.to_owned(),
+            first_wait,
+            on_retry: None,
+        })
+    }
+
+    /// Calls `notice` before each retry, with the failed attempt's error and its number,
+    /// from 1. A call is made at most [`ATTEMPTS`] times.
+    pub fn on_retry(mut self, notice: impl Fn(&Error, u32) + Send + Sync + 'static) -> Self {
+        self.on_retry = Some(Box::new(notice));
+        self
+    }
+
+    /// Creates a flag. A name already used is refused with [`Error::Conflict`].
+    pub async fn create_flag(&self, name: &str, description: &str) -> Result<Flag, Error> {
+        let body = json!({"name": name, "description": description});
+        self.answer(Method::POST, &["flags"], Some(body)).await
+    }
+
+    /// Removes a flag with its settings, limits, kill and retries.
+    pub async fn remove_flag(&self, name: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["flags", name], None).await
+    }
+
+    /// Replaces the flag's firmware and hardware limits.
+    pub async fn set_limits(&self, name: &str, limits: &Limits) -> Result<(), Error> {
+        let body = json!(limits);
+        self.done(Method::PUT, &["flags", name, "limits"], Some(body))
+            .await
+    }
+
+    /// Sets the flag on, off or unset, for all devices, a group or one device.
+    pub async fn set_flag(
+        &self,
+        name: &str,
+        scope: Scope<'_>,
+        setting: Setting,
+    ) -> Result<(), Error> {
+        let (level, id) = match scope {
+            Scope::AllDevices => ("all", None),
+            Scope::Group(group) => ("groups", Some(group)),
+            Scope::Device(device) => ("devices", Some(device)),
+        };
+        let mut path = vec!["flags", name, "settings", level];
+        path.extend(id);
+        let body = json!({"value": setting});
+        self.done(Method::PUT, &path, Some(body)).await
+    }
+
+    /// Kills the flag: off on every device, whatever its settings say.
+    pub async fn kill_flag(&self, name: &str) -> Result<(), Error> {
+        self.done(Method::PUT, &["flags", name, "kill"], None).await
+    }
+
+    /// Lifts the kill. Unless the server keeps settings on lift, this clears the flag's
+    /// settings.
+    pub async fn lift_kill(&self, name: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["flags", name, "kill"], None)
+            .await
+    }
+
+    /// Retries the flag on one device, or with `None` on every device that reverted it.
+    pub async fn retry_flag(&self, name: &str, device: Option<&str>) -> Result<Retried, Error> {
+        let body = match device {
+            Some(device) => json!({"device": device}),
+            None => json!({}),
+        };
+        self.answer(Method::POST, &["flags", name, "retries"], Some(body))
+            .await
+    }
+
+    /// Creates a group.
+    pub async fn create_group(&self, name: &str) -> Result<Group, Error> {
+        let body = json!({"name": name});
+        self.answer(Method::POST, &["groups"], Some(body)).await
+    }
+
+    /// Replaces the group's devices. With none, the group is emptied.
+    pub async fn set_group_devices(&self, name: &str, devices: &[String]) -> Result<(), Error> {
+        let body = json!({"devices": devices});
+        self.done(Method::PUT, &["groups", name, "devices"], Some(body))
+            .await
+    }
+
+    /// Lists every device that has checked in, ordered by ID.
+    pub async fn devices(&self) -> Result<Devices, Error> {
+        self.answer(Method::GET, &["devices"], None).await
+    }
+
+    /// Shows one device.
+    pub async fn device(&self, id: &str) -> Result<Device, Error> {
+        self.answer(Method::GET, &["devices", id], None).await
+    }
+
+    /// Removes a device with its settings and group membership.
+    pub async fn remove_device(&self, id: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["devices", id], None).await
+    }
+
+    /// Asks the device for a full report at its next check-in.
+    pub async fn request_report(&self, id: &str) -> Result<(), Error> {
+        self.done(Method::POST, &["devices", id, "report-requests"], None)
+            .await
+    }
+
+    /// Creates a key. The answer holds the key, which the server never shows again.
+    pub async fn create_key(&self, name: &str, kind: KeyKind) -> Result<CreatedKey, Error> {
+        let body = json!({"name": name, "kind": kind});
+        self.answer(Method::POST, &["keys"], Some(body)).await
+    }
+
+    /// Revokes a key, after which it is refused.
+    pub async fn revoke_key(&self, id: i64) -> Result<(), Error> {
+        self.done(Method::DELETE, &["keys", &id.to_string()], None)
+            .await
+    }
+
+    /// Reads every change, oldest first.
+    pub async fn change_log(&self) -> Result<ChangeLog, Error> {
+        self.answer(Method::GET, &["change-log"], None).await
+    }
+
+    /// Reads the operator API's OpenAPI document.
+    pub async fn openapi(&self) -> Result<Value, Error> {
+        self.answer(Method::GET, &["openapi.json"], None).await
+    }
+
+    /// Makes a call whose route answers with a body, and decodes it.
+    async fn answer<T: DeserializeOwned>(
+        &self,
+        method: Method,
+        path: &[&str],
+        body: Option<Value>,
+    ) -> Result<T, Error> {
+        let (status, answer) = self.call(method, path, body).await?;
+        serde_json::from_value(answer.unwrap_or(Value::Null)).map_err(|error| {
+            Error::InvalidAnswer(format!(
+                "the server's answer ({status}) is not the one the operator API gives: {error}"
+            ))
+        })
+    }
+
+    /// Makes a call whose route answers with no body. A body, if any, is ignored.
+    async fn done(&self, method: Method, path: &[&str], body: Option<Value>) -> Result<(), Error> {
+        self.call(method, path, body).await.map(|_| ())
+    }
+
+    /// Makes the call, again after a failure that can pass when making it again is safe,
+    /// and returns the answer's status and body, or `None` when it has none.
+    async fn call(
+        &self,
+        method: Method,
+        path: &[&str],
+        body: Option<Value>,
+    ) -> Result<(StatusCode, Option<Value>), Error> {
+        let url = self.url(path)?;
+        // A GET changes nothing, so it is made again after any failure that can pass. A PUT
+        // or DELETE the server may have applied would get another answer made again (a
+        // lifted kill is refused, a removed flag is not found), so it is made again only
+        // when it can't have been applied. A POST creates or asks for something, so it is
+        // made once.
+        let retries = |retry: Retry| match method {
+            Method::GET => retry != Retry::Never,
+            Method::POST => false,
+            _ => retry == Retry::Unapplied,
+        };
+        let mut wait = self.first_wait;
+        let mut attempt = 1;
+        loop {
+            match self.attempt(&method, url.clone(), body.as_ref()).await {
+                Err(failure) if retries(failure.retry) && attempt < ATTEMPTS => {
+                    if let Some(notice) = &self.on_retry {
+                        notice(&failure.error, attempt);
+                    }
+                    tokio::time::sleep(wait).await;
+                    wait *= 2;
+                    attempt += 1;
+                }
+                result => return result.map_err(|failure| failure.into_error(&method)),
+            }
+        }
+    }
+
+    async fn attempt(
+        &self,
+        method: &Method,
+        url: Url,
+        body: Option<&Value>,
+    ) -> Result<(StatusCode, Option<Value>), Failure> {
+        let mut request = self
+            .http
+            .request(method.clone(), url)
+            .bearer_auth(&self.key);
+        if let Some(body) = body {
+            request = request.json(body);
+        }
+        let response = request.send().await.map_err(|error| Failure {
+            retry: if error.is_connect() {
+                Retry::Unapplied
+            } else if error.is_timeout() {
+                Retry::MaybeApplied
+            } else {
+                Retry::Never
+            },
+            error: Error::Unreachable(format!("no answer from the server: {error}")),
+        })?;
+        let status = response.status();
+        let text = response.text().await.map_err(|error| Failure {
+            retry: Retry::MaybeApplied,
+            error: Error::Unreachable(format!("the server's answer broke off: {error}")),
+        })?;
+        let body = serde_json::from_str::<Value>(&text);
+        if !status.is_success() {
+            // A proxy in front of the server may answer with HTML or text, not JSON.
+            let message = body
+                .ok()
+                .and_then(|body| body["error"].as_str().map(str::to_owned))
+                .unwrap_or_else(|| "no reason given".to_owned());
+            return Err(Failure {
+                retry: if matches!(
+                    status,
+                    StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
+                ) {
+                    Retry::Unapplied
+                } else if status.is_server_error() {
+                    Retry::MaybeApplied
+                } else {
+                    Retry::Never
+                },
+                error: Error::refused(status.as_u16(), message),
+            });
+        }
+        if text.is_empty() {
+            return Ok((status, None));
+        }
+        body.map(|body| (status, Some(body))).map_err(|_| Failure {
+            retry: Retry::Never,
+            error: Error::InvalidAnswer(format!(
+                "the server's answer ({status}) is not JSON; is {} an IoF server?",
+                self.base
+            )),
+        })
+    }
+
+    /// The URL of the route whose path after `/v1` is `path`. A URL changes some names as
+    /// it takes them: it drops a segment of `.`, climbs out of one of `..`, and strips a
+    /// tab, line feed or carriage return. Such a name is refused, because the call would
+    /// reach another name or route. Each segment is checked in the URL as built, so the
+    /// check holds whatever the URL does to a name.
+    fn url(&self, path: &[&str]) -> Result<Url, Error> {
+        let base = &self.base;
+        let pathless =
+            || Error::InvalidRequest(format!("the server URL \"{base}\" cannot take a path"));
+        let mut url = base.clone();
+        url.path_segments_mut()
+            .map_err(|()| pathless())?
+            .pop_if_empty()
+            .push("v1");
+        for name in path {
+            let before = url.path_segments().ok_or_else(pathless)?.count();
+            url.path_segments_mut().map_err(|()| pathless())?.push(name);
+            let segments = url.path_segments().ok_or_else(pathless)?;
+            let (count, last) = segments.fold((0, ""), |(count, _), segment| (count + 1, segment));
+            let sent = percent_decode_str(last).decode_utf8();
+            if count != before + 1 || sent.ok().as_deref() != Some(*name) {
+                return Err(Error::InvalidRequest(format!(
+                    "the name {name:?} cannot be sent in a URL path"
+                )));
+            }
+        }
+        Ok(url)
+    }
+}

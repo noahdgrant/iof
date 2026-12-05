@@ -17,7 +17,7 @@ name: Release
 # against this server (IOF-110). It adds the agent's flash and RAM, from
 # scripts/footprint.sh, to the release notes (IOF-100). Then, when release-please made the
 # release or a run by hand asks to publish it, it publishes iof-protocol, iof-server,
-# iof-cli and iof-conformance to crates.io at the release's version, and then the
+# iof-client, iof-cli and iof-conformance to crates.io at the release's version, and then the
 # release; a release for a tag pushed by hand is left a draft or public as it is.
 
 on:

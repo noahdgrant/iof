@@ -115,7 +115,8 @@ check_zephyr() {
   fi
 }
 
-# The server, the protocol crate and the `iof` tool (package iof-cli).
+# The server, the protocol crate, the client crate (package iof-client) and the `iof` tool
+# (package iof-cli).
 check_server() {
   (
     cd server

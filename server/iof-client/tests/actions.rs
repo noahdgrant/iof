@@ -1,0 +1,660 @@
+//! Each action of the operator API, called through the client against a real iof-server
+//! on a local port (IOF-157). Each test has its own server and database.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use sqlx::SqlitePool;
+
+use iof_client::{
+    ChangeLog, Client, CreatedKey, Device, DeviceFlag, Devices, Entry, Error, FirmwareLimit, Flag,
+    Group, KeyKind, Limits, Refusal, Retried, Scope, Setting,
+};
+use iof_server::{api, database, keys};
+
+/// The time every server in these tests reads, in Unix milliseconds.
+const NOW: i64 = 1_764_633_600_000;
+
+struct Server {
+    _dir: tempfile::TempDir,
+    url: String,
+    key: String,
+    pool: SqlitePool,
+    client: Client,
+}
+
+impl Server {
+    /// A server with one operator key, alice's, and a client that calls it with that key.
+    async fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("iof.db");
+        database::migrate(&path).await.unwrap();
+        let pool = database::pool(&path).await.unwrap();
+        let mut connection = pool.acquire().await.unwrap();
+        let (_, key) = keys::create(&mut connection, "alice", keys::Kind::Operator, "test", 0)
+            .await
+            .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let router = api::router(pool.clone(), false, Arc::new(|| NOW));
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        let client = client(&url, &key);
+        Self {
+            _dir: dir,
+            url,
+            key,
+            pool,
+            client,
+        }
+    }
+
+    /// Records a device as having checked in, which only a connector's check-in does.
+    async fn device(&self, id: &str) {
+        sqlx::query("INSERT INTO devices (id, first_check_in, last_check_in) VALUES (?, 1, 2)")
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+
+    /// The JSON the server answers a request with, read without the client.
+    async fn raw(&self, method: reqwest::Method, path: &str, body: Option<Value>) -> Value {
+        let request = reqwest::Client::new()
+            .request(method, format!("{}{path}", self.url))
+            .bearer_auth(&self.key);
+        let request = match body {
+            Some(body) => request.json(&body),
+            None => request,
+        };
+        let response = request.send().await.unwrap();
+        assert!(response.status().is_success(), "{}", response.status());
+        response.json().await.unwrap()
+    }
+
+    /// pump-3, with every optional field of a device and of its one flag set: a refused
+    /// set, a flag on at the all-devices level that the device reverted before a restart,
+    /// and an operator's retry of that revert.
+    async fn populated_device(&self) {
+        self.client.create_flag("dark-mode", "").await.unwrap();
+        self.client
+            .set_flag("dark-mode", Scope::AllDevices, Setting::On)
+            .await
+            .unwrap();
+        self.device("pump-3").await;
+        sqlx::query(
+            "UPDATE devices SET firmware_version = '3.0.1', hardware_revision = 'C',
+                 protocol_major = 1, protocol_minor = 0, key_ids = '[4]', held_set = 8,
+                 declared_flags = '[[\"dark-mode\", true]]' WHERE id = 'pump-3'",
+        )
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO device_flags
+                 (device_id, flag, state, waiting_for_restart, revert_reason, revert_number)
+             VALUES ('pump-3', 'dark-mode', 'reverted', 1, 'reset', 4)",
+        )
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason)
+             VALUES ('pump-3', 9, x'00', x'00', 4, 'too_large')",
+        )
+        .execute(&self.pool)
+        .await
+        .unwrap();
+        self.client
+            .retry_flag("dark-mode", Some("pump-3"))
+            .await
+            .unwrap();
+    }
+
+    /// The last change log entry's action and detail.
+    async fn last(&self) -> (String, Value) {
+        let entry = self
+            .client
+            .change_log()
+            .await
+            .unwrap()
+            .entries
+            .pop()
+            .unwrap();
+        (entry.action, entry.detail)
+    }
+}
+
+fn client(url: &str, key: &str) -> Client {
+    Client::new(url, key, Duration::ZERO, Duration::from_secs(10)).unwrap()
+}
+
+fn log(action: &str, detail: Value) -> (String, Value) {
+    (action.to_owned(), detail)
+}
+
+#[tokio::test]
+async fn create_flag_answers_the_flag() {
+    let server = Server::start().await;
+    assert_eq!(
+        server
+            .client
+            .create_flag("dark-mode", "A darker screen")
+            .await,
+        Ok(Flag {
+            name: "dark-mode".to_owned(),
+            description: "A darker screen".to_owned(),
+            created_at: NOW,
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_name_in_use_is_a_conflict() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    assert_eq!(
+        server.client.create_flag("dark-mode", "").await,
+        Err(Error::Conflict(
+            "a flag named \"dark-mode\" already exists".to_owned()
+        ))
+    );
+}
+
+#[tokio::test]
+async fn remove_flag_removes_it() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    assert_eq!(server.client.remove_flag("dark-mode").await, Ok(()));
+    assert_eq!(
+        server.last().await,
+        log("delete_flag", json!({"flag": "dark-mode"}))
+    );
+}
+
+#[tokio::test]
+async fn a_missing_flag_is_not_found_and_says_so() {
+    let server = Server::start().await;
+    let error = server.client.kill_flag("missing").await.unwrap_err();
+    assert_eq!(
+        error,
+        Error::NotFound("no flag is named \"missing\"".to_owned())
+    );
+    assert_eq!(error.status(), Some(404));
+    assert_eq!(
+        error.to_string(),
+        "the server refused the request (404): no flag is named \"missing\""
+    );
+}
+
+#[tokio::test]
+async fn set_limits_replaces_the_limits() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    let limits = Limits {
+        firmware: vec![
+            FirmwareLimit::Exact("2.0.0-rc1".to_owned()),
+            FirmwareLimit::Range {
+                min: Some("2.1.0".to_owned()),
+                max: Some("2.3.0".to_owned()),
+            },
+            FirmwareLimit::Range {
+                min: Some("3.0.0".to_owned()),
+                max: None,
+            },
+            FirmwareLimit::Range {
+                min: None,
+                max: Some("1.0.0".to_owned()),
+            },
+        ],
+        hardware: vec!["B".to_owned()],
+    };
+    assert_eq!(server.client.set_limits("dark-mode", &limits).await, Ok(()));
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_limits",
+            json!({
+                "flag": "dark-mode",
+                "firmware": [
+                    {"exact": "2.0.0-rc1"},
+                    {"min": "2.1.0", "max": "2.3.0"},
+                    {"min": "3.0.0"},
+                    {"max": "1.0.0"},
+                ],
+                "hardware": ["B"],
+            })
+        )
+    );
+    server
+        .client
+        .set_limits("dark-mode", &Limits::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_limits",
+            json!({"flag": "dark-mode", "firmware": [], "hardware": []})
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_range_with_no_ends_is_a_bad_request() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    let limits = Limits {
+        firmware: vec![FirmwareLimit::Range {
+            min: None,
+            max: None,
+        }],
+        hardware: vec![],
+    };
+    let error = server
+        .client
+        .set_limits("dark-mode", &limits)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::BadRequest(_)), "{error:?}");
+}
+
+#[tokio::test]
+async fn set_flag_sets_all_devices_a_group_or_a_device() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    server.client.create_group("beta").await.unwrap();
+    let client = &server.client;
+    assert_eq!(
+        client
+            .set_flag("dark-mode", Scope::AllDevices, Setting::On)
+            .await,
+        Ok(())
+    );
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_setting",
+            json!({"flag": "dark-mode", "scope": "all", "value": "on"})
+        )
+    );
+    client
+        .set_flag("dark-mode", Scope::Group("beta"), Setting::Off)
+        .await
+        .unwrap();
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_setting",
+            json!({"flag": "dark-mode", "scope": "group", "group": "beta", "value": "off"})
+        )
+    );
+    client
+        .set_flag("dark-mode", Scope::Device("sensor-17"), Setting::Unset)
+        .await
+        .unwrap();
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_setting",
+            json!({"flag": "dark-mode", "scope": "device", "device": "sensor-17", "value": "unset"})
+        )
+    );
+}
+
+#[tokio::test]
+async fn kill_and_lift() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    server
+        .client
+        .set_flag("dark-mode", Scope::AllDevices, Setting::On)
+        .await
+        .unwrap();
+    assert_eq!(server.client.kill_flag("dark-mode").await, Ok(()));
+    assert_eq!(
+        server.last().await,
+        log("kill", json!({"flag": "dark-mode"}))
+    );
+    assert_eq!(server.client.lift_kill("dark-mode").await, Ok(()));
+    assert_eq!(
+        server.last().await,
+        log(
+            "lift_kill",
+            json!({"flag": "dark-mode", "settings_kept": false, "settings_cleared": 1})
+        )
+    );
+}
+
+#[tokio::test]
+async fn retry_flag_on_every_device_or_one() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    assert_eq!(
+        server.client.retry_flag("dark-mode", None).await,
+        Ok(Retried { retried: 0 })
+    );
+    assert_eq!(
+        server.last().await,
+        log(
+            "retry",
+            json!({"flag": "dark-mode", "device": null, "retried": 0})
+        )
+    );
+    server
+        .client
+        .retry_flag("dark-mode", Some("sensor-17"))
+        .await
+        .unwrap();
+    assert_eq!(
+        server.last().await,
+        log(
+            "retry",
+            json!({"flag": "dark-mode", "device": "sensor-17", "retried": 0})
+        )
+    );
+}
+
+#[tokio::test]
+async fn create_group_and_set_its_devices() {
+    let server = Server::start().await;
+    assert_eq!(
+        server.client.create_group("beta").await,
+        Ok(Group {
+            name: "beta".to_owned(),
+            created_at: NOW,
+        })
+    );
+    let devices = ["sensor-17".to_owned(), "sensor-18".to_owned()];
+    assert_eq!(
+        server.client.set_group_devices("beta", &devices).await,
+        Ok(())
+    );
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_group_devices",
+            json!({"group": "beta", "devices": ["sensor-17", "sensor-18"]})
+        )
+    );
+}
+
+#[tokio::test]
+async fn devices_device_request_report_and_remove_device() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    server
+        .client
+        .set_flag("dark-mode", Scope::AllDevices, Setting::On)
+        .await
+        .unwrap();
+    server.device("sensor-17").await;
+    // A full report's record: the device declares dark-mode and a flag IoF has none for,
+    // and reverted dark-mode after a failure.
+    sqlx::query(
+        "UPDATE devices SET firmware_version = '2.1.0', hardware_revision = 'B',
+             protocol_major = 1, protocol_minor = 2, key_ids = '[1, 2]', held_set = 7,
+             declared_flags = '[[\"dark-mode\", false], [\"legacy\", true]]'",
+    )
+    .execute(&server.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO device_flags (device_id, flag, state, revert_reason, revert_number)
+         VALUES ('sensor-17', 'dark-mode', 'reverted', 'failure', 3)",
+    )
+    .execute(&server.pool)
+    .await
+    .unwrap();
+    let mut device = Device {
+        id: "sensor-17".to_owned(),
+        first_check_in: 1,
+        last_check_in: 2,
+        firmware_version: Some("2.1.0".to_owned()),
+        hardware_revision: Some("B".to_owned()),
+        protocol_version: Some([1, 2]),
+        key_ids: Some(vec![1, 2]),
+        held_set: Some(7),
+        full_report_requested: false,
+        refusal: None,
+        flags: vec![DeviceFlag {
+            name: "dark-mode".to_owned(),
+            resolution: "reverted".to_owned(),
+            level: None,
+            state: Some("reverted".to_owned()),
+            waiting_for_restart: false,
+            revert_reason: Some("failure".to_owned()),
+            revert_number: Some(3),
+            retry: None,
+            pending: false,
+        }],
+        unknown_flags: vec!["legacy".to_owned()],
+    };
+    assert_eq!(
+        server.client.devices().await,
+        Ok(Devices {
+            devices: vec![device.clone()],
+        })
+    );
+    assert_eq!(server.client.device("sensor-17").await, Ok(device.clone()));
+
+    assert_eq!(server.client.request_report("sensor-17").await, Ok(()));
+    device.full_report_requested = true;
+    assert_eq!(server.client.device("sensor-17").await, Ok(device));
+
+    assert_eq!(server.client.remove_device("sensor-17").await, Ok(()));
+    assert_eq!(
+        server.client.devices().await,
+        Ok(Devices { devices: vec![] })
+    );
+    assert!(matches!(
+        server.client.device("sensor-17").await,
+        Err(Error::NotFound(_))
+    ));
+}
+
+#[tokio::test]
+async fn a_device_with_every_optional_field_set_is_read_whole() {
+    let server = Server::start().await;
+    server.populated_device().await;
+    let device = Device {
+        id: "pump-3".to_owned(),
+        first_check_in: 1,
+        last_check_in: 2,
+        firmware_version: Some("3.0.1".to_owned()),
+        hardware_revision: Some("C".to_owned()),
+        protocol_version: Some([1, 0]),
+        key_ids: Some(vec![4]),
+        held_set: Some(8),
+        full_report_requested: false,
+        refusal: Some(Refusal {
+            set: 9,
+            reason: "too_large".to_owned(),
+        }),
+        flags: vec![DeviceFlag {
+            name: "dark-mode".to_owned(),
+            resolution: "on".to_owned(),
+            level: Some("all_devices".to_owned()),
+            state: Some("reverted".to_owned()),
+            waiting_for_restart: true,
+            revert_reason: Some("reset".to_owned()),
+            revert_number: Some(4),
+            retry: Some(4),
+            pending: true,
+        }],
+        unknown_flags: vec![],
+    };
+    assert_eq!(server.client.device("pump-3").await, Ok(device.clone()));
+    assert_eq!(
+        server.client.devices().await,
+        Ok(Devices {
+            devices: vec![device],
+        })
+    );
+}
+
+/// Every answer with a body, as the server writes it, is what the client's type holds:
+/// the type names every field the server sends, so none is dropped before `iof` prints it.
+#[tokio::test]
+async fn every_answer_round_trips_the_servers_json() {
+    use reqwest::Method;
+
+    /// The answer, decoded into `T` and written again, is the server's JSON unchanged.
+    fn round_trips<T: serde::de::DeserializeOwned + serde::Serialize>(raw: &Value) {
+        let typed: T = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!(&serde_json::to_value(typed).unwrap(), raw);
+    }
+
+    let server = Server::start().await;
+    server.populated_device().await;
+
+    let device = server.raw(Method::GET, "/v1/devices/pump-3", None).await;
+    assert_eq!(
+        serde_json::to_value(server.client.device("pump-3").await.unwrap()).unwrap(),
+        device
+    );
+    let devices = server.raw(Method::GET, "/v1/devices", None).await;
+    assert_eq!(
+        serde_json::to_value(server.client.devices().await.unwrap()).unwrap(),
+        devices
+    );
+    let change_log = server.raw(Method::GET, "/v1/change-log", None).await;
+    assert_eq!(
+        serde_json::to_value(server.client.change_log().await.unwrap()).unwrap(),
+        change_log
+    );
+
+    // A write answers once, so its answer is decoded from the raw call itself.
+    let flag = json!({"name": "night-mode", "description": "Dimmer at night"});
+    round_trips::<Flag>(&server.raw(Method::POST, "/v1/flags", Some(flag)).await);
+    let retry = json!({"device": "pump-3"});
+    round_trips::<Retried>(
+        &server
+            .raw(Method::POST, "/v1/flags/dark-mode/retries", Some(retry))
+            .await,
+    );
+    let group = json!({"name": "pumps"});
+    round_trips::<Group>(&server.raw(Method::POST, "/v1/groups", Some(group)).await);
+    let key = json!({"name": "bob", "kind": "operator"});
+    round_trips::<CreatedKey>(&server.raw(Method::POST, "/v1/keys", Some(key)).await);
+}
+
+#[tokio::test]
+async fn create_key_answers_a_key_that_works_until_it_is_revoked() {
+    let server = Server::start().await;
+    let created = server
+        .client
+        .create_key("bob", KeyKind::Operator)
+        .await
+        .unwrap();
+    assert_eq!(
+        (created.name.as_str(), created.kind.as_str()),
+        ("bob", "operator")
+    );
+    let bob = client(&server.url, &created.key);
+    assert_eq!(bob.devices().await, Ok(Devices { devices: vec![] }));
+
+    assert_eq!(server.client.revoke_key(created.id).await, Ok(()));
+    assert_eq!(
+        server.last().await,
+        log("revoke_key", json!({"id": created.id}))
+    );
+    assert!(matches!(bob.devices().await, Err(Error::Unauthorized(_))));
+}
+
+#[tokio::test]
+async fn a_connector_key_is_forbidden() {
+    let server = Server::start().await;
+    let CreatedKey { key, kind, .. } = server
+        .client
+        .create_key("bridge", KeyKind::Connector)
+        .await
+        .unwrap();
+    assert_eq!(kind, "connector");
+    let error = client(&server.url, &key).devices().await.unwrap_err();
+    assert!(matches!(error, Error::Forbidden(_)), "{error:?}");
+    assert_eq!(error.status(), Some(403));
+}
+
+#[tokio::test]
+async fn change_log_lists_every_change_oldest_first() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    server.client.kill_flag("dark-mode").await.unwrap();
+    let ChangeLog { entries } = server.client.change_log().await.unwrap();
+    assert_eq!(
+        entries,
+        [
+            Entry {
+                id: 1,
+                at: NOW,
+                by: "alice".to_owned(),
+                action: "create_flag".to_owned(),
+                detail: json!({"name": "dark-mode", "description": "", "created_at": NOW}),
+            },
+            Entry {
+                id: 2,
+                at: NOW,
+                by: "alice".to_owned(),
+                action: "kill".to_owned(),
+                detail: json!({"flag": "dark-mode"}),
+            },
+        ]
+    );
+}
+
+#[tokio::test]
+async fn openapi_answers_the_servers_document() {
+    let server = Server::start().await;
+    assert_eq!(
+        server.client.openapi().await,
+        Ok(serde_json::from_str::<Value>(api::OPENAPI).unwrap())
+    );
+}
+
+#[tokio::test]
+async fn a_name_is_sent_as_one_path_segment() {
+    let server = Server::start().await;
+    server.client.create_flag("a/b ?#", "").await.unwrap();
+    server.client.kill_flag("a/b ?#").await.unwrap();
+    assert_eq!(server.last().await, log("kill", json!({"flag": "a/b ?#"})));
+}
+
+/// A URL drops a path segment of `.`, climbs out of `..`, and strips a tab, line feed or
+/// carriage return, so the call would reach another name or route. Such a name is refused
+/// before anything is called.
+#[tokio::test]
+async fn a_name_a_url_would_change_is_refused_and_reaches_no_route() {
+    let server = Server::start().await;
+    server.client.create_flag("kill", "").await.unwrap();
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    for name in ["..", ".", ".\t.", "..\n", "\r.", "\t.", "dark\t-mode"] {
+        server.client.create_flag(name, "").await.unwrap();
+    }
+    let before = server.client.change_log().await.unwrap();
+    for name in ["..", ".", ".\t.", "..\n", "\r.", "dark\t-mode"] {
+        assert_eq!(
+            server.client.kill_flag(name).await,
+            Err(Error::InvalidRequest(format!(
+                "the name {name:?} cannot be sent in a URL path"
+            ))),
+            "{name:?}"
+        );
+    }
+    assert!(matches!(
+        server.client.device("\t.").await,
+        Err(Error::InvalidRequest(_))
+    ));
+    assert_eq!(server.client.change_log().await.unwrap(), before);
+}
+
+#[tokio::test]
+async fn a_server_url_that_is_not_http_is_refused() {
+    let result = Client::new("ftp://example.net", "k", Duration::ZERO, Duration::ZERO);
+    assert_eq!(
+        result.err(),
+        Some(Error::InvalidRequest(
+            "the server URL \"ftp://example.net\" is not an http or https URL".to_owned()
+        ))
+    );
+}

@@ -5,7 +5,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
-use iof_cli::{Cli, Client, Error};
+use iof_cli::{Cli, Error};
+use iof_client::{ATTEMPTS, Client};
 
 /// The wait before the first retry of a call that failed for a reason that can pass.
 const FIRST_WAIT: Duration = Duration::from_secs(1);
@@ -33,8 +34,14 @@ fn run(cli: &Cli) -> Result<(), Error> {
         .ok()
         .filter(|key| !key.is_empty())
         .ok_or_else(|| Error::CannotRun("no operator key: set IOF_KEY".to_owned()))?;
-    let client = Client::new(server, &key, FIRST_WAIT, TIMEOUT)?;
-    if let Some(answer) = client.run(&cli.command)? {
+    let client = Client::new(server, &key, FIRST_WAIT, TIMEOUT)?.on_retry(|error, attempt| {
+        eprintln!("iof: {error}; retrying ({attempt} of {ATTEMPTS})");
+    });
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .map_err(|error| Error::CannotRun(format!("cannot set up calls: {error}")))?;
+    if let Some(answer) = runtime.block_on(iof_cli::run(&client, &cli.command))? {
         let text = serde_json::to_string_pretty(&answer)
             .map_err(|error| Error::CannotRun(format!("cannot print the answer: {error}")))?;
         println!("{text}");

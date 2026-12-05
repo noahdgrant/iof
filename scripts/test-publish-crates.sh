@@ -47,6 +47,7 @@ expect() {
 
 all="server cargo publish --locked -p iof-protocol token=t
 server cargo publish --locked -p iof-server token=t
+server cargo publish --locked -p iof-client token=t
 server cargo publish --locked -p iof-cli token=t
 conformance cargo publish --locked -p iof-conformance token=t"
 
@@ -58,7 +59,8 @@ expect "it publishes every package, dependencies first" 0 "$all" "" 0.2.0 CARGO_
 
 index "iof-server 0.1.0" "iof-cli 0.2.0"
 expect "it skips a package whose version crates.io has, as when a run is repeated" 0 \
-  "server cargo publish --locked -p iof-cli token=t
+  "server cargo publish --locked -p iof-client token=t
+server cargo publish --locked -p iof-cli token=t
 conformance cargo publish --locked -p iof-conformance token=t" \
   "iof-protocol 0.1.0 is on crates.io already" 0.1.0 CARGO_REGISTRY_TOKEN=t
 
