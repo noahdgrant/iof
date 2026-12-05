@@ -593,3 +593,17 @@ fn a_usage_mistake_exits_2() {
         stderr(&output)
     );
 }
+
+#[test]
+fn key_revoke_with_a_non_numeric_id_is_a_usage_mistake() {
+    let server = Server::start();
+    let before = server.log();
+    let output = server.iof(&["key", "revoke", "abc", "--yes"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("invalid value 'abc' for '<ID>'"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(server.log(), before);
+}

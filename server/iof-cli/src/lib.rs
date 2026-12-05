@@ -1,19 +1,13 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
-//! the operator API and calls nothing else, so the two can't drift: see "Operator API" in
-//! `design/server/v1.1.md`. What a command prints is the route's answer, described by the
+//! the operator API, and makes each call through the `iof-client` crate, so the command,
+//! the crate and the API can't drift: see "Operator API" in `design/server/v1.1.md` and
+//! `design/rust/v1.md`. What a command prints is the route's answer, described by the
 //! server's OpenAPI document (`iof api show`).
 
-use std::thread;
-use std::time::Duration;
-
 use clap::{Parser, Subcommand, ValueEnum};
-use percent_encoding::percent_decode_str;
-use reqwest::blocking::Client as Http;
-use reqwest::{Method, StatusCode, Url};
-use serde_json::{Value, json};
-
-/// How many times a call that fails for a reason that can pass is made before giving up.
-const ATTEMPTS: u32 = 3;
+use iof_client::{Client, FirmwareLimit, Limits, Scope};
+use serde::Serialize;
+use serde_json::Value;
 
 #[derive(Parser)]
 #[command(
@@ -190,7 +184,7 @@ pub enum KeyVerb {
     /// Revoke a key, after which it is refused
     #[command(after_help = "Example:\n  iof key revoke 3 --yes")]
     Revoke {
-        id: String,
+        id: i64,
         /// Confirm the revocation
         #[arg(long)]
         yes: bool,
@@ -214,82 +208,33 @@ pub enum ApiVerb {
 /// Why a command did not do what was asked.
 #[derive(Debug, PartialEq)]
 pub enum Error {
-    /// The server answered with an error. Exit 1.
-    Refused { status: u16, message: String },
-    /// The command could not run, the server could not be reached, or a change may have
-    /// been applied before its answer failed. Exit 2.
+    /// The call failed. Exit 1 when the server refused it, otherwise 2.
+    Client(iof_client::Error),
+    /// The command could not run: a usage mistake or a missing setting. Exit 2.
     CannotRun(String),
 }
 
 impl Error {
     pub fn exit_code(&self) -> u8 {
         match self {
-            Error::Refused { .. } => 1,
-            Error::CannotRun(_) => 2,
+            Error::Client(error) if error.status().is_some() => 1,
+            _ => 2,
         }
+    }
+}
+
+impl From<iof_client::Error> for Error {
+    fn from(error: iof_client::Error) -> Self {
+        Error::Client(error)
     }
 }
 
 impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Refused { status, message } => {
-                write!(
-                    formatter,
-                    "the server refused the request ({status}): {message}"
-                )
-            }
+            Error::Client(error) => error.fmt(formatter),
             Error::CannotRun(message) => formatter.write_str(message),
         }
-    }
-}
-
-/// A call to the operator API: the method, the path's segments after `/v1`, and the body.
-struct Call {
-    method: Method,
-    path: Vec<String>,
-    body: Option<Value>,
-}
-
-impl Call {
-    fn new(method: Method, path: &[&str]) -> Self {
-        Self {
-            method,
-            path: path.iter().map(|segment| (*segment).to_owned()).collect(),
-            body: None,
-        }
-    }
-
-    fn body(mut self, body: Value) -> Self {
-        self.body = Some(body);
-        self
-    }
-
-    /// The call's URL under `base`. A URL changes some names as it takes them: it drops a
-    /// segment of `.`, climbs out of one of `..`, and strips a tab, line feed or carriage
-    /// return. Such a name is refused, because the call would reach another name or route.
-    /// Each segment is checked in the URL as built, so the check holds whatever the URL
-    /// does to a name.
-    fn url(&self, base: &Url) -> Result<Url, Error> {
-        let pathless = || Error::CannotRun(format!("the server URL \"{base}\" cannot take a path"));
-        let mut url = base.clone();
-        url.path_segments_mut()
-            .map_err(|()| pathless())?
-            .pop_if_empty()
-            .push("v1");
-        for name in &self.path {
-            let before = url.path_segments().ok_or_else(pathless)?.count();
-            url.path_segments_mut().map_err(|()| pathless())?.push(name);
-            let segments = url.path_segments().ok_or_else(pathless)?;
-            let (count, last) = segments.fold((0, ""), |(count, _), segment| (count + 1, segment));
-            let sent = percent_decode_str(last).decode_utf8();
-            if count != before + 1 || sent.ok().as_deref() != Some(name.as_str()) {
-                return Err(Error::CannotRun(format!(
-                    "the name {name:?} cannot be sent in a URL path"
-                )));
-            }
-        }
-        Ok(url)
     }
 }
 
@@ -305,37 +250,43 @@ fn confirmed(yes: bool, what: String) -> Result<(), Error> {
 }
 
 /// `MIN..MAX`, `MIN..` or `..MAX` as a firmware limit. The server checks the versions.
-fn range(text: &str) -> Result<Value, Error> {
+fn range(text: &str) -> Result<FirmwareLimit, Error> {
     let bad = || {
         Error::CannotRun(format!(
             "the firmware range \"{text}\" is not MIN..MAX, MIN.. or ..MAX"
         ))
     };
     let (min, max) = text.split_once("..").ok_or_else(bad)?;
-    let mut limit = serde_json::Map::new();
-    if !min.is_empty() {
-        limit.insert("min".to_owned(), json!(min));
-    }
-    if !max.is_empty() {
-        limit.insert("max".to_owned(), json!(max));
-    }
-    if limit.is_empty() {
+    let end = |end: &str| (!end.is_empty()).then(|| end.to_owned());
+    let (min, max) = (end(min), end(max));
+    if min.is_none() && max.is_none() {
         return Err(bad());
     }
-    Ok(Value::Object(limit))
+    Ok(FirmwareLimit::Range { min, max })
 }
 
-fn route(command: &Noun) -> Result<Call, Error> {
-    Ok(match command {
+/// The route's answer as JSON, or `None` for a route that answers with no body.
+fn printed(answer: impl Serialize) -> Result<Option<Value>, Error> {
+    serde_json::to_value(answer)
+        .map(Some)
+        .map_err(|error| Error::CannotRun(format!("cannot print the answer: {error}")))
+}
+
+/// Runs the command through `client` and returns the route's answer, or `None` when it
+/// has no body.
+pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error> {
+    match command {
         Noun::Flag(verb) => match verb {
-            FlagVerb::New { name, description } => Call::new(Method::POST, &["flags"])
-                .body(json!({"name": name, "description": description})),
+            FlagVerb::New { name, description } => {
+                printed(client.create_flag(name, description).await?)
+            }
             FlagVerb::Remove { name, yes } => {
                 confirmed(
                     *yes,
                     format!("removes flag \"{name}\" with its settings, limits, kill and retries"),
                 )?;
-                Call::new(Method::DELETE, &["flags", name])
+                client.remove_flag(name).await?;
+                Ok(None)
             }
             FlagVerb::Limit {
                 name,
@@ -343,15 +294,15 @@ fn route(command: &Noun) -> Result<Call, Error> {
                 firmware_range,
                 hardware,
             } => {
-                let mut limits: Vec<Value> = firmware
-                    .iter()
-                    .map(|version| json!({"exact": version}))
-                    .collect();
+                let mut limits = Limits {
+                    firmware: firmware.iter().cloned().map(FirmwareLimit::Exact).collect(),
+                    hardware: hardware.clone(),
+                };
                 for text in firmware_range {
-                    limits.push(range(text)?);
+                    limits.firmware.push(range(text)?);
                 }
-                Call::new(Method::PUT, &["flags", name, "limits"])
-                    .body(json!({"firmware": limits, "hardware": hardware}))
+                client.set_limits(name, &limits).await?;
+                Ok(None)
             }
             FlagVerb::Set {
                 name,
@@ -360,22 +311,22 @@ fn route(command: &Noun) -> Result<Call, Error> {
                 device,
             } => {
                 let value = match value {
-                    Setting::On => "on",
-                    Setting::Off => "off",
-                    Setting::Unset => "unset",
+                    Setting::On => iof_client::Setting::On,
+                    Setting::Off => iof_client::Setting::Off,
+                    Setting::Unset => iof_client::Setting::Unset,
                 };
-                let path = match (group, device) {
-                    (Some(group), _) => {
-                        Call::new(Method::PUT, &["flags", name, "settings", "groups", group])
-                    }
-                    (None, Some(device)) => {
-                        Call::new(Method::PUT, &["flags", name, "settings", "devices", device])
-                    }
-                    (None, None) => Call::new(Method::PUT, &["flags", name, "settings", "all"]),
+                let scope = match (group, device) {
+                    (Some(group), _) => Scope::Group(group),
+                    (None, Some(device)) => Scope::Device(device),
+                    (None, None) => Scope::AllDevices,
                 };
-                path.body(json!({"value": value}))
+                client.set_flag(name, scope, value).await?;
+                Ok(None)
             }
-            FlagVerb::Kill { name } => Call::new(Method::PUT, &["flags", name, "kill"]),
+            FlagVerb::Kill { name } => {
+                client.kill_flag(name).await?;
+                Ok(None)
+            }
             FlagVerb::Lift { name, yes } => {
                 confirmed(
                     *yes,
@@ -384,217 +335,51 @@ fn route(command: &Noun) -> Result<Call, Error> {
                          settings on lift, clears its settings"
                     ),
                 )?;
-                Call::new(Method::DELETE, &["flags", name, "kill"])
+                client.lift_kill(name).await?;
+                Ok(None)
             }
             FlagVerb::Retry { name, device } => {
-                let body = match device {
-                    Some(device) => json!({"device": device}),
-                    None => json!({}),
-                };
-                Call::new(Method::POST, &["flags", name, "retries"]).body(body)
+                printed(client.retry_flag(name, device.as_deref()).await?)
             }
         },
         Noun::Group(verb) => match verb {
-            GroupVerb::New { name } => {
-                Call::new(Method::POST, &["groups"]).body(json!({"name": name}))
-            }
+            GroupVerb::New { name } => printed(client.create_group(name).await?),
             GroupVerb::Set { name, devices } => {
-                Call::new(Method::PUT, &["groups", name, "devices"])
-                    .body(json!({"devices": devices}))
+                client.set_group_devices(name, devices).await?;
+                Ok(None)
             }
         },
         Noun::Device(verb) => match verb {
-            DeviceVerb::List => Call::new(Method::GET, &["devices"]),
-            DeviceVerb::Show { id } => Call::new(Method::GET, &["devices", id]),
+            DeviceVerb::List => printed(client.devices().await?),
+            DeviceVerb::Show { id } => printed(client.device(id).await?),
             DeviceVerb::Remove { id, yes } => {
                 confirmed(
                     *yes,
                     format!("removes device \"{id}\" with its settings and group membership"),
                 )?;
-                Call::new(Method::DELETE, &["devices", id])
+                client.remove_device(id).await?;
+                Ok(None)
             }
             DeviceVerb::Report { id } => {
-                Call::new(Method::POST, &["devices", id, "report-requests"])
+                client.request_report(id).await?;
+                Ok(None)
             }
         },
         Noun::Key(verb) => match verb {
             KeyVerb::New { name, kind } => {
                 let kind = match kind {
-                    KeyKind::Operator => "operator",
-                    KeyKind::Connector => "connector",
+                    KeyKind::Operator => iof_client::KeyKind::Operator,
+                    KeyKind::Connector => iof_client::KeyKind::Connector,
                 };
-                Call::new(Method::POST, &["keys"]).body(json!({"name": name, "kind": kind}))
+                printed(client.create_key(name, kind).await?)
             }
             KeyVerb::Revoke { id, yes } => {
                 confirmed(*yes, format!("revokes key {id}, after which it is refused"))?;
-                Call::new(Method::DELETE, &["keys", id])
+                client.revoke_key(*id).await?;
+                Ok(None)
             }
         },
-        Noun::ChangeLog(ChangeLogVerb::Show) => Call::new(Method::GET, &["change-log"]),
-        Noun::Api(ApiVerb::Show) => Call::new(Method::GET, &["openapi.json"]),
-    })
-}
-
-/// The operator API of one server, called with one operator key.
-pub struct Client {
-    http: Http,
-    base: Url,
-    key: String,
-    first_wait: Duration,
-}
-
-/// Why one attempt at a call failed, and whether making it again can pass.
-struct Failure {
-    error: Error,
-    retry: Retry,
-}
-
-impl Failure {
-    /// The error the operator sees. A call other than a GET that the server may have
-    /// applied cannot be said to have failed, whatever the error, so it exits 2 and says so.
-    fn into_error(self, method: &Method) -> Error {
-        if self.retry == Retry::MaybeApplied && method != Method::GET {
-            let what = match self.error {
-                Error::Refused { status, message } => {
-                    format!("the server answered {status}: {message}")
-                }
-                Error::CannotRun(message) => message,
-            };
-            Error::CannotRun(format!(
-                "{what}; it may have been applied, so check before running it again"
-            ))
-        } else {
-            self.error
-        }
-    }
-}
-
-/// Whether a failed call can pass when it is made again.
-#[derive(Clone, Copy, PartialEq)]
-enum Retry {
-    /// It would fail the same way.
-    Never,
-    /// The server can't have applied it: no connection, a 429 or a 503.
-    Unapplied,
-    /// The server may have applied it before the answer was lost or a proxy gave up, so
-    /// made again it can get another answer.
-    MaybeApplied,
-}
-
-impl Client {
-    /// `server` is the server's URL. `first_wait` is the wait before the first retry; each
-    /// later wait doubles it. `timeout` is how long one attempt waits for the whole answer.
-    pub fn new(
-        server: &str,
-        key: &str,
-        first_wait: Duration,
-        timeout: Duration,
-    ) -> Result<Self, Error> {
-        let base = Url::parse(server)
-            .ok()
-            .filter(|url| matches!(url.scheme(), "http" | "https") && url.has_host())
-            .ok_or_else(|| {
-                Error::CannotRun(format!(
-                    "the server URL \"{server}\" is not an http or https URL"
-                ))
-            })?;
-        let http = Http::builder()
-            .timeout(timeout)
-            .build()
-            .map_err(|error| Error::CannotRun(format!("cannot set up calls: {error}")))?;
-        Ok(Self {
-            http,
-            base,
-            key: key.to_owned(),
-            first_wait,
-        })
-    }
-
-    /// Runs the command and returns the route's answer, or `None` when it has no body.
-    pub fn run(&self, command: &Noun) -> Result<Option<Value>, Error> {
-        let call = route(command)?;
-        let url = call.url(&self.base)?;
-        // A GET changes nothing, so it is made again after any failure that can pass. A PUT
-        // or DELETE the server may have applied would get another answer made again (a
-        // lifted kill is refused, a removed flag is not found), so it is made again only
-        // when it can't have been applied. A POST creates or asks for something, so it is
-        // made once.
-        let retries = |retry: Retry| match call.method {
-            Method::GET => retry != Retry::Never,
-            Method::POST => false,
-            _ => retry == Retry::Unapplied,
-        };
-        let mut wait = self.first_wait;
-        let mut attempt = 1;
-        loop {
-            match self.attempt(&call, url.clone()) {
-                Err(failure) if retries(failure.retry) && attempt < ATTEMPTS => {
-                    eprintln!("iof: {}; retrying ({attempt} of {ATTEMPTS})", failure.error);
-                    thread::sleep(wait);
-                    wait *= 2;
-                    attempt += 1;
-                }
-                result => return result.map_err(|failure| failure.into_error(&call.method)),
-            }
-        }
-    }
-
-    fn attempt(&self, call: &Call, url: Url) -> Result<Option<Value>, Failure> {
-        let mut request = self
-            .http
-            .request(call.method.clone(), url)
-            .bearer_auth(&self.key);
-        if let Some(body) = &call.body {
-            request = request.json(body);
-        }
-        let response = request.send().map_err(|error| Failure {
-            retry: if error.is_connect() {
-                Retry::Unapplied
-            } else if error.is_timeout() {
-                Retry::MaybeApplied
-            } else {
-                Retry::Never
-            },
-            error: Error::CannotRun(format!("no answer from the server: {error}")),
-        })?;
-        let status = response.status();
-        let text = response.text().map_err(|error| Failure {
-            retry: Retry::MaybeApplied,
-            error: Error::CannotRun(format!("the server's answer broke off: {error}")),
-        })?;
-        let body = serde_json::from_str::<Value>(&text);
-        if !status.is_success() {
-            // A proxy in front of the server may answer with HTML or text, not JSON.
-            let message = body
-                .ok()
-                .and_then(|body| body["error"].as_str().map(str::to_owned))
-                .unwrap_or_else(|| "no reason given".to_owned());
-            return Err(Failure {
-                retry: if matches!(
-                    status,
-                    StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
-                ) {
-                    Retry::Unapplied
-                } else if status.is_server_error() {
-                    Retry::MaybeApplied
-                } else {
-                    Retry::Never
-                },
-                error: Error::Refused {
-                    status: status.as_u16(),
-                    message,
-                },
-            });
-        }
-        if text.is_empty() {
-            return Ok(None);
-        }
-        body.map(Some).map_err(|_| Failure {
-            retry: Retry::Never,
-            error: Error::CannotRun(format!(
-                "the server's answer ({status}) is not JSON; is {} an IoF server?",
-                self.base
-            )),
-        })
+        Noun::ChangeLog(ChangeLogVerb::Show) => printed(client.change_log().await?),
+        Noun::Api(ApiVerb::Show) => printed(client.openapi().await?),
     }
 }
