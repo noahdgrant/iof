@@ -34,7 +34,7 @@ flowchart LR
 |---|---|---|
 | IoF server and `iof` command-line tool | Rust | `server` |
 | Device agent core, portable | C | `agent/core` |
-| Zephyr package | C | `agent/zephyr` |
+| Zephyr package, added from `west.yml` ([guide](docs/zephyr.md)) | C | `agent/zephyr` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
 | Example connector for a TCP line protocol | Python | `connectors/python-example` |
 | Example connector for MQTT | Rust | `connectors/mqtt-example` |

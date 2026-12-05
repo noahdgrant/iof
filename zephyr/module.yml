@@ -1,0 +1,7 @@
+# IoF as a Zephyr module, whose root is the repository's: west finds it here when an
+# application's west.yml lists IoF, and IoF's own applications name the root in
+# ZEPHYR_EXTRA_MODULES. It builds the Zephyr package in agent/zephyr (docs/zephyr.md).
+name: iof
+build:
+  cmake: agent/zephyr
+  kconfig: agent/zephyr/Kconfig

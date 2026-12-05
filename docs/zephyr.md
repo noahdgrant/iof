@@ -1,0 +1,118 @@
+# Add IoF to a Zephyr application
+
+This guide is for the firmware developer who adds the IoF agent to a Zephyr application, from the line in its `west.yml` to a device that takes flag sets through the application's LwM2M client. The [agent design](../design/agent/v1.4.md) says how the agent works; this guide says what the application gives it.
+
+Two complete applications follow these steps:
+
+- [`samples/zephyr/lwm2m`](../samples/zephyr/lwm2m) takes IoF from its [`west.yml`](../samples/zephyr/lwm2m/west.yml), as your application will, and builds on `native_sim`. The checks build it that way on every change.
+- [`tests/end-to-end/device`](../tests/end-to-end/device) is the device of the end-to-end test, which takes flag sets from a real IoF server through the Leshan connector, on `native_sim` and on a board.
+
+## 1. Add IoF to `west.yml`
+
+IoF needs Zephyr 4.3, with the `mbedtls` module for PSA Crypto and the `zcbor` module, which the agent decodes flag sets with. If your manifest imports Zephyr's with a `name-allowlist`, add both to it:
+
+```yaml
+    - name: zephyr
+      url: https://github.com/zephyrproject-rtos/zephyr
+      revision: v4.3.0
+      import:
+        name-allowlist:
+          - mbedtls
+          - zcbor
+```
+
+Then list IoF, pinned to a release tag from its [releases](https://github.com/noahdgrant/iof/releases):
+
+<!-- x-release-please-start-version -->
+```yaml
+    - name: iof
+      url: https://github.com/noahdgrant/iof
+      revision: v0.1.0
+      path: modules/lib/iof
+```
+<!-- x-release-please-end -->
+
+Run `west update`. West registers IoF as a Zephyr module through the [`zephyr/module.yml`](../zephyr/module.yml) at its root, so the build finds the agent with no module path in your `CMakeLists.txt`. An application outside a west workspace names IoF's root in `ZEPHYR_EXTRA_MODULES` instead, as IoF's own tests do.
+
+## 2. Set the agent's settings
+
+Turn the agent on with `CONFIG_IOF=y`. It needs `CONFIG_FLASH=y`, `CONFIG_FLASH_MAP=y` and `CONFIG_FLASH_PAGE_LAYOUT`, which a flash driver that has a page layout turns on by default.
+
+The settings below have no default, because the right value depends on your product. The build stops, naming the setting, when one is missing or not a whole number above 0. [`agent/zephyr/Kconfig`](../agent/zephyr/Kconfig) holds each one's help.
+
+| Setting | What it decides | What you weigh |
+|---|---|---|
+| `CONFIG_IOF_RETAINED_SIZE` | The RAM, kept across a restart, that records which flags on trial the firmware read in this boot, so a crash reverts those. | It must be at least `IOF_RETAINED_BYTES(n)` for `n` declared flags, from [`iof/platform.h`](../agent/core/include/iof/platform.h): four bytes a flag and twelve more. A smaller size fails the build. Leave room for the flags you will add in later firmware. |
+| `CONFIG_IOF_RECEIVE_BUFFER_SIZE` | The RAM that holds a flag set while the agent checks its signature, so the largest flag set the device takes. | A set grows with each flag your firmware declares and the length of its name. A larger set is refused. Against it, the RAM you can spare. |
+| `CONFIG_IOF_SET_SLOT_SIZE` | The flash for each of the two slots the agent keeps flag sets in: the one it holds and the one it saves. | The same largest flag set, and the flash budget: the agent's flash is the `iof,partition` partition (step 3), which must hold both slots and each flag's record. |
+| `CONFIG_IOF_SET_PIECE_SIZE` | The size of the pieces a flag set is stored in, one record each. | The piece size plus 13 bytes must fit one record of the store, which is at most one erase page of the partition less NVS's overhead. Each flag's record, its name plus your firmware version plus 11 bytes, must fit one piece. Larger pieces write fewer records. A firmware update that makes it smaller treats the stored flag set and flag records as damaged. |
+| `CONFIG_IOF_CONTACT_LIMIT_S` | The powered-on seconds without server contact after which the flags on trial that the firmware read revert. | How long your device can go without a check-in in normal use, against how long a device cut off from you should keep running a new behaviour nobody has confirmed. Time powered off does not count. Or set `CONFIG_IOF_CONTACT_LIMIT_NEVER=y` instead, and lost contact reverts nothing. |
+| `CONFIG_IOF_CONTACT_SAVE_S` | How often the powered-on time without contact is saved to flash, so it adds up across restarts. | Flash wear against the time a restart forgets. It must be shorter than `CONFIG_IOF_CONTACT_LIMIT_S`, or the build fails. Not set with `CONFIG_IOF_CONTACT_LIMIT_NEVER`. |
+| `CONFIG_IOF_LWM2M_OBJECT_ID` | The LwM2M object, from 1 to 65534, that carries flag sets and reports. | An ID no other object of your client uses. The integrator configures the connector with the same one. |
+| `CONFIG_IOF_LWM2M_REPORT_SIZE` | The largest report the LwM2M transport sends. It holds two buffers of this size. | A full report lists every declared flag, so it grows with them and their names. A larger report is not sent until the size is raised. |
+
+The last two exist only with the LwM2M transport, which `CONFIG_IOF_LWM2M` turns on whenever `CONFIG_LWM2M` is.
+
+One setting has a default: `CONFIG_IOF_READ_MARKS_IN_FLASH`, off. Turn it on for a chip that clears RAM on a watchdog reset. The agent then records the reads in flash, and a fatal error waits for the watchdog, which you must then run (step 3).
+
+## 3. Give it its devicetree and subsystems
+
+The agent stores flags in the flash partition that the chosen node `iof,partition` names. Its size is the agent's flash budget. A board overlay names it:
+
+```dts
+/ {
+	chosen {
+		iof,partition = &storage_partition;
+	};
+};
+```
+
+The build stops when the node is missing. Give IoF a partition of its own, not one another subsystem uses.
+
+The agent tells a crash from a power loss by the reset cause, through `hwinfo`: a watchdog or processor lockup reset is a crash. To catch a hang, run your chip's watchdog, enabled in the devicetree as for any Zephyr application, and feed it from your firmware. With `CONFIG_IOF_READ_MARKS_IN_FLASH` a watchdog is required, because a fatal error then waits for it.
+
+`CONFIG_IOF` turns on these subsystems: NVS, which stores flags; `hwinfo`, which reads the reset cause; zcbor; and PSA Crypto with ECDSA, SHA-256 and P-256 public keys, which checks signatures. On LwM2M 1.1 with SenML JSON off it also turns on SenML CBOR, which reports are sent with.
+
+## 4. Declare flags, start the agent and read a flag
+
+The firmware's interface is in [`agent/core/include/iof`](../agent/core/include/iof) and the Zephyr package's in [`agent/zephyr/include/iof`](../agent/zephyr/include/iof).
+
+**Declare the flags** in one header, by the names the operator gives them in IoF, as [`iof/flags.h`](../agent/core/include/iof/flags.h) shows, and name it to the build:
+
+```cmake
+zephyr_compile_definitions("IOF_FLAGS_HEADER=\"app_flags.h\"")
+```
+
+A live flag changes while the firmware runs. A restart flag changes at the next start, and a firmware with one must define `iof_app_restart_pending`, which the agent calls when a change waits for a restart, or the build fails to link. The agent never restarts the device itself.
+
+**Define the callbacks** of [`iof/iof.h`](../agent/core/include/iof/iof.h): `iof_app_flag_changed`, called when a live flag turns on or off, and `iof_app_report_ready`, called when a report waits to be sent.
+
+**Start the agent** early in `main`, before the LwM2M client:
+
+1. Fill a `struct iof_platform` with `iof_zephyr_platform` from [`iof/zephyr.h`](../agent/zephyr/include/iof/zephyr.h). When it returns `-ENOTSUP`, your chip reports neither a watchdog nor a lockup reset cause, so set `reset_was_crash` and `reset_handled` to a crash test of your own. Until you do, the agent does not start and every flag reads off.
+2. Call `iof_init` with a `struct iof_config`: the platform, the device ID, your firmware's version and the device's hardware revision, and the operator's public keys. The device ID must be the one the connector gives IoF; with the Leshan connector it is the LwM2M endpoint name. The install guide shows how the operator [prints the public key](install.md#3-make-the-signing-key) and its ID, as a `struct iof_key` of [`iof/key.h`](../agent/core/include/iof/key.h) holds them. List two keys to rotate them with a firmware update.
+
+**Read a flag** with `iof_flag_is_on(IOF_FLAG_<NAME>)`. It reads off before `iof_init`, when `iof_init` fails, and until a valid flag set turns it on, and it needs no server contact. A flag turned on is on trial: once the behaviour behind it has run and works, call `iof_flag_confirm`; when it fails, call `iof_flag_fail`, which turns it off.
+
+**At a crash**, call `iof_record_fatal` from your fatal error handler, then restart. It leaves a mark that the default crash test of `iof_zephyr_platform` reads, so the next start reverts the flags on trial that were read as on:
+
+```c
+void k_sys_fatal_error_handler(unsigned int reason, const struct arch_esf *esf)
+{
+	iof_record_fatal();
+	sys_reboot(SYS_REBOOT_COLD);
+}
+```
+
+A watchdog or lockup reset needs nothing from the firmware. A power loss or a restart the firmware makes on purpose reverts nothing. A crash test of your own, set in step 1, never sees that mark: it must find the crash itself, such as from a mark of its own in RAM a restart keeps. The sample's test, for `native_sim` only, finds none, so a crash there reverts nothing; do not copy it to a board.
+
+## 5. Connect it to the LwM2M client
+
+The LwM2M transport, in [`iof/lwm2m.h`](../agent/zephyr/include/iof/lwm2m.h), adds IoF's object to your application's own client; it opens no connection of its own. Your application:
+
+- passes every event of its registration callback to `iof_lwm2m_rd_event`, and every event of its observe callback to `iof_lwm2m_observe_event`, the two callbacks it gives `lwm2m_rd_client_start`;
+- calls `iof_lwm2m_report_send` when its own policy says to send a report, such as after `iof_app_report_ready`. A report that is not delivered stays pending, so call it again later, for example after the next registration update.
+
+The transport works with a client built for LwM2M 1.0 or 1.1. On 1.1 it sends reports by Send; on 1.0 the server observes the report resource, and the reports go as notifications. The agent checks each flag set on the system work queue, so give that queue's stack room for a signature check.
+
+On the server side, the integrator attaches IoF's [Leshan connector](../connectors/leshan/README.md), configured with your object ID, or writes a connector with the [connector guide](connector.md).

@@ -1,0 +1,17 @@
+# The west manifest of a firmware developer's application that uses IoF: Zephyr 4.3 with
+# the modules IoF needs, and IoF pinned to a release tag (docs/zephyr.md).
+manifest:
+  projects:
+    - name: zephyr
+      url: https://github.com/zephyrproject-rtos/zephyr
+      revision: v4.3.0
+      import:
+        # PSA Crypto comes from mbedtls, and the agent decodes flag sets with zcbor. Add
+        # the modules of your own board and application, such as its HAL.
+        name-allowlist:
+          - mbedtls
+          - zcbor
+    - name: iof
+      url: https://github.com/noahdgrant/iof
+      revision: v0.1.0 # x-release-please-version
+      path: modules/lib/iof

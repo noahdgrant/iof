@@ -3,10 +3,11 @@
 # the tests there, and the fatal error test on the emulated Cortex-M board mps2/an385 and
 # on native_sim, then builds the end-to-end device for the board of the hardware tests on
 # LwM2M 1.0 and 1.1, its crash test application in both forms, and the signature timing
-# application for that board with Zephyr's default mbedTLS and with p256-m, and checks
-# that each setting IoF has no default for stops the build when it is missing or wrong.
-# Needs a Zephyr 4.3 workspace: ZEPHYR_BASE names its zephyr folder, and the Zephyr SDK
-# and the workspace's Python packages are installed.
+# application for that board with Zephyr's default mbedTLS and with p256-m, and the sample
+# application, which takes IoF from its west.yml, on native_sim, and checks that each
+# setting IoF has no default for stops the build when it is missing or wrong. Needs a
+# Zephyr 4.3 workspace: ZEPHYR_BASE names its zephyr folder, and the Zephyr SDK and the
+# workspace's Python packages are installed.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
@@ -136,6 +137,45 @@ for config in default p256m; do
     failures=$((failures + 1))
   fi
 done
+
+# The sample (samples/zephyr/lwm2m), which takes IoF from its west.yml as a firmware
+# developer's application does, built on native_sim in a west workspace of its own, so
+# that Zephyr finds IoF only as a project of that manifest, through zephyr/module.yml.
+# West reads the module list from the workspace that holds ZEPHYR_BASE, so the workspace
+# has its own Zephyr: a clone of $ZEPHYR_BASE that shares its objects, with the
+# manifest-rev `west update` would leave, which west reads Zephyr's west.yml from. Each
+# other project links to a checkout instead of being fetched: IoF to this one, so the
+# build takes the change under test and not the tag west.yml pins, and Zephyr's modules
+# to those of $ZEPHYR_BASE's workspace.
+ws="$out/west"
+mkdir -p "$ws/.west"
+cp -R samples/zephyr/lwm2m "$ws/app"
+printf '[manifest]\npath = app\nfile = west.yml\n\n[zephyr]\nbase = zephyr\n' >"$ws/.west/config"
+git clone -q --shared --no-checkout "$ZEPHYR_BASE" "$ws/zephyr"
+git -C "$ws/zephyr" checkout -q --detach "$(git -C "$ZEPHYR_BASE" rev-parse HEAD)"
+git -C "$ws/zephyr" update-ref refs/heads/manifest-rev HEAD
+projects="$(cd "$ws" && west list -f '{name} {path}')"
+while read -r name path; do
+  case $name in
+  manifest | zephyr) continue ;;
+  iof) target=$PWD ;;
+  *) target="$(dirname "$ZEPHYR_BASE")/$path" ;;
+  esac
+  if [ ! -d "$target" ]; then
+    echo "FAIL build_sample_lwm2m: west.yml needs $name, which the Zephyr workspace lacks at $target"
+    exit 1
+  fi
+  mkdir -p "$ws/$(dirname "$path")"
+  ln -s "$target" "$ws/$path"
+done <<<"$projects"
+if { ZEPHYR_BASE="$ws/zephyr" cmake -GNinja -S "$ws/app" -B "$out/sample" -DBOARD=native_sim &&
+  cmake --build "$out/sample"; } >"$out/sample.log" 2>&1; then
+  echo "PASS build_sample_lwm2m"
+else
+  cat "$out/sample.log"
+  echo "FAIL build_sample_lwm2m"
+  failures=$((failures + 1))
+fi
 
 # must_fail <name> <message> <setting to drop or set>... [-- <cmake args>...]
 # Builds the agent library of the test application $app with its prj.conf less each CONFIG_X
