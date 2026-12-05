@@ -52,6 +52,7 @@ iof_server=server/target/debug/iof-server
 iof=server/target/debug/iof
 (
   cd connectors/leshan
+  ../../scripts/fetch-maven.sh . >/dev/null
   ./mvnw --batch-mode --quiet --no-transfer-progress test-compile \
     org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
     -Dmdep.includeScope=test -Dmdep.outputFile="$out/classpath"
