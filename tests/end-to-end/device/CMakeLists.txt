@@ -24,3 +24,8 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/key-1-public.inc "${bytes}")
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 target_sources(app PRIVATE src/main.c)
+
+# A board starts its USB (CDC-NCM) as Zephyr's USB samples do.
+if(CONFIG_USB_DEVICE_STACK_NEXT)
+  include(${ZEPHYR_BASE}/samples/subsys/usb/common/common.cmake)
+endif()

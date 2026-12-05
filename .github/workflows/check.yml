@@ -98,6 +98,14 @@ jobs:
           java-version-file: connectors/leshan/.java-version
           cache: maven
           cache-dependency-path: connectors/leshan/pom.xml
+      # setup-java caches Maven's repository but not the Maven ./mvnw downloads, and that
+      # download from Maven Central fails now and then.
+      - name: Cache the Maven wrapper's Maven
+        if: steps.changed.outputs.check != ''
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('connectors/leshan/.mvn/wrapper/maven-wrapper.properties') }}
       - name: Check
         if: steps.changed.outputs.check != ''
         env:
@@ -179,6 +187,14 @@ jobs:
           java-version-file: connectors/leshan/.java-version
           cache: maven
           cache-dependency-path: connectors/leshan/pom.xml
+      # setup-java caches Maven's repository but not the Maven ./mvnw downloads, and that
+      # download from Maven Central fails now and then.
+      - name: Cache the Maven wrapper's Maven
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.m2/wrapper
+          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('connectors/leshan/.mvn/wrapper/maven-wrapper.properties') }}
       # rustup 1.28.2, checked against its checksum. It installs the toolchain
       # server/rust-toolchain.toml pins when the test first runs cargo.
       - name: Install rustup

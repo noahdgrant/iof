@@ -43,31 +43,8 @@ stop_all() {
 }
 trap 'stop_all; rm -rf "$out"' EXIT
 fail() { echo "test-end-to-end: $1" >&2; exit 1; }
-free_port() {
-  python3 -c 'import socket, sys
-s = socket.socket(socket.AF_INET, getattr(socket, sys.argv[1]))
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])' "$1"
-}
-# wait_for <file> <text> <pid>: waits until the file holds the text, or the process ends.
-wait_for() {
-  until grep -q "$2" "$1" 2>/dev/null; do
-    kill -0 "$3" 2>/dev/null || { cat "$1" >&2; fail "$1 ended before it printed: $2"; }
-    sleep 0.1
-  done
-}
-# until_by <deadline> <command...>: runs the command each half second until it succeeds;
-# fails once SECONDS reaches the deadline.
-until_by() {
-  local deadline=$1
-  shift
-  until "$@"; do
-    [ "$SECONDS" -lt "$deadline" ] || return 1
-    sleep 0.5
-  done
-}
-# logged_after <file> <line> <text>: whether a line of the file after that one is the text.
-logged_after() { tail -n "+$(($2 + 1))" "$1" | grep -qx "$3"; }
+# shellcheck source=scripts/end-to-end-lib.sh
+. scripts/end-to-end-lib.sh
 
 # Builds: the server and the tool, the connector with its test classes, and the device.
 (cd server && cargo build --locked --quiet --bins)
@@ -92,33 +69,9 @@ for version in "${versions[@]}"; do
     { cat "$out/device-$version.log"; fail "the device for LwM2M $version did not build"; }
 done
 
-# passed <dir> <version> <off|on> [<line>]: whether the device registered on that LwM2M
-# version in Queue Mode, and the device and IoF both say the flag runs off, or on and
-# confirmed, with nothing left to deliver. With a line, Leshan must also have logged a
-# registration update after that line of its log.
-passed() {
-  grep -q "^registered lwm2m=$2 queue-mode=true$" "$1/leshan.log" &&
-    { [ -z "${4:-}" ] || logged_after "$1/leshan.log" "$4" updated; } &&
-    grep 'e2e: state' "$1/device.log" | tail -n 1 | grep -q "flag=$3 report=none" &&
-    IOF_SERVER="$(cat "$1/url")" IOF_KEY="$(cat "$1/operator-key")" "$iof" device show dev-1 \
-      >"$1/device.json" 2>/dev/null &&
-    python3 - "$1/device.json" "$3" <<'PY'
-import json, sys
-device = json.load(open(sys.argv[1]))
-flag = next(f for f in device["flags"] if f["name"] == "e2e-flag")
-state = {"off": "off", "on": "confirmed"}[sys.argv[2]]
-ok = (device["held_set"] is not None and device["refusal"] is None
-      and flag["state"] == state and not flag["pending"])
-sys.exit(0 if ok else 1)
-PY
-}
-
 # failed <dir> <why>: shows a case's logs and fails the test.
 failed() {
-  for log in device.log leshan.log iof-server.log device.json; do
-    echo "--- $log"
-    cat "$1/$log" 2>/dev/null || true
-  done >&2
+  show_logs "$1"
   fail "$2"
 }
 
@@ -130,36 +83,9 @@ run_case() {
   local dir=$1 version=$2 drop=$3
   local what="LwM2M $version, dropping datagram $drop"
   mkdir "$dir"
-  local http_port relay_port
-  http_port="$(free_port SOCK_STREAM)"
+  local relay_port
   relay_port="$(free_port SOCK_DGRAM)"
-  cp protocol/vectors/keys/key-1-private.pem "$dir/signing-key.pem"
-  chmod 600 "$dir/signing-key.pem"
-  cat >"$dir/iof.toml" <<EOF
-listen = "127.0.0.1:$http_port"
-database = "$dir/iof.db"
-insecure_http = true
-max_body_bytes = 65536
-request_timeout_seconds = 30
-rate_limit_requests = 10000
-rate_limit_window_seconds = 60
-
-[signer]
-kind = "file"
-path = "$dir/signing-key.pem"
-key_id = 1
-EOF
-  echo "http://127.0.0.1:$http_port" >"$dir/url"
-  "$iof_server" init "$dir/iof.toml" e2e >"$dir/operator-key" 2>/dev/null
-  "$iof_server" serve "$dir/iof.toml" >/dev/null 2>"$dir/iof-server.log" &
-  pids+=($!)
-  wait_for "$dir/iof-server.log" serving "$!"
-  export IOF_SERVER="http://127.0.0.1:$http_port" IOF_KEY
-  IOF_KEY="$(cat "$dir/operator-key")"
-  local connector_key
-  connector_key="$("$iof" key new leshan connector | python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
-  "$iof" flag new e2e-flag >/dev/null
-  "$iof" flag set e2e-flag off >/dev/null
+  start_server "$dir"
 
   java -cp "$classpath" dev.iof.connector.leshan.EndToEnd "$relay_port" "$object_id" \
     "$IOF_SERVER" "$connector_key" "$drop" >"$dir/leshan.log" 2>&1 &

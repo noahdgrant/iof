@@ -14,7 +14,9 @@ if [ "$actual" != "$zephyr_commit" ]; then
   exit 1
 fi
 # PSA Crypto comes from mbedtls and the core decodes with zcbor. native_sim needs no other
-# module; the Cortex-M board scripts/footprint.sh builds for also needs CMSIS (cmsis_6).
-# Zephyr's west.yml pins each module to a commit.
-west config manifest.project-filter -- '-.*,+mbedtls,+zcbor,+cmsis_6'
+# module; the Cortex-M board scripts/footprint.sh builds for also needs CMSIS (cmsis_6),
+# and the board of the hardware tests, which scripts/check-zephyr.sh builds the end-to-end
+# device for, also needs ST's HAL (hal_stm32). Zephyr's west.yml pins each module to a
+# commit.
+west config manifest.project-filter -- '-.*,+mbedtls,+zcbor,+cmsis_6,+hal_stm32'
 west update --narrow -o=--depth=1

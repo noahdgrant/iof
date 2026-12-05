@@ -1,6 +1,8 @@
 /* The device of the end-to-end test (scripts/test-end-to-end.sh): the agent and its
- * LwM2M transport on native_sim, registered in Queue Mode with the Leshan server whose
- * URI is the first test argument (-testargs <uri>). Its endpoint name is its device ID.
+ * LwM2M transport, registered in Queue Mode with a Leshan server. On native_sim the
+ * server's URI is the first test argument (-testargs <uri>); on a board, such as the
+ * hardware tests' (scripts/test-board.sh), it is CONFIG_E2E_SERVER_URI, reached over
+ * Ethernet on the board's USB. Its endpoint name is its device ID.
  *
  * Like a firmware, it sends the pending report when the agent says one is ready, and
  * again until it is delivered, and confirms its flag once it runs with it on. It logs
@@ -14,7 +16,13 @@
 #include <zephyr/logging/log.h>
 #include <zephyr/net/lwm2m.h>
 
+#ifdef CONFIG_ARCH_POSIX
 #include <cmdline.h>
+#endif
+#ifdef CONFIG_USB_DEVICE_STACK_NEXT
+#include <sample_usbd.h>
+#include <zephyr/net/net_config.h>
+#endif
 
 #include "iof/core.h"
 #include "iof/iof.h"
@@ -40,6 +48,7 @@ static const struct iof_config config = {
 	.key_count = 1,
 };
 
+#ifdef CONFIG_ARCH_POSIX
 /* native_sim gives no reset cause, and this device never crashes. */
 static bool no_crash(void *ctx)
 {
@@ -51,6 +60,49 @@ static void crash_handled(void *ctx)
 {
 	ARG_UNUSED(ctx);
 }
+
+/* The server's URI, from the first test argument. */
+static const char *server_uri(void)
+{
+	int argc;
+	char **argv;
+
+	native_get_test_cmd_line_args(&argc, &argv);
+	return argc < 1 ? NULL : argv[0];
+}
+#else
+BUILD_ASSERT(sizeof(CONFIG_E2E_SERVER_URI) > 1,
+	     "Set CONFIG_E2E_SERVER_URI to the Leshan server's URI");
+
+static const char *server_uri(void)
+{
+	return CONFIG_E2E_SERVER_URI;
+}
+#endif
+
+#ifdef CONFIG_USB_DEVICE_STACK_NEXT
+/* Starts Ethernet on the board's USB, as Zephyr's USB network samples do, then sets the
+ * board's IPv4 address from its CONFIG_NET_CONFIG_ settings. */
+static int start_network(void)
+{
+	struct usbd_context *usbd = sample_usbd_init_device(NULL);
+
+	if (usbd == NULL) {
+		return -ENODEV;
+	}
+	int rc = usbd_enable(usbd);
+
+	if (rc != 0) {
+		return rc;
+	}
+	return net_config_init_app(NULL, "e2e: network");
+}
+#else
+static int start_network(void)
+{
+	return 0;
+}
+#endif
 
 static void flag_changed(struct k_work *work)
 {
@@ -96,11 +148,9 @@ static struct lwm2m_ctx client;
 
 int main(void)
 {
-	int argc;
-	char **argv;
+	const char *uri = server_uri();
 
-	native_get_test_cmd_line_args(&argc, &argv);
-	if (argc < 1) {
+	if (uri == NULL) {
 		LOG_ERR("give the server URI: -testargs coap://<host>:<port>");
 		return 1;
 	}
@@ -110,14 +160,20 @@ int main(void)
 		LOG_ERR("the platform layer failed to start");
 		return 1;
 	}
+#ifdef CONFIG_ARCH_POSIX
 	platform.reset_was_crash = no_crash;
 	platform.reset_handled = crash_handled;
+#endif
 	if (iof_init(&config) != 0) {
 		LOG_ERR("the agent failed to start");
 		return 1;
 	}
 
-	lwm2m_set_string(&LWM2M_OBJ(0, 0, 0), argv[0]);
+	if (start_network() != 0) {
+		LOG_ERR("the network failed to start");
+		return 1;
+	}
+	lwm2m_set_string(&LWM2M_OBJ(0, 0, 0), uri);
 	lwm2m_set_u8(&LWM2M_OBJ(0, 0, 2), 3); /* NoSec */
 	lwm2m_set_u16(&LWM2M_OBJ(0, 0, 10), CONFIG_LWM2M_SERVER_DEFAULT_SSID);
 	lwm2m_set_u16(&LWM2M_OBJ(1, 0, 0), CONFIG_LWM2M_SERVER_DEFAULT_SSID);
