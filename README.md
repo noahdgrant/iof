@@ -40,14 +40,14 @@ flowchart LR
 | Example connector for MQTT | Rust | `connectors/mqtt-example` |
 | Connector conformance suite, the tests every connector must pass | Rust | `connectors/conformance` |
 
-A Rust agent for embedded devices, FreeRTOS and ESP-IDF ports, an MQTT transport for the agent, a web interface and a Rust LwM2M server are planned for after the MVP.
+Agents for more platforms, more transports, Rust bindings to the agent core, roles and a web interface are planned for after the MVP ([requirements v2](requirements/iof/v2.md)).
 
 ## Read more
 
 - [Install guide](docs/install.md): run IoF on your own machine.
 - [Connector guide](docs/connector.md): connect your device server to IoF.
 - [Release guide](docs/release.md): how a release is made, with release-please.
-- [Requirements v1](requirements/iof/v1.md): what the MVP must do.
+- [Requirements v2](requirements/iof/v2.md): what IoF must do, the MVP and what follows it.
 - [Protocol design](design/protocol/v1.2.md): the messages and the connector interface.
 - [Agent design](design/agent/v1.4.md): the device side, including crash detection and storage.
 - [Server design](design/server/v1.1.md): how flags are resolved, signed and delivered.
