@@ -60,36 +60,8 @@ scripts/test-changed-parts.sh
 # Documents agree, the reader of the guides, the footprint table in the release notes, and
 # the release tag and version.
 check_docs() {
-  python3 - <<'PY'
-import pathlib, re, runpy, sys
-
-# The documents and their links, as scripts/doc-links.py finds them.
-doc_links = runpy.run_path('scripts/doc-links.py')
-root = pathlib.Path('.')
-requirements = (root / 'requirements/iof/v1.md').read_text()
-known = set(re.findall(r'^\| (IOF-\d+) \|', requirements, re.M))
-problems = []
-
-documents = doc_links['documents'](root)
-for path in documents:
-    if path.parts[0] in ('design', 'requirements'):
-        for cited in sorted(set(re.findall(r'IOF-\d+', path.read_text()))):
-            if cited not in known:
-                problems.append(f'{path}: cites {cited}, which requirements v1 does not define')
-    for target, linked in doc_links['links'](path):
-        if not linked.exists():
-            problems.append(f'{path}: link to {target} does not resolve')
-
-# The README links the approved version of each design and of the requirements.
-for target in re.findall(r'\]\(((?:design|requirements)/[^)\s#]+)', (root / 'README.md').read_text()):
-    if (root / target).exists() and not re.search(r'^\| Status \| Approved \|$', (root / target).read_text(), re.M):
-        problems.append(f'README.md: links {target}, whose Status is not Approved')
-
-if problems:
-    print('\n'.join(problems))
-    sys.exit(1)
-print(f'documents agree: {len(known)} requirements, {len(documents)} documents')
-PY
+  python3 scripts/check-docs.py
+  scripts/test-check-docs.sh
   # The reader scripts/test-guides.sh follows the guides with, which needs no Docker.
   scripts/test-guide-blocks.sh
   # How the release workflow puts the agent's flash and RAM in the release notes (IOF-100).
