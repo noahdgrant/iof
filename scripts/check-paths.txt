@@ -21,6 +21,7 @@ none ^\.nightshift/nightshift\.toml$
 docs \.md$
 docs ^LICENSE$
 docs ^agent/core/include/iof/(key|flags|iof|platform)\.h$
+docs ^agent/ports/(chip/include/iof/chip|freertos/include/iof/freertos)\.h$
 docs ^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
 docs ^samples/zephyr/lwm2m/west\.yml$
 docs ^zephyr/module\.yml$
