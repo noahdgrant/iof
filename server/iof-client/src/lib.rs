@@ -1,5 +1,5 @@
 //! A client for the operator API of an IoF server (IOF-157): flags, groups, devices, keys
-//! and the change log. Each method is one route of the API, as "Operator API" in
+//! with their roles and groups (`design/roles/v1.md`), and the change log. Each method is one route of the API, as "Operator API" in
 //! `design/server/v1.1.md` lists them, and answers with that route's answer or the API's
 //! error as a Rust type. The `iof` command makes every call through it (IOF-44).
 //!
@@ -39,7 +39,8 @@ pub enum Error {
     BadRequest(String),
     /// 401: the key is missing, unknown or revoked.
     Unauthorized(String),
-    /// 403: the key may not make this call, such as a connector key.
+    /// 403: the key may not make this call: its role or groups do not allow it, or it is
+    /// a connector key. The message says what the call needed.
     Forbidden(String),
     /// 404: no flag, group, device or key has that name or ID.
     NotFound(String),
@@ -140,6 +141,27 @@ pub enum Scope<'a> {
 pub enum KeyKind {
     Operator,
     Connector,
+}
+
+/// A role an operator key can have. Each holds the power of the ones before it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Role {
+    /// Reads what it reaches, and revokes its own key.
+    Viewer,
+    /// Changes flags and their settings.
+    Operator,
+    /// Manages keys, and does everything an operator does.
+    Admin,
+}
+
+/// What an operator key may do: its role, and the groups it is limited to, or `None` for
+/// every device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Access {
+    pub role: Role,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub groups: Option<Vec<String>>,
 }
 
 /// A flag's firmware and hardware limits. Empty lists mean no limits.
@@ -259,7 +281,37 @@ pub struct CreatedKey {
     pub name: String,
     /// `operator` or `connector`.
     pub kind: String,
+    /// `viewer`, `operator` or `admin`; `None` for a connector key.
+    pub role: Option<String>,
+    /// The groups the key is limited to, or `None` for every device.
+    pub groups: Option<Vec<String>>,
     pub key: String,
+}
+
+/// Every key the caller manages, ordered by ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Keys {
+    pub keys: Vec<Key>,
+}
+
+/// A key, without its token, which the server does not keep.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Key {
+    pub id: i64,
+    pub name: String,
+    /// `operator` or `connector`.
+    pub kind: String,
+    /// `viewer`, `operator` or `admin`; `None` for a connector key, and for an operator key
+    /// made before roles.
+    pub role: Option<String>,
+    /// The groups the key is limited to, or `None` for every device.
+    pub groups: Option<Vec<String>>,
+    /// The name of the key that made it.
+    pub created_by: String,
+    /// Unix milliseconds.
+    pub created_at: i64,
+    /// Unix milliseconds, or `None` while the key is live.
+    pub revoked_at: Option<i64>,
 }
 
 /// Every change, oldest first.
@@ -274,8 +326,12 @@ pub struct Entry {
     pub id: i64,
     /// Unix milliseconds.
     pub at: i64,
-    /// The name of the key that made the change.
+    /// The name of the key or person that made the change.
     pub by: String,
+    /// `key` or `person`.
+    pub by_kind: String,
+    /// The key's or person's ID; `None` in entries made before roles.
+    pub by_id: Option<i64>,
     /// What was done, such as `create_flag` or `kill`.
     pub action: String,
     /// What it was done to, which differs by action.
@@ -459,10 +515,39 @@ impl Client {
             .await
     }
 
-    /// Creates a key. The answer holds the key, which the server never shows again.
-    pub async fn create_key(&self, name: &str, kind: KeyKind) -> Result<CreatedKey, Error> {
-        let body = json!({"name": name, "kind": kind});
+    /// Creates a key. An operator key needs `access`, and a connector key takes none; the
+    /// server refuses either mistake with [`Error::BadRequest`]. The answer holds the key,
+    /// which the server never shows again.
+    pub async fn create_key(
+        &self,
+        name: &str,
+        kind: KeyKind,
+        access: Option<&Access>,
+    ) -> Result<CreatedKey, Error> {
+        let mut body = json!({"name": name, "kind": kind});
+        if let Some(access) = access {
+            body["role"] = json!(access.role);
+            if let Some(groups) = &access.groups {
+                body["groups"] = json!(groups);
+            }
+        }
         self.answer(Method::POST, &["keys"], Some(body)).await
+    }
+
+    /// Lists every key the caller manages, revoked ones included.
+    pub async fn keys(&self) -> Result<Keys, Error> {
+        self.answer(Method::GET, &["keys"], None).await
+    }
+
+    /// Replaces an operator key's role and groups.
+    pub async fn set_key_access(&self, id: i64, access: &Access) -> Result<(), Error> {
+        let body = json!(access);
+        self.done(
+            Method::PUT,
+            &["keys", &id.to_string(), "access"],
+            Some(body),
+        )
+        .await
     }
 
     /// Revokes a key, after which it is refused.

@@ -7,6 +7,7 @@ pub mod database;
 pub mod keys;
 pub mod reports;
 pub mod resolve;
+pub mod roles;
 pub mod server;
 pub mod sets;
 pub mod signer;

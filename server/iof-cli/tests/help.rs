@@ -36,6 +36,8 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof device remove",
             "iof device report",
             "iof key new",
+            "iof key list",
+            "iof key set",
             "iof key revoke",
             "iof change-log show",
             "iof api show",

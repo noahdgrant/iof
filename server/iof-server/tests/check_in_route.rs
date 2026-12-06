@@ -16,6 +16,13 @@ use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
 use iof_server::database;
 use iof_server::keys::{self, Kind};
+use iof_server::roles::{Access, Role};
+
+/// An admin for every device.
+const ADMIN: Access = Access {
+    role: Role::Admin,
+    groups: None,
+};
 use iof_server::server::{App, routes};
 use iof_server::signer::{Credential, ServiceSigner, Signer};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -52,10 +59,17 @@ async fn api_with(dir: tempfile::TempDir, signer: Signer) -> Api {
     let path = dir.path().join("iof.db");
     database::migrate(&path).await.unwrap();
     let mut connection = database::open(&path).await.unwrap();
-    let (_, operator) = keys::create(&mut connection, "alice", Kind::Operator, "test", 1)
-        .await
-        .unwrap();
-    let (_, connector) = keys::create(&mut connection, "lwm2m", Kind::Connector, "alice", 1)
+    let (_, operator) = keys::create(
+        &mut connection,
+        "alice",
+        Kind::Operator,
+        Some(&ADMIN),
+        "test",
+        1,
+    )
+    .await
+    .unwrap();
+    let (_, connector) = keys::create(&mut connection, "lwm2m", Kind::Connector, None, "alice", 1)
         .await
         .unwrap();
     drop(connection);
@@ -307,7 +321,7 @@ async fn a_revoked_connector_key_is_refused() {
     let path = dir.path().join("iof.db");
     database::migrate(&path).await.unwrap();
     let mut connection = database::open(&path).await.unwrap();
-    let (id, connector) = keys::create(&mut connection, "lwm2m", Kind::Connector, "alice", 1)
+    let (id, connector) = keys::create(&mut connection, "lwm2m", Kind::Connector, None, "alice", 1)
         .await
         .unwrap();
     keys::revoke(&mut connection, id, 2).await.unwrap();

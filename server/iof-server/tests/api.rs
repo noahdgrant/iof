@@ -11,7 +11,14 @@ use sqlx::SqlitePool;
 use tower::ServiceExt;
 
 use iof_protocol::report::{Declared, FlagState, Full, Report, RevertReason, State};
+use iof_server::roles::{Access, Role};
 use iof_server::{api, database, keys, reports};
+
+/// An admin for every device.
+const ADMIN: Access = Access {
+    role: Role::Admin,
+    groups: None,
+};
 
 /// The clock's reading when a test starts, in Unix milliseconds.
 const START: i64 = 1_764_633_600_000;
@@ -36,9 +43,16 @@ impl Api {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let (_, alice) = keys::create(&mut connection, "alice", keys::Kind::Operator, "test", 0)
-            .await
-            .unwrap();
+        let (_, alice) = keys::create(
+            &mut connection,
+            "alice",
+            keys::Kind::Operator,
+            Some(&ADMIN),
+            "test",
+            0,
+        )
+        .await
+        .unwrap();
         drop(connection);
         Self {
             _dir: dir,
@@ -46,6 +60,21 @@ impl Api {
             clock: Arc::new(AtomicI64::new(START)),
             restore_on_lift,
             alice,
+        }
+    }
+
+    /// A copy of this API's data, with its own database, clock and alice. No request is
+    /// running, so the database file is whole and a plain copy of it is a copy of the data.
+    async fn copy(&self) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("iof.db");
+        std::fs::copy(self._dir.path().join("iof.db"), &path).unwrap();
+        Self {
+            pool: database::pool(&path).await.unwrap(),
+            _dir: dir,
+            clock: Arc::new(AtomicI64::new(self.clock.load(Ordering::SeqCst))),
+            restore_on_lift: self.restore_on_lift,
+            alice: self.alice.clone(),
         }
     }
 
@@ -358,7 +387,10 @@ async fn a_request_without_a_live_operator_key_is_refused() {
     assert_eq!(none, StatusCode::UNAUTHORIZED);
     assert_eq!(unknown, StatusCode::UNAUTHORIZED);
     assert_eq!(wrong_kind, StatusCode::FORBIDDEN);
-    assert_eq!(body, json!({"error": "this key is not allowed to do that"}));
+    assert_eq!(
+        body,
+        json!({"error": "a connector key reaches only the check-in call"})
+    );
 }
 
 // Settings and groups: IOF-5, IOF-6, IOF-7, IOF-8.
@@ -939,7 +971,7 @@ async fn a_new_operator_key_works_until_it_is_revoked() {
         .expect(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "bob", "kind": "operator"})),
+            Some(json!({"name": "bob", "kind": "operator", "role": "viewer"})),
             StatusCode::CREATED,
         )
         .await;
@@ -964,13 +996,23 @@ async fn a_new_operator_key_works_until_it_is_revoked() {
         .call(
             Method::POST,
             "/v1/keys",
-            Some(json!({"name": "alice", "kind": "operator"})),
+            Some(json!({"name": "alice", "kind": "operator", "role": "viewer"})),
         )
         .await;
 
     assert_eq!(
-        (created["name"].clone(), created["kind"].clone()),
-        (json!("bob"), json!("operator"))
+        (
+            created["name"].clone(),
+            created["kind"].clone(),
+            created["role"].clone(),
+            created["groups"].clone()
+        ),
+        (
+            json!("bob"),
+            json!("operator"),
+            json!("viewer"),
+            Value::Null
+        )
     );
     assert!(bob.starts_with("iof_operator_"), "{bob}");
     assert_eq!(before, StatusCode::OK);
@@ -989,7 +1031,7 @@ async fn each_change_is_logged_with_who_and_when() {
             .expect(
                 Method::POST,
                 "/v1/keys",
-                Some(json!({"name": "bob", "kind": "operator"})),
+                Some(json!({"name": "bob", "kind": "operator", "role": "admin"})),
                 StatusCode::CREATED,
             )
             .await;
@@ -1103,7 +1145,7 @@ async fn each_change_is_logged_with_who_and_when() {
             Method::POST,
             "/v1/keys",
             Some(json!({"name": "gateway", "kind": "connector"})),
-            json!({"action": "create_key", "detail": {"id": 3, "name": "gateway", "kind": "connector"}}),
+            json!({"action": "create_key", "detail": {"id": 3, "name": "gateway", "kind": "connector", "role": null, "groups": null}}),
         ),
         (
             "bob",
@@ -1126,6 +1168,8 @@ async fn each_change_is_logged_with_who_and_when() {
         let mut entry = api.last_logged().await;
         entry.as_object_mut().unwrap().remove("id");
         expected["by"] = json!(who);
+        expected["by_kind"] = json!("key");
+        expected["by_id"] = json!(if who == "alice" { 1 } else { 2 });
         expected["at"] = json!(at);
         logged.push((entry, expected));
     }
@@ -1205,8 +1249,10 @@ async fn the_document_describes_every_route_in_the_design() {
             "PUT /v1/flags/new-radio/settings/groups/lab",
             "POST /v1/groups",
             "PUT /v1/groups/lab/devices",
+            "GET /v1/keys",
             "POST /v1/keys",
             "DELETE /v1/keys/1",
+            "PUT /v1/keys/1/access",
             "GET /v1/openapi.json",
         ]
     );
@@ -1248,4 +1294,681 @@ async fn the_document_is_served_to_an_operator() {
 
     assert_eq!(served, serde_json::from_str::<Value>(api::OPENAPI).unwrap());
     assert_eq!(served["openapi"], "3.1.0");
+}
+
+// Roles and group scope: IOF-68, IOF-120, IOF-158 to IOF-162. See "Each route" in
+// design/roles/v1.md.
+
+/// The callers the role table calls each route with, and the letter that stands for each:
+/// viewer, operator and admin for every device, the same limited to the group "lab", and
+/// a connector key.
+const CALLERS: [(char, &str); 7] = [
+    ('V', "viewer"),
+    ('O', "operator"),
+    ('A', "admin"),
+    ('v', "lab viewer"),
+    ('o', "lab operator"),
+    ('a', "lab admin"),
+    ('c', "connector"),
+];
+
+/// A flag "new-radio" reverted on the devices "d1", in the group "lab", and "d2", in the
+/// group "beta"; a key for each caller in `CALLERS`; and a key "target", a viewer limited
+/// to "lab". Returns the tokens by caller letter, and the target's ID.
+async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    for (device, group) in [("d1", "lab"), ("d2", "beta")] {
+        api.device(
+            device,
+            "1.0.0",
+            "A",
+            &["new-radio"],
+            vec![reverted("new-radio", 1)],
+        )
+        .await;
+        api.expect(
+            Method::POST,
+            "/v1/groups",
+            Some(json!({"name": group})),
+            StatusCode::CREATED,
+        )
+        .await;
+        api.expect(
+            Method::PUT,
+            &format!("/v1/groups/{group}/devices"),
+            Some(json!({"devices": [device]})),
+            StatusCode::NO_CONTENT,
+        )
+        .await;
+    }
+    let mut tokens = std::collections::HashMap::new();
+    for (letter, name) in CALLERS {
+        let body = match letter {
+            'c' => json!({"name": name, "kind": "connector"}),
+            _ => json!({
+                "name": name,
+                "kind": "operator",
+                "role": name.trim_start_matches("lab "),
+                "groups": letter.is_lowercase().then(|| json!(["lab"])),
+            }),
+        };
+        let created = api
+            .expect(Method::POST, "/v1/keys", Some(body), StatusCode::CREATED)
+            .await;
+        tokens.insert(letter, created["key"].as_str().unwrap().to_owned());
+    }
+    let target = api
+        .expect(
+            Method::POST,
+            "/v1/keys",
+            Some(
+                json!({"name": "target", "kind": "operator", "role": "viewer", "groups": ["lab"]}),
+            ),
+            StatusCode::CREATED,
+        )
+        .await;
+    (api, tokens, target["id"].as_i64().unwrap())
+}
+
+/// Every route of the role table: its method and path as the OpenAPI document writes
+/// them, the path called with `{target}` for the target key, the body, and the letters
+/// of the callers it allows. The rows on "beta" and "d2" are outside the group "lab".
+fn role_table() -> Vec<(
+    Method,
+    &'static str,
+    &'static str,
+    Option<Value>,
+    &'static str,
+)> {
+    let on = || Some(json!({"value": "on"}));
+    vec![
+        (
+            Method::GET,
+            "/v1/openapi.json",
+            "/v1/openapi.json",
+            None,
+            "VOAvoa",
+        ),
+        (Method::GET, "/v1/change-log", "/v1/change-log", None, "VOA"),
+        (Method::GET, "/v1/devices", "/v1/devices", None, "VOAvoa"),
+        (
+            Method::GET,
+            "/v1/devices/{id}",
+            "/v1/devices/d1",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::GET,
+            "/v1/devices/{id}",
+            "/v1/devices/d2",
+            None,
+            "VOA",
+        ),
+        (
+            Method::DELETE,
+            "/v1/devices/{id}",
+            "/v1/devices/d1",
+            None,
+            "OAoa",
+        ),
+        (
+            Method::DELETE,
+            "/v1/devices/{id}",
+            "/v1/devices/d2",
+            None,
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/devices/{id}/report-requests",
+            "/v1/devices/d1/report-requests",
+            None,
+            "OAoa",
+        ),
+        (
+            Method::POST,
+            "/v1/devices/{id}/report-requests",
+            "/v1/devices/d2/report-requests",
+            None,
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags",
+            "/v1/flags",
+            Some(json!({"name": "other"})),
+            "OAoa",
+        ),
+        (
+            Method::DELETE,
+            "/v1/flags/{name}",
+            "/v1/flags/new-radio",
+            None,
+            "OA",
+        ),
+        (
+            Method::PUT,
+            "/v1/flags/{name}/limits",
+            "/v1/flags/new-radio/limits",
+            Some(json!({"hardware": ["A"]})),
+            "OA",
+        ),
+        (
+            Method::PUT,
+            "/v1/flags/{name}/settings/all",
+            "/v1/flags/new-radio/settings/all",
+            on(),
+            "OA",
+        ),
+        (
+            Method::PUT,
+            "/v1/flags/{name}/settings/groups/{group}",
+            "/v1/flags/new-radio/settings/groups/lab",
+            on(),
+            "OAoa",
+        ),
+        (
+            Method::PUT,
+            "/v1/flags/{name}/settings/groups/{group}",
+            "/v1/flags/new-radio/settings/groups/beta",
+            on(),
+            "OA",
+        ),
+        (
+            Method::PUT,
+            "/v1/flags/{name}/settings/devices/{device}",
+            "/v1/flags/new-radio/settings/devices/d1",
+            on(),
+            "OAoa",
+        ),
+        (
+            Method::PUT,
+            "/v1/flags/{name}/settings/devices/{device}",
+            "/v1/flags/new-radio/settings/devices/d2",
+            on(),
+            "OA",
+        ),
+        (
+            Method::PUT,
+            "/v1/flags/{name}/kill",
+            "/v1/flags/new-radio/kill",
+            None,
+            "OA",
+        ),
+        (
+            Method::DELETE,
+            "/v1/flags/{name}/kill",
+            "/v1/flags/new-radio/kill",
+            None,
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/retries",
+            "/v1/flags/new-radio/retries",
+            Some(json!({"device": "d1"})),
+            "OAoa",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/retries",
+            "/v1/flags/new-radio/retries",
+            Some(json!({"device": "d2"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/retries",
+            "/v1/flags/new-radio/retries",
+            Some(json!({})),
+            "OAoa",
+        ),
+        (
+            Method::POST,
+            "/v1/groups",
+            "/v1/groups",
+            Some(json!({"name": "new"})),
+            "OA",
+        ),
+        (
+            Method::PUT,
+            "/v1/groups/{group}/devices",
+            "/v1/groups/lab/devices",
+            Some(json!({"devices": ["d1"]})),
+            "OA",
+        ),
+        (Method::GET, "/v1/keys", "/v1/keys", None, "Aa"),
+        (
+            Method::POST,
+            "/v1/keys",
+            "/v1/keys",
+            Some(json!({"name": "new", "kind": "operator", "role": "viewer", "groups": ["lab"]})),
+            "Aa",
+        ),
+        (
+            Method::PUT,
+            "/v1/keys/{id}/access",
+            "/v1/keys/{target}/access",
+            Some(json!({"role": "operator", "groups": ["lab"]})),
+            "Aa",
+        ),
+        (
+            Method::DELETE,
+            "/v1/keys/{id}",
+            "/v1/keys/{target}",
+            None,
+            "Aa",
+        ),
+    ]
+}
+
+#[tokio::test]
+async fn the_role_table_has_a_row_for_every_documented_route() {
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+    let mut documented: Vec<String> = document["paths"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .flat_map(|(path, item)| {
+            item.as_object()
+                .unwrap()
+                .keys()
+                .map(move |method| format!("{} {path}", method.to_uppercase()))
+        })
+        .collect();
+    let mut table: Vec<String> = role_table()
+        .into_iter()
+        .map(|(method, route, ..)| format!("{method} {route}"))
+        .collect();
+    documented.sort();
+    table.sort();
+    table.dedup();
+
+    assert_eq!(table, documented);
+}
+
+#[tokio::test]
+async fn each_route_allows_only_the_roles_and_groups_the_design_names() {
+    let (fixture, tokens, target) = roles_fixture().await;
+    let mut outcomes = Vec::new();
+    for (method, _, path, body, allows) in role_table() {
+        for (letter, caller) in CALLERS {
+            // Each call gets its own copy, so an allowed change can't spoil the next call.
+            let api = fixture.copy().await;
+            if path.ends_with("/kill") && method == Method::DELETE {
+                api.expect(Method::PUT, path, None, StatusCode::NO_CONTENT)
+                    .await;
+            }
+            let path = path.replace("{target}", &target.to_string());
+            let (status, answer) = api
+                .call_as(Some(&tokens[&letter]), method.clone(), &path, body.clone())
+                .await;
+            let allowed = allows.contains(letter);
+            let fits = if allowed {
+                status.is_success()
+            } else {
+                status == StatusCode::FORBIDDEN
+            };
+            outcomes.push((
+                format!("{method} {path} as {caller}"),
+                allowed,
+                status,
+                answer,
+                fits,
+            ));
+        }
+    }
+
+    let wrong: Vec<String> = outcomes
+        .into_iter()
+        .filter(|(.., fits)| !fits)
+        .map(|(call, allowed, status, answer, _)| {
+            let wanted = if allowed { "allowed" } else { "refused" };
+            format!("{call}: wanted {wanted}, got {status} {answer}")
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[tokio::test]
+async fn a_refusal_says_which_role_or_group_it_needed() {
+    let (api, tokens, target) = roles_fixture().await;
+    let cases = [
+        (
+            'O',
+            Method::GET,
+            "/v1/keys".to_owned(),
+            None,
+            "this needs the admin role, and the key \"operator\" has the operator role",
+        ),
+        (
+            'V',
+            Method::PUT,
+            "/v1/flags/new-radio/kill".to_owned(),
+            None,
+            "this needs the operator role, and the key \"viewer\" has the viewer role",
+        ),
+        (
+            'o',
+            Method::PUT,
+            "/v1/flags/new-radio/settings/all".to_owned(),
+            Some(json!({"value": "on"})),
+            "this needs a role not limited to groups, and the key \"lab operator\" is limited to \"lab\"",
+        ),
+        (
+            'o',
+            Method::PUT,
+            "/v1/flags/new-radio/settings/groups/beta".to_owned(),
+            Some(json!({"value": "on"})),
+            "this needs the group \"beta\", and the key \"lab operator\" is limited to \"lab\"",
+        ),
+        (
+            'v',
+            Method::GET,
+            "/v1/devices/d2".to_owned(),
+            None,
+            "this needs a group that holds the device \"d2\", and the key \"lab viewer\" is limited to \"lab\"",
+        ),
+        (
+            'a',
+            Method::DELETE,
+            "/v1/keys/1".to_owned(),
+            None,
+            "this needs the key 1 to be within the groups \"lab\" that the key \"lab admin\" is limited to",
+        ),
+        (
+            'a',
+            Method::POST,
+            "/v1/keys".to_owned(),
+            Some(json!({"name": "wide", "kind": "operator", "role": "admin"})),
+            "this needs the new access to be within the groups \"lab\" that the key \"lab admin\" is limited to",
+        ),
+        (
+            'a',
+            Method::PUT,
+            format!("/v1/keys/{target}/access"),
+            Some(json!({"role": "viewer", "groups": ["lab", "beta"]})),
+            "this needs the new access to be within the groups \"lab\" that the key \"lab admin\" is limited to",
+        ),
+    ];
+
+    for (letter, method, path, body, sentence) in cases {
+        let (status, answer) = api
+            .call_as(Some(&tokens[&letter]), method.clone(), &path, body)
+            .await;
+        assert_eq!(
+            (status, answer),
+            (StatusCode::FORBIDDEN, json!({"error": sentence})),
+            "{method} {path}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_does_not_say_whether_a_device_exists() {
+    let (api, tokens, _) = roles_fixture().await;
+
+    let (known, _) = api
+        .call_as(Some(&tokens[&'v']), Method::GET, "/v1/devices/d2", None)
+        .await;
+    let (unknown, _) = api
+        .call_as(
+            Some(&tokens[&'v']),
+            Method::GET,
+            "/v1/devices/nowhere",
+            None,
+        )
+        .await;
+
+    assert_eq!(
+        (known, unknown),
+        (StatusCode::FORBIDDEN, StatusCode::FORBIDDEN)
+    );
+}
+
+#[tokio::test]
+async fn a_limited_caller_lists_only_the_devices_and_keys_it_reaches() {
+    let (api, tokens, _) = roles_fixture().await;
+
+    let devices = api
+        .call_as(Some(&tokens[&'v']), Method::GET, "/v1/devices", None)
+        .await
+        .1;
+    let keys = api
+        .call_as(Some(&tokens[&'a']), Method::GET, "/v1/keys", None)
+        .await
+        .1;
+
+    let ids: Vec<&Value> = devices["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|device| &device["id"])
+        .collect();
+    assert_eq!(ids, [&json!("d1")]);
+    let names: Vec<&Value> = keys["keys"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|key| &key["name"])
+        .collect();
+    assert_eq!(
+        names,
+        [
+            &json!("lab viewer"),
+            &json!("lab operator"),
+            &json!("lab admin"),
+            &json!("target")
+        ]
+    );
+}
+
+#[tokio::test]
+async fn the_key_list_shows_each_keys_role_and_groups() {
+    let (api, _, target) = roles_fixture().await;
+
+    let keys = api
+        .expect(Method::GET, "/v1/keys", None, StatusCode::OK)
+        .await;
+
+    let listed = |id: i64| {
+        keys["keys"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|key| key["id"] == id)
+            .unwrap()
+            .clone()
+    };
+    assert_eq!(
+        listed(target),
+        json!({
+            "id": target,
+            "name": "target",
+            "kind": "operator",
+            "role": "viewer",
+            "groups": ["lab"],
+            "created_by": "alice",
+            "created_at": START,
+            "revoked_at": null,
+        })
+    );
+    assert_eq!(listed(8)["kind"], "connector");
+    assert_eq!(listed(8)["role"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_limited_retry_reaches_only_the_callers_devices() {
+    let (api, tokens, _) = roles_fixture().await;
+
+    let (_, answer) = api
+        .call_as(
+            Some(&tokens[&'o']),
+            Method::POST,
+            "/v1/flags/new-radio/retries",
+            Some(json!({})),
+        )
+        .await;
+
+    assert_eq!(answer, json!({"retried": 1}));
+    assert_eq!(api.flag_on_device("d1", "new-radio").await["retry"], 1);
+    assert_eq!(
+        api.flag_on_device("d2", "new-radio").await["retry"],
+        Value::Null
+    );
+}
+
+#[tokio::test]
+async fn any_role_revokes_its_own_key_and_no_other() {
+    let (api, tokens, target) = roles_fixture().await;
+
+    let (other, _) = api
+        .call_as(
+            Some(&tokens[&'v']),
+            Method::DELETE,
+            &format!("/v1/keys/{target}"),
+            None,
+        )
+        .await;
+    // The lab viewer is the fourth key: alice, viewer, operator, lab viewer.
+    let (own, _) = api
+        .call_as(Some(&tokens[&'v']), Method::DELETE, "/v1/keys/5", None)
+        .await;
+    let (after, _) = api
+        .call_as(Some(&tokens[&'v']), Method::GET, "/v1/devices", None)
+        .await;
+
+    assert_eq!(
+        (other, own, after),
+        (
+            StatusCode::FORBIDDEN,
+            StatusCode::NO_CONTENT,
+            StatusCode::UNAUTHORIZED
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_key_made_before_roles_is_refused_until_an_admin_gives_it_one() {
+    let api = Api::new().await;
+    let old = api
+        .expect(
+            Method::POST,
+            "/v1/keys",
+            Some(json!({"name": "old", "kind": "operator", "role": "admin"})),
+            StatusCode::CREATED,
+        )
+        .await;
+    let (id, token) = (old["id"].as_i64().unwrap(), old["key"].as_str().unwrap());
+    sqlx::query("UPDATE api_keys SET role = NULL WHERE id = ?")
+        .bind(id)
+        .execute(&api.pool)
+        .await
+        .unwrap();
+
+    let before = api
+        .call_as(Some(token), Method::GET, "/v1/devices", None)
+        .await;
+    api.expect(
+        Method::PUT,
+        &format!("/v1/keys/{id}/access"),
+        Some(json!({"role": "viewer"})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let (after, _) = api
+        .call_as(Some(token), Method::GET, "/v1/devices", None)
+        .await;
+
+    assert_eq!(
+        before,
+        (
+            StatusCode::FORBIDDEN,
+            json!({"error": "this needs the viewer role, and the key \"old\" has no role: an admin gives it one"})
+        )
+    );
+    assert_eq!(after, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn a_key_with_access_that_does_not_fit_is_refused() {
+    let api = Api::new().await;
+    let cases = [
+        (
+            json!({"name": "k", "kind": "operator"}),
+            StatusCode::BAD_REQUEST,
+            "an operator key needs a role: viewer, operator or admin",
+        ),
+        (
+            json!({"name": "k", "kind": "operator", "groups": ["lab"]}),
+            StatusCode::BAD_REQUEST,
+            "an operator key needs a role: viewer, operator or admin",
+        ),
+        (
+            json!({"name": "k", "kind": "connector", "role": "viewer"}),
+            StatusCode::BAD_REQUEST,
+            "a connector key has no role and no groups: it reaches only the check-in call",
+        ),
+        (
+            json!({"name": "k", "kind": "operator", "role": "viewer", "groups": []}),
+            StatusCode::BAD_REQUEST,
+            "a key limited to groups needs at least one; leave groups out for every device",
+        ),
+        (
+            json!({"name": "k", "kind": "operator", "role": "viewer", "groups": ["nowhere"]}),
+            StatusCode::NOT_FOUND,
+            "no group is named \"nowhere\"",
+        ),
+    ];
+
+    for (body, status, sentence) in cases {
+        let answer = api
+            .expect(Method::POST, "/v1/keys", Some(body), status)
+            .await;
+        assert_eq!(answer, json!({"error": sentence}));
+    }
+    api.create_key("gateway", "connector").await;
+    let (status, answer) = api
+        .call(
+            Method::PUT,
+            "/v1/keys/2/access",
+            Some(json!({"role": "viewer"})),
+        )
+        .await;
+    assert_eq!(
+        (status, answer),
+        (
+            StatusCode::BAD_REQUEST,
+            json!({"error": "a connector key has no role and no groups: it reaches only the check-in call"})
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_change_of_access_is_logged() {
+    let (api, _, target) = roles_fixture().await;
+    api.expect(
+        Method::PUT,
+        &format!("/v1/keys/{target}/access"),
+        Some(json!({"role": "operator", "groups": ["lab", "beta"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let mut entry = api.last_logged().await;
+    entry.as_object_mut().unwrap().remove("id");
+
+    assert_eq!(
+        entry,
+        json!({
+            "at": START,
+            "by": "alice",
+            "by_kind": "key",
+            "by_id": 1,
+            "action": "set_key_access",
+            "detail": {"id": target, "role": "operator", "groups": ["beta", "lab"]},
+        })
+    );
 }

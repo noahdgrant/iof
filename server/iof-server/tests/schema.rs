@@ -119,9 +119,16 @@ async fn every_table_has_the_columns_in_the_design() {
                 "created_by",
                 "created_at",
                 "revoked_at",
+                "role",
+                "groups",
             ],
         ),
-        ("change_log", &["id", "at", "key_name", "action", "detail"]),
+        (
+            "change_log",
+            &[
+                "id", "at", "key_name", "action", "detail", "by_kind", "by_id",
+            ],
+        ),
         ("meta", &["id", "last_set_number"]),
     ];
     for (table, names) in expected {
@@ -261,6 +268,21 @@ async fn states_the_design_does_not_allow_are_refused() {
             "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at) \
              VALUES ('k', 'device', zeroblob(32), 'admin', 1)",
             "kind IN ('operator', 'connector')",
+        ),
+        (
+            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, role) \
+             VALUES ('k', 'operator', zeroblob(32), 'admin', 1, 'owner')",
+            "role IN ('viewer', 'operator', 'admin')",
+        ),
+        (
+            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, groups) \
+             VALUES ('k', 'operator', zeroblob(32), 'admin', 1, '[]')",
+            "json_array_length(groups) > 0",
+        ),
+        (
+            "INSERT INTO change_log (at, key_name, action, detail, by_kind) \
+             VALUES (1, 'k', 'a', '{}', 'robot')",
+            "by_kind IN ('key', 'person')",
         ),
         ("INSERT INTO meta VALUES (2, 0)", "id = 1"),
         (

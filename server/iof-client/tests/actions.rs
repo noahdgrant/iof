@@ -8,10 +8,17 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
 use iof_client::{
-    ChangeLog, Client, CreatedKey, Device, DeviceFlag, Devices, Entry, Error, FirmwareLimit, Flag,
-    Group, KeyKind, Limits, Refusal, Retried, Scope, Setting,
+    Access, ChangeLog, Client, CreatedKey, Device, DeviceFlag, Devices, Entry, Error,
+    FirmwareLimit, Flag, Group, Key, KeyKind, Keys, Limits, Refusal, Retried, Role, Scope, Setting,
 };
+use iof_server::roles;
 use iof_server::{api, database, keys};
+
+/// An admin for every device.
+const ADMIN: roles::Access = roles::Access {
+    role: roles::Role::Admin,
+    groups: None,
+};
 
 /// The time every server in these tests reads, in Unix milliseconds.
 const NOW: i64 = 1_764_633_600_000;
@@ -32,9 +39,16 @@ impl Server {
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
-        let (_, key) = keys::create(&mut connection, "alice", keys::Kind::Operator, "test", 0)
-            .await
-            .unwrap();
+        let (_, key) = keys::create(
+            &mut connection,
+            "alice",
+            keys::Kind::Operator,
+            Some(&ADMIN),
+            "test",
+            0,
+        )
+        .await
+        .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
         let router = api::router(pool.clone(), false, Arc::new(|| NOW));
@@ -535,8 +549,14 @@ async fn every_answer_round_trips_the_servers_json() {
     );
     let group = json!({"name": "pumps"});
     round_trips::<Group>(&server.raw(Method::POST, "/v1/groups", Some(group)).await);
-    let key = json!({"name": "bob", "kind": "operator"});
+    let key = json!({"name": "bob", "kind": "operator", "role": "viewer", "groups": ["pumps"]});
     round_trips::<CreatedKey>(&server.raw(Method::POST, "/v1/keys", Some(key)).await);
+    let keys = server.raw(Method::GET, "/v1/keys", None).await;
+    round_trips::<Keys>(&keys);
+    assert_eq!(
+        serde_json::to_value(server.client.keys().await.unwrap()).unwrap(),
+        keys
+    );
 }
 
 #[tokio::test]
@@ -544,12 +564,24 @@ async fn create_key_answers_a_key_that_works_until_it_is_revoked() {
     let server = Server::start().await;
     let created = server
         .client
-        .create_key("bob", KeyKind::Operator)
+        .create_key(
+            "bob",
+            KeyKind::Operator,
+            Some(&Access {
+                role: Role::Viewer,
+                groups: None,
+            }),
+        )
         .await
         .unwrap();
     assert_eq!(
-        (created.name.as_str(), created.kind.as_str()),
-        ("bob", "operator")
+        (
+            created.name.as_str(),
+            created.kind.as_str(),
+            created.role.as_deref(),
+            created.groups.as_deref()
+        ),
+        ("bob", "operator", Some("viewer"), None)
     );
     let bob = client(&server.url, &created.key);
     assert_eq!(bob.devices().await, Ok(Devices { devices: vec![] }));
@@ -563,11 +595,64 @@ async fn create_key_answers_a_key_that_works_until_it_is_revoked() {
 }
 
 #[tokio::test]
+async fn keys_lists_them_and_set_key_access_changes_one() {
+    let server = Server::start().await;
+    server.client.create_group("pumps").await.unwrap();
+    let bob = server
+        .client
+        .create_key(
+            "bob",
+            KeyKind::Operator,
+            Some(&Access {
+                role: Role::Admin,
+                groups: None,
+            }),
+        )
+        .await
+        .unwrap();
+
+    let limited = Access {
+        role: Role::Operator,
+        groups: Some(vec!["pumps".to_owned()]),
+    };
+    assert_eq!(server.client.set_key_access(bob.id, &limited).await, Ok(()));
+    let Keys { keys } = server.client.keys().await.unwrap();
+
+    assert_eq!(
+        keys[1],
+        Key {
+            id: bob.id,
+            name: "bob".to_owned(),
+            kind: "operator".to_owned(),
+            role: Some("operator".to_owned()),
+            groups: Some(vec!["pumps".to_owned()]),
+            created_by: "alice".to_owned(),
+            created_at: NOW,
+            revoked_at: None,
+        }
+    );
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_key_access",
+            json!({"id": bob.id, "role": "operator", "groups": ["pumps"]})
+        )
+    );
+    let error = client(&server.url, &bob.key).keys().await.unwrap_err();
+    assert_eq!(
+        error,
+        Error::Forbidden(
+            "this needs the admin role, and the key \"bob\" has the operator role".to_owned()
+        )
+    );
+}
+
+#[tokio::test]
 async fn a_connector_key_is_forbidden() {
     let server = Server::start().await;
     let CreatedKey { key, kind, .. } = server
         .client
-        .create_key("bridge", KeyKind::Connector)
+        .create_key("bridge", KeyKind::Connector, None)
         .await
         .unwrap();
     assert_eq!(kind, "connector");
@@ -589,6 +674,8 @@ async fn change_log_lists_every_change_oldest_first() {
                 id: 1,
                 at: NOW,
                 by: "alice".to_owned(),
+                by_kind: "key".to_owned(),
+                by_id: Some(1),
                 action: "create_flag".to_owned(),
                 detail: json!({"name": "dark-mode", "description": "", "created_at": NOW}),
             },
@@ -596,6 +683,8 @@ async fn change_log_lists_every_change_oldest_first() {
                 id: 2,
                 at: NOW,
                 by: "alice".to_owned(),
+                by_kind: "key".to_owned(),
+                by_id: Some(1),
                 action: "kill".to_owned(),
                 detail: json!({"flag": "dark-mode"}),
             },
