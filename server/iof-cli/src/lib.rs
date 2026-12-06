@@ -5,7 +5,7 @@
 //! server's OpenAPI document (`iof api show`).
 
 use clap::{Parser, Subcommand, ValueEnum};
-use iof_client::{Client, FirmwareLimit, Limits, Scope};
+use iof_client::{Access, Client, FirmwareLimit, Limits, Scope};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -54,7 +54,7 @@ pub enum Noun {
     /// List, show and remove devices, and ask one for a full report
     #[command(subcommand)]
     Device(DeviceVerb),
-    /// Create and revoke operator and connector keys
+    /// Create, list, change and revoke operator and connector keys
     #[command(subcommand)]
     Key(KeyVerb),
     /// Read the change log
@@ -170,17 +170,67 @@ pub enum DeviceVerb {
     Report { id: String },
 }
 
+/// What a new key is: an operator key with one of the roles, or a connector key.
 #[derive(Clone, Copy, ValueEnum)]
 pub enum KeyKind {
+    /// Reads what it reaches, and revokes its own key
+    Viewer,
+    /// Changes flags and their settings
     Operator,
+    /// Manages keys, and does everything an operator does
+    Admin,
+    /// Reaches only the check-in call
     Connector,
+}
+
+/// A role an operator key can have.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum Role {
+    /// Reads what it reaches, and revokes its own key
+    Viewer,
+    /// Changes flags and their settings
+    Operator,
+    /// Manages keys, and does everything an operator does
+    Admin,
+}
+
+impl From<Role> for iof_client::Role {
+    fn from(role: Role) -> Self {
+        match role {
+            Role::Viewer => iof_client::Role::Viewer,
+            Role::Operator => iof_client::Role::Operator,
+            Role::Admin => iof_client::Role::Admin,
+        }
+    }
 }
 
 #[derive(Subcommand)]
 pub enum KeyVerb {
-    /// Create a key. The key is printed once and never again
-    #[command(after_help = "Example:\n  iof key new bridge connector")]
-    New { name: String, kind: KeyKind },
+    /// Create an operator key with a role, or a connector key. The key is printed once and
+    /// never again
+    #[command(after_help = "Example:\n  iof key new bob operator --group beta")]
+    New {
+        name: String,
+        /// The role of an operator key, or connector
+        kind: KeyKind,
+        /// Limit the key to this group's devices. Repeat for more; with none, the key
+        /// reaches every device
+        #[arg(long = "group", value_name = "GROUP")]
+        groups: Vec<String>,
+    },
+    /// List every key you manage, revoked ones included
+    #[command(after_help = "Example:\n  iof key list")]
+    List,
+    /// Replace an operator key's role and groups
+    #[command(after_help = "Example:\n  iof key set 3 viewer --group beta")]
+    Set {
+        id: i64,
+        role: Role,
+        /// Limit the key to this group's devices. Repeat for more; with none, the key
+        /// reaches every device
+        #[arg(long = "group", value_name = "GROUP")]
+        groups: Vec<String>,
+    },
     /// Revoke a key, after which it is refused
     #[command(after_help = "Example:\n  iof key revoke 3 --yes")]
     Revoke {
@@ -246,6 +296,14 @@ fn confirmed(yes: bool, what: String) -> Result<(), Error> {
         Err(Error::CannotRun(format!(
             "this {what}; run it again with --yes to do it"
         )))
+    }
+}
+
+/// The role with the groups given by `--group`, none meaning every device.
+fn access(role: Role, groups: &[String]) -> Access {
+    Access {
+        role: role.into(),
+        groups: (!groups.is_empty()).then(|| groups.to_vec()),
     }
 }
 
@@ -366,12 +424,36 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
             }
         },
         Noun::Key(verb) => match verb {
-            KeyVerb::New { name, kind } => {
-                let kind = match kind {
-                    KeyKind::Operator => iof_client::KeyKind::Operator,
-                    KeyKind::Connector => iof_client::KeyKind::Connector,
+            KeyVerb::New { name, kind, groups } => {
+                let role = match kind {
+                    KeyKind::Viewer => Role::Viewer,
+                    KeyKind::Operator => Role::Operator,
+                    KeyKind::Admin => Role::Admin,
+                    KeyKind::Connector if groups.is_empty() => {
+                        return printed(
+                            client
+                                .create_key(name, iof_client::KeyKind::Connector, None)
+                                .await?,
+                        );
+                    }
+                    KeyKind::Connector => {
+                        return Err(Error::CannotRun(
+                            "a connector key has no role and no groups, so it takes no --group"
+                                .to_owned(),
+                        ));
+                    }
                 };
-                printed(client.create_key(name, kind).await?)
+                let access = access(role, groups);
+                printed(
+                    client
+                        .create_key(name, iof_client::KeyKind::Operator, Some(&access))
+                        .await?,
+                )
+            }
+            KeyVerb::List => printed(client.keys().await?),
+            KeyVerb::Set { id, role, groups } => {
+                client.set_key_access(*id, &access(*role, groups)).await?;
+                Ok(None)
             }
             KeyVerb::Revoke { id, yes } => {
                 confirmed(*yes, format!("revokes key {id}, after which it is refused"))?;

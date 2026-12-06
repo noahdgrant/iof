@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Flags, groups, settings, kills, devices, keys and the change log. Every request needs a live operator key as a bearer token. Errors are {\"error\": \"<sentence>\"}."
+    "description": "Flags, groups, settings, kills, devices, keys and the change log. Every request needs a live operator key as a bearer token, and each operation needs a role (viewer, operator or admin) and, for a key limited to groups, devices in those groups: see design/roles/v1.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the role or group the request needed."
   },
   "security": [
     {
@@ -41,7 +41,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -109,7 +109,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -161,7 +161,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -234,7 +234,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -306,7 +306,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -387,7 +387,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -468,7 +468,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -521,7 +521,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -582,7 +582,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -678,7 +678,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -756,7 +756,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -841,7 +841,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -890,7 +890,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -949,7 +949,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1000,7 +1000,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1052,7 +1052,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1067,7 +1067,7 @@
     "/v1/keys": {
       "post": {
         "operationId": "createKey",
-        "summary": "Create an operator or connector key",
+        "summary": "Create an operator key with a role, or a connector key",
         "requestBody": {
           "required": true,
           "content": {
@@ -1088,6 +1088,18 @@
                       "operator",
                       "connector"
                     ]
+                  },
+                  "role": {
+                    "$ref": "#/components/schemas/Role",
+                    "description": "Required for an operator key; refused for a connector key"
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "Limit an operator key to these groups. Leave out for every device"
                   }
                 },
                 "additionalProperties": false
@@ -1137,7 +1149,64 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No group has a name in groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listKeys",
+        "summary": "Every key the caller manages, revoked ones included",
+        "responses": {
+          "200": {
+            "description": "The keys, ordered by ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "keys"
+                  ],
+                  "properties": {
+                    "keys": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Key"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1152,7 +1221,7 @@
     "/v1/keys/{id}": {
       "delete": {
         "operationId": "revokeKey",
-        "summary": "Revoke a key, after which it is refused",
+        "summary": "Revoke a key, after which it is refused. Any key may revoke itself",
         "parameters": [
           {
             "name": "id",
@@ -1199,7 +1268,7 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1248,7 +1317,96 @@
             }
           },
           "403": {
-            "description": "The key is a connector key",
+            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/keys/{id}/access": {
+      "put": {
+        "operationId": "setKeyAccess",
+        "summary": "Replace an operator key's role and groups",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The key's ID",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "role"
+                ],
+                "properties": {
+                  "role": {
+                    "$ref": "#/components/schemas/Role"
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "Limit the key to these groups. Leave out for every device"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed, or the key is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No key has that ID, or no group has a name in groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's role or groups do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1597,6 +1755,8 @@
           "id",
           "name",
           "kind",
+          "role",
+          "groups",
           "key"
         ],
         "properties": {
@@ -1612,6 +1772,20 @@
               "connector"
             ]
           },
+          "role": {
+            "description": "Null for a connector key",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "$ref": "#/components/schemas/Groups"
+          },
           "key": {
             "type": "string"
           }
@@ -1623,6 +1797,8 @@
           "id",
           "at",
           "by",
+          "by_kind",
+          "by_id",
           "action",
           "detail"
         ],
@@ -1635,7 +1811,24 @@
           },
           "by": {
             "type": "string",
-            "description": "The name of the key that made the change"
+            "description": "The name of the key or person that made the change"
+          },
+          "by_kind": {
+            "enum": [
+              "key",
+              "person"
+            ]
+          },
+          "by_id": {
+            "description": "The key's or person's ID; null in entries made before roles",
+            "oneOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "action": {
             "enum": [
@@ -1651,11 +1844,91 @@
               "remove_device",
               "request_full_report",
               "create_key",
-              "revoke_key"
+              "revoke_key",
+              "set_key_access"
             ]
           },
           "detail": {
             "type": "object"
+          }
+        }
+      },
+      "Role": {
+        "enum": [
+          "viewer",
+          "operator",
+          "admin"
+        ]
+      },
+      "Groups": {
+        "description": "The groups a key is limited to, sorted, or null for every device",
+        "oneOf": [
+          {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1
+          },
+          {
+            "type": "null"
+          }
+        ]
+      },
+      "Key": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "role",
+          "groups",
+          "created_by",
+          "created_at",
+          "revoked_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "operator",
+              "connector"
+            ]
+          },
+          "role": {
+            "description": "Null for a connector key, and for an operator key made before roles",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "$ref": "#/components/schemas/Groups"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "revoked_at": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Time"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       }

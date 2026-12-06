@@ -35,6 +35,7 @@ docs ^\.release-please-manifest\.json$
 docs ^release-please-config\.json$
 docs (^|/)Cargo\.(toml|lock)$
 docs (^|/)pom\.xml$
+docs ^server/iof-server/src/roles\.rs$
 
 protocol ^protocol/
 protocol ^scripts/(test-)?check-schema\.sh$

@@ -303,7 +303,7 @@ async fn apply_state(
 }
 
 /// Retries `flag` on `device`, or on every device when `None`, that IoF knows reverted it
-/// (IOF-116, IOF-117). Each retry names the device's revert number, so it clears that
+/// (IOF-116, IOF-117), keeping to devices one of `groups` holds when it is given (IOF-161). Each retry names the device's revert number, so it clears that
 /// revert and no later one. Returns how many devices it retried.
 ///
 /// A revert the device reported without a number cannot be named, so it is not retried.
@@ -311,13 +311,17 @@ pub async fn retry(
     connection: &mut SqliteConnection,
     flag: &str,
     device: Option<&str>,
+    groups: Option<&[String]>,
     requested_by: &str,
     now: i64,
 ) -> Result<u64, String> {
+    let groups = groups.map(|groups| serde_json::to_string(groups).expect("names are JSON"));
     let result = sqlx::query(
         "INSERT INTO retries (device_id, flag, revert_number, requested_by, requested_at)
          SELECT device_id, flag, revert_number, ?1, ?2 FROM device_flags
          WHERE flag = ?3 AND revert_number IS NOT NULL AND (?4 IS NULL OR device_id = ?4)
+           AND (?5 IS NULL OR device_id IN (SELECT device_id FROM group_devices
+                WHERE group_name IN (SELECT value FROM json_each(?5))))
          ON CONFLICT (device_id, flag) DO UPDATE SET
              revert_number = excluded.revert_number,
              requested_by = excluded.requested_by,
@@ -327,6 +331,7 @@ pub async fn retry(
     .bind(now)
     .bind(flag)
     .bind(device)
+    .bind(groups)
     .execute(connection)
     .await
     .map_err(|error| format!("cannot retry {flag}: {error}"))?;

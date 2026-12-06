@@ -1,11 +1,12 @@
 //! `iof-server init <config> <name>` run as an operator runs it: it creates the first
-//! operator key and prints it once.
+//! admin key and prints it once.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
 use iof_server::database;
 use iof_server::keys::{self, Kind};
+use iof_server::roles::{Access, Role};
 
 struct Workspace {
     dir: tempfile::TempDir,
@@ -57,7 +58,7 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
 }
 
 #[test]
-fn prints_the_first_operator_key_once_on_stdout() {
+fn prints_the_first_admin_key_once_on_stdout() {
     let workspace = Workspace::new();
 
     let output = init(&workspace.config(), "alice");
@@ -73,7 +74,7 @@ fn prints_the_first_operator_key_once_on_stdout() {
     assert!(token.starts_with("iof_operator_"), "{stdout}");
     assert_eq!(
         text(&output.stderr),
-        "iof-server: created the operator key \"alice\". It is shown once: store it now.\n"
+        "iof-server: created the admin key \"alice\". It is shown once: store it now.\n"
     );
     let caller = block_on(async {
         let mut connection = database::open(&workspace.database()).await.unwrap();
@@ -81,6 +82,7 @@ fn prints_the_first_operator_key_once_on_stdout() {
     })
     .unwrap();
     assert_eq!(caller.name, "alice");
+    assert_eq!((caller.role, caller.groups), (Some(Role::Admin), None));
     let created_by: String = block_on(async {
         let mut connection = database::open(&workspace.database()).await.unwrap();
         sqlx::query_scalar("SELECT created_by FROM api_keys WHERE id = ?")
@@ -93,7 +95,7 @@ fn prints_the_first_operator_key_once_on_stdout() {
 }
 
 #[test]
-fn refuses_when_an_operator_key_exists() {
+fn refuses_when_an_admin_key_for_every_device_exists() {
     let workspace = Workspace::new();
     let config = workspace.config();
     assert_eq!(init(&config, "alice").status.code(), Some(0));
@@ -104,13 +106,49 @@ fn refuses_when_an_operator_key_exists() {
     assert_eq!(text(&again.stdout), "");
     assert_eq!(
         text(&again.stderr),
-        "iof-server: an operator key already exists, so init created none. \
-         An operator creates more keys with the operator API.\n"
+        "iof-server: an admin key for every device already exists, so init created none. \
+         An admin creates more keys with the operator API.\n"
     );
 }
 
 #[test]
-fn works_again_once_every_operator_key_is_revoked() {
+fn works_again_once_no_admin_key_reaches_every_device() {
+    let workspace = Workspace::new();
+    let config = workspace.config();
+    assert_eq!(init(&config, "alice").status.code(), Some(0));
+    block_on(async {
+        let mut connection = database::open(&workspace.database()).await.unwrap();
+        sqlx::raw_sql("INSERT INTO groups VALUES ('lab', 1)")
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        keys::set_access(&mut connection, 1, &Access::limited(Role::Admin, &["lab"]))
+            .await
+            .unwrap();
+        keys::create(
+            &mut connection,
+            "bob",
+            Kind::Operator,
+            Some(&Access::unlimited(Role::Operator)),
+            "alice",
+            2,
+        )
+        .await
+        .unwrap();
+    });
+
+    let again = init(&config, "carol");
+
+    assert_eq!(
+        again.status.code(),
+        Some(0),
+        "stderr: {}",
+        text(&again.stderr)
+    );
+}
+
+#[test]
+fn works_again_once_every_admin_key_is_revoked() {
     let workspace = Workspace::new();
     let config = workspace.config();
     assert_eq!(init(&config, "alice").status.code(), Some(0));
@@ -136,9 +174,16 @@ fn a_live_connector_key_does_not_block_init() {
     assert_eq!(init(&config, "alice").status.code(), Some(0));
     block_on(async {
         let mut connection = database::open(&workspace.database()).await.unwrap();
-        keys::create(&mut connection, "gateway", Kind::Connector, "alice", 2)
-            .await
-            .unwrap();
+        keys::create(
+            &mut connection,
+            "gateway",
+            Kind::Connector,
+            None,
+            "alice",
+            2,
+        )
+        .await
+        .unwrap();
         keys::revoke(&mut connection, 1, 3).await.unwrap();
     });
 

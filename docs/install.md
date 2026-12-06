@@ -122,7 +122,7 @@ sudo chmod 640 /etc/iof/iof.toml
 
 ## 6. Create the first operator key
 
-`iof-server init` creates the database and the first operator key, and prints the key once. IoF keeps only its fingerprint, so store the key in your password manager now. The name, here `alice`, is yours: the change log names you by it.
+`iof-server init` creates the database and the first operator key, with the admin role for every device, and prints the key once. IoF keeps only its fingerprint, so store the key in your password manager now. The name, here `alice`, is yours: the change log names you by it.
 
 ```sh
 IOF_KEY="$(sudo -u iof iof-server init /etc/iof/iof.toml alice)"
@@ -130,7 +130,7 @@ export IOF_KEY
 echo "$IOF_KEY"
 ```
 
-`init` refuses to make a second operator key while one is live. Make more, one per person, with `iof key new <name> operator`.
+`init` refuses to make a second admin key while one for every device is live. Make more, one per person, with `iof key new <name> <role>`: `viewer` reads, `operator` changes flags and their settings, and `admin` also manages keys. Add `--group <group>` to limit a key to that group's devices. The [roles design](../design/roles/v1.md) says what each role may do.
 
 ## 7. Start the server
 

@@ -65,11 +65,12 @@ enum Command {
         /// The configuration file, in TOML.
         config: PathBuf,
     },
-    /// Create the database if needed and the first operator key, and print the key.
+    /// Create the database if needed and the first admin key, and print the key.
     ///
-    /// The key is printed once on stdout and only its fingerprint is stored. Init refuses
-    /// while an operator key that is not revoked exists, so running it again creates no
-    /// second key; once every operator key is revoked it works again.
+    /// The key has the admin role for every device. It is printed once on stdout and only
+    /// its fingerprint is stored. Init refuses while an admin key for every device that is
+    /// not revoked exists, so running it again creates no second key; once none is left it
+    /// works again.
     ///
     /// Example: iof-server init /etc/iof/iof.toml alice
     Init {
@@ -140,10 +141,10 @@ fn init(config: &Path, name: &str) -> Result<(), String> {
     let token = runtime()?.block_on(async {
         database::migrate(&config.database).await?;
         let mut connection = database::open(&config.database).await?;
-        keys::create_first_operator(&mut connection, name, now).await
+        keys::create_first_admin(&mut connection, name, now).await
     })?;
     println!("{token}");
-    eprintln!("iof-server: created the operator key \"{name}\". It is shown once: store it now.");
+    eprintln!("iof-server: created the admin key \"{name}\". It is shown once: store it now.");
     Ok(())
 }
 

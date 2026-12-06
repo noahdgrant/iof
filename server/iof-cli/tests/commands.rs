@@ -8,7 +8,14 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
+use iof_server::roles::{Access, Role};
 use iof_server::{api, database, keys};
+
+/// An admin for every device.
+const ADMIN: Access = Access {
+    role: Role::Admin,
+    groups: None,
+};
 
 /// The time every server in these tests reads, in Unix milliseconds.
 const NOW: i64 = 1_764_633_600_000;
@@ -34,9 +41,16 @@ impl Server {
             database::migrate(&path).await.unwrap();
             let pool = database::pool(&path).await.unwrap();
             let mut connection = pool.acquire().await.unwrap();
-            let (_, key) = keys::create(&mut connection, "alice", keys::Kind::Operator, "test", 0)
-                .await
-                .unwrap();
+            let (_, key) = keys::create(
+                &mut connection,
+                "alice",
+                keys::Kind::Operator,
+                Some(&ADMIN),
+                "test",
+                0,
+            )
+            .await
+            .unwrap();
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
             (pool, key, listener)
         });
@@ -411,6 +425,8 @@ fn key_new_prints_the_key_once_and_revoke_refuses_it() {
     let created = server.ok(&["key", "new", "bob", "operator"]);
     assert_eq!(created["name"], "bob");
     assert_eq!(created["kind"], "operator");
+    assert_eq!(created["role"], "operator");
+    assert_eq!(created["groups"], Value::Null);
     let id = created["id"].as_i64().unwrap().to_string();
     let key = created["key"].as_str().unwrap();
 
@@ -439,6 +455,96 @@ fn key_new_prints_the_key_once_and_revoke_refuses_it() {
 
     let connector = server.ok(&["key", "new", "bridge", "connector"]);
     assert_eq!(connector["kind"], "connector");
+}
+
+#[test]
+fn key_new_with_groups_then_list_and_set_change_its_access() {
+    let server = Server::start();
+    server.ok(&["group", "new", "lab"]);
+    server.ok(&["group", "new", "beta"]);
+
+    let created = server.ok(&["key", "new", "bob", "viewer", "--group", "lab"]);
+    let id = created["id"].as_i64().unwrap();
+    assert_eq!(
+        (
+            created["kind"].clone(),
+            created["role"].clone(),
+            created["groups"].clone()
+        ),
+        (json!("operator"), json!("viewer"), json!(["lab"]))
+    );
+    assert_eq!(
+        server.ok(&[
+            "key",
+            "set",
+            &id.to_string(),
+            "admin",
+            "--group",
+            "lab",
+            "--group",
+            "beta"
+        ]),
+        Value::Null
+    );
+    assert_eq!(
+        server.last(),
+        (
+            "set_key_access".to_owned(),
+            json!({"id": id, "role": "admin", "groups": ["beta", "lab"]})
+        )
+    );
+    let listed = server.ok(&["key", "list"]);
+
+    let keys = listed["keys"].as_array().unwrap();
+    assert_eq!(keys.len(), 2);
+    assert_eq!(
+        (
+            keys[1]["name"].clone(),
+            keys[1]["role"].clone(),
+            keys[1]["groups"].clone()
+        ),
+        (json!("bob"), json!("admin"), json!(["beta", "lab"]))
+    );
+}
+
+#[test]
+fn a_connector_key_with_a_group_is_a_usage_mistake() {
+    let server = Server::start();
+
+    let output = server.iof(&["key", "new", "bridge", "connector", "--group", "lab"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: a connector key has no role and no groups, so it takes no --group\n"
+    );
+    assert_eq!(
+        server.ok(&["key", "list"])["keys"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+}
+
+#[test]
+fn a_refusal_says_what_the_call_needed_with_exit_1() {
+    let server = Server::start();
+    let viewer = server.ok(&["key", "new", "vera", "viewer"]);
+
+    let output = Command::new(env!("CARGO_BIN_EXE_iof"))
+        .args(["flag", "new", "dark-mode"])
+        .env_clear()
+        .env("IOF_SERVER", &server.url)
+        .env("IOF_KEY", viewer["key"].as_str().unwrap())
+        .output()
+        .unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        "iof: the server refused the request (403): this needs the operator role, and the key \"vera\" has the viewer role\n"
+    );
 }
 
 #[test]
