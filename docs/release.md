@@ -7,7 +7,7 @@ IoF has one version for the whole repository: the server, the `iof` command (pac
 1. Merge change requests into `main` as usual. Their squashed titles are Conventional Commits, and release-please reads them.
 2. On each push to `main`, the `Release` workflow (`.github/workflows/release.yml`) opens or updates one change request, titled like `chore(main): release X.Y.Z`, on a branch named `release-please--branches--main`. It holds the next version in every manifest and the new section of `CHANGELOG.md`. Before 1.0, a `feat` or a breaking change (`!` or a `BREAKING CHANGE` footer) raises the minor version, and a fix or another listed change the patch version.
 3. Review it. Do not edit it: release-please rewrites it on each push. To release a version of your choice, put a `Release-As: X.Y.Z` footer on a commit to `main`.
-4. Merge it. The same workflow run makes a draft release with the changelog as its notes and the tag `vX.Y.Z`, then runs the release steps for that tag: every earlier release's connector tests against this server, the binaries, the server image and the agent's flash and RAM in the release notes. When they all pass, it publishes the Rust packages to crates.io and then the release.
+4. Merge it. The same workflow run makes a draft release with the changelog as its notes and the tag `vX.Y.Z`, then runs the release steps for that tag: every earlier release's connector tests against this server, the binaries, the server image and the agent's flash and RAM in the release notes. When they all pass, it publishes the Rust packages to crates.io and the Leshan connector to Maven Central, and then the release.
 
 If a release step fails, the release stays a draft with its tag. When the failure passes on its own, such as a runner or a network fault, re-run the failed jobs of that workflow run. When that is no longer possible, run the `Release` workflow by hand (Actions, Run workflow) with the tag: it runs the release steps for that tag again and publishes the release, unless you clear `publish`. When the tagged tree itself fails, fix it on `main`, release the next version, and delete the draft.
 
@@ -20,6 +20,18 @@ The `Crates` job publishes five Rust packages at the release's version, each aft
 It runs after every other release step has passed and before the release is published, and only when the release is to be published: a version on crates.io can be yanked but never deleted. `scripts/publish-crates.sh` skips a package whose version crates.io has already, so a repeated run publishes only what an earlier one did not. `scripts/check.sh` runs `cargo publish --dry-run` for the server's packages and `cargo package` for the conformance suite, so a change that would stop them publishing fails the checks.
 
 Without the `CARGO_REGISTRY_TOKEN` secret, the job publishes nothing, leaves a notice in the run's summary and passes, and the release goes out without its packages. To publish them once the secret exists, run the `Release` workflow by hand with that release's tag and `publish` ticked.
+
+## What goes to Maven Central
+
+The `Maven Central` job publishes the Leshan connector, its jar, sources and javadoc signed with a GPG key, as `io.github.noahdgrant:iof-connector-leshan` at the release's version. It runs at the same point as the `Crates` job, after every other release step and before the release is published, and only when the release is to be published: a version on Maven Central can never be deleted. `scripts/publish-maven.sh` skips a version Maven Central already has. The `release` profile of `connectors/leshan/pom.xml` adds the sources, the javadoc, the signatures and the upload; a plain build leaves it off.
+
+Without any of the four secrets below, the job publishes nothing, leaves a notice in the run's summary and passes, and the release goes out without the connector on Maven Central. To publish it once they exist, run the `Release` workflow by hand with that release's tag and `publish` ticked.
+
+To set them up, sign in to the [Central Portal](https://central.sonatype.com) with the GitHub account that owns the repository, which verifies the namespace `io.github.noahdgrant`, and make a user token there. Make a GPG key for signing, publish its public half to a key server such as `keyserver.ubuntu.com`, and export the private half with `gpg --armor --export-secret-keys <key id>`. Set these repository secrets (Settings, Secrets and variables, Actions):
+
+- `MAVEN_CENTRAL_USERNAME` and `MAVEN_CENTRAL_PASSWORD`: the user token's two halves.
+- `MAVEN_GPG_PRIVATE_KEY`: the exported private key.
+- `MAVEN_GPG_PASSPHRASE`: its passphrase.
 
 ## What the changelog lists
 

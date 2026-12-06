@@ -3,11 +3,29 @@
          xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
   <modelVersion>4.0.0</modelVersion>
-  <groupId>dev.iof</groupId>
+  <groupId>io.github.noahdgrant</groupId>
   <artifactId>iof-connector-leshan</artifactId>
   <version>0.1.0</version>
   <packaging>jar</packaging>
   <name>IoF connector for Eclipse Leshan</name>
+  <description>Carries IoF flag sets and reports between an Eclipse Leshan server and IoF.</description>
+  <url>https://github.com/noahdgrant/iof</url>
+  <licenses>
+    <license>
+      <name>Apache-2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+  <developers>
+    <developer>
+      <name>Noah Grant</name>
+      <url>https://github.com/noahdgrant</url>
+    </developer>
+  </developers>
+  <scm>
+    <url>https://github.com/noahdgrant/iof</url>
+    <connection>scm:git:https://github.com/noahdgrant/iof.git</connection>
+  </scm>
 
   <properties>
     <!-- Leshan 2.0 runs on Java 8; 11 is the oldest JDK this is built and tested on. -->
@@ -98,4 +116,73 @@
       </plugin>
     </plugins>
   </build>
+
+  <!-- What a release adds to the jar for Maven Central: sources, javadoc, signatures and the
+       upload (scripts/publish-maven.sh). Plain builds and the checks leave it off. -->
+  <profiles>
+    <profile>
+      <id>release</id>
+      <build>
+        <plugins>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-source-plugin</artifactId>
+            <version>3.3.1</version>
+            <executions>
+              <execution>
+                <id>attach-sources</id>
+                <goals>
+                  <goal>jar-no-fork</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-javadoc-plugin</artifactId>
+            <version>3.11.2</version>
+            <executions>
+              <execution>
+                <id>attach-javadocs</id>
+                <goals>
+                  <goal>jar</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.apache.maven.plugins</groupId>
+            <artifactId>maven-gpg-plugin</artifactId>
+            <version>3.2.7</version>
+            <configuration>
+              <gpgArguments>
+                <arg>--pinentry-mode</arg>
+                <arg>loopback</arg>
+              </gpgArguments>
+            </configuration>
+            <executions>
+              <execution>
+                <id>sign-artifacts</id>
+                <phase>verify</phase>
+                <goals>
+                  <goal>sign</goal>
+                </goals>
+              </execution>
+            </executions>
+          </plugin>
+          <plugin>
+            <groupId>org.sonatype.central</groupId>
+            <artifactId>central-publishing-maven-plugin</artifactId>
+            <version>0.8.0</version>
+            <extensions>true</extensions>
+            <configuration>
+              <publishingServerId>central</publishingServerId>
+              <autoPublish>true</autoPublish>
+              <waitUntil>published</waitUntil>
+            </configuration>
+          </plugin>
+        </plugins>
+      </build>
+    </profile>
+  </profiles>
 </project>

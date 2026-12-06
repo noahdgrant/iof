@@ -34,7 +34,7 @@ docs ^spikes/set-size/run\.sh$
 # The release workflow's tag and the release version every manifest carries.
 docs ^scripts/(test-)?release-tag\.sh$
 docs ^scripts/(check|test-check)-release-version\.(py|sh)$
-docs ^scripts/(test-)?publish-crates\.sh$
+docs ^scripts/(test-)?publish-(crates|maven)\.sh$
 docs ^\.release-please-manifest\.json$
 docs ^release-please-config\.json$
 docs (^|/)Cargo\.(toml|lock)$
