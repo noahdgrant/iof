@@ -135,8 +135,11 @@ check_server() {
     # Each package would publish to crates.io as scripts/publish-crates.sh publishes it,
     # built from what it would upload. Cargo stands in a local copy for a package of the
     # workspace crates.io does not have at this version yet.
-    cargo publish --workspace --dry-run --locked --allow-dirty
+    # The script first removes the unpacked and built copies an earlier run left of the
+    # workspace crates, which share one version between releases.
+    ../scripts/publish-dry-run.sh .
   )
+  scripts/test-publish-dry-run.sh
   scripts/test-check-licences.sh
 }
 

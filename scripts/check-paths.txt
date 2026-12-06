@@ -69,6 +69,7 @@ server ^server/
 server ^protocol/
 server ^design/server/
 server ^scripts/test-check-licences\.sh$
+server ^scripts/(test-)?publish-dry-run\.sh$
 # The evals of the skills that use iof (server/iof-cli/tests/skills.rs).
 server ^skills/
 
