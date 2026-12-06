@@ -371,3 +371,46 @@ fn server_without_connector_key_cannot_run() {
         "{output:?}"
     );
 }
+
+/// The eval of the integrator's agent skill: the command it gives for running the suite, run
+/// as a shell runs it with `iof-conformance` and `iof-server` installed and the stub as the
+/// adapter, passes. A change to the suite's command that breaks the skill fails here.
+#[test]
+fn integrator_skill_command_passes() {
+    let skill =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../skills/iof-integrator/SKILL.md");
+    let text = std::fs::read_to_string(&skill).unwrap();
+    let commands: Vec<&str> = text
+        .lines()
+        .filter(|line| line.starts_with("iof-conformance "))
+        .collect();
+    assert!(
+        !commands.is_empty(),
+        "no iof-conformance command in {}",
+        skill.display()
+    );
+    let installed = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(SUITE, installed.path().join("iof-conformance")).unwrap();
+    std::os::unix::fs::symlink(server(), installed.path().join("iof-server")).unwrap();
+    let path = format!(
+        "{}:{}",
+        installed.path().display(),
+        std::env::var("PATH").unwrap_or_default()
+    );
+    for command in commands {
+        assert!(command.contains("path/to/your-adapter"), "{command}");
+        let output = Command::new("sh")
+            .arg("-c")
+            .arg(command.replace("path/to/your-adapter", STUB))
+            .env("PATH", &path)
+            .output()
+            .unwrap();
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            "pass bytes-unchanged\npass device-id\npass key-only-on-check-in\n\
+             pass refusal-not-retried\npass unavailable-retried\n",
+            "{command}: {output:?}"
+        );
+        assert_eq!(output.status.code(), Some(0), "{command}");
+    }
+}
