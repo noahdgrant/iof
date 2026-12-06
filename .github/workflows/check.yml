@@ -99,13 +99,15 @@ jobs:
           cache: maven
           cache-dependency-path: connectors/leshan/pom.xml
       # setup-java caches Maven's repository but not the Maven ./mvnw downloads, and that
-      # download from Maven Central fails now and then.
+      # download from Maven Central fails now and then. The key names this job: the End to
+      # end job runs in a container, where the cache is compressed differently and so is
+      # another entry under the same key, one this job cannot restore.
       - name: Cache the Maven wrapper's Maven
         if: steps.changed.outputs.check != ''
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.m2/wrapper
-          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('connectors/leshan/.mvn/wrapper/maven-wrapper.properties') }}
+          key: maven-wrapper-check-${{ runner.os }}-${{ hashFiles('connectors/leshan/.mvn/wrapper/maven-wrapper.properties') }}
       - name: Check
         if: steps.changed.outputs.check != ''
         env:
@@ -185,16 +187,20 @@ jobs:
         with:
           distribution: temurin
           java-version-file: connectors/leshan/.java-version
-          cache: maven
-          cache-dependency-path: connectors/leshan/pom.xml
-      # setup-java caches Maven's repository but not the Maven ./mvnw downloads, and that
-      # download from Maven Central fails now and then.
-      - name: Cache the Maven wrapper's Maven
+      # Downloads from Maven Central fail now and then, so the Maven ./mvnw downloads and
+      # Maven's repository are cached. Not setup-java's `cache: maven`: in this container
+      # it caches /root/.m2, while Maven uses $HOME, /github/home, so it never saves.
+      # The test script names the dependency plugin's version, so its hash is in the key.
+      # The key names this job, as the Check job's names that one.
+      - name: Cache Maven and its repository
         if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
-          path: ~/.m2/wrapper
-          key: maven-wrapper-${{ runner.os }}-${{ hashFiles('connectors/leshan/.mvn/wrapper/maven-wrapper.properties') }}
+          path: |
+            ~/.m2/wrapper
+            ~/.m2/repository
+          key: maven-end-to-end-${{ runner.os }}-${{ hashFiles('connectors/leshan/.mvn/wrapper/maven-wrapper.properties', 'connectors/leshan/pom.xml', 'scripts/test-end-to-end.sh') }}
+          restore-keys: maven-end-to-end-${{ runner.os }}-
       # rustup 1.28.2, checked against its checksum. It installs the toolchain
       # server/rust-toolchain.toml pins when the test first runs cargo.
       - name: Install rustup

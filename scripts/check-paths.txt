@@ -86,13 +86,14 @@ image ^scripts/(check-image|release-build|test-release-build|test-guides)\.sh$
 image ^scripts/guide-blocks\.py$
 
 leshan ^connectors/leshan/
+leshan ^scripts/(test-)?fetch-maven\.sh$
 
 end-to-end ^agent/
 end-to-end ^protocol/
 end-to-end ^server/
 end-to-end ^connectors/leshan/
 end-to-end ^tests/end-to-end/
-end-to-end ^scripts/(test-end-to-end|end-to-end-lib|zephyr-workspace)\.sh$
+end-to-end ^scripts/(test-end-to-end|end-to-end-lib|zephyr-workspace|fetch-maven)\.sh$
 
 # The parsers of the flag set, built from the core, and their seeds.
 fuzz ^agent/CMakeLists\.txt$

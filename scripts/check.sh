@@ -214,7 +214,10 @@ check_image() {
 # The reference connector for Leshan, with the Maven its wrapper pins, on the JDK release
 # connectors/leshan/.java-version names. CI installs that Temurin build; here, the JDK that
 # JAVA_HOME or PATH names (the one the wrapper runs) must be the same release, from any vendor.
+# The wrapper's download of Maven is tried again when the network drops it
+# (scripts/fetch-maven.sh), and Maven's of dependencies as connectors/leshan/.mvn/maven.config sets.
 check_leshan() {
+  scripts/test-fetch-maven.sh
   (
     cd connectors/leshan
     want="$(sed 's/+.*//' .java-version)"
@@ -227,6 +230,7 @@ check_leshan() {
         exit 1
         ;;
     esac
+    ../../scripts/fetch-maven.sh .
     ./mvnw --batch-mode --no-transfer-progress verify
   )
 }
