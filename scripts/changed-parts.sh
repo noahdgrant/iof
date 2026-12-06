@@ -25,7 +25,7 @@ parts=() patterns=() owners=()
 while read -r part pattern; do
   [ -z "$part" ] || [[ "$part" == '#'* ]] && continue
   owners+=("$part") patterns+=("$pattern")
-  if [ "$part" != all ] && [[ " ${parts[*]} " != *" $part "* ]]; then parts+=("$part"); fi
+  if [ "$part" != all ] && [ "$part" != none ] && [[ " ${parts[*]} " != *" $part "* ]]; then parts+=("$part"); fi
 done <"$list"
 
 every() { printf '%s\n' "${parts[@]}"; exit 0; }
@@ -47,7 +47,8 @@ while IFS= read -r file; do
   for i in "${!patterns[@]}"; do
     if [[ "$file" =~ ${patterns[$i]} ]]; then
       [ "${owners[$i]}" != all ] || every
-      run[${owners[$i]}]=1 listed=true
+      listed=true
+      [ "${owners[$i]}" = none ] || run[${owners[$i]}]=1
     fi
   done
   "$listed" || every

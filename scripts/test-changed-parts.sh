@@ -85,6 +85,10 @@ case_ connector-tests $'conformance\nearlier-connectors\nmqtt-example' connector
 case_ check-script "$every" scripts/check.sh research/notes.md
 case_ path-list "$every" scripts/check-paths.txt
 case_ workflow "$every" .github/workflows/fuzz.yml
+# A file no part reads (owner `none`) runs no part alone, and only the other file's part
+# beside a file of another part.
+case_ none-only '' .claude/settings.json .nightshift/nightshift.toml
+case_ none-with-part 'protocol' .claude/hooks/x.sh scripts/test-check-schema.sh
 case_ unlisted-file "$every" connectors/leshan/pom.xml some/new/file
 
 # Every file a document links to that is not a document runs the docs part, whose link
