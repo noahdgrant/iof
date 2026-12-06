@@ -17,7 +17,8 @@
 # flash and RAM when a Zephyr workspace is present), server (the Rust code under server/
 # and its dependencies' licences), conformance (the connector conformance suite),
 # earlier-connectors (each release's connector tests against the current server),
-# python-example and mqtt-example (the example connectors), image (the server image, the
+# python-example and mqtt-example (the example connectors), ble-gateway (the BLE gateway
+# connector), image (the server image, the
 # release archive and the install and connector guides when Docker is running), leshan
 # (the Leshan connector) and end-to-end (the end-to-end test when a Zephyr workspace is
 # present). scripts/check-paths.txt lists the files each part reads, from which
@@ -28,7 +29,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-parts=(docs protocol core zephyr server conformance earlier-connectors python-example mqtt-example image leshan end-to-end)
+parts=(docs protocol core zephyr server conformance earlier-connectors python-example mqtt-example ble-gateway image leshan end-to-end)
 if [ "${1:-}" = --list ] && [ $# -eq 1 ]; then
   printf '%s\n' "${parts[@]}"
   exit 0
@@ -203,6 +204,29 @@ check_mqtt_example() {
   )
 }
 
+# The BLE gateway connector, its own Cargo workspace on the same toolchain. Its test that
+# runs the conformance suite against it (IOF-82) needs no radio and no Docker. Its BlueZ
+# radio is a feature that needs libdbus, so that is built and linted when pkg-config finds
+# it, and always in CI, where the Check job installs it.
+check_ble_gateway() {
+  (
+    cd connectors/ble-gateway
+    cargo fmt --check
+    cargo clippy --all-targets --locked -- -D warnings
+    cargo test --locked
+    cargo deny --locked --config ../../server/deny.toml check licenses
+    if pkg-config --exists dbus-1 2>/dev/null; then
+      cargo clippy --all-targets --locked --features bluez -- -D warnings
+      cargo deny --locked --config ../../server/deny.toml --all-features check licenses
+    elif [ -n "${CI:-}" ]; then
+      echo "libdbus is not installed, so CI would not build the BLE gateway's BlueZ radio (see scripts/check.sh)" >&2
+      exit 1
+    else
+      echo "BLE gateway's BlueZ radio not built: libdbus is not installed"
+    fi
+  )
+}
+
 # The server image, built from the Dockerfile and run as an operator runs it, the
 # release archive scripts/release-build.sh packs from the same build, and the install and
 # connector guides, followed on a clean machine with that archive. They need
@@ -255,14 +279,18 @@ check_leshan() {
   )
 }
 
-# The end-to-end test: the agent on native_sim, the Leshan connector and the server, on
-# LwM2M 1.0 and 1.1, dropping each message in turn (IOF-47, IOF-49). It needs a Zephyr
+# The end-to-end tests: the agent on native_sim, the Leshan connector and the server, on
+# LwM2M 1.0 and 1.1, dropping each message in turn (IOF-47, IOF-49); then the agent, the
+# BLE gateway and the server, with a simulated gateway board (IOF-82, IOF-83); then the
+# BLE device and the Zephyr gateway over BabbleSim's simulated radio (IOF-142, IOF-143). It needs a Zephyr
 # workspace as the Zephyr package does. CI runs it in its own job, the End to end job in
 # .github/workflows/check.yml, and the Check job does not run this part. Anywhere else in
 # CI, a missing workspace fails.
 check_end_to_end() {
   if [ -n "${ZEPHYR_BASE:-}" ]; then
     scripts/test-end-to-end.sh
+    scripts/test-ble-end-to-end.sh
+    scripts/test-ble-radio.sh
   elif [ -n "${CI:-}" ]; then
     echo "ZEPHYR_BASE is not set, so CI would not run the end-to-end test (see scripts/check.sh)" >&2
     exit 1

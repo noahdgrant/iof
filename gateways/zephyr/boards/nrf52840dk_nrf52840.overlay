@@ -1,0 +1,5 @@
+/ {
+	chosen {
+		iof,gateway-uart = &uart0;
+	};
+};

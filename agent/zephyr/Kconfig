@@ -115,4 +115,31 @@ config IOF_LWM2M_REPORT_SIZE
 
 endif
 
+config IOF_BLE
+	bool "BLE transport"
+	depends on BT_PERIPHERAL
+	help
+	  The transport over the application's Bluetooth stack (see
+	  iof/ble.h). A gateway in radio range carries flag sets and reports
+	  over one GATT service. Nothing is turned on by default.
+
+if IOF_BLE
+
+config IOF_BLE_REPORT_SIZE
+	int "Bytes of RAM for a report"
+	help
+	  The largest report the transport sends. A full report lists every
+	  declared flag, so the size grows with them. The firmware developer
+	  sets it; there is no default.
+
+config IOF_BLE_REQUIRE_ENCRYPTION
+	bool "Require an encrypted link"
+	help
+	  The service's characteristics need an encrypted link, so a gateway
+	  has to pair and bond with the device first. Flag sets are signed, so
+	  IoF does not need this; it keeps a stranger in radio range from
+	  writing the service's Control opcodes, which count as server contact.
+
+endif
+
 endif

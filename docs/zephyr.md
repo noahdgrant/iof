@@ -116,3 +116,15 @@ The LwM2M transport, in [`iof/lwm2m.h`](../agent/zephyr/include/iof/lwm2m.h), ad
 The transport works with a client built for LwM2M 1.0 or 1.1. On 1.1 it sends reports by Send; on 1.0 the server observes the report resource, and the reports go as notifications. The agent checks each flag set on the system work queue, so give that queue's stack room for a signature check.
 
 On the server side, the integrator attaches IoF's [Leshan connector](../connectors/leshan/README.md), configured with your object ID, or writes a connector with the [connector guide](connector.md).
+
+## 6. Or connect it over BLE
+
+A device with no IP connection reaches IoF through a gateway in radio range. The BLE transport, in [`iof/ble.h`](../agent/zephyr/include/iof/ble.h), adds one GATT service to your application's own Bluetooth stack; the [BLE design](../design/ble/v1.md) gives the service. Set `CONFIG_BT_PERIPHERAL=y` and `CONFIG_IOF_BLE=y`, and set `CONFIG_IOF_BLE_REPORT_SIZE`, the largest report the transport sends. Your application:
+
+- calls `bt_enable`, then `iof_ble_init` with the device ID it gave `iof_init`;
+- calls `iof_ble_advertise` with advertising parameters of its own when its policy says the device should reach IoF. A gateway that sees the advertisement connects, and the device sends its pending report, or a message of no bytes when it has none. That is how often a flag change can reach it, so it is the same trade of battery against delay as the LwM2M update period;
+- calls `iof_ble_report_send` when a report becomes ready while a gateway is still connected, such as after `iof_app_report_ready`. A report the gateway never answers stays pending and goes at the next contact.
+
+The transport serves one gateway at a time. Set `CONFIG_IOF_BLE_REQUIRE_ENCRYPTION=y` to make a gateway pair and bond with the device before it can use the service; without it, anyone in radio range can write the service's Control characteristic, which counts as server contact. The flag sets themselves are signed either way.
+
+On the gateway side, the integrator runs the [BLE gateway](../connectors/ble-gateway/README.md) on a Linux computer with BlueZ, or the [Zephyr gateway](../gateways/zephyr/README.md) with the same program on a host.

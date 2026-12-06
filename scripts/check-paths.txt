@@ -21,7 +21,7 @@ none ^\.nightshift/nightshift\.toml$
 docs \.md$
 docs ^LICENSE$
 docs ^agent/core/include/iof/(key|flags|iof|platform)\.h$
-docs ^agent/zephyr/(Kconfig|include/iof/(lwm2m|zephyr)\.h)$
+docs ^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
 docs ^samples/zephyr/lwm2m/west\.yml$
 docs ^zephyr/module\.yml$
 docs ^scripts/(test-)?guide-blocks\.(py|sh)$
@@ -33,7 +33,7 @@ docs ^scripts/(check|test-check)-docs\.(py|sh)$
 docs ^skills/
 docs ^agent/(core|zephyr)/include/
 docs ^scripts/(check|test-check)-skills\.(py|sh)$
-docs ^scripts/(test-board|test-board-crashes|test-board-linux|end-to-end-lib|board-lib|measure-board-signing)\.sh$
+docs ^scripts/(test-board|test-board-crashes|test-board-linux|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 docs ^spikes/set-size/run\.sh$
 # The release workflow's tag and the release version every manifest carries.
 docs ^scripts/(test-)?release-tag\.sh$
@@ -58,6 +58,7 @@ core ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
 zephyr ^agent/
 zephyr ^zephyr/
 zephyr ^samples/zephyr/
+zephyr ^gateways/zephyr/
 zephyr ^protocol/
 zephyr ^tests/footprint/
 zephyr ^tests/end-to-end/device/
@@ -96,6 +97,12 @@ mqtt-example ^connectors/conformance/
 mqtt-example ^server/
 mqtt-example ^protocol/
 
+# Its conformance test builds iof-server and runs the suite.
+ble-gateway ^connectors/ble-gateway/
+ble-gateway ^connectors/conformance/
+ble-gateway ^server/
+ble-gateway ^protocol/
+
 image ^server/
 image ^Dockerfile$
 image ^\.dockerignore$
@@ -112,8 +119,11 @@ end-to-end ^zephyr/
 end-to-end ^protocol/
 end-to-end ^server/
 end-to-end ^connectors/leshan/
+end-to-end ^connectors/ble-gateway/
 end-to-end ^tests/end-to-end/
-end-to-end ^scripts/(test-end-to-end|end-to-end-lib|zephyr-workspace|fetch-maven)\.sh$
+end-to-end ^agent/zephyr/
+end-to-end ^gateways/zephyr/
+end-to-end ^scripts/(test-end-to-end|test-ble-end-to-end|test-ble-radio|end-to-end-lib|zephyr-workspace|fetch-maven)\.sh$
 
 # The parsers of the flag set, built from the core, and their seeds.
 fuzz ^agent/CMakeLists\.txt$

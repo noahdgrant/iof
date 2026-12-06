@@ -1,0 +1,9 @@
+/ {
+	chosen {
+		iof,gateway-uart = &uart1;
+	};
+};
+
+&uart1 {
+	status = "okay";
+};

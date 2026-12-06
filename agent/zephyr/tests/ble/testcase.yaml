@@ -1,0 +1,12 @@
+common:
+  platform_allow: native_sim
+  integration_platforms:
+    - native_sim
+  tags: iof
+tests:
+  iof.zephyr.ble: {}
+  # Links that need a paired device (IOF_BLE_REQUIRE_ENCRYPTION) still build.
+  iof.zephyr.ble.encrypted:
+    extra_configs:
+      - CONFIG_BT_SMP=y
+      - CONFIG_IOF_BLE_REQUIRE_ENCRYPTION=y

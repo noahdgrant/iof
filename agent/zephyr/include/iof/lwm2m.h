@@ -17,9 +17,7 @@
 
 #include <zephyr/net/lwm2m.h>
 
-/* What iof_lwm2m_report_send returns besides 0 and the codes of iof_core_report_take,
- * after those of iof/core.h. */
-enum { IOF_ERR_BUSY = -5, IOF_ERR_SEND = -6 };
+#include "iof/transport.h"
 
 /* Pass every event of the application's lwm2m_ctx_event_cb_t. A completed registration
  * or registration update is server contact (iof_core_contact). On LwM2M 1.0 a completed

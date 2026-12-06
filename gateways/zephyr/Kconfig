@@ -1,0 +1,29 @@
+mainmenu "IoF Zephyr gateway"
+
+# These settings have no default, because the right value depends on the radio links and
+# the host. They have no range: Kconfig gives an unset int with a range the range's low
+# end, which would be a default. CMakeLists.txt checks them instead.
+
+config IOF_GATEWAY_STEP_TIMEOUT_MS
+	int "Milliseconds the gateway waits for one step with a device"
+	help
+	  How long the gateway waits for the device at each step of connecting,
+	  finding its service, reading its ID, subscribing and each write the
+	  host asks for. A device that does not finish a step in that time is
+	  dropped. A slow or lossy link needs more. There is no default.
+
+config IOF_GATEWAY_MAX_FRAME
+	int "Largest frame body the gateway takes from the host, in bytes"
+	help
+	  The most bytes the gateway takes in one frame from the host, the
+	  connection's number included. It bounds the chunks the host writes,
+	  so it must be at least the chunk payload the radio carries, plus the
+	  chunk's flags byte, plus the number. There is no default.
+
+config IOF_GATEWAY_RX_BUFFER_SIZE
+	int "Bytes of RAM for what the host sends"
+	help
+	  RAM that holds the host's frames until the gateway reads them. There
+	  is no default.
+
+source "Kconfig.zephyr"
