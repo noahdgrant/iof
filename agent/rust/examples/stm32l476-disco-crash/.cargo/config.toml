@@ -1,0 +1,16 @@
+[build]
+target = "thumbv7em-none-eabihf"
+
+[target.thumbv7em-none-eabihf]
+runner = "probe-rs run --chip STM32L476VGTx"
+rustflags = ["-C", "link-arg=-Tlink.x"]
+
+# The test firmware's flags and the agent core's settings (design/rust/v1.1.md, Building
+# the core), those of tests/board-crash.
+[env]
+IOF_FLAGS = "flag-a:live,flag-b:live"
+IOF_CONTACT_LIMIT_S = "604800"
+IOF_CONTACT_SAVE_S = "3600"
+IOF_SET_SLOT_SIZE = "1024"
+IOF_SET_PIECE_SIZE = "128"
+IOF_RECEIVE_BUFFER_SIZE = "1024"

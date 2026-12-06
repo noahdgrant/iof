@@ -1,0 +1,227 @@
+//! Builds the C agent core with the target's C compiler, under the firmware's flags and
+//! settings, which it reads from the environment (design/rust/v1.1.md, Building the core).
+//! It writes the C flags header the core includes and the Rust constants for the same
+//! flags, into OUT_DIR.
+
+use std::env;
+use std::fmt::Write as _;
+use std::fs;
+use std::path::{Path, PathBuf};
+
+/// The core's numeric settings, passed to it as macros of the same names when set. The
+/// core's own `#error` stops the build when one it needs is missing.
+const SETTINGS: [&str; 5] = [
+    "IOF_CONTACT_LIMIT_S",
+    "IOF_CONTACT_SAVE_S",
+    "IOF_SET_SLOT_SIZE",
+    "IOF_SET_PIECE_SIZE",
+    "IOF_RECEIVE_BUFFER_SIZE",
+];
+/// Settings that are on when set, to any value but empty.
+const SWITCHES: [&str; 2] = ["IOF_CONTACT_LIMIT_NEVER", "IOF_READ_MARKS_IN_FLASH"];
+
+struct Flag {
+    id: String,
+    name: String,
+    restart: bool,
+}
+
+fn main() {
+    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let core = manifest.join("../../core");
+
+    println!("cargo:rerun-if-env-changed=IOF_FLAGS");
+    let flags = match setting("IOF_FLAGS") {
+        Some(list) => parse_flags(&list).unwrap_or_else(|error| fail(&error)),
+        None => fail(
+            "set IOF_FLAGS to the firmware's flags, such as \
+             \"new-filter:live,new-modem:restart\" (design/rust/v1.1.md)",
+        ),
+    };
+    fs::write(out.join("iof_rust_flags.h"), c_header(&flags)).unwrap();
+    fs::write(out.join("flags.rs"), rust_flags(&flags)).unwrap();
+
+    let mut build = cc::Build::new();
+    build
+        .std("c99")
+        // Every enum the core passes by value is then an unsigned int, as the bindings
+        // declare it, also where the compiler would make it smaller (c/check.c checks).
+        .flag_if_supported("-fno-short-enums")
+        .include(core.join("include"))
+        .include(core.join("src"))
+        .include(manifest.join("zcbor/include"))
+        .include(&out)
+        .define("IOF_FLAGS_HEADER", "\"iof_rust_flags.h\"")
+        .define(
+            "IOF_RUST_RETAINED_BYTES",
+            retained_bytes(flags.len()).to_string().as_str(),
+        );
+    for name in SETTINGS {
+        println!("cargo:rerun-if-env-changed={name}");
+        if let Some(value) = setting(name) {
+            build.define(name, value.as_str());
+        }
+    }
+    for name in SWITCHES {
+        println!("cargo:rerun-if-env-changed={name}");
+        if setting(name).is_some() {
+            build.define(name, None);
+        }
+    }
+    for source in core_sources(&core) {
+        println!("cargo:rerun-if-changed={}", source.display());
+        build.file(source);
+    }
+    println!("cargo:rerun-if-changed={}", core.join("include").display());
+    build.file(manifest.join("c/check.c"));
+    // A bare-metal target has no C library; Rust's compiler builtins give the core
+    // every function it uses but strnlen.
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("none") {
+        build.file(manifest.join("c/libc.c"));
+    }
+    println!("cargo:rerun-if-changed={}", manifest.join("c").display());
+    build.compile("iof_agent");
+
+    // zcbor's decoder, which the core uses: zcbor/ holds release 0.9.3's decoder and its
+    // licence, the release agent/zcbor.cmake pins (a test checks the two
+    // agree). Its warnings are zcbor's, in code the core
+    // does not call, so they are not shown.
+    cc::Build::new()
+        .std("c99")
+        .warnings(false)
+        .include(manifest.join("zcbor/include"))
+        .file(manifest.join("zcbor/src/zcbor_common.c"))
+        .file(manifest.join("zcbor/src/zcbor_decode.c"))
+        .compile("zcbor");
+}
+
+/// The variable's value, or None when it is unset or empty. A firmware's
+/// `.cargo/config.toml` can't unset a variable, but it can set it empty.
+fn setting(name: &str) -> Option<String> {
+    env::var(name).ok().filter(|value| !value.is_empty())
+}
+
+fn fail(message: &str) -> ! {
+    eprintln!("iof-agent-sys: {message}");
+    std::process::exit(1);
+}
+
+/// The bytes of retained memory the core needs, as `IOF_RETAINED_BYTES` gives them in
+/// iof/platform.h; c/check.c fails the build should the two differ.
+fn retained_bytes(flags: usize) -> usize {
+    4 * (3 + flags)
+}
+
+/// The flags in `IOF_FLAGS`: `name:live` or `name:restart`, separated by commas.
+fn parse_flags(list: &str) -> Result<Vec<Flag>, String> {
+    let mut flags: Vec<Flag> = Vec::new();
+    for entry in list
+        .split(',')
+        .map(str::trim)
+        .filter(|entry| !entry.is_empty())
+    {
+        let (name, kind) = entry
+            .split_once(':')
+            .ok_or_else(|| format!("IOF_FLAGS: '{entry}' is not name:live or name:restart"))?;
+        let restart = match kind {
+            "live" => false,
+            "restart" => true,
+            _ => {
+                return Err(format!(
+                    "IOF_FLAGS: '{entry}' is not name:live or name:restart"
+                ));
+            }
+        };
+        let id: String = name
+            .chars()
+            .map(|c| match c {
+                '-' | '.' => '_',
+                c => c.to_ascii_uppercase(),
+            })
+            .collect();
+        let identifier = id.starts_with(|c: char| c.is_ascii_uppercase())
+            && id
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_');
+        if !identifier {
+            return Err(format!(
+                "IOF_FLAGS: flag '{name}' does not make an identifier ({id}); use letters, \
+                 digits, '-' and '.', starting with a letter"
+            ));
+        }
+        if flags.iter().any(|flag| flag.id == id) {
+            return Err(format!("IOF_FLAGS: flag '{name}' is listed twice, as {id}"));
+        }
+        flags.push(Flag {
+            id,
+            name: name.to_string(),
+            restart,
+        });
+    }
+    Ok(flags)
+}
+
+fn c_header(flags: &[Flag]) -> String {
+    let mut header = String::from(
+        "/* Written by iof-agent-sys's build script from IOF_FLAGS. */\n\
+         #include \"iof/flags.h\"\n\
+         #define IOF_RUST_FLAGS(X) \\\n",
+    );
+    for flag in flags {
+        let kind = if flag.restart {
+            "IOF_RESTART"
+        } else {
+            "IOF_LIVE"
+        };
+        writeln!(header, "    X({}, \"{}\", {kind}) \\", flag.id, flag.name).unwrap();
+    }
+    header.push_str("\nIOF_DEFINE_FLAGS(IOF_RUST_FLAGS)\n");
+    header
+}
+
+fn rust_flags(flags: &[Flag]) -> String {
+    let mut rust = String::from("// Written by iof-agent-sys's build script from IOF_FLAGS.\n");
+    let mut list = String::new();
+    for (index, flag) in flags.iter().enumerate() {
+        writeln!(rust, "pub const IOF_FLAG_{}: iof_flag = {index};", flag.id).unwrap();
+        write!(list, "{} = {index}, ", flag.id).unwrap();
+    }
+    writeln!(
+        rust,
+        "pub const IOF_FLAG_COUNT: iof_flag = {};",
+        flags.len()
+    )
+    .unwrap();
+    writeln!(
+        rust,
+        "/// The bytes of retained memory the core needs for these flags.\n\
+         pub const RETAINED_BYTES: usize = {};",
+        retained_bytes(flags.len())
+    )
+    .unwrap();
+    writeln!(
+        rust,
+        "/// Calls `$callback!` with each declared flag as `ID = index`, in order.\n\
+         #[macro_export]\n\
+         macro_rules! for_each_flag {{\n    ($callback:ident) => {{ $callback!({list}); }};\n}}"
+    )
+    .unwrap();
+    rust
+}
+
+/// The core's source files, as agent/core/sources.cmake lists them, the only list.
+fn core_sources(core: &Path) -> Vec<PathBuf> {
+    let list = core.join("sources.cmake");
+    println!("cargo:rerun-if-changed={}", list.display());
+    let text = fs::read_to_string(&list).unwrap();
+    let sources: Vec<PathBuf> = text
+        .split_whitespace()
+        .filter_map(|word| word.strip_prefix("${CMAKE_CURRENT_LIST_DIR}/"))
+        .map(|relative| core.join(relative))
+        .collect();
+    if sources.is_empty() {
+        fail("agent/core/sources.cmake names no source file");
+    }
+    sources
+}

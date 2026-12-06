@@ -83,6 +83,14 @@ The application prints the reset cause and each flag's state at each start, from
 
 As with the board test, close any terminal open on `/dev/ttyACM0` first.
 
+To run the same cases on the Rust bindings' firmware instead, name it after the Pi:
+
+```sh
+scripts/test-board-crashes.sh pi@raspberrypi rust
+```
+
+It builds `agent/rust/examples/stm32l476-disco-crash` with `cargo` and `arm-none-eabi-gcc`, and needs no Zephyr workspace. That firmware prints the same lines, and only the form with read marks in retained memory exists for it, so it runs the five cases once.
+
 ## Run the Linux crash tests
 
 The Pi itself is the Linux board, so these need nothing plugged into it. On the Linux machine, from the repository's root:

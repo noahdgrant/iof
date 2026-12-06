@@ -72,6 +72,8 @@ case_ server $'server\nconformance\nearlier-connectors\nmqtt-example\nble-gatewa
   server/iof-server/src/main.rs
 case_ fuzz-target $'core\nzephyr\nend-to-end\nfuzz' agent/fuzz/flag_set_fuzz.c
 case_ fuzz-script 'fuzz' scripts/fuzz.sh
+case_ rust-agent $'core\nrust-agent\nzephyr\nend-to-end' agent/rust/iof-agent/src/lib.rs
+case_ agent-core $'core\nrust-agent\nzephyr\nend-to-end\nfuzz' agent/core/src/iof.c
 case_ doc-links 'docs' scripts/doc-links.py
 # scripts/check-zephyr.sh builds the end-to-end device for the board of the hardware tests.
 case_ end-to-end-device $'zephyr\nend-to-end' tests/end-to-end/device/prj.conf
@@ -79,7 +81,7 @@ case_ end-to-end-device $'zephyr\nend-to-end' tests/end-to-end/device/prj.conf
 case_ end-to-end-lib $'docs\nend-to-end' scripts/end-to-end-lib.sh
 worktree worktree $'docs\nprotocol\nleshan\nend-to-end' README.md scripts/test-check-schema.sh \
   connectors/leshan/src/main/java/dev/iof/connector/leshan/New.java
-case_ protocol $'protocol\ncore\nzephyr\nserver\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nend-to-end\nfuzz' \
+case_ protocol $'protocol\ncore\nrust-agent\nzephyr\nserver\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nend-to-end\nfuzz' \
   protocol/vectors/flag-set/new.cbor
 case_ connector-tests $'conformance\nearlier-connectors\nmqtt-example\nble-gateway' connectors/conformance/tests/suite.rs
 case_ check-script "$every" scripts/check.sh research/notes.md

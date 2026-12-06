@@ -1,0 +1,19 @@
+[build]
+target = "thumbv7em-none-eabihf"
+
+[target.thumbv7em-none-eabihf]
+runner = "probe-rs run --chip STM32L476VGTx"
+rustflags = ["-C", "link-arg=-Tlink.x"]
+
+# The firmware's flags and the agent core's settings (design/rust/v1.1.md, Building the
+# core). IoF chooses none of them.
+[env]
+IOF_FLAGS = "new-led:live"
+# Flags on trial revert after a week powered on without contact; the time is saved
+# each hour.
+IOF_CONTACT_LIMIT_S = "604800"
+IOF_CONTACT_SAVE_S = "3600"
+# A set of up to 1024 bytes, stored in pieces of 128, within the store's largest record.
+IOF_SET_SLOT_SIZE = "1024"
+IOF_SET_PIECE_SIZE = "128"
+IOF_RECEIVE_BUFFER_SIZE = "1024"

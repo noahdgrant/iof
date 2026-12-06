@@ -4,8 +4,11 @@
 # STM32L476 Discovery kit, through the Raspberry Pi it is plugged into.
 # docs/hardware-tests.md says how to set up the rig.
 #
-# This machine builds the test application (tests/board-crash) for the board in its two
-# forms: read marks in retained memory, and read marks in flash. For each form, each case
+# This machine builds the test application for the board: with "zephyr", the default,
+# tests/board-crash in its two forms, read marks in retained memory and read marks in
+# flash; with "rust", the Rust bindings' Embassy firmware of the same test
+# (agent/rust/examples/stm32l476-disco-crash, design/rust/v1.1.md), in its one form, read
+# marks in retained memory. Both print the same lines on the same console. For each form, each case
 # erases all of the board's flash, its flag store with it, flashes the application and
 # waits until it has taken a flag set that puts flag-a and flag-b on trial and read
 # flag-a as on. It then ends the boot, through the console, one way:
@@ -23,18 +26,23 @@
 # flag-b still on trial (IOF-27). It prints PASS or FAIL for each case, and a failed case
 # shows the board's console. It leaves the board powered and nothing running on the Pi.
 #
-# Needs ZEPHYR_BASE (a Zephyr 4.3 workspace, see scripts/zephyr-workspace.sh), ssh to the
-# Pi without a password, and sudo on the Pi without a password, for the power cut.
-# Usage: scripts/test-board-crashes.sh <pi>, <pi> an ssh destination such as
-# pi@raspberrypi. Exits 0 when every case passes.
+# "zephyr" needs ZEPHYR_BASE (a Zephyr 4.3 workspace, see scripts/zephyr-workspace.sh);
+# "rust" needs cargo and arm-none-eabi-gcc. Both need ssh to the Pi without a password,
+# and sudo on the Pi without a password, for the power cut.
+# Usage: scripts/test-board-crashes.sh <pi> [zephyr|rust], <pi> an ssh destination such
+# as pi@raspberrypi. Exits 0 when every case passes.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-[ $# -eq 1 ] || { echo "usage: scripts/test-board-crashes.sh <pi>" >&2; exit 2; }
+usage="usage: scripts/test-board-crashes.sh <pi> [zephyr|rust]"
+{ [ $# -eq 1 ] || [ $# -eq 2 ]; } || { echo "$usage" >&2; exit 2; }
 pi=$1
-: "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
+firmware=${2:-zephyr}
+case $firmware in zephyr | rust) ;; *) echo "$usage" >&2; exit 2 ;; esac
+[ "$firmware" = rust ] || : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
 # shellcheck source=scripts/board-lib.sh
 . scripts/board-lib.sh
 forms=(retained flash)
+[ "$firmware" = zephyr ] || forms=(retained)
 endings=(watchdog lockup fatal power confirmed)
 # How long the application may take to be ready, a reset to end in the next start, and
 # the console to come back after the power is turned on, in seconds.
@@ -76,15 +84,24 @@ fail() { echo "test-board-crashes: $1" >&2; exit 1; }
 . scripts/end-to-end-lib.sh
 
 # The application in each form, copied to a new folder on the Pi.
+rust_crash=agent/rust/examples/stm32l476-disco-crash
 for form in "${forms[@]}"; do
+  mkdir -p "$out/images/$form"
+  if [ "$firmware" = rust ]; then
+    (cd "$rust_crash" && cargo build --release --locked --target-dir "$out/build-rust") \
+      >"$out/build-$form.log" 2>&1 ||
+      { cat "$out/build-$form.log"; fail "the Rust application did not build"; }
+    cp "$out/build-rust/thumbv7em-none-eabihf/release/iof-agent-example-stm32l476-disco-crash" \
+      "$out/images/$form/image.elf"
+    continue
+  fi
   extra=()
   [ "$form" = retained ] || extra=(-DEXTRA_CONF_FILE=overlay-flash.conf)
   cmake -GNinja -S tests/board-crash -B "$out/build-$form" -DBOARD="$board" "${extra[@]}" \
     >"$out/build-$form.log" 2>&1 &&
     cmake --build "$out/build-$form" >>"$out/build-$form.log" 2>&1 ||
     { cat "$out/build-$form.log"; fail "the application with read marks in $form did not build"; }
-  mkdir -p "$out/images/$form"
-  cp "$out/build-$form/zephyr/zephyr.elf" "$out/images/$form/"
+  cp "$out/build-$form/zephyr/zephyr.elf" "$out/images/$form/image.elf"
 done
 remote="$(ssh "$pi" mktemp -d)" || fail "cannot reach the Pi at $pi"
 scp -q -r "$out/images/." "$pi:$remote/" || fail "cannot copy the images to $pi"
@@ -131,7 +148,7 @@ run_case() {
   ssh "$pi" "$openocd $under_reset -c 'init; reset halt; stm32l4x mass_erase 0; shutdown'" \
     >"$dir/erase.log" 2>&1 || { cat "$dir/erase.log" >&2; echo "FAIL $what: the board was not erased"; return 1; }
   start_reader "$log"
-  ssh "$pi" "$openocd -c 'program $remote/$form/zephyr.elf verify reset exit'" \
+  ssh "$pi" "$openocd -c 'program $remote/$form/image.elf verify reset exit'" \
     >"$dir/flash.log" 2>&1 || { cat "$dir/flash.log" >&2; echo "FAIL $what: the board was not flashed"; return 1; }
 
   deadline=$((SECONDS + step_limit))

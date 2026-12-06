@@ -36,6 +36,7 @@ flowchart LR
 | Device agent core, portable | C | `agent/core` |
 | POSIX platform layer for Linux and NuttX ([design](design/posix/v1.md)) | C | `agent/ports/posix` |
 | Zephyr package, added from `west.yml` ([guide](docs/zephyr.md)) | C | `agent/zephyr` |
+| Rust bindings to the agent core, with an Embassy example | Rust | `agent/rust` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
 | Example connector for a TCP line protocol | Python | `connectors/python-example` |
 | Example connector for MQTT | Rust | `connectors/mqtt-example` |
@@ -43,7 +44,7 @@ flowchart LR
 | Zephyr gateway's radio, a BLE GATT client that relays to the gateway program | C | `gateways/zephyr` |
 | Connector conformance suite, the tests every connector must pass | Rust | `connectors/conformance` |
 
-Agents for more platforms, more transports, Rust bindings to the agent core, roles and a web interface are planned for after the MVP ([requirements v2](requirements/iof/v2.md)).
+Agents for more platforms, more transports, roles and a web interface are planned for after the MVP ([requirements v2](requirements/iof/v2.md)).
 
 ## Read more
 
@@ -55,6 +56,8 @@ Agents for more platforms, more transports, Rust bindings to the agent core, rol
 - [Requirements v2](requirements/iof/v2.md): what IoF must do, the MVP and what follows it.
 - [Protocol design](design/protocol/v1.2.md): the messages and the connector interface.
 - [Agent design](design/agent/v1.4.md): the device side, including crash detection and storage.
+- [Rust bindings design](design/rust/v1.1.md): how a Rust firmware uses the C agent core.
+- [Rust agent guide](agent/rust/README.md): use the agent in a Rust firmware.
 - [Server design](design/server/v1.2.md): how flags are resolved, signed and delivered.
 - [Rust design](design/rust/v1.md): the client crate for the operator API, which `iof` uses.
 - [BLE design](design/ble/v1.md): carrying flag sets and reports to devices with no IP through a gateway.
