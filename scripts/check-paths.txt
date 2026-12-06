@@ -29,6 +29,10 @@ docs ^scripts/(test-)?release-notes-footprint\.sh$
 docs ^scripts/check-earlier-connectors\.sh$
 docs ^scripts/(doc-links\.py|test-doc-links\.sh)$
 docs ^scripts/(check|test-check)-docs\.(py|sh)$
+# The agent skills, and the agent's interface the firmware developer's skill names.
+docs ^skills/
+docs ^agent/(core|zephyr)/include/
+docs ^scripts/(check|test-check)-skills\.(py|sh)$
 docs ^scripts/(test-board|test-board-crashes|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 docs ^spikes/set-size/run\.sh$
 # The release workflow's tag and the release version every manifest carries.
@@ -65,12 +69,16 @@ server ^server/
 server ^protocol/
 server ^design/server/
 server ^scripts/test-check-licences\.sh$
+# The evals of the skills that use iof (server/iof-cli/tests/skills.rs).
+server ^skills/
 
 # The suite's tests build iof-server and run the Python example connector.
 conformance ^connectors/conformance/
 conformance ^connectors/python-example/
 conformance ^server/
 conformance ^protocol/
+# The eval of the integrator's skill runs the suite as the skill says.
+conformance ^skills/iof-integrator/
 
 # The current server against each release's connector tests (IOF-110), and the tests of
 # the connector workspaces scripts/conformance-workspaces.sh lists.

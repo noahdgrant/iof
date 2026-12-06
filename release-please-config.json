@@ -39,7 +39,8 @@
         { "type": "toml", "path": "connectors/mqtt-example/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'iof-mqtt-connector')].version" },
         { "type": "pom", "path": "connectors/leshan/pom.xml" },
         { "type": "generic", "path": "samples/zephyr/lwm2m/west.yml" },
-        { "type": "generic", "path": "docs/zephyr.md" }
+        { "type": "generic", "path": "docs/zephyr.md" },
+        { "type": "generic", "path": "skills/README.md" }
       ]
     }
   }

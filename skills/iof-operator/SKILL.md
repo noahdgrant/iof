@@ -1,0 +1,77 @@
+---
+name: iof-operator
+description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, kill, lift, retry or remove a flag, manage groups, devices or keys, find out why a device refused a flag set or reverted a flag, or read the change log.
+---
+
+# Operate IoF with `iof`
+
+The words used here (flag set, report, operator, device server, check-in, on trial, reverted, retry) mean what the [Terms of the requirements](../../requirements/iof/v1.md#summary) say.
+
+## Before you start
+
+`iof` needs the server's URL in `IOF_SERVER` and an operator key in `IOF_KEY`. The [install guide](../../docs/install.md#8-check-it-with-iof) sets both. Never print, log or commit the key. If either is missing, ask the person for them; do not make a key yourself.
+
+`iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the role or group it needed; exit 2 means `iof` could not run.
+
+A key has a role and may be limited to groups (the [roles design](../../design/roles/v1.md)). When a command is refused for its role or groups, tell the person; do not look for another key.
+
+## Flags
+
+```sh
+iof flag new dark-mode --description "A darker screen"
+iof flag set dark-mode on --group beta
+iof flag set dark-mode on --device sensor-17
+iof flag set dark-mode unset --device sensor-17
+iof flag limit dark-mode --firmware-range 2.1.0.. --hardware B
+```
+
+With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/v1.2.md#resolving-a-devices-flags). Suggest a small group before all devices.
+
+## Kill switch
+
+```sh
+iof flag kill dark-mode
+iof flag lift dark-mode --yes
+```
+
+Kill first when a flag misbehaves and the person asks to stop it; ask before lifting a kill, because lifting it can clear the flag's settings (see `iof flag lift --help`).
+
+## Groups and devices
+
+```sh
+iof group new beta
+iof group set beta sensor-17 sensor-18
+iof device list
+iof device show sensor-17
+iof device report sensor-17
+```
+
+`iof group set` replaces the group's devices; read them first so you keep the ones that stay. A device appears at its first check-in. `iof device report` asks it for a full report at its next one.
+
+## Why a device refused a set or reverted a flag
+
+`iof device show sensor-17` prints one device. Read:
+
+- `refusal`: the last flag set the device refused, and the `reason`.
+- In each of `flags`: `state`, what the device last reported; `resolution` and `level`, what IoF wants it to run and which setting decided; `pending`, a change the device has not reported applying; `waiting_for_restart`; and `revert_reason`, why the device reverted the flag.
+
+`iof api show` prints the OpenAPI document, which gives every value of each field and what it means. Retry a reverted flag only after the person agrees the cause is fixed:
+
+```sh
+iof flag retry dark-mode --device sensor-17
+iof flag retry dark-mode
+```
+
+Without `--device`, the retry covers every device that reverted the flag.
+
+## Change log
+
+```sh
+iof change-log show
+```
+
+It lists every change, oldest first, with who made it and when. Read it to find the change behind a problem.
+
+## Removing things
+
+`iof flag remove`, `iof device remove`, `iof flag lift` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device or key.

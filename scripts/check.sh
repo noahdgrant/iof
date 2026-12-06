@@ -10,7 +10,7 @@
 #
 # The parts, in order: docs (documents agree: every requirement ID a document cites
 # exists, every relative link resolves, the README links approved versions; with the
-# guides' reader, the release notes' footprint table, the release tag and the release
+# agent skills, the guides' reader, the release notes' footprint table, the release tag and the release
 # version of every manifest), protocol (the protocol vectors
 # match the schema), core (the C agent core has no Zephyr, its calls match the newest
 # protocol design, and it builds and tests), zephyr (the Zephyr package and the agent's
@@ -62,6 +62,11 @@ scripts/test-changed-parts.sh
 check_docs() {
   python3 scripts/check-docs.py
   scripts/test-check-docs.sh
+  # The agent skills are in the Agent Skills format, and the firmware developer's names
+  # only the agent's real calls and settings (IOF-167). The server and conformance parts
+  # run the other skills' evals.
+  python3 scripts/check-skills.py
+  scripts/test-check-skills.sh
   # How scripts/doc-links.py finds the documents and their links.
   scripts/test-doc-links.sh
   # The reader scripts/test-guides.sh follows the guides with, which needs no Docker.

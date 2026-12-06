@@ -46,6 +46,7 @@ Agents for more platforms, more transports, Rust bindings to the agent core, rol
 
 - [Install guide](docs/install.md): run IoF on your own machine.
 - [Connector guide](docs/connector.md): connect your device server to IoF.
+- [Agent skills](skills/README.md): teach a coding agent to operate IoF, add the agent to firmware or write a connector.
 - [Release guide](docs/release.md): how a release is made, with release-please.
 - [Hardware tests guide](docs/hardware-tests.md): set up the board and its Raspberry Pi, and run the board test.
 - [Requirements v2](requirements/iof/v2.md): what IoF must do, the MVP and what follows it.
