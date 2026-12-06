@@ -1,6 +1,6 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
 //! the operator API, and makes each call through the `iof-client` crate, so the command,
-//! the crate and the API can't drift: see "Operator API" in `design/server/v1.1.md` and
+//! the crate and the API can't drift: see "Operator API" in `design/server/v1.2.md` and
 //! `design/rust/v1.md`. What a command prints is the route's answer, described by the
 //! server's OpenAPI document (`iof api show`).
 
@@ -57,6 +57,9 @@ pub enum Noun {
     /// Create, list, change and revoke operator and connector keys
     #[command(subcommand)]
     Key(KeyVerb),
+    /// List the people who sign in to the web UI, and set their access
+    #[command(subcommand)]
+    Person(PersonVerb),
     /// Read the change log
     #[command(subcommand, name = "change-log")]
     ChangeLog(ChangeLogVerb),
@@ -67,6 +70,9 @@ pub enum Noun {
 
 #[derive(Subcommand)]
 pub enum FlagVerb {
+    /// List every flag with its kill, limits and settings
+    #[command(after_help = "Example:\n  iof flag list")]
+    List,
     /// Create a flag. A name already used is refused
     #[command(after_help = "Example:\n  iof flag new dark-mode --description \"A darker screen\"")]
     New {
@@ -141,6 +147,9 @@ pub enum Setting {
 
 #[derive(Subcommand)]
 pub enum GroupVerb {
+    /// List every group you reach, with its devices
+    #[command(after_help = "Example:\n  iof group list")]
+    List,
     /// Create a group
     #[command(after_help = "Example:\n  iof group new beta")]
     New { name: String },
@@ -242,6 +251,24 @@ pub enum KeyVerb {
 }
 
 #[derive(Subcommand)]
+pub enum PersonVerb {
+    /// List every person who has signed in to the web UI that you manage
+    #[command(after_help = "Example:\n  iof person list")]
+    List,
+    /// Set a person's role and groups in IoF, so sign-in no longer takes them from the
+    /// identity provider
+    #[command(after_help = "Example:\n  iof person set 2 operator --group beta")]
+    Set {
+        id: i64,
+        role: Role,
+        /// Limit the person to this group's devices. Repeat for more; with none, the person
+        /// reaches every device
+        #[arg(long = "group", value_name = "GROUP")]
+        groups: Vec<String>,
+    },
+}
+
+#[derive(Subcommand)]
 pub enum ChangeLogVerb {
     /// Show every change, oldest first
     #[command(after_help = "Example:\n  iof change-log show")]
@@ -335,6 +362,7 @@ fn printed(answer: impl Serialize) -> Result<Option<Value>, Error> {
 pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error> {
     match command {
         Noun::Flag(verb) => match verb {
+            FlagVerb::List => printed(client.flags().await?),
             FlagVerb::New { name, description } => {
                 printed(client.create_flag(name, description).await?)
             }
@@ -401,6 +429,7 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
             }
         },
         Noun::Group(verb) => match verb {
+            GroupVerb::List => printed(client.groups().await?),
             GroupVerb::New { name } => printed(client.create_group(name).await?),
             GroupVerb::Set { name, devices } => {
                 client.set_group_devices(name, devices).await?;
@@ -458,6 +487,15 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
             KeyVerb::Revoke { id, yes } => {
                 confirmed(*yes, format!("revokes key {id}, after which it is refused"))?;
                 client.revoke_key(*id).await?;
+                Ok(None)
+            }
+        },
+        Noun::Person(verb) => match verb {
+            PersonVerb::List => printed(client.people().await?),
+            PersonVerb::Set { id, role, groups } => {
+                client
+                    .set_person_access(*id, &access(*role, groups))
+                    .await?;
                 Ok(None)
             }
         },

@@ -4,7 +4,7 @@
 use sqlx::SqliteConnection;
 
 use iof_server::database;
-use iof_server::keys::{self, Caller, Error, Kind};
+use iof_server::keys::{self, Caller, Error, Holder, Kind};
 use iof_server::roles::{Access, Role};
 
 /// An admin for every device.
@@ -49,6 +49,7 @@ async fn a_key_names_its_kind_and_authenticates_its_holder() {
             kind: Kind::Operator,
             role: Some(Role::Admin),
             groups: None,
+            holder: Holder::Key,
         })
     );
 }
@@ -83,6 +84,7 @@ async fn a_key_limited_to_groups_holds_them_sorted_once_each() {
             kind: Kind::Operator,
             role: Some(Role::Viewer),
             groups: Some(vec!["beta".to_string(), "lab".to_string()]),
+            holder: Holder::Key,
         })
     );
 }

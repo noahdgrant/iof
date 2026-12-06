@@ -1,7 +1,8 @@
 //! Serving the APIs: HTTPS with the operator's certificate, or plain HTTP when the
 //! configuration switches it on. Every request passes the edge first: it is logged, held
 //! to the rate limit and the request timeout, and its body to `max_body_bytes`. Then it
-//! needs a key: a connector key for the check-in call, an operator key for anything else.
+//! needs a key: a connector key for the check-in call, an operator key for the operator
+//! API, or a person's session for the web UI under `/ui`.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
@@ -291,7 +292,18 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         Transport::Http => None,
     };
     let signer = Signer::open(&config.signer)?;
+    let sign_in = config
+        .oidc
+        .as_ref()
+        .map(|oidc| crate::ui::SignIn::open(oidc, config.request_timeout).map(Arc::new))
+        .transpose()?;
     let pool = crate::database::pool(&config.database).await?;
+    let ui = crate::ui::router(
+        pool.clone(),
+        config.restore_on_lift,
+        Arc::new(crate::api::system_time),
+        sign_in,
+    );
     let app = Arc::new(App::new(pool, signer));
     let listener = TcpListener::bind(config.listen)
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
@@ -301,7 +313,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     let address = listener
         .local_addr()
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
-    let service = router(routes(app, config.restore_on_lift), config)
+    let service = router(routes(app, config.restore_on_lift).merge(ui), config)
         .into_make_service_with_connect_info::<SocketAddr>();
     let mut server = axum_server::from_tcp(listener)
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
@@ -378,6 +390,7 @@ mod tests {
                 key_id: 1,
             },
             restore_on_lift: false,
+            oidc: None,
         }
     }
 

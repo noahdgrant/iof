@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Flags, groups, settings, kills, devices, keys and the change log. Every request needs a live operator key as a bearer token, and each operation needs a role (viewer, operator or admin) and, for a key limited to groups, devices in those groups: see design/roles/v1.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the role or group the request needed."
+    "description": "Flags, groups, settings, kills, devices, keys and the change log. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in), and each operation needs a role (viewer, operator or admin) and, for a key limited to groups, devices in those groups: see design/roles/v1.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the role or group the request needed."
   },
   "security": [
     {
@@ -94,6 +94,54 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listFlags",
+        "summary": "Every flag with its kill, limits and settings",
+        "description": "A caller limited to groups sees the group settings of its own groups and the device settings of the devices it reaches.",
+        "responses": {
+          "200": {
+            "description": "The flags, ordered by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "flags"
+                  ],
+                  "properties": {
+                    "flags": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FlagDetail"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -741,6 +789,54 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "listGroups",
+        "summary": "Every group and its devices",
+        "description": "A caller limited to groups sees only its own.",
+        "responses": {
+          "200": {
+            "description": "The groups, ordered by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "groups"
+                  ],
+                  "properties": {
+                    "groups": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/GroupDetail"
+                      }
+                    }
+                  }
                 }
               }
             }
@@ -1417,6 +1513,144 @@
           }
         }
       }
+    },
+    "/v1/people": {
+      "get": {
+        "operationId": "listPeople",
+        "summary": "Every person who has signed in to the web UI that the caller manages",
+        "responses": {
+          "200": {
+            "description": "The people, ordered by ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "people"
+                  ],
+                  "properties": {
+                    "people": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Person"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/people/{id}/access": {
+      "put": {
+        "operationId": "setPersonAccess",
+        "summary": "Set a person's role and groups in IoF, so sign-in no longer takes them from the identity provider",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The person's ID",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "role"
+                ],
+                "properties": {
+                  "role": {
+                    "$ref": "#/components/schemas/Role"
+                  },
+                  "groups": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "minItems": 1,
+                    "description": "Limit the key to these groups. Leave out for every device"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person has that ID, or no group has a name in groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -1845,7 +2079,8 @@
               "request_full_report",
               "create_key",
               "revoke_key",
-              "set_key_access"
+              "set_key_access",
+              "set_person_access"
             ]
           },
           "detail": {
@@ -1929,6 +2164,177 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "FlagDetail": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "created_at",
+          "killed",
+          "limits",
+          "settings"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "killed": {
+            "description": "Who killed the flag and when, or null when it is not killed",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "by",
+                  "at"
+                ],
+                "properties": {
+                  "by": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "$ref": "#/components/schemas/Time"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "settings": {
+            "type": "object",
+            "required": [
+              "all_devices",
+              "groups",
+              "devices"
+            ],
+            "properties": {
+              "all_devices": {
+                "description": "The setting for all devices, or null when it is unset",
+                "oneOf": [
+                  {
+                    "enum": [
+                      "on",
+                      "off"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "groups": {
+                "type": "object",
+                "description": "Each group's setting, by group name",
+                "additionalProperties": {
+                  "enum": [
+                    "on",
+                    "off"
+                  ]
+                }
+              },
+              "devices": {
+                "type": "object",
+                "description": "Each device's setting, by device ID",
+                "additionalProperties": {
+                  "enum": [
+                    "on",
+                    "off"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "GroupDetail": {
+        "type": "object",
+        "required": [
+          "name",
+          "created_at",
+          "devices"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The group's device IDs, sorted. A device need not have checked in"
+          }
+        }
+      },
+      "Person": {
+        "type": "object",
+        "required": [
+          "id",
+          "issuer",
+          "subject",
+          "name",
+          "role",
+          "groups",
+          "access_from",
+          "first_sign_in",
+          "last_sign_in"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "subject": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "The name the ID token gave at the last sign-in"
+          },
+          "role": {
+            "description": "Null until an admin or the identity provider's groups give one",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "groups": {
+            "$ref": "#/components/schemas/Groups"
+          },
+          "access_from": {
+            "enum": [
+              "iof",
+              "provider"
+            ],
+            "description": "provider: each sign-in sets the role and groups from the identity provider's groups. iof: an admin sets them"
+          },
+          "first_sign_in": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "last_sign_in": {
+            "$ref": "#/components/schemas/Time"
           }
         }
       }

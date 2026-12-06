@@ -11,8 +11,11 @@ use sqlx::SqlitePool;
 use tower::ServiceExt;
 
 use iof_protocol::report::{Declared, FlagState, Full, Report, RevertReason, State};
+use iof_server::config::Mapping;
+use iof_server::keys::Caller;
+use iof_server::oidc::Identity;
 use iof_server::roles::{Access, Role};
-use iof_server::{api, database, keys, reports};
+use iof_server::{api, database, keys, people, reports};
 
 /// An admin for every device.
 const ADMIN: Access = Access {
@@ -222,6 +225,83 @@ impl Api {
             .find(|entry| entry["name"] == flag)
             .unwrap_or_else(|| panic!("{flag} is not on {device}: {shown}"))
             .clone()
+    }
+
+    /// Signs in a person named `name` from the test issuer, in the provider group
+    /// `provider_group`: "lab-team" maps to a viewer limited to "lab", "iof-admins" to an
+    /// admin for every device. Returns the person's ID.
+    async fn person(&self, name: &str, provider_group: &str) -> i64 {
+        let map = [
+            Mapping {
+                provider_group: "lab-team".to_owned(),
+                role: Role::Viewer,
+                groups: Some(vec!["lab".to_owned()]),
+            },
+            Mapping {
+                provider_group: "iof-admins".to_owned(),
+                role: Role::Admin,
+                groups: None,
+            },
+        ];
+        let identity = Identity {
+            subject: format!("sub-{name}"),
+            name: name.to_owned(),
+            groups: vec![provider_group.to_owned()],
+        };
+        let mut connection = self.pool.acquire().await.unwrap();
+        people::sign_in(
+            &mut connection,
+            "https://id.example",
+            &identity,
+            &map,
+            START,
+        )
+        .await
+        .unwrap()
+    }
+
+    /// Calls the API as `caller`, the way the web UI calls it for a signed-in person.
+    async fn call_for(
+        &self,
+        caller: &Caller,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let clock = self.clock.clone();
+        let router = api::router_as(
+            self.pool.clone(),
+            self.restore_on_lift,
+            Arc::new(move || clock.load(Ordering::SeqCst)),
+            caller.clone(),
+        );
+        let request = Request::builder().method(method).uri(path);
+        let request = match body {
+            Some(body) => request
+                .header("content-type", "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        }
+        .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+        (status, value)
+    }
+
+    /// The session caller of the person with this ID.
+    async fn session_of(&self, person: i64) -> Caller {
+        let mut connection = self.pool.acquire().await.unwrap();
+        let token = people::open_session(&mut connection, person, START + 1000)
+            .await
+            .unwrap();
+        people::session(&mut connection, &token, START)
+            .await
+            .unwrap()
+            .unwrap()
     }
 
     /// The last entry in the change log.
@@ -1238,6 +1318,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "DELETE /v1/devices/1",
             "GET /v1/devices/1",
             "POST /v1/devices/1/report-requests",
+            "GET /v1/flags",
             "POST /v1/flags",
             "DELETE /v1/flags/new-radio",
             "DELETE /v1/flags/new-radio/kill",
@@ -1247,6 +1328,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "PUT /v1/flags/new-radio/settings/all",
             "PUT /v1/flags/new-radio/settings/devices/d1",
             "PUT /v1/flags/new-radio/settings/groups/lab",
+            "GET /v1/groups",
             "POST /v1/groups",
             "PUT /v1/groups/lab/devices",
             "GET /v1/keys",
@@ -1254,6 +1336,8 @@ async fn the_document_describes_every_route_in_the_design() {
             "DELETE /v1/keys/1",
             "PUT /v1/keys/1/access",
             "GET /v1/openapi.json",
+            "GET /v1/people",
+            "PUT /v1/people/1/access",
         ]
     );
 }
@@ -1313,8 +1397,9 @@ const CALLERS: [(char, &str); 7] = [
 ];
 
 /// A flag "new-radio" reverted on the devices "d1", in the group "lab", and "d2", in the
-/// group "beta"; a key for each caller in `CALLERS`; and a key "target", a viewer limited
-/// to "lab". Returns the tokens by caller letter, and the target's ID.
+/// group "beta"; a key for each caller in `CALLERS`; a person 1, "Pat", a viewer limited
+/// to "lab"; and a key "target", a viewer limited to "lab". Returns the tokens by caller
+/// letter, and the target's ID.
 async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) {
     let api = Api::new().await;
     api.create_flag("new-radio").await;
@@ -1358,6 +1443,7 @@ async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) 
             .await;
         tokens.insert(letter, created["key"].as_str().unwrap().to_owned());
     }
+    api.person("Pat", "lab-team").await;
     let target = api
         .expect(
             Method::POST,
@@ -1391,6 +1477,16 @@ fn role_table() -> Vec<(
             "VOAvoa",
         ),
         (Method::GET, "/v1/change-log", "/v1/change-log", None, "VOA"),
+        (Method::GET, "/v1/flags", "/v1/flags", None, "VOAvoa"),
+        (Method::GET, "/v1/groups", "/v1/groups", None, "VOAvoa"),
+        (Method::GET, "/v1/people", "/v1/people", None, "Aa"),
+        (
+            Method::PUT,
+            "/v1/people/{id}/access",
+            "/v1/people/1/access",
+            Some(json!({"role": "operator", "groups": ["lab"]})),
+            "Aa",
+        ),
         (Method::GET, "/v1/devices", "/v1/devices", None, "VOAvoa"),
         (
             Method::GET,
@@ -1707,6 +1803,42 @@ async fn a_refusal_says_which_role_or_group_it_needed() {
 }
 
 #[tokio::test]
+async fn an_admin_limited_to_groups_cannot_set_access_for_a_person_outside_them_or_widen_it() {
+    let (api, tokens, _) = roles_fixture().await;
+    // Person 2 is an admin for every device, so outside the group "lab".
+    let wide = api.person("Ann", "iof-admins").await;
+
+    let cases = [
+        (
+            wide,
+            json!({"role": "viewer", "groups": ["lab"]}),
+            "this needs the person 2 to be within the groups \"lab\" that the key \"lab admin\" is limited to",
+        ),
+        (
+            1,
+            json!({"role": "viewer", "groups": ["lab", "beta"]}),
+            "this needs the new access to be within the groups \"lab\" that the key \"lab admin\" is limited to",
+        ),
+    ];
+
+    for (id, body, sentence) in cases {
+        let (status, answer) = api
+            .call_as(
+                Some(&tokens[&'a']),
+                Method::PUT,
+                &format!("/v1/people/{id}/access"),
+                Some(body),
+            )
+            .await;
+        assert_eq!(
+            (status, answer),
+            (StatusCode::FORBIDDEN, json!({"error": sentence})),
+            "person {id}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_refusal_does_not_say_whether_a_device_exists() {
     let (api, tokens, _) = roles_fixture().await;
 
@@ -1970,5 +2102,433 @@ async fn a_change_of_access_is_logged() {
             "action": "set_key_access",
             "detail": {"id": target, "role": "operator", "groups": ["beta", "lab"]},
         })
+    );
+}
+
+// The reads the web UI shows (IOF-59): flags and groups.
+
+#[tokio::test]
+async fn the_flag_list_shows_each_flags_kill_limits_and_settings() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    api.create_flag("dark-mode").await;
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "lab"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.set("/v1/flags/new-radio/settings/all", "off").await;
+    api.set("/v1/flags/new-radio/settings/groups/lab", "on")
+        .await;
+    api.set("/v1/flags/new-radio/settings/devices/d1", "off")
+        .await;
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/limits",
+        Some(json!({"firmware": [{"exact": "2.0.0-rc1"}, {"min": "2.1.0"}], "hardware": ["B"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/flags/dark-mode/kill",
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let listed = api
+        .expect(Method::GET, "/v1/flags", None, StatusCode::OK)
+        .await;
+
+    assert_eq!(
+        listed,
+        json!({"flags": [
+            {
+                "name": "dark-mode",
+                "description": "",
+                "created_at": START,
+                "killed": {"by": "alice", "at": START},
+                "limits": {"firmware": [], "hardware": []},
+                "settings": {"all_devices": null, "groups": {}, "devices": {}},
+            },
+            {
+                "name": "new-radio",
+                "description": "",
+                "created_at": START,
+                "killed": null,
+                "limits": {
+                    "firmware": [{"exact": "2.0.0-rc1"}, {"min": "2.1.0"}],
+                    "hardware": ["B"],
+                },
+                "settings": {
+                    "all_devices": "off",
+                    "groups": {"lab": "on"},
+                    "devices": {"d1": "off"},
+                },
+            },
+        ]})
+    );
+}
+
+#[tokio::test]
+async fn the_group_list_shows_each_groups_devices() {
+    let api = Api::new().await;
+    for group in ["lab", "beta"] {
+        api.expect(
+            Method::POST,
+            "/v1/groups",
+            Some(json!({"name": group})),
+            StatusCode::CREATED,
+        )
+        .await;
+    }
+    api.expect(
+        Method::PUT,
+        "/v1/groups/lab/devices",
+        Some(json!({"devices": ["d2", "d1"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let listed = api
+        .expect(Method::GET, "/v1/groups", None, StatusCode::OK)
+        .await;
+
+    assert_eq!(
+        listed,
+        json!({"groups": [
+            {"name": "beta", "created_at": START, "devices": []},
+            {"name": "lab", "created_at": START, "devices": ["d1", "d2"]},
+        ]})
+    );
+}
+
+#[tokio::test]
+async fn a_limited_caller_sees_only_its_groups_and_the_settings_it_reaches() {
+    let (api, tokens, _) = roles_fixture().await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    api.set("/v1/flags/new-radio/settings/groups/lab", "on")
+        .await;
+    api.set("/v1/flags/new-radio/settings/groups/beta", "off")
+        .await;
+    api.set("/v1/flags/new-radio/settings/devices/d1", "on")
+        .await;
+    api.set("/v1/flags/new-radio/settings/devices/d2", "off")
+        .await;
+
+    let (_, flags) = api
+        .call_as(Some(&tokens[&'v']), Method::GET, "/v1/flags", None)
+        .await;
+    let (_, groups) = api
+        .call_as(Some(&tokens[&'v']), Method::GET, "/v1/groups", None)
+        .await;
+
+    assert_eq!(
+        flags["flags"][0]["settings"],
+        json!({"all_devices": "on", "groups": {"lab": "on"}, "devices": {"d1": "on"}})
+    );
+    assert_eq!(
+        groups,
+        json!({"groups": [{"name": "lab", "created_at": START, "devices": ["d1"]}]})
+    );
+}
+
+// People: IOF-68, IOF-164. A signed-in person calls the API as the web UI does.
+
+#[tokio::test]
+async fn an_admin_lists_the_people_who_signed_in() {
+    let (api, tokens, _) = roles_fixture().await;
+    api.person("Ann", "iof-admins").await;
+
+    let (_, all) = api
+        .call_as(Some(&tokens[&'A']), Method::GET, "/v1/people", None)
+        .await;
+    let (_, limited) = api
+        .call_as(Some(&tokens[&'a']), Method::GET, "/v1/people", None)
+        .await;
+
+    assert_eq!(
+        all["people"],
+        json!([
+            {
+                "id": 1, "issuer": "https://id.example", "subject": "sub-Pat", "name": "Pat",
+                "role": "viewer", "groups": ["lab"], "access_from": "provider",
+                "first_sign_in": START, "last_sign_in": START,
+            },
+            {
+                "id": 2, "issuer": "https://id.example", "subject": "sub-Ann", "name": "Ann",
+                "role": "admin", "groups": null, "access_from": "provider",
+                "first_sign_in": START, "last_sign_in": START,
+            },
+        ])
+    );
+    assert_eq!(limited["people"].as_array().unwrap().len(), 1);
+    assert_eq!(limited["people"][0]["name"], "Pat");
+}
+
+#[tokio::test]
+async fn an_admin_sets_a_persons_access_in_iof_and_it_is_logged() {
+    let (api, _, _) = roles_fixture().await;
+
+    api.expect(
+        Method::PUT,
+        "/v1/people/1/access",
+        Some(json!({"role": "operator"})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    // Sign-in no longer takes the access from the provider.
+    api.person("Pat", "lab-team").await;
+
+    let (_, people) = api.call(Method::GET, "/v1/people", None).await;
+    assert_eq!(people["people"][0]["role"], "operator");
+    assert_eq!(people["people"][0]["groups"], Value::Null);
+    assert_eq!(people["people"][0]["access_from"], "iof");
+    let logged = api.last_logged().await;
+    assert_eq!(logged["action"], "set_person_access");
+    assert_eq!(
+        logged["detail"],
+        json!({"id": 1, "role": "operator", "groups": null})
+    );
+}
+
+#[tokio::test]
+async fn setting_the_access_of_a_person_who_does_not_exist_is_refused() {
+    let api = Api::new().await;
+
+    let (status, answer) = api
+        .call(
+            Method::PUT,
+            "/v1/people/9/access",
+            Some(json!({"role": "viewer"})),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(answer["error"], "no person has the ID 9");
+}
+
+#[tokio::test]
+async fn a_persons_change_is_logged_as_the_person() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    let ann = api.person("Ann", "iof-admins").await;
+    let caller = api.session_of(ann).await;
+
+    let (status, _) = api
+        .call_for(&caller, Method::PUT, "/v1/flags/new-radio/kill", None)
+        .await;
+
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let logged = api.last_logged().await;
+    assert_eq!(
+        (&logged["by"], &logged["by_kind"], &logged["by_id"]),
+        (&json!("Ann"), &json!("person"), &json!(ann))
+    );
+}
+
+#[tokio::test]
+async fn a_person_is_refused_as_a_key_would_be_and_named_as_a_person() {
+    let (api, ..) = roles_fixture().await;
+    let pat = api.session_of(1).await;
+
+    let (status, answer) = api
+        .call_for(&pat, Method::PUT, "/v1/flags/new-radio/kill", None)
+        .await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        answer["error"],
+        "this needs the operator role, and the person \"Pat\" has the viewer role"
+    );
+}
+
+#[tokio::test]
+async fn a_person_cannot_revoke_the_key_that_shares_their_id() {
+    let api = Api::new().await;
+    // alice's key has ID 1; so does the first person, a viewer.
+    let pat = api.person("Pat", "lab-team").await;
+    assert_eq!(pat, 1);
+    let caller = api.session_of(pat).await;
+
+    let (status, _) = api
+        .call_for(&caller, Method::DELETE, "/v1/keys/1", None)
+        .await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    api.expect(Method::GET, "/v1/change-log", None, StatusCode::OK)
+        .await;
+}
+
+// The OpenAPI document checked against the server's answers, so the web UI and the Rust
+// client, both built from the document, read what the server sends.
+
+/// Adds to `errors` each way `value`, at `at`, does not fit `schema`. It knows the parts of
+/// JSON Schema the document uses: `$ref`, `oneOf`, `enum`, `type`, `required`,
+/// `properties`, `additionalProperties`, `items`, `minItems` and `maxItems`.
+fn misfits(document: &Value, schema: &Value, value: &Value, at: &str, errors: &mut Vec<String>) {
+    if let Some(reference) = schema["$ref"].as_str() {
+        let name = reference.trim_start_matches("#/components/schemas/");
+        let target = &document["components"]["schemas"][name];
+        assert!(!target.is_null(), "{at}: no schema {reference}");
+        return misfits(document, target, value, at, errors);
+    }
+    if let Some(options) = schema["oneOf"].as_array() {
+        let fitting = options
+            .iter()
+            .filter(|option| {
+                let mut inner = Vec::new();
+                misfits(document, option, value, at, &mut inner);
+                inner.is_empty()
+            })
+            .count();
+        if fitting != 1 {
+            errors.push(format!("{at}: {value} fits {fitting} of oneOf"));
+        }
+        return;
+    }
+    if let Some(allowed) = schema["enum"].as_array()
+        && !allowed.contains(value)
+    {
+        errors.push(format!("{at}: {value} is not one of {allowed:?}"));
+    }
+    let types: Vec<&str> = match &schema["type"] {
+        Value::String(one) => vec![one.as_str()],
+        Value::Array(many) => many.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    };
+    let is = |kind: &str| match kind {
+        "null" => value.is_null(),
+        "boolean" => value.is_boolean(),
+        "integer" => value.is_i64() || value.is_u64(),
+        "number" => value.is_number(),
+        "string" => value.is_string(),
+        "array" => value.is_array(),
+        "object" => value.is_object(),
+        _ => panic!("{at}: unknown type {kind}"),
+    };
+    if !types.is_empty() && !types.iter().any(|kind| is(kind)) {
+        errors.push(format!("{at}: {value} is not of type {types:?}"));
+        return;
+    }
+    if let Some(object) = value.as_object() {
+        for name in schema["required"].as_array().into_iter().flatten() {
+            let name = name.as_str().unwrap();
+            if !object.contains_key(name) {
+                errors.push(format!("{at}: lacks {name}"));
+            }
+        }
+        for (name, member) in object {
+            let at = format!("{at}.{name}");
+            match (&schema["properties"][name], &schema["additionalProperties"]) {
+                (Value::Null, Value::Bool(false)) => {
+                    errors.push(format!("{at}: not in the schema"))
+                }
+                (Value::Null, Value::Object(_)) => misfits(
+                    document,
+                    &schema["additionalProperties"],
+                    member,
+                    &at,
+                    errors,
+                ),
+                (Value::Null, _) => {
+                    if schema["properties"].is_object() {
+                        errors.push(format!("{at}: not in the schema"));
+                    }
+                }
+                (property, _) => misfits(document, property, member, &at, errors),
+            }
+        }
+    }
+    if let Some(items) = value.as_array() {
+        let length = items.len() as u64;
+        if schema["minItems"].as_u64().is_some_and(|min| length < min)
+            || schema["maxItems"].as_u64().is_some_and(|max| length > max)
+        {
+            errors.push(format!("{at}: {length} items"));
+        }
+        if !schema["items"].is_null() {
+            for (index, item) in items.iter().enumerate() {
+                misfits(
+                    document,
+                    &schema["items"],
+                    item,
+                    &format!("{at}[{index}]"),
+                    errors,
+                );
+            }
+        }
+    }
+}
+
+#[tokio::test]
+async fn each_read_answers_as_the_document_describes() {
+    let (api, tokens, _) = roles_fixture().await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    api.set("/v1/flags/new-radio/settings/groups/lab", "off")
+        .await;
+    api.set("/v1/flags/new-radio/settings/devices/d1", "on")
+        .await;
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/limits",
+        Some(json!({"firmware": [{"exact": "2.0.0-rc1"}, {"min": "1.0.0", "max": "2.0.0"}], "hardware": ["A"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/kill",
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+
+    let mut errors = Vec::new();
+    for (method, route, path, ..) in role_table() {
+        if method != Method::GET {
+            continue;
+        }
+        let (status, answer) = api.call_as(Some(&tokens[&'A']), method, path, None).await;
+        assert_eq!(status, StatusCode::OK, "GET {path}: {answer}");
+        let schema = &document["paths"][route]["get"]["responses"]["200"]["content"]["application/json"]
+            ["schema"];
+        assert!(!schema.is_null(), "GET {route} documents no answer");
+        misfits(
+            &document,
+            schema,
+            &answer,
+            &format!("GET {path}"),
+            &mut errors,
+        );
+    }
+
+    assert!(errors.is_empty(), "{}", errors.join("\n"));
+}
+
+#[test]
+fn the_check_finds_an_answer_that_does_not_fit() {
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+    let schema = json!({"$ref": "#/components/schemas/GroupDetail"});
+    let mut errors = Vec::new();
+
+    misfits(
+        &document,
+        &schema,
+        &json!({"name": 3, "created_at": 1, "devices": ["d1"], "extra": true}),
+        "group",
+        &mut errors,
+    );
+
+    assert_eq!(
+        errors,
+        [
+            "group.extra: not in the schema",
+            "group.name: 3 is not of type [\"string\"]"
+        ]
     );
 }

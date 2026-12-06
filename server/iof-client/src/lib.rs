@@ -1,6 +1,7 @@
 //! A client for the operator API of an IoF server (IOF-157): flags, groups, devices, keys
-//! with their roles and groups (`design/roles/v1.md`), and the change log. Each method is one route of the API, as "Operator API" in
-//! `design/server/v1.1.md` lists them, and answers with that route's answer or the API's
+//! with their roles and groups (`design/roles/v1.md`), the people who sign in to the web UI,
+//! and the change log. Each method is one route of the API, as "Operator API" in
+//! `design/server/v1.2.md` lists them, and answers with that route's answer or the API's
 //! error as a Rust type. The `iof` command makes every call through it (IOF-44).
 //!
 //! ```no_run
@@ -208,6 +209,90 @@ pub struct Group {
     pub name: String,
     /// Unix milliseconds.
     pub created_at: i64,
+}
+
+/// Every flag, ordered by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Flags {
+    pub flags: Vec<FlagDetail>,
+}
+
+/// A flag with its kill, limits and settings at each level.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlagDetail {
+    pub name: String,
+    pub description: String,
+    /// Unix milliseconds.
+    pub created_at: i64,
+    /// Who killed the flag and when, or `None` when it is not killed.
+    pub killed: Option<Kill>,
+    pub limits: ListedLimits,
+    pub settings: Settings,
+}
+
+/// Who killed a flag, and when in Unix milliseconds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kill {
+    pub by: String,
+    pub at: i64,
+}
+
+/// A flag's limits, as the server lists them. Each firmware limit is `{"exact": version}`
+/// or `{"min": version, "max": version}` with at least one end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedLimits {
+    pub firmware: Vec<Value>,
+    pub hardware: Vec<String>,
+}
+
+/// A flag's settings, each `on` or `off`. A level with no setting is left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Settings {
+    pub all_devices: Option<String>,
+    /// By group name, for the groups the caller reaches.
+    pub groups: std::collections::BTreeMap<String, String>,
+    /// By device ID, for the devices the caller reaches.
+    pub devices: std::collections::BTreeMap<String, String>,
+}
+
+/// Every group the caller reaches, ordered by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Groups {
+    pub groups: Vec<GroupDetail>,
+}
+
+/// A group and its device IDs, sorted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupDetail {
+    pub name: String,
+    /// Unix milliseconds.
+    pub created_at: i64,
+    pub devices: Vec<String>,
+}
+
+/// Every person the caller manages, ordered by ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct People {
+    pub people: Vec<Person>,
+}
+
+/// A person who has signed in to the web UI.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub id: i64,
+    pub issuer: String,
+    pub subject: String,
+    pub name: String,
+    /// `viewer`, `operator` or `admin`; `None` until one is given.
+    pub role: Option<String>,
+    /// The groups the person is limited to, or `None` for every device.
+    pub groups: Option<Vec<String>>,
+    /// `provider` when sign-in sets the role and groups, `iof` when an admin does.
+    pub access_from: String,
+    /// Unix milliseconds.
+    pub first_sign_in: i64,
+    /// Unix milliseconds.
+    pub last_sign_in: i64,
 }
 
 /// How many devices a retry reached.
@@ -481,6 +566,16 @@ impl Client {
             .await
     }
 
+    /// Lists every flag with its kill, limits and settings.
+    pub async fn flags(&self) -> Result<Flags, Error> {
+        self.answer(Method::GET, &["flags"], None).await
+    }
+
+    /// Lists every group the caller reaches, with its devices.
+    pub async fn groups(&self) -> Result<Groups, Error> {
+        self.answer(Method::GET, &["groups"], None).await
+    }
+
     /// Creates a group.
     pub async fn create_group(&self, name: &str) -> Result<Group, Error> {
         let body = json!({"name": name});
@@ -554,6 +649,23 @@ impl Client {
     pub async fn revoke_key(&self, id: i64) -> Result<(), Error> {
         self.done(Method::DELETE, &["keys", &id.to_string()], None)
             .await
+    }
+
+    /// Lists every person who has signed in to the web UI that the caller manages.
+    pub async fn people(&self) -> Result<People, Error> {
+        self.answer(Method::GET, &["people"], None).await
+    }
+
+    /// Sets a person's role and groups in IoF, so sign-in no longer takes them from the
+    /// identity provider.
+    pub async fn set_person_access(&self, id: i64, access: &Access) -> Result<(), Error> {
+        let body = json!(access);
+        self.done(
+            Method::PUT,
+            &["people", &id.to_string(), "access"],
+            Some(body),
+        )
+        .await
     }
 
     /// Reads every change, oldest first.

@@ -37,16 +37,48 @@ impl Kind {
     }
 }
 
-/// The holder of a key that was accepted.
+/// Whether a caller holds a key or is a person signed in to the web UI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Holder {
+    Key,
+    Person,
+}
+
+impl Holder {
+    /// The holder's name, as the change log's `by_kind` spells it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Holder::Key => "key",
+            Holder::Person => "person",
+        }
+    }
+}
+
+/// The holder of a key that was accepted, or a person with a live session. `id` is the
+/// key's or the person's ID, as `holder` says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Caller {
     pub id: i64,
     pub name: String,
     pub kind: Kind,
-    /// `None` for a connector key, and for an operator key made before roles.
+    /// `None` for a connector key, for an operator key made before roles, and for a person
+    /// no one has given a role.
     pub role: Option<Role>,
-    /// The groups the key is limited to, or `None` for every device.
+    /// The groups the caller is limited to, or `None` for every device.
     pub groups: Option<Vec<String>>,
+    pub holder: Holder,
+}
+
+impl Caller {
+    /// The caller as a refusal names it: `the key "bob"` or `the person "Ann"`.
+    pub fn called(&self) -> String {
+        format!("the {} \"{}\"", self.holder.as_str(), self.name)
+    }
+
+    /// Whether the caller is the key with this ID.
+    pub fn is_key(&self, id: i64) -> bool {
+        self.holder == Holder::Key && self.id == id
+    }
 }
 
 /// A key as an admin lists it. The token is never stored, so it is not here.
@@ -182,10 +214,11 @@ pub async fn authenticate(
         kind: needs,
         role: role.as_deref().and_then(Role::parse),
         groups: groups.map(|text| parse_groups(&text)),
+        holder: Holder::Key,
     })
 }
 
-fn parse_groups(text: &str) -> Vec<String> {
+pub(crate) fn parse_groups(text: &str) -> Vec<String> {
     serde_json::from_str(text).expect("the schema holds only JSON arrays of names")
 }
 
@@ -202,10 +235,20 @@ async fn stored(
         (Kind::Operator, None) => return Err(Error::RoleNeeded),
         (Kind::Operator, Some(access)) => access,
     };
-    let Some(groups) = &access.groups else {
-        return Ok((Some(access.role.as_str()), None));
+    let groups = stored_groups(connection, access.groups.as_deref()).await?;
+    Ok((Some(access.role.as_str()), groups))
+}
+
+/// Checks that each of `groups` exists and returns them as a table stores them: a JSON
+/// array, sorted and without repeats, or `None` for every device.
+pub(crate) async fn stored_groups(
+    connection: &mut SqliteConnection,
+    groups: Option<&[String]>,
+) -> Result<Option<String>, Error> {
+    let Some(groups) = groups else {
+        return Ok(None);
     };
-    let mut groups = groups.clone();
+    let mut groups = groups.to_vec();
     groups.sort();
     groups.dedup();
     if groups.is_empty() {
@@ -221,8 +264,9 @@ async fn stored(
             return Err(Error::UnknownGroup(group.clone()));
         }
     }
-    let groups = serde_json::to_string(&groups).expect("names are JSON");
-    Ok((Some(access.role.as_str()), Some(groups)))
+    Ok(Some(
+        serde_json::to_string(&groups).expect("names are JSON"),
+    ))
 }
 
 /// Every key, revoked ones included, ordered by ID.

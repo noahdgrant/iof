@@ -1,0 +1,59 @@
+/* The web UI's one stylesheet. No fonts, images or scripts are loaded. */
+:root {
+  color-scheme: light dark;
+  --ink: #1d232a;
+  --paper: #fbfbf8;
+  --line: #d6d6cf;
+  --muted: #5f6770;
+  --accent: #0b6e4f;
+  --alarm: #b3261e;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e8e8e3;
+    --paper: #15191d;
+    --line: #353b42;
+    --muted: #a0a7ae;
+    --accent: #5cc8a0;
+    --alarm: #ff8a80;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font: 15px/1.45 system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--paper);
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+  padding: 0.6rem 1.2rem;
+  border-bottom: 1px solid var(--line);
+}
+nav { display: flex; flex-wrap: wrap; gap: 0.9rem; align-items: center; flex: 1; }
+nav .who { margin-left: auto; color: var(--muted); }
+nav form { display: inline; }
+main { padding: 1rem 1.2rem 3rem; overflow-x: auto; }
+h1 { font-size: 1.35rem; margin: 0.2rem 0 1rem; }
+a { color: var(--accent); }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; vertical-align: top; padding: 0.45rem 0.6rem; border-bottom: 1px solid var(--line); }
+th { font-weight: 600; color: var(--muted); }
+small { color: var(--muted); }
+code { font-size: 0.85em; word-break: break-all; }
+td form { margin: 0 0 0.35rem; }
+button, .button, select, input {
+  font: inherit;
+  padding: 0.2rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: transparent;
+  color: inherit;
+}
+button, .button { cursor: pointer; text-decoration: none; display: inline-block; }
+button:hover, .button:hover { border-color: var(--accent); }
+.killed, .refused, .problem { color: var(--alarm); }
+.reach { font-weight: 600; }

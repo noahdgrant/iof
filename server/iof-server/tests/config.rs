@@ -4,7 +4,10 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use iof_server::config::{Config, RateLimit, SignerConfig, Transport};
+use std::num::NonZeroU64;
+
+use iof_server::config::{Config, Mapping, Oidc, RateLimit, SignerConfig, Transport};
+use iof_server::roles::Role;
 
 /// Writes `body` to a configuration file and loads it.
 fn load_file(body: &str) -> Result<Config, String> {
@@ -57,6 +60,7 @@ fn a_certificate_and_key_serve_https() {
                 key_id: 1,
             },
             restore_on_lift: false,
+            oidc: None,
         }
     );
 }
@@ -303,4 +307,112 @@ fn every_config_key_is_in_the_design() {
 
     assert!(read.contains(&"listen"), "keys read: {read:?}");
     assert_eq!(missing, Vec::<&str>::new(), "not in {}", design.display());
+}
+
+// Sign-in to the web UI: the [oidc] table (IOF-163, IOF-164).
+
+const OIDC: &str = "[oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof-ui\"\n\
+                    client_secret_file = \"/etc/iof/oidc-secret\"\n\
+                    redirect_url = \"https://iof.example/ui/callback\"\nsession_seconds = 28800\n";
+
+/// Loads a valid HTTPS file with a file signer and then `oidc`.
+fn load_oidc(oidc: &str) -> Result<Config, String> {
+    load_file(&format!(
+        "{BASE}tls_cert = \"c.pem\"\ntls_key = \"k.pem\"\n{SIGNER}{oidc}"
+    ))
+}
+
+#[test]
+fn sign_in_is_off_without_an_oidc_table() {
+    assert_eq!(
+        load(&format!("{BASE}insecure_http = true\n")).unwrap().oidc,
+        None
+    );
+}
+
+#[test]
+fn reads_an_oidc_table_with_its_map_in_order() {
+    let config = load_oidc(&format!(
+        "{OIDC}groups_claim = \"groups\"\n\
+         [[oidc.map]]\nprovider_group = \"iof-admins\"\nrole = \"admin\"\n\
+         [[oidc.map]]\nprovider_group = \"lab-team\"\nrole = \"operator\"\ngroups = [\"lab\"]\n"
+    ))
+    .unwrap();
+
+    assert_eq!(
+        config.oidc,
+        Some(Oidc {
+            issuer: "https://id.example".to_owned(),
+            client_id: "iof-ui".to_owned(),
+            client_secret_file: PathBuf::from("/etc/iof/oidc-secret"),
+            redirect_url: "https://iof.example/ui/callback".to_owned(),
+            session_seconds: NonZeroU64::new(28800).unwrap(),
+            groups_claim: Some("groups".to_owned()),
+            map: vec![
+                Mapping {
+                    provider_group: "iof-admins".to_owned(),
+                    role: Role::Admin,
+                    groups: None,
+                },
+                Mapping {
+                    provider_group: "lab-team".to_owned(),
+                    role: Role::Operator,
+                    groups: Some(vec!["lab".to_owned()]),
+                },
+            ],
+        })
+    );
+}
+
+#[test]
+fn refuses_an_oidc_table_it_could_not_sign_in_with_safely() {
+    let https = OIDC.replace("https://id.example", "http://id.example");
+    let redirect = OIDC.replace("https://iof.example", "http://iof.example");
+    let cases = [
+        (
+            https.clone(),
+            "the OIDC issuer http://id.example must start with https://",
+        ),
+        (
+            redirect.clone(),
+            "the OIDC redirect_url http://iof.example/ui/callback must start with https://",
+        ),
+        (
+            OIDC.replace("session_seconds = 28800", "session_seconds = 0"),
+            "session_seconds",
+        ),
+        (
+            OIDC.replace("session_seconds = 28800\n", ""),
+            "missing field `session_seconds`",
+        ),
+        (
+            format!("{OIDC}[[oidc.map]]\nprovider_group = \"x\"\nrole = \"admin\"\n"),
+            "[[oidc.map]] needs groups_claim",
+        ),
+        (
+            format!(
+                "{OIDC}groups_claim = \"groups\"\n[[oidc.map]]\nprovider_group = \"x\"\n\
+                 role = \"admin\"\ngroups = []\n"
+            ),
+            "an [[oidc.map]] entry's groups needs at least one",
+        ),
+        (
+            format!("{OIDC}client_secret = \"s\"\n"),
+            "unknown field `client_secret`",
+        ),
+    ];
+
+    for (oidc, why) in cases {
+        let refused = load_oidc(&oidc).unwrap_err();
+        assert!(refused.contains(why), "{oidc}: {refused}");
+    }
+}
+
+#[test]
+fn a_plain_http_redirect_url_is_allowed_only_when_the_server_serves_plain_http() {
+    let redirect = OIDC.replace("https://iof.example", "http://localhost:8080");
+
+    let config = load_file(&format!("{BASE}insecure_http = true\n{SIGNER}{redirect}"));
+
+    assert!(config.unwrap().oidc.is_some());
 }

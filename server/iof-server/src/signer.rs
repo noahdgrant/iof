@@ -112,7 +112,12 @@ pub struct Credential(String);
 impl Credential {
     /// Reads the credential from `path`, without the line end a text editor leaves.
     pub fn read(path: &Path) -> Result<Self, String> {
-        let text = read_private_file("credential file", path)?;
+        Self::read_named("credential file", path)
+    }
+
+    /// Reads a secret from `path` as `read` does, naming the file `what` in errors.
+    pub fn read_named(what: &str, path: &Path) -> Result<Self, String> {
+        let text = read_private_file(what, path)?;
         Ok(Self(text.trim_end_matches(['\r', '\n']).to_string()))
     }
 

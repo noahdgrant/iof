@@ -79,15 +79,15 @@ pub fn role(caller: &Caller, needs: Role) -> Result<(), String> {
     match caller.role {
         Some(has) if has >= needs => Ok(()),
         Some(has) => Err(format!(
-            "this needs the {} role, and the key \"{}\" has the {} role",
+            "this needs the {} role, and {} has the {} role",
             needs.as_str(),
-            caller.name,
+            caller.called(),
             has.as_str()
         )),
         None => Err(format!(
-            "this needs the {} role, and the key \"{}\" has no role: an admin gives it one",
+            "this needs the {} role, and {} has no role: an admin gives it one",
             needs.as_str(),
-            caller.name
+            caller.called()
         )),
     }
 }
@@ -97,8 +97,8 @@ pub fn unlimited(caller: &Caller) -> Result<(), String> {
     match &caller.groups {
         None => Ok(()),
         Some(groups) => Err(format!(
-            "this needs a role not limited to groups, and the key \"{}\" is limited to {}",
-            caller.name,
+            "this needs a role not limited to groups, and {} is limited to {}",
+            caller.called(),
             listed(groups)
         )),
     }
@@ -108,8 +108,8 @@ pub fn unlimited(caller: &Caller) -> Result<(), String> {
 pub fn group(caller: &Caller, group: &str) -> Result<(), String> {
     match &caller.groups {
         Some(groups) if !groups.iter().any(|own| own == group) => Err(format!(
-            "this needs the group \"{group}\", and the key \"{}\" is limited to {}",
-            caller.name,
+            "this needs the group \"{group}\", and {} is limited to {}",
+            caller.called(),
             listed(groups)
         )),
         _ => Ok(()),
@@ -147,8 +147,8 @@ pub async fn device(
     }
     let groups = caller.groups.as_deref().unwrap_or_default();
     Ok(Err(format!(
-        "this needs a group that holds the device \"{device}\", and the key \"{}\" is limited to {}",
-        caller.name,
+        "this needs a group that holds the device \"{device}\", and {} is limited to {}",
+        caller.called(),
         listed(groups)
     )))
 }
@@ -171,8 +171,8 @@ pub fn key_within(caller: &Caller, key: &str, groups: Option<&[String]>) -> Resu
     }
     let own = caller.groups.as_deref().unwrap_or_default();
     Err(format!(
-        "this needs {key} to be within the groups {} that the key \"{}\" is limited to",
+        "this needs {key} to be within the groups {} that {} is limited to",
         listed(own),
-        caller.name
+        caller.called()
     ))
 }
