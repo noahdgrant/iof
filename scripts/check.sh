@@ -13,7 +13,8 @@
 # agent skills, the guides' reader, the release notes' footprint table, the release tag and the release
 # version of every manifest), protocol (the protocol vectors
 # match the schema), core (the C agent core has no Zephyr, its calls match the newest
-# protocol design, and it builds and tests), zephyr (the Zephyr package and the agent's
+# protocol design, and it builds and tests), rust-agent (the Rust bindings to the core and
+# their Embassy example), zephyr (the Zephyr package and the agent's
 # flash and RAM when a Zephyr workspace is present), server (the Rust code under server/
 # and its dependencies' licences), conformance (the connector conformance suite),
 # earlier-connectors (each release's connector tests against the current server),
@@ -29,7 +30,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-parts=(docs protocol core zephyr server conformance earlier-connectors python-example mqtt-example ble-gateway image leshan end-to-end)
+parts=(docs protocol core rust-agent zephyr server conformance earlier-connectors python-example mqtt-example ble-gateway image leshan end-to-end)
 if [ "${1:-}" = --list ] && [ $# -eq 1 ]; then
   printf '%s\n' "${parts[@]}"
   exit 0
@@ -103,6 +104,41 @@ check_core() {
   cmake -S agent -B "$build" -DCMAKE_BUILD_TYPE=Debug
   cmake --build "$build"
   CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build" --target test
+}
+
+# The Rust bindings to the agent core, its own Cargo workspace on the server's toolchain:
+# their tests, which need libclang for bindgen, check the bindings against the core's
+# headers and run the agent on a platform written in Rust (design/rust/v1.1.md). Then the
+# Embassy example and its crash test firmware, built for their board with
+# arm-none-eabi-gcc, as a firmware builds the core. CI checks them in its own job, the
+# Rust agent job in .github/workflows/check.yml, and the Check job does not run this
+# part. Anywhere else in CI, no arm-none-eabi-gcc fails.
+check_rust_agent() {
+  (
+    cd agent/rust
+    cargo fmt --all --check
+    cargo clippy --workspace --all-targets --locked -- -D warnings
+    cargo test --workspace --locked
+    cargo deny --locked --config ../../server/deny.toml check licenses
+  )
+  if command -v arm-none-eabi-gcc >/dev/null; then
+    # The example, and the crash test firmware of the hardware tests.
+    for example in stm32l476-disco stm32l476-disco-crash; do
+      (
+        cd "agent/rust/examples/$example"
+        rustup target add thumbv7em-none-eabihf
+        cargo fmt --check
+        cargo clippy --release --locked -- -D warnings
+        cargo build --release --locked
+        cargo deny --locked --config ../../../../server/deny.toml check licenses
+      )
+    done
+  elif [ -n "${CI:-}" ]; then
+    echo "arm-none-eabi-gcc is not installed, so CI would not build the Rust agent's Embassy example (see scripts/check.sh)" >&2
+    exit 1
+  else
+    echo "Rust agent's Embassy example not built: arm-none-eabi-gcc is not installed"
+  fi
 }
 
 # The Zephyr package, on native_sim, and the agent's flash and RAM on an emulated

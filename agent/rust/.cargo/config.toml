@@ -1,0 +1,10 @@
+# The test firmware's flags and settings, which iof-agent-sys's build script reads
+# (design/rust/v1.1.md, Building the core). A firmware sets its own the same way. They
+# suit the shared vectors in protocol/vectors, which target device dev-1 with key 1.
+[env]
+IOF_FLAGS = "fast-boot:live,new-radio:restart"
+IOF_CONTACT_LIMIT_S = "60"
+IOF_CONTACT_SAVE_S = "59"
+IOF_SET_SLOT_SIZE = "512"
+IOF_SET_PIECE_SIZE = "64"
+IOF_RECEIVE_BUFFER_SIZE = "256"

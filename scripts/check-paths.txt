@@ -55,6 +55,14 @@ core ^protocol/
 core ^design/protocol/
 core ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
 
+# The Rust bindings build the core, and their tests deliver the shared vectors.
+rust-agent ^agent/core/
+rust-agent ^agent/zcbor\.cmake$
+rust-agent ^agent/rust/
+rust-agent ^protocol/vectors/
+rust-agent ^server/rust-toolchain\.toml$
+rust-agent ^server/deny\.toml$
+
 zephyr ^agent/
 zephyr ^zephyr/
 zephyr ^samples/zephyr/
