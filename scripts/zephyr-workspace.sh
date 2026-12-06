@@ -18,5 +18,13 @@ fi
 # and the board of the hardware tests, which scripts/check-zephyr.sh builds the end-to-end
 # device for, also needs ST's HAL (hal_stm32). Zephyr's west.yml pins each module to a
 # commit.
-west config manifest.project-filter -- '-.*,+mbedtls,+zcbor,+cmsis_6,+hal_stm32'
+# The Zephyr gateway of the BLE transport also builds for the nRF52840 DK, which needs
+# Nordic's HAL (hal_nordic).
+# scripts/test-ble-radio.sh also runs the BLE devices on Zephyr's BLE simulation, nrf52_bsim,
+# which needs BabbleSim (its group, and nrf_hw_models, the nRF hardware models the board builds on).
+west config manifest.group-filter -- '+babblesim'
+west config manifest.project-filter -- '-.*,+mbedtls,+zcbor,+cmsis_6,+hal_stm32,+hal_nordic,+babblesim_.*,+bsim,+nrf_hw_models'
 west update --narrow -o=--depth=1
+# BabbleSim's physical layer and its devices, built as it documents (32-bit C libraries).
+make -C tools/bsim everything -j"$(nproc)" BSIM_OUT_PATH="$PWD/tools/bsim" \
+  BSIM_COMPONENTS_PATH="$PWD/tools/bsim/components" >/dev/null

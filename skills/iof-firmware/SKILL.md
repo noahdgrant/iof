@@ -23,6 +23,7 @@ IoF gives these settings no default, so the build stops until each is set. Do no
 - `CONFIG_IOF_CONTACT_SAVE_S`
 - `CONFIG_IOF_LWM2M_OBJECT_ID`, which the integrator configures in the connector too
 - `CONFIG_IOF_LWM2M_REPORT_SIZE`
+- `CONFIG_IOF_BLE_REPORT_SIZE`, when the device reaches IoF over BLE instead of LwM2M
 
 Ask too whether the chip clears RAM on a watchdog reset, for `CONFIG_IOF_READ_MARKS_IN_FLASH`, and which flash partition the agent may have for its own ([step 3](../../docs/zephyr.md#3-give-it-its-devicetree-and-subsystems)).
 

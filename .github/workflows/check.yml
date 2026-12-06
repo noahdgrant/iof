@@ -3,12 +3,12 @@ name: Check
 # Runs the repository's checks, the same command as locally (scripts/check.sh):
 # documents agree, the protocol vectors match the schema, the agent core has no
 # Zephyr, and it builds and tests on Linux, and so do the server, the connector
-# conformance suite, the Leshan connector and the Python and MQTT example connectors,
+# conformance suite, the Leshan connector, the BLE gateway and the Python and MQTT example connectors,
 # the MQTT one through a Mosquitto broker in Docker. The Zephyr job runs the Zephyr part of scripts/check.sh
 # (scripts/check-zephyr.sh and scripts/test-footprint.sh) in Zephyr's CI image, and the Image job its server image
 # and release archive part (scripts/check-image.sh and scripts/test-release-build.sh)
 # and the install and connector guides (scripts/test-guides.sh), and the End to end job
-# its end-to-end test (scripts/test-end-to-end.sh), and the Earlier connectors job
+# its end-to-end tests (scripts/test-end-to-end.sh and scripts/test-ble-end-to-end.sh and scripts/test-ble-radio.sh), and the Earlier connectors job
 # each release's connector tests against the current server
 # (scripts/check-earlier-connectors.sh), at the same time.
 #
@@ -68,6 +68,10 @@ jobs:
       - name: Install cddl
         if: steps.changed.outputs.check != '' && steps.cddl-cache.outputs.cache-hit != 'true'
         run: cargo install cddl --version 0.10.7 --locked
+      # The BLE gateway's BlueZ radio, a feature scripts/check.sh builds, links libdbus.
+      - name: Install libdbus
+        if: steps.changed.outputs.check != ''
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libdbus-1-dev pkg-config
       # scripts/check.sh checks the dependencies' licences with cargo-deny.
       - name: Cache cargo-deny
         if: steps.changed.outputs.check != ''
@@ -158,7 +162,7 @@ jobs:
   end-to-end:
     name: End to end
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 60
     # The Zephyr job's image, for native_sim; the JDK and Rust are added below.
     container:
       image: ghcr.io/zephyrproject-rtos/ci@sha256:427a55fe95911ea97aa99fa0aedce95cb5550cbdd74f3525d23e35b2221f2335
@@ -216,6 +220,8 @@ jobs:
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
           scripts/test-end-to-end.sh
+          scripts/test-ble-end-to-end.sh
+          scripts/test-ble-radio.sh
 
   # Every release's connector tests against this server (IOF-110), on every change
   # request that changes what can break an earlier connector: the server, the protocol

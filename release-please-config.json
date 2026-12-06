@@ -37,6 +37,8 @@
         { "type": "toml", "path": "connectors/conformance/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'iof-conformance' || @.name.value == 'iof-protocol')].version" },
         { "type": "toml", "path": "connectors/mqtt-example/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "connectors/mqtt-example/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'iof-mqtt-connector')].version" },
+        { "type": "toml", "path": "connectors/ble-gateway/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "connectors/ble-gateway/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'iof-ble-gateway')].version" },
         { "type": "pom", "path": "connectors/leshan/pom.xml" },
         { "type": "generic", "path": "samples/zephyr/lwm2m/west.yml" },
         { "type": "generic", "path": "docs/zephyr.md" },

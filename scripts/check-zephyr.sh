@@ -3,7 +3,8 @@
 # the tests there, and the fatal error test on the emulated Cortex-M board mps2/an385 and
 # on native_sim, then builds the end-to-end device for the board of the hardware tests on
 # LwM2M 1.0 and 1.1, its crash test application in both forms, and the signature timing
-# application for that board with Zephyr's default mbedTLS and with p256-m, and the sample
+# application for that board with Zephyr's default mbedTLS and with p256-m, the Zephyr
+# gateway's radio on native_sim and the nRF52840 DK, and the sample
 # application, which takes IoF from its west.yml, on native_sim, and checks that each
 # setting IoF has no default for stops the build when it is missing or wrong. Needs a
 # Zephyr 4.3 workspace: ZEPHYR_BASE names its zephyr folder, and the Zephyr SDK and the
@@ -176,6 +177,38 @@ else
   echo "FAIL build_sample_lwm2m"
   failures=$((failures + 1))
 fi
+
+# The Zephyr gateway's radio (gateways/zephyr), a GATT client, builds on native_sim and on
+# the nRF52840 DK, whose UART it relays frames over.
+for board in native_sim nrf52840dk/nrf52840; do
+  gateway="$out/gateway-${board%%/*}"
+  if { cmake -GNinja -S gateways/zephyr -B "$gateway" -DBOARD="$board" &&
+    cmake --build "$gateway"; } >"$gateway.log" 2>&1; then
+    echo "PASS build_gateway_${board%%/*}"
+  else
+    cat "$gateway.log"
+    echo "FAIL build_gateway_${board%%/*}"
+    failures=$((failures + 1))
+  fi
+done
+
+# The gateway has no default for its timeout and sizes: a build without one fails.
+for setting in IOF_GATEWAY_STEP_TIMEOUT_MS IOF_GATEWAY_MAX_FRAME IOF_GATEWAY_RX_BUFFER_SIZE; do
+  name="gateway_no_$setting"
+  conf="$out/$name.conf"
+  sed "/^CONFIG_$setting=/d" gateways/zephyr/prj.conf >"$conf"
+  if cmake -GNinja -S gateways/zephyr -B "$out/$name" -DBOARD=native_sim -DCONF_FILE="$conf" \
+    >"$out/$name.log" 2>&1; then
+    echo "FAIL build_$name: built, but should fail"
+    failures=$((failures + 1))
+  elif ! grep -qF "Set CONFIG_$setting to a whole number above 0" "$out/$name.log"; then
+    cat "$out/$name.log"
+    echo "FAIL build_$name: failed without the message"
+    failures=$((failures + 1))
+  else
+    echo "PASS build_$name"
+  fi
+done
 
 # must_fail <name> <message> <setting to drop or set>... [-- <cmake args>...]
 # Builds the agent library of the test application $app with its prj.conf less each CONFIG_X
