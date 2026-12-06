@@ -20,10 +20,11 @@ none ^\.nightshift/nightshift\.toml$
 # (scripts/test-changed-parts.sh checks every such file runs this part).
 docs \.md$
 docs ^LICENSE$
-docs ^agent/core/include/iof/(key|flags|iof|platform)\.h$
+docs ^agent/core/include/iof/(core|key|flags|iof|platform)\.h$
 docs ^agent/ports/(chip/include/iof/chip|freertos/include/iof/freertos|threadx/include/iof/threadx|baremetal/include/iof/baremetal)\.h$
 docs ^agent/ports/freertos/examples/stm32l476/src/chip_stm32l476\.c$
 docs ^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
+docs ^agent/examples/serial/(include/iof/serial_frame|zephyr/serial)\.h$
 docs ^samples/zephyr/lwm2m/west\.yml$
 docs ^zephyr/module\.yml$
 docs ^scripts/(test-)?guide-blocks\.(py|sh)$
@@ -37,6 +38,8 @@ docs ^agent/(core|zephyr)/include/
 docs ^scripts/(check|test-check)-skills\.(py|sh)$
 docs ^scripts/(test-board|test-board-crashes|test-board-linux|test-board-nuttx|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 docs ^spikes/set-size/run\.sh$
+# The end-to-end test's drop loop, in scripts/end-to-end-lib.sh above.
+docs ^scripts/test-end-to-end-drops\.sh$
 # The release workflow's tag and the release version every manifest carries.
 docs ^scripts/(test-)?release-tag\.sh$
 docs ^scripts/(check|test-check)-release-version\.(py|sh)$
@@ -72,7 +75,7 @@ zephyr ^samples/zephyr/
 zephyr ^gateways/zephyr/
 zephyr ^protocol/
 zephyr ^tests/footprint/
-zephyr ^tests/end-to-end/device/
+zephyr ^tests/end-to-end/(device|serial-device)/
 zephyr ^tests/signing-time/
 zephyr ^tests/board-crash/
 zephyr ^scripts/(check-zephyr|board-lib|footprint|test-footprint|zephyr-workspace)\.sh$
@@ -85,9 +88,9 @@ server ^scripts/(test-)?publish-dry-run\.sh$
 # The evals of the skills that use iof (server/iof-cli/tests/skills.rs).
 server ^skills/
 
-# The suite's tests build iof-server and run the Python example connector.
+# The suite's tests build iof-server and run the Python example connectors.
 conformance ^connectors/conformance/
-conformance ^connectors/python-example/
+conformance ^connectors/(python|serial)-example/
 conformance ^server/
 conformance ^protocol/
 # The eval of the integrator's skill runs the suite as the skill says.
@@ -100,7 +103,7 @@ earlier-connectors ^protocol/
 earlier-connectors ^connectors/(conformance|mqtt-example)/
 earlier-connectors ^scripts/(check-earlier-connectors|test-check-earlier-connectors|test-conformance-server-program|conformance-workspaces)\.sh$
 
-python-example ^connectors/python-example/
+python-example ^connectors/(python|serial)-example/
 
 # Its conformance test builds iof-server and runs the suite.
 mqtt-example ^connectors/mqtt-example/
@@ -130,11 +133,13 @@ end-to-end ^zephyr/
 end-to-end ^protocol/
 end-to-end ^server/
 end-to-end ^connectors/leshan/
+end-to-end ^connectors/python-example/
+end-to-end ^connectors/serial-example/
 end-to-end ^connectors/ble-gateway/
 end-to-end ^tests/end-to-end/
 end-to-end ^agent/zephyr/
 end-to-end ^gateways/zephyr/
-end-to-end ^scripts/(test-end-to-end|test-ble-end-to-end|test-ble-radio|end-to-end-lib|zephyr-workspace|fetch-maven)\.sh$
+end-to-end ^scripts/(test-end-to-end|test-end-to-end-serial|test-ble-end-to-end|test-ble-radio|end-to-end-lib|zephyr-workspace|fetch-maven)\.sh$
 
 # The parsers of the flag set, built from the core, and their seeds.
 fuzz ^agent/CMakeLists\.txt$

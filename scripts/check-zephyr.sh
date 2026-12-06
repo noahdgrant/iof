@@ -107,6 +107,18 @@ for version in 1.0 1.1; do
   fi
 done
 
+# The serial example's end-to-end device (tests/end-to-end/serial-device) for the same
+# board, with its link on the ST-Link's serial port (docs/custom-protocol.md).
+dir="$out/serial-device-$board"
+if { cmake -GNinja -S tests/end-to-end/serial-device -B "$dir" -DBOARD="$board" &&
+  cmake --build "$dir"; } >"$dir.log" 2>&1; then
+  echo "PASS build_serial_device_$board"
+else
+  cat "$dir.log"
+  echo "FAIL build_serial_device_$board"
+  failures=$((failures + 1))
+fi
+
 # The crash test application (tests/board-crash) for the same board, with read marks in
 # retained memory and in flash (scripts/test-board-crashes.sh).
 for form in retained flash; do

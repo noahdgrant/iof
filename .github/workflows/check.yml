@@ -9,7 +9,7 @@ name: Check
 # (scripts/check-zephyr.sh and scripts/test-footprint.sh) in Zephyr's CI image, and the Image job its server image
 # and release archive part (scripts/check-image.sh and scripts/test-release-build.sh)
 # and the install and connector guides (scripts/test-guides.sh), and the End to end job
-# its end-to-end tests (scripts/test-end-to-end.sh and scripts/test-ble-end-to-end.sh and scripts/test-ble-radio.sh), and the Earlier connectors job
+# its end-to-end tests (scripts/test-end-to-end.sh and scripts/test-end-to-end-serial.sh and scripts/test-ble-end-to-end.sh and scripts/test-ble-radio.sh), and the Earlier connectors job
 # each release's connector tests against the current server
 # (scripts/check-earlier-connectors.sh), at the same time.
 #
@@ -260,6 +260,7 @@ jobs:
           scripts/test-end-to-end.sh
           scripts/test-ble-end-to-end.sh
           scripts/test-ble-radio.sh
+          scripts/test-end-to-end-serial.sh
 
   # Every release's connector tests against this server (IOF-110), on every change
   # request that changes what can break an earlier connector: the server, the protocol
