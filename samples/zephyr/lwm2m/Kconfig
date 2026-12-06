@@ -1,0 +1,8 @@
+# The sample's own setting.
+config APP_LWM2M_SERVER
+	string "The LwM2M server's URI"
+	help
+	  The device server the application already registers with, such as
+	  coap://192.0.2.10:5683.
+
+source "Kconfig.zephyr"

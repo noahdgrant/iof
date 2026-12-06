@@ -1,6 +1,0 @@
-# The Zephyr package. The module's root is agent/, so the package builds the core
-# beside its own sources. An application adds it with ZEPHYR_EXTRA_MODULES or west.
-name: iof
-build:
-  cmake: zephyr
-  kconfig: zephyr/Kconfig

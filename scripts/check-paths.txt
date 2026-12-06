@@ -16,7 +16,10 @@ all ^scripts/(test-)?changed-parts\.sh$
 # (scripts/test-changed-parts.sh checks every such file runs this part).
 docs \.md$
 docs ^LICENSE$
-docs ^agent/core/include/iof/key\.h$
+docs ^agent/core/include/iof/(key|flags|iof|platform)\.h$
+docs ^agent/zephyr/(Kconfig|include/iof/(lwm2m|zephyr)\.h)$
+docs ^samples/zephyr/lwm2m/west\.yml$
+docs ^zephyr/module\.yml$
 docs ^scripts/(test-)?guide-blocks\.(py|sh)$
 docs ^scripts/(test-)?release-notes-footprint\.sh$
 docs ^scripts/check-earlier-connectors\.sh$
@@ -44,6 +47,8 @@ core ^design/protocol/
 core ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
 
 zephyr ^agent/
+zephyr ^zephyr/
+zephyr ^samples/zephyr/
 zephyr ^protocol/
 zephyr ^tests/footprint/
 zephyr ^tests/end-to-end/device/
@@ -89,6 +94,7 @@ leshan ^connectors/leshan/
 leshan ^scripts/(test-)?fetch-maven\.sh$
 
 end-to-end ^agent/
+end-to-end ^zephyr/
 end-to-end ^protocol/
 end-to-end ^server/
 end-to-end ^connectors/leshan/

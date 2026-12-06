@@ -1,0 +1,6 @@
+/* The flash partition IoF stores flags in. */
+/ {
+	chosen {
+		iof,partition = &storage_partition;
+	};
+};
