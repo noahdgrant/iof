@@ -31,20 +31,23 @@ add_test(NAME core_state COMMAND core_state_test)
 # The same test under the firmware developer's other settings: a shorter save interval,
 # which writes flash more often (IOF-129), "never" (IOF-31), and read marks kept in
 # flash, for a chip that clears memory on a watchdog reset (IOF-25, IOF-133). Each build
-# compiles the core and the Linux port again, as the settings differ from those that
+# compiles the core and the Linux port (and the POSIX port's signature check) again, as the settings differ from those that
 # iof_core and iof_test_support carry.
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+find_package(Threads REQUIRED)
 foreach(build "save_10;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=10" "never;IOF_CONTACT_LIMIT_NEVER"
     "marks_in_flash;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=59;IOF_READ_MARKS_IN_FLASH")
   list(POP_FRONT build name)
   add_executable(core_state_${name}_test test/state_test.c ${IOF_CORE_SOURCES}
-    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
   target_include_directories(core_state_${name}_test PRIVATE include src test test/firmware
-    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include)
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
   target_compile_definitions(core_state_${name}_test PRIVATE
     ${IOF_TEST_FLAGS_HEADER} ${IOF_TEST_STORAGE} ${build})
   target_compile_options(core_state_${name}_test PRIVATE -Wno-unused-function)
-  target_link_libraries(core_state_${name}_test PRIVATE zcbor OpenSSL::Crypto)
+  target_link_libraries(core_state_${name}_test PRIVATE zcbor OpenSSL::Crypto Threads::Threads)
   add_test(NAME core_state_${name} COMMAND core_state_${name}_test)
 endforeach()
 

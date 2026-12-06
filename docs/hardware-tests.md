@@ -83,6 +83,27 @@ The application prints the reset cause and each flag's state at each start, from
 
 As with the board test, close any terminal open on `/dev/ttyACM0` first.
 
+## Run the Linux crash tests
+
+The Pi itself is the Linux board, so these need nothing plugged into it. On the Linux machine, from the repository's root:
+
+```sh
+scripts/test-board-linux.sh pi@raspberrypi
+```
+
+The Pi needs `ssh` and `sudo` without a password, and `cmake`, `gcc`, `make` and `perl`. Its OpenSSL is 1.1.1 and the POSIX port needs 3, so the first run builds OpenSSL 3 on the Pi in `/var/tmp/iof-openssl3`, which takes a while, and later runs reuse it. The script then builds the test program (`agent/ports/posix/board/board_test.c`) on the Pi. For each case it starts the agent with `new-filter` on trial and read as on, ends the run, starts the agent again and asks whether `new-filter` is on:
+
+| Case | How the run ends | What the next start must say |
+|---|---|---|
+| `kill` | the process is killed with `SIGKILL` | off (IOF-153) |
+| `clean-exit` | the process ends by `SIGTERM` and shuts the port down | on (IOF-154) |
+| `clean-reboot` | the same, then `reboot` | on (IOF-154) |
+| `power-cut` | `echo b > /proc/sysrq-trigger`: a restart at once with no sync | on (IOF-26, IOF-154) |
+| `watchdog` | the program arms `/dev/watchdog` and stops feeding it | off (IOF-153) |
+| `panic` | `echo c > /proc/sysrq-trigger`, with `kernel.panic` set so the board restarts | off (IOF-153) |
+
+The Pi can't cut its own power, so `power-cut` stands in for it. The Pi's kernel also names no reset cause (it has no `/sys/class/watchdog/watchdog0/bootstatus`), so the crash cases run with a restart of unknown cause counted as a crash, and `power-cut` with one counted as a cut of power: the `unknown_reboot` setting of the POSIX port. A real cut of power, and the `bootstatus` reading on a board that has it, are left to a person. The script prints `PASS` or `FAIL` for each case and exits non-zero when one fails. It restarts the Pi several times.
+
 ## Measure signature checking time
 
 [`scripts/measure-board-signing.sh`](../scripts/measure-board-signing.sh) times one ECDSA P-256 verification and SHA-256 on the board, with Zephyr's default mbedTLS and with the p256-m driver. It needs only the ST-Link cable and OpenOCD on the Pi:
