@@ -75,6 +75,8 @@ check_docs() {
   scripts/test-check-release-version.sh
   # How the release workflow publishes the Rust packages to crates.io.
   scripts/test-publish-crates.sh
+  # How it publishes the Leshan connector to Maven Central.
+  scripts/test-publish-maven.sh
 }
 
 # The protocol vectors match the schema.
@@ -232,6 +234,16 @@ check_leshan() {
     esac
     ../../scripts/fetch-maven.sh .
     ./mvnw --batch-mode --no-transfer-progress verify
+    # The release profile (sources, javadoc, signing) is what a release publishes; build it with
+    # signing skipped, so a javadoc or pom break shows here and not after the release is tagged.
+    version="$(./mvnw --batch-mode --quiet -DforceStdout help:evaluate -Dexpression=project.version)"
+    ./mvnw --batch-mode --no-transfer-progress -P release -Dgpg.skip=true -DskipTests clean verify
+    for jar in "" -sources -javadoc; do
+      [ -s "target/iof-connector-leshan-$version$jar.jar" ] || {
+        echo "connectors/leshan: the release profile built no target/iof-connector-leshan-$version$jar.jar" >&2
+        exit 1
+      }
+    done
   )
 }
 
