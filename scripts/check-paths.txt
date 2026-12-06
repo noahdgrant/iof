@@ -1,7 +1,7 @@
 # The files each part of the checks reads, the only list of them. scripts/changed-parts.sh
 # reads it to tell CI which parts a change request runs: each part with a pattern here
 # that matches a changed file. A file `all` matches, or one no pattern matches, runs every
-# part. The parts are scripts/check.sh's, in its order, then fuzz (the Fuzz workflow).
+# part. A file `none` matches counts as listed but runs no part: no part reads it. The parts are scripts/check.sh's, in its order, then fuzz (the Fuzz workflow).
 # Each line is a part and an extended regular expression matched against a changed
 # file's path from the repository's root.
 
@@ -11,6 +11,10 @@ all ^\.nightshift/check$
 all ^scripts/check\.sh$
 all ^scripts/check-paths\.txt$
 all ^scripts/(test-)?changed-parts\.sh$
+
+# Files no part reads: the agent's settings and hooks, and nightshift's configuration.
+none ^\.claude/
+none ^\.nightshift/nightshift\.toml$
 
 # The documents, and the files they link to that are not documents
 # (scripts/test-changed-parts.sh checks every such file runs this part).
