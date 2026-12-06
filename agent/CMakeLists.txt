@@ -34,6 +34,7 @@ include(zcbor.cmake)
 
 add_subdirectory(core)
 target_link_libraries(iof_core PUBLIC iof_test_support)
+add_subdirectory(ports/posix)
 add_subdirectory(ports/linux)
 if(IOF_FUZZ)
   add_subdirectory(fuzz)

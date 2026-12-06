@@ -33,7 +33,7 @@ docs ^scripts/(check|test-check)-docs\.(py|sh)$
 docs ^skills/
 docs ^agent/(core|zephyr)/include/
 docs ^scripts/(check|test-check)-skills\.(py|sh)$
-docs ^scripts/(test-board|test-board-crashes|end-to-end-lib|board-lib|measure-board-signing)\.sh$
+docs ^scripts/(test-board|test-board-crashes|test-board-linux|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 docs ^spikes/set-size/run\.sh$
 # The release workflow's tag and the release version every manifest carries.
 docs ^scripts/(test-)?release-tag\.sh$
