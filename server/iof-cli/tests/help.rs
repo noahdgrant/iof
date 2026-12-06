@@ -22,6 +22,7 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
     assert_eq!(
         names,
         [
+            "iof flag list",
             "iof flag new",
             "iof flag remove",
             "iof flag limit",
@@ -29,6 +30,7 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof flag kill",
             "iof flag lift",
             "iof flag retry",
+            "iof group list",
             "iof group new",
             "iof group set",
             "iof device list",
@@ -39,6 +41,8 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof key list",
             "iof key set",
             "iof key revoke",
+            "iof person list",
+            "iof person set",
             "iof change-log show",
             "iof api show",
         ]

@@ -1,0 +1,250 @@
+//! People who sign in to the web UI: where their role and groups come from (IOF-164),
+//! and their sessions. See "Sign-in" in design/ui/v1.md.
+
+use sqlx::SqliteConnection;
+
+use iof_server::config::Mapping;
+use iof_server::database;
+use iof_server::keys::{Caller, Holder, Kind};
+use iof_server::oidc::Identity;
+use iof_server::people;
+use iof_server::roles::{Access, Role};
+
+const ISSUER: &str = "https://id.example";
+
+async fn migrated() -> (tempfile::TempDir, SqliteConnection) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("iof.db");
+    database::migrate(&path).await.unwrap();
+    let connection = database::open(&path).await.unwrap();
+    (dir, connection)
+}
+
+fn ann(groups: &[&str]) -> Identity {
+    Identity {
+        subject: "ann".to_owned(),
+        name: "Ann".to_owned(),
+        groups: groups.iter().map(|group| (*group).to_owned()).collect(),
+    }
+}
+
+fn map() -> Vec<Mapping> {
+    vec![
+        Mapping {
+            provider_group: "iof-admins".to_owned(),
+            role: Role::Admin,
+            groups: None,
+        },
+        Mapping {
+            provider_group: "lab-team".to_owned(),
+            role: Role::Operator,
+            groups: Some(vec!["lab".to_owned(), "beta".to_owned(), "lab".to_owned()]),
+        },
+    ]
+}
+
+/// The person's role, groups and where they come from.
+async fn access(
+    connection: &mut SqliteConnection,
+) -> (Option<Role>, Option<Vec<String>>, &'static str) {
+    let listed = people::list(connection).await.unwrap();
+    assert_eq!(listed.len(), 1);
+    (
+        listed[0].role,
+        listed[0].groups.clone(),
+        listed[0].access_from,
+    )
+}
+
+#[tokio::test]
+async fn with_a_map_the_first_matching_entry_gives_the_access_at_each_sign_in() {
+    let (_dir, mut connection) = migrated().await;
+
+    people::sign_in(
+        &mut connection,
+        ISSUER,
+        &ann(&["lab-team", "iof-admins"]),
+        &map(),
+        1,
+    )
+    .await
+    .unwrap();
+    let first = access(&mut connection).await;
+    people::sign_in(&mut connection, ISSUER, &ann(&["lab-team"]), &map(), 2)
+        .await
+        .unwrap();
+    let second = access(&mut connection).await;
+    people::sign_in(&mut connection, ISSUER, &ann(&["sales"]), &map(), 3)
+        .await
+        .unwrap();
+    let unmatched = access(&mut connection).await;
+
+    assert_eq!(first, (Some(Role::Admin), None, "provider"));
+    assert_eq!(
+        second,
+        (
+            Some(Role::Operator),
+            Some(vec!["beta".to_owned(), "lab".to_owned()]),
+            "provider"
+        )
+    );
+    assert_eq!(unmatched, (None, None, "provider"));
+}
+
+#[tokio::test]
+async fn without_a_map_a_new_person_has_no_role_until_an_admin_gives_one() {
+    let (_dir, mut connection) = migrated().await;
+    let id = people::sign_in(&mut connection, ISSUER, &ann(&["iof-admins"]), &[], 1)
+        .await
+        .unwrap();
+    let before = access(&mut connection).await;
+
+    people::set_access(&mut connection, id, &Access::unlimited(Role::Viewer))
+        .await
+        .unwrap();
+    people::sign_in(&mut connection, ISSUER, &ann(&["iof-admins"]), &map(), 2)
+        .await
+        .unwrap();
+
+    assert_eq!(before, (None, None, "iof"));
+    assert_eq!(
+        access(&mut connection).await,
+        (Some(Role::Viewer), None, "iof")
+    );
+}
+
+#[tokio::test]
+async fn a_sign_in_keeps_the_person_and_updates_their_name_and_time() {
+    let (_dir, mut connection) = migrated().await;
+    let first = people::sign_in(&mut connection, ISSUER, &ann(&[]), &[], 1)
+        .await
+        .unwrap();
+    let mut renamed = ann(&[]);
+    renamed.name = "Ann B".to_owned();
+
+    let again = people::sign_in(&mut connection, ISSUER, &renamed, &[], 5)
+        .await
+        .unwrap();
+    let other_issuer = people::sign_in(&mut connection, "https://other.example", &ann(&[]), &[], 6)
+        .await
+        .unwrap();
+
+    assert_eq!(again, first);
+    assert_ne!(other_issuer, first);
+    let listed = people::list(&mut connection).await.unwrap();
+    assert_eq!(
+        (
+            listed[0].name.as_str(),
+            listed[0].first_sign_in,
+            listed[0].last_sign_in
+        ),
+        ("Ann B", 1, 5)
+    );
+}
+
+#[tokio::test]
+async fn setting_access_checks_the_groups_and_the_person() {
+    let (_dir, mut connection) = migrated().await;
+    let id = people::sign_in(&mut connection, ISSUER, &ann(&[]), &[], 1)
+        .await
+        .unwrap();
+
+    let unknown_group = people::set_access(
+        &mut connection,
+        id,
+        &Access::limited(Role::Viewer, &["nowhere"]),
+    )
+    .await;
+    let unknown_person =
+        people::set_access(&mut connection, 99, &Access::unlimited(Role::Viewer)).await;
+
+    assert_eq!(
+        unknown_group.unwrap_err().to_string(),
+        "no group is named \"nowhere\""
+    );
+    assert_eq!(
+        unknown_person.unwrap_err().to_string(),
+        "no person has the ID 99"
+    );
+}
+
+#[tokio::test]
+async fn a_session_is_the_person_until_it_expires_or_is_closed() {
+    let (_dir, mut connection) = migrated().await;
+    let id = people::sign_in(&mut connection, ISSUER, &ann(&["iof-admins"]), &map(), 1)
+        .await
+        .unwrap();
+    let token = people::open_session(&mut connection, id, 100)
+        .await
+        .unwrap();
+    let other = people::open_session(&mut connection, id, 100)
+        .await
+        .unwrap();
+
+    let live = people::session(&mut connection, &token, 99).await.unwrap();
+    people::close_session(&mut connection, &other)
+        .await
+        .unwrap();
+    let closed = people::session(&mut connection, &other, 99).await.unwrap();
+    let expired = people::session(&mut connection, &token, 100).await.unwrap();
+
+    assert_eq!(
+        live,
+        Some(Caller {
+            id,
+            name: "Ann".to_owned(),
+            kind: Kind::Operator,
+            role: Some(Role::Admin),
+            groups: None,
+            holder: Holder::Person,
+        })
+    );
+    assert_eq!(token.len(), 64);
+    assert_eq!(closed, None);
+    assert_eq!(expired, None);
+}
+
+#[tokio::test]
+async fn a_sign_in_under_way_is_taken_once_and_not_after_it_expires() {
+    let (_dir, mut connection) = migrated().await;
+    people::begin_sign_in(&mut connection, "s-1", "n-1", "v-1", 100, 0)
+        .await
+        .unwrap();
+    people::begin_sign_in(&mut connection, "s-2", "n-2", "v-2", 100, 0)
+        .await
+        .unwrap();
+
+    let taken = people::take_sign_in(&mut connection, "s-1", 99)
+        .await
+        .unwrap();
+    let again = people::take_sign_in(&mut connection, "s-1", 99)
+        .await
+        .unwrap();
+    let expired = people::take_sign_in(&mut connection, "s-2", 100)
+        .await
+        .unwrap();
+
+    assert_eq!(taken, Some(("n-1".to_owned(), "v-1".to_owned())));
+    assert_eq!(again, None);
+    assert_eq!(expired, None);
+}
+
+#[tokio::test]
+async fn starting_a_sign_in_deletes_the_expired_ones() {
+    let (_dir, mut connection) = migrated().await;
+    for n in 0..5 {
+        people::begin_sign_in(&mut connection, &format!("s-{n}"), "n", "v", 100, 0)
+            .await
+            .unwrap();
+    }
+
+    people::begin_sign_in(&mut connection, "s-new", "n", "v", 300, 200)
+        .await
+        .unwrap();
+
+    let (rows,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sign_ins")
+        .fetch_one(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(rows, 1);
+}

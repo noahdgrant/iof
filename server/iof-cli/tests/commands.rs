@@ -508,6 +508,82 @@ fn key_new_with_groups_then_list_and_set_change_its_access() {
 }
 
 #[test]
+fn flag_list_and_group_list_print_what_the_server_holds() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["group", "new", "beta"]);
+    server.ok(&["group", "set", "beta", "sensor-17"]);
+    server.ok(&["flag", "set", "dark-mode", "on", "--group", "beta"]);
+
+    assert_eq!(
+        server.ok(&["flag", "list"]),
+        json!({"flags": [{
+            "name": "dark-mode",
+            "description": "",
+            "created_at": NOW,
+            "killed": null,
+            "limits": {"firmware": [], "hardware": []},
+            "settings": {"all_devices": null, "groups": {"beta": "on"}, "devices": {}},
+        }]})
+    );
+    assert_eq!(
+        server.ok(&["group", "list"]),
+        json!({"groups": [{"name": "beta", "created_at": NOW, "devices": ["sensor-17"]}]})
+    );
+}
+
+#[test]
+fn person_list_and_set_change_a_persons_access() {
+    let server = Server::start();
+    server.ok(&["group", "new", "beta"]);
+    let id = server.runtime.block_on(async {
+        let identity = iof_server::oidc::Identity {
+            subject: "sub-ann".to_owned(),
+            name: "Ann".to_owned(),
+            groups: vec![],
+        };
+        let mut connection = server.pool.acquire().await.unwrap();
+        iof_server::people::sign_in(&mut connection, "https://id.example", &identity, &[], NOW)
+            .await
+            .unwrap()
+    });
+
+    assert_eq!(
+        server.ok(&[
+            "person",
+            "set",
+            &id.to_string(),
+            "operator",
+            "--group",
+            "beta"
+        ]),
+        Value::Null
+    );
+
+    assert_eq!(
+        server.ok(&["person", "list"]),
+        json!({"people": [{
+            "id": id,
+            "issuer": "https://id.example",
+            "subject": "sub-ann",
+            "name": "Ann",
+            "role": "operator",
+            "groups": ["beta"],
+            "access_from": "iof",
+            "first_sign_in": NOW,
+            "last_sign_in": NOW,
+        }]})
+    );
+    assert_eq!(
+        server.last(),
+        (
+            "set_person_access".to_owned(),
+            json!({"id": id, "role": "operator", "groups": ["beta"]})
+        )
+    );
+}
+
+#[test]
 fn a_connector_key_with_a_group_is_a_usage_mistake() {
     let server = Server::start();
 

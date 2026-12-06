@@ -4,6 +4,8 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-05 | 1.2 | Approved by Noah Grant, from the 2026-12-04 interview, with the web UI design. Version 1.1 is superseded. | Noah Grant |
+| 2026-12-05 | 1.2 | The `[oidc]` table for sign-in to the web UI; `GET /v1/flags`, `GET /v1/groups`, `GET /v1/people` and `PUT /v1/people/{id}/access`, which the web UI calls in the server's own process. | Noah Grant |
 | 2026-12-03 | 1.1 | Approved by Noah Grant. Version 1 is superseded. | Noah Grant |
 | 2026-12-03 | 1.1 | A stored set signed with a key the device's reported key IDs leave out is signed again unless it was refused for its content, and is not offered meanwhile; a refusal on signature does not stop a set being offered; key choice follows protocol design 1.2. Draft. | Noah Grant |
 | 2026-12-02 | 1.1 | A check-in compares a content hash that includes the full-report request, rebuilds for a request only when the device holds the stored set, signs without holding the database, keeps the higher-numbered set when two check-ins race, and runs a check-in in two transactions. Draft. | Noah Grant |

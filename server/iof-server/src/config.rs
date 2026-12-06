@@ -10,6 +10,8 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::roles::Role;
+
 #[derive(Debug, PartialEq, Eq)]
 pub struct Config {
     /// The address and port the server listens on.
@@ -32,6 +34,41 @@ pub struct Config {
     /// Lifting a kill keeps the flag's settings when `true`. By default it deletes them,
     /// so the flag stays off until an operator sets it again (IOF-71, IOF-72).
     pub restore_on_lift: bool,
+    /// Sign-in to the web UI. Without it, sign-in is off and only keys work (IOF-165).
+    pub oidc: Option<Oidc>,
+}
+
+/// The `[oidc]` table: the OIDC provider people sign in to the web UI with (IOF-163), and
+/// how their role and groups come from it (IOF-164). See "Sign-in" in `design/ui/v1.md`.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Oidc {
+    /// The provider's issuer URL, `https`.
+    pub issuer: String,
+    pub client_id: String,
+    /// A file only its owner can read, holding the client secret.
+    pub client_secret_file: PathBuf,
+    /// The URL of this server's `/ui/callback`, as registered with the provider.
+    pub redirect_url: String,
+    /// How long a session lasts. The operator sets it; there is no default.
+    pub session_seconds: NonZeroU64,
+    /// The ID token claim that lists the person's groups at the provider.
+    #[serde(default)]
+    pub groups_claim: Option<String>,
+    /// The `[[oidc.map]]` entries, in the order sign-in tries them.
+    #[serde(default)]
+    pub map: Vec<Mapping>,
+}
+
+/// One `[[oidc.map]]` entry: a person in the provider's group `provider_group` gets `role`,
+/// limited to `groups` when it is given.
+#[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Mapping {
+    pub provider_group: String,
+    pub role: Role,
+    #[serde(default)]
+    pub groups: Option<Vec<String>>,
 }
 
 /// The `[signer]` table: a key file or a signing service.
@@ -83,6 +120,7 @@ struct File {
     #[serde(default)]
     restore_on_lift: bool,
     signer: SignerConfig,
+    oidc: Option<Oidc>,
 }
 
 impl Config {
@@ -110,6 +148,10 @@ impl Config {
                 ));
             }
         };
+        if let Some(oidc) = &file.oidc {
+            check_oidc(oidc, transport == Transport::Http)
+                .map_err(|why| format!("{path}: {why}"))?;
+        }
         Ok(Self {
             listen: file.listen,
             database: file.database,
@@ -122,6 +164,44 @@ impl Config {
             transport,
             signer: file.signer,
             restore_on_lift: file.restore_on_lift,
+            oidc: file.oidc,
         })
     }
+}
+
+/// Refuses an `[oidc]` table IoF could not sign anyone in with safely. A plain HTTP
+/// redirect URL is allowed only on a server that serves plain HTTP.
+fn check_oidc(oidc: &Oidc, plain_http: bool) -> Result<(), String> {
+    if !oidc.issuer.starts_with("https://") {
+        return Err(format!(
+            "the OIDC issuer {} must start with https://",
+            oidc.issuer
+        ));
+    }
+    if !(oidc.redirect_url.starts_with("https://")
+        || plain_http && oidc.redirect_url.starts_with("http://"))
+    {
+        return Err(format!(
+            "the OIDC redirect_url {} must start with https://, or http:// on a server that \
+             sets insecure_http = true",
+            oidc.redirect_url
+        ));
+    }
+    if !oidc.map.is_empty() && oidc.groups_claim.is_none() {
+        return Err(
+            "[[oidc.map]] needs groups_claim, the ID token claim that lists a person's groups"
+                .to_owned(),
+        );
+    }
+    if oidc
+        .map
+        .iter()
+        .any(|entry| entry.groups.as_ref().is_some_and(Vec::is_empty))
+    {
+        return Err(
+            "an [[oidc.map]] entry's groups needs at least one; leave it out for every device"
+                .to_owned(),
+        );
+    }
+    Ok(())
 }

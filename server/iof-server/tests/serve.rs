@@ -179,6 +179,48 @@ fn the_operator_api_is_served() {
 }
 
 #[test]
+fn the_web_ui_is_served_and_says_sign_in_is_off_without_oidc() {
+    let workspace = Workspace::new();
+    let server = start(&workspace.config("insecure_http = true\n"), "http");
+
+    let response = exchange(
+        TcpStream::connect(server.address).unwrap(),
+        "GET /ui/sign-in HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n",
+    );
+
+    assert_eq!(status_line(&response), "HTTP/1.1 200 OK");
+    assert!(
+        response.contains("Sign-in to the web UI is off"),
+        "{response}"
+    );
+}
+
+#[test]
+fn an_oidc_client_secret_others_can_read_stops_the_server() {
+    let workspace = Workspace::new();
+    let secret = workspace.path("oidc-secret");
+    std::fs::write(&secret, "s").unwrap();
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o644)).unwrap();
+    let oidc = format!(
+        "insecure_http = true\n[oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof\"\n\
+         client_secret_file = \"{}\"\nredirect_url = \"http://127.0.0.1/ui/callback\"\n\
+         session_seconds = 3600\n",
+        secret.display()
+    );
+    let config = workspace.config(&oidc);
+
+    let output = run(&[Path::new("serve"), &config]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("the OIDC client secret file")
+            && stderr(&output).contains("can be read by others than its owner"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
 fn a_certificate_serves_https_and_nothing_in_plain() {
     let workspace = Workspace::new();
     let (keys, certificate) = workspace.certificate();
@@ -393,8 +435,11 @@ fn serve_applies_the_migrations_first() {
             "groups",
             "kills",
             "meta",
+            "people",
             "retries",
+            "sessions",
             "settings",
+            "sign_ins",
         ]
     );
 }

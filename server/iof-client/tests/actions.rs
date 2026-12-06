@@ -9,7 +9,8 @@ use sqlx::SqlitePool;
 
 use iof_client::{
     Access, ChangeLog, Client, CreatedKey, Device, DeviceFlag, Devices, Entry, Error,
-    FirmwareLimit, Flag, Group, Key, KeyKind, Keys, Limits, Refusal, Retried, Role, Scope, Setting,
+    FirmwareLimit, Flag, FlagDetail, Flags, Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits,
+    ListedLimits, People, Person, Refusal, Retried, Role, Scope, Setting, Settings,
 };
 use iof_server::roles;
 use iof_server::{api, database, keys};
@@ -70,6 +71,19 @@ impl Server {
             .execute(&self.pool)
             .await
             .unwrap();
+    }
+
+    /// Records a sign-in to the web UI by a person named `name`, who has no role yet.
+    async fn person(&self, name: &str) -> i64 {
+        let identity = iof_server::oidc::Identity {
+            subject: format!("sub-{name}"),
+            name: name.to_owned(),
+            groups: vec![],
+        };
+        let mut connection = self.pool.acquire().await.unwrap();
+        iof_server::people::sign_in(&mut connection, "https://id.example", &identity, &[], NOW)
+            .await
+            .unwrap()
     }
 
     /// The JSON the server answers a request with, read without the client.
@@ -551,6 +565,55 @@ async fn every_answer_round_trips_the_servers_json() {
     round_trips::<Group>(&server.raw(Method::POST, "/v1/groups", Some(group)).await);
     let key = json!({"name": "bob", "kind": "operator", "role": "viewer", "groups": ["pumps"]});
     round_trips::<CreatedKey>(&server.raw(Method::POST, "/v1/keys", Some(key)).await);
+    server
+        .client
+        .set_limits(
+            "dark-mode",
+            &Limits {
+                firmware: vec![
+                    FirmwareLimit::Exact("3.0.1".to_owned()),
+                    FirmwareLimit::Range {
+                        min: Some("3.0.0".to_owned()),
+                        max: None,
+                    },
+                ],
+                hardware: vec!["C".to_owned()],
+            },
+        )
+        .await
+        .unwrap();
+    server
+        .client
+        .set_flag("dark-mode", Scope::Group("pumps"), Setting::Off)
+        .await
+        .unwrap();
+    server
+        .client
+        .set_flag("dark-mode", Scope::Device("pump-3"), Setting::On)
+        .await
+        .unwrap();
+    server.client.kill_flag("night-mode").await.unwrap();
+    server
+        .client
+        .set_group_devices("pumps", &["pump-3".to_owned()])
+        .await
+        .unwrap();
+    let flags = server.raw(Method::GET, "/v1/flags", None).await;
+    assert_eq!(
+        serde_json::to_value(server.client.flags().await.unwrap()).unwrap(),
+        flags
+    );
+    let groups = server.raw(Method::GET, "/v1/groups", None).await;
+    assert_eq!(
+        serde_json::to_value(server.client.groups().await.unwrap()).unwrap(),
+        groups
+    );
+    server.person("Ann").await;
+    let people = server.raw(Method::GET, "/v1/people", None).await;
+    assert_eq!(
+        serde_json::to_value(server.client.people().await.unwrap()).unwrap(),
+        people
+    );
     let keys = server.raw(Method::GET, "/v1/keys", None).await;
     round_trips::<Keys>(&keys);
     assert_eq!(
@@ -643,6 +706,94 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
         error,
         Error::Forbidden(
             "this needs the admin role, and the key \"bob\" has the operator role".to_owned()
+        )
+    );
+}
+
+#[tokio::test]
+async fn flags_and_groups_list_what_the_server_holds() {
+    let server = Server::start().await;
+    server
+        .client
+        .create_flag("dark-mode", "Darker")
+        .await
+        .unwrap();
+    server.client.create_group("pumps").await.unwrap();
+    server
+        .client
+        .set_group_devices("pumps", &["pump-3".to_owned()])
+        .await
+        .unwrap();
+    server
+        .client
+        .set_flag("dark-mode", Scope::Group("pumps"), Setting::On)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        server.client.flags().await,
+        Ok(Flags {
+            flags: vec![FlagDetail {
+                name: "dark-mode".to_owned(),
+                description: "Darker".to_owned(),
+                created_at: NOW,
+                killed: None,
+                limits: ListedLimits {
+                    firmware: vec![],
+                    hardware: vec![],
+                },
+                settings: Settings {
+                    all_devices: None,
+                    groups: [("pumps".to_owned(), "on".to_owned())].into(),
+                    devices: Default::default(),
+                },
+            }],
+        })
+    );
+    assert_eq!(
+        server.client.groups().await,
+        Ok(Groups {
+            groups: vec![GroupDetail {
+                name: "pumps".to_owned(),
+                created_at: NOW,
+                devices: vec!["pump-3".to_owned()],
+            }],
+        })
+    );
+}
+
+#[tokio::test]
+async fn people_lists_them_and_set_person_access_changes_one() {
+    let server = Server::start().await;
+    let ann = server.person("Ann").await;
+
+    let access = Access {
+        role: Role::Operator,
+        groups: None,
+    };
+    assert_eq!(server.client.set_person_access(ann, &access).await, Ok(()));
+
+    assert_eq!(
+        server.client.people().await,
+        Ok(People {
+            people: vec![Person {
+                id: ann,
+                issuer: "https://id.example".to_owned(),
+                subject: "sub-Ann".to_owned(),
+                name: "Ann".to_owned(),
+                role: Some("operator".to_owned()),
+                groups: None,
+                access_from: "iof".to_owned(),
+                first_sign_in: NOW,
+                last_sign_in: NOW,
+            }],
+        })
+    );
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_person_access",
+            json!({"id": ann, "role": "operator", "groups": null})
         )
     );
 }
