@@ -44,6 +44,7 @@ flowchart LR
 | Example connector for a TCP line protocol | Python | `connectors/python-example` |
 | Example connector for MQTT | Rust | `connectors/mqtt-example` |
 | Example connector for BLE: a gateway with BlueZ, or a Zephyr board as the radio | Rust | `connectors/ble-gateway` |
+| Phone gateway library for Android apps, with an example app ([guide](connectors/phone/README.md)) | Java | `connectors/phone` |
 | Zephyr gateway's radio, a BLE GATT client that relays to the gateway program | C | `gateways/zephyr` |
 | Example transport and connector for a serial link ([guide](docs/custom-protocol.md)) | C, Python | `agent/examples/serial`, `connectors/serial-example` |
 | Connector conformance suite, the tests every connector must pass | Rust | `connectors/conformance` |
@@ -66,7 +67,7 @@ Agents for more platforms, more transports, roles and a web interface are planne
 - [Rust agent guide](agent/rust/README.md): use the agent in a Rust firmware.
 - [Server design](design/server/v1.2.md): how flags are resolved, signed and delivered.
 - [Rust design](design/rust/v1.md): the client crate for the operator API, which `iof` uses.
-- [BLE design](design/ble/v1.md): carrying flag sets and reports to devices with no IP through a gateway.
+- [BLE design](design/ble/v1.1.md): carrying flag sets and reports to devices with no IP through a gateway.
 - [Roles design](design/roles/v1.md): viewer, operator and admin, limited to device groups or not, and sign-in for people.
 - [Web UI design](design/ui/v1.md): the pages `iof-server` serves under `/ui`, OIDC sign-in, and changing flags with confirmation.
 - [Connector conformance suite](connectors/conformance/README.md): how to test a connector, and the adapter it ships for the tests.

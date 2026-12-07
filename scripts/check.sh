@@ -19,8 +19,9 @@
 # app on QEMU when an ESP-IDF is present), server (the Rust code under server/
 # and its dependencies' licences), conformance (the connector conformance suite),
 # earlier-connectors (each release's connector tests against the current server),
-# python-example (the Python example connectors) and mqtt-example, ble-gateway (the BLE gateway
-# connector), image (the server image, the
+# python-example (the Python example connectors), mqtt-example, ble-gateway (the BLE gateway
+# connector), phone (the phone gateway library, and its example app when an Android SDK is
+# present), image (the server image, the
 # release archive and the install and connector guides when Docker is running), leshan
 # (the Leshan connector) and end-to-end (the end-to-end tests when a Zephyr workspace is
 # present). scripts/check-paths.txt lists the files each part reads, from which
@@ -34,7 +35,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-parts=(docs protocol core rust-agent zephyr esp-idf server conformance earlier-connectors python-example mqtt-example ble-gateway image leshan end-to-end)
+parts=(docs protocol core rust-agent zephyr esp-idf server conformance earlier-connectors python-example mqtt-example ble-gateway phone image leshan end-to-end)
 if [ "${1:-}" = --list ] && [ $# -eq 1 ]; then
   printf '%s\n' "${parts[@]}"
   exit 0
@@ -299,6 +300,28 @@ check_ble_gateway() {
   )
 }
 
+# The phone gateway library, with Leshan's Maven wrapper and JDK, which connectors/phone links
+# to. Its tests run it against emulated GATT peers, with no phone, and through the
+# conformance suite against iof-server (IOF-82). Then its Android binding and example app,
+# built into an APK when ANDROID_HOME names an Android SDK, and always in CI, where the
+# Check job's runner has one.
+check_phone() {
+  (
+    cd connectors/phone
+    check_jdk connectors/phone
+    ../../scripts/fetch-maven.sh .
+    ./mvnw --batch-mode --no-transfer-progress verify
+    if [ -n "${ANDROID_HOME:-}" ]; then
+      example/build-apk.sh
+    elif [ -n "${CI:-}" ]; then
+      echo "ANDROID_HOME is not set, so CI would not build the phone gateway's Android code (see scripts/check.sh)" >&2
+      exit 1
+    else
+      echo "Phone gateway's Android binding and example app not built: ANDROID_HOME is not set"
+    fi
+  )
+}
+
 # The server image, built from the Dockerfile and run as an operator runs it, the
 # release archive scripts/release-build.sh packs from the same build, and the install and
 # connector guides, followed on a clean machine with that archive. They need
@@ -317,6 +340,22 @@ check_image() {
   fi
 }
 
+# check_jdk <directory>: in that directory, the JDK that JAVA_HOME or PATH names is the release
+# its .java-version pins.
+check_jdk() {
+  local want java have
+  want="$(sed 's/+.*//' .java-version)"
+  java="${JAVA_HOME:+$JAVA_HOME/bin/}java"
+  have="$("$java" -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java\.version = //p')"
+  case "$have" in
+    "$want" | "$want".*) ;;
+    *)
+      echo "$1: the JDK is ${have:-missing} ($java), but .java-version pins $want" >&2
+      exit 1
+      ;;
+  esac
+}
+
 # The reference connector for Leshan, with the Maven its wrapper pins, on the JDK release
 # connectors/leshan/.java-version names. CI installs that Temurin build; here, the JDK that
 # JAVA_HOME or PATH names (the one the wrapper runs) must be the same release, from any vendor.
@@ -326,16 +365,7 @@ check_leshan() {
   scripts/test-fetch-maven.sh
   (
     cd connectors/leshan
-    want="$(sed 's/+.*//' .java-version)"
-    java="${JAVA_HOME:+$JAVA_HOME/bin/}java"
-    have="$("$java" -XshowSettings:properties -version 2>&1 | sed -n 's/^ *java\.version = //p')"
-    case "$have" in
-      "$want" | "$want".*) ;;
-      *)
-        echo "connectors/leshan: the JDK is ${have:-missing} ($java), but .java-version pins $want" >&2
-        exit 1
-        ;;
-    esac
+    check_jdk connectors/leshan
     ../../scripts/fetch-maven.sh .
     ./mvnw --batch-mode --no-transfer-progress verify
     # The release profile (sources, javadoc, signing) is what a release publishes; build it with

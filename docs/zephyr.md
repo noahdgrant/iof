@@ -121,7 +121,7 @@ On the server side, the integrator attaches IoF's [Leshan connector](../connecto
 
 ## 6. Or connect it over BLE
 
-A device with no IP connection reaches IoF through a gateway in radio range. The BLE transport, in [`iof/ble.h`](../agent/zephyr/include/iof/ble.h), adds one GATT service to your application's own Bluetooth stack; the [BLE design](../design/ble/v1.md) gives the service. Set `CONFIG_BT_PERIPHERAL=y` and `CONFIG_IOF_BLE=y`, and set `CONFIG_IOF_BLE_REPORT_SIZE`, the largest report the transport sends. Your application:
+A device with no IP connection reaches IoF through a gateway in radio range. The BLE transport, in [`iof/ble.h`](../agent/zephyr/include/iof/ble.h), adds one GATT service to your application's own Bluetooth stack; the [BLE design](../design/ble/v1.1.md) gives the service. Set `CONFIG_BT_PERIPHERAL=y` and `CONFIG_IOF_BLE=y`, and set `CONFIG_IOF_BLE_REPORT_SIZE`, the largest report the transport sends. Your application:
 
 - calls `bt_enable`, then `iof_ble_init` with the device ID it gave `iof_init`;
 - calls `iof_ble_advertise` with advertising parameters of its own when its policy says the device should reach IoF. A gateway that sees the advertisement connects, and the device sends its pending report, or a message of no bytes when it has none. That is how often a flag change can reach it, so it is the same trade of battery against delay as the LwM2M update period;
