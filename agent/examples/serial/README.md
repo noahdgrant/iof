@@ -14,7 +14,7 @@ The application includes `serial.c` and `serial_frame.c` in its build, sets `IOF
 ## What the transport does
 
 - It sends HELLO, and each ACK is server contact (`iof_core_contact()`).
-- It calls `iof_core_tick()` each time round its send loop, with the link up or down, so a device that loses contact reverts its flags on trial (IOF-32).
+- It does not call `iof_core_tick()`: the Zephyr package does, with the link up or down, so a device that loses contact reverts its flags on trial (IOF-32).
 - It sends CHECKIN every `checkin_period_s`, so a flag change reaches the device at its next check-in at the latest.
 - It sends the report `iof_serial_report_send()` took as REPORT, and calls `iof_core_report_delivered()` when the ACK comes. When it does not come within `ack_timeout_ms`, the report stays pending for the next call.
 - It gives each SET to `iof_core_receive()`. A set bigger than `IOF_SERIAL_RECEIVE_SIZE` is dropped like a damaged frame, and the next check-in offers it again.

@@ -1,0 +1,11 @@
+common:
+  platform_allow: native_sim
+  integration_platforms:
+    - native_sim
+  tags: iof
+tests:
+  iof.zephyr.tick: {}
+  # The shortest save interval there is: the tick comes more often than once a second.
+  iof.zephyr.tick.save_every_second:
+    extra_configs:
+      - CONFIG_IOF_CONTACT_SAVE_S=1

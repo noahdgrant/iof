@@ -21,9 +21,7 @@ struct iof_serial_config {
 	/* The device ID the firmware gives the agent; the HELLO frame names it. */
 	const char *device_id;
 	/* A check-in with nothing to report goes this often, in seconds: the longest a flag
-	 * change waits to reach the device. Above 0, and in a build with a limit on time
-	 * without server contact, shorter than CONFIG_IOF_CONTACT_SAVE_S: the transport
-	 * calls iof_core_tick once a check-in, and that call saves the count. */
+	 * change waits to reach the device. Above 0. */
 	uint32_t checkin_period_s;
 	/* How long to wait for the connector's ACK of a frame before the device sends the
 	 * next, in milliseconds. Above 0. */
@@ -36,8 +34,8 @@ enum { IOF_SERIAL_ERR_BUSY = -5 };
 /* Starts the transport on two threads of its own, after iof_init succeeded. The first
  * thing it sends is HELLO, and its ACK is the first server contact (iof_core_contact).
  * Every ACK after it is another. A flag set the connector sends is given to the core
- * (iof_core_receive) on the receive thread, so the firmware's flag callbacks run there. A
- * flag reverted for lost contact calls them on the send thread (iof_core_tick).
+ * (iof_core_receive) on the receive thread, so the firmware's flag callbacks run there. The
+ * transport does not tick the core: the Zephyr platform layer does (iof/zephyr.h).
  *
  * Returns 0; -EINVAL for a config with no UART, an empty or too long device ID or a zero
  * period or timeout; -ENODEV when the UART is not ready; or the UART's own error. */

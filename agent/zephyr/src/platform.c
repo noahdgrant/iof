@@ -1,5 +1,6 @@
 #include "iof/zephyr.h"
 
+#include "iof/core.h"
 #include "iof/iof.h"
 
 #include <errno.h>
@@ -10,6 +11,7 @@
 #include <zephyr/drivers/flash.h>
 #include <zephyr/drivers/hwinfo.h>
 #include <zephyr/fs/nvs.h>
+#include <zephyr/init.h>
 #include <zephyr/kernel.h>
 #include <zephyr/storage/flash_map.h>
 #include <zephyr/sys/util.h>
@@ -181,6 +183,27 @@ static bool in_interrupt(void *ctx)
 	ARG_UNUSED(ctx);
 	return k_is_in_isr();
 }
+
+#ifdef IOF_CONTACT_LIMIT_S
+/* Half the save interval, so that the count is saved about that often. It runs from boot
+ * on the system work queue, as the transports' flag set checks do, and does nothing
+ * until iof_init succeeds, so no transport or firmware has to call it (IOF-32, IOF-93). */
+#define TICK_PERIOD K_MSEC((int64_t)CONFIG_IOF_CONTACT_SAVE_S * MSEC_PER_SEC / 2)
+
+static void tick(struct k_work *work)
+{
+	iof_core_tick();
+	(void)k_work_schedule(k_work_delayable_from_work(work), TICK_PERIOD);
+}
+static K_WORK_DELAYABLE_DEFINE(tick_work, tick);
+
+static int start_tick(void)
+{
+	(void)k_work_schedule(&tick_work, TICK_PERIOD);
+	return 0;
+}
+SYS_INIT(start_tick, APPLICATION, CONFIG_APPLICATION_INIT_PRIORITY);
+#endif
 
 /* Mounts NVS on the partition, one erase page per sector. Sets the largest record. */
 static int mount_store(struct nvs_fs *nvs, size_t *record_max)

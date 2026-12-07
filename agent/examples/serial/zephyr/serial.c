@@ -170,9 +170,6 @@ static void tx_main(void *a, void *b, void *c)
 	ARG_UNUSED(b);
 	ARG_UNUSED(c);
 	while (true) {
-		/* The Zephyr platform layer does not tick the core. First in the loop, so that
-		 * it runs while the link is dead and only HELLO is tried. */
-		iof_core_tick();
 		if (hello_needed) {
 			if (!send_frame(FRAME_HELLO, (const uint8_t *)config.device_id,
 					strlen(config.device_id))) {

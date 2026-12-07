@@ -27,7 +27,7 @@ The calls the transport makes into the agent core, and the rules for each, are i
 
 - gives each whole flag set to the core, and lets the report carry the result;
 - calls the core for server contact whenever your protocol says the device server was reached;
-- calls `iof_core_tick()` at intervals when the platform does not, with the link up or down, or lost contact never reverts a flag (IOF-32). A repeated call is harmless, because the core counts time from the uptime;
+- calls `iof_core_tick()` at intervals when the platform does not, with the link up or down, or lost contact never reverts a flag (IOF-32). A repeated call is harmless, because the core counts time from the uptime. A Zephyr transport need not call it, because the [Zephyr package does](zephyr.md#4-declare-flags-start-the-agent-and-read-a-flag);
 - takes the pending report when the firmware's policy says to send it (IOF-101), sends it, and tells the core it was delivered only when the device server acknowledged it;
 - never takes a report behind the firmware's back, and never restarts the device (IOF-86).
 
