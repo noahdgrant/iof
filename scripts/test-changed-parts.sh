@@ -67,7 +67,8 @@ case_ leshan $'leshan\nend-to-end' connectors/leshan/src/main/java/dev/iof/conne
 # A manifest carries the release version, which the docs part checks.
 case_ manifest $'docs\nleshan\nend-to-end' connectors/leshan/pom.xml
 case_ documents-only 'docs' research/notes.md README.md
-case_ python-example $'conformance\npython-example' connectors/python-example/adapter.py
+case_ python-example $'conformance\npython-example\nend-to-end' connectors/python-example/adapter.py
+case_ serial-example $'conformance\npython-example\nend-to-end' connectors/serial-example/adapter.py
 case_ server $'server\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nimage\nend-to-end' \
   server/iof-server/src/main.rs
 case_ fuzz-target $'core\nzephyr\nend-to-end\nfuzz' agent/fuzz/flag_set_fuzz.c
@@ -77,6 +78,7 @@ case_ agent-core $'core\nrust-agent\nzephyr\nend-to-end\nfuzz' agent/core/src/io
 case_ doc-links 'docs' scripts/doc-links.py
 # scripts/check-zephyr.sh builds the end-to-end device for the board of the hardware tests.
 case_ end-to-end-device $'zephyr\nend-to-end' tests/end-to-end/device/prj.conf
+case_ end-to-end-serial-device $'zephyr\nend-to-end' tests/end-to-end/serial-device/prj.conf
 # The end-to-end tests on native_sim and on the board share their library.
 case_ end-to-end-lib $'docs\nend-to-end' scripts/end-to-end-lib.sh
 worktree worktree $'docs\nprotocol\nleshan\nend-to-end' README.md scripts/test-check-schema.sh \

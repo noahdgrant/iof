@@ -14,11 +14,14 @@
 # later. Leshan must have seen the device register on that LwM2M version in Queue Mode, and
 # a registration update after the change.
 #
-# For each version a first case drops nothing and counts the datagrams the device and
-# Leshan exchanged until it passed. Then one case for each of them drops that datagram,
-# once, on its way through the relay in front of Leshan, and must pass the same way. How
-# many datagrams a run exchanges depends on timing, so a case that passes before its
-# datagram comes runs again, and one that never sees it fails the test.
+# For each version a few first cases drop nothing and count the datagrams the device and
+# Leshan exchanged until it passed, and the fewest counts. Then one case for each of them
+# drops that datagram, once, on its way through the relay in front of Leshan, and must pass
+# the same way. How many datagrams a run exchanges depends on timing: a quick run exchanges
+# the number `least` gives its version below, and a slow one a few more. A case that passes
+# before its datagram comes runs again. A datagram up to `least` that never comes fails the
+# test, and one above it is skipped, with those after it (drop_each_datagram in
+# scripts/end-to-end-lib.sh).
 #
 # Needs ZEPHYR_BASE (a Zephyr 4.3 workspace, see scripts/zephyr-workspace.sh), cargo, the
 # JDK connectors/leshan/.java-version names, and python3. Logs of a failed case are shown.
@@ -32,8 +35,11 @@ versions=("$@")
 object_id=32769
 # How long one case may take to pass, in seconds.
 case_limit=90
-# How many times a case runs before a datagram it never saw fails the test.
+# How many cases count the datagrams, and how many times a case runs for its datagram.
 attempts=3
+# The datagrams every run of a version exchanges before it passes. A change to what the
+# device and Leshan say to each other changes it.
+declare -A least=([1.0]=16 [1.1]=14)
 out="$(mktemp -d)"
 pids=()
 stop_all() {
@@ -119,20 +125,5 @@ run_case() {
 }
 
 for version in "${versions[@]}"; do
-  run_case "$out/v$version-drop0" "$version" 0
-  count="$(cat "$out/v$version-drop0/carried")"
-  echo "PASS LwM2M $version, nothing dropped: $count datagrams"
-  for drop in $(seq 1 "$count"); do
-    dropped=""
-    for attempt in $(seq 1 "$attempts"); do
-      dir="$out/v$version-drop$drop-$attempt"
-      run_case "$dir" "$version" "$drop"
-      dropped="$(grep -m1 DROPPED "$dir/leshan.log" | sed 's/^relay: //; s/ DROPPED$//')" || true
-      [ -z "$dropped" ] || break
-      echo "AGAIN LwM2M $version, dropping datagram $drop: the case passed before it came"
-    done
-    [ -n "$dropped" ] ||
-      fail "LwM2M $version, dropping datagram $drop: it never came in $attempts runs"
-    echo "PASS LwM2M $version, dropping $dropped"
-  done
+  drop_each_datagram "$version" "${least[$version]}"
 done

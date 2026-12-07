@@ -1,0 +1,12 @@
+/* The link is the second pseudo terminal UART: the device prints its path, and the
+ * connector, or a relay in front of it, opens it. */
+&uart1 {
+	status = "okay";
+};
+
+/ {
+	chosen {
+		iof,partition = &storage_partition;
+		iof,serial = &uart1;
+	};
+};

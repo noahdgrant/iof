@@ -10,15 +10,15 @@
 #
 # The parts, in order: docs (documents agree: every requirement ID a document cites
 # exists, every relative link resolves, the README links approved versions; with the
-# agent skills, the guides' reader, the release notes' footprint table, the release tag and the release
-# version of every manifest), protocol (the protocol vectors
+# agent skills, the guides' reader, the release notes' footprint table, the release tag, the release
+# version of every manifest and the end-to-end test's drop loop), protocol (the protocol vectors
 # match the schema), core (the C agent core has no Zephyr, its calls match the newest
 # protocol design, and it builds and tests on Linux and on NuttX's simulator), rust-agent (the Rust bindings to the core and
 # their Embassy example), zephyr (the Zephyr package and the agent's
 # flash and RAM when a Zephyr workspace is present), server (the Rust code under server/
 # and its dependencies' licences), conformance (the connector conformance suite),
 # earlier-connectors (each release's connector tests against the current server),
-# python-example and mqtt-example (the example connectors), ble-gateway (the BLE gateway
+# python-example (the Python example connectors) and mqtt-example, ble-gateway (the BLE gateway
 # connector), image (the server image, the
 # release archive and the install and connector guides when Docker is running), leshan
 # (the Leshan connector) and end-to-end (the end-to-end test when a Zephyr workspace is
@@ -94,6 +94,9 @@ check_docs() {
   scripts/test-publish-crates.sh
   # How it publishes the Leshan connector to Maven Central.
   scripts/test-publish-maven.sh
+  # Which datagrams the end-to-end test must drop and which it may skip. It needs no Zephyr,
+  # so it is here and not in the end-to-end part, which does.
+  scripts/test-end-to-end-drops.sh
 }
 
 # The protocol vectors match the schema.
@@ -224,10 +227,11 @@ check_earlier_connectors() {
   fi
 }
 
-# The Python example connector's own tests, against a fake IoF. The conformance suite's
-# tests above run it against iof-server.
+# The Python example connectors' own tests, the TCP line protocol's and the serial link's,
+# against a fake IoF. The conformance suite's tests above run them against iof-server.
 check_python_example() {
   (cd connectors/python-example && python3 -m unittest)
+  (cd connectors/serial-example && python3 -m unittest)
 }
 
 # The MQTT example connector, its own Cargo workspace on the same toolchain. Its test that
@@ -330,7 +334,7 @@ check_leshan() {
 # The end-to-end tests: the agent on native_sim, the Leshan connector and the server, on
 # LwM2M 1.0 and 1.1, dropping each message in turn (IOF-47, IOF-49); then the agent, the
 # BLE gateway and the server, with a simulated gateway board (IOF-82, IOF-83); then the
-# BLE device and the Zephyr gateway over BabbleSim's simulated radio (IOF-142, IOF-143). It needs a Zephyr
+# BLE device and the Zephyr gateway over BabbleSim's simulated radio (IOF-142, IOF-143); then the serial example, dropping and damaging each frame in turn (IOF-82, IOF-83). It needs a Zephyr
 # workspace as the Zephyr package does. CI runs it in its own job, the End to end job in
 # .github/workflows/check.yml, and the Check job does not run this part. Anywhere else in
 # CI, a missing workspace fails.
@@ -339,6 +343,8 @@ check_end_to_end() {
     scripts/test-end-to-end.sh
     scripts/test-ble-end-to-end.sh
     scripts/test-ble-radio.sh
+    # The serial example's transport and connector, over an emulated link (IOF-82, IOF-83).
+    scripts/test-end-to-end-serial.sh
   elif [ -n "${CI:-}" ]; then
     echo "ZEPHYR_BASE is not set, so CI would not run the end-to-end test (see scripts/check.sh)" >&2
     exit 1

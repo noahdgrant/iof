@@ -176,6 +176,21 @@ fn python_example_connector_passes() {
     assert_eq!(output.status.code(), Some(0));
 }
 
+/// The serial example connector, over framed bytes on a pty pair, passes every check through
+/// the adapter it ships, against an unchanged server (IOF-82, IOF-146).
+#[test]
+fn serial_example_connector_passes() {
+    let adapter = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../serial-example/adapter.py");
+    let output = suite(server(), TIME_LIMIT_MS, &[adapter.to_str().unwrap()]);
+    assert_eq!(
+        String::from_utf8_lossy(&output.stdout),
+        "pass bytes-unchanged\npass device-id\npass key-only-on-check-in\n\
+         pass refusal-not-retried\npass unavailable-retried\n",
+        "{output:?}"
+    );
+    assert_eq!(output.status.code(), Some(0));
+}
+
 #[test]
 fn changed_bytes_fail_bytes_unchanged() {
     let output = check_with_fault("change-bytes");

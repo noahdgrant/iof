@@ -43,6 +43,7 @@ flowchart LR
 | Example connector for MQTT | Rust | `connectors/mqtt-example` |
 | Example connector for BLE: a gateway with BlueZ, or a Zephyr board as the radio | Rust | `connectors/ble-gateway` |
 | Zephyr gateway's radio, a BLE GATT client that relays to the gateway program | C | `gateways/zephyr` |
+| Example transport and connector for a serial link ([guide](docs/custom-protocol.md)) | C, Python | `agent/examples/serial`, `connectors/serial-example` |
 | Connector conformance suite, the tests every connector must pass | Rust | `connectors/conformance` |
 
 Agents for more platforms, more transports, roles and a web interface are planned for after the MVP ([requirements v2](requirements/iof/v2.md)).
@@ -52,6 +53,7 @@ Agents for more platforms, more transports, roles and a web interface are planne
 - [Install guide](docs/install.md): run IoF on your own machine.
 - [Connector guide](docs/connector.md): connect your device server to IoF.
 - [Agent skills](skills/README.md): teach a coding agent to operate IoF, add the agent to firmware or write a connector.
+- [Custom protocol guide](docs/custom-protocol.md): carry IoF over a protocol of your own, with a worked example over a serial link.
 - [Release guide](docs/release.md): how a release is made, with release-please.
 - [Hardware tests guide](docs/hardware-tests.md): set up the board and its Raspberry Pi, and run the board test.
 - [Requirements v2](requirements/iof/v2.md): what IoF must do, the MVP and what follows it.
