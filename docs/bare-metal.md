@@ -2,6 +2,8 @@
 
 This guide is for the firmware developer who runs the IoF agent from a main loop, with no RTOS (IOF-148). It says what the firmware gives the agent, when to call it, how long a call can take and what an interrupt may do. The [platforms design](../design/platforms/v1.3.md) says why.
 
+[`samples/baremetal/serial`](../samples/baremetal/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on.
+
 [`agent/ports/baremetal/examples/stm32l476`](../agent/ports/baremetal/examples/stm32l476) is a complete main loop on the STM32L476 Discovery kit with ST's HAL. It is also the application of the agent's [crash and power-cut tests](hardware-tests.md) on that board, so its flag set is unsigned and its signature check accepts everything. A product must not copy that part.
 
 ## What the firmware gives the agent
