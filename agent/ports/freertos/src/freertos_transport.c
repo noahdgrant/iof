@@ -25,7 +25,7 @@ static const struct iof_freertos_link *the_link;
 static bool started;
 
 static StaticTask_t task_storage;
-static StackType_t task_stack[IOF_FREERTOS_TASK_STACK_WORDS];
+static StackType_t task_stack[IOF_FREERTOS_TASK_STACK_WORDS] __attribute__((aligned(16)));
 static StaticMessageBuffer_t message_storage;
 static uint8_t message_bytes[MESSAGE_STORAGE];
 static MessageBufferHandle_t messages;

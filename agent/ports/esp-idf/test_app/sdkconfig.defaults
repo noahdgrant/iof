@@ -1,0 +1,26 @@
+# The test's build settings: the values IoF has no default for. The target is set on the
+# command line (scripts/check-esp-idf.sh).
+CONFIG_IOF_FLAGS_HEADER="test_flags.h"
+CONFIG_IOF_RETAINED_SIZE=64
+CONFIG_IOF_STORE_RECORD_MAX=269
+CONFIG_IOF_RECEIVE_BUFFER_SIZE=512
+CONFIG_IOF_SET_SLOT_SIZE=256
+CONFIG_IOF_SET_PIECE_SIZE=64
+# Long enough that a person has time to cut a board's power before a flag reverts for
+# lost contact.
+CONFIG_IOF_CONTACT_LIMIT_S=3600
+CONFIG_IOF_CONTACT_SAVE_S=600
+CONFIG_IOF_TRANSPORT_TASK_STACK=8192
+CONFIG_IOF_TRANSPORT_TICK_S=1
+CONFIG_IOF_REPORT_SIZE=256
+# The agent's start checks a signature on the main task.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# A hang ends in a reset, as the test's last stage needs.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=5
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU0=n
+CONFIG_ESP_TASK_WDT_CHECK_IDLE_TASK_CPU1=n
+# The panic handler reboots (the default), which the crash test reads as a crash.
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y

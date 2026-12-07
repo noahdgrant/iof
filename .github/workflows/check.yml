@@ -40,7 +40,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # The parts of scripts/check.sh this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. The Rust agent, Zephyr, Image
+      # (scripts/changed-parts.sh); a push runs every part. The Rust agent, Zephyr, ESP-IDF, Image
       # and End to end jobs run their own parts, and Fuzz is a workflow of its own. With no part
       # left, the steps below are skipped and the job still reports, so it can be required.
       - name: Changed parts
@@ -52,7 +52,7 @@ jobs:
           check=""
           for part in $parts; do
             case "$part" in
-              rust-agent | zephyr | image | end-to-end | fuzz) ;;
+              rust-agent | zephyr | esp-idf | image | end-to-end | fuzz) ;;
               *) check="$check $part" ;;
             esac
           done
@@ -196,6 +196,40 @@ jobs:
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
           scripts/check-zephyr.sh
           scripts/test-footprint.sh
+
+  # The ESP-IDF layer, built as a component into a test app and run on QEMU for the ESP32
+  # (the esp-idf part of scripts/check.sh). Espressif's image v5.4.2, by digest.
+  esp-idf:
+    name: ESP-IDF
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: espressif/idf@sha256:4317595a911886e04cbc6d731315d5fc2918e510b6733fc7d03381ab2d270082
+      options: --entrypoint /bin/bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The parts of the checks this change request runs, from the files it changes
+      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
+      # reports, so the job can be required.
+      - name: Changed parts
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          parts="$(scripts/changed-parts.sh "$BASE")"
+          echo "Parts to check: ${parts//$'\n'/ }"
+          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
+      - name: Check the ESP-IDF layer
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf ')
+        run: |
+          # The libraries Espressif's QEMU needs, which the image does not carry.
+          apt-get update
+          apt-get install -y --no-install-recommends \
+            libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+          export IDF_PATH=/opt/esp/idf
+          scripts/check.sh esp-idf
 
   end-to-end:
     name: End to end

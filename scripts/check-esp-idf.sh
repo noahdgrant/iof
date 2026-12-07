@@ -1,0 +1,173 @@
+#!/usr/bin/env bash
+# Builds the agent as an ESP-IDF component and runs its tests on QEMU for the ESP32, which
+# needs no board (IOF-61; design: esp-idf v1):
+# - agent/ports/esp-idf/test_app, the agent on the ESP-IDF layer: boots ended by a panic,
+#   the task watchdog, esp_restart and a power cut, which here is stopping QEMU and
+#   starting it again on the same flash;
+# - agent/ports/esp-idf/core_test_app, the core's own tests, one build each.
+# Each prints TEST PASSED or TEST FAILED.
+# Before them, builds that must fail, one per setting the component refuses (IOF-31,
+# IOF-106, IOF-130), a build that never reverts for lost contact, and builds for chips
+# unlike the ESP32: RISC-V, with RTC memory (ESP32-C3) and without (ESP32-C2).
+# It needs an ESP-IDF 5.3 or later, which IDF_PATH names, with its tools installed
+# (`install.sh esp32,esp32c2,esp32c3`); the QEMU for the ESP32 is installed here when missing.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+if [ -z "${IDF_PATH:-}" ] || [ ! -f "$IDF_PATH/export.sh" ]; then
+  echo "scripts/check-esp-idf.sh: set IDF_PATH to an ESP-IDF checkout with its tools installed" >&2
+  exit 2
+fi
+timeout_s="${IOF_ESP_IDF_TIMEOUT_S:-300}"
+apps="$PWD/agent/ports/esp-idf"
+work="$(mktemp -d)"
+qemu_pid=""
+stop_qemu() {
+  [ -z "$qemu_pid" ] || kill "$qemu_pid" 2>/dev/null || true
+  [ -z "$qemu_pid" ] || wait "$qemu_pid" 2>/dev/null || true
+  qemu_pid=""
+}
+cleanup() {
+  stop_qemu
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+# shellcheck disable=SC1091 # ESP-IDF's own script
+. "$IDF_PATH/export.sh" >/dev/null
+if ! command -v qemu-system-xtensa >/dev/null; then
+  python3 "$IDF_PATH/tools/idf_tools.py" install qemu-xtensa
+  # shellcheck disable=SC1091
+  . "$IDF_PATH/export.sh" >/dev/null
+fi
+
+# build <app> [idf.py settings...]: builds it outside the repository, with its own
+# settings file, and makes one flash image: the bootloader, the partition table and the
+# app, filled to 4 MB.
+build() {
+  local app="$1" dir="$work/$1"
+  shift
+  local defaults="$apps/$app/sdkconfig.defaults"
+  [ ! -f "$apps/$app/sdkconfig.qemu" ] || defaults="$defaults;$apps/$app/sdkconfig.qemu"
+  local idf=(idf.py -C "$apps/$app" -B "$dir" -D "SDKCONFIG=$dir.sdkconfig"
+    -D "SDKCONFIG_DEFAULTS=$defaults" -D IDF_TARGET=esp32 "$@")
+  "${idf[@]}" build >"$work/build.log" 2>&1 || {
+    # The link command is one very long line.
+    cut -c1-300 "$work/build.log" >&2
+    echo "scripts/check-esp-idf.sh: $app did not build" >&2
+    exit 1
+  }
+  (cd "$dir" && esptool.py --chip esp32 merge_bin --fill-flash-size 4MB \
+    -o "$work/flash.bin" "@flash_args" >/dev/null)
+}
+
+# boot <line> <what> [qemu settings...]: starts QEMU on the flash image, which keeps what the app writes, and
+# stops it once the app prints <line>. Fails, showing the log, if it prints TEST FAILED or
+# halts first, or never prints it.
+boot() {
+  local want="$1" what="$2"
+  shift 2
+  : >"$work/log"
+  qemu-system-xtensa -nographic -machine esp32 \
+    -drive "file=$work/flash.bin,if=mtd,format=raw" "$@" </dev/null >"$work/log" 2>&1 &
+  qemu_pid=$!
+  # The app never ends, so stop at the verdict it prints.
+  local waited
+  for ((waited = 0; waited < timeout_s; waited++)); do
+    if grep -aq "^$want\|^TEST FAILED\|CPU halted" "$work/log"; then break; fi
+    kill -0 "$qemu_pid" 2>/dev/null || break
+    sleep 1
+  done
+  stop_qemu
+  cat "$work/log"
+  if ! grep -aq "^$want" "$work/log"; then
+    echo "scripts/check-esp-idf.sh: $what did not print $want (see the log above)" >&2
+    exit 1
+  fi
+}
+
+# configure_with <setting to drop or set>...: test_app's settings less each CONFIG_X named
+# and plus each CONFIG_X=v given, then idf.py build in one folder, so each build after the
+# first compiles only what changed.
+configure_with() {
+  local conf="$work/settings.defaults"
+  cp "$apps/test_app/sdkconfig.defaults" "$conf"
+  while [ $# -gt 0 ]; do
+    sed -i "/^${1%%=*}=/d" "$conf"
+    case $1 in *=*) echo "$1" >>"$conf" ;; esac
+    shift
+  done
+  rm -f "$work/settings.sdkconfig"
+  idf.py -C "$apps/test_app" -B "$work/settings" -D "SDKCONFIG=$work/settings.sdkconfig" \
+    -D "SDKCONFIG_DEFAULTS=$conf" -D IDF_TARGET=esp32 build >"$work/build.log" 2>&1
+}
+
+# must_fail <message> <setting>...: passes when the build fails with <message>.
+must_fail() {
+  local message="$1"
+  shift
+  if configure_with "$@"; then
+    echo "scripts/check-esp-idf.sh: built with $*, but should fail with: $message" >&2
+    exit 1
+  fi
+  # CMake wraps a long message over several lines.
+  if ! tr -s ' \n' '  ' <"$work/build.log" | grep -qF -- "$message"; then
+    cut -c1-300 "$work/build.log" >&2
+    echo "scripts/check-esp-idf.sh: the build with $* failed without: $message" >&2
+    exit 1
+  fi
+  echo "PASS the build with $* is refused"
+}
+
+configure_with CONFIG_IOF_CONTACT_LIMIT_NEVER=y CONFIG_IOF_CONTACT_LIMIT_S \
+  CONFIG_IOF_CONTACT_SAVE_S || {
+  cut -c1-300 "$work/build.log" >&2
+  echo "scripts/check-esp-idf.sh: did not build with CONFIG_IOF_CONTACT_LIMIT_NEVER" >&2
+  exit 1
+}
+echo "PASS the build that never reverts for lost contact"
+for setting in IOF_RETAINED_SIZE IOF_STORE_RECORD_MAX IOF_RECEIVE_BUFFER_SIZE \
+  IOF_SET_SLOT_SIZE IOF_SET_PIECE_SIZE IOF_TRANSPORT_TASK_STACK IOF_TRANSPORT_TICK_S \
+  IOF_REPORT_SIZE IOF_CONTACT_LIMIT_S IOF_CONTACT_SAVE_S; do
+  must_fail "Set CONFIG_$setting to a whole number above 0" "CONFIG_$setting"
+done
+must_fail "Set CONFIG_IOF_CONTACT_LIMIT_S to a whole number above 0" CONFIG_IOF_CONTACT_LIMIT_S=0
+must_fail "Set CONFIG_IOF_FLAGS_HEADER to the firmware's flag header" CONFIG_IOF_FLAGS_HEADER
+must_fail "Set CONFIG_IOF_RETAINED_SIZE to a multiple of 4" CONFIG_IOF_RETAINED_SIZE=66
+must_fail "IOF_CONTACT_SAVE_S must be shorter than IOF_CONTACT_LIMIT_S" \
+  CONFIG_IOF_CONTACT_SAVE_S=3600
+must_fail "undefined reference to \`iof_app_restart_pending'" \
+  'CONFIG_IOF_FLAGS_HEADER="restart_flags.h"'
+
+# The read marks and the crash must be where a reset keeps them, which each chip's memory
+# decides.
+for chip_section in esp32c2:.noinit esp32c3:.rtc_noinit; do
+  chip="${chip_section%:*}" section="${chip_section#*:}" dir="$work/${chip_section%:*}"
+  idf.py -C "$apps/test_app" -B "$dir" -D "SDKCONFIG=$dir.sdkconfig" \
+    -D "SDKCONFIG_DEFAULTS=$apps/test_app/sdkconfig.defaults" -D "IDF_TARGET=$chip" build \
+    >"$work/build.log" 2>&1 || {
+    cut -c1-300 "$work/build.log" >&2
+    echo "scripts/check-esp-idf.sh: test_app did not build for $chip" >&2
+    exit 1
+  }
+  symbols="$(riscv32-esp-elf-objdump -t "$dir/iof_esp_idf_test.elf")"
+  for symbol in iof_retained crash_pending; do
+    grep -Eq "[[:space:]]${section//./\\.}[[:space:]].*[[:space:]]$symbol(\.[0-9]+)?$" <<<"$symbols" || {
+      grep -w "$symbol" <<<"$symbols" >&2 || true
+      echo "scripts/check-esp-idf.sh: on $chip, $symbol is not in $section" >&2
+      exit 1
+    }
+  done
+  echo "PASS the build for $chip"
+done
+
+build test_app
+boot "CUT THE POWER" test_app
+boot "TEST PASSED" "test_app after the power cut"
+
+for test in platform read_before_init firmware_interface state report flag_set store \
+  flag_set_vector; do
+  build core_test_app -D "IOF_CORE_TEST=$test"
+  # With 4 MB of external RAM, for the tests' large buffers.
+  boot "TEST PASSED" "the core's ${test}_test" -m 4M
+done
+echo "ESP-IDF: the agent's tests passed on QEMU"

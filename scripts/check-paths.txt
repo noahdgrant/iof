@@ -21,7 +21,7 @@ none ^\.nightshift/nightshift\.toml$
 docs \.md$
 docs ^LICENSE$
 docs ^agent/core/include/iof/(core|key|flags|iof|platform)\.h$
-docs ^agent/ports/(chip/include/iof/chip|freertos/include/iof/freertos|threadx/include/iof/threadx|baremetal/include/iof/baremetal)\.h$
+docs ^agent/ports/(chip/include/iof/chip|freertos/include/iof/freertos|threadx/include/iof/threadx|baremetal/include/iof/baremetal|esp-idf/iof/include/iof/esp_idf)\.h$
 docs ^agent/ports/freertos/examples/stm32l476/src/chip_stm32l476\.c$
 docs ^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
 docs ^agent/examples/serial/(include/iof/serial_frame|zephyr/serial)\.h$
@@ -79,6 +79,13 @@ zephyr ^tests/end-to-end/(device|serial-device)/
 zephyr ^tests/signing-time/
 zephyr ^tests/board-crash/
 zephyr ^scripts/(check-zephyr|board-lib|footprint|test-footprint|zephyr-workspace)\.sh$
+
+# The component builds the core, the chip layer and the FreeRTOS transport unchanged, and
+# its tests run the core's own, on the Linux port, against the shared vectors.
+esp-idf ^agent/(core|zcbor\.cmake)
+esp-idf ^agent/ports/(chip|freertos/(include|src)|linux|posix/include|esp-idf)/
+esp-idf ^protocol/
+esp-idf ^scripts/(test-)?check-esp-idf\.sh$
 
 server ^server/
 server ^protocol/

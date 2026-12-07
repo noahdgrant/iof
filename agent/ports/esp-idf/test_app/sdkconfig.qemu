@@ -1,0 +1,7 @@
+# Added on QEMU only (scripts/check-esp-idf.sh); a board runs on both cores with the
+# interrupt watchdog. Before ESP-IDF touches flash it stops the other core and waits for
+# it, and QEMU's second core does not always answer, so one core. And QEMU times the guest
+# by the host's clock, so on a busy host the interrupt watchdog can fire with nothing
+# wrong; the test's own watchdog stage uses the task watchdog.
+CONFIG_FREERTOS_UNICORE=y
+CONFIG_ESP_INT_WDT=n

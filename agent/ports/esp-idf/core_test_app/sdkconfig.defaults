@@ -1,0 +1,28 @@
+# The settings the core's tests are written for: the Linux test build's, as
+# agent/CMakeLists.txt sets them (IOF_TEST_CONTACT, IOF_TEST_STORAGE).
+CONFIG_IOF_FLAGS_HEADER="test_flags.h"
+CONFIG_IOF_CONTACT_LIMIT_S=60
+CONFIG_IOF_CONTACT_SAVE_S=59
+CONFIG_IOF_SET_SLOT_SIZE=256
+CONFIG_IOF_SET_PIECE_SIZE=64
+CONFIG_IOF_RECEIVE_BUFFER_SIZE=512
+# The component's own settings, which these tests do not use: they run the core on the
+# Linux port's in-memory device.
+CONFIG_IOF_RETAINED_SIZE=64
+CONFIG_IOF_STORE_RECORD_MAX=269
+CONFIG_IOF_TRANSPORT_TASK_STACK=4096
+CONFIG_IOF_TRANSPORT_TICK_S=1
+CONFIG_IOF_REPORT_SIZE=256
+# The tests run on the main task, and some hold large buffers.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768
+CONFIG_ESP_TASK_WDT_INIT=n
+# A test that crashes stops there.
+CONFIG_ESP_SYSTEM_PANIC_PRINT_HALT=y
+# Some tests hold buffers larger than the ESP32's own RAM, so their static data goes to
+# external RAM (main/linker.lf), which QEMU gives the machine (scripts/check-esp-idf.sh).
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
+# This app runs only on QEMU: one core and no interrupt watchdog, as
+# ../test_app/sdkconfig.qemu says why.
+CONFIG_FREERTOS_UNICORE=y
+CONFIG_ESP_INT_WDT=n

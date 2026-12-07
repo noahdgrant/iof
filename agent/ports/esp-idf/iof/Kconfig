@@ -1,0 +1,90 @@
+menu "IoF agent"
+
+# The int settings have no default and no range: Kconfig gives an unset int the low end
+# of its range, or 0, which would be a default. CMakeLists.txt refuses 0 instead, so a
+# firmware that leaves one unset fails to build (design: esp-idf v1).
+
+config IOF_FLAGS_HEADER
+	string "The firmware's flag header"
+	help
+	  The header that lists the firmware's flags and expands IOF_DEFINE_FLAGS
+	  (iof/flags.h), as it is named in an #include, such as "app_flags.h". The
+	  firmware adds its folder to the public include path of the iof component
+	  (see iof/esp_idf.h). There is no default.
+
+config IOF_RETAINED_SIZE
+	int "Bytes of RTC memory kept across a restart"
+	help
+	  RTC memory that keeps its contents across a software, panic or watchdog
+	  reset, for the read marks: a multiple of 4 and at least
+	  IOF_RETAINED_BYTES(number of declared flags), from iof/platform.h. A
+	  smaller size fails iof_init. The firmware developer sets it; there is no
+	  default.
+
+config IOF_STORE_RECORD_MAX
+	int "Largest record in bytes"
+	help
+	  The largest record the layer writes to NVS, as one blob. It must be at
+	  least IOF_SET_PIECE_SIZE plus 13, and the NVS partition must have room
+	  for the flag set slots (twice IOF_SET_SLOT_SIZE) and every flag's record.
+	  The firmware developer sets it; there is no default.
+
+config IOF_RECEIVE_BUFFER_SIZE
+	int "Bytes of RAM for the receive buffer"
+	help
+	  RAM that holds a flag set while the agent checks it, so it bounds the
+	  largest flag set the device takes (IOF-52). There is no default.
+
+config IOF_SET_SLOT_SIZE
+	int "Bytes of flash for each of the two flag set slots"
+	help
+	  The agent keeps the flag set it holds and the one it is saving in two
+	  slots of this size, so it bounds the largest flag set the device takes
+	  and the flash the agent uses (IOF-51). There is no default.
+
+config IOF_SET_PIECE_SIZE
+	int "Bytes of flag set in each stored record"
+	help
+	  A flag set is stored in pieces of this size, each one record that adds 13
+	  bytes. Each flag's record must fit in one piece: its name plus the
+	  firmware version plus 11 bytes. There is no default.
+
+config IOF_CONTACT_LIMIT_NEVER
+	bool "Never revert for lost contact"
+	help
+	  Trial flags never revert because the device lost contact with the
+	  server. Set this or IOF_CONTACT_LIMIT_S.
+
+if !IOF_CONTACT_LIMIT_NEVER
+
+config IOF_CONTACT_LIMIT_S
+	int "Most powered-on seconds without contact"
+	help
+	  Past this many powered-on seconds without contact, trial flags read since
+	  turning on revert. There is no default.
+
+config IOF_CONTACT_SAVE_S
+	int "Seconds between saves of powered-on time"
+	help
+	  How often powered-on time without contact is saved to flash. Must be
+	  shorter than IOF_CONTACT_LIMIT_S. There is no default.
+
+endif
+
+config IOF_TRANSPORT_TASK_STACK
+	int "Stack of the transport's task, in StackType_t units"
+	help
+	  On ESP-IDF a StackType_t is a byte. The firmware's callbacks run on this
+	  task. There is no default.
+
+config IOF_TRANSPORT_TICK_S
+	int "Seconds between the transport task's ticks"
+	help
+	  Shorter than IOF_CONTACT_SAVE_S. There is no default.
+
+config IOF_REPORT_SIZE
+	int "Bytes of RAM for a report"
+	help
+	  The largest report the transport sends. There is no default.
+
+endmenu
