@@ -115,9 +115,12 @@ check_core() {
   scripts/check-core-calls.sh
   build="$(mktemp -d)"
   trap 'rm -rf "$build"' EXIT
-  cmake -S agent -B "$build" -DCMAKE_BUILD_TYPE=Debug
-  cmake --build "$build"
-  CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build" --target test
+  # The agent, then the bare metal sample's signature check, a project of its own.
+  for source in agent samples/baremetal/serial/test; do
+    cmake -S "$source" -B "$build/$source" -DCMAKE_BUILD_TYPE=Debug
+    cmake --build "$build/$source"
+    CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build/$source" --target test
+  done
   # The agent on NuttX's simulator, with mbedTLS checking signatures.
   scripts/test-nuttx.sh
 }

@@ -48,6 +48,7 @@ Follow the [connector guide](connector.md): the one call a connector makes, what
 |---|---|---|
 | Agent transport over a Zephyr UART, and its framing | [`agent/examples/serial`](../agent/examples/serial/README.md) | C |
 | Connector for devices on serial ports, and its adapter | [`connectors/serial-example`](../connectors/serial-example/README.md) | Python |
+| The same transport for a main loop with no operating system, in a firmware that lights an LED from a flag | [`samples/baremetal/serial`](../samples/baremetal/serial/README.md) | C |
 | End-to-end test on `native_sim` | `tests/end-to-end/serial-device`, run by `scripts/test-end-to-end-serial.sh` | C, shell |
 
 Its choices, for the questions in step 1:

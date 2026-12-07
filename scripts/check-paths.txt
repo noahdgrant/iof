@@ -24,7 +24,8 @@ docs ^agent/core/include/iof/(core|key|flags|iof|platform)\.h$
 docs ^agent/ports/(chip/include/iof/chip|freertos/include/iof/freertos|threadx/include/iof/threadx|baremetal/include/iof/baremetal|esp-idf/iof/include/iof/esp_idf)\.h$
 docs ^agent/ports/freertos/examples/stm32l476/src/chip_stm32l476\.c$
 docs ^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
-docs ^agent/examples/serial/(include/iof/serial_frame|zephyr/serial)\.h$
+docs ^agent/examples/serial/(include/iof/serial_frame|zephyr/serial|baremetal/serial)\.h$
+docs ^samples/baremetal/serial/(CMakeLists\.txt|mbedtls\.cmake|src/(main\.c|app_flags\.h))$
 docs ^samples/zephyr/lwm2m/west\.yml$
 docs ^zephyr/module\.yml$
 docs ^scripts/(test-)?guide-blocks\.(py|sh)$
@@ -58,6 +59,8 @@ protocol ^scripts/requirements\.txt$
 core ^agent/
 core ^protocol/
 core ^design/protocol/
+# The sample's signature check, which this part builds and tests on Linux.
+core ^samples/baremetal/
 core ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
 core ^scripts/test-nuttx\.sh$
 
@@ -72,6 +75,7 @@ rust-agent ^server/deny\.toml$
 zephyr ^agent/
 zephyr ^zephyr/
 zephyr ^samples/zephyr/
+zephyr ^samples/baremetal/
 zephyr ^gateways/zephyr/
 zephyr ^protocol/
 zephyr ^tests/footprint/

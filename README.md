@@ -38,6 +38,7 @@ flowchart LR
 | Zephyr package, added from `west.yml` ([guide](docs/zephyr.md)) | C | `agent/zephyr` |
 | Rust bindings to the agent core, with an Embassy example | Rust | `agent/rust` |
 | Chip struct, filled in per chip, with its FreeRTOS, ThreadX and bare metal layers ([design](design/platforms/v1.md), [bare metal guide](docs/bare-metal.md)) | C | `agent/ports/chip`, `agent/ports/freertos`, `agent/ports/threadx`, `agent/ports/baremetal` |
+| Sample firmware with no operating system, which lights an LED from a flag ([guide](samples/baremetal/serial/README.md)) | C | `samples/baremetal/serial` |
 | ESP-IDF component, on NVS, RTC memory and mbedTLS ([design](design/esp-idf/v1.md)) | C | `agent/ports/esp-idf` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
 | Example connector for a TCP line protocol | Python | `connectors/python-example` |
