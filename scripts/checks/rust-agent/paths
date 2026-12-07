@@ -1,0 +1,7 @@
+# The Rust bindings build the core, and their tests deliver the shared vectors.
+^agent/core/
+^agent/zcbor\.cmake$
+^agent/rust/
+^protocol/vectors/
+^server/rust-toolchain\.toml$
+^server/deny\.toml$

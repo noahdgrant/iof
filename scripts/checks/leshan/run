@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# The reference connector for Leshan, with the Maven its wrapper pins, on the JDK release
+# connectors/leshan/.java-version names. CI installs that Temurin build; here, the JDK that
+# JAVA_HOME or PATH names (the one the wrapper runs) must be the same release, from any vendor.
+# The wrapper's download of Maven is tried again when the network drops it
+# (scripts/fetch-maven.sh), and Maven's of dependencies as connectors/leshan/.mvn/maven.config sets.
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
+scripts/test-fetch-maven.sh
+(
+  cd connectors/leshan
+  check_jdk connectors/leshan
+  ../../scripts/fetch-maven.sh .
+  ./mvnw --batch-mode --no-transfer-progress verify
+  # The release profile (sources, javadoc, signing) is what a release publishes; build it with
+  # signing skipped, so a javadoc or pom break shows here and not after the release is tagged.
+  version="$(./mvnw --batch-mode --quiet -DforceStdout help:evaluate -Dexpression=project.version)"
+  ./mvnw --batch-mode --no-transfer-progress -P release -Dgpg.skip=true -DskipTests clean verify
+  for jar in "" -sources -javadoc; do
+    [ -s "target/iof-connector-leshan-$version$jar.jar" ] || {
+      echo "connectors/leshan: the release profile built no target/iof-connector-leshan-$version$jar.jar" >&2
+      exit 1
+    }
+  done
+)

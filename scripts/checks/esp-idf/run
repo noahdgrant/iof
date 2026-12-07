@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# The ESP-IDF layer, built as a component into a test app for the ESP32 and run on QEMU
+# (IOF-61); its host test is in the core part. It needs an ESP-IDF (IDF_PATH) with its
+# tools installed. CI checks it in its own job, the ESP-IDF job in .github/workflows/check.yml,
+# and the Check job does not run this part. Anywhere else in CI, a missing ESP-IDF fails.
+set -euo pipefail
+scripts/test-check-esp-idf.sh
+if [ -n "${IDF_PATH:-}" ]; then
+  scripts/check-esp-idf.sh
+elif [ -n "${CI:-}" ]; then
+  echo "IDF_PATH is not set, so CI would not check the ESP-IDF layer (see scripts/checks/esp-idf/run)" >&2
+  exit 1
+else
+  echo "ESP-IDF layer not run on QEMU: IDF_PATH is not set"
+fi

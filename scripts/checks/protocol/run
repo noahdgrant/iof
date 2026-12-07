@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The protocol vectors match the schema.
+set -euo pipefail
+scripts/check-schema.sh
+scripts/test-check-schema.sh

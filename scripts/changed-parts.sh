@@ -1,19 +1,23 @@
 #!/usr/bin/env bash
-# Prints the parts of the checks a change request runs, one per line, in the order
-# scripts/check-paths.txt first names them: each part with a pattern there that matches a
-# file changed between the base commit and HEAD. A file `all` matches, or one no pattern
-# matches, runs every part, and so does an empty or missing base commit, as on a push.
+# Prints the parts of the checks a change request runs, one per line, in their order: each
+# part declared under scripts/checks/ with a pattern in its paths file that matches a file
+# changed between the base commit and HEAD. A file an `all` pattern of
+# scripts/checks/shared-paths.txt matches, or one no pattern matches, runs every part, and
+# so does an empty or missing base commit, as on a push.
 # It fetches the base commit from origin when the clone lacks it, as a shallow one does.
-# The parts are scripts/check.sh's and fuzz; CI runs only those it prints. With
+# The parts are scripts/check.sh's and those of other workflows; CI runs only those it prints. With
 # --worktree it compares the base commit with the working tree instead of HEAD, untracked
 # files included, so a change not yet committed counts too: .nightshift/check runs the
 # parts it prints for the work in progress.
 #
 #   scripts/changed-parts.sh [--worktree] [base commit]
 #
-# Exits 0 when it prints the parts, 2 when it cannot read the changes.
+# Exits 0 when it prints the parts, 2 when it cannot read the changes or a part is badly
+# declared.
 set -euo pipefail
-list="$(dirname "$0")/check-paths.txt"
+checks="$(dirname "$0")/checks"
+# shellcheck source=scripts/checks/lib.sh
+. "$checks/lib.sh"
 worktree=false
 if [ "${1:-}" = --worktree ]; then
   worktree=true
@@ -21,12 +25,20 @@ if [ "${1:-}" = --worktree ]; then
 fi
 base="${1:-}"
 
+declared="$(parts_in "$checks")"
 parts=() patterns=() owners=()
-while read -r part pattern; do
-  [ -z "$part" ] || [[ "$part" == '#'* ]] && continue
-  owners+=("$part") patterns+=("$pattern")
-  if [ "$part" != all ] && [ "$part" != none ] && [[ " ${parts[*]} " != *" $part "* ]]; then parts+=("$part"); fi
-done <"$list"
+for part in $declared; do
+  parts+=("$part")
+  while read -r pattern || [ -n "$pattern" ]; do
+    [ -z "$pattern" ] || [[ "$pattern" == '#'* ]] && continue
+    owners+=("$part") patterns+=("$pattern")
+  done <"$checks/$part/paths"
+done
+# The patterns of no part: `all` runs every part, `none` runs none.
+while read -r owner pattern || [ -n "$owner" ]; do
+  [ -z "$owner" ] || [[ "$owner" == '#'* ]] && continue
+  owners+=("$owner") patterns+=("$pattern")
+done <"$checks/shared-paths.txt"
 
 every() { printf '%s\n' "${parts[@]}"; exit 0; }
 [ -n "$base" ] || every

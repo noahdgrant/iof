@@ -1,6 +1,16 @@
 # Run the hardware tests
 
-The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller. [Agent design 1.5](../design/agent/v1.5.md) says why. This guide sets up the rig, runs the end-to-end happy path on the board with [`scripts/test-board.sh`](../scripts/test-board.sh), runs the same path over MQTT with [`scripts/test-board-mqtt.sh`](../scripts/test-board-mqtt.sh), and runs the agent's crash and power-cut tests with [`scripts/test-board-crashes.sh`](../scripts/test-board-crashes.sh), on Zephyr, FreeRTOS, ThreadX and no operating system.
+The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller. [Agent design 1.5](../design/agent/v1.5.md) says why. This guide sets up the rig and runs these tests:
+
+<!-- sorted:start -->
+- [Board test](#3-run-the-board-test), the end-to-end happy path over LwM2M: [`scripts/test-board.sh`](../scripts/test-board.sh)
+- [Crash tests](#5-run-the-crash-tests), crashes and power cuts on Zephyr, FreeRTOS, ThreadX, no operating system and Rust: [`scripts/test-board-crashes.sh`](../scripts/test-board-crashes.sh)
+- [Linux crash tests](#run-the-linux-crash-tests), on the Pi itself: [`scripts/test-board-linux.sh`](../scripts/test-board-linux.sh)
+- [MQTT board test](#4-run-the-mqtt-board-test), the same path as the board test over MQTT: [`scripts/test-board-mqtt.sh`](../scripts/test-board-mqtt.sh)
+- [NuttX crash tests](#run-the-nuttx-crash-tests): [`scripts/test-board-nuttx.sh`](../scripts/test-board-nuttx.sh)
+- [Signature checking time](#measure-signature-checking-time): [`scripts/measure-board-signing.sh`](../scripts/measure-board-signing.sh)
+- [ThreadX sample](#run-the-threadx-sample), flags over the serial link light an LED: [`scripts/test-board-threadx.sh`](../scripts/test-board-threadx.sh)
+<!-- sorted:end -->
 
 ## What you need
 

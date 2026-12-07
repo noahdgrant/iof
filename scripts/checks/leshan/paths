@@ -1,0 +1,2 @@
+^connectors/leshan/
+^scripts/(test-)?fetch-maven\.sh$

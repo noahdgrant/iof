@@ -1,0 +1,34 @@
+#!/usr/bin/env bash
+# The Rust bindings to the agent core, its own Cargo workspace on the server's toolchain:
+# their tests, which need libclang for bindgen, check the bindings against the core's
+# headers and run the agent on a platform written in Rust (design/rust/v1.1.md). Then the
+# Embassy example and its crash test firmware, built for their board with
+# arm-none-eabi-gcc, as a firmware builds the core. CI checks them in its own job, the
+# Rust agent job in .github/workflows/check.yml, and the Check job does not run this
+# part. Anywhere else in CI, no arm-none-eabi-gcc fails.
+set -euo pipefail
+(
+  cd agent/rust
+  cargo fmt --all --check
+  cargo clippy --workspace --all-targets --locked -- -D warnings
+  cargo test --workspace --locked
+  cargo deny --locked --config ../../server/deny.toml check licenses
+)
+if command -v arm-none-eabi-gcc >/dev/null; then
+  # The example, and the crash test firmware of the hardware tests.
+  for example in stm32l476-disco stm32l476-disco-crash; do
+    (
+      cd "agent/rust/examples/$example"
+      rustup target add thumbv7em-none-eabihf
+      cargo fmt --check
+      cargo clippy --release --locked -- -D warnings
+      cargo build --release --locked
+      cargo deny --locked --config ../../../../server/deny.toml check licenses
+    )
+  done
+elif [ -n "${CI:-}" ]; then
+  echo "arm-none-eabi-gcc is not installed, so CI would not build the Rust agent's Embassy example (see scripts/checks/rust-agent/run)" >&2
+  exit 1
+else
+  echo "Rust agent's Embassy example not built: arm-none-eabi-gcc is not installed"
+fi

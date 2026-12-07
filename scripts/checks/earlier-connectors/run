@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Each release's connector tests against the current server (IOF-110), the script's own
+# test, and a check that the tests it runs use the server it names. CI runs the script in
+# its own job, the Earlier connectors job in .github/workflows/check.yml, whose checkout
+# has the tags, so the Check job sets IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE.
+set -euo pipefail
+scripts/test-check-earlier-connectors.sh
+scripts/test-conformance-server-program.sh
+if [ -n "${IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE:-}" ]; then
+  echo "Earlier connectors checked by: $IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE"
+else
+  scripts/check-earlier-connectors.sh
+fi

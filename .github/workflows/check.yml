@@ -1,24 +1,13 @@
 name: Check
 
-# Runs the repository's checks, the same command as locally (scripts/check.sh):
-# documents agree, the protocol vectors match the schema, the agent core has no
-# Zephyr, and it builds and tests on Linux, and so do the server, the connector
-# conformance suite, the Leshan connector, the BLE gateway, the phone gateway library (with the Android SDK the runner has) and the Python and MQTT example connectors,
-# the MQTT one through a Mosquitto broker in Docker. The Rust agent job runs the Rust
-# bindings part (the bindings' tests and their Embassy example's build). The Zephyr job runs the Zephyr part of scripts/check.sh
-# (scripts/check-zephyr.sh and scripts/test-footprint.sh) in Zephyr's CI image, and the Image job its server image
-# and release archive part (scripts/check-image.sh and scripts/test-release-build.sh)
-# and the install and connector guides (scripts/test-guides.sh), and the End to end job
-# its end-to-end tests (scripts/test-end-to-end.sh, scripts/test-ble-end-to-end.sh, scripts/test-ble-radio.sh,
-# scripts/test-end-to-end-serial.sh and scripts/test-end-to-end-mqtt.sh), and the Earlier connectors job
-# each release's connector tests against the current server
-# (scripts/check-earlier-connectors.sh), at the same time.
+# Runs the repository's checks, the same command as locally (scripts/check.sh), whose parts
+# scripts/check.sh --list describes. The Check job runs every part that names no job of its
+# own (scripts/checks/<part>/job), and each other job runs its part, at the same time.
 #
-# On a change request each job runs only the parts of the checks whose files changed:
-# scripts/changed-parts.sh reads them from scripts/check-paths.txt, the one list of the
-# files each part reads. A change to that list, to scripts/check.sh or to a workflow runs
-# every part, and so does a push to main. A job whose parts are skipped still reports,
-# and passes, so every job can be required.
+# On a change request each job runs only the parts of the checks whose files changed
+# (scripts/changed-parts.sh). A change to how the checks run or are chosen, or to a
+# workflow, runs every part, and so does a push to main. A job whose parts are skipped
+# still reports, and passes, so every job can be required.
 #
 # Release-please's release change request (branch release-please--branches--*) runs
 # no job: it changes only versions and the changelog, the push to main that made it
@@ -48,9 +37,9 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # The parts of scripts/check.sh this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. The Rust agent, Zephyr, ESP-IDF, Image
-      # and End to end jobs run their own parts, and Fuzz is a workflow of its own. With no part
-      # left, the steps below are skipped and the job still reports, so it can be required.
+      # (scripts/changed-parts.sh); a push runs every part. A part that names a job of its own
+      # is left to that job. With no part left, the steps below are skipped and the job still
+      # reports, so it can be required.
       - name: Changed parts
         id: changed
         env:
@@ -59,10 +48,7 @@ jobs:
           parts="$(scripts/changed-parts.sh "$BASE")"
           check=""
           for part in $parts; do
-            case "$part" in
-              rust-agent | zephyr | esp-idf | image | end-to-end | fuzz) ;;
-              *) check="$check $part" ;;
-            esac
+            [ -f "scripts/checks/$part/job" ] || check="$check $part"
           done
           echo "Parts to check:${check:- none}"
           echo "check=${check# }" >>"$GITHUB_OUTPUT"
@@ -207,8 +193,7 @@ jobs:
         run: |
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
-          scripts/check-zephyr.sh
-          scripts/test-footprint.sh
+          scripts/check.sh zephyr
 
   # The ESP-IDF layer, built as a component into a test app and run on QEMU for the ESP32
   # (the esp-idf part of scripts/check.sh). Espressif's image v5.4.2, by digest.
@@ -301,15 +286,6 @@ jobs:
           echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  $RUNNER_TEMP/rustup-init" | sha256sum -c
           chmod +x "$RUNNER_TEMP/rustup-init"
           "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
-      - name: Run the end-to-end test
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
-        run: |
-          export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
-          export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
-          scripts/test-end-to-end.sh
-          scripts/test-ble-end-to-end.sh
-          scripts/test-ble-radio.sh
-          scripts/test-end-to-end-serial.sh
       # The MQTT end-to-end test's broker. The job runs in a container, which has no
       # Docker, so Mosquitto comes from the image's Ubuntu 24.04 packages, pinned.
       - name: Install Mosquitto
@@ -319,16 +295,16 @@ jobs:
           [ "$(id -u)" -eq 0 ] || sudo=sudo
           $sudo apt-get update -qq
           $sudo apt-get install -y -qq --no-install-recommends mosquitto=2.0.18-1build3
-      - name: Run the MQTT end-to-end test
+      - name: Run the end-to-end tests
         if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         run: |
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
-          scripts/test-end-to-end-mqtt.sh
+          scripts/check.sh end-to-end
 
   # Every release's connector tests against this server (IOF-110), on every change
   # request that changes what can break an earlier connector: the server, the protocol
-  # or the connector tests (the earlier-connectors part of scripts/check-paths.txt).
+  # or the connector tests (scripts/checks/earlier-connectors/paths).
   earlier-connectors:
     name: Earlier connectors
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
@@ -352,12 +328,6 @@ jobs:
           parts="$(scripts/changed-parts.sh "$BASE")"
           echo "Parts to check: ${parts//$'\n'/ }"
           echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
-      - name: Check the server image
+      - name: Check the server image, the release archive and the guides
         if: contains(format(' {0} ', steps.changed.outputs.parts), ' image ')
-        run: scripts/check-image.sh
-      - name: Check the release archive
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' image ')
-        run: scripts/test-release-build.sh
-      - name: Follow the install and connector guides
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' image ')
-        run: scripts/test-guides.sh
+        run: scripts/check.sh image

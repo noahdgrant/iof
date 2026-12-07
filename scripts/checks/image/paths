@@ -1,0 +1,7 @@
+^server/
+^Dockerfile$
+^\.dockerignore$
+^LICENSE$
+^docs/(install|connector)\.md$
+^scripts/(check-image|release-build|test-release-build|test-guides)\.sh$
+^scripts/guide-blocks\.py$

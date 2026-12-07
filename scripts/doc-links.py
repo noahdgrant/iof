@@ -8,7 +8,7 @@ whose name starts with a dot and any target/ directory, Cargo's build output, wh
 an address or a fragment of the same document is left out. The linked path is the target
 resolved against the document's directory, without its fragment.
 
-check_docs in scripts/check.sh checks each linked path exists, and
+The docs part of the checks checks each linked path exists, and
 scripts/test-changed-parts.sh checks a change to each linked file runs the docs part.
 
 Usage: doc-links.py

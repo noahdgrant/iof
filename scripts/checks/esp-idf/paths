@@ -1,0 +1,6 @@
+# The component builds the core, the chip layer and the FreeRTOS transport unchanged, and
+# its tests run the core's own, on the Linux port, against the shared vectors.
+^agent/(core|zcbor\.cmake)
+^agent/ports/(chip|freertos/(include|src)|linux|posix/include|esp-idf)/
+^protocol/
+^scripts/(test-)?check-esp-idf\.sh$

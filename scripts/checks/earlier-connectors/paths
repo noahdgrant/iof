@@ -1,0 +1,6 @@
+# The current server against each release's connector tests (IOF-110), and the tests of
+# the connector workspaces scripts/conformance-workspaces.sh lists.
+^server/
+^protocol/
+^connectors/(conformance|mqtt-example)/
+^scripts/(check-earlier-connectors|test-check-earlier-connectors|test-conformance-server-program|conformance-workspaces)\.sh$

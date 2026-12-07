@@ -34,18 +34,16 @@ include(zcbor.cmake)
 
 add_subdirectory(core)
 target_link_libraries(iof_core PUBLIC iof_test_support)
-add_subdirectory(ports/posix)
-add_subdirectory(ports/linux)
-add_subdirectory(ports/chip)
+# Every other directory the build adds. One a build has no use for returns at the top of its
+# own CMakeLists.txt.
+# sorted:start
 add_subdirectory(examples/serial)
+add_subdirectory(fuzz)
+add_subdirectory(ports/baremetal)
+add_subdirectory(ports/chip)
 add_subdirectory(ports/esp-idf/test)
-# The fuzz build links only the core's parsers, and an operating system's threads gain
-# nothing from a sanitizer.
-if(NOT IOF_FUZZ)
-  add_subdirectory(ports/freertos)
-  add_subdirectory(ports/threadx)
-  add_subdirectory(ports/baremetal)
-endif()
-if(IOF_FUZZ)
-  add_subdirectory(fuzz)
-endif()
+add_subdirectory(ports/freertos)
+add_subdirectory(ports/linux)
+add_subdirectory(ports/posix)
+add_subdirectory(ports/threadx)
+# sorted:end

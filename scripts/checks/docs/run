@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# Documents agree, the reader of the guides, the footprint table in the release notes, and
+# the release tag and version.
+set -euo pipefail
+python3 scripts/check-docs.py
+# Which parts IOF_CHECK_SKIP leaves to CI.
+scripts/test-check-skip.sh
+# A part is added by its directory under scripts/checks/ alone.
+scripts/test-check-parts.sh
+scripts/test-check-docs.sh
+# The lists every unit adds to stay sorted; the core part checks the agent build's.
+scripts/test-check-sorted-lists.sh
+scripts/check-sorted-lists.sh README.md docs/hardware-tests.md
+# The agent skills are in the Agent Skills format, and the firmware developer's names
+# only the agent's real calls and settings (IOF-167). The server and conformance parts
+# run the other skills' evals.
+python3 scripts/check-skills.py
+scripts/test-check-skills.sh
+# How scripts/doc-links.py finds the documents and their links.
+scripts/test-doc-links.sh
+# The reader scripts/test-guides.sh follows the guides with, which needs no Docker.
+scripts/test-guide-blocks.sh
+# How the release workflow puts the agent's flash and RAM in the release notes (IOF-100).
+scripts/test-release-notes-footprint.sh
+# Which tag the release workflow releases, and whether it publishes it, for each trigger.
+scripts/test-release-tag.sh
+# Every manifest carries the release version and is one release-please bumps, so a
+# released build reports its release's version.
+scripts/test-check-release-version.sh
+# How the release workflow publishes the Rust packages to crates.io.
+scripts/test-publish-crates.sh
+# How it publishes the Leshan connector to Maven Central.
+scripts/test-publish-maven.sh
+# Which datagrams the end-to-end test must drop and which it may skip. It needs no Zephyr,
+# so it is here and not in the end-to-end part, which does.
+scripts/test-end-to-end-drops.sh

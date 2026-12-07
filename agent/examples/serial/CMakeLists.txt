@@ -7,7 +7,7 @@ target_link_libraries(serial_frame_test PRIVATE iof_serial_frame iof_test_suppor
 add_test(NAME serial_frame COMMAND serial_frame_test)
 
 # The transport for a firmware with no operating system, with the bare metal layer. The
-# fuzz build has no bare metal layer (agent/CMakeLists.txt).
+# fuzz build has no bare metal layer (agent/ports/baremetal/CMakeLists.txt).
 if(NOT IOF_FUZZ)
   add_executable(serial_baremetal_test test/baremetal_test.c baremetal/serial.c)
   target_include_directories(serial_baremetal_test PRIVATE baremetal ../../core/src)
