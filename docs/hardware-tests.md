@@ -136,6 +136,16 @@ The build downloads the FreeRTOS kernel, ST's HAL and device files and Arm's CMS
 
 `scripts/test-board-crashes.sh pi@raspberrypi baremetal` runs the five cases from a main loop (IOF-148), with what the FreeRTOS form needs. It builds [`agent/ports/baremetal/examples/stm32l476`](../agent/ports/baremetal/examples/stm32l476): the same chip struct with the bare metal layer ([guide](bare-metal.md)). What each case must report is what it is on FreeRTOS: a fatal error ends in `iof_baremetal_record_fatal`, so `fatal` reports a watchdog reset. `scripts/check-zephyr.sh` builds this example too.
 
+## Run the ThreadX sample
+
+The [ThreadX sample](../samples/threadx/serial/README.md) is a whole firmware that takes flag sets from IoF over the ST-Link's serial port and lights an LED from a flag. On the Linux machine, from the repository's root:
+
+```sh
+scripts/test-board-threadx.sh pi@raspberrypi
+```
+
+It needs `cargo`, `cmake`, `ninja`, `python3` and `arm-none-eabi-gcc` (or `IOF_ARM_PREFIX`) on this machine, and OpenOCD and `python3` on the Pi; the board's Ethernet is not used. The script runs `iof-server` here and the serial example connector on the Pi, then checks that the flag turned on lights the LED and is reported confirmed, and that turned off it darkens it. As with the board test, close any terminal open on `/dev/ttyACM0` first.
+
 ## Run the Linux crash tests
 
 The Pi itself is the Linux board, so these need nothing plugged into it. On the Linux machine, from the repository's root:
