@@ -3,8 +3,8 @@ name: Earlier connectors
 # Every release's connector tests against this server (IOF-110), with
 # scripts/check-earlier-connectors.sh. check.yml calls it on every change request and
 # push, and release.yml before it releases. A change request runs it only when it changes
-# what can break an earlier connector (the earlier-connectors part of
-# scripts/check-paths.txt); a push or a release runs it always. Docker runs the MQTT
+# what can break an earlier connector (scripts/checks/earlier-connectors/paths);
+# a push or a release runs it always. Docker runs the MQTT
 # example connector's broker.
 
 on:

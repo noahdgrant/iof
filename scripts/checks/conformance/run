@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The connector conformance suite, its own Cargo workspace on the same toolchain. Its tests
+# build iof-server from server/ and run the suite against its stub connector and against
+# a connector written from docs/connector.md and the Python example connector (IOF-46),
+# which need python3.
+set -euo pipefail
+(
+  cd connectors/conformance
+  cargo fmt --check
+  cargo clippy --all-targets --locked -- -D warnings
+  cargo test --locked
+  cargo deny --locked --config ../../server/deny.toml check licenses
+  # It would publish to crates.io, built from what it would upload. Its tests'
+  # iof-protocol is another workspace's, which crates.io may not have at this version
+  # until the release publishes it first, so the server's copy stands in.
+  cargo package --locked --allow-dirty --config 'patch.crates-io.iof-protocol.path="../../server/iof-protocol"'
+)

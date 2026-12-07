@@ -1,5 +1,11 @@
 # The bare metal layer (design: platforms v1.3), tested on Linux with no operating
 # system: a main loop is all it needs.
+# The fuzz build links only the core's parsers, and an operating system's threads gain
+# nothing from a sanitizer.
+if(IOF_FUZZ)
+  return()
+endif()
+
 add_library(iof_baremetal src/baremetal.c)
 target_include_directories(iof_baremetal PUBLIC include PRIVATE ../chip/src)
 target_compile_definitions(iof_baremetal PUBLIC IOF_BAREMETAL_TICK_S=10)

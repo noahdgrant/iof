@@ -30,25 +30,32 @@ flowchart LR
     C <--> D[Device: IoF agent]
 ```
 
+<!-- sorted:start -->
+
 | Part | Language | Folder |
 |---|---|---|
-| IoF server and `iof` command-line tool | Rust | `server` |
-| Device agent core, portable | C | `agent/core` |
-| POSIX platform layer for Linux and NuttX ([design](design/posix/v1.md)) | C | `agent/ports/posix` |
-| Zephyr package, added from `west.yml` ([guide](docs/zephyr.md)) | C | `agent/zephyr` |
-| Rust bindings to the agent core, with an Embassy example | Rust | `agent/rust` |
-| Chip struct, filled in per chip, with its FreeRTOS, ThreadX and bare metal layers ([design](design/platforms/v1.md), [bare metal guide](docs/bare-metal.md)) | C | `agent/ports/chip`, `agent/ports/freertos`, `agent/ports/threadx`, `agent/ports/baremetal` |
-| Sample firmware with no operating system, which lights an LED from a flag ([guide](samples/baremetal/serial/README.md)) | C | `samples/baremetal/serial` |
-| ESP-IDF component, on NVS, RTC memory and mbedTLS ([design](design/esp-idf/v1.md)) | C | `agent/ports/esp-idf` |
-| [ThreadX sample](samples/threadx/serial/README.md): an LED on a flag on the STM32L476 Discovery kit | C | `samples/threadx/serial` |
-| Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
-| Example connector for a TCP line protocol | Python | `connectors/python-example` |
-| Example connector for MQTT | Rust | `connectors/mqtt-example` |
-| Example connector for BLE: a gateway with BlueZ, or a Zephyr board as the radio | Rust | `connectors/ble-gateway` |
-| Phone gateway library for Android apps, with an example app ([guide](connectors/phone/README.md)) | Java | `connectors/phone` |
-| Zephyr gateway's radio, a BLE GATT client that relays to the gateway program | C | `gateways/zephyr` |
-| Example transport and connector for a serial link ([guide](docs/custom-protocol.md)) | C, Python | `agent/examples/serial`, `connectors/serial-example` |
+| Bare metal layer for the chip struct ([design](design/platforms/v1.md), [guide](docs/bare-metal.md)) | C | `agent/ports/baremetal` |
+| Chip struct, filled in per chip ([design](design/platforms/v1.md)) | C | `agent/ports/chip` |
 | Connector conformance suite, the tests every connector must pass | Rust | `connectors/conformance` |
+| Device agent core, portable | C | `agent/core` |
+| ESP-IDF component, on NVS, RTC memory and mbedTLS ([design](design/esp-idf/v1.md)) | C | `agent/ports/esp-idf` |
+| Example connector for BLE: a gateway with BlueZ, or a Zephyr board as the radio | Rust | `connectors/ble-gateway` |
+| Example connector for MQTT | Rust | `connectors/mqtt-example` |
+| Example connector for a TCP line protocol | Python | `connectors/python-example` |
+| Example transport and connector for a serial link ([guide](docs/custom-protocol.md)) | C, Python | `agent/examples/serial`, `connectors/serial-example` |
+| FreeRTOS layer for the chip struct ([design](design/platforms/v1.md)) | C | `agent/ports/freertos` |
+| IoF server and `iof` command-line tool | Rust | `server` |
+| POSIX platform layer for Linux and NuttX ([design](design/posix/v1.md)) | C | `agent/ports/posix` |
+| Phone gateway library for Android apps, with an example app ([guide](connectors/phone/README.md)) | Java | `connectors/phone` |
+| Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
+| Rust bindings to the agent core, with an Embassy example | Rust | `agent/rust` |
+| Sample firmware with no operating system, which lights an LED from a flag ([guide](samples/baremetal/serial/README.md)) | C | `samples/baremetal/serial` |
+| ThreadX layer for the chip struct ([design](design/platforms/v1.md)) | C | `agent/ports/threadx` |
+| ThreadX sample: an LED on a flag on the STM32L476 Discovery kit ([guide](samples/threadx/serial/README.md)) | C | `samples/threadx/serial` |
+| Zephyr gateway's radio, a BLE GATT client that relays to the gateway program | C | `gateways/zephyr` |
+| Zephyr package, added from `west.yml` ([guide](docs/zephyr.md)) | C | `agent/zephyr` |
+
+<!-- sorted:end -->
 
 Agents for more platforms, more transports, roles and a web interface are planned for after the MVP ([requirements v2](requirements/iof/v2.md)).
 

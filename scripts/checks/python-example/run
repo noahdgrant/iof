@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The Python example connectors' own tests, the TCP line protocol's and the serial link's,
+# against a fake IoF. The conformance part's tests run them against iof-server.
+set -euo pipefail
+(cd connectors/python-example && python3 -m unittest)
+(cd connectors/serial-example && python3 -m unittest)

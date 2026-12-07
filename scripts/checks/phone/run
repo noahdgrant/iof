@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# The phone gateway library, with Leshan's Maven wrapper and JDK, which connectors/phone links
+# to. Its tests run it against emulated GATT peers, with no phone, and through the
+# conformance suite against iof-server (IOF-82). Then its Android binding and example app,
+# built into an APK when ANDROID_HOME names an Android SDK, and always in CI, where the
+# Check job's runner has one.
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
+(
+  cd connectors/phone
+  check_jdk connectors/phone
+  ../../scripts/fetch-maven.sh .
+  ./mvnw --batch-mode --no-transfer-progress verify
+  if [ -n "${ANDROID_HOME:-}" ]; then
+    example/build-apk.sh
+  elif [ -n "${CI:-}" ]; then
+    echo "ANDROID_HOME is not set, so CI would not build the phone gateway's Android code (see scripts/checks/phone/run)" >&2
+    exit 1
+  else
+    echo "Phone gateway's Android binding and example app not built: ANDROID_HOME is not set"
+  fi
+)

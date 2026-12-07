@@ -1,6 +1,12 @@
 # The FreeRTOS layer and transport (design: platforms v1), tested on FreeRTOS's POSIX
 # port, which runs the kernel's tasks as threads on Linux. The kernel is pinned in
 # kernel.cmake, and is downloaded as zcbor is.
+# The fuzz build links only the core's parsers, and an operating system's threads gain
+# nothing from a sanitizer.
+if(IOF_FUZZ)
+  return()
+endif()
+
 include(${CMAKE_CURRENT_LIST_DIR}/kernel.cmake)
 FetchContent_MakeAvailable(freertos_kernel)
 set(kernel ${freertos_kernel_SOURCE_DIR})

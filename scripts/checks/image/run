@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The server image, built from the Dockerfile and run as an operator runs it, the
+# release archive scripts/release-build.sh packs from the same build, and the install and
+# connector guides, followed on a clean machine with that archive. They need
+# Docker. CI checks them in its own job, the Image job in .github/workflows/check.yml, and
+# the Check job does not run this part. Anywhere else in CI, no Docker fails.
+set -euo pipefail
+if docker info >/dev/null 2>&1; then
+  scripts/check-image.sh
+  scripts/test-release-build.sh
+  scripts/test-guides.sh
+elif [ -n "${CI:-}" ]; then
+  echo "Docker is not running, so CI would not check the server image (see scripts/checks/image/run)" >&2
+  exit 1
+else
+  echo "Server image not checked: Docker is not running"
+fi

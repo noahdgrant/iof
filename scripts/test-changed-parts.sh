@@ -3,14 +3,23 @@
 # request runs: in a repository made for each case, a change to the files of one part
 # runs that part alone, a change to a file the parts share runs the parts that read it,
 # and a change to how the checks are chosen, to a workflow or to a file no part lists
-# runs every part, as a push does. The parts it knows are scripts/check.sh's and Fuzz.
+# runs every part, as a push does. The parts are those declared under scripts/checks/. A case
+# names only the parts in `known`, so a part added later, whatever it reads, changes no case.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 script="$PWD/scripts/changed-parts.sh"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 failures=0
-every="$(scripts/check.sh --list; echo fuzz)"
+# shellcheck source=scripts/checks/lib.sh
+every="$(. scripts/checks/lib.sh && parts_in scripts/checks)"
+known=" docs protocol core rust-agent zephyr esp-idf server conformance earlier-connectors python-example mqtt-example ble-gateway phone image leshan end-to-end fuzz "
+
+# only_known <parts>: those of them that are in `known`.
+only_known() {
+  local part
+  for part in $1; do [[ "$known" != *" $part "* ]] || echo "$part"; done
+}
 
 # expect <case> <want> <got>
 expect() {
@@ -44,7 +53,9 @@ parts() {
 case_() {
   local name=$1 want=$2
   shift 2
-  expect "$name" "$want" "$(parts "$name" "$@")"
+  local got
+  got="$(parts "$name" "$@")"
+  expect "$name" "$(only_known "$want")" "$(only_known "$got")"
 }
 
 # worktree <name> <want> <committed file> <changed file> <untracked file>: with --worktree,
@@ -59,7 +70,9 @@ worktree() {
   git -C "$repo" -c user.name=t -c user.email=t@t commit -q -m change
   echo changed >>"$repo/$4"
   echo new >"$repo/$5"
-  expect "$1" "$2" "$(cd "$repo" && "$script" --worktree "$base")"
+  local got
+  got="$(cd "$repo" && "$script" --worktree "$base")"
+  expect "$1" "$(only_known "$2")" "$(only_known "$got")"
 }
 
 case_ one-part 'protocol' scripts/test-check-schema.sh
@@ -93,7 +106,8 @@ case_ protocol $'protocol\ncore\nrust-agent\nzephyr\nesp-idf\nserver\nconformanc
   protocol/vectors/flag-set/new.cbor
 case_ connector-tests $'conformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone' connectors/conformance/tests/suite.rs
 case_ check-script "$every" scripts/check.sh research/notes.md
-case_ path-list "$every" scripts/check-paths.txt
+case_ shared-path-list "$every" scripts/checks/shared-paths.txt
+case_ part-declaration "$every" scripts/checks/server/paths
 case_ workflow "$every" .github/workflows/fuzz.yml
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.
@@ -131,11 +145,29 @@ status=0
 (cd "$work/shallow" && "$script" 0000000000000000000000000000000000000001 >/dev/null 2>&1) || status=$?
 expect unknown-base 2 "$status"
 
-# The Check job leaves a part another job runs out of the parts it passes scripts/check.sh;
-# it sets an IOF_*_CHECKED_ELSEWHERE variable only for a part it still runs in part, and
-# only one that scripts/check.sh reads.
-names() { grep -oE 'IOF_[A-Z_]+_CHECKED_ELSEWHERE' "$1" | sort -u; }
-expect checked-elsewhere "$(names scripts/check.sh)" "$(names .github/workflows/check.yml)"
+# A part whose directory names a job is one the Check job leaves to that job, which must be
+# in a workflow and test for the part. A part with no run script is always another's.
+for dir in scripts/checks/*/; do
+  part="$(basename "$dir")"
+  if [ -f "$dir/job" ]; then
+    job="$(cat "$dir/job")"
+    grep -qx "  $job:" .github/workflows/*.yml || expect "job of $part" "a job '$job' in a workflow" "none"
+    grep -qF "' $part '" .github/workflows/*.yml || expect "job of $part" "a step that runs for '$part'" "none"
+  else
+    [ -f "$dir/run" ] || expect "job of $part" "a job file, as it has no run script" "none"
+  fi
+done
+
+# The Check job sets an IOF_*_CHECKED_ELSEWHERE variable only for a part it still runs in
+# part, and only one that a part's run script reads.
+names() { cat "$@" | grep -oE 'IOF_[A-Z_]+_CHECKED_ELSEWHERE' | sort -u; }
+expect checked-elsewhere "$(names scripts/checks/*/run)" "$(names .github/workflows/check.yml)"
+
+# scripts/check.sh --list names every part it runs, each with a description.
+runnable="$(for part in $every; do [ ! -f "scripts/checks/$part/run" ] || echo "$part"; done)"
+listed="$(scripts/check.sh --list)"
+expect list "$runnable" "$(cut -f1 <<<"$listed")"
+expect list-descriptions "" "$(grep -vP '^[a-z0-9-]+\t.+$' <<<"$listed" || true)"
 
 # scripts/check.sh refuses a part it does not have.
 status=0

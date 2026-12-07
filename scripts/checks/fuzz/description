@@ -1,0 +1,1 @@
+Fuzzes the flag set's parsers; the Fuzz workflow runs it, not scripts/check.sh

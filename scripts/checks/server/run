@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+# The server, the protocol crate, the client crate (package iof-client) and the `iof` tool
+# (package iof-cli).
+set -euo pipefail
+(
+  cd server
+  cargo fmt --all --check
+  cargo clippy --workspace --all-targets --locked -- -D warnings
+  cargo test --workspace --locked
+  # Every dependency's licence is one server/deny.toml allows (IOF-55).
+  cargo deny --locked check licenses
+  # Each package would publish to crates.io as scripts/publish-crates.sh publishes it,
+  # built from what it would upload. Cargo stands in a local copy for a package of the
+  # workspace crates.io does not have at this version yet.
+  # The script first removes the unpacked and built copies an earlier run left of the
+  # workspace crates, which share one version between releases.
+  ../scripts/publish-dry-run.sh .
+)
+scripts/test-publish-dry-run.sh
+scripts/test-check-licences.sh

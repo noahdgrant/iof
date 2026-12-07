@@ -1,0 +1,8 @@
+# Its conformance test builds iof-server and runs the suite. Its Maven wrapper and JDK are
+# Leshan's, through symlinks.
+^connectors/phone/
+^connectors/conformance/
+^connectors/leshan/(mvnw$|\.mvn/|\.java-version$)
+^server/
+^protocol/
+^scripts/(test-)?fetch-maven\.sh$

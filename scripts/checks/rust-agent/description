@@ -1,0 +1,1 @@
+The Rust bindings to the core in agent/rust (needs libclang); with arm-none-eabi-gcc, their STM32L476 firmware; in CI the Rust agent job

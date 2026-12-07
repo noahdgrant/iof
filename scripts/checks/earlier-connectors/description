@@ -1,0 +1,1 @@
+Each release's connector tests against the current server; in CI the Earlier connectors job runs them

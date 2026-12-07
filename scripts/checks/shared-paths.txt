@@ -1,0 +1,16 @@
+# The patterns that belong to no part of the checks; each part's own are in the paths file of
+# its directory here. scripts/changed-parts.sh reads both. A file `all` matches, or one no
+# pattern at all matches, runs every part. A file `none` matches counts as listed but runs no
+# part: no part reads it. Each line is `all` or `none`, then an extended regular expression
+# matched against a changed file's path from the repository's root.
+
+# How the checks run and how they are chosen.
+all ^\.github/workflows/
+all ^\.nightshift/check$
+all ^scripts/check\.sh$
+all ^scripts/checks/
+all ^scripts/(test-)?changed-parts\.sh$
+
+# Files no part reads: the agent's settings and hooks, and nightshift's configuration.
+none ^\.claude/
+none ^\.nightshift/nightshift\.toml$

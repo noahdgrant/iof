@@ -1,0 +1,35 @@
+# The documents, and the files they link to that are not documents
+# (scripts/test-changed-parts.sh checks every such file runs this part).
+\.md$
+^LICENSE$
+^agent/core/include/iof/(core|key|flags|iof|platform)\.h$
+^agent/ports/(chip/include/iof/chip|freertos/include/iof/freertos|threadx/include/iof/threadx|baremetal/include/iof/baremetal|esp-idf/iof/include/iof/esp_idf)\.h$
+^agent/ports/freertos/examples/stm32l476/src/chip_stm32l476\.c$
+^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
+^agent/examples/serial/(include/iof/serial_frame|zephyr/serial|baremetal/serial)\.h$
+^samples/baremetal/serial/(CMakeLists\.txt|mbedtls\.cmake|src/(main\.c|app_flags\.h))$
+^samples/zephyr/lwm2m/west\.yml$
+^zephyr/module\.yml$
+^scripts/(test-)?guide-blocks\.(py|sh)$
+^scripts/(test-)?release-notes-footprint\.sh$
+^scripts/check-earlier-connectors\.sh$
+^scripts/(doc-links\.py|test-doc-links\.sh)$
+^scripts/(check|test-check)-docs\.(py|sh)$
+# The agent skills, and the agent's interface the firmware developer's skill names.
+^skills/
+^agent/(core|zephyr)/include/
+^scripts/(check|test-check)-skills\.(py|sh)$
+^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-threadx|test-board-linux|test-board-nuttx|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
+^spikes/set-size/run\.sh$
+# The end-to-end test's drop loop, in scripts/end-to-end-lib.sh above.
+^scripts/test-end-to-end-drops\.sh$
+# The release workflow's tag and the release version every manifest carries.
+^scripts/(test-)?release-tag\.sh$
+^scripts/(check|test-check)-release-version\.(py|sh)$
+^scripts/(test-)?publish-(crates|maven)\.sh$
+^\.release-please-manifest\.json$
+^release-please-config\.json$
+(^|/)Cargo\.(toml|lock)$
+(^|/)pom\.xml$
+^server/iof-server/src/(roles|ui|oidc|people)\.rs$
+^scripts/(test-)?check-sorted-lists\.sh$
