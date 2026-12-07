@@ -2,6 +2,7 @@
 ^zephyr/
 ^samples/zephyr/
 ^samples/baremetal/
+^samples/freertos/
 ^samples/threadx/
 ^gateways/zephyr/
 ^protocol/

@@ -10,8 +10,9 @@ scripts/check-core-calls.sh
 scripts/check-sorted-lists.sh agent/CMakeLists.txt
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
-# The agent, then the bare metal sample's signature check, a project of its own.
-for source in agent samples/baremetal/serial/test; do
+# The agent, then the bare metal and FreeRTOS samples' signature checks, projects of their
+# own: agent/ builds with nothing from samples/.
+for source in agent samples/baremetal/serial/test samples/freertos/serial/test; do
   cmake -S "$source" -B "$build/$source" -DCMAKE_BUILD_TYPE=Debug
   cmake --build "$build/$source"
   CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build/$source" --target test

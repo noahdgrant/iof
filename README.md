@@ -44,6 +44,7 @@ flowchart LR
 | Example connector for a TCP line protocol | Python | `connectors/python-example` |
 | Example transport and connector for a serial link ([guide](docs/custom-protocol.md)) | C, Python | `agent/examples/serial`, `connectors/serial-example` |
 | FreeRTOS layer for the chip struct ([design](design/platforms/v1.md)) | C | `agent/ports/freertos` |
+| FreeRTOS sample that checks in with IoF and lights an LED from a flag ([guide](samples/freertos/serial/README.md)) | C | `samples/freertos/serial` |
 | IoF server and `iof` command-line tool | Rust | `server` |
 | POSIX platform layer for Linux and NuttX ([design](design/posix/v1.md)) | C | `agent/ports/posix` |
 | Phone gateway library for Android apps, with an example app ([guide](connectors/phone/README.md)) | Java | `connectors/phone` |
@@ -63,6 +64,7 @@ Agents for more platforms, more transports, roles and a web interface are planne
 
 - [Install guide](docs/install.md): run IoF on your own machine.
 - [Connector guide](docs/connector.md): connect your device server to IoF.
+- [FreeRTOS sample](samples/freertos/serial/README.md): turn on a board's LED with `iof`.
 - [Agent skills](skills/README.md): teach a coding agent to operate IoF, add the agent to firmware or write a connector.
 - [Custom protocol guide](docs/custom-protocol.md): carry IoF over a protocol of your own, with a worked example over a serial link.
 - [Release guide](docs/release.md): how a release is made, with release-please.

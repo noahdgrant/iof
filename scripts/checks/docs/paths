@@ -9,6 +9,8 @@
 ^agent/examples/serial/(include/iof/serial_frame|zephyr/serial|baremetal/serial)\.h$
 ^samples/baremetal/serial/(CMakeLists\.txt|mbedtls\.cmake|src/(main\.c|app_flags\.h))$
 ^samples/zephyr/lwm2m/west\.yml$
+^samples/freertos/serial/(CMakeLists\.txt|src/(app_flags\.h|main\.c|verify_p256\.c))$
+^agent/examples/serial/freertos/serial\.h$
 ^zephyr/module\.yml$
 ^scripts/(test-)?guide-blocks\.(py|sh)$
 ^scripts/(test-)?release-notes-footprint\.sh$
@@ -19,7 +21,7 @@
 ^skills/
 ^agent/(core|zephyr)/include/
 ^scripts/(check|test-check)-skills\.(py|sh)$
-^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-threadx|test-board-linux|test-board-nuttx|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
+^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-freertos|test-board-threadx|test-board-linux|test-board-nuttx|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 ^spikes/set-size/run\.sh$
 # The end-to-end test's drop loop, in scripts/end-to-end-lib.sh above.
 ^scripts/test-end-to-end-drops\.sh$

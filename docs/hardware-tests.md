@@ -5,6 +5,7 @@ The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery
 <!-- sorted:start -->
 - [Board test](#3-run-the-board-test), the end-to-end happy path over LwM2M: [`scripts/test-board.sh`](../scripts/test-board.sh)
 - [Crash tests](#5-run-the-crash-tests), crashes and power cuts on Zephyr, FreeRTOS, ThreadX, no operating system and Rust: [`scripts/test-board-crashes.sh`](../scripts/test-board-crashes.sh)
+- [FreeRTOS sample](#run-the-freertos-sample), flags over the serial link light an LED: [`scripts/test-board-freertos.sh`](../scripts/test-board-freertos.sh)
 - [Linux crash tests](#run-the-linux-crash-tests), on the Pi itself: [`scripts/test-board-linux.sh`](../scripts/test-board-linux.sh)
 - [MQTT board test](#4-run-the-mqtt-board-test), the same path as the board test over MQTT: [`scripts/test-board-mqtt.sh`](../scripts/test-board-mqtt.sh)
 - [NuttX crash tests](#run-the-nuttx-crash-tests): [`scripts/test-board-nuttx.sh`](../scripts/test-board-nuttx.sh)
@@ -134,7 +135,7 @@ The example is the file `src/chip_stm32l476.c`. It fills `struct iof_chip` with 
 | `retained` | A `.noinit` RAM section that a watchdog or software reset keeps |
 | `reset_was_crash`, `reset_handled` | A watchdog reset is a crash, read from the reset flags in `RCC_CSR` at the start of `main`, which then clears them |
 | `watchdog_reset` | Ends the feed to the independent watchdog, which then resets the chip |
-| `verify_p256` | Refuses every signature. ST's HAL has no ECDSA, and this chip has no accelerator, so a developer adds a P-256 library here. The crash test application replaces it with one that accepts, for this test only |
+| `verify_p256` | Refuses every signature. ST's HAL has no ECDSA, and this chip has no accelerator, so a developer adds a P-256 library here, as the [FreeRTOS sample](../samples/freertos/serial/src/verify_p256.c) does. The crash test application replaces it with one that accepts, for this test only |
 
 The build downloads the FreeRTOS kernel, ST's HAL and device files and Arm's CMSIS core, each pinned by hash in the example's `kernel.cmake` and `vendor.cmake`. `scripts/check-zephyr.sh` builds the example, so a change that breaks it fails the checks without a board.
 
@@ -145,6 +146,16 @@ The build downloads the FreeRTOS kernel, ST's HAL and device files and Arm's CMS
 ### The same tests with no operating system
 
 `scripts/test-board-crashes.sh pi@raspberrypi baremetal` runs the five cases from a main loop (IOF-148), with what the FreeRTOS form needs. It builds [`agent/ports/baremetal/examples/stm32l476`](../agent/ports/baremetal/examples/stm32l476): the same chip struct with the bare metal layer ([guide](bare-metal.md)). What each case must report is what it is on FreeRTOS: a fatal error ends in `iof_baremetal_record_fatal`, so `fatal` reports a watchdog reset. `scripts/check-zephyr.sh` builds this example too.
+
+## Run the FreeRTOS sample
+
+[`samples/freertos/serial`](../samples/freertos/serial/README.md) checks in with IoF over the ST-Link's serial port and lights the board's green LED from a flag. On the Linux machine, from the repository's root:
+
+```sh
+scripts/test-board-freertos.sh pi@raspberrypi
+```
+
+It needs `cargo`, `arm-none-eabi-gcc` and `python3` on this machine, and OpenOCD and `python3` on the Pi. It builds the sample with IoF's test key, runs `iof-server` here, erases and flashes the board, and runs the [serial example connector](../connectors/serial-example/README.md) on the Pi. It prints `PASS` or `FAIL` for each step: the device checks in with `status-led` off and the LED dark; the flag turned on lights the LED and IoF shows it confirmed; the flag turned off darkens it. The LED is read from the chip with OpenOCD. Close any terminal open on `/dev/ttyACM0` first.
 
 ## Run the ThreadX sample
 
