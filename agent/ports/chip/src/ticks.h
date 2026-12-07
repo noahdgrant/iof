@@ -1,7 +1,8 @@
-/* The tick count widened across wraps, for uptime_s. Inside the layer; the test reaches
- * in for it, since the POSIX port's tick count is 64 bits and never wraps. */
-#ifndef IOF_FREERTOS_TICKS_H
-#define IOF_FREERTOS_TICKS_H
+/* The tick count widened across wraps, for the uptime_s of an operating system's layer.
+ * Inside the layers; the FreeRTOS test reaches in for it, since the POSIX port's tick
+ * count is 64 bits and never wraps. */
+#ifndef IOF_CHIP_TICKS_H
+#define IOF_CHIP_TICKS_H
 
 #include <stdint.h>
 

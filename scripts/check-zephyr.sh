@@ -123,21 +123,24 @@ for form in retained flash; do
   fi
 done
 
-# The FreeRTOS example for the same chip (agent/ports/freertos/examples/stm32l476), built
-# with the Zephyr SDK's Arm compiler, and the board's flash left to the agent's store: the
-# image must fit the first bank. The kernel, ST's HAL and its device files are downloaded.
-dir="$out/freertos-stm32l476"
+# The FreeRTOS and ThreadX examples for the same chip (agent/ports/<os>/examples/stm32l476),
+# built with the Zephyr SDK's Arm compiler, and the board's flash left to the agent's
+# store: each image must fit the first bank. The kernels, ST's HAL and its device files are
+# downloaded.
 sdk="${ZEPHYR_SDK_INSTALL_DIR:?set ZEPHYR_SDK_INSTALL_DIR to the Zephyr SDK}"
-if { cmake -GNinja -S agent/ports/freertos/examples/stm32l476 -B "$dir" \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
-  -DIOF_ARM_PREFIX="$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi-" &&
-  cmake --build "$dir"; } >"$dir.log" 2>&1; then
-  echo "PASS build_freertos_stm32l476"
-else
-  cat "$dir.log"
-  echo "FAIL build_freertos_stm32l476"
-  failures=$((failures + 1))
-fi
+for os in freertos threadx; do
+  dir="$out/$os-stm32l476"
+  if { cmake -GNinja -S "agent/ports/$os/examples/stm32l476" -B "$dir" \
+    -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
+    -DIOF_ARM_PREFIX="$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi-" &&
+    cmake --build "$dir"; } >"$dir.log" 2>&1; then
+    echo "PASS build_${os}_stm32l476"
+  else
+    cat "$dir.log"
+    echo "FAIL build_${os}_stm32l476"
+    failures=$((failures + 1))
+  fi
+done
 
 # The signature timing application (tests/signing-time) for the same board, with each
 # mbedTLS configuration scripts/measure-board-signing.sh measures, so a change that

@@ -19,13 +19,13 @@ find_package(Threads REQUIRED)
 target_link_libraries(freertos_posix PUBLIC Threads::Threads)
 
 add_library(iof_freertos src/freertos_port.c src/freertos_transport.c)
-target_include_directories(iof_freertos PUBLIC include PRIVATE src)
+target_include_directories(iof_freertos PUBLIC include PRIVATE ../chip/src)
 target_compile_definitions(iof_freertos PUBLIC
   IOF_FREERTOS_TASK_STACK_WORDS=8192 IOF_FREERTOS_TICK_S=1 IOF_FREERTOS_REPORT_SIZE=256)
 target_link_libraries(iof_freertos PUBLIC iof_chip freertos_posix iof_core)
 
 add_executable(freertos_test test/freertos_test.c)
-target_include_directories(freertos_test PRIVATE src ../../core/src)
+target_include_directories(freertos_test PRIVATE ../chip/src ../../core/src)
 target_compile_options(freertos_test PRIVATE -Wno-unused-function)
 target_link_libraries(freertos_test PRIVATE iof_freertos iof_linux iof_test_support)
 add_test(NAME freertos COMMAND freertos_test)
