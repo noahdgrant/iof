@@ -2,11 +2,12 @@
 # Builds the Zephyr package into its test applications on Zephyr's native_sim and runs
 # the tests there, and the fatal error test on the emulated Cortex-M board mps2/an385 and
 # on native_sim, then builds the end-to-end device for the board of the hardware tests on
-# LwM2M 1.0 and 1.1, its crash test application in both forms, and the signature timing
-# application for that board with Zephyr's default mbedTLS and with p256-m, the Zephyr
-# gateway's radio on native_sim and the nRF52840 DK, and the sample
-# application, which takes IoF from its west.yml, on native_sim, and checks that each
-# setting IoF has no default for stops the build when it is missing or wrong. Needs a
+# LwM2M 1.0 and 1.1, its crash test application in both forms, the FreeRTOS example for
+# that chip, and the signature timing application for that board with Zephyr's default
+# mbedTLS and with p256-m, the Zephyr gateway's radio on native_sim and the nRF52840 DK,
+# and the sample application, which takes IoF from its west.yml, on native_sim, and checks
+# that each setting IoF has no default for stops the build when it is missing or wrong.
+# Needs a
 # Zephyr 4.3 workspace: ZEPHYR_BASE names its zephyr folder, and the Zephyr SDK and the
 # workspace's Python packages are installed.
 set -euo pipefail
@@ -121,6 +122,22 @@ for form in retained flash; do
     failures=$((failures + 1))
   fi
 done
+
+# The FreeRTOS example for the same chip (agent/ports/freertos/examples/stm32l476), built
+# with the Zephyr SDK's Arm compiler, and the board's flash left to the agent's store: the
+# image must fit the first bank. The kernel, ST's HAL and its device files are downloaded.
+dir="$out/freertos-stm32l476"
+sdk="${ZEPHYR_SDK_INSTALL_DIR:?set ZEPHYR_SDK_INSTALL_DIR to the Zephyr SDK}"
+if { cmake -GNinja -S agent/ports/freertos/examples/stm32l476 -B "$dir" \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
+  -DIOF_ARM_PREFIX="$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi-" &&
+  cmake --build "$dir"; } >"$dir.log" 2>&1; then
+  echo "PASS build_freertos_stm32l476"
+else
+  cat "$dir.log"
+  echo "FAIL build_freertos_stm32l476"
+  failures=$((failures + 1))
+fi
 
 # The signature timing application (tests/signing-time) for the same board, with each
 # mbedTLS configuration scripts/measure-board-signing.sh measures, so a change that

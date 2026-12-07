@@ -4,11 +4,9 @@
 # STM32L476 Discovery kit, through the Raspberry Pi it is plugged into.
 # docs/hardware-tests.md says how to set up the rig.
 #
-# This machine builds the test application for the board: with "zephyr", the default,
-# tests/board-crash in its two forms, read marks in retained memory and read marks in
-# flash; with "rust", the Rust bindings' Embassy firmware of the same test
-# (agent/rust/examples/stm32l476-disco-crash, design/rust/v1.1.md), in its one form, read
-# marks in retained memory. Both print the same lines on the same console. For each form, each case
+# This machine builds the test application for the board in each form: "retained" and
+# "flash", tests/board-crash with read marks in retained memory or in flash; "freertos"
+# and "rust", below. All print the same lines on the same console. For each form, each case
 # erases all of the board's flash, its flag store with it, flashes the application and
 # waits until it has taken a flag set that puts flag-a and flag-b on trial and read
 # flag-a as on. It then ends the boot, through the console, one way:
@@ -26,23 +24,37 @@
 # flag-b still on trial (IOF-27). It prints PASS or FAIL for each case, and a failed case
 # shows the board's console. It leaves the board powered and nothing running on the Pi.
 #
-# "zephyr" needs ZEPHYR_BASE (a Zephyr 4.3 workspace, see scripts/zephyr-workspace.sh);
-# "rust" needs cargo and arm-none-eabi-gcc. Both need ssh to the Pi without a password,
-# and sudo on the Pi without a password, for the power cut.
-# Usage: scripts/test-board-crashes.sh <pi> [zephyr|rust], <pi> an ssh destination such
-# as pi@raspberrypi. Exits 0 when every case passes.
+# A third form runs the same cases on FreeRTOS (IOF-60, design: platforms v1): the example
+# of the chip struct in agent/ports/freertos/examples/stm32l476, built with
+# arm-none-eabi-gcc, or the compiler IOF_ARM_PREFIX names. A fatal error there ends in
+# iof_freertos_record_fatal, which has the watchdog reset the device. A fourth, "rust",
+# runs the Rust bindings' Embassy firmware of the same test
+# (agent/rust/examples/stm32l476-disco-crash, design/rust/v1.1.md), with read marks in
+# retained memory; it needs cargo and arm-none-eabi-gcc.
+#
+# The Zephyr forms need ZEPHYR_BASE (a Zephyr 4.3 workspace, see
+# scripts/zephyr-workspace.sh). All need ssh to the Pi without a password, and sudo on the
+# Pi without a password, for the power cut.
+# Usage: scripts/test-board-crashes.sh <pi> [retained|flash|freertos|rust]..., <pi> an ssh
+# destination such as pi@raspberrypi; with no form it runs retained, flash and freertos.
+# Exits 0 when every case passes.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-usage="usage: scripts/test-board-crashes.sh <pi> [zephyr|rust]"
-{ [ $# -eq 1 ] || [ $# -eq 2 ]; } || { echo "$usage" >&2; exit 2; }
+usage="usage: scripts/test-board-crashes.sh <pi> [retained|flash|freertos|rust]..."
+[ $# -ge 1 ] || { echo "$usage" >&2; exit 2; }
 pi=$1
-firmware=${2:-zephyr}
-case $firmware in zephyr | rust) ;; *) echo "$usage" >&2; exit 2 ;; esac
-[ "$firmware" = rust ] || : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
+shift
+forms=("$@")
+[ ${#forms[@]} -gt 0 ] || forms=(retained flash freertos)
+for form in "${forms[@]}"; do
+  case $form in
+    retained | flash) : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}" ;;
+    freertos | rust) ;;
+    *) echo "test-board-crashes: unknown form $form" >&2; echo "$usage" >&2; exit 2 ;;
+  esac
+done
 # shellcheck source=scripts/board-lib.sh
 . scripts/board-lib.sh
-forms=(retained flash)
-[ "$firmware" = zephyr ] || forms=(retained)
 endings=(watchdog lockup fatal power confirmed)
 # How long the application may take to be ready, a reset to end in the next start, and
 # the console to come back after the power is turned on, in seconds.
@@ -87,12 +99,21 @@ fail() { echo "test-board-crashes: $1" >&2; exit 1; }
 rust_crash=agent/rust/examples/stm32l476-disco-crash
 for form in "${forms[@]}"; do
   mkdir -p "$out/images/$form"
-  if [ "$firmware" = rust ]; then
+  if [ "$form" = rust ]; then
     (cd "$rust_crash" && cargo build --release --locked --target-dir "$out/build-rust") \
       >"$out/build-$form.log" 2>&1 ||
       { cat "$out/build-$form.log"; fail "the Rust application did not build"; }
     cp "$out/build-rust/thumbv7em-none-eabihf/release/iof-agent-example-stm32l476-disco-crash" \
       "$out/images/$form/image.elf"
+    continue
+  fi
+  if [ "$form" = freertos ]; then
+    cmake -GNinja -S agent/ports/freertos/examples/stm32l476 -B "$out/build-$form" \
+      -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
+      ${IOF_ARM_PREFIX:+-DIOF_ARM_PREFIX="$IOF_ARM_PREFIX"} >"$out/build-$form.log" 2>&1 &&
+      cmake --build "$out/build-$form" >>"$out/build-$form.log" 2>&1 ||
+      { cat "$out/build-$form.log"; fail "the FreeRTOS application did not build"; }
+    cp "$out/build-$form/crash.elf" "$out/images/$form/image.elf"
     continue
   fi
   extra=()
@@ -140,6 +161,8 @@ console_is() {
 run_case() {
   local form=$1 ending=$2 dir="$out/$1-$2" log="$out/$1-$2/device.log"
   local what="read marks in $form, $ending"
+  [ "$form" != freertos ] || what="FreeRTOS, $ending"
+  [ "$form" != rust ] || what="Rust bindings, $ending"
   local mark deadline resets states start
   mkdir "$dir"
   : >"$log"
@@ -218,7 +241,7 @@ run_case() {
     # the watchdog.
     fatal)
       resets=watchdog states="flag-a=reverted flag-b=trial"
-      [ "$form" = flash ] || resets=software
+      case $form in retained | rust) resets=software ;; esac
       ;;
     # Only a power-on or a brown-out reset sets these.
     power) resets="power-on|brownout" states="flag-a=trial flag-b=trial" ;;

@@ -36,6 +36,12 @@ add_subdirectory(core)
 target_link_libraries(iof_core PUBLIC iof_test_support)
 add_subdirectory(ports/posix)
 add_subdirectory(ports/linux)
+add_subdirectory(ports/chip)
+# The fuzz build links only the core's parsers, and FreeRTOS's threads gain nothing from
+# a sanitizer.
+if(NOT IOF_FUZZ)
+  add_subdirectory(ports/freertos)
+endif()
 if(IOF_FUZZ)
   add_subdirectory(fuzz)
 endif()
