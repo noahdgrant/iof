@@ -94,6 +94,8 @@ A live flag changes while the firmware runs. A restart flag changes at the next 
 
 **Read a flag** with `iof_flag_is_on(IOF_FLAG_<NAME>)`. It reads off before `iof_init`, when `iof_init` fails, and until a valid flag set turns it on, and it needs no server contact. A flag turned on is on trial: once the behaviour behind it has run and works, call `iof_flag_confirm`; when it fails, call `iof_flag_fail`, which turns it off.
 
+**Lost contact needs no call from you.** Unless the build sets `CONFIG_IOF_CONTACT_LIMIT_NEVER`, the Zephyr package calls the core's `iof_core_tick` itself, on the system work queue, at intervals of half `CONFIG_IOF_CONTACT_SAVE_S`. Neither your firmware nor a transport has to, whether the transport is IoF's or your own. That call counts the time without server contact, saves it, and reverts flags once the limit passes, so your flag callbacks run on that queue then: give its stack room for them and a flash write.
+
 **At a crash**, call `iof_record_fatal` from your fatal error handler, then restart. It leaves a mark that the default crash test of `iof_zephyr_platform` reads, so the next start reverts the flags on trial that were read as on:
 
 ```c

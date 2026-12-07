@@ -70,7 +70,8 @@ config IOF_CONTACT_SAVE_S
 	int "Seconds between saves of powered-on time"
 	help
 	  How often powered-on time without contact is saved to flash. Must be
-	  shorter than IOF_CONTACT_LIMIT_S. There is no default.
+	  shorter than IOF_CONTACT_LIMIT_S. The agent counts that time every
+	  half of this, on the system work queue. There is no default.
 
 endif
 

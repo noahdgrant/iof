@@ -9,7 +9,12 @@
  * - its flag list, named to the build as IOF_FLAGS_HEADER (see iof/flags.h),
  *   iof_app_flag_changed, iof_app_report_ready, and iof_app_restart_pending when it
  *   declares a restart flag;
- * - the device's hardware revision in iof_config, which iof_init requires. */
+ * - the device's hardware revision in iof_config, which iof_init requires.
+ *
+ * It calls iof_core_tick (iof/core.h) itself, so neither the firmware nor a transport
+ * does: on the system work queue, from boot at intervals of half CONFIG_IOF_CONTACT_SAVE_S,
+ * unless the build sets CONFIG_IOF_CONTACT_LIMIT_NEVER. A flag reverted for lost contact
+ * calls the firmware's callbacks there. */
 #ifndef IOF_ZEPHYR_H
 #define IOF_ZEPHYR_H
 
