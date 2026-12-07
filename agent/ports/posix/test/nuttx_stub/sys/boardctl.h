@@ -1,0 +1,46 @@
+/* The names and shapes of NuttX's <sys/boardctl.h> that src/nuttx.c uses, copied from
+ * Apache NuttX 13.1.1, so the cause mapping builds and runs on Linux. The real header is used
+ * on NuttX. */
+#ifndef IOF_NUTTX_STUB_BOARDCTL_H
+#define IOF_NUTTX_STUB_BOARDCTL_H
+
+#include <stdint.h>
+
+#define BOARDIOC_RESET_CAUSE 0x13
+
+enum boardioc_reset_cause_e {
+    BOARDIOC_RESETCAUSE_NONE = 0,
+    BOARDIOC_RESETCAUSE_SYS_CHIPPOR,
+    BOARDIOC_RESETCAUSE_SYS_RWDT,
+    BOARDIOC_RESETCAUSE_SYS_BOR,
+    BOARDIOC_RESETCAUSE_CORE_SOFT,
+    BOARDIOC_RESETCAUSE_CORE_DPSP,
+    BOARDIOC_RESETCAUSE_CORE_MWDT,
+    BOARDIOC_RESETCAUSE_CORE_RWDT,
+    BOARDIOC_RESETCAUSE_CPU_MWDT,
+    BOARDIOC_RESETCAUSE_CPU_SOFT,
+    BOARDIOC_RESETCAUSE_CPU_RWDT,
+    BOARDIOC_RESETCAUSE_PIN,
+    BOARDIOC_RESETCAUSE_LOWPOWER,
+    BOARDIOC_RESETCAUSE_UNKOWN
+};
+
+enum boardioc_softreset_subreason_e {
+    BOARDIOC_SOFTRESETCAUSE_USER_REBOOT = 0,
+    BOARDIOC_SOFTRESETCAUSE_ASSERT,
+    BOARDIOC_SOFTRESETCAUSE_PANIC,
+    BOARDIOC_SOFTRESETCAUSE_ENTER_BOOTLOADER,
+    BOARDIOC_SOFTRESETCAUSE_ENTER_RECOVERY,
+    BOARDIOC_SOFTRESETCAUSE_RESTORE_FACTORY,
+    BOARDIOC_SOFTRESETCAUSE_RESTORE_FACTORY_INQUIRY,
+    BOARDIOC_SOFTRESETCAUSE_THERMAL
+};
+
+struct boardioc_reset_cause_s {
+    enum boardioc_reset_cause_e cause;
+    uint32_t flag;
+};
+
+int boardctl(unsigned int cmd, uintptr_t arg);
+
+#endif

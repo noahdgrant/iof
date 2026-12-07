@@ -1,7 +1,7 @@
 /* The POSIX platform layer: the platform interface on a POSIX system such as Linux or
- * NuttX (design: posix v1). Records are files in a directory the firmware developer
+ * NuttX (design: posix v1.2). Records are files in a directory the firmware developer
  * names, retained memory is a file mapped into the process, and signatures are checked
- * with OpenSSL 3 libcrypto. */
+ * with OpenSSL 3 libcrypto, or with mbedTLS 3 where the build defines IOF_POSIX_MBEDTLS. */
 #ifndef IOF_POSIX_PORT_H
 #define IOF_POSIX_PORT_H
 
@@ -35,7 +35,7 @@ struct iof_posix_config {
     const char *state_dir;
     /* The file mapped as retained memory. It must survive the death of the process and
      * may lose its contents when the board restarts, so a file on a RAM file system
-     * such as /run is right. Made when missing. */
+     * such as /run is right. Made when missing. Not needed with retained_memory. */
     const char *retained_path;
     /* The largest record the store takes, in bytes. */
     size_t record_max;
@@ -47,8 +47,20 @@ struct iof_posix_config {
     enum iof_posix_reset (*reset_cause)(void *ctx);
     void *reset_cause_ctx;
     /* Optional: the file that names the current boot, for a test. Default
-     * /proc/sys/kernel/random/boot_id. */
+     * /proc/sys/kernel/random/boot_id. Ignored when boot_marker_path is set. */
     const char *boot_id_path;
+    /* Optional, for a system with no boot ID (NuttX): a file on a RAM file system that
+     * the port makes at its first open after a restart of the board and finds again at
+     * every open until the next one. It stands in for the boot ID. A path on storage
+     * that survives power cuts defeats it: every start then looks like the same boot
+     * as the last, which reverts the flags on trial, the safe side. */
+    const char *boot_marker_path;
+    /* Optional: memory the firmware keeps for the port, in place of the mapped file at
+     * retained_path, which is then unused. It must outlive the death of the process
+     * (a task on NuttX is not a process) and need not survive a restart of the board,
+     * whose power-up garbage the core takes for lost read marks. Aligned to 4 bytes and
+     * at least retained_len long. */
+    void *retained_memory;
 };
 
 struct iof_posix;
@@ -83,7 +95,7 @@ const struct iof_platform *iof_posix_platform(struct iof_posix *port);
  * and anything else is unknown. */
 enum iof_posix_reset iof_posix_watchdog_reset_cause(void *ctx);
 
-/* ECDSA P-256 with SHA-256 over the parts in order, with OpenSSL: the platform's
+/* ECDSA P-256 with SHA-256 over the parts in order, with OpenSSL or mbedTLS: the platform's
  * verify_p256, also for a platform that replaces other members. `ctx` is unused. */
 int iof_posix_verify_p256(void *ctx, const uint8_t *key, const struct iof_part *parts,
                           size_t count, const uint8_t *signature);

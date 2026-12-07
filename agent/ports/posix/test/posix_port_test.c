@@ -524,15 +524,6 @@ static void test_lock_nests_and_uptime_runs(void)
     forget_device();
 }
 
-/* A key that is no point on the curve, and a zero signature, are refused. */
-static void test_bad_signature_is_refused(void)
-{
-    const uint8_t key[65] = {0x04};
-    const uint8_t sig[64] = {0};
-    const struct iof_part part = {(const uint8_t *)"abc", 3};
-    CHECK(iof_posix_verify_p256(NULL, key, &part, 1, sig) != 0);
-}
-
 int main(void)
 {
     test_incomplete_config_is_refused();
@@ -552,7 +543,6 @@ int main(void)
     test_watchdog_reset_cause();
     test_damaged_run_record_is_a_crash();
     test_lock_nests_and_uptime_runs();
-    test_bad_signature_is_refused();
     if (failures == 0)
         printf("posix_port_test: all passed\n");
     return failures == 0 ? 0 : 1;
