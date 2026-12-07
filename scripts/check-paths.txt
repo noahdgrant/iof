@@ -37,7 +37,7 @@ docs ^scripts/(check|test-check)-docs\.(py|sh)$
 docs ^skills/
 docs ^agent/(core|zephyr)/include/
 docs ^scripts/(check|test-check)-skills\.(py|sh)$
-docs ^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-linux|test-board-nuttx|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
+docs ^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-threadx|test-board-linux|test-board-nuttx|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 docs ^spikes/set-size/run\.sh$
 # The end-to-end test's drop loop, in scripts/end-to-end-lib.sh above.
 docs ^scripts/test-end-to-end-drops\.sh$
@@ -63,6 +63,8 @@ core ^design/protocol/
 core ^samples/baremetal/
 core ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
 core ^scripts/test-nuttx\.sh$
+# The ThreadX sample's signature check and serial link are tested with the core.
+core ^samples/threadx/
 
 # The Rust bindings build the core, and their tests deliver the shared vectors.
 rust-agent ^agent/core/
@@ -76,6 +78,7 @@ zephyr ^agent/
 zephyr ^zephyr/
 zephyr ^samples/zephyr/
 zephyr ^samples/baremetal/
+zephyr ^samples/threadx/
 zephyr ^gateways/zephyr/
 zephyr ^protocol/
 zephyr ^tests/footprint/

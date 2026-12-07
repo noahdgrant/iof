@@ -40,6 +40,7 @@ flowchart LR
 | Chip struct, filled in per chip, with its FreeRTOS, ThreadX and bare metal layers ([design](design/platforms/v1.md), [bare metal guide](docs/bare-metal.md)) | C | `agent/ports/chip`, `agent/ports/freertos`, `agent/ports/threadx`, `agent/ports/baremetal` |
 | Sample firmware with no operating system, which lights an LED from a flag ([guide](samples/baremetal/serial/README.md)) | C | `samples/baremetal/serial` |
 | ESP-IDF component, on NVS, RTC memory and mbedTLS ([design](design/esp-idf/v1.md)) | C | `agent/ports/esp-idf` |
+| [ThreadX sample](samples/threadx/serial/README.md): an LED on a flag on the STM32L476 Discovery kit | C | `samples/threadx/serial` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
 | Example connector for a TCP line protocol | Python | `connectors/python-example` |
 | Example connector for MQTT | Rust | `connectors/mqtt-example` |

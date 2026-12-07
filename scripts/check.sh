@@ -122,6 +122,12 @@ check_core() {
     cmake --build "$build/$source"
     CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build/$source" --target test
   done
+  # The ThreadX sample's host tests, a project of their own (samples/threadx/serial/test),
+  # with the zcbor the agent's build fetched.
+  cmake -S samples/threadx/serial/test -B "$build/sample-threadx" -DCMAKE_BUILD_TYPE=Debug \
+    -DFETCHCONTENT_SOURCE_DIR_ZCBOR="$build/agent/_deps/zcbor-src"
+  cmake --build "$build/sample-threadx"
+  (cd "$build/sample-threadx" && ctest --output-on-failure --no-tests=error -R '^sample_threadx_')
   # The agent on NuttX's simulator, with mbedTLS checking signatures.
   scripts/test-nuttx.sh
 }
