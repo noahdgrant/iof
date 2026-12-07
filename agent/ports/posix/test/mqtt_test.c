@@ -13,6 +13,7 @@
 #include "iof/mqtt.h"
 #include "iof/posix_port.h"
 
+#ifndef IOF_TEST_HOOKS_ELSEWHERE /* app_hooks.c, in the NuttX image */
 void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
 {
     (void)flag, (void)reason;
@@ -26,6 +27,7 @@ void iof_app_restart_pending(enum iof_flag flag, enum iof_reason reason)
 void iof_app_report_ready(void)
 {
 }
+#endif
 
 static int accept_signature(void *ctx, const uint8_t *key, const struct iof_part *parts,
                             size_t count, const uint8_t *signature)

@@ -34,7 +34,7 @@ docs ^scripts/(check|test-check)-docs\.(py|sh)$
 docs ^skills/
 docs ^agent/(core|zephyr)/include/
 docs ^scripts/(check|test-check)-skills\.(py|sh)$
-docs ^scripts/(test-board|test-board-crashes|test-board-linux|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
+docs ^scripts/(test-board|test-board-crashes|test-board-linux|test-board-nuttx|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 docs ^spikes/set-size/run\.sh$
 # The release workflow's tag and the release version every manifest carries.
 docs ^scripts/(test-)?release-tag\.sh$
@@ -55,6 +55,7 @@ core ^agent/
 core ^protocol/
 core ^design/protocol/
 core ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
+core ^scripts/test-nuttx\.sh$
 
 # The Rust bindings build the core, and their tests deliver the shared vectors.
 rust-agent ^agent/core/

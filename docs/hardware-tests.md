@@ -130,6 +130,26 @@ The Pi needs `ssh` and `sudo` without a password, and `cmake`, `gcc`, `make` and
 
 The Pi can't cut its own power, so `power-cut` stands in for it. The Pi's kernel also names no reset cause (it has no `/sys/class/watchdog/watchdog0/bootstatus`), so the crash cases run with a restart of unknown cause counted as a crash, and `power-cut` with one counted as a cut of power: the `unknown_reboot` setting of the POSIX port. A real cut of power, and the `bootstatus` reading on a board that has it, are left to a person. The script prints `PASS` or `FAIL` for each case and exits non-zero when one fails. It restarts the Pi several times.
 
+## Run the NuttX crash tests
+
+The same board runs Apache NuttX with the agent. On the Linux machine, from the repository's root:
+
+```sh
+scripts/test-board-nuttx.sh pi@raspberrypi
+```
+
+It needs `git`, `cmake`, `ninja`, `python3` with `pip`, `arm-none-eabi-gcc` and the network on this machine, for NuttX and the libraries it fetches, and OpenOCD, `uhubctl` and `sudo` without a password on the Pi. It builds NuttX 13.1.1 for the board with [`agent/ports/nuttx/stm32l476vg-disco`](../agent/ports/nuttx/stm32l476vg-disco), which holds the firmware's board glue and the test program: NuttX has no reset cause for this board, so the glue reads RCC_CSR, and it marks an assertion in SRAM2 so that a panic can be told from a restart the firmware asked for. The agent keeps its state in a littlefs on the flash's last 64 KB, its boot marker in tmpfs and its read marks in SRAM2. For each case it erases all of the board's flash, flashes the firmware, waits until the agent has put `new-filter` on trial and read it as on, and ends the run through the console:
+
+| Case | How the run ends | What the next start must say |
+|---|---|---|
+| `die` | the agent's task is deleted with no shutdown, and a new one starts | `reset=none new-filter=off` (IOF-153) |
+| `panic` | an assertion, which resets the board | `reset=panic new-filter=off` (IOF-153) |
+| `watchdog` | the firmware stops feeding the independent watchdog | `reset=watchdog new-filter=off` (IOF-153) |
+| `clean` | the agent shuts down and the firmware restarts the board | `reset=restart new-filter=on` (IOF-154) |
+| `power` | the Pi cuts the board's power, then turns it on | `reset=power-on new-filter=on` (IOF-26, IOF-154) |
+
+The script prints `PASS` or `FAIL` for each case and exits non-zero when one fails. The test program accepts any signature, as the Linux board test does: signatures on NuttX are checked by the simulator's tests.
+
 ## Measure signature checking time
 
 [`scripts/measure-board-signing.sh`](../scripts/measure-board-signing.sh) times one ECDSA P-256 verification and SHA-256 on the board, with Zephyr's default mbedTLS and with the p256-m driver. It needs only the ST-Link cable and OpenOCD on the Pi:

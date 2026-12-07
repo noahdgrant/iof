@@ -7,6 +7,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -15,11 +16,20 @@
 #include <time.h>
 #include <unistd.h>
 
+/* Signatures are checked with OpenSSL 3, or with mbedTLS 3 when the build defines
+ * IOF_POSIX_MBEDTLS, as it does on NuttX (design: posix v1.2). */
+#ifdef IOF_POSIX_MBEDTLS
+#include <mbedtls/bignum.h>
+#include <mbedtls/ecdsa.h>
+#include <mbedtls/ecp.h>
+#include <mbedtls/sha256.h>
+#else
 #include <openssl/bn.h>
 #include <openssl/core_names.h>
 #include <openssl/ecdsa.h>
 #include <openssl/evp.h>
 #include <openssl/params.h>
+#endif
 
 /* Time the board has been on, suspend included, where the system has the clock. */
 #ifdef CLOCK_BOOTTIME
@@ -45,6 +55,7 @@ struct iof_posix {
     char *dir;
     char boot_id[BOOT_ID_MAX];
     void *map;
+    bool map_owned; /* mapped by the port, not the firmware's */
     bool crash;
     time_t start_s;
     pthread_mutex_t mutex;
@@ -110,7 +121,7 @@ static int sync_dir(const char *dir)
 /* Writes the file whole or not at all: to a temporary name, flushed, then renamed over
  * the old file, then the directory is flushed. A cut before the rename leaves the old
  * file; the temporary one is removed at the next open. */
-static int file_put(struct iof_posix *p, const char *name, const void *data, size_t len)
+static int record_file_put(struct iof_posix *p, const char *name, const void *data, size_t len)
 {
     char *tmp = path_of(p, name, ".tmp"), *final = path_of(p, name, ".rec");
     int rc = -1;
@@ -137,7 +148,7 @@ static int file_put(struct iof_posix *p, const char *name, const void *data, siz
 
 /* Reads the record into `buf`. Returns 0, IO_MISSING when there is no file, else
  * IO_FAILED: a damaged file, or a record longer than `cap`. */
-static int file_get(struct iof_posix *p, const char *name, void *buf, size_t cap,
+static int record_file_get(struct iof_posix *p, const char *name, void *buf, size_t cap,
                     size_t *len)
 {
     char *path = path_of(p, name, ".rec");
@@ -182,7 +193,7 @@ static int store_read(void *ctx, uint32_t id, void *buf, size_t cap, size_t *len
 {
     char name[16];
     record_name(id, name);
-    int rc = file_get(ctx, name, buf, cap, len);
+    int rc = record_file_get(ctx, name, buf, cap, len);
     return rc == IO_MISSING ? IOF_ERR_NOT_FOUND : rc;
 }
 
@@ -193,7 +204,7 @@ static int store_write(void *ctx, uint32_t id, const void *data, size_t len)
     if (len > p->platform.store_record_max)
         return -1;
     record_name(id, name);
-    return file_put(p, name, data, len);
+    return record_file_put(p, name, data, len);
 }
 
 static int store_delete(void *ctx, uint32_t id)
@@ -211,6 +222,40 @@ static int store_delete(void *ctx, uint32_t id)
     return sync_dir(p->dir) == 0 ? 0 : -1;
 }
 
+#ifdef IOF_POSIX_MBEDTLS
+int iof_posix_verify_p256(void *ctx, const uint8_t *key, const struct iof_part *parts,
+                          size_t count, const uint8_t *signature)
+{
+    (void)ctx;
+    mbedtls_ecp_group grp;
+    mbedtls_ecp_point q;
+    mbedtls_mpi r, s;
+    mbedtls_sha256_context sha;
+    unsigned char hash[32];
+    mbedtls_ecp_group_init(&grp);
+    mbedtls_ecp_point_init(&q);
+    mbedtls_mpi_init(&r);
+    mbedtls_mpi_init(&s);
+    mbedtls_sha256_init(&sha);
+    /* Reading the point checks that it is on the curve. */
+    int ok = mbedtls_ecp_group_load(&grp, MBEDTLS_ECP_DP_SECP256R1) == 0 &&
+             mbedtls_ecp_point_read_binary(&grp, &q, key, 65) == 0 &&
+             mbedtls_mpi_read_binary(&r, signature, 32) == 0 &&
+             mbedtls_mpi_read_binary(&s, signature + 32, 32) == 0 &&
+             mbedtls_sha256_starts(&sha, 0) == 0;
+    for (size_t i = 0; ok && i < count; i++)
+        ok = mbedtls_sha256_update(&sha, parts[i].data, parts[i].len) == 0;
+    ok = ok && mbedtls_sha256_finish(&sha, hash) == 0 &&
+         mbedtls_ecdsa_verify(&grp, hash, sizeof hash, &q, &r, &s) == 0;
+    mbedtls_sha256_free(&sha);
+    mbedtls_mpi_free(&s);
+    mbedtls_mpi_free(&r);
+    mbedtls_ecp_point_free(&q);
+    mbedtls_ecp_group_free(&grp);
+    return ok ? 0 : -1;
+}
+
+#else
 /* The P-256 public key at `point`, 65 bytes uncompressed, or NULL. */
 static EVP_PKEY *p256_key(const uint8_t *point)
 {
@@ -263,6 +308,8 @@ int iof_posix_verify_p256(void *ctx, const uint8_t *key, const struct iof_part *
     return ok ? 0 : -1;
 }
 
+#endif
+
 enum iof_posix_reset iof_posix_watchdog_reset_cause(void *ctx)
 {
     FILE *f = fopen(ctx != NULL ? (const char *)ctx : DEFAULT_WATCHDOG, "r");
@@ -282,27 +329,43 @@ static int run_put(struct iof_posix *p, int state)
 {
     char text[BOOT_ID_MAX + 16];
     int n = snprintf(text, sizeof text, "%s %s", state_text[state], p->boot_id);
-    return file_put(p, RUN_NAME, text, (size_t)n);
+    return record_file_put(p, RUN_NAME, text, (size_t)n);
+}
+
+/* The run record as it was found at open: record_file_get's result and "<state> <boot id>". */
+struct last_run {
+    int rc;
+    char text[BOOT_ID_MAX + 16];
+};
+
+static void read_last_run(struct iof_posix *p, struct last_run *last)
+{
+    size_t len = 0;
+    last->rc = record_file_get(p, RUN_NAME, last->text, sizeof last->text - 1, &len);
+    last->text[last->rc == 0 ? len : 0] = '\0';
+}
+
+/* The boot ID of the run the record names, "" when it names none. */
+static const char *last_boot_id(const struct last_run *last)
+{
+    const char *id = last->rc == 0 ? strchr(last->text, ' ') : NULL;
+    return id != NULL ? id + 1 : "";
 }
 
 /* Whether the last run, as its record says, ended in a crash. */
-static bool last_run_crashed(struct iof_posix *p, const struct iof_posix_config *c)
+static bool last_run_crashed(struct iof_posix *p, const struct iof_posix_config *c,
+                             const struct last_run *last)
 {
-    char text[BOOT_ID_MAX + 16];
-    size_t len = 0;
-    int rc = file_get(p, RUN_NAME, text, sizeof text - 1, &len);
-    if (rc == IO_MISSING)
+    const char *text = last->text;
+    if (last->rc == IO_MISSING)
         return false; /* a first start */
-    if (rc != 0)
+    if (last->rc != 0)
         return true; /* a damaged record: off is the safe state */
-    text[len] = '\0';
     if (strncmp(text, state_text[CLEAN], strlen(state_text[CLEAN])) == 0)
         return false;
     if (strncmp(text, state_text[CRASHED], strlen(state_text[CRASHED])) == 0)
         return true;
-    const char *last_boot = strchr(text, ' ');
-    last_boot = last_boot != NULL ? last_boot + 1 : "";
-    if (p->boot_id[0] != '\0' && strcmp(last_boot, p->boot_id) == 0)
+    if (p->boot_id[0] != '\0' && strcmp(last_boot_id(last), p->boot_id) == 0)
         return true; /* the process died and the board stayed up */
     enum iof_posix_reset cause =
         c->reset_cause != NULL ? c->reset_cause(c->reset_cause_ctx) : IOF_POSIX_RESET_UNKNOWN;
@@ -323,6 +386,32 @@ static void read_boot_id(struct iof_posix *p, const char *path)
         p->boot_id[0] = '\0';
     fclose(f);
     p->boot_id[strcspn(p->boot_id, "\r\n")] = '\0';
+}
+
+/* Names the boot with a marker file, for a system with no boot ID. A marker found is
+ * this boot's. With none, this is the first open since the board restarted: the boot is
+ * named "m" and one more than the number in the last run's record, which only ever has
+ * to differ from it, and the marker is made. A marker that can't be made leaves the boot
+ * unnamed, which counts as another boot. */
+static void read_boot_marker(struct iof_posix *p, const char *path,
+                             const struct last_run *last)
+{
+    read_boot_id(p, path);
+    if (p->boot_id[0] != '\0')
+        return;
+    const char *previous = last_boot_id(last);
+    unsigned long n = previous[0] == 'm' ? strtoul(previous + 1, NULL, 10) : 0;
+    char id[BOOT_ID_MAX];
+    int len = snprintf(id, sizeof id, "m%lu", n + 1);
+    FILE *f = fopen(path, "w");
+    if (f == NULL)
+        return;
+    bool ok = fwrite(id, 1, (size_t)len, f) == (size_t)len;
+    ok = fclose(f) == 0 && ok;
+    if (ok)
+        memcpy(p->boot_id, id, (size_t)len + 1);
+    else
+        (void)unlink(path);
 }
 
 /* Removes the temporary files that a cut of power during a write left. */
@@ -393,10 +482,11 @@ static bool in_interrupt(void *ctx)
 
 struct iof_posix *iof_posix_open(const struct iof_posix_config *c)
 {
-    if (c == NULL || c->state_dir == NULL || c->retained_path == NULL ||
-        c->record_max == 0 || c->retained_len == 0 || c->retained_len % 4 != 0 ||
+    if (c == NULL || c->state_dir == NULL ||
+        (c->retained_path == NULL && c->retained_memory == NULL) || c->record_max == 0 || c->retained_len == 0 || c->retained_len % 4 != 0 ||
         c->unknown_reboot == IOF_POSIX_UNKNOWN_UNSET ||
-        c->unknown_reboot > IOF_POSIX_UNKNOWN_IS_CRASH) {
+        c->unknown_reboot > IOF_POSIX_UNKNOWN_IS_CRASH ||
+        (uintptr_t)c->retained_memory % sizeof(uint32_t) != 0) {
         errno = EINVAL;
         return NULL;
     }
@@ -415,15 +505,22 @@ struct iof_posix *iof_posix_open(const struct iof_posix_config *c)
     pthread_mutexattr_destroy(&attr);
     if (rc != 0)
         goto fail_mutex;
-    p->map = map_retained(c->retained_path, c->retained_len);
+    p->map = c->retained_memory != NULL ? c->retained_memory
+                                        : map_retained(c->retained_path, c->retained_len);
     if (p->map == NULL)
         goto fail_map;
+    p->map_owned = c->retained_memory == NULL;
     struct timespec now;
     clock_gettime(UPTIME_CLOCK, &now);
     p->start_s = now.tv_sec;
-    read_boot_id(p, c->boot_id_path != NULL ? c->boot_id_path : DEFAULT_BOOT_ID);
     remove_stale(p);
-    p->crash = last_run_crashed(p, c);
+    struct last_run last;
+    read_last_run(p, &last);
+    if (c->boot_marker_path != NULL)
+        read_boot_marker(p, c->boot_marker_path, &last);
+    else
+        read_boot_id(p, c->boot_id_path != NULL ? c->boot_id_path : DEFAULT_BOOT_ID);
+    p->crash = last_run_crashed(p, c, &last);
     /* A crash stays on record until it is handled, so a start that ends before that
      * (or a restart of the board) does not lose it. */
     if (run_put(p, p->crash ? CRASHED : RUNNING) != 0)
@@ -446,7 +543,8 @@ struct iof_posix *iof_posix_open(const struct iof_posix_config *c)
     };
     return p;
 fail_run:
-    munmap(p->map, c->retained_len);
+    if (p->map_owned)
+        munmap(p->map, c->retained_len);
 fail_map:
     pthread_mutex_destroy(&p->mutex);
 fail_mutex:
@@ -464,7 +562,8 @@ void iof_posix_free(struct iof_posix *p)
 {
     if (p == NULL)
         return;
-    munmap(p->map, p->platform.retained_len);
+    if (p->map_owned)
+        munmap(p->map, p->platform.retained_len);
     pthread_mutex_destroy(&p->mutex);
     free(p->dir);
     free(p);

@@ -13,7 +13,7 @@
 # agent skills, the guides' reader, the release notes' footprint table, the release tag and the release
 # version of every manifest), protocol (the protocol vectors
 # match the schema), core (the C agent core has no Zephyr, its calls match the newest
-# protocol design, and it builds and tests), rust-agent (the Rust bindings to the core and
+# protocol design, and it builds and tests on Linux and on NuttX's simulator), rust-agent (the Rust bindings to the core and
 # their Embassy example), zephyr (the Zephyr package and the agent's
 # flash and RAM when a Zephyr workspace is present), server (the Rust code under server/
 # and its dependencies' licences), conformance (the connector conformance suite),
@@ -114,6 +114,8 @@ check_core() {
   cmake -S agent -B "$build" -DCMAKE_BUILD_TYPE=Debug
   cmake --build "$build"
   CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build" --target test
+  # The agent on NuttX's simulator, with mbedTLS checking signatures.
+  scripts/test-nuttx.sh
 }
 
 # The Rust bindings to the agent core, its own Cargo workspace on the server's toolchain:
