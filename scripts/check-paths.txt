@@ -129,6 +129,15 @@ ble-gateway ^connectors/conformance/
 ble-gateway ^server/
 ble-gateway ^protocol/
 
+# Its conformance test builds iof-server and runs the suite. Its Maven wrapper and JDK are
+# Leshan's, through symlinks.
+phone ^connectors/phone/
+phone ^connectors/conformance/
+phone ^connectors/leshan/(mvnw$|\.mvn/|\.java-version$)
+phone ^server/
+phone ^protocol/
+phone ^scripts/(test-)?fetch-maven\.sh$
+
 image ^server/
 image ^Dockerfile$
 image ^\.dockerignore$

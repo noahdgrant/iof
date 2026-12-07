@@ -3,7 +3,7 @@ name: Check
 # Runs the repository's checks, the same command as locally (scripts/check.sh):
 # documents agree, the protocol vectors match the schema, the agent core has no
 # Zephyr, and it builds and tests on Linux, and so do the server, the connector
-# conformance suite, the Leshan connector, the BLE gateway and the Python and MQTT example connectors,
+# conformance suite, the Leshan connector, the BLE gateway, the phone gateway library (with the Android SDK the runner has) and the Python and MQTT example connectors,
 # the MQTT one through a Mosquitto broker in Docker. The Rust agent job runs the Rust
 # bindings part (the bindings' tests and their Embassy example's build). The Zephyr job runs the Zephyr part of scripts/check.sh
 # (scripts/check-zephyr.sh and scripts/test-footprint.sh) in Zephyr's CI image, and the Image job its server image
@@ -103,14 +103,17 @@ jobs:
       - name: Install Python packages
         if: steps.changed.outputs.check != ''
         run: python3 -m pip install -r scripts/requirements.txt
-      # scripts/check.sh builds and tests the Leshan connector with Maven on this JDK.
+      # scripts/check.sh builds and tests the Leshan connector and the phone gateway with Maven
+      # on this JDK.
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         if: steps.changed.outputs.check != ''
         with:
           distribution: temurin
           java-version-file: connectors/leshan/.java-version
           cache: maven
-          cache-dependency-path: connectors/leshan/pom.xml
+          cache-dependency-path: |
+            connectors/leshan/pom.xml
+            connectors/phone/pom.xml
       # setup-java caches Maven's repository but not the Maven ./mvnw downloads, and that
       # download from Maven Central fails now and then. The key names this job: the End to
       # end job runs in a container, where the cache is compressed differently and so is
