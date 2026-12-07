@@ -42,7 +42,8 @@ jobs:
     name: Check
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    # A full run takes most of ten minutes on main, so twenty leaves room as it grows.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # The parts of scripts/check.sh this change request runs, from the files it changes
