@@ -1,6 +1,6 @@
 # Run the hardware tests
 
-The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller. [Agent design 1.5](../design/agent/v1.5.md) says why. This guide sets up the rig, runs the end-to-end happy path on the board with [`scripts/test-board.sh`](../scripts/test-board.sh), and runs the agent's crash and power-cut tests with [`scripts/test-board-crashes.sh`](../scripts/test-board-crashes.sh), on Zephyr, FreeRTOS, ThreadX and no operating system.
+The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller. [Agent design 1.5](../design/agent/v1.5.md) says why. This guide sets up the rig, runs the end-to-end happy path on the board with [`scripts/test-board.sh`](../scripts/test-board.sh), runs the same path over MQTT with [`scripts/test-board-mqtt.sh`](../scripts/test-board-mqtt.sh), and runs the agent's crash and power-cut tests with [`scripts/test-board-crashes.sh`](../scripts/test-board-crashes.sh), on Zephyr, FreeRTOS, ThreadX and no operating system.
 
 ## What you need
 
@@ -23,10 +23,10 @@ The board's console is the ST-Link's serial port, `/dev/ttyACM0` on the Pi, at 1
 Install what the script runs on the Pi:
 
 ```sh
-sudo apt install openocd socat openjdk-17-jre-headless uhubctl
+sudo apt install openocd socat openjdk-17-jre-headless uhubctl mosquitto
 ```
 
-Flash with OpenOCD. `st-flash` 1.6.1, the version Raspberry Pi OS 11 has, fails on this chip with a flash loader error. `uhubctl` is not used by the board test: it cuts the board's power for the power-cut tests, below.
+Flash with OpenOCD. `st-flash` 1.6.1, the version Raspberry Pi OS 11 has, fails on this chip with a flash loader error. `mosquitto` is the broker of the MQTT board test, below; the package also starts a broker of its own on the Pi's port 1883, which the test leaves alone. `uhubctl` is not used by the board test: it cuts the board's power for the power-cut tests, below.
 
 The board is 192.168.7.2 on its USB link and the Pi is 192.168.7.1. The Pi names the board's interface `eth1`, and makes it again each time the board resets, so its address must come from the Pi's network manager, not be set once by hand. Add this to `/etc/dhcpcd.conf`:
 
@@ -59,7 +59,26 @@ It prints `PASS` or `FAIL` for each step: the first set reaches IoF at registrat
 
 Only one program may read the console at a time: two readers split its bytes. Close any terminal open on `/dev/ttyACM0` before you run the script.
 
-## 4. Run the crash tests
+## 4. Run the MQTT board test
+
+On the Linux machine, from the repository's root:
+
+```sh
+scripts/test-board-mqtt.sh pi@raspberrypi
+```
+
+Name `3.1.1` or `5` after the destination to run one MQTT version; both run by default. The Linux machine also needs `cargo`, but not the JDK.
+
+For each version the script:
+
+1. builds the MQTT end-to-end device (`tests/end-to-end/mqtt-device`) for the board, iof-server and the MQTT example connector, and runs iof-server on this machine with the flag `e2e-flag` off for every device;
+2. erases all of the board's flash, as in step 3;
+3. starts on the Pi Mosquitto, which listens on the Pi's own loopback, `socat` from TCP port 18830, which takes only the board's link, to it, and one reader of the board's console; and on this machine the connector, which reaches Mosquitto through `ssh -L`;
+4. flashes the device with OpenOCD and starts it, once the connector's subscription stands.
+
+The device's broker is 192.168.7.1 port 18830 (`CONFIG_E2E_BROKER_ADDRESS` and `CONFIG_E2E_BROKER_PORT` in `tests/end-to-end/mqtt-device/boards/stm32l476g_disco.conf`). The script prints `PASS` or `FAIL` for each step: the first set reaches IoF with the flag off, then the flag turned on is run and confirmed, as IoF and the board both say, and Mosquitto saw the board connect on that MQTT version. A failed step shows the logs of the board, Mosquitto, the connector and iof-server. As with the LwM2M test, close any terminal open on `/dev/ttyACM0` first.
+
+## 5. Run the crash tests
 
 On the Linux machine, from the repository's root:
 

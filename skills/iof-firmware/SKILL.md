@@ -24,6 +24,7 @@ IoF gives these settings no default, so the build stops until each is set. Do no
 - `CONFIG_IOF_LWM2M_OBJECT_ID`, which the integrator configures in the connector too
 - `CONFIG_IOF_LWM2M_REPORT_SIZE`
 - `CONFIG_IOF_BLE_REPORT_SIZE`, when the device reaches IoF over BLE instead of LwM2M
+- `CONFIG_IOF_MQTT_REPORT_SIZE`, when the device reaches IoF over MQTT instead of LwM2M
 
 Ask too whether the chip clears RAM on a watchdog reset, for `CONFIG_IOF_READ_MARKS_IN_FLASH`, and which flash partition the agent may have for its own ([step 3](../../docs/zephyr.md#3-give-it-its-devicetree-and-subsystems)).
 
@@ -43,6 +44,8 @@ Call `iof_record_fatal` from the application's `k_sys_fatal_error_handler`, befo
 ## 5. Connect the transport
 
 Follow [step 5](../../docs/zephyr.md#5-connect-it-to-the-lwm2m-client): pass the LwM2M client's registration and observe events to `iof_lwm2m_rd_event` and `iof_lwm2m_observe_event`, and call `iof_lwm2m_report_send` when the person's reporting policy calls for one. Ask them for that policy.
+
+Over MQTT instead, follow [step 7](../../docs/zephyr.md#7-or-connect-it-over-mqtt), and ask the person for the topics too: IoF has no default for them.
 
 ## 6. Choose how signatures are checked
 

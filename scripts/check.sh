@@ -22,7 +22,7 @@
 # python-example (the Python example connectors) and mqtt-example, ble-gateway (the BLE gateway
 # connector), image (the server image, the
 # release archive and the install and connector guides when Docker is running), leshan
-# (the Leshan connector) and end-to-end (the end-to-end test when a Zephyr workspace is
+# (the Leshan connector) and end-to-end (the end-to-end tests when a Zephyr workspace is
 # present). scripts/check-paths.txt lists the files each part reads, from which
 # scripts/changed-parts.sh tells CI which parts a change request runs.
 # IOF_CHECK_SKIP, a space-separated list of parts, leaves those parts to CI: a machine that
@@ -351,10 +351,13 @@ check_leshan() {
 # The end-to-end tests: the agent on native_sim, the Leshan connector and the server, on
 # LwM2M 1.0 and 1.1, dropping each message in turn (IOF-47, IOF-49); then the agent, the
 # BLE gateway and the server, with a simulated gateway board (IOF-82, IOF-83); then the
-# BLE device and the Zephyr gateway over BabbleSim's simulated radio (IOF-142, IOF-143); then the serial example, dropping and damaging each frame in turn (IOF-82, IOF-83). It needs a Zephyr
-# workspace as the Zephyr package does. CI runs it in its own job, the End to end job in
+# BLE device and the Zephyr gateway over BabbleSim's simulated radio (IOF-142, IOF-143);
+# then the serial example, dropping and damaging each frame in turn (IOF-82, IOF-83); and
+# then the agent, Mosquitto, the MQTT example connector and the server, on MQTT 3.1.1 and 5
+# (IOF-62, IOF-137), when mosquitto is on PATH or Docker is running. They need a Zephyr
+# workspace as the Zephyr package does. CI runs them in their own job, the End to end job in
 # .github/workflows/check.yml, and the Check job does not run this part. Anywhere else in
-# CI, a missing workspace fails.
+# CI, a missing workspace or broker fails.
 check_end_to_end() {
   if [ -n "${ZEPHYR_BASE:-}" ]; then
     scripts/test-end-to-end.sh
@@ -362,6 +365,14 @@ check_end_to_end() {
     scripts/test-ble-radio.sh
     # The serial example's transport and connector, over an emulated link (IOF-82, IOF-83).
     scripts/test-end-to-end-serial.sh
+    if command -v mosquitto >/dev/null || docker info >/dev/null 2>&1; then
+      scripts/test-end-to-end-mqtt.sh
+    elif [ -n "${CI:-}" ]; then
+      echo "Neither mosquitto nor Docker is there, so CI would not run the MQTT end-to-end test (see scripts/check.sh)" >&2
+      exit 1
+    else
+      echo "MQTT end-to-end test not run: neither mosquitto nor Docker is there"
+    fi
   elif [ -n "${CI:-}" ]; then
     echo "ZEPHYR_BASE is not set, so CI would not run the end-to-end test (see scripts/check.sh)" >&2
     exit 1

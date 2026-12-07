@@ -1,0 +1,10 @@
+common:
+  platform_allow: native_sim
+  integration_platforms:
+    - native_sim
+  tags: iof
+tests:
+  iof.zephyr.mqtt.v3_1_1: {}
+  iof.zephyr.mqtt.v5_0:
+    extra_configs:
+      - CONFIG_MQTT_VERSION_5_0=y

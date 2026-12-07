@@ -119,6 +119,22 @@ else
   failures=$((failures + 1))
 fi
 
+# The MQTT end-to-end device (tests/end-to-end/mqtt-device) for the same board
+# (scripts/test-board-mqtt.sh), on both MQTT versions.
+for version in 3.1.1 5; do
+  extra=()
+  [ "$version" = 3.1.1 ] || extra=(-DEXTRA_CONF_FILE=overlay-5.conf)
+  dir="$out/mqtt-device-$board-$version"
+  if { cmake -GNinja -S tests/end-to-end/mqtt-device -B "$dir" -DBOARD="$board" "${extra[@]}" &&
+    cmake --build "$dir"; } >"$dir.log" 2>&1; then
+    echo "PASS build_mqtt_device_${board}_mqtt_$version"
+  else
+    cat "$dir.log"
+    echo "FAIL build_mqtt_device_${board}_mqtt_$version"
+    failures=$((failures + 1))
+  fi
+done
+
 # The crash test application (tests/board-crash) for the same board, with read marks in
 # retained memory and in flash (scripts/test-board-crashes.sh).
 for form in retained flash; do
@@ -295,4 +311,22 @@ for setting in IOF_LWM2M_OBJECT_ID IOF_LWM2M_REPORT_SIZE; do
 done
 must_fail object_id_past_16_bits "Set CONFIG_IOF_LWM2M_OBJECT_ID to an LwM2M object ID from 1 to 65534" \
   CONFIG_IOF_LWM2M_OBJECT_ID=65535
+
+# The MQTT transport's setting, in the application that uses it.
+app=agent/zephyr/tests/mqtt
+must_fail no_IOF_MQTT_REPORT_SIZE "Set CONFIG_IOF_MQTT_REPORT_SIZE to a whole number above 0" \
+  CONFIG_IOF_MQTT_REPORT_SIZE
+must_fail zero_IOF_MQTT_REPORT_SIZE "Set CONFIG_IOF_MQTT_REPORT_SIZE to a whole number above 0" \
+  CONFIG_IOF_MQTT_REPORT_SIZE=0
+# An application with Zephyr's MQTT library that does not turn the transport on needs none
+# of its settings.
+sed '/^CONFIG_IOF_MQTT/d' "$app/prj.conf" >"$out/mqtt_off.conf"
+if { cmake -GNinja -S "$app" -B "$out/mqtt_off" -DBOARD=native_sim -DCONF_FILE="$out/mqtt_off.conf" &&
+  cmake --build "$out/mqtt_off" --target iof; } >"$out/mqtt_off.log" 2>&1; then
+  echo "PASS build_mqtt_library_without_transport"
+else
+  echo "FAIL build_mqtt_library_without_transport"
+  cat "$out/mqtt_off.log"
+  failures=$((failures + 1))
+fi
 [ "$failures" -eq 0 ]

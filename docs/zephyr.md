@@ -130,3 +130,13 @@ A device with no IP connection reaches IoF through a gateway in radio range. The
 The transport serves one gateway at a time. Set `CONFIG_IOF_BLE_REQUIRE_ENCRYPTION=y` to make a gateway pair and bond with the device before it can use the service; without it, anyone in radio range can write the service's Control characteristic, which counts as server contact. The flag sets themselves are signed either way.
 
 On the gateway side, the integrator runs the [BLE gateway](../connectors/ble-gateway/README.md) on a Linux computer with BlueZ, or the [Zephyr gateway](../gateways/zephyr/README.md) with the same program on a host.
+
+## 7. Or connect it over MQTT
+
+A fleet whose devices already speak MQTT reaches IoF through its own broker. The MQTT transport, in [`iof/mqtt.h`](../agent/zephyr/include/iof/mqtt.h), uses your application's own Zephyr MQTT client, on MQTT 3.1.1 or 5, whichever it connects with; the [MQTT design](../design/mqtt/v1.md) says how. Set `CONFIG_MQTT_LIB=y` and `CONFIG_IOF_MQTT=y`, and set `CONFIG_IOF_MQTT_REPORT_SIZE`, the largest report the transport sends. Your application:
+
+- calls `iof_mqtt_init` before the client connects, with the client, the check-in and flag set topics, for which IoF has no default, and a packet identifier it keeps for the transport;
+- passes every event of its client's callback to `iof_mqtt_event`, and skips each one for which it returns true;
+- calls `iof_mqtt_check_in` when its own policy says, such as after `iof_app_report_ready` and at intervals. A flag change reaches the device only after a check-in, so the interval is the same trade of data against delay as the LwM2M update period.
+
+On the server side, the integrator runs a connector such as the [MQTT example](../connectors/mqtt-example/README.md), whose README gives the topics. The device of the MQTT end-to-end test, [`tests/end-to-end/mqtt-device`](../tests/end-to-end/mqtt-device), is a complete application.

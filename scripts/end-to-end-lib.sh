@@ -1,8 +1,9 @@
 # shellcheck shell=bash disable=SC2034,SC2154
 # What the end-to-end tests share, sourced by scripts/test-end-to-end.sh (the device on
-# native_sim) and scripts/test-board.sh (the device on the board of the hardware tests):
-# the helpers, iof-server with the flag off for every device, and the test that a step
-# passed, so both mean the same by it. scripts/test-end-to-end-serial.sh sources it too.
+# native_sim), scripts/test-board.sh and scripts/test-board-mqtt.sh (the device on the board
+# of the hardware tests): the helpers, iof-server with the flag off for every device, and
+# the test that a step passed, so all mean the same by it. scripts/test-end-to-end-serial.sh
+# and scripts/test-end-to-end-mqtt.sh source it too.
 #
 # The script that sources it defines fail <why>, which ends the test, the array pids, of
 # the processes it stops after a case, and iof_server and iof, the paths of the two

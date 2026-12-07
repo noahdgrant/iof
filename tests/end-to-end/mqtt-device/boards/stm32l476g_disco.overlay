@@ -1,0 +1,3 @@
+/* The board's flag store, watchdog, RNG and USB Ethernet are those of the LwM2M end-to-end
+ * device: only the application's settings differ. */
+#include "../../device/boards/stm32l476g_disco.overlay"
