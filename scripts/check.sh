@@ -24,6 +24,9 @@
 # (the Leshan connector) and end-to-end (the end-to-end test when a Zephyr workspace is
 # present). scripts/check-paths.txt lists the files each part reads, from which
 # scripts/changed-parts.sh tells CI which parts a change request runs.
+# IOF_CHECK_SKIP, a space-separated list of parts, leaves those parts to CI: a machine that
+# runs several units at once can set it to skip its slowest parts, since each change
+# request's checks run them all. CI never skips one: with CI set, the variable is an error.
 # Exits 0 when every part named passes, 2 on an unknown part, and otherwise as the first
 # check that fails.
 set -euo pipefail
@@ -43,7 +46,12 @@ if [ "${1:-}" = --changed ] && [ $# -eq 1 ]; then
   # shellcheck disable=SC2086 # one part per word
   set -- $changed
 fi
-for part in "$@"; do
+skip=(${IOF_CHECK_SKIP:-})
+if [ ${#skip[@]} -gt 0 ] && [ -n "${CI:-}" ]; then
+  echo "scripts/check.sh: IOF_CHECK_SKIP is set in CI, which must run every part" >&2
+  exit 2
+fi
+for part in "$@" "${skip[@]}"; do
   known=false
   for each in "${parts[@]}"; do [ "$part" != "$each" ] || known=true; done
   if ! "$known"; then
@@ -63,6 +71,8 @@ scripts/test-changed-parts.sh
 # the release tag and version.
 check_docs() {
   python3 scripts/check-docs.py
+  # Which parts IOF_CHECK_SKIP leaves to CI.
+  scripts/test-check-skip.sh
   scripts/test-check-docs.sh
   # The agent skills are in the Agent Skills format, and the firmware developer's names
   # only the agent's real calls and settings (IOF-167). The server and conformance parts
@@ -337,5 +347,9 @@ check_end_to_end() {
 
 if [ $# -eq 0 ]; then set -- "${parts[@]}"; fi
 for part in "$@"; do
+  if [[ " ${skip[*]} " == *" $part "* ]]; then
+    echo "$part: left to CI (IOF_CHECK_SKIP)"
+    continue
+  fi
   "check_${part//-/_}"
 done
