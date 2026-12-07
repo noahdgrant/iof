@@ -1,0 +1,78 @@
+# Run the agent with no operating system
+
+This guide is for the firmware developer who runs the IoF agent from a main loop, with no RTOS (IOF-148). It says what the firmware gives the agent, when to call it, how long a call can take and what an interrupt may do. The [platforms design](../design/platforms/v1.3.md) says why.
+
+[`agent/ports/baremetal/examples/stm32l476`](../agent/ports/baremetal/examples/stm32l476) is a complete main loop on the STM32L476 Discovery kit with ST's HAL. It is also the application of the agent's [crash and power-cut tests](hardware-tests.md) on that board, so its flag set is unsigned and its signature check accepts everything. A product must not copy that part.
+
+## What the firmware gives the agent
+
+- **A chip struct.** Fill in `struct iof_chip` ([`iof/chip.h`](../agent/ports/chip/include/iof/chip.h)) over your chip's HAL: storage, retained memory, reset cause, watchdog and signature check. It is the struct FreeRTOS and ThreadX firmware fills in, so [the example for the STM32L476](../agent/ports/freertos/examples/stm32l476/src/chip_stm32l476.c) serves all three.
+- **A millisecond count.** The count since the start, wrapping at 32 bits, such as ST's `HAL_GetTick()`. It must keep counting while the device sleeps: if your sleep stops the timer behind it, add the time slept when the device wakes. A count that stops makes the limit on time without server contact take longer than you set.
+- **Build settings.** The agent core's, the same on every platform, plus `IOF_BAREMETAL_TICK_S`, the seconds between the core's ticks, which should be shorter than `IOF_CONTACT_SAVE_S`. IoF has no default for it.
+- **The firmware's functions** of [`iof/iof.h`](../agent/core/include/iof/iof.h): `iof_app_flag_changed`, `iof_app_report_ready`, and `iof_app_restart_pending` if it declares a restart flag.
+
+Build the core's sources (`agent/core/sources.cmake`) and zcbor (`agent/zcbor.cmake`) with `agent/ports/chip/src/chip.c` and `agent/ports/baremetal/src/baremetal.c`, with `agent/ports/chip/src` on the include path, as the example's `CMakeLists.txt` does.
+
+## When to call it
+
+```c
+/* Once, at the start. Enable the link's interrupt only after iof_baremetal_platform. */
+if (iof_baremetal_platform(&chip, &platform) != 0 || iof_init(&config) != 0)
+    /* Every flag reads off. Carry on without the new behaviour. */;
+
+for (;;) {
+    watchdog_feed();
+    iof_baremetal_poll(HAL_GetTick()); /* every pass */
+    /* The firmware's own work. */
+}
+```
+
+| Call | When |
+|---|---|
+| `iof_baremetal_platform`, then `iof_init` | Once, after your HAL and your storage are ready |
+| `iof_baremetal_poll` | On every pass of the main loop. It applies a waiting flag set and ticks the core when `IOF_BAREMETAL_TICK_S` has passed; otherwise it does next to nothing. A device that sleeps wakes at least that often |
+| `iof_baremetal_deliver` | When the link has a whole flag set, no longer than `IOF_RECEIVE_BUFFER_SIZE`. The next poll applies it. `IOF_ERR_BUSY` means the last one is still waiting, so deliver again later |
+| `iof_core_contact` | At each server contact |
+| `iof_core_report_take`, then `iof_core_report_delivered` | When your policy says to send a report (IOF-101). `iof_app_report_ready` says one is waiting: set a mark there and send from the main loop |
+| `iof_flag_confirm`, `iof_flag_fail` | When the firmware knows whether the new behaviour worked |
+| `iof_baremetal_record_fatal` | From your fatal error handler, such as a failed assert or a HardFault, with interrupts off. It has the watchdog reset the device and does not return |
+
+The firmware's functions run inside these calls, on the main loop. They may call the agent; a poll made from one does nothing.
+
+## How long a call can take
+
+Nothing in the agent waits for a link, a server or a timer: every call but `iof_baremetal_record_fatal` returns once its work is done. The time is your chip's: its signature check, its flash and the firmware's own functions. A write below is one `store_write` or `store_delete` of your chip struct.
+
+| Call | Signature checks | Writes, at most |
+|---|---|---|
+| `iof_init` | 1 when a set is held | None at an ordinary restart. After a crash, 2 for each flag it reverts. After a firmware update, 1 or 2 for each flag it changes. A damaged store is cleared: a delete for each record. `IOF_READ_MARKS_IN_FLASH` adds 2 at every start |
+| `iof_baremetal_poll`, a set waiting | 1 | One for each `IOF_SET_PIECE_SIZE` bytes of the set, 1 to commit it, 1 for each flag that changes, and 1 when it asks for a full report. A refused set, or the one already held, writes no set |
+| `iof_baremetal_poll`, a tick | None | The saved time without contact, every `IOF_CONTACT_SAVE_S`; 1 for each trial flag first read since the last tick; 2 for each flag it reverts. None with `IOF_CONTACT_LIMIT_NEVER` |
+| `iof_baremetal_poll`, otherwise | None | None |
+| `iof_baremetal_deliver` | None | None: it copies the set |
+| `iof_core_contact` | None | 1, and only when the saved time is not already zero |
+| `iof_flag_confirm` | None | 1 |
+| `iof_flag_fail` | None | 2 |
+| `iof_core_report_take` | None | None |
+| `iof_core_report_delivered` | None | 2, and 2 for each flag record the report carried |
+| `iof_flag_is_on` | None | None. With `IOF_READ_MARKS_IN_FLASH`, 1 at the first read of a trial flag in a boot |
+
+One poll can both apply a set and tick, so add the two rows. Calls also read the store, more as the number of flag records grows.
+
+What this means for the rest of the firmware:
+
+- **The watchdog.** Its period must be longer than your longest pass, which is usually the poll that applies a set: a signature check in software and a write that makes the store erase flash. Measure it on your chip with your largest set and your number of flags.
+- **Flash.** A write may erase and copy first, as the example's record store does when a half fills. Many chips stall while they write or erase the flash they run from, which delays interrupts too. Don't call the agent with interrupts off or from a critical section: a HAL's flash timeouts may count an interrupt, as ST's do.
+- **Time-critical work** belongs in an interrupt, since the main loop does nothing else until a call returns.
+
+## What an interrupt may do
+
+The layer has no lock, because only the main loop changes the agent's state. Of everything in `iof/iof.h`, `iof/core.h` and `iof/baremetal.h`, an interrupt may call only:
+
+| Call | Limits |
+|---|---|
+| `iof_flag_is_on` | With `IOF_READ_MARKS_IN_FLASH` a read can't write flash from an interrupt, so a flag on trial reads off there until the main loop has read it once in this boot. Your chip struct then needs `in_interrupt` |
+| `iof_baremetal_deliver` | From one context only: it must not interrupt another call of itself. It copies the whole set, so it takes longer for a larger one |
+| `iof_baremetal_record_fatal` | With interrupts off |
+
+An interrupt that wants anything else sets a mark that the main loop reads. The layer is for one core: a chip whose second core reads flags or delivers sets needs memory barriers the layer does not have.
