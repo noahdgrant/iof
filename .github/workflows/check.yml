@@ -18,6 +18,11 @@ name: Check
 # files each part reads. A change to that list, to scripts/check.sh or to a workflow runs
 # every part, and so does a push to main. A job whose parts are skipped still reports,
 # and passes, so every job can be required.
+#
+# Release-please's release change request (branch release-please--branches--*) runs
+# no job: it changes only versions and the changelog, the push to main that made it
+# ran every part, and the release runs its own steps before it publishes. Its jobs
+# are skipped, and a skipped job counts as passing, so it can still merge.
 
 on:
   pull_request:
@@ -35,6 +40,7 @@ defaults:
 jobs:
   check:
     name: Check
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -126,6 +132,7 @@ jobs:
   # with arm-none-eabi-gcc, as a firmware does (the rust-agent part of scripts/check.sh).
   rust-agent:
     name: Rust agent
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
@@ -161,6 +168,7 @@ jobs:
 
   zephyr:
     name: Zephyr
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Zephyr's CI image v0.28.6, the one Zephyr 4.3 tests on: the Zephyr SDK, twister's
@@ -201,6 +209,7 @@ jobs:
   # (the esp-idf part of scripts/check.sh). Espressif's image v5.4.2, by digest.
   esp-idf:
     name: ESP-IDF
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
@@ -233,6 +242,7 @@ jobs:
 
   end-to-end:
     name: End to end
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     # The Zephyr job's image, for native_sim; the JDK and Rust are added below.
@@ -301,10 +311,12 @@ jobs:
   # or the connector tests (the earlier-connectors part of scripts/check-paths.txt).
   earlier-connectors:
     name: Earlier connectors
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     uses: ./.github/workflows/earlier-connectors.yml
 
   image:
     name: Image
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
