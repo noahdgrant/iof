@@ -13,27 +13,12 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
 set(iof_root ${CMAKE_CURRENT_LIST_DIR}/../../../../..)
 
-include(FetchContent)
-# The kernel is pinned in kernel.cmake, which the POSIX test build shares. None of the
-# others has a CMakeLists.txt this build uses, so SOURCE_SUBDIR (a folder that does not
-# exist) makes each only a download.
+# The kernel is pinned in kernel.cmake, which the POSIX test build shares, and ST's and
+# Arm's code in vendor.cmake, which the ThreadX example for this chip shares.
 include(${iof_root}/agent/ports/freertos/kernel.cmake)
-FetchContent_Declare(stm32_hal
-  URL https://github.com/STMicroelectronics/stm32l4xx_hal_driver/archive/refs/tags/v1.13.5.tar.gz
-  URL_HASH SHA256=219d749bf866c4d0d5e2c3a125f231c751a283130354bd8f8c6a8e18ca1673ab
-  SOURCE_SUBDIR none DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-FetchContent_Declare(stm32_device
-  URL https://github.com/STMicroelectronics/cmsis_device_l4/archive/refs/tags/v1.7.4.tar.gz
-  URL_HASH SHA256=08e6d46b21cee2b47132c31bc9473c407d136009bf5951031aae141f04da3a05
-  SOURCE_SUBDIR none DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-FetchContent_Declare(cmsis_core
-  URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
-  URL_HASH SHA256=d8a044e4b50b7112476d6855a12c729ae2b70b3f77a2a038c23890e9a3515973
-  SOURCE_SUBDIR none DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-FetchContent_MakeAvailable(freertos_kernel stm32_hal stm32_device cmsis_core)
+include(${CMAKE_CURRENT_LIST_DIR}/vendor.cmake)
+FetchContent_MakeAvailable(freertos_kernel)
 set(kernel ${freertos_kernel_SOURCE_DIR})
-set(hal ${stm32_hal_SOURCE_DIR})
-set(device ${stm32_device_SOURCE_DIR})
 
 # The firmware names its flags and sets the agent's sizes; IoF supplies none of them. The
 # flags are the crash tests' (tests/board-crash/src/app_flags.h).
@@ -47,18 +32,9 @@ set(iof_settings
 # Code that is not the agent's or this example's builds without -Werror and its warnings.
 add_library(vendor STATIC
   ${kernel}/tasks.c ${kernel}/queue.c ${kernel}/list.c ${kernel}/stream_buffer.c
-  ${kernel}/portable/GCC/ARM_CM4F/port.c
-  ${hal}/Src/stm32l4xx_hal.c ${hal}/Src/stm32l4xx_hal_cortex.c ${hal}/Src/stm32l4xx_hal_dma.c
-  ${hal}/Src/stm32l4xx_hal_exti.c ${hal}/Src/stm32l4xx_hal_flash.c
-  ${hal}/Src/stm32l4xx_hal_flash_ex.c ${hal}/Src/stm32l4xx_hal_gpio.c
-  ${hal}/Src/stm32l4xx_hal_iwdg.c ${hal}/Src/stm32l4xx_hal_pwr.c
-  ${hal}/Src/stm32l4xx_hal_pwr_ex.c ${hal}/Src/stm32l4xx_hal_rcc.c
-  ${hal}/Src/stm32l4xx_hal_rcc_ex.c ${hal}/Src/stm32l4xx_hal_uart.c
-  ${hal}/Src/stm32l4xx_hal_uart_ex.c
-  ${device}/Source/Templates/system_stm32l4xx.c)
+  ${kernel}/portable/GCC/ARM_CM4F/port.c ${stm32_sources})
 target_include_directories(vendor PUBLIC
-  src ${kernel}/include ${kernel}/portable/GCC/ARM_CM4F ${hal}/Inc ${device}/Include
-  ${cmsis_core_SOURCE_DIR}/CMSIS/Core/Include)
+  src ${kernel}/include ${kernel}/portable/GCC/ARM_CM4F ${stm32_includes})
 target_compile_definitions(vendor PUBLIC STM32L476xx USE_HAL_DRIVER)
 target_compile_options(vendor PRIVATE -w -Os -ffunction-sections -fdata-sections)
 
@@ -68,10 +44,10 @@ add_executable(crash
   ${iof_root}/agent/ports/freertos/src/freertos_port.c
   ${iof_root}/agent/ports/freertos/src/freertos_transport.c
   src/chip_stm32l476.c src/store_log.c src/crash_main.c
-  ${device}/Source/Templates/gcc/startup_stm32l476xx.s)
+  ${stm32_startup})
 target_include_directories(crash PRIVATE
   ${iof_root}/agent/core/include ${iof_root}/agent/ports/chip/include
-  ${iof_root}/agent/ports/freertos/include ${iof_root}/agent/ports/freertos/src
+  ${iof_root}/agent/ports/freertos/include ${iof_root}/agent/ports/chip/src
   ${iof_root}/tests/board-crash/src)
 target_compile_definitions(crash PRIVATE ${iof_settings})
 target_compile_options(crash PRIVATE -Wall -Wextra -Werror -Os -g -ffunction-sections
