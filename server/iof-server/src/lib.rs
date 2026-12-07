@@ -13,4 +13,5 @@ pub mod roles;
 pub mod server;
 pub mod sets;
 pub mod signer;
+pub mod teams;
 pub mod ui;

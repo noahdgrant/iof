@@ -5,7 +5,7 @@
 //! server's OpenAPI document (`iof api show`).
 
 use clap::{Parser, Subcommand, ValueEnum};
-use iof_client::{Access, Client, FirmwareLimit, Limits, Scope};
+use iof_client::{Access, Client, FirmwareLimit, Limits, Party, Scope, TeamLink};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -45,7 +45,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Noun {
-    /// Create, set, kill and remove flags
+    /// Create, set, kill and remove flags, and set their owners
     #[command(subcommand)]
     Flag(FlagVerb),
     /// Create groups and set their devices
@@ -60,6 +60,12 @@ pub enum Noun {
     /// List the people who sign in to the web UI, and set their access
     #[command(subcommand)]
     Person(PersonVerb),
+    /// List roles, and make, change and remove custom ones
+    #[command(subcommand)]
+    Role(RoleVerb),
+    /// List, make and remove teams, and set their members
+    #[command(subcommand)]
+    Team(TeamVerb),
     /// Read the change log
     #[command(subcommand, name = "change-log")]
     ChangeLog(ChangeLogVerb),
@@ -136,6 +142,40 @@ pub enum FlagVerb {
         #[arg(long)]
         device: Option<String>,
     },
+    /// Make a key, person or team an owner of the flag
+    #[command(after_help = "Example:\n  iof flag own dark-mode team 2")]
+    Own {
+        name: String,
+        owner: OwnerKind,
+        /// The key's, person's or team's ID
+        id: i64,
+    },
+    /// Take an owner off the flag
+    #[command(after_help = "Example:\n  iof flag disown dark-mode key 3")]
+    Disown {
+        name: String,
+        owner: OwnerKind,
+        /// The key's, person's or team's ID
+        id: i64,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum OwnerKind {
+    Key,
+    Person,
+    Team,
+}
+
+impl OwnerKind {
+    fn party(self, id: i64) -> Party {
+        let kind = match self {
+            OwnerKind::Key => iof_client::PartyKind::Key,
+            OwnerKind::Person => iof_client::PartyKind::Person,
+            OwnerKind::Team => iof_client::PartyKind::Team,
+        };
+        Party { kind, id }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -179,66 +219,43 @@ pub enum DeviceVerb {
     Report { id: String },
 }
 
-/// What a new key is: an operator key with one of the roles, or a connector key.
-#[derive(Clone, Copy, ValueEnum)]
-pub enum KeyKind {
-    /// Reads what it reaches, and revokes its own key
-    Viewer,
-    /// Changes flags and their settings
-    Operator,
-    /// Manages keys, and does everything an operator does
-    Admin,
-    /// Reaches only the check-in call
-    Connector,
-}
-
-/// A role an operator key can have.
-#[derive(Clone, Copy, ValueEnum)]
-pub enum Role {
-    /// Reads what it reaches, and revokes its own key
-    Viewer,
-    /// Changes flags and their settings
-    Operator,
-    /// Manages keys, and does everything an operator does
-    Admin,
-}
-
-impl From<Role> for iof_client::Role {
-    fn from(role: Role) -> Self {
-        match role {
-            Role::Viewer => iof_client::Role::Viewer,
-            Role::Operator => iof_client::Role::Operator,
-            Role::Admin => iof_client::Role::Admin,
-        }
-    }
+/// The limits of a key or a person.
+#[derive(clap::Args)]
+pub struct Limit {
+    /// Limit it to this group's devices. Repeat for more; with none, it reaches every
+    /// device
+    #[arg(long = "group", value_name = "GROUP")]
+    groups: Vec<String>,
+    /// Limit it to changing the flags it owns; without this, it changes every flag
+    #[arg(long = "own-flags")]
+    own_flags: bool,
 }
 
 #[derive(Subcommand)]
 pub enum KeyVerb {
     /// Create an operator key with a role, or a connector key. The key is printed once and
     /// never again
-    #[command(after_help = "Example:\n  iof key new bob operator --group beta")]
+    #[command(after_help = "Example:\n  iof key new bob operator --group beta --own-flags")]
     New {
         name: String,
-        /// The role of an operator key, or connector
-        kind: KeyKind,
-        /// Limit the key to this group's devices. Repeat for more; with none, the key
-        /// reaches every device
-        #[arg(long = "group", value_name = "GROUP")]
-        groups: Vec<String>,
+        /// viewer, operator, admin or a custom role of an operator key, or connector for a
+        /// key that reaches only the check-in call
+        #[arg(value_name = "ROLE")]
+        role: String,
+        #[command(flatten)]
+        limit: Limit,
     },
     /// List every key you manage, revoked ones included
     #[command(after_help = "Example:\n  iof key list")]
     List,
-    /// Replace an operator key's role and groups
+    /// Replace an operator key's role and limits
     #[command(after_help = "Example:\n  iof key set 3 viewer --group beta")]
     Set {
         id: i64,
-        role: Role,
-        /// Limit the key to this group's devices. Repeat for more; with none, the key
-        /// reaches every device
-        #[arg(long = "group", value_name = "GROUP")]
-        groups: Vec<String>,
+        /// viewer, operator, admin or a custom role
+        role: String,
+        #[command(flatten)]
+        limit: Limit,
     },
     /// Revoke a key, after which it is refused
     #[command(after_help = "Example:\n  iof key revoke 3 --yes")]
@@ -255,16 +272,90 @@ pub enum PersonVerb {
     /// List every person who has signed in to the web UI that you manage
     #[command(after_help = "Example:\n  iof person list")]
     List,
-    /// Set a person's role and groups in IoF, so sign-in no longer takes them from the
+    /// Set a person's role and limits in IoF, so sign-in no longer takes them from the
     /// identity provider
     #[command(after_help = "Example:\n  iof person set 2 operator --group beta")]
     Set {
         id: i64,
-        role: Role,
-        /// Limit the person to this group's devices. Repeat for more; with none, the person
-        /// reaches every device
-        #[arg(long = "group", value_name = "GROUP")]
-        groups: Vec<String>,
+        /// viewer, operator, admin or a custom role
+        role: String,
+        #[command(flatten)]
+        limit: Limit,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum RoleVerb {
+    /// List every role with its permissions. The admin role holds every permission
+    #[command(after_help = "Example:\n  iof role list")]
+    List,
+    /// Make a custom role with these permissions. `iof role list` shows every permission,
+    /// under admin
+    #[command(after_help = "Example:\n  iof role new rollout flags.set flags.retry devices.read")]
+    New {
+        name: String,
+        permissions: Vec<String>,
+    },
+    /// Replace a custom role's permissions, at once for every key and person with it
+    #[command(after_help = "Example:\n  iof role set rollout flags.set devices.read")]
+    Set {
+        name: String,
+        permissions: Vec<String>,
+    },
+    /// Remove a custom role that no key, person or sign-in mapping uses
+    #[command(after_help = "Example:\n  iof role remove rollout --yes")]
+    Remove {
+        name: String,
+        /// Confirm the removal
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum TeamVerb {
+    /// List every team with its members
+    #[command(after_help = "Example:\n  iof team list")]
+    List,
+    /// Make a team
+    #[command(after_help = "Example:\n  iof team new radio --provider-group radio-devs")]
+    New {
+        name: String,
+        /// The identity provider's group whose people join as they sign in
+        #[arg(long = "provider-group", value_name = "GROUP")]
+        provider_group: Option<String>,
+    },
+    /// Rename a team, keeping its link to a provider group unless told otherwise
+    #[command(after_help = "Example:\n  iof team edit 2 modem --provider-group modem-devs")]
+    Edit {
+        id: i64,
+        name: String,
+        /// Link the team to this group of the identity provider instead. The members the
+        /// old group gave leave at once
+        #[arg(long = "provider-group", value_name = "GROUP")]
+        provider_group: Option<String>,
+        /// Link the team to no provider group. The members the group gave leave at once
+        #[arg(long = "no-provider-group", conflicts_with = "provider_group")]
+        no_provider_group: bool,
+    },
+    /// Replace the members added by hand. With none, only the provider group's remain
+    #[command(after_help = "Example:\n  iof team set 2 --key 3 --person 1")]
+    Set {
+        id: i64,
+        /// A key that is a member. Repeat for more
+        #[arg(long = "key", value_name = "ID")]
+        keys: Vec<i64>,
+        /// A person who is a member. Repeat for more
+        #[arg(long = "person", value_name = "ID")]
+        people: Vec<i64>,
+    },
+    /// Remove a team that is no flag's only owner
+    #[command(after_help = "Example:\n  iof team remove 2 --yes")]
+    Remove {
+        id: i64,
+        /// Confirm the removal
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -326,11 +417,12 @@ fn confirmed(yes: bool, what: String) -> Result<(), Error> {
     }
 }
 
-/// The role with the groups given by `--group`, none meaning every device.
-fn access(role: Role, groups: &[String]) -> Access {
+/// The role with the limits given, no `--group` meaning every device.
+fn access(name: &str, limit: &Limit) -> Access {
     Access {
-        role: role.into(),
-        groups: (!groups.is_empty()).then(|| groups.to_vec()),
+        role: name.into(),
+        groups: (!limit.groups.is_empty()).then(|| limit.groups.clone()),
+        own_flags: limit.own_flags,
     }
 }
 
@@ -427,6 +519,14 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
             FlagVerb::Retry { name, device } => {
                 printed(client.retry_flag(name, device.as_deref()).await?)
             }
+            FlagVerb::Own { name, owner, id } => {
+                client.add_owner(name, owner.party(*id)).await?;
+                Ok(None)
+            }
+            FlagVerb::Disown { name, owner, id } => {
+                client.remove_owner(name, owner.party(*id)).await?;
+                Ok(None)
+            }
         },
         Noun::Group(verb) => match verb {
             GroupVerb::List => printed(client.groups().await?),
@@ -453,35 +553,31 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
             }
         },
         Noun::Key(verb) => match verb {
-            KeyVerb::New { name, kind, groups } => {
-                let role = match kind {
-                    KeyKind::Viewer => Role::Viewer,
-                    KeyKind::Operator => Role::Operator,
-                    KeyKind::Admin => Role::Admin,
-                    KeyKind::Connector if groups.is_empty() => {
-                        return printed(
-                            client
-                                .create_key(name, iof_client::KeyKind::Connector, None)
-                                .await?,
-                        );
-                    }
-                    KeyKind::Connector => {
-                        return Err(Error::CannotRun(
-                            "a connector key has no role and no groups, so it takes no --group"
-                                .to_owned(),
-                        ));
-                    }
-                };
-                let access = access(role, groups);
+            KeyVerb::New { name, role, limit } => {
+                if role != "connector" {
+                    let access = access(role, limit);
+                    return printed(
+                        client
+                            .create_key(name, iof_client::KeyKind::Operator, Some(&access))
+                            .await?,
+                    );
+                }
+                if !limit.groups.is_empty() || limit.own_flags {
+                    return Err(Error::CannotRun(
+                        "a connector key has no role and no limits, so it takes no --group or \
+                         --own-flags"
+                            .to_owned(),
+                    ));
+                }
                 printed(
                     client
-                        .create_key(name, iof_client::KeyKind::Operator, Some(&access))
+                        .create_key(name, iof_client::KeyKind::Connector, None)
                         .await?,
                 )
             }
             KeyVerb::List => printed(client.keys().await?),
-            KeyVerb::Set { id, role, groups } => {
-                client.set_key_access(*id, &access(*role, groups)).await?;
+            KeyVerb::Set { id, role, limit } => {
+                client.set_key_access(*id, &access(role, limit)).await?;
                 Ok(None)
             }
             KeyVerb::Revoke { id, yes } => {
@@ -492,10 +588,62 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
         },
         Noun::Person(verb) => match verb {
             PersonVerb::List => printed(client.people().await?),
-            PersonVerb::Set { id, role, groups } => {
-                client
-                    .set_person_access(*id, &access(*role, groups))
-                    .await?;
+            PersonVerb::Set { id, role, limit } => {
+                client.set_person_access(*id, &access(role, limit)).await?;
+                Ok(None)
+            }
+        },
+        Noun::Role(verb) => match verb {
+            RoleVerb::List => printed(client.roles().await?),
+            RoleVerb::New { name, permissions } => {
+                printed(client.create_role(name, permissions).await?)
+            }
+            RoleVerb::Set { name, permissions } => {
+                client.set_role(name, permissions).await?;
+                Ok(None)
+            }
+            RoleVerb::Remove { name, yes } => {
+                confirmed(*yes, format!("removes role \"{name}\""))?;
+                client.remove_role(name).await?;
+                Ok(None)
+            }
+        },
+        Noun::Team(verb) => match verb {
+            TeamVerb::List => printed(client.teams().await?),
+            TeamVerb::New {
+                name,
+                provider_group,
+            } => printed(client.create_team(name, provider_group.as_deref()).await?),
+            TeamVerb::Edit {
+                id,
+                name,
+                provider_group,
+                no_provider_group,
+            } => {
+                let link = match provider_group {
+                    Some(group) => TeamLink::To(group),
+                    None if *no_provider_group => TeamLink::Unlink,
+                    None => TeamLink::Keep,
+                };
+                client.update_team(*id, name, link).await?;
+                Ok(None)
+            }
+            TeamVerb::Set { id, keys, people } => {
+                let party = |kind| move |id: &i64| Party { kind, id: *id };
+                let members: Vec<Party> = keys
+                    .iter()
+                    .map(party(iof_client::PartyKind::Key))
+                    .chain(people.iter().map(party(iof_client::PartyKind::Person)))
+                    .collect();
+                client.set_team_members(*id, &members).await?;
+                Ok(None)
+            }
+            TeamVerb::Remove { id, yes } => {
+                confirmed(
+                    *yes,
+                    format!("removes team {id} with its members and its ownership of flags"),
+                )?;
+                client.remove_team(*id).await?;
                 Ok(None)
             }
         },

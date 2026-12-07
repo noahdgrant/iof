@@ -221,6 +221,38 @@ fn an_oidc_client_secret_others_can_read_stops_the_server() {
 }
 
 #[test]
+fn a_role_the_oidc_map_names_cannot_be_deleted() {
+    let workspace = Workspace::new();
+    let secret = workspace.path("oidc-secret");
+    std::fs::write(&secret, "s").unwrap();
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let config = workspace.config(&format!(
+        "insecure_http = true\n[oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof\"\n\
+         client_secret_file = \"{}\"\nredirect_url = \"http://127.0.0.1/ui/callback\"\n\
+         session_seconds = 3600\ngroups_claim = \"groups\"\n\
+         [[oidc.map]]\nprovider_group = \"devs\"\nrole = \"rollout\"\n",
+        secret.display()
+    ));
+    let init = run(&[Path::new("init"), &config, Path::new("alice")]);
+    assert!(init.status.success(), "init failed: {}", stderr(&init));
+    let token = String::from_utf8(init.stdout).unwrap().trim().to_owned();
+    let server = start(&config, "http");
+    let made = operator(
+        &server,
+        &token,
+        "POST",
+        "/v1/roles",
+        r#"{"name":"rollout","permissions":[]}"#,
+    );
+    assert_eq!(status_line(&made), "HTTP/1.1 201 Created");
+
+    let refused = operator(&server, &token, "DELETE", "/v1/roles/rollout", "");
+
+    assert_eq!(status_line(&refused), "HTTP/1.1 409 Conflict");
+    assert!(refused.ends_with(r#"{"error":"the role \"rollout\" is in use by 0 keys, 0 people and 1 OIDC mapping entry"}"#), "{refused}");
+}
+
+#[test]
 fn a_certificate_serves_https_and_nothing_in_plain() {
     let workspace = Workspace::new();
     let (keys, certificate) = workspace.certificate();
@@ -430,6 +462,7 @@ fn serve_applies_the_migrations_first() {
             "device_sets",
             "devices",
             "flag_limits",
+            "flag_owners",
             "flags",
             "group_devices",
             "groups",
@@ -437,9 +470,12 @@ fn serve_applies_the_migrations_first() {
             "meta",
             "people",
             "retries",
+            "roles",
             "sessions",
             "settings",
             "sign_ins",
+            "team_members",
+            "teams",
         ]
     );
 }
@@ -600,8 +636,7 @@ fn operator(server: &Server, token: &str, method: &str, path: &str, body: &str) 
          Content-Length: {}\r\n\r\n{body}",
         body.len()
     );
-    let response = exchange(TcpStream::connect(server.address).unwrap(), &request);
-    status_line(&response).to_owned()
+    exchange(TcpStream::connect(server.address).unwrap(), &request)
 }
 
 /// The settings `serve` left in the database, as (flag, scope, value).
@@ -641,7 +676,9 @@ fn settings_after_a_lift(extra: &str) -> Vec<(String, String, String)> {
         ("PUT", "/v1/flags/new-radio/kill", ""),
         ("DELETE", "/v1/flags/new-radio/kill", ""),
     ]
-    .map(|(method, path, body)| operator(&server, &token, method, path, body));
+    .map(|(method, path, body)| {
+        status_line(&operator(&server, &token, method, path, body)).to_owned()
+    });
     server.stop();
 
     assert_eq!(

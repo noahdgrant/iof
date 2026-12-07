@@ -335,7 +335,8 @@ fn reads_an_oidc_table_with_its_map_in_order() {
     let config = load_oidc(&format!(
         "{OIDC}groups_claim = \"groups\"\n\
          [[oidc.map]]\nprovider_group = \"iof-admins\"\nrole = \"admin\"\n\
-         [[oidc.map]]\nprovider_group = \"lab-team\"\nrole = \"operator\"\ngroups = [\"lab\"]\n"
+         [[oidc.map]]\nprovider_group = \"lab-team\"\nrole = \"rollout\"\ngroups = [\"lab\"]\n\
+         own_flags = true\n"
     ))
     .unwrap();
 
@@ -353,11 +354,13 @@ fn reads_an_oidc_table_with_its_map_in_order() {
                     provider_group: "iof-admins".to_owned(),
                     role: Role::Admin,
                     groups: None,
+                    own_flags: false,
                 },
                 Mapping {
                     provider_group: "lab-team".to_owned(),
-                    role: Role::Operator,
+                    role: Role::Custom("rollout".to_owned()),
                     groups: Some(vec!["lab".to_owned()]),
+                    own_flags: true,
                 },
             ],
         })

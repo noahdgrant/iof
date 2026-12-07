@@ -45,7 +45,9 @@ th { font-weight: 600; color: var(--muted); }
 small { color: var(--muted); }
 code { font-size: 0.85em; word-break: break-all; }
 td form { margin: 0 0 0.35rem; }
-button, .button, select, input {
+textarea { vertical-align: top; }
+label { white-space: nowrap; }
+button, .button, select, input, textarea {
   font: inherit;
   padding: 0.2rem 0.55rem;
   border: 1px solid var(--line);

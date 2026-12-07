@@ -15,6 +15,7 @@ use iof_server::{api, database, keys};
 const ADMIN: Access = Access {
     role: Role::Admin,
     groups: None,
+    own_flags: false,
 };
 
 /// The time every server in these tests reads, in Unix milliseconds.
@@ -55,7 +56,7 @@ impl Server {
             (pool, key, listener)
         });
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let router = api::router(pool.clone(), false, Arc::new(|| NOW));
+        let router = api::router(pool.clone(), false, Arc::new(|| NOW), Vec::new());
         runtime.spawn(async move { axum::serve(listener, router).await });
         Self {
             _dir: dir,
@@ -100,6 +101,21 @@ impl Server {
                 .await
                 .unwrap();
         });
+    }
+
+    /// A person who has signed in with the provider's `groups`. Returns their ID.
+    fn signed_in(&self, name: &str, groups: &[&str]) -> i64 {
+        let identity = iof_server::oidc::Identity {
+            subject: format!("sub-{name}"),
+            name: name.to_owned(),
+            groups: groups.iter().map(|group| (*group).to_owned()).collect(),
+        };
+        self.runtime.block_on(async {
+            let mut connection = self.pool.acquire().await.unwrap();
+            iof_server::people::sign_in(&mut connection, "https://id.example", &identity, &[], NOW)
+                .await
+                .unwrap()
+        })
     }
 
     /// The change log's actions and details, oldest first.
@@ -427,6 +443,7 @@ fn key_new_prints_the_key_once_and_revoke_refuses_it() {
     assert_eq!(created["kind"], "operator");
     assert_eq!(created["role"], "operator");
     assert_eq!(created["groups"], Value::Null);
+    assert_eq!(created["own_flags"], false);
     let id = created["id"].as_i64().unwrap().to_string();
     let key = created["key"].as_str().unwrap();
 
@@ -482,7 +499,8 @@ fn key_new_with_groups_then_list_and_set_change_its_access() {
             "--group",
             "lab",
             "--group",
-            "beta"
+            "beta",
+            "--own-flags"
         ]),
         Value::Null
     );
@@ -490,7 +508,7 @@ fn key_new_with_groups_then_list_and_set_change_its_access() {
         server.last(),
         (
             "set_key_access".to_owned(),
-            json!({"id": id, "role": "admin", "groups": ["beta", "lab"]})
+            json!({"id": id, "role": "admin", "groups": ["beta", "lab"], "own_flags": true})
         )
     );
     let listed = server.ok(&["key", "list"]);
@@ -524,6 +542,8 @@ fn flag_list_and_group_list_print_what_the_server_holds() {
             "killed": null,
             "limits": {"firmware": [], "hardware": []},
             "settings": {"all_devices": null, "groups": {"beta": "on"}, "devices": {}},
+            "owners": [{"kind": "key", "id": 1, "name": "alice"}],
+            "owned": true,
         }]})
     );
     assert_eq!(
@@ -569,6 +589,7 @@ fn person_list_and_set_change_a_persons_access() {
             "name": "Ann",
             "role": "operator",
             "groups": ["beta"],
+            "own_flags": false,
             "access_from": "iof",
             "first_sign_in": NOW,
             "last_sign_in": NOW,
@@ -578,7 +599,7 @@ fn person_list_and_set_change_a_persons_access() {
         server.last(),
         (
             "set_person_access".to_owned(),
-            json!({"id": id, "role": "operator", "groups": ["beta"]})
+            json!({"id": id, "role": "operator", "groups": ["beta"], "own_flags": false})
         )
     );
 }
@@ -592,8 +613,10 @@ fn a_connector_key_with_a_group_is_a_usage_mistake() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output),
-        "iof: a connector key has no role and no groups, so it takes no --group\n"
+        "iof: a connector key has no role and no limits, so it takes no --group or --own-flags\n"
     );
+    let output = server.iof(&["key", "new", "bridge", "connector", "--own-flags"]);
+    assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         server.ok(&["key", "list"])["keys"]
             .as_array()
@@ -619,7 +642,7 @@ fn a_refusal_says_what_the_call_needed_with_exit_1() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(
         stderr(&output),
-        "iof: the server refused the request (403): this needs the operator role, and the key \"vera\" has the viewer role\n"
+        "iof: the server refused the request (403): this needs the permission flags.create, and the key \"vera\" has the role \"viewer\"\n"
     );
 }
 
@@ -788,4 +811,180 @@ fn key_revoke_with_a_non_numeric_id_is_a_usage_mistake() {
         stderr(&output)
     );
     assert_eq!(server.log(), before);
+}
+
+#[test]
+fn role_commands_make_change_list_and_remove_a_role() {
+    let server = Server::start();
+    assert_eq!(
+        server.ok(&["role", "new", "rollout", "flags.set", "devices.read"]),
+        json!({
+            "name": "rollout",
+            "built_in": false,
+            "permissions": ["devices.read", "flags.set"],
+        })
+    );
+    assert_eq!(
+        server.ok(&["role", "set", "rollout", "flags.retry"]),
+        Value::Null
+    );
+    assert_eq!(
+        server.ok(&["role", "list"])["roles"][3],
+        json!({"name": "rollout", "built_in": false, "permissions": ["flags.retry"]})
+    );
+    assert_eq!(
+        server.ok(&["key", "new", "bob", "rollout"])["role"],
+        "rollout"
+    );
+
+    let output = server.iof(&["role", "remove", "rollout"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: this removes role \"rollout\"; run it again with --yes to do it\n"
+    );
+    server.ok(&["key", "revoke", "2", "--yes"]);
+    assert_eq!(
+        server.ok(&["role", "remove", "rollout", "--yes"]),
+        Value::Null
+    );
+    assert_eq!(
+        server.last(),
+        ("delete_role".to_owned(), json!({"name": "rollout"}))
+    );
+}
+
+#[test]
+fn team_edit_keeps_the_provider_link_unless_told_otherwise() {
+    let server = Server::start();
+    server.ok(&["team", "new", "radio", "--provider-group", "radio-devs"]);
+    let ann = server.signed_in("Ann", &["radio-devs"]);
+    let listed = |name: &str, provider_group: Value, members: Value| {
+        json!({"teams": [{
+            "id": 1, "name": name, "provider_group": provider_group, "members": members,
+        }]})
+    };
+    let from_provider = json!([
+        {"kind": "person", "id": ann, "name": "Ann", "by_hand": false, "from_provider": true}
+    ]);
+
+    server.ok(&["team", "edit", "1", "modem"]);
+    assert_eq!(
+        server.ok(&["team", "list"]),
+        listed("modem", json!("radio-devs"), from_provider)
+    );
+    assert_eq!(
+        server.last(),
+        (
+            "update_team".to_owned(),
+            json!({"id": 1, "name": "modem", "provider_group": "radio-devs"})
+        )
+    );
+
+    server.ok(&["team", "edit", "1", "modem", "--no-provider-group"]);
+    assert_eq!(
+        server.ok(&["team", "list"]),
+        listed("modem", Value::Null, json!([]))
+    );
+
+    server.ok(&[
+        "team",
+        "edit",
+        "1",
+        "modem",
+        "--provider-group",
+        "modem-devs",
+    ]);
+    assert_eq!(
+        server.ok(&["team", "list"]),
+        listed("modem", json!("modem-devs"), json!([]))
+    );
+
+    let both = server.iof(&[
+        "team",
+        "edit",
+        "1",
+        "modem",
+        "--provider-group",
+        "a",
+        "--no-provider-group",
+    ]);
+    assert_eq!(both.status.code(), Some(2));
+}
+
+#[test]
+fn a_person_is_a_team_member_and_a_flag_owner() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["team", "new", "radio"]);
+    let ann = server.signed_in("Ann", &[]);
+
+    server.ok(&["team", "set", "1", "--person", &ann.to_string()]);
+    assert_eq!(
+        server.ok(&["team", "list"])["teams"][0]["members"],
+        json!([
+            {"kind": "person", "id": ann, "name": "Ann", "by_hand": true, "from_provider": false}
+        ])
+    );
+    server.ok(&["flag", "own", "dark-mode", "person", &ann.to_string()]);
+    assert_eq!(
+        server.ok(&["flag", "list"])["flags"][0]["owners"],
+        json!([
+            {"kind": "key", "id": 1, "name": "alice"},
+            {"kind": "person", "id": ann, "name": "Ann"},
+        ])
+    );
+}
+
+#[test]
+fn team_commands_and_flag_ownership() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    let team = server.ok(&["team", "new", "radio", "--provider-group", "radio-devs"]);
+    assert_eq!(
+        team,
+        json!({"id": 1, "name": "radio", "provider_group": "radio-devs", "members": []})
+    );
+    assert_eq!(
+        server.ok(&["team", "edit", "1", "modem", "--no-provider-group"]),
+        Value::Null
+    );
+    assert_eq!(server.ok(&["team", "set", "1", "--key", "1"]), Value::Null);
+    assert_eq!(
+        server.ok(&["team", "list"]),
+        json!({"teams": [{
+            "id": 1,
+            "name": "modem",
+            "provider_group": null,
+            "members": [
+                {"kind": "key", "id": 1, "name": "alice", "by_hand": true, "from_provider": false}
+            ],
+        }]})
+    );
+
+    assert_eq!(
+        server.ok(&["flag", "own", "dark-mode", "team", "1"]),
+        Value::Null
+    );
+    assert_eq!(
+        server.ok(&["flag", "disown", "dark-mode", "key", "1"]),
+        Value::Null
+    );
+    assert_eq!(
+        server.ok(&["flag", "list"])["flags"][0]["owners"],
+        json!([{"kind": "team", "id": 1, "name": "modem"}])
+    );
+
+    let output = server.iof(&["team", "remove", "1"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: this removes team 1 with its members and its ownership of flags; run it again with --yes to do it\n"
+    );
+    let output = server.iof(&["team", "remove", "1", "--yes"]);
+    assert_eq!(output.status.code(), Some(1));
+
+    server.ok(&["flag", "own", "dark-mode", "key", "1"]);
+    assert_eq!(server.ok(&["team", "remove", "1", "--yes"]), Value::Null);
+    assert_eq!(server.ok(&["team", "list"]), json!({"teams": []}));
 }

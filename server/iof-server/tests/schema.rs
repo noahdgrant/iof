@@ -119,8 +119,9 @@ async fn every_table_has_the_columns_in_the_design() {
                 "created_by",
                 "created_at",
                 "revoked_at",
-                "role",
                 "groups",
+                "role",
+                "own_flags",
             ],
         ),
         (
@@ -270,9 +271,9 @@ async fn states_the_design_does_not_allow_are_refused() {
             "kind IN ('operator', 'connector')",
         ),
         (
-            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, role) \
-             VALUES ('k', 'operator', zeroblob(32), 'admin', 1, 'owner')",
-            "role IN ('viewer', 'operator', 'admin')",
+            "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, own_flags) \
+             VALUES ('k', 'operator', zeroblob(32), 'admin', 1, 2)",
+            "own_flags IN (0, 1)",
         ),
         (
             "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, groups) \
@@ -337,7 +338,7 @@ async fn two_api_keys_cannot_share_a_fingerprint() {
 }
 
 #[tokio::test]
-async fn deleting_a_flag_deletes_its_limits_settings_kill_and_retries() {
+async fn deleting_a_flag_deletes_its_limits_settings_kill_retries_and_owners() {
     let (_dir, mut connection) = migrated().await;
     run(&mut connection, BASE).await.unwrap();
     run(
@@ -346,6 +347,7 @@ async fn deleting_a_flag_deletes_its_limits_settings_kill_and_retries() {
          INSERT INTO settings VALUES ('f', 'all', '', 'on');
          INSERT INTO kills VALUES ('f', 'admin', 1);
          INSERT INTO retries VALUES ('d', 'f', 1, 'admin', 1);
+         INSERT INTO flag_owners VALUES ('f', 'key', 1);
          INSERT INTO device_flags (device_id, flag, state) VALUES ('d', 'f', 'confirmed');",
     )
     .await
@@ -355,7 +357,7 @@ async fn deleting_a_flag_deletes_its_limits_settings_kill_and_retries() {
         .await
         .unwrap();
 
-    for table in ["flag_limits", "settings", "kills", "retries"] {
+    for table in ["flag_limits", "settings", "kills", "retries", "flag_owners"] {
         assert_eq!(count(&mut connection, table).await, 0, "table {table}");
     }
     // What a device reported stays: it can report a flag IoF has none for.
@@ -404,4 +406,48 @@ async fn deleting_a_group_deletes_its_members() {
         .unwrap();
 
     assert_eq!(count(&mut connection, "group_devices").await, 0);
+}
+
+#[tokio::test]
+async fn the_permissions_migration_keeps_each_role_and_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut connection = database::open(&dir.path().join("iof.db")).await.unwrap();
+    for migration in [
+        include_str!("../migrations/0001_schema.sql"),
+        include_str!("../migrations/0002_api_key_names.sql"),
+        include_str!("../migrations/0003_roles.sql"),
+        include_str!("../migrations/0004_people.sql"),
+    ] {
+        run(&mut connection, migration).await.unwrap();
+    }
+    run(
+        &mut connection,
+        "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, role)
+             VALUES ('bob', 'operator', zeroblob(32), 'test', 1, 'operator');
+         INSERT INTO people (issuer, subject, name, role, access_from, first_sign_in,
+                             last_sign_in)
+             VALUES ('i', 's', 'Ann', 'admin', 'iof', 1, 1);
+         INSERT INTO sessions VALUES (zeroblob(32), 1, 9);",
+    )
+    .await
+    .unwrap();
+
+    run(
+        &mut connection,
+        include_str!("../migrations/0005_permissions.sql"),
+    )
+    .await
+    .unwrap();
+
+    let key: (String, bool) = sqlx::query_as("SELECT role, own_flags FROM api_keys")
+        .fetch_one(&mut connection)
+        .await
+        .unwrap();
+    let person: (String, bool) = sqlx::query_as("SELECT role, own_flags FROM people")
+        .fetch_one(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(key, ("operator".to_owned(), false));
+    assert_eq!(person, ("admin".to_owned(), false));
+    assert_eq!(count(&mut connection, "sessions").await, 1);
 }

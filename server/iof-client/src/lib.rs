@@ -1,6 +1,6 @@
-//! A client for the operator API of an IoF server (IOF-157): flags, groups, devices, keys
-//! with their roles and groups (`design/roles/v1.md`), the people who sign in to the web UI,
-//! and the change log. Each method is one route of the API, as "Operator API" in
+//! A client for the operator API of an IoF server (IOF-157): flags and their owners, groups,
+//! devices, keys and the people who sign in to the web UI with their roles and limits, custom
+//! roles and teams (`design/roles/v1.1.md`), and the change log. Each method is one route of the API, as "Operator API" in
 //! `design/server/v1.2.md` lists them, and answers with that route's answer or the API's
 //! error as a Rust type. The `iof` command makes every call through it (IOF-44).
 //!
@@ -40,10 +40,10 @@ pub enum Error {
     BadRequest(String),
     /// 401: the key is missing, unknown or revoked.
     Unauthorized(String),
-    /// 403: the key may not make this call: its role or groups do not allow it, or it is
-    /// a connector key. The message says what the call needed.
+    /// 403: the key may not make this call: its permissions, groups or flag limit do not
+    /// allow it, or it is a connector key. The message says what the call needed.
     Forbidden(String),
-    /// 404: no flag, group, device or key has that name or ID.
+    /// 404: nothing has the name or ID given.
     NotFound(String),
     /// 409: the name is in use, or the call does not fit the flag's state.
     Conflict(String),
@@ -144,25 +144,68 @@ pub enum KeyKind {
     Connector,
 }
 
-/// A role an operator key can have. Each holds the power of the ones before it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// A role's name: one of the three built in, or a custom role.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
-    /// Reads what it reaches, and revokes its own key.
+    /// Reads, and revokes its own key.
     Viewer,
-    /// Changes flags and their settings.
+    /// A viewer that also changes flags, groups and devices.
     Operator,
-    /// Manages keys, and does everything an operator does.
+    /// Every permission.
     Admin,
+    /// A custom role, by its name.
+    #[serde(untagged)]
+    Custom(String),
 }
 
-/// What an operator key may do: its role, and the groups it is limited to, or `None` for
-/// every device.
+/// The role of that name.
+impl From<&str> for Role {
+    fn from(name: &str) -> Self {
+        match name {
+            "viewer" => Role::Viewer,
+            "operator" => Role::Operator,
+            "admin" => Role::Admin,
+            custom => Role::Custom(custom.to_owned()),
+        }
+    }
+}
+
+/// What an operator key or a person may do: its role, the groups it is limited to, or
+/// `None` for every device, and whether it changes only the flags it owns.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Access {
     pub role: Role,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub groups: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub own_flags: bool,
+}
+
+/// What an owner of a flag or a member of a team is. A team's members are keys and people.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PartyKind {
+    Key,
+    Person,
+    Team,
+}
+
+impl PartyKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            PartyKind::Key => "key",
+            PartyKind::Person => "person",
+            PartyKind::Team => "team",
+        }
+    }
+}
+
+/// A key, person or team by its ID.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Party {
+    pub kind: PartyKind,
+    pub id: i64,
 }
 
 /// A flag's firmware and hardware limits. Empty lists mean no limits.
@@ -228,6 +271,68 @@ pub struct FlagDetail {
     pub killed: Option<Kill>,
     pub limits: ListedLimits,
     pub settings: Settings,
+    pub owners: Vec<Owner>,
+    /// The caller owns the flag, itself or through a team.
+    pub owned: bool,
+}
+
+/// An owner of a flag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Owner {
+    /// `key`, `person` or `team`.
+    pub kind: String,
+    pub id: i64,
+    pub name: String,
+}
+
+/// Every role: the built-in ones, then the custom ones by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Roles {
+    pub roles: Vec<RoleDetail>,
+}
+
+/// A role and its permissions, such as `flags.kill`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RoleDetail {
+    pub name: String,
+    /// A built-in role can't be edited or deleted.
+    pub built_in: bool,
+    pub permissions: Vec<String>,
+}
+
+/// What [`Client::update_team`] does to a team's link to a provider group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TeamLink<'a> {
+    Keep,
+    To(&'a str),
+    Unlink,
+}
+
+/// Every team, ordered by ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Teams {
+    pub teams: Vec<Team>,
+}
+
+/// A team and its members.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Team {
+    pub id: i64,
+    pub name: String,
+    /// The identity provider's group whose people join as they sign in.
+    pub provider_group: Option<String>,
+    pub members: Vec<Member>,
+}
+
+/// A member of a team, and why it is one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Member {
+    /// `key` or `person`.
+    pub kind: String,
+    pub id: i64,
+    pub name: String,
+    pub by_hand: bool,
+    pub from_provider: bool,
 }
 
 /// Who killed a flag, and when in Unix milliseconds.
@@ -283,10 +388,12 @@ pub struct Person {
     pub issuer: String,
     pub subject: String,
     pub name: String,
-    /// `viewer`, `operator` or `admin`; `None` until one is given.
+    /// The role's name; `None` until one is given.
     pub role: Option<String>,
     /// The groups the person is limited to, or `None` for every device.
     pub groups: Option<Vec<String>>,
+    /// The person changes only the flags they own.
+    pub own_flags: bool,
     /// `provider` when sign-in sets the role and groups, `iof` when an admin does.
     pub access_from: String,
     /// Unix milliseconds.
@@ -366,10 +473,12 @@ pub struct CreatedKey {
     pub name: String,
     /// `operator` or `connector`.
     pub kind: String,
-    /// `viewer`, `operator` or `admin`; `None` for a connector key.
+    /// The role's name; `None` for a connector key.
     pub role: Option<String>,
     /// The groups the key is limited to, or `None` for every device.
     pub groups: Option<Vec<String>>,
+    /// The key changes only the flags it owns.
+    pub own_flags: bool,
     pub key: String,
 }
 
@@ -386,11 +495,13 @@ pub struct Key {
     pub name: String,
     /// `operator` or `connector`.
     pub kind: String,
-    /// `viewer`, `operator` or `admin`; `None` for a connector key, and for an operator key
-    /// made before roles.
+    /// The role's name; `None` for a connector key, and for an operator key made before
+    /// roles.
     pub role: Option<String>,
     /// The groups the key is limited to, or `None` for every device.
     pub groups: Option<Vec<String>>,
+    /// The key changes only the flags it owns.
+    pub own_flags: bool,
     /// The name of the key that made it.
     pub created_by: String,
     /// Unix milliseconds.
@@ -625,6 +736,9 @@ impl Client {
             if let Some(groups) = &access.groups {
                 body["groups"] = json!(groups);
             }
+            if access.own_flags {
+                body["own_flags"] = json!(true);
+            }
         }
         self.answer(Method::POST, &["keys"], Some(body)).await
     }
@@ -634,7 +748,7 @@ impl Client {
         self.answer(Method::GET, &["keys"], None).await
     }
 
-    /// Replaces an operator key's role and groups.
+    /// Replaces an operator key's role and limits.
     pub async fn set_key_access(&self, id: i64, access: &Access) -> Result<(), Error> {
         let body = json!(access);
         self.done(
@@ -656,13 +770,96 @@ impl Client {
         self.answer(Method::GET, &["people"], None).await
     }
 
-    /// Sets a person's role and groups in IoF, so sign-in no longer takes them from the
+    /// Sets a person's role and limits in IoF, so sign-in no longer takes them from the
     /// identity provider.
     pub async fn set_person_access(&self, id: i64, access: &Access) -> Result<(), Error> {
         let body = json!(access);
         self.done(
             Method::PUT,
             &["people", &id.to_string(), "access"],
+            Some(body),
+        )
+        .await
+    }
+
+    /// Lists every role with its permissions.
+    pub async fn roles(&self) -> Result<Roles, Error> {
+        self.answer(Method::GET, &["roles"], None).await
+    }
+
+    /// Makes a custom role.
+    pub async fn create_role(
+        &self,
+        name: &str,
+        permissions: &[String],
+    ) -> Result<RoleDetail, Error> {
+        let body = json!({"name": name, "permissions": permissions});
+        self.answer(Method::POST, &["roles"], Some(body)).await
+    }
+
+    /// Replaces a custom role's permissions.
+    pub async fn set_role(&self, name: &str, permissions: &[String]) -> Result<(), Error> {
+        let body = json!({"permissions": permissions});
+        self.done(Method::PUT, &["roles", name], Some(body)).await
+    }
+
+    /// Deletes a custom role that nothing uses.
+    pub async fn remove_role(&self, name: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["roles", name], None).await
+    }
+
+    /// Makes a key, person or team an owner of the flag.
+    pub async fn add_owner(&self, flag: &str, owner: Party) -> Result<(), Error> {
+        let (kind, id) = (owner.kind.as_str(), owner.id.to_string());
+        self.done(Method::PUT, &["flags", flag, "owners", kind, &id], None)
+            .await
+    }
+
+    /// Takes an owner off the flag.
+    pub async fn remove_owner(&self, flag: &str, owner: Party) -> Result<(), Error> {
+        let (kind, id) = (owner.kind.as_str(), owner.id.to_string());
+        self.done(Method::DELETE, &["flags", flag, "owners", kind, &id], None)
+            .await
+    }
+
+    /// Lists every team with its members.
+    pub async fn teams(&self) -> Result<Teams, Error> {
+        self.answer(Method::GET, &["teams"], None).await
+    }
+
+    /// Makes a team, linked to the identity provider's group `provider_group` if given.
+    pub async fn create_team(
+        &self,
+        name: &str,
+        provider_group: Option<&str>,
+    ) -> Result<Team, Error> {
+        let body = json!({"name": name, "provider_group": provider_group});
+        self.answer(Method::POST, &["teams"], Some(body)).await
+    }
+
+    /// Renames the team, and keeps, sets or removes its link.
+    pub async fn update_team(&self, id: i64, name: &str, link: TeamLink<'_>) -> Result<(), Error> {
+        let body = match link {
+            TeamLink::Keep => json!({"name": name}),
+            TeamLink::To(group) => json!({"name": name, "provider_group": group}),
+            TeamLink::Unlink => json!({"name": name, "provider_group": null}),
+        };
+        self.done(Method::PUT, &["teams", &id.to_string()], Some(body))
+            .await
+    }
+
+    /// Deletes a team that is no flag's only owner.
+    pub async fn remove_team(&self, id: i64) -> Result<(), Error> {
+        self.done(Method::DELETE, &["teams", &id.to_string()], None)
+            .await
+    }
+
+    /// Replaces the team's members added by hand.
+    pub async fn set_team_members(&self, id: i64, members: &[Party]) -> Result<(), Error> {
+        let body = json!({"members": members});
+        self.done(
+            Method::PUT,
+            &["teams", &id.to_string(), "members"],
             Some(body),
         )
         .await
