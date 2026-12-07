@@ -37,7 +37,7 @@ flowchart LR
 | POSIX platform layer for Linux and NuttX ([design](design/posix/v1.md)) | C | `agent/ports/posix` |
 | Zephyr package, added from `west.yml` ([guide](docs/zephyr.md)) | C | `agent/zephyr` |
 | Rust bindings to the agent core, with an Embassy example | Rust | `agent/rust` |
-| Chip struct, filled in per chip, with its FreeRTOS and ThreadX layers ([design](design/platforms/v1.md)) | C | `agent/ports/chip`, `agent/ports/freertos`, `agent/ports/threadx` |
+| Chip struct, filled in per chip, with its FreeRTOS, ThreadX and bare metal layers ([design](design/platforms/v1.md), [bare metal guide](docs/bare-metal.md)) | C | `agent/ports/chip`, `agent/ports/freertos`, `agent/ports/threadx`, `agent/ports/baremetal` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
 | Example connector for a TCP line protocol | Python | `connectors/python-example` |
 | Example connector for MQTT | Rust | `connectors/mqtt-example` |

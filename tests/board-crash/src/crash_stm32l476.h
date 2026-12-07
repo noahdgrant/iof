@@ -1,9 +1,10 @@
 /* What the crash test applications on the STM32L476 Discovery kit share when no Zephyr
- * runs them, under FreeRTOS (agent/ports/freertos/examples/stm32l476) and ThreadX
- * (agent/ports/threadx/examples/stm32l476): the console, the agent's configuration, the
- * start line and the commands of tests/board-crash/src/main.c. The operating system's
- * part, in each crash_main.c, supplies the threads, the queue the console's interrupt
- * fills and app_fatal. Included by one source file. */
+ * runs them, under FreeRTOS (agent/ports/freertos/examples/stm32l476), ThreadX
+ * (agent/ports/threadx/examples/stm32l476) and no operating system
+ * (agent/ports/baremetal/examples/stm32l476): the console, the agent's configuration,
+ * the start line and the commands of tests/board-crash/src/main.c. Each crash_main.c
+ * supplies its threads or its main loop, the queue the console's interrupt fills and
+ * app_fatal. Included by one source file. */
 #ifndef CRASH_STM32L476_H
 #define CRASH_STM32L476_H
 
@@ -105,7 +106,8 @@ static int accept_signature(void *ctx, const uint8_t *key, const struct iof_part
     return 0;
 }
 
-static int send_report(void *ctx, const uint8_t *report, size_t len)
+/* The link of the operating systems' transports. */
+__attribute__((unused)) static int send_report(void *ctx, const uint8_t *report, size_t len)
 {
     (void)ctx;
     (void)report;

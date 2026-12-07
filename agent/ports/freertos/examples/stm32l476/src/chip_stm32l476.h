@@ -24,7 +24,8 @@ void stm32l476_chip_early(void);
 const struct iof_chip *stm32l476_chip(void);
 
 /* Opens the store, erasing and starting it fresh when it holds nothing of ours. Call
- * after the kernel runs, as the HAL's flash timeouts count its ticks. Returns 0. */
+ * once the HAL's tick counts, as its flash timeouts need it: under a kernel, once the
+ * kernel runs. Returns 0. */
 int stm32l476_store_open(void);
 
 /* The causes of the reset this start followed, as STM32L476_RESET_ bits. */

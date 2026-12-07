@@ -1,6 +1,6 @@
 # Run the hardware tests
 
-The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller. [Agent design 1.5](../design/agent/v1.5.md) says why. This guide sets up the rig, runs the end-to-end happy path on the board with [`scripts/test-board.sh`](../scripts/test-board.sh), and runs the agent's crash and power-cut tests with [`scripts/test-board-crashes.sh`](../scripts/test-board-crashes.sh), on Zephyr, FreeRTOS and ThreadX.
+The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller. [Agent design 1.5](../design/agent/v1.5.md) says why. This guide sets up the rig, runs the end-to-end happy path on the board with [`scripts/test-board.sh`](../scripts/test-board.sh), and runs the agent's crash and power-cut tests with [`scripts/test-board-crashes.sh`](../scripts/test-board-crashes.sh), on Zephyr, FreeRTOS, ThreadX and no operating system.
 
 ## What you need
 
@@ -93,7 +93,7 @@ It builds `agent/rust/examples/stm32l476-disco-crash` with `cargo` and `arm-none
 
 ### The same tests on FreeRTOS
 
-Give the script forms after the Pi to run only them: `retained` and `flash` are the two Zephyr forms above, `rust` is the Rust bindings' firmware above, `threadx` runs them on ThreadX (below), and `freertos` runs the same five cases on FreeRTOS (IOF-60), such as `scripts/test-board-crashes.sh pi@raspberrypi freertos`. It needs no Zephyr workspace, only `arm-none-eabi-gcc` on the `PATH`, or the prefix of another Arm compiler in `IOF_ARM_PREFIX`, such as `arm-zephyr-eabi-`. Without a form, the script runs `retained`, `flash`, `freertos` and `threadx`.
+Give the script forms after the Pi to run only them: `retained` and `flash` are the two Zephyr forms above, `rust` is the Rust bindings' firmware above, `threadx` and `baremetal` run them on ThreadX and with no operating system (below), and `freertos` runs the same five cases on FreeRTOS (IOF-60), such as `scripts/test-board-crashes.sh pi@raspberrypi freertos`. It needs no Zephyr workspace, only `arm-none-eabi-gcc` on the `PATH`, or the prefix of another Arm compiler in `IOF_ARM_PREFIX`, such as `arm-zephyr-eabi-`. Without a form, the script runs `retained`, `flash`, `freertos`, `threadx` and `baremetal`.
 
 The FreeRTOS form builds [`agent/ports/freertos/examples/stm32l476`](../agent/ports/freertos/examples/stm32l476), the worked example of the chip struct (IOF-150, [platforms design](../design/platforms/v1.md)), with the crash test application in its `crash_main.c`. The application speaks the same console lines as the Zephyr one, so the script's cases and what each must report are the same, with one difference: a fatal error ends in `iof_freertos_record_fatal`, which has the watchdog reset the device, so `fatal` always reports a watchdog reset.
 
@@ -112,6 +112,10 @@ The build downloads the FreeRTOS kernel, ST's HAL and device files and Arm's CMS
 ### The same tests on ThreadX
 
 `scripts/test-board-crashes.sh pi@raspberrypi threadx` runs the five cases on Eclipse ThreadX (IOF-147), with what the FreeRTOS form needs. It builds [`agent/ports/threadx/examples/stm32l476`](../agent/ports/threadx/examples/stm32l476): the FreeRTOS example's chip struct, unchanged, with the ThreadX layer and transport. What each case must report is what it is on FreeRTOS: a fatal error ends in `iof_threadx_record_fatal`, so `fatal` reports a watchdog reset. `scripts/check-zephyr.sh` builds this example too.
+
+### The same tests with no operating system
+
+`scripts/test-board-crashes.sh pi@raspberrypi baremetal` runs the five cases from a main loop (IOF-148), with what the FreeRTOS form needs. It builds [`agent/ports/baremetal/examples/stm32l476`](../agent/ports/baremetal/examples/stm32l476): the same chip struct with the bare metal layer ([guide](bare-metal.md)). What each case must report is what it is on FreeRTOS: a fatal error ends in `iof_baremetal_record_fatal`, so `fatal` reports a watchdog reset. `scripts/check-zephyr.sh` builds this example too.
 
 ## Run the Linux crash tests
 

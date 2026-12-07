@@ -6,7 +6,7 @@
 #
 # This machine builds the test application for the board in each form: "retained" and
 # "flash", tests/board-crash with read marks in retained memory or in flash; "freertos",
-# "threadx" and "rust", below. All print the same lines on the same console. For each form, each case
+# "threadx", "baremetal" and "rust", below. All print the same lines on the same console. For each form, each case
 # erases all of the board's flash, its flag store with it, flashes the application and
 # waits until it has taken a flag set that puts flag-a and flag-b on trial and read
 # flag-a as on. It then ends the boot, through the console, one way:
@@ -29,7 +29,9 @@
 # arm-none-eabi-gcc, or the compiler IOF_ARM_PREFIX names. A fatal error there ends in
 # iof_freertos_record_fatal, which has the watchdog reset the device. "threadx" runs them
 # on ThreadX the same way (IOF-147, design: platforms v1.2), with the application in
-# agent/ports/threadx/examples/stm32l476. A last form, "rust",
+# agent/ports/threadx/examples/stm32l476. "baremetal" runs them with no operating system
+# (IOF-148, design: platforms v1.3), with the application in
+# agent/ports/baremetal/examples/stm32l476. A last form, "rust",
 # runs the Rust bindings' Embassy firmware of the same test
 # (agent/rust/examples/stm32l476-disco-crash, design/rust/v1.1.md), with read marks in
 # retained memory; it needs cargo and arm-none-eabi-gcc.
@@ -37,22 +39,22 @@
 # The Zephyr forms need ZEPHYR_BASE (a Zephyr 4.3 workspace, see
 # scripts/zephyr-workspace.sh). All need ssh to the Pi without a password, and sudo on the
 # Pi without a password, for the power cut.
-# Usage: scripts/test-board-crashes.sh <pi> [retained|flash|freertos|threadx|rust]..., <pi>
-# an ssh destination such as pi@raspberrypi; with no form it runs retained, flash,
-# freertos and threadx.
+# Usage: scripts/test-board-crashes.sh <pi> [retained|flash|freertos|threadx|baremetal|rust]...,
+# <pi> an ssh destination such as pi@raspberrypi; with no form it runs retained, flash,
+# freertos, threadx and baremetal.
 # Exits 0 when every case passes.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-usage="usage: scripts/test-board-crashes.sh <pi> [retained|flash|freertos|threadx|rust]..."
+usage="usage: scripts/test-board-crashes.sh <pi> [retained|flash|freertos|threadx|baremetal|rust]..."
 [ $# -ge 1 ] || { echo "$usage" >&2; exit 2; }
 pi=$1
 shift
 forms=("$@")
-[ ${#forms[@]} -gt 0 ] || forms=(retained flash freertos threadx)
+[ ${#forms[@]} -gt 0 ] || forms=(retained flash freertos threadx baremetal)
 for form in "${forms[@]}"; do
   case $form in
     retained | flash) : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}" ;;
-    freertos | threadx | rust) ;;
+    freertos | threadx | baremetal | rust) ;;
     *) echo "test-board-crashes: unknown form $form" >&2; echo "$usage" >&2; exit 2 ;;
   esac
 done
@@ -110,7 +112,7 @@ for form in "${forms[@]}"; do
       "$out/images/$form/image.elf"
     continue
   fi
-  if [ "$form" = freertos ] || [ "$form" = threadx ]; then
+  if [ "$form" = freertos ] || [ "$form" = threadx ] || [ "$form" = baremetal ]; then
     cmake -GNinja -S "agent/ports/$form/examples/stm32l476" -B "$out/build-$form" \
       -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
       ${IOF_ARM_PREFIX:+-DIOF_ARM_PREFIX="$IOF_ARM_PREFIX"} >"$out/build-$form.log" 2>&1 &&
@@ -166,6 +168,7 @@ run_case() {
   local what="read marks in $form, $ending"
   [ "$form" != freertos ] || what="FreeRTOS, $ending"
   [ "$form" != threadx ] || what="ThreadX, $ending"
+  [ "$form" != baremetal ] || what="bare metal, $ending"
   [ "$form" != rust ] || what="Rust bindings, $ending"
   local mark deadline resets states start
   mkdir "$dir"

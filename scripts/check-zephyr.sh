@@ -123,12 +123,13 @@ for form in retained flash; do
   fi
 done
 
-# The FreeRTOS and ThreadX examples for the same chip (agent/ports/<os>/examples/stm32l476),
+# The FreeRTOS, ThreadX and bare metal examples for the same chip
+# (agent/ports/<layer>/examples/stm32l476),
 # built with the Zephyr SDK's Arm compiler, and the board's flash left to the agent's
 # store: each image must fit the first bank. The kernels, ST's HAL and its device files are
 # downloaded.
 sdk="${ZEPHYR_SDK_INSTALL_DIR:?set ZEPHYR_SDK_INSTALL_DIR to the Zephyr SDK}"
-for os in freertos threadx; do
+for os in freertos threadx baremetal; do
   dir="$out/$os-stm32l476"
   if { cmake -GNinja -S "agent/ports/$os/examples/stm32l476" -B "$dir" \
     -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
