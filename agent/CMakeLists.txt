@@ -38,6 +38,7 @@ add_subdirectory(ports/posix)
 add_subdirectory(ports/linux)
 add_subdirectory(ports/chip)
 add_subdirectory(examples/serial)
+add_subdirectory(ports/esp-idf/test)
 # The fuzz build links only the core's parsers, and an operating system's threads gain
 # nothing from a sanitizer.
 if(NOT IOF_FUZZ)

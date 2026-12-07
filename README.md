@@ -38,6 +38,7 @@ flowchart LR
 | Zephyr package, added from `west.yml` ([guide](docs/zephyr.md)) | C | `agent/zephyr` |
 | Rust bindings to the agent core, with an Embassy example | Rust | `agent/rust` |
 | Chip struct, filled in per chip, with its FreeRTOS, ThreadX and bare metal layers ([design](design/platforms/v1.md), [bare metal guide](docs/bare-metal.md)) | C | `agent/ports/chip`, `agent/ports/freertos`, `agent/ports/threadx`, `agent/ports/baremetal` |
+| ESP-IDF component, on NVS, RTC memory and mbedTLS ([design](design/esp-idf/v1.md)) | C | `agent/ports/esp-idf` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
 | Example connector for a TCP line protocol | Python | `connectors/python-example` |
 | Example connector for MQTT | Rust | `connectors/mqtt-example` |
@@ -59,6 +60,7 @@ Agents for more platforms, more transports, roles and a web interface are planne
 - [Requirements v2](requirements/iof/v2.md): what IoF must do, the MVP and what follows it.
 - [Protocol design](design/protocol/v1.2.md): the messages and the connector interface.
 - [Agent design](design/agent/v1.4.md): the device side, including crash detection and storage.
+- [ESP-IDF design](design/esp-idf/v1.md): the agent on ESP-IDF, with NVS and the reset reason, tested on QEMU.
 - [Rust bindings design](design/rust/v1.1.md): how a Rust firmware uses the C agent core.
 - [Rust agent guide](agent/rust/README.md): use the agent in a Rust firmware.
 - [Server design](design/server/v1.2.md): how flags are resolved, signed and delivered.

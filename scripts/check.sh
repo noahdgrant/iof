@@ -15,7 +15,8 @@
 # match the schema), core (the C agent core has no Zephyr, its calls match the newest
 # protocol design, and it builds and tests on Linux and on NuttX's simulator), rust-agent (the Rust bindings to the core and
 # their Embassy example), zephyr (the Zephyr package and the agent's
-# flash and RAM when a Zephyr workspace is present), server (the Rust code under server/
+# flash and RAM when a Zephyr workspace is present), esp-idf (the ESP-IDF layer's test
+# app on QEMU when an ESP-IDF is present), server (the Rust code under server/
 # and its dependencies' licences), conformance (the connector conformance suite),
 # earlier-connectors (each release's connector tests against the current server),
 # python-example (the Python example connectors) and mqtt-example, ble-gateway (the BLE gateway
@@ -33,7 +34,7 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
-parts=(docs protocol core rust-agent zephyr server conformance earlier-connectors python-example mqtt-example ble-gateway image leshan end-to-end)
+parts=(docs protocol core rust-agent zephyr esp-idf server conformance earlier-connectors python-example mqtt-example ble-gateway image leshan end-to-end)
 if [ "${1:-}" = --list ] && [ $# -eq 1 ]; then
   printf '%s\n' "${parts[@]}"
   exit 0
@@ -171,6 +172,22 @@ check_zephyr() {
     exit 1
   else
     echo "Zephyr package not checked: ZEPHYR_BASE is not set (see scripts/zephyr-workspace.sh)"
+  fi
+}
+
+# The ESP-IDF layer, built as a component into a test app for the ESP32 and run on QEMU
+# (IOF-61); its host test is in the core part. It needs an ESP-IDF (IDF_PATH) with its
+# tools installed. CI checks it in its own job, the ESP-IDF job in .github/workflows/check.yml,
+# and the Check job does not run this part. Anywhere else in CI, a missing ESP-IDF fails.
+check_esp_idf() {
+  scripts/test-check-esp-idf.sh
+  if [ -n "${IDF_PATH:-}" ]; then
+    scripts/check-esp-idf.sh
+  elif [ -n "${CI:-}" ]; then
+    echo "IDF_PATH is not set, so CI would not check the ESP-IDF layer (see scripts/check.sh)" >&2
+    exit 1
+  else
+    echo "ESP-IDF layer not run on QEMU: IDF_PATH is not set"
   fi
 }
 

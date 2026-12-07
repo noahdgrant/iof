@@ -1,0 +1,4 @@
+[mapping:iof_core_test]
+archive: libmain.a
+entries:
+    * (extram_bss)
