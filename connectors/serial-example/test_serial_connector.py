@@ -6,6 +6,7 @@ import json
 import os
 import pty
 import queue
+import select
 import threading
 import unittest
 from unittest import mock
@@ -37,8 +38,12 @@ class Port:
         self.frames = queue.Queue()
         decoder = sc.Decoder(0xFFFF)
 
+        stopped, stop = os.pipe()
+
         def read():
             while True:
+                if stopped in select.select([self.master, stopped], [], [])[0]:
+                    return
                 try:
                     data = os.read(self.master, 4096)
                 except OSError:
@@ -46,7 +51,18 @@ class Port:
                 for frame in decoder.feed(data):
                     self.frames.put(frame)
 
-        threading.Thread(target=read, daemon=True).start()
+        self.reader = threading.Thread(target=read, daemon=True)
+        self.reader.start()
+
+        # Cleanups run last first, so this one ends the reader before the master closes.
+        # Closing the master alone leaves the reader running, and its next read takes
+        # from whatever has the same descriptor number by then, such as the next test's pty.
+        def stop_reading():
+            os.close(stop)
+            self.reader.join()
+            os.close(stopped)
+
+        test.addCleanup(stop_reading)
 
     def write(self, data):
         os.write(self.master, data)
@@ -99,6 +115,13 @@ class Framing(unittest.TestCase):
     def test_ignores_noise_between_frames(self):
         self.assertEqual(sc.Decoder(16).feed(b"\x00\xff\x7d" + sc.encode(sc.CHECKIN, 3)),
                          [(sc.CHECKIN, 3, b"")])
+
+
+class Teardown(unittest.TestCase):
+    def test_a_ports_reader_has_stopped_once_its_test_is_cleaned_up(self):
+        port = Port(self, "http://127.0.0.1")
+        self.doCleanups()
+        self.assertFalse(port.reader.is_alive())
 
 
 class Link(unittest.TestCase):
