@@ -17,7 +17,7 @@ human_review = [
   "CLAUDE.md",
 ]
 # Whether ship rebases and merges one unit at a time under a lock: true or false.
-queue = true
+queue = false
 # Times the base branch may move while one change request is merged before the unit is stuck: a whole number of at least 1.
 max_base_moves = 3
 
