@@ -53,6 +53,8 @@ async fn a_key_names_its_kind_and_authenticates_its_holder() {
             groups: None,
             own_flags: false,
             holder: Holder::Key,
+            project: "default".to_string(),
+            install_admin: false,
         })
     );
 }
@@ -62,7 +64,7 @@ async fn a_key_names_its_kind_and_authenticates_its_holder() {
 #[tokio::test]
 async fn a_key_limited_to_groups_holds_them_sorted_once_each() {
     let (_dir, mut connection) = migrated().await;
-    sqlx::raw_sql("INSERT INTO groups VALUES ('lab', 1), ('beta', 1)")
+    sqlx::raw_sql("INSERT INTO groups (name, created_at) VALUES ('lab', 1), ('beta', 1)")
         .execute(&mut connection)
         .await
         .unwrap();
@@ -90,6 +92,8 @@ async fn a_key_limited_to_groups_holds_them_sorted_once_each() {
             groups: Some(vec!["beta".to_string(), "lab".to_string()]),
             own_flags: false,
             holder: Holder::Key,
+            project: "default".to_string(),
+            install_admin: false,
         })
     );
 }
@@ -97,7 +101,7 @@ async fn a_key_limited_to_groups_holds_them_sorted_once_each() {
 #[tokio::test]
 async fn a_key_with_access_that_does_not_fit_its_kind_is_refused() {
     let (_dir, mut connection) = migrated().await;
-    sqlx::raw_sql("INSERT INTO groups VALUES ('lab', 1)")
+    sqlx::raw_sql("INSERT INTO groups (name, created_at) VALUES ('lab', 1)")
         .execute(&mut connection)
         .await
         .unwrap();
@@ -136,7 +140,7 @@ async fn a_key_with_access_that_does_not_fit_its_kind_is_refused() {
 #[tokio::test]
 async fn an_admin_changes_an_operator_keys_access_but_not_a_connectors() {
     let (_dir, mut connection) = migrated().await;
-    sqlx::raw_sql("INSERT INTO groups VALUES ('lab', 1)")
+    sqlx::raw_sql("INSERT INTO groups (name, created_at) VALUES ('lab', 1)")
         .execute(&mut connection)
         .await
         .unwrap();

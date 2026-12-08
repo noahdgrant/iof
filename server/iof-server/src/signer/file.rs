@@ -29,6 +29,11 @@ impl FileSigner {
         Ok(Self { key, key_id })
     }
 
+    /// Whether both sign with one private key, whatever IDs they give it.
+    pub fn same_key(&self, other: &Self) -> bool {
+        self.key.verifying_key() == other.key.verifying_key()
+    }
+
     pub fn keys(&self) -> Vec<u64> {
         vec![self.key_id]
     }

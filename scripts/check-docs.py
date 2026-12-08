@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Checks the repository's documents agree: every requirement ID a document under design/
 or requirements/ cites is one some requirements/iof/v*.md defines, every relative link
-resolves, and the README links only approved versions. Prints each problem and exits 1,
-or prints a count and exits 0. scripts/test-check-docs.sh tests it.
+resolves, the README links only approved versions, and no design has two approved
+versions. Prints each problem and exits 1, or prints a count and exits 0. scripts/test-check-docs.sh tests it.
 
 Usage: check-docs.py [root]
 """
@@ -34,6 +34,16 @@ for path in documents:
 for target in re.findall(r'\]\(((?:design|requirements)/[^)\s#]+)', (root / 'README.md').read_text()):
     if (root / target).exists() and not re.search(r'^\| Status \| Approved \|$', (root / target).read_text(), re.M):
         problems.append(f'README.md: links {target}, whose Status is not Approved')
+
+# A design has one approved version, so the one it replaces says it is superseded. These
+# add to an earlier version instead of replacing it, which stays approved beside them.
+ADDITIONS = {'design/rust/v1.1.md'}
+for folder in sorted(root.glob('design/*')):
+    approved = sorted(version.name for version in folder.glob('v*.md')
+                      if version.as_posix() not in ADDITIONS
+                      and re.search(r'^\| Status \| Approved \|$', version.read_text(), re.M))
+    if len(approved) > 1:
+        problems.append(f'{folder}: more than one version is Approved: {", ".join(approved)}')
 
 if problems:
     print('\n'.join(problems))

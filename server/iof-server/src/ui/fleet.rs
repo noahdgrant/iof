@@ -3,7 +3,7 @@
 //! forms with the group or device typed in, since the API allows the change.
 
 use axum::extract::{Path, State};
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::Response;
 use serde_json::Value;
 
@@ -30,8 +30,8 @@ fn members_form(session: &Session, group: Option<&str>, members: &[&str]) -> Str
     }
 }
 
-pub(super) async fn groups_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
-    let session = match ui.session(&headers).await {
+pub(super) async fn groups_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
+    let session = match ui.reading(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
@@ -113,8 +113,8 @@ fn flags_where(device: &Value, pick: impl Fn(&Value) -> Option<String>) -> Strin
     }
 }
 
-pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
-    let session = match ui.session(&headers).await {
+pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
+    let session = match ui.reading(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
@@ -179,9 +179,9 @@ pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap) -> Re
             });
             let id = device["id"].as_str().unwrap_or_default();
             format!(
-                "<tr><td><a href=\"/ui/devices/{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td><td>{held}</td><td>{refusal}</td>\
+                "<tr><td><a href=\"{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td><td>{held}</td><td>{refusal}</td>\
                  <td>{on}</td><td>{reverted}</td><td>{pending}</td></tr>",
-                segment(id),
+                session.href(&format!("/ui/devices/{}", segment(id))),
                 escape(id),
                 text(&device["firmware_version"]),
                 text(&device["hardware_revision"]),
@@ -206,9 +206,10 @@ pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap) -> Re
 pub(super) async fn device_page(
     State(ui): State<Ui>,
     headers: HeaderMap,
+    uri: Uri,
     Path(id): Path<String>,
 ) -> Response {
-    let session = match ui.session(&headers).await {
+    let session = match ui.reading(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };

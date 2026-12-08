@@ -466,9 +466,12 @@ fn serve_applies_the_migrations_first() {
             "flags",
             "group_devices",
             "groups",
+            "install_log",
             "kills",
             "meta",
             "people",
+            "person_access",
+            "projects",
             "retries",
             "roles",
             "sessions",
@@ -721,5 +724,44 @@ fn it_will_not_start_with_a_key_file_others_can_read() {
             "iof-server: the key file {} can be read by others than its owner; run chmod 600 on it\n",
             key.display()
         )
+    );
+}
+
+// A signing key belongs to one project: IOF-190.
+
+#[test]
+fn a_project_given_the_default_projects_key_stops_the_server() {
+    let workspace = Workspace::new();
+    // The `[signer]` table follows, and writes the key this table names.
+    let config = workspace.config(&format!(
+        "insecure_http = true\n[projects.lab.signer]\nkind = \"file\"\npath = \"{}\"\nkey_id = 2\n",
+        workspace.path("signing.pem").display()
+    ));
+
+    let output = run(&[Path::new("serve"), &config]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("the projects \"default\" and \"lab\" have the same signing key"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn a_project_signer_that_cannot_be_opened_stops_the_server() {
+    let workspace = Workspace::new();
+    let config = workspace.config(
+        "insecure_http = true\n[projects.lab.signer]\nkind = \"file\"\npath = \"missing.pem\"\n\
+         key_id = 2\n",
+    );
+
+    let output = run(&[Path::new("serve"), &config]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("the signer of the project \"lab\""),
+        "{}",
+        stderr(&output)
     );
 }

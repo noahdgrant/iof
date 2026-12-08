@@ -988,3 +988,133 @@ fn team_commands_and_flag_ownership() {
     assert_eq!(server.ok(&["team", "remove", "1", "--yes"]), Value::Null);
     assert_eq!(server.ok(&["team", "list"]), json!({"teams": []}));
 }
+
+// Projects: IOF-194. See design/projects/v1.md.
+
+impl Server {
+    /// A new install admin key.
+    fn install_admin(&self) -> String {
+        self.runtime.block_on(async {
+            let mut connection = self.pool.acquire().await.unwrap();
+            let (_, token) = keys::create_install_admin(&mut connection, "root", "test", 0)
+                .await
+                .unwrap();
+            token
+        })
+    }
+
+    /// Runs `iof` with `key` and, when given, `IOF_PROJECT`.
+    fn as_key(&self, key: &str, project: Option<&str>, args: &[&str]) -> Output {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_iof"));
+        command
+            .args(args)
+            .env_clear()
+            .env("IOF_SERVER", &self.url)
+            .env("IOF_KEY", key);
+        if let Some(project) = project {
+            command.env("IOF_PROJECT", project);
+        }
+        command.output().unwrap()
+    }
+}
+
+/// The JSON a successful run printed, or `Null` when it printed nothing.
+fn answer(output: Output) -> Value {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(output.status.code(), Some(0), "{stderr}");
+    serde_json::from_slice(&output.stdout).unwrap_or(Value::Null)
+}
+
+#[test]
+fn the_option_and_the_environment_choose_the_project() {
+    let server = Server::start();
+    let root = server.install_admin();
+    let root = |project, args: &[&str]| answer(server.as_key(&root, project, args));
+    server.ok(&["flag", "new", "new_ui"]);
+
+    let created = root(None, &["project", "new", "lab"]);
+    root(None, &["flag", "new", "new_ui", "--project", "lab"]);
+    root(Some("lab"), &["flag", "kill", "new_ui"]);
+
+    assert_eq!(created, json!({"name": "lab", "created_at": NOW}));
+    let lab = root(Some("lab"), &["flag", "list"]);
+    assert!(lab["flags"][0]["killed"].is_object());
+    // The option wins over the environment, and an empty variable names no project.
+    for args in [
+        (Some("lab"), vec!["flag", "list", "--project", "default"]),
+        (Some(""), vec!["flag", "list"]),
+        (None, vec!["flag", "list"]),
+    ] {
+        let default = root(args.0, &args.1);
+        assert_eq!(default["flags"][0]["killed"], Value::Null, "{args:?}");
+    }
+    let projects = root(None, &["project", "list"]);
+    assert_eq!(projects["projects"][1]["name"], "lab");
+}
+
+#[test]
+fn a_key_of_one_project_is_refused_another_with_exit_1() {
+    let server = Server::start();
+    let root = server.install_admin();
+    answer(server.as_key(&root, None, &["project", "new", "lab"]));
+
+    for args in [
+        vec!["flag", "list", "--project", "lab"],
+        vec!["flag", "new", "sneaky", "--project", "lab"],
+        vec!["project", "new", "mine"],
+        vec!["install-log", "show"],
+        vec!["install-admin", "add", "1"],
+        vec!["key", "new", "ops", "install-admin"],
+    ] {
+        let output = server.iof(&args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{args:?}: {stderr}");
+        assert!(stderr.contains("(403): this needs"), "{args:?}: {stderr}");
+        assert!(output.stdout.is_empty(), "{args:?}");
+    }
+}
+
+#[test]
+fn install_admins_and_the_install_log_are_managed_from_the_command_line() {
+    let server = Server::start();
+    let root = server.install_admin();
+    let ann = server.signed_in("Ann", &[]).to_string();
+    let run = |args: &[&str]| answer(server.as_key(&root, None, args));
+
+    run(&["install-admin", "add", &ann]);
+    let key = run(&["key", "new", "ops", "install-admin"]);
+    let refused = server.as_key(&root, None, &["install-admin", "remove", &ann]);
+    run(&["install-admin", "remove", &ann, "--yes"]);
+
+    assert_eq!(key["install_admin"], true);
+    assert_eq!(refused.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&refused.stderr),
+        format!(
+            "iof: this stops person {ann} being an install admin; run it again with --yes to do it\n"
+        )
+    );
+    let actions: Vec<Value> = run(&["install-log", "show"])["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["action"].clone())
+        .collect();
+    assert_eq!(
+        actions,
+        ["set_install_admin", "create_key", "set_install_admin"]
+    );
+}
+
+#[test]
+fn an_install_admin_key_takes_no_limits() {
+    let server = Server::start();
+
+    let output = server.iof(&["key", "new", "ops", "install-admin", "--own-flags"]);
+
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        String::from_utf8_lossy(&output.stderr),
+        "iof: an install admin key has no limits, so it takes no --group or --own-flags\n"
+    );
+}

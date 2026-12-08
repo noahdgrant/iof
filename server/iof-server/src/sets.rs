@@ -96,7 +96,7 @@ struct Pending {
     key_ids: Option<Vec<u64>>,
 }
 
-/// Serves one check-in from `device_id` at `now` (Unix milliseconds), with the report it
+/// Serves one check-in from `device_id` of `project`, which the connector's key decides, at `now` (Unix milliseconds), with the report it
 /// carries: applies the report, resolves the device, builds and signs a set if the
 /// content changed or a full report is requested that the stored set cannot deliver, and
 /// returns the device's set unless it reported holding or refusing it.
@@ -107,39 +107,50 @@ struct Pending {
 /// which keeps the device's set as it is if another check-in decided later and stored a
 /// set meanwhile.
 ///
+/// `signer` is the project's own, since no two projects share a key (IOF-190). A project
+/// with none configured builds no set, and its devices keep their flags.
+///
 /// When the signer fails, the report is still recorded and the last set built is served
 /// as if nothing had changed; the change waits for a later check-in. The failure is
 /// written on stderr. A number reserved for the set that was not built is skipped.
 pub async fn check_in(
     database: &SqlitePool,
-    signer: &Signer,
+    signer: Option<&Signer>,
+    project: &str,
     device_id: &str,
     report: Option<&Report>,
     now: i64,
 ) -> Result<Option<Vec<u8>>, CheckInError> {
     let (stored, device, pending) = {
         let mut connection = acquire(database).await?;
-        decide(&mut connection, device_id, report, now).await?
+        decide(&mut connection, project, device_id, report, now).await?
     };
     let Some(pending) = pending else {
         return Ok(offered(stored, &device));
     };
-    let signed = match sign(signer, &pending).await {
+    let signed = match signer {
+        Some(signer) => sign(signer, &pending).await,
+        None => Err(format!("the project {project:?} has no signer configured")),
+    };
+    let signed = match signed {
         Ok(signed) => signed,
         Err(error) => {
-            eprintln!("iof-server: cannot build a flag set for device {device_id:?}: {error}");
+            eprintln!(
+                "iof-server: cannot build a flag set for device {device_id:?} of project \
+                 {project:?}: {error}"
+            );
             return Ok(offered(stored, &device));
         }
     };
     let mut connection = acquire(database).await?;
-    if store(&mut connection, &pending, &signed).await? {
+    if store(&mut connection, project, &pending, &signed).await? {
         return Ok(Some(signed.0));
     }
     // Another check-in decided later and stored its set: offer that one.
-    let device = reports::device(&mut connection, device_id)
+    let device = reports::device(&mut connection, project, device_id)
         .await
         .map_err(CheckInError::Database)?;
-    let stored = self::stored(&mut connection, device_id).await?;
+    let stored = self::stored(&mut connection, project, device_id).await?;
     Ok(device.and_then(|device| offered(stored, &device)))
 }
 
@@ -158,6 +169,7 @@ async fn acquire(
 /// again, so it is signed with one the device holds.
 async fn decide(
     connection: &mut SqliteConnection,
+    project: &str,
     device_id: &str,
     report: Option<&Report>,
     now: i64,
@@ -165,12 +177,12 @@ async fn decide(
     // IMMEDIATE takes the write lock at once, so two check-ins cannot both read the last
     // set number and issue the same one.
     let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
-    reports::apply(&mut transaction, device_id, report, now).await?;
-    let device = reports::device(&mut transaction, device_id)
+    reports::apply(&mut transaction, project, device_id, report, now).await?;
+    let device = reports::device(&mut transaction, project, device_id)
         .await
         .map_err(CheckInError::Database)?
         .expect("apply creates the device");
-    let (flags, killed) = content(&mut transaction, &device).await?;
+    let (flags, killed) = content(&mut transaction, project, &device).await?;
     let requested = device.full_report_requested;
     let mut set = FlagSet {
         device_id: device_id.to_owned(),
@@ -181,7 +193,7 @@ async fn decide(
     };
     let carrying = content_hash(&set, true);
     let without = content_hash(&set, false);
-    let stored = stored(&mut transaction, device_id).await?;
+    let stored = stored(&mut transaction, project, device_id).await?;
     let unchanged = stored.as_ref().is_some_and(|stored| {
         // An offered set signed with a key the device does not hold is signed again. A
         // set refused for its content is not: it would be refused again whatever the key.
@@ -238,15 +250,17 @@ async fn sign(signer: &Signer, pending: &Pending) -> Result<(Vec<u8>, i64), Stri
 /// stored. Returns whether it was stored.
 async fn store(
     connection: &mut SqliteConnection,
+    project: &str,
     pending: &Pending,
     (bytes, key): &(Vec<u8>, i64),
 ) -> Result<bool, CheckInError> {
     // Sets are decided one at a time, so the higher number is the later decision and its
     // content is at least as new: it wins whichever signature comes back first.
     let done = sqlx::query(
-        "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason)
-         VALUES (?1, ?2, ?3, ?4, ?5, NULL)
-         ON CONFLICT (device_id) DO UPDATE SET number = excluded.number,
+        "INSERT INTO device_sets
+             (device_id, number, content_hash, bytes, key_id, refusal_reason, project)
+         VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)
+         ON CONFLICT (project, device_id) DO UPDATE SET number = excluded.number,
              content_hash = excluded.content_hash, bytes = excluded.bytes,
              key_id = excluded.key_id, refusal_reason = NULL
          WHERE excluded.number > device_sets.number",
@@ -256,6 +270,7 @@ async fn store(
     .bind(&pending.hash)
     .bind(bytes)
     .bind(key)
+    .bind(project)
     .execute(connection)
     .await?;
     Ok(done.rows_affected() == 1)
@@ -263,14 +278,16 @@ async fn store(
 
 async fn stored(
     connection: &mut SqliteConnection,
+    project: &str,
     device_id: &str,
 ) -> Result<Option<Stored>, CheckInError> {
     let row = sqlx::query(
         "SELECT number, content_hash, bytes, key_id,
              refusal_reason IS NOT NULL AND refusal_reason <> ? AS refused
-         FROM device_sets WHERE device_id = ?",
+         FROM device_sets WHERE project = ? AND device_id = ?",
     )
     .bind(reports::refusal_text(RefusalReason::Signature))
+    .bind(project)
     .bind(device_id)
     .fetch_optional(connection)
     .await?;
@@ -287,6 +304,7 @@ async fn stored(
 /// the names of killed flags. Only flags the device declared and IoF has are resolved.
 async fn content(
     connection: &mut SqliteConnection,
+    project: &str,
     device: &Device,
 ) -> Result<(Vec<flag_set::Flag>, Vec<String>), CheckInError> {
     let declared: HashSet<&str> = device
@@ -296,16 +314,21 @@ async fn content(
         .map(|flag| flag.name.as_str())
         .collect();
     let flags: Vec<(String, bool)> = sqlx::query_as(
-        "SELECT f.name, k.flag IS NOT NULL FROM flags f LEFT JOIN kills k ON k.flag = f.name
+        "SELECT f.name, k.flag IS NOT NULL FROM flags f
+         LEFT JOIN kills k ON k.project = f.project AND k.flag = f.name
+         WHERE f.project = ?
          ORDER BY f.name",
     )
+    .bind(project)
     .fetch_all(&mut *connection)
     .await?;
     let mut hardware: HashMap<String, Vec<String>> = HashMap::new();
     let mut firmware: HashMap<String, Vec<Limit>> = HashMap::new();
     let limits: Vec<LimitRow> = sqlx::query_as(
-        "SELECT flag, kind, value, range_min, range_max FROM flag_limits ORDER BY id",
+        "SELECT flag, kind, value, range_min, range_max FROM flag_limits
+         WHERE project = ? ORDER BY id",
     )
+    .bind(project)
     .fetch_all(&mut *connection)
     .await?;
     for (flag, kind, value, min, max) in limits {
@@ -330,11 +353,12 @@ async fn content(
     let mut settings: HashMap<String, Inputs> = HashMap::new();
     let rows: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT flag, scope, value FROM settings
-         WHERE scope = 'all' OR (scope = 'device' AND scope_id = ?1)
+         WHERE project = ?2 AND (scope = 'all' OR (scope = 'device' AND scope_id = ?1)
             OR (scope = 'group' AND scope_id IN
-                (SELECT group_name FROM group_devices WHERE device_id = ?1))",
+                (SELECT group_name FROM group_devices WHERE project = ?2 AND device_id = ?1)))",
     )
     .bind(&device.id)
+    .bind(project)
     .fetch_all(connection)
     .await?;
     for (flag, scope, value) in rows {

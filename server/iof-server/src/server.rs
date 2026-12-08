@@ -30,33 +30,41 @@ use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 
 use crate::config::{Config, RateLimit, Transport};
-use crate::keys::{self, Kind};
+use crate::keys::{self, Caller, Kind};
 use crate::roles::Role;
 use crate::sets::{self, CheckInError};
-use crate::signer::Signer;
+use crate::signer::{Signer, Signers};
 
-/// What the routes share: the database and the signer.
+/// What the routes share: the database and each project's signer.
 ///
 /// The database is the operator API's pool of one connection, which each request takes
 /// in turn, so the routes never meet a busy database. A check-in lets it go while the
 /// signer signs.
 pub struct App {
     database: SqlitePool,
-    signer: Signer,
-    mapped_roles: Vec<Role>,
+    signers: Signers,
+    mapped_roles: Vec<(String, Role)>,
 }
 
 impl App {
+    /// `signer` signs the default project's flag sets.
     pub fn new(database: SqlitePool, signer: Signer) -> Self {
         Self {
             database,
-            signer,
+            signers: Signers::new(signer),
             mapped_roles: Vec::new(),
         }
     }
 
-    /// The role of each `[[oidc.map]]` entry, which the operator API won't delete.
-    pub fn mapped_roles(mut self, roles: Vec<Role>) -> Self {
+    /// Gives another project its signer. A key another project has is refused (IOF-190).
+    pub fn project_signer(mut self, project: &str, signer: Signer) -> Result<Self, String> {
+        self.signers.add(project, signer)?;
+        Ok(self)
+    }
+
+    /// The project and role of each `[[oidc.map]]` entry, which the operator API won't
+    /// delete.
+    pub fn mapped_roles(mut self, roles: Vec<(String, Role)>) -> Self {
         self.mapped_roles = roles;
         self
     }
@@ -112,7 +120,7 @@ fn bearer(headers: &HeaderMap) -> &str {
         .unwrap_or("")
 }
 
-async fn authenticate(app: &App, headers: &HeaderMap, needs: Kind) -> Result<(), Response> {
+async fn authenticate(app: &App, headers: &HeaderMap, needs: Kind) -> Result<Caller, Response> {
     let mut connection = app
         .database
         .acquire()
@@ -120,7 +128,6 @@ async fn authenticate(app: &App, headers: &HeaderMap, needs: Kind) -> Result<(),
         .map_err(|error| internal(&error.to_string()))?;
     keys::authenticate(&mut connection, bearer(headers), needs)
         .await
-        .map(|_| ())
         .map_err(refused)
 }
 
@@ -131,17 +138,18 @@ struct CheckIn {
 }
 
 /// `POST /connector/v1/devices/{device_id}/check-ins`, as the protocol design's connector
-/// interface defines it. A report that can never be applied is answered 400, so the
-/// connector drops it.
+/// interface defines it. The connector key's project is the device's (IOF-187). A report
+/// that can never be applied is answered 400, so the connector drops it.
 async fn check_in(
     State(app): State<Arc<App>>,
     UrlPath(device_id): UrlPath<String>,
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    if let Err(response) = authenticate(&app, &headers, Kind::Connector).await {
-        return response;
-    }
+    let project = match authenticate(&app, &headers, Kind::Connector).await {
+        Ok(caller) => caller.project,
+        Err(response) => return response,
+    };
     let bad = |message: String| error(StatusCode::BAD_REQUEST, &message);
     let body: CheckIn = match serde_json::from_slice(&body) {
         Ok(body) => body,
@@ -158,12 +166,22 @@ async fn check_in(
     let Some(now) = now() else {
         return internal("the clock is before 1970 or out of range");
     };
-    match sets::check_in(&app.database, &app.signer, &device_id, report.as_ref(), now).await {
+    let signer = app.signers.of(&project);
+    let served = sets::check_in(
+        &app.database,
+        signer,
+        &project,
+        &device_id,
+        report.as_ref(),
+        now,
+    )
+    .await;
+    match served {
         Ok(Some(set)) => Json(json!({ "flag_set": BASE64.encode(set) })).into_response(),
         Ok(None) => Json(json!({})).into_response(),
         Err(CheckInError::Invalid(message)) => bad(message),
         Err(CheckInError::Database(message)) => internal(&format!(
-            "check-in from device {device_id:?} failed: {message}"
+            "check-in from device {device_id:?} of project {project:?} failed: {message}"
         )),
     }
 }
@@ -296,7 +314,7 @@ impl Limiter {
     }
 }
 
-/// Opens the signer and the database, binds `config.listen`, calls `ready` with the
+/// Opens the signers and the database, binds `config.listen`, calls `ready` with the
 /// scheme and the address it bound, and serves until the process ends. The caller holds
 /// the database lock and has migrated the database.
 pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Result<(), String> {
@@ -305,6 +323,15 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         Transport::Http => None,
     };
     let signer = Signer::open(&config.signer)?;
+    let project_signers = config
+        .project_signers
+        .iter()
+        .map(|(project, signer)| {
+            let signer = Signer::open(signer)
+                .map_err(|why| format!("the signer of the project \"{project}\": {why}"))?;
+            Ok((project, signer))
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let sign_in = config
         .oidc
         .as_ref()
@@ -321,9 +348,13 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         .oidc
         .iter()
         .flat_map(|oidc| &oidc.map)
-        .map(|entry| entry.role.clone())
+        .map(|entry| (entry.project().to_owned(), entry.role.clone()))
         .collect();
-    let app = Arc::new(App::new(pool, signer).mapped_roles(mapped_roles));
+    let mut app = App::new(pool, signer).mapped_roles(mapped_roles);
+    for (project, signer) in project_signers {
+        app = app.project_signer(project, signer)?;
+    }
+    let app = Arc::new(app);
     let listener = TcpListener::bind(config.listen)
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
     listener
@@ -408,6 +439,7 @@ mod tests {
                 path: "signing.pem".into(),
                 key_id: 1,
             },
+            project_signers: Default::default(),
             restore_on_lift: false,
             oidc: None,
         }

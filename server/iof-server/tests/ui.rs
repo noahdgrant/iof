@@ -269,7 +269,7 @@ impl Ui {
             key_ids: Some(vec![1]),
         };
         let mut connection = self.pool.acquire().await.unwrap();
-        reports::apply(&mut connection, id, Some(&report), START)
+        reports::apply(&mut connection, "default", id, Some(&report), START)
             .await
             .unwrap();
     }
@@ -318,6 +318,7 @@ fn mapping(provider_group: &str, role: Role, groups: Option<&[&str]>) -> Mapping
         role,
         groups: groups.map(|groups| groups.iter().map(|group| (*group).to_owned()).collect()),
         own_flags: false,
+        project: None,
     }
 }
 
@@ -989,7 +990,7 @@ async fn a_name_with_markup_or_a_slash_is_escaped_and_reaches_its_own_flag() {
     assert_eq!(ui.flag("a/<b>").await["killed"]["by"], "Ann");
 }
 
-// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.1.md.
+// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.2.md.
 
 impl Ui {
     /// Posts `fields` to `/ui/change` as the person with `cookie`.
@@ -1444,6 +1445,12 @@ impl UiAction {
     }
 }
 
+/// Whether the route changes the install and not a project, so only an install admin may
+/// call it and it is logged in the install's change log.
+fn of_the_install(route: &str) -> bool {
+    route == "POST /v1/projects" || route.ends_with("/install-admin")
+}
+
 /// Every API route that changes something, with its UI action, or why it has none.
 fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
     let to = |page, posts, marks, typed, logs, detail| {
@@ -1460,6 +1467,28 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
     const RADIO: &str = "/ui/flags/new-radio/change";
     const DARK: &str = "/ui/flags/dark-mode/change";
     vec![
+        (
+            "POST /v1/projects",
+            to(
+                "/ui/projects",
+                CHANGE,
+                &[("action", "project-new")],
+                &[("name", "lab-two")],
+                "create_project",
+                json!({"name": "lab-two"}),
+            ),
+        ),
+        (
+            "PUT /v1/people/{id}/install-admin",
+            to(
+                "/ui/access",
+                CHANGE,
+                &[("action", "install-admin"), ("install_admin", "yes")],
+                &[],
+                "set_install_admin",
+                json!({"install_admin": true}),
+            ),
+        ),
         (
             "POST /v1/flags",
             to(
@@ -1781,6 +1810,47 @@ impl Ui {
         ui
     }
 
+    async fn install_admin(&self, person: i64) {
+        let mut connection = self.pool.acquire().await.unwrap();
+        people::set_install_admin(&mut connection, person, true)
+            .await
+            .unwrap();
+    }
+
+    /// The entries of the change log that records what `route` does.
+    async fn log_of(&self, route: &str) -> Vec<Value> {
+        if !of_the_install(route) {
+            return self.log().await;
+        }
+        let mut connection = self.pool.acquire().await.unwrap();
+        let (_, root) =
+            match keys::create_install_admin(&mut connection, "root", "test", START).await {
+                Ok(created) => created,
+                // Made by an earlier read: replace it, since a token is shown once.
+                Err(_) => {
+                    sqlx::query("UPDATE api_keys SET revoked_at = 1 WHERE name = 'root'")
+                        .execute(&mut *connection)
+                        .await
+                        .unwrap();
+                    keys::create_install_admin(&mut connection, "root", "test", START)
+                        .await
+                        .unwrap()
+                }
+            };
+        drop(connection);
+        let request = Request::get("/v1/install/change-log")
+            .header(header::AUTHORIZATION, format!("Bearer {root}"))
+            .body(Body::empty())
+            .unwrap();
+        let router = api::router(self.pool.clone(), false, Arc::new(|| START), Vec::new());
+        let response = router.oneshot(request).await.unwrap();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        let log: Value = serde_json::from_slice(&bytes).unwrap();
+        log["entries"].as_array().unwrap().clone()
+    }
+
     async fn revert(&self, device: &str, flag: &str) {
         let reverted = State {
             name: flag.to_owned(),
@@ -1881,13 +1951,21 @@ async fn each_ui_action_is_reviewed_then_confirmed_and_logged_as_the_persons() {
     for (route, action) in ui_actions() {
         let Ok(action) = action else { continue };
         let ui = Ui::everything().await;
-        let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
-        let before = ui.log().await.len();
+        let (ada, cookie) = ui.signed_in("Ada", "iof-admins").await;
+        if of_the_install(route) {
+            ui.install_admin(ada).await;
+            ui.signed_in("Pat", "iof-viewers").await;
+        }
+        let before = ui.log_of(route).await.len();
 
         let page = ui.get(action.page, &[&cookie]).await;
         let review = ui.post(&cookie, action.posts, &action.fill(&page)).await;
         assert_eq!(review.status, StatusCode::OK, "{route}: {}", review.body);
-        assert_eq!(ui.log().await.len(), before, "{route} changed unconfirmed");
+        assert_eq!(
+            ui.log_of(route).await.len(),
+            before,
+            "{route} changed unconfirmed"
+        );
         let confirm = forms(&review.body)
             .into_iter()
             .find(|form| form.action == action.posts)
@@ -1904,7 +1982,7 @@ async fn each_ui_action_is_reviewed_then_confirmed_and_logged_as_the_persons() {
             done.body
         );
 
-        let log = ui.log().await;
+        let log = ui.log_of(route).await;
         assert_eq!(log.len(), before + 1, "{route}");
         let entry = &log[before];
         assert_eq!(
@@ -1923,9 +2001,12 @@ async fn each_ui_action_is_refused_for_a_role_without_the_permission() {
     for (route, action) in ui_actions() {
         let Ok(action) = action else { continue };
         let ui = Ui::everything().await;
-        let (_, admin) = ui.signed_in("Ada", "iof-admins").await;
+        let (ada, admin) = ui.signed_in("Ada", "iof-admins").await;
+        if of_the_install(route) {
+            ui.install_admin(ada).await;
+        }
         let (_, viewer) = ui.signed_in("Vic", "iof-viewers").await;
-        let before = ui.log().await.len();
+        let before = ui.log_of(route).await.len();
         // The viewer sends what the admin's form would, with the viewer's own form token.
         let mut fields = action.fill(&ui.get(action.page, &[&admin]).await);
         let csrf = ui.csrf(&viewer).await;
@@ -1943,8 +2024,13 @@ async fn each_ui_action_is_refused_for_a_role_without_the_permission() {
             assert_eq!(form.action, "/ui/sign-out", "{route}");
         }
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "{route}");
-        contains(&refused, "this needs the permission");
-        assert_eq!(ui.log().await.len(), before, "{route}");
+        let needed = if of_the_install(route) {
+            "this needs an install admin"
+        } else {
+            "this needs the permission"
+        };
+        contains(&refused, needed);
+        assert_eq!(ui.log_of(route).await.len(), before, "{route}");
     }
 }
 
@@ -2370,4 +2456,276 @@ async fn a_person_limited_to_groups_cannot_open_a_device_outside_them() {
         "{}",
         outside.body
     );
+}
+
+// Projects: IOF-193, IOF-194, IOF-239. See "In the web UI" in design/projects/v1.md.
+
+impl Ui {
+    /// The project "lab", whose flag `new-radio` has the name of the default project's,
+    /// and whose one device is `lab-1`.
+    async fn lab(&self) {
+        let mut connection = self.pool.acquire().await.unwrap();
+        iof_server::projects::create(&mut connection, "lab", START)
+            .await
+            .unwrap();
+        sqlx::raw_sql(
+            "INSERT INTO flags (name, description, created_at, project)
+                 VALUES ('new-radio', 'Lab only', 1, 'lab');
+             INSERT INTO devices (id, first_check_in, last_check_in, project)
+                 VALUES ('lab-1', 1, 1, 'lab');",
+        )
+        .execute(&mut *connection)
+        .await
+        .unwrap();
+    }
+
+    async fn give(&self, project: &str, person: i64, role: Role) {
+        let mut connection = self.pool.acquire().await.unwrap();
+        people::set_access(&mut connection, project, person, &Access::unlimited(role))
+            .await
+            .unwrap();
+    }
+
+    /// Whether `new-radio` of `project` is killed.
+    async fn killed(&self, project: &str) -> bool {
+        let kills: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM kills WHERE project = ? AND flag = 'new-radio'",
+        )
+        .bind(project)
+        .fetch_one(&self.pool)
+        .await
+        .unwrap();
+        kills == 1
+    }
+}
+
+#[tokio::test]
+async fn a_person_of_one_project_can_neither_read_nor_change_another() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.lab().await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+
+    for path in [
+        "/ui/flags",
+        "/ui/groups",
+        "/ui/devices",
+        "/ui/devices/lab-1",
+        "/ui/change-log",
+        "/ui/roles",
+        "/ui/teams",
+        "/ui/access",
+    ] {
+        let page = ui.get(&format!("{path}?project=lab"), &[&cookie]).await;
+        assert_eq!(page.status, StatusCode::FORBIDDEN, "{path}");
+        assert!(!page.body.contains("Lab only"), "{path}");
+        assert!(!page.body.contains("<td>lab-1"), "{path}");
+    }
+    let csrf = ui.csrf(&cookie).await;
+    let kill = format!("csrf={csrf}&change=kill&confirmed=yes");
+    let flag = "/ui/flags/new-radio/change?project=lab";
+    let refused = ui.browse(Method::POST, flag, &[&cookie], Some(&kill)).await;
+    let create = format!("csrf={csrf}&action=flag-new&name=sneaky&confirmed=yes");
+    let made = ui
+        .browse(
+            Method::POST,
+            "/ui/change?project=lab",
+            &[&cookie],
+            Some(&create),
+        )
+        .await;
+    let projects = ui.get("/ui/projects", &[&cookie]).await;
+
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    assert_eq!(made.status, StatusCode::FORBIDDEN, "{}", made.body);
+    assert!(!ui.killed("lab").await && !ui.killed("default").await);
+    assert_eq!(projects.status, StatusCode::FORBIDDEN);
+    contains(&projects, "this needs an install admin");
+    // With one project there is nothing to choose.
+    let page = ui.get("/ui/flags", &[&cookie]).await;
+    assert!(!page.body.contains("Project:"), "{}", page.body);
+    assert!(!page.body.contains("/ui/projects"), "{}", page.body);
+}
+
+#[tokio::test]
+async fn a_person_whose_role_is_in_another_project_works_there() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.lab().await;
+    let (nia, cookie) = ui.signed_in("Nia", "nobody").await;
+    ui.give("lab", nia, Role::Operator).await;
+
+    let sent = ui.get("/ui/devices", &[&cookie]).await;
+    assert_eq!(sent.status, StatusCode::SEE_OTHER);
+    assert_eq!(sent.location.as_deref(), Some("/ui/devices?project=lab"));
+    let flags = ui.get("/ui/flags?project=lab", &[&cookie]).await;
+    contains(&flags, "Lab only");
+    contains(&flags, "Project: <strong>lab</strong></span>");
+    contains(&flags, "href=\"/ui/devices?project=lab\"");
+    contains(&flags, "action=\"/ui/flags/new-radio/change?project=lab\"");
+    contains(&flags, "action=\"/ui/change?project=lab\"");
+    assert!(!flags.body.contains("dark-mode"), "{}", flags.body);
+    let devices = ui.get("/ui/devices?project=lab", &[&cookie]).await;
+    contains(
+        &devices,
+        "<a href=\"/ui/devices/lab-1?project=lab\">lab-1</a>",
+    );
+
+    let token = flags.body.split("name=\"csrf\" value=\"").nth(1).unwrap();
+    let kill = format!("csrf={}&change=kill", &token[..64]);
+    let path = "/ui/flags/new-radio/change?project=lab";
+    let review = ui.browse(Method::POST, path, &[&cookie], Some(&kill)).await;
+    contains(&review, "In the project <strong>lab</strong>.");
+    contains(
+        &review,
+        "It reaches 1 device: every device that has checked in.",
+    );
+    let done = ui
+        .browse(
+            Method::POST,
+            path,
+            &[&cookie],
+            Some(&format!("{kill}&confirmed=yes")),
+        )
+        .await;
+
+    assert_eq!(done.location.as_deref(), Some("/ui/flags?project=lab"));
+    assert!(ui.killed("lab").await);
+    assert!(!ui.killed("default").await);
+}
+
+#[tokio::test]
+async fn an_install_admin_creates_projects_and_makes_install_admins() {
+    let ui = Ui::new().await;
+    let (ada, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    let (vic, _) = ui.signed_in("Vic", "iof-viewers").await;
+    ui.install_admin(ada).await;
+
+    let to = ui
+        .confirm(
+            &cookie,
+            "action=project-new&name=lab",
+            "Create the project lab, with no flags, devices or keys.",
+        )
+        .await;
+    assert_eq!(to, "/ui/projects");
+    let projects = ui.get("/ui/projects", &[&cookie]).await;
+    contains(&projects, "<a href=\"/ui/flags?project=lab\">lab</a>");
+    contains(&projects, "create_project");
+    contains(
+        &projects,
+        "Project: <strong>default</strong> <a href=\"/ui/flags?project=lab\">lab</a>",
+    );
+    let there = ui.get("/ui/flags?project=lab", &[&cookie]).await;
+    contains(&there, "No flags yet.");
+    let nowhere = ui.get("/ui/flags?project=nowhere", &[&cookie]).await;
+    assert_eq!(nowhere.status, StatusCode::NOT_FOUND);
+    contains(&nowhere, "no project is named &quot;nowhere&quot;");
+
+    let access = ui.get("/ui/access", &[&cookie]).await;
+    contains(&access, "install admin: admin in every project");
+    contains(
+        &access,
+        "name=\"install_admin\" value=\"yes\"> install admin",
+    );
+    ui.confirm(
+        &cookie,
+        &format!("action=install-admin&id={vic}&install_admin=yes"),
+        &format!("Make the person {vic} an install admin"),
+    )
+    .await;
+    let access = ui.get("/ui/access", &[&cookie]).await;
+    assert!(
+        !access.body.contains("Make install admin"),
+        "{}",
+        access.body
+    );
+    ui.confirm(
+        &cookie,
+        &format!("action=install-admin&id={vic}&install_admin=no"),
+        &format!("Stop the person {vic} being an install admin."),
+    )
+    .await;
+    let key = ui
+        .post_change(
+            &cookie,
+            "action=key-new&name=ops&kind=operator&role=&install_admin=yes&confirmed=yes",
+        )
+        .await;
+    contains(&key, "<code>iof_operator_");
+    let access = ui.get("/ui/access", &[&cookie]).await;
+    contains(
+        &access,
+        "<td>ops</td><td>install admin: admin in every project</td>",
+    );
+}
+
+impl Ui {
+    /// Limits the person in `project` to `groups` and, when `own_flags`, to their flags.
+    async fn limit(&self, project: &str, person: i64, groups: Option<&[&str]>, own_flags: bool) {
+        let access = Access {
+            role: Role::Operator,
+            groups: groups.map(|groups| groups.iter().map(|group| (*group).to_owned()).collect()),
+            own_flags,
+        };
+        let mut connection = self.pool.acquire().await.unwrap();
+        people::set_access(&mut connection, project, person, &access)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_person_has_other_groups_in_each_project() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.lab().await;
+    sqlx::raw_sql(
+        "INSERT INTO groups (name, created_at, project) VALUES ('bench', 1, 'lab');
+         INSERT INTO group_devices (group_name, device_id, project)
+             VALUES ('bench', 'lab-1', 'lab');
+         INSERT INTO devices (id, first_check_in, last_check_in, project)
+             VALUES ('lab-2', 1, 1, 'lab');",
+    )
+    .execute(&ui.pool)
+    .await
+    .unwrap();
+    let (person, cookie) = ui.signed_in("Ann", "iof-ops").await;
+    // The group "lab" of the default project holds d1; lab's group "bench" holds lab-1.
+    ui.limit("default", person, Some(&["lab"]), false).await;
+    ui.limit("lab", person, Some(&["bench"]), false).await;
+
+    let here = ui.get("/ui/devices", &[&cookie]).await;
+    let there = ui.get("/ui/devices?project=lab", &[&cookie]).await;
+
+    assert!(here.body.contains(">d1</a>") && !here.body.contains(">d2</a>"));
+    assert!(!here.body.contains(">lab-1</a>"), "{}", here.body);
+    assert!(there.body.contains(">lab-1</a>") && !there.body.contains(">lab-2</a>"));
+    assert!(!there.body.contains(">d1</a>"), "{}", there.body);
+}
+
+#[tokio::test]
+async fn owning_a_flag_in_one_project_owns_no_flag_of_that_name_in_another() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.lab().await;
+    let (person, cookie) = ui.signed_in("Ann", "iof-ops").await;
+    ui.limit("default", person, None, true).await;
+    ui.limit("lab", person, None, true).await;
+    let path = format!("/v1/flags/new-radio/owners/person/{person}");
+    ui.api(Method::PUT, &path, None).await;
+    let csrf = ui.csrf(&cookie).await;
+    let kill = format!("csrf={csrf}&change=kill&confirmed=yes");
+
+    let there = "/ui/flags/new-radio/change?project=lab";
+    let refused = ui
+        .browse(Method::POST, there, &[&cookie], Some(&kill))
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.body);
+    assert!(!ui.killed("lab").await);
+
+    let here = "/ui/flags/new-radio/change";
+    let done = ui.browse(Method::POST, here, &[&cookie], Some(&kill)).await;
+    assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    assert!(ui.killed("default").await);
 }

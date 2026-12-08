@@ -1,5 +1,5 @@
 //! The web UI for operators (IOF-59, IOF-166): HTML pages rendered by the server, with one
-//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.1.md`.
+//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.2.md`.
 //!
 //! People sign in with OIDC (IOF-163); see `oidc` and `people`. Every page reads, and every
 //! change is made, by calling the operator API's own routes in this process as the person
@@ -11,6 +11,10 @@
 //!
 //! Forms carry a token derived from the session, and the session cookie is `SameSite=Lax`,
 //! so another site cannot make a change in a signed-in person's name.
+//!
+//! A page's URL and each form's action name the project it works in, as `?project=`, and
+//! leave it out for the default one. The choice is in the URL and not in a cookie, so
+//! choosing a project in one tab can't move a change confirmed in another.
 
 use std::sync::Arc;
 
@@ -18,7 +22,7 @@ use axum::Router;
 use axum::body::Body;
 use axum::extract::rejection::QueryRejection;
 use axum::extract::{Form, Path, Query, Request, State};
-use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use serde::Deserialize;
@@ -29,15 +33,17 @@ use tower::ServiceExt;
 
 use crate::api::{self, Clock};
 use crate::config::Oidc;
-use crate::keys::Caller;
+use crate::keys::{Caller, DEFAULT_PROJECT};
 use crate::oidc::Provider;
 use crate::people;
+use crate::projects;
 use crate::roles::{self, Permission, Role};
 use crate::signer::Credential;
 
 mod access;
 mod fleet;
 mod forms;
+mod install;
 
 /// The cookie that holds a person's session token.
 const SESSION: &str = "iof_session";
@@ -115,6 +121,7 @@ pub fn router(
         .route("/ui/devices/{id}", get(fleet::device_page))
         .route("/ui/change-log", get(change_log_page))
         .merge(access::routes())
+        .route("/ui/projects", get(install::projects_page))
         .with_state(ui)
 }
 
@@ -214,14 +221,30 @@ fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str
                 .as_ref()
                 .map(|groups| format!(", limited to {}", escape(&groups.join(", "))))
                 .unwrap_or_default();
+            let links: String = [
+                ("/ui/flags", "Flags"),
+                ("/ui/groups", "Groups"),
+                ("/ui/devices", "Devices"),
+                ("/ui/change-log", "Change log"),
+                ("/ui/teams", "Teams"),
+                ("/ui/roles", "Roles"),
+                ("/ui/access", "Access"),
+            ]
+            .iter()
+            .map(|(path, label)| format!("<a href=\"{}\">{label}</a> ", session.href(path)))
+            .collect();
+            let install = if session.caller.install_admin {
+                "<a href=\"/ui/projects\">Projects</a>"
+            } else {
+                ""
+            };
             format!(
-                "<nav><a href=\"/ui/flags\">Flags</a> <a href=\"/ui/groups\">Groups</a> \
-                 <a href=\"/ui/devices\">Devices</a> <a href=\"/ui/change-log\">Change log</a> \
-                 <a href=\"/ui/teams\">Teams</a> <a href=\"/ui/roles\">Roles</a> \
-                 <a href=\"/ui/access\">Access</a>\
+                "<nav>{links}{install}{}\
                  <span class=\"who\">{} ({role}{limited}{own})</span>\
-                 <form method=\"post\" action=\"/ui/sign-out\">{}<button>Sign out</button></form></nav>",
+                 <form method=\"post\" action=\"{}\">{}<button>Sign out</button></form></nav>",
+                session.switcher(),
                 escape(&session.caller.name),
+                session.href("/ui/sign-out"),
                 session.csrf_field(),
             )
         }
@@ -290,10 +313,12 @@ async fn style() -> Response {
 
 // Sessions.
 
-/// A signed-in person: who they are to the API, and their session token.
+/// A signed-in person: who they are to the API in the project the request names, their
+/// session token and the projects they can act in.
 struct Session {
     caller: Caller,
     token: String,
+    projects: Vec<String>,
 }
 
 impl Session {
@@ -301,6 +326,33 @@ impl Session {
     /// cannot read, so it cannot make a form that passes.
     fn csrf(&self) -> String {
         hex::encode(Sha256::digest(format!("iof-ui-form {}", self.token)))
+    }
+
+    /// `path`, in the session's project.
+    fn href(&self, path: &str) -> String {
+        in_project(path, &self.caller.project)
+    }
+
+    /// The links to the person's other projects, when there is more than the default one to
+    /// choose from.
+    fn switcher(&self) -> String {
+        let current = &self.caller.project;
+        if current == DEFAULT_PROJECT && self.projects.iter().all(|name| name == DEFAULT_PROJECT) {
+            return String::new();
+        }
+        let links: String = self
+            .projects
+            .iter()
+            .map(|name| {
+                let shown = escape(name);
+                if name == current {
+                    format!(" <strong>{shown}</strong>")
+                } else {
+                    format!(" <a href=\"{}\">{shown}</a>", in_project("/ui/flags", name))
+                }
+            })
+            .collect();
+        format!("<span class=\"projects\">Project:{links}</span>")
     }
 
     fn csrf_field(&self) -> String {
@@ -312,9 +364,9 @@ impl Session {
 }
 
 impl Ui {
-    /// The person whose live session the request carries, or the answer that sends the
-    /// browser to sign in.
-    async fn session(&self, headers: &HeaderMap) -> Result<Session, Response> {
+    /// The person whose live session the request carries, standing in the project its URL
+    /// names, or the answer that sends the browser to sign in.
+    async fn session(&self, headers: &HeaderMap, uri: &Uri) -> Result<Session, Response> {
         let to_sign_in = || see_other("/ui/sign-in", None);
         let token = cookie_value(headers, SESSION).ok_or_else(to_sign_in)?;
         let mut connection = self
@@ -322,14 +374,43 @@ impl Ui {
             .acquire()
             .await
             .map_err(|error| internal(&error))?;
-        let caller = people::session(&mut connection, token, (self.clock)())
+        // A project's name needs no escaping in a URL, so any other text names none.
+        let project = named_project(uri).unwrap_or(DEFAULT_PROJECT);
+        let caller = people::session_in(&mut connection, token, project, (self.clock)())
             .await
             .map_err(|error| internal(&error))?
             .ok_or_else(to_sign_in)?;
-        Ok(Session {
+        let listed = if caller.install_admin {
+            projects::list(&mut connection).await
+        } else {
+            projects::of_person(&mut connection, caller.id).await
+        }
+        .map_err(|error| internal(&error))?;
+        let session = Session {
+            projects: listed.into_iter().map(|project| project.name).collect(),
             caller,
             token: token.to_owned(),
-        })
+        };
+        // Only an install admin is told that a project does not exist; anyone else is
+        // refused as for one they have no role in.
+        if session.caller.install_admin && !session.projects.contains(&session.caller.project) {
+            let message = format!("no project is named \"{}\"", session.caller.project);
+            return Err(problem(StatusCode::NOT_FOUND, None, &message));
+        }
+        Ok(session)
+    }
+
+    /// As `session`, for a page. A person who has no role in the default project, and asked
+    /// for no other, is sent to the first one they have a role in.
+    async fn reading(&self, headers: &HeaderMap, uri: &Uri) -> Result<Session, Response> {
+        let session = self.session(headers, uri).await?;
+        if named_project(uri).is_none()
+            && session.caller.role.is_none()
+            && let Some(first) = session.projects.first()
+        {
+            return Err(see_other(&in_project(uri.path(), first), None));
+        }
+        Ok(session)
     }
 
     /// Calls an operator API route as the signed-in person, and returns its answer, or
@@ -341,11 +422,11 @@ impl Ui {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, (StatusCode, String)> {
-        let mapped_roles: Vec<Role> = self
+        let mapped_roles: Vec<(String, Role)> = self
             .sign_in
             .iter()
             .flat_map(|sign_in| &sign_in.oidc.map)
-            .map(|entry| entry.role.clone())
+            .map(|entry| (entry.project().to_owned(), entry.role.clone()))
             .collect();
         let router = api::router_as(
             self.pool.clone(),
@@ -387,6 +468,22 @@ impl Ui {
         self.call(session, Method::GET, path, None)
             .await
             .map_err(|(status, message)| problem(status, Some(session), &message))
+    }
+}
+
+/// The project a URL's query names.
+fn named_project(uri: &Uri) -> Option<&str> {
+    uri.query()?
+        .split('&')
+        .find_map(|pair| pair.strip_prefix("project="))
+}
+
+/// `path`, which has no query, in `project`.
+fn in_project(path: &str, project: &str) -> String {
+    if project == DEFAULT_PROJECT {
+        path.to_owned()
+    } else {
+        format!("{path}?project={}", segment(project))
     }
 }
 
@@ -558,8 +655,13 @@ struct Csrf {
     csrf: String,
 }
 
-async fn sign_out(State(ui): State<Ui>, headers: HeaderMap, Form(form): Form<Csrf>) -> Response {
-    let session = match ui.session(&headers).await {
+async fn sign_out(
+    State(ui): State<Ui>,
+    headers: HeaderMap,
+    uri: Uri,
+    Form(form): Form<Csrf>,
+) -> Response {
+    let session = match ui.session(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
@@ -700,8 +802,8 @@ fn items(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
 
-async fn flags_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
-    let session = match ui.session(&headers).await {
+async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
+    let session = match ui.reading(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
@@ -731,7 +833,7 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
             None => "no".to_owned(),
         };
         let changes = !caller.own_flags || flag["owned"] == true;
-        let action = format!("/ui/flags/{}/change", segment(name));
+        let action = session.href(&format!("/ui/flags/{}/change", segment(name)));
         let mut form = String::new();
         if changes && sets {
             form.push_str(&format!(
@@ -811,16 +913,9 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
     page(StatusCode::OK, "Flags", Some(&session), &body)
 }
 
-async fn change_log_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
-    let session = match ui.session(&headers).await {
-        Ok(session) => session,
-        Err(response) => return response,
-    };
-    let listed = match ui.read(&session, "/v1/change-log").await {
-        Ok(listed) => listed,
-        Err(response) => return response,
-    };
-    let entries: Vec<&Value> = items(&listed["entries"]).collect();
+/// The entries of a change log, newest first.
+fn change_rows(listed: &Value) -> String {
+    let entries: Vec<&Value> = items(listed).collect();
     let rows: String = entries
         .iter()
         .rev()
@@ -835,14 +930,26 @@ async fn change_log_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
             )
         })
         .collect();
-    let body = if rows.is_empty() {
+    if rows.is_empty() {
         "<p>No changes yet.</p>".to_owned()
     } else {
         format!(
             "<p>Newest first.</p><table><thead><tr><th>When</th><th>By</th><th>Action</th>\
              <th>Detail</th></tr></thead><tbody>{rows}</tbody></table>"
         )
+    }
+}
+
+async fn change_log_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
+    let session = match ui.reading(&headers, &uri).await {
+        Ok(session) => session,
+        Err(response) => return response,
     };
+    let listed = match ui.read(&session, "/v1/change-log").await {
+        Ok(listed) => listed,
+        Err(response) => return response,
+    };
+    let body = change_rows(&listed["entries"]);
     page(StatusCode::OK, "Change log", Some(&session), &body)
 }
 
@@ -1007,10 +1114,11 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
 async fn change(
     State(ui): State<Ui>,
     headers: HeaderMap,
+    uri: Uri,
     Path(flag): Path<String>,
     Form(change): Form<Change>,
 ) -> Response {
-    let session = match ui.session(&headers).await {
+    let session = match ui.session(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
@@ -1034,12 +1142,13 @@ async fn change(
             Ok(answer) if change.change == "retry" => {
                 let count = answer["retried"].as_u64().unwrap_or_default();
                 let body = format!(
-                    "<p>Retried on {}.</p><p><a href=\"/ui/flags\">Back to flags</a></p>",
-                    devices(count as usize)
+                    "<p>Retried on {}.</p><p><a href=\"{}\">Back to flags</a></p>",
+                    devices(count as usize),
+                    session.href("/ui/flags")
                 );
                 page(StatusCode::OK, "Retried", Some(&session), &body)
             }
-            Ok(_) => see_other("/ui/flags", None),
+            Ok(_) => see_other(&session.href("/ui/flags"), None),
             Err((status, message)) => problem(status, Some(&session), &message),
         };
     }
@@ -1091,11 +1200,12 @@ async fn change(
         )
     };
     let body = format!(
-        "<p>{}</p><p class=\"reach\">{reach}</p>\
-         <form method=\"post\" action=\"/ui/flags/{}/change\">{}{}{}{}{}{}{}{}\
-         <button>Confirm</button> <a href=\"/ui/flags\">Cancel</a></form>",
+        "{}<p>{}</p><p class=\"reach\">{reach}</p>\
+         <form method=\"post\" action=\"{}\">{}{}{}{}{}{}{}{}\
+         <button>Confirm</button> <a href=\"{}\">Cancel</a></form>",
+        in_words(&session),
         planned.words,
-        segment(&flag),
+        session.href(&format!("/ui/flags/{}/change", segment(&flag))),
         session.csrf_field(),
         hidden("change", &change.change),
         hidden("scope", &change.scope),
@@ -1104,8 +1214,22 @@ async fn change(
         hidden("firmware_ranges", &change.firmware_ranges),
         hidden("hardware", &change.hardware),
         hidden("confirmed", "yes"),
+        session.href("/ui/flags"),
     );
     page(StatusCode::OK, "Confirm the change", Some(&session), &body)
+}
+
+/// The line that says which project a change is made in, for any but the default one.
+fn in_words(session: &Session) -> String {
+    let project = &session.caller.project;
+    if project == DEFAULT_PROJECT {
+        String::new()
+    } else {
+        format!(
+            "<p class=\"project\">In the project <strong>{}</strong>.</p>",
+            escape(project)
+        )
+    }
 }
 
 fn devices(count: usize) -> String {

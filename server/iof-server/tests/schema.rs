@@ -51,15 +51,26 @@ async fn every_table_has_the_columns_in_the_design() {
     let (_dir, mut connection) = migrated().await;
 
     let expected: [(&str, &[&str]); 13] = [
-        ("flags", &["name", "description", "created_at"]),
+        ("flags", &["name", "description", "created_at", "project"]),
         (
             "flag_limits",
-            &["id", "flag", "kind", "value", "range_min", "range_max"],
+            &[
+                "id",
+                "flag",
+                "kind",
+                "value",
+                "range_min",
+                "range_max",
+                "project",
+            ],
         ),
-        ("settings", &["flag", "scope", "scope_id", "value"]),
-        ("kills", &["flag", "killed_by", "killed_at"]),
-        ("groups", &["name", "created_at"]),
-        ("group_devices", &["group_name", "device_id"]),
+        (
+            "settings",
+            &["flag", "scope", "scope_id", "value", "project"],
+        ),
+        ("kills", &["flag", "killed_by", "killed_at", "project"]),
+        ("groups", &["name", "created_at", "project"]),
+        ("group_devices", &["group_name", "device_id", "project"]),
         (
             "devices",
             &[
@@ -75,6 +86,7 @@ async fn every_table_has_the_columns_in_the_design() {
                 "held_set",
                 "declared_flags",
                 "full_report_requested",
+                "project",
             ],
         ),
         (
@@ -86,6 +98,7 @@ async fn every_table_has_the_columns_in_the_design() {
                 "waiting_for_restart",
                 "revert_reason",
                 "revert_number",
+                "project",
             ],
         ),
         (
@@ -96,6 +109,7 @@ async fn every_table_has_the_columns_in_the_design() {
                 "revert_number",
                 "requested_by",
                 "requested_at",
+                "project",
             ],
         ),
         (
@@ -107,6 +121,7 @@ async fn every_table_has_the_columns_in_the_design() {
                 "bytes",
                 "key_id",
                 "refusal_reason",
+                "project",
             ],
         ),
         (
@@ -122,12 +137,14 @@ async fn every_table_has_the_columns_in_the_design() {
                 "groups",
                 "role",
                 "own_flags",
+                "project",
+                "install_admin",
             ],
         ),
         (
             "change_log",
             &[
-                "id", "at", "key_name", "action", "detail", "by_kind", "by_id",
+                "id", "at", "key_name", "action", "detail", "by_kind", "by_id", "project",
             ],
         ),
         ("meta", &["id", "last_set_number"]),
@@ -159,16 +176,16 @@ async fn the_rows_each_check_allows_are_accepted() {
     run(&mut connection, BASE).await.unwrap();
 
     for sql in [
-        "INSERT INTO settings VALUES ('f', 'all', '', 'on')",
-        "INSERT INTO settings VALUES ('f', 'group', 'g', 'off')",
-        "INSERT INTO settings VALUES ('f', 'device', 'd', 'on')",
+        "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'all', '', 'on')",
+        "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'group', 'g', 'off')",
+        "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'device', 'd', 'on')",
         "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'firmware_exact', '1.2.3')",
         "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'hardware', 'B')",
         "INSERT INTO flag_limits (flag, kind, range_min) VALUES ('f', 'firmware_range', '1.0.0')",
         "INSERT INTO device_flags (device_id, flag, state, revert_reason, revert_number) \
          VALUES ('d', 'f', 'reverted', 'failure', 1)",
         "INSERT INTO device_flags (device_id, flag, state) VALUES ('d', 'g', 'on_trial')",
-        "INSERT INTO device_sets VALUES ('d', 1, x'00', x'00', 1, 'older')",
+        "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason) VALUES ('d', 1, x'00', x'00', 1, 'older')",
         "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at) \
          VALUES ('k', 'operator', zeroblob(32), 'admin', 1)",
         "UPDATE devices SET key_ids = '[1]', declared_flags = '[[\"f\", true]]', \
@@ -186,20 +203,20 @@ async fn states_the_design_does_not_allow_are_refused() {
     for (sql, refusal) in [
         // A setting is on or off.
         (
-            "INSERT INTO settings VALUES ('f', 'all', '', 'maybe')",
+            "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'all', '', 'maybe')",
             "value IN ('on', 'off')",
         ),
         (
-            "INSERT INTO settings VALUES ('f', 'region', 'x', 'on')",
+            "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'region', 'x', 'on')",
             "scope IN ('all', 'group', 'device')",
         ),
         // All devices has no scope ID, and a group or a device has one.
         (
-            "INSERT INTO settings VALUES ('f', 'all', 'g', 'on')",
+            "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'all', 'g', 'on')",
             "(scope = 'all') = (scope_id = '')",
         ),
         (
-            "INSERT INTO settings VALUES ('f', 'group', '', 'on')",
+            "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'group', '', 'on')",
             "(scope = 'all') = (scope_id = '')",
         ),
         // An exact version or a hardware revision has a value and no range; a range has
@@ -227,15 +244,15 @@ async fn states_the_design_does_not_allow_are_refused() {
             "FOREIGN KEY constraint failed",
         ),
         (
-            "INSERT INTO settings VALUES ('nope', 'all', '', 'on')",
+            "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('nope', 'all', '', 'on')",
             "FOREIGN KEY constraint failed",
         ),
         (
-            "INSERT INTO kills VALUES ('nope', 'admin', 1)",
+            "INSERT INTO kills (flag, killed_by, killed_at) VALUES ('nope', 'admin', 1)",
             "FOREIGN KEY constraint failed",
         ),
         (
-            "INSERT INTO retries VALUES ('d', 'nope', 1, 'admin', 1)",
+            "INSERT INTO retries (device_id, flag, revert_number, requested_by, requested_at) VALUES ('d', 'nope', 1, 'admin', 1)",
             "FOREIGN KEY constraint failed",
         ),
         (
@@ -257,7 +274,7 @@ async fn states_the_design_does_not_allow_are_refused() {
             "waiting_for_restart IN (0, 1)",
         ),
         (
-            "INSERT INTO device_sets VALUES ('d', 1, x'00', x'00', 1, 'bored')",
+            "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason) VALUES ('d', 1, x'00', x'00', 1, 'bored')",
             "refusal_reason IN ('signature', 'device', 'older', 'too_large', 'version', 'malformed')",
         ),
         (
@@ -344,10 +361,10 @@ async fn deleting_a_flag_deletes_its_limits_settings_kill_retries_and_owners() {
     run(
         &mut connection,
         "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'hardware', 'B');
-         INSERT INTO settings VALUES ('f', 'all', '', 'on');
-         INSERT INTO kills VALUES ('f', 'admin', 1);
-         INSERT INTO retries VALUES ('d', 'f', 1, 'admin', 1);
-         INSERT INTO flag_owners VALUES ('f', 'key', 1);
+         INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'all', '', 'on');
+         INSERT INTO kills (flag, killed_by, killed_at) VALUES ('f', 'admin', 1);
+         INSERT INTO retries (device_id, flag, revert_number, requested_by, requested_at) VALUES ('d', 'f', 1, 'admin', 1);
+         INSERT INTO flag_owners (flag, kind, owner_id) VALUES ('f', 'key', 1);
          INSERT INTO device_flags (device_id, flag, state) VALUES ('d', 'f', 'confirmed');",
     )
     .await
@@ -371,10 +388,10 @@ async fn deleting_a_device_deletes_its_flags_retries_and_set() {
     run(
         &mut connection,
         "INSERT INTO device_flags (device_id, flag, state) VALUES ('d', 'f', 'confirmed');
-         INSERT INTO retries VALUES ('d', 'f', 1, 'admin', 1);
+         INSERT INTO retries (device_id, flag, revert_number, requested_by, requested_at) VALUES ('d', 'f', 1, 'admin', 1);
          INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id) \
          VALUES ('d', 1, x'00', x'00', 1);
-         INSERT INTO group_devices VALUES ('g', 'd');",
+         INSERT INTO group_devices (group_name, device_id) VALUES ('g', 'd');",
     )
     .await
     .unwrap();
@@ -396,7 +413,7 @@ async fn deleting_a_group_deletes_its_members() {
     run(&mut connection, BASE).await.unwrap();
     run(
         &mut connection,
-        "INSERT INTO group_devices VALUES ('g', 'd')",
+        "INSERT INTO group_devices (group_name, device_id) VALUES ('g', 'd')",
     )
     .await
     .unwrap();

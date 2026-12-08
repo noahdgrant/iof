@@ -7,6 +7,7 @@ pub mod database;
 pub mod keys;
 pub mod oidc;
 pub mod people;
+pub mod projects;
 pub mod reports;
 pub mod resolve;
 pub mod roles;

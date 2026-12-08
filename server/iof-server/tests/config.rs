@@ -59,6 +59,7 @@ fn a_certificate_and_key_serve_https() {
                 path: PathBuf::from("signing.pem"),
                 key_id: 1,
             },
+            project_signers: Default::default(),
             restore_on_lift: false,
             oidc: None,
         }
@@ -355,12 +356,14 @@ fn reads_an_oidc_table_with_its_map_in_order() {
                     role: Role::Admin,
                     groups: None,
                     own_flags: false,
+                    project: None,
                 },
                 Mapping {
                     provider_group: "lab-team".to_owned(),
                     role: Role::Custom("rollout".to_owned()),
                     groups: Some(vec!["lab".to_owned()]),
                     own_flags: true,
+                    project: None,
                 },
             ],
         })
@@ -418,4 +421,58 @@ fn a_plain_http_redirect_url_is_allowed_only_when_the_server_serves_plain_http()
     let config = load_file(&format!("{BASE}insecure_http = true\n{SIGNER}{redirect}"));
 
     assert!(config.unwrap().oidc.is_some());
+}
+
+// Projects: IOF-190, IOF-193. See design/projects/v1.md.
+
+#[test]
+fn each_project_but_the_default_one_has_its_own_signer_table() {
+    let config = load_signer(&format!(
+        "{SIGNER}[projects.lab.signer]\nkind = \"file\"\npath = \"lab.pem\"\nkey_id = 1\n"
+    ))
+    .unwrap();
+
+    let lab = SignerConfig::File {
+        path: PathBuf::from("lab.pem"),
+        key_id: 1,
+    };
+    assert_eq!(
+        config.project_signers.into_iter().collect::<Vec<_>>(),
+        [("lab".to_owned(), lab)]
+    );
+}
+
+#[test]
+fn a_project_signer_for_the_default_project_or_a_bad_name_is_refused() {
+    let table = "kind = \"file\"\npath = \"x.pem\"\nkey_id = 1\n";
+
+    let default = load_signer(&format!("{SIGNER}[projects.default.signer]\n{table}"));
+    let spaced = load_signer(&format!("{SIGNER}[projects.\"a b\".signer]\n{table}"));
+    let empty = load_signer(&format!("{SIGNER}[projects.lab]\n"));
+
+    assert_eq!(
+        default.unwrap_err(),
+        "FILE has [projects.default.signer]: the default project signs with [signer]"
+    );
+    assert_eq!(
+        spaced.unwrap_err(),
+        "FILE: \"a b\" cannot name a project: use ASCII letters, digits, \"-\" and \"_\""
+    );
+    assert!(empty.unwrap_err().contains("missing field `signer`"));
+}
+
+#[test]
+fn an_oidc_map_entry_for_a_name_no_project_can_have_is_refused() {
+    let refused = load_signer(&format!(
+        "{SIGNER}[oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof\"\n\
+         client_secret_file = \"secret\"\nredirect_url = \"https://iof.example/ui/callback\"\n\
+         session_seconds = 60\ngroups_claim = \"groups\"\n\
+         [[oidc.map]]\nprovider_group = \"g\"\nrole = \"viewer\"\nproject = \"a b\"\n"
+    ));
+
+    assert_eq!(
+        refused.unwrap_err(),
+        "FILE: an [[oidc.map]] entry: \"a b\" cannot name a project: use ASCII letters, digits, \
+         \"-\" and \"_\""
+    );
 }

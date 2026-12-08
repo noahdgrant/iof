@@ -1,8 +1,11 @@
 //! A client for the operator API of an IoF server (IOF-157): flags and their owners, groups,
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
-//! roles and teams (`design/roles/v1.1.md`), and the change log. Each method is one route of the API, as "Operator API" in
-//! `design/server/v1.2.md` lists them, and answers with that route's answer or the API's
+//! roles and teams (`design/roles/v1.2.md`), and the change log. Each method is one route of the API, as "Operator API" in
+//! `design/server/v1.3.md` lists them, and answers with that route's answer or the API's
 //! error as a Rust type. The `iof` command makes every call through it (IOF-44).
+//!
+//! A call acts in the key's own project, or in the one [`Client::in_project`] names
+//! (`design/projects/v1.md`).
 //!
 //! ```no_run
 //! # async fn example() -> Result<(), iof_client::Error> {
@@ -24,6 +27,7 @@ use std::fmt;
 use std::time::Duration;
 
 use percent_encoding::percent_decode_str;
+use reqwest::header::HeaderValue;
 use reqwest::{Method, StatusCode, Url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -394,6 +398,9 @@ pub struct Person {
     pub groups: Option<Vec<String>>,
     /// The person changes only the flags they own.
     pub own_flags: bool,
+    /// The person manages the install, with the admin role in every project.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub install_admin: bool,
     /// `provider` when sign-in sets the role and groups, `iof` when an admin does.
     pub access_from: String,
     /// Unix milliseconds.
@@ -479,6 +486,9 @@ pub struct CreatedKey {
     pub groups: Option<Vec<String>>,
     /// The key changes only the flags it owns.
     pub own_flags: bool,
+    /// The key manages the install, with the admin role in every project.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub install_admin: bool,
     pub key: String,
 }
 
@@ -508,6 +518,23 @@ pub struct Key {
     pub created_at: i64,
     /// Unix milliseconds, or `None` while the key is live.
     pub revoked_at: Option<i64>,
+    /// The key manages the install, with the admin role in every project.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub install_admin: bool,
+}
+
+/// The projects the caller can act in, ordered by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Projects {
+    pub projects: Vec<Project>,
+}
+
+/// One of the independent products an install serves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Project {
+    pub name: String,
+    /// Unix milliseconds; 0 for the default project.
+    pub created_at: i64,
 }
 
 /// Every change, oldest first.
@@ -577,6 +604,7 @@ pub struct Client {
     http: reqwest::Client,
     base: Url,
     key: String,
+    project: Option<HeaderValue>,
     first_wait: Duration,
     on_retry: Option<OnRetry>,
 }
@@ -607,9 +635,20 @@ impl Client {
             http,
             base,
             key: key.to_owned(),
+            project: None,
             first_wait,
             on_retry: None,
         })
+    }
+
+    /// Makes every call act in the project `name`, in place of the key's own. A server
+    /// from before projects ignores it.
+    pub fn in_project(mut self, name: &str) -> Result<Self, Error> {
+        let name = HeaderValue::from_str(name).map_err(|_| {
+            Error::InvalidRequest(format!("\"{name}\" cannot be sent as a project name"))
+        })?;
+        self.project = Some(name);
+        Ok(self)
     }
 
     /// Calls `notice` before each retry, with the failed attempt's error and its number,
@@ -870,6 +909,41 @@ impl Client {
         self.answer(Method::GET, &["change-log"], None).await
     }
 
+    /// Lists the projects the caller can act in.
+    pub async fn projects(&self) -> Result<Projects, Error> {
+        self.answer(Method::GET, &["projects"], None).await
+    }
+
+    /// Creates a project, as an install admin.
+    pub async fn create_project(&self, name: &str) -> Result<Project, Error> {
+        let body = json!({"name": name});
+        self.answer(Method::POST, &["projects"], Some(body)).await
+    }
+
+    /// Reads every change to the install, oldest first, as an install admin.
+    pub async fn install_change_log(&self) -> Result<ChangeLog, Error> {
+        self.answer(Method::GET, &["install", "change-log"], None)
+            .await
+    }
+
+    /// Creates an install admin key, as an install admin. The answer holds the key, which
+    /// the server never shows again.
+    pub async fn create_install_key(&self, name: &str) -> Result<CreatedKey, Error> {
+        let body = json!({"name": name, "kind": "operator", "install_admin": true});
+        self.answer(Method::POST, &["keys"], Some(body)).await
+    }
+
+    /// Makes a person an install admin, or stops them being one, as an install admin.
+    pub async fn set_install_admin(&self, id: i64, install_admin: bool) -> Result<(), Error> {
+        let body = json!({"install_admin": install_admin});
+        self.done(
+            Method::PUT,
+            &["people", &id.to_string(), "install-admin"],
+            Some(body),
+        )
+        .await
+    }
+
     /// Reads the operator API's OpenAPI document.
     pub async fn openapi(&self) -> Result<Value, Error> {
         self.answer(Method::GET, &["openapi.json"], None).await
@@ -941,6 +1015,9 @@ impl Client {
             .http
             .request(method.clone(), url)
             .bearer_auth(&self.key);
+        if let Some(project) = &self.project {
+            request = request.header("IoF-Project", project.clone());
+        }
         if let Some(body) = body {
             request = request.json(body);
         }

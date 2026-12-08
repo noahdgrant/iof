@@ -13,7 +13,18 @@ The words used here (flag set, report, operator, device server, check-in, on tri
 
 `iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the role or group it needed; exit 2 means `iof` could not run.
 
-A key has a role and may be limited to groups and to the flags it owns (the [roles design](../../design/roles/v1.1.md)). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.
+A key has a role and may be limited to groups and to the flags it owns (the [roles design](../../design/roles/v1.2.md)). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.
+
+## Projects
+
+An install can serve several independent products, each a [project](../../design/projects/v1.md). Every command here works in one: that of the key, or the one `--project` or `IOF_PROJECT` names. "All devices" and a kill mean all devices of that project.
+
+```sh
+iof project list
+iof flag list --project sensor
+```
+
+When the person's request could mean more than one project, ask which. A flag name can exist in several.
 
 ## Flags
 
@@ -25,7 +36,7 @@ iof flag set dark-mode unset --device sensor-17
 iof flag limit dark-mode --firmware-range 2.1.0.. --hardware B
 ```
 
-With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/v1.2.md#resolving-a-devices-flags). Suggest a small group before all devices.
+With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/v1.3.md#resolving-a-devices-flags). Suggest a small group before all devices.
 
 ## Kill switch
 

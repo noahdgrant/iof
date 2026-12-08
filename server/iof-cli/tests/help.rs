@@ -55,6 +55,11 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof team set",
             "iof team remove",
             "iof change-log show",
+            "iof project list",
+            "iof project new",
+            "iof install-admin add",
+            "iof install-admin remove",
+            "iof install-log show",
             "iof api show",
         ]
     );

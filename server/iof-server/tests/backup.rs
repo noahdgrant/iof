@@ -114,7 +114,7 @@ fn a_backup_restores_to_the_same_state() {
     execute(
         &database,
         "INSERT INTO flags (name, created_at) VALUES ('new-radio', 1);
-         INSERT INTO kills VALUES ('new-radio', 'admin', 2);
+         INSERT INTO kills (flag, killed_by, killed_at) VALUES ('new-radio', 'admin', 2);
          INSERT INTO devices (id, first_check_in, last_check_in) VALUES ('d1', 1, 3);
          UPDATE meta SET last_set_number = 7;",
     );
@@ -141,7 +141,10 @@ fn a_backup_restores_to_the_same_state() {
     assert_eq!(contents(&database), before);
     assert_eq!(
         flags_and_kills(&database),
-        ["flags: 'new-radio'|''|1", "kills: 'new-radio'|'admin'|2"]
+        [
+            "flags: 'new-radio'|''|1|'default'",
+            "kills: 'new-radio'|'admin'|2|'default'"
+        ]
     );
 }
 

@@ -75,7 +75,7 @@ pub struct DeviceFlag {
     pub reverted_without_retry: bool,
 }
 
-/// Applies a check-in from `device_id` at `now` (Unix milliseconds), with the report it
+/// Applies a check-in from `device_id` of `project` at `now` (Unix milliseconds), with the report it
 /// carries, in one transaction.
 ///
 /// A device ID not yet known is created (IOF-12). A full report is always accepted and
@@ -85,6 +85,7 @@ pub struct DeviceFlag {
 /// full report; so does a check-in without a report from a device with no record.
 pub async fn apply(
     connection: &mut SqliteConnection,
+    project: &str,
     device_id: &str,
     report: Option<&Report>,
     now: i64,
@@ -99,47 +100,52 @@ pub async fn apply(
     }
     let mut transaction = connection.begin().await?;
     sqlx::query(
-        "INSERT INTO devices (id, first_check_in, last_check_in) VALUES (?1, ?2, ?2)
-         ON CONFLICT (id) DO UPDATE SET last_check_in = excluded.last_check_in",
+        "INSERT INTO devices (id, first_check_in, last_check_in, project) VALUES (?1, ?2, ?2, ?3)
+         ON CONFLICT (project, id) DO UPDATE SET last_check_in = excluded.last_check_in",
     )
     .bind(device_id)
     .bind(now)
+    .bind(project)
     .execute(&mut *transaction)
     .await?;
-    let last: Option<i64> = sqlx::query_scalar("SELECT report_sequence FROM devices WHERE id = ?")
-        .bind(device_id)
-        .fetch_one(&mut *transaction)
-        .await?;
+    let last: Option<i64> =
+        sqlx::query_scalar("SELECT report_sequence FROM devices WHERE project = ? AND id = ?")
+            .bind(project)
+            .bind(device_id)
+            .fetch_one(&mut *transaction)
+            .await?;
     let outcome = match report {
         None => {
             if last.is_none() {
-                request_full_report(&mut transaction, device_id).await?;
+                request_full_report(&mut transaction, project, device_id).await?;
             }
             Outcome::NoReport
         }
         Some(report) => {
             let sequence = number(report.sequence, "report sequence")?;
             if report.full.is_some() {
-                replace_record(&mut transaction, device_id, report).await?;
+                replace_record(&mut transaction, project, device_id, report).await?;
             } else if last.is_some_and(|last| sequence < last) {
                 transaction.commit().await?;
                 return Ok(Outcome::Ignored);
             } else {
-                update_record(&mut transaction, device_id, report).await?;
+                update_record(&mut transaction, project, device_id, report).await?;
                 // `sequence >= last` here, and both fit in an i64, so this cannot overflow.
                 if last.is_none_or(|last| sequence - last > 1) {
-                    request_full_report(&mut transaction, device_id).await?;
+                    request_full_report(&mut transaction, project, device_id).await?;
                 }
             }
             for state in &report.states {
-                apply_state(&mut transaction, device_id, state).await?;
+                apply_state(&mut transaction, project, device_id, state).await?;
             }
             let held = optional(report.held_set, "held set number")?;
             // A set the device holds was not refused: a refusal recorded against it came
             // from a delivery that failed or a message someone else wrote.
             sqlx::query(
-                "UPDATE device_sets SET refusal_reason = NULL WHERE device_id = ? AND number = ?",
+                "UPDATE device_sets SET refusal_reason = NULL
+                 WHERE project = ? AND device_id = ? AND number = ?",
             )
+            .bind(project)
             .bind(device_id)
             .bind(held)
             .execute(&mut *transaction)
@@ -151,9 +157,10 @@ pub async fn apply(
                 let any_number = refusal.set == 0 && refusal.reason == RefusalReason::Signature;
                 sqlx::query(
                     "UPDATE device_sets SET refusal_reason = ?
-                     WHERE device_id = ? AND ((? AND number IS NOT ?) OR number = ?)",
+                     WHERE project = ? AND device_id = ? AND ((? AND number IS NOT ?) OR number = ?)",
                 )
                 .bind(refusal_text(refusal.reason))
+                .bind(project)
                 .bind(device_id)
                 .bind(any_number)
                 .bind(held)
@@ -170,9 +177,11 @@ pub async fn apply(
 
 async fn request_full_report(
     connection: &mut SqliteConnection,
+    project: &str,
     device_id: &str,
 ) -> Result<(), ApplyError> {
-    sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE id = ?")
+    sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE project = ? AND id = ?")
+        .bind(project)
         .bind(device_id)
         .execute(connection)
         .await?;
@@ -183,6 +192,7 @@ async fn request_full_report(
 /// list unless they hold a revert record.
 async fn replace_record(
     connection: &mut SqliteConnection,
+    project: &str,
     device_id: &str,
     report: &Report,
 ) -> Result<(), ApplyError> {
@@ -196,7 +206,7 @@ async fn replace_record(
         "UPDATE devices SET firmware_version = ?, hardware_revision = ?, protocol_major = ?,
              protocol_minor = ?, key_ids = ?, report_sequence = ?, held_set = ?,
              declared_flags = ?, full_report_requested = 0
-         WHERE id = ?",
+         WHERE project = ? AND id = ?",
     )
     .bind(&full.firmware_version)
     .bind(&full.hardware_revision)
@@ -206,13 +216,15 @@ async fn replace_record(
     .bind(number(report.sequence, "report sequence")?)
     .bind(optional(report.held_set, "held set number")?)
     .bind(serde_json::to_string(&declared).expect("a list of names and flags is JSON"))
+    .bind(project)
     .bind(device_id)
     .execute(&mut *connection)
     .await?;
     sqlx::query(
         "DELETE FROM device_flags
-         WHERE device_id = ? AND state != 'reverted' AND revert_number IS NULL",
+         WHERE project = ? AND device_id = ? AND state != 'reverted' AND revert_number IS NULL",
     )
+    .bind(project)
     .bind(device_id)
     .execute(connection)
     .await?;
@@ -222,19 +234,21 @@ async fn replace_record(
 /// Updates the record with what a changes-only report carries.
 async fn update_record(
     connection: &mut SqliteConnection,
+    project: &str,
     device_id: &str,
     report: &Report,
 ) -> Result<(), ApplyError> {
     sqlx::query(
         "UPDATE devices SET protocol_major = ?, protocol_minor = ?, report_sequence = ?,
              held_set = coalesce(?, held_set), key_ids = coalesce(?, key_ids)
-         WHERE id = ?",
+         WHERE project = ? AND id = ?",
     )
     .bind(number(report.version.0, "protocol major version")?)
     .bind(number(report.version.1, "protocol minor version")?)
     .bind(number(report.sequence, "report sequence")?)
     .bind(optional(report.held_set, "held set number")?)
     .bind(key_ids(report))
+    .bind(project)
     .bind(device_id)
     .execute(connection)
     .await?;
@@ -246,6 +260,7 @@ async fn update_record(
 /// retried revert number, and its revert record ends with it.
 async fn apply_state(
     connection: &mut SqliteConnection,
+    project: &str,
     device_id: &str,
     state: &State,
 ) -> Result<(), ApplyError> {
@@ -260,9 +275,9 @@ async fn apply_state(
     };
     sqlx::query(
         "INSERT INTO device_flags
-             (device_id, flag, state, waiting_for_restart, revert_reason, revert_number)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
-         ON CONFLICT (device_id, flag) DO UPDATE SET
+             (device_id, flag, state, waiting_for_restart, revert_reason, revert_number, project)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?8)
+         ON CONFLICT (project, device_id, flag) DO UPDATE SET
              state = excluded.state,
              waiting_for_restart = excluded.waiting_for_restart,
              revert_reason = CASE WHEN ?7 THEN excluded.revert_reason ELSE revert_reason END,
@@ -275,13 +290,15 @@ async fn apply_state(
     .bind(reason)
     .bind(revert)
     .bind(is_reverted)
+    .bind(project)
     .execute(&mut *connection)
     .await?;
     let ended: Option<i64> = sqlx::query_scalar(
         "DELETE FROM retries
-         WHERE device_id = ? AND flag = ? AND NOT (? AND revert_number IS ?)
+         WHERE project = ? AND device_id = ? AND flag = ? AND NOT (? AND revert_number IS ?)
          RETURNING revert_number",
     )
+    .bind(project)
     .bind(device_id)
     .bind(&state.name)
     .bind(is_reverted)
@@ -291,8 +308,9 @@ async fn apply_state(
     if let Some(ended) = ended {
         sqlx::query(
             "UPDATE device_flags SET revert_reason = NULL, revert_number = NULL
-             WHERE device_id = ? AND flag = ? AND revert_number = ?",
+             WHERE project = ? AND device_id = ? AND flag = ? AND revert_number = ?",
         )
+        .bind(project)
         .bind(device_id)
         .bind(&state.name)
         .bind(ended)
@@ -302,13 +320,14 @@ async fn apply_state(
     Ok(())
 }
 
-/// Retries `flag` on `device`, or on every device when `None`, that IoF knows reverted it
+/// Retries `flag` of `project` on `device`, or on every device of it when `None`, that IoF knows reverted it
 /// (IOF-116, IOF-117), keeping to devices one of `groups` holds when it is given (IOF-161). Each retry names the device's revert number, so it clears that
 /// revert and no later one. Returns how many devices it retried.
 ///
 /// A revert the device reported without a number cannot be named, so it is not retried.
 pub async fn retry(
     connection: &mut SqliteConnection,
+    project: &str,
     flag: &str,
     device: Option<&str>,
     groups: Option<&[String]>,
@@ -317,12 +336,14 @@ pub async fn retry(
 ) -> Result<u64, String> {
     let groups = groups.map(|groups| serde_json::to_string(groups).expect("names are JSON"));
     let result = sqlx::query(
-        "INSERT INTO retries (device_id, flag, revert_number, requested_by, requested_at)
-         SELECT device_id, flag, revert_number, ?1, ?2 FROM device_flags
-         WHERE flag = ?3 AND revert_number IS NOT NULL AND (?4 IS NULL OR device_id = ?4)
+        "INSERT INTO retries
+             (device_id, flag, revert_number, requested_by, requested_at, project)
+         SELECT device_id, flag, revert_number, ?1, ?2, ?6 FROM device_flags
+         WHERE project = ?6 AND flag = ?3 AND revert_number IS NOT NULL
+           AND (?4 IS NULL OR device_id = ?4)
            AND (?5 IS NULL OR device_id IN (SELECT device_id FROM group_devices
-                WHERE group_name IN (SELECT value FROM json_each(?5))))
-         ON CONFLICT (device_id, flag) DO UPDATE SET
+                WHERE project = ?6 AND group_name IN (SELECT value FROM json_each(?5))))
+         ON CONFLICT (project, device_id, flag) DO UPDATE SET
              revert_number = excluded.revert_number,
              requested_by = excluded.requested_by,
              requested_at = excluded.requested_at",
@@ -332,15 +353,18 @@ pub async fn retry(
     .bind(flag)
     .bind(device)
     .bind(groups)
+    .bind(project)
     .execute(connection)
     .await
     .map_err(|error| format!("cannot retry {flag}: {error}"))?;
     Ok(result.rows_affected())
 }
 
-/// Reads the record of `device_id`, or `None` for a device that has never checked in.
+/// Reads the record of `device_id` of `project`, or `None` for a device that has never
+/// checked in there.
 pub async fn device(
     connection: &mut SqliteConnection,
+    project: &str,
     device_id: &str,
 ) -> Result<Option<Device>, String> {
     let failed = |error: sqlx::Error| format!("cannot read device {device_id}: {error}");
@@ -348,9 +372,11 @@ pub async fn device(
         "SELECT d.first_check_in, d.last_check_in, d.firmware_version, d.hardware_revision,
              d.protocol_major, d.protocol_minor, d.key_ids, d.report_sequence, d.held_set,
              d.declared_flags, d.full_report_requested, s.number, s.refusal_reason
-         FROM devices d LEFT JOIN device_sets s ON s.device_id = d.id
-         WHERE d.id = ?",
+         FROM devices d
+         LEFT JOIN device_sets s ON s.project = d.project AND s.device_id = d.id
+         WHERE d.project = ? AND d.id = ?",
     )
+    .bind(project)
     .bind(device_id)
     .fetch_optional(&mut *connection)
     .await
@@ -395,9 +421,11 @@ pub async fn device(
         "SELECT f.flag, f.state, f.waiting_for_restart, f.revert_reason, f.revert_number,
              r.revert_number AS retry
          FROM device_flags f
-         LEFT JOIN retries r ON r.device_id = f.device_id AND r.flag = f.flag
-         WHERE f.device_id = ? ORDER BY f.flag",
+         LEFT JOIN retries r ON r.project = f.project AND r.device_id = f.device_id
+             AND r.flag = f.flag
+         WHERE f.project = ? AND f.device_id = ? ORDER BY f.flag",
     )
+    .bind(project)
     .bind(device_id)
     .fetch_all(connection)
     .await

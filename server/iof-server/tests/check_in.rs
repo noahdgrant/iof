@@ -55,9 +55,16 @@ fn file_signer(dir: &tempfile::TempDir, key_id: u64) -> Signer {
 
 impl Setup {
     async fn check_in(&mut self, report: Option<&Report>, now: i64) -> Option<Vec<u8>> {
-        check_in(&self.database, &self.signer, "d", report, now)
-            .await
-            .unwrap()
+        check_in(
+            &self.database,
+            Some(&self.signer),
+            "default",
+            "d",
+            report,
+            now,
+        )
+        .await
+        .unwrap()
     }
 
     async fn run(&mut self, sql: &'static str) {
@@ -142,7 +149,7 @@ async fn settled(setup: &mut Setup) -> i64 {
     setup
         .run(
             "INSERT INTO flags (name, created_at) VALUES ('a', 1), ('b', 1), ('c', 1);
-             INSERT INTO settings VALUES ('a', 'all', '', 'on');",
+             INSERT INTO settings (flag, scope, scope_id, value) VALUES ('a', 'all', '', 'on');",
         )
         .await;
     let sent = setup.check_in(Some(&full(1, None)), T).await.unwrap();
@@ -209,13 +216,13 @@ async fn a_device_that_missed_changes_gets_the_current_set() {
     let mut setup = setup().await;
     settled(&mut setup).await;
     setup
-        .run("INSERT INTO settings VALUES ('b', 'all', '', 'on')")
+        .run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'all', '', 'on')")
         .await;
     setup
         .run("UPDATE settings SET value = 'off' WHERE flag = 'b'")
         .await;
     setup
-        .run("INSERT INTO settings VALUES ('b', 'device', 'd', 'on'), ('c', 'device', 'd', 'on')")
+        .run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'device', 'd', 'on'), ('c', 'device', 'd', 'on')")
         .await;
 
     let sent = setup.check_in(None, T + 5000).await.unwrap();
@@ -235,7 +242,9 @@ async fn a_change_undone_before_the_check_in_builds_no_set() {
     let mut setup = setup().await;
     settled(&mut setup).await;
     setup
-        .run("INSERT INTO settings VALUES ('b', 'device', 'd', 'on')")
+        .run(
+            "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'device', 'd', 'on')",
+        )
         .await;
     setup.run("DELETE FROM settings WHERE flag = 'b'").await;
 
@@ -248,7 +257,7 @@ async fn a_killed_flag_is_off_in_the_next_set() {
     let mut setup = setup().await;
     settled(&mut setup).await;
     setup
-        .run("INSERT INTO kills VALUES ('a', 'alice', 2)")
+        .run("INSERT INTO kills (flag, killed_by, killed_at) VALUES ('a', 'alice', 2)")
         .await;
 
     let sent = setup.check_in(None, T + 5000).await.unwrap();
@@ -344,7 +353,7 @@ async fn a_refused_set_carrying_a_request_is_not_rebuilt_until_the_content_chang
     let refused = setup.check_in(Some(&refusal), T + 2000).await;
     let later = setup.check_in(None, T + 3000).await;
     setup
-        .run("INSERT INTO settings VALUES ('b', 'all', '', 'on')")
+        .run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'all', '', 'on')")
         .await;
     let changed = setup.check_in(None, T + 4000).await;
 
@@ -364,7 +373,7 @@ async fn a_refused_set_is_not_offered_again() {
     let mut setup = setup().await;
     settled(&mut setup).await;
     setup
-        .run("INSERT INTO settings VALUES ('b', 'all', '', 'on')")
+        .run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'all', '', 'on')")
         .await;
     setup.check_in(None, T + 5000).await.unwrap();
     let mut refusal = holds(3, T as u64);
@@ -386,7 +395,7 @@ async fn a_signature_refusal_naming_set_0_leaves_the_set_offered() {
     let mut setup = setup().await;
     settled(&mut setup).await;
     setup
-        .run("INSERT INTO settings VALUES ('b', 'all', '', 'on')")
+        .run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'all', '', 'on')")
         .await;
     let sent = setup.check_in(None, T + 5000).await.unwrap();
     let mut refusal = holds(3, T as u64);
@@ -406,7 +415,7 @@ async fn a_set_number_follows_the_last_when_the_clock_is_behind() {
     let mut setup = setup().await;
     settled(&mut setup).await;
     setup
-        .run("INSERT INTO settings VALUES ('b', 'all', '', 'on')")
+        .run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'all', '', 'on')")
         .await;
 
     let sent = setup.check_in(None, T - 60_000).await.unwrap();
@@ -426,7 +435,7 @@ async fn limits_retries_and_reverts_reach_the_set() {
     setup
         .run(
             "INSERT INTO flags (name, created_at) VALUES ('a', 1), ('b', 1), ('c', 1), ('e', 1);
-             INSERT INTO settings VALUES ('a', 'all', '', 'on'), ('b', 'all', '', 'on'),
+             INSERT INTO settings (flag, scope, scope_id, value) VALUES ('a', 'all', '', 'on'), ('b', 'all', '', 'on'),
                  ('c', 'all', '', 'on'), ('e', 'all', '', 'on');
              INSERT INTO flag_limits (flag, kind, value) VALUES ('a', 'firmware_exact', '0.9.0-rc1');
              INSERT INTO flag_limits (flag, kind, range_min, range_max)
@@ -453,6 +462,7 @@ async fn limits_retries_and_reverts_reach_the_set() {
     setup.check_in(Some(&report), T).await;
     iof_server::reports::retry(
         &mut setup.database.acquire().await.unwrap(),
+        "default",
         "b",
         Some("d"),
         None,
@@ -502,9 +512,9 @@ async fn group_settings_reach_their_devices() {
     settled(&mut setup).await;
     setup
         .run(
-            "INSERT INTO groups VALUES ('g1', 1), ('g2', 1), ('g3', 1);
-             INSERT INTO group_devices VALUES ('g1', 'd'), ('g2', 'd'), ('g3', 'other');
-             INSERT INTO settings VALUES ('b', 'group', 'g1', 'on'),
+            "INSERT INTO groups (name, created_at) VALUES ('g1', 1), ('g2', 1), ('g3', 1);
+             INSERT INTO group_devices (group_name, device_id) VALUES ('g1', 'd'), ('g2', 'd'), ('g3', 'other');
+             INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'group', 'g1', 'on'),
                  ('a', 'group', 'g1', 'on'), ('a', 'group', 'g2', 'off'),
                  ('b', 'group', 'g3', 'off');",
         )
@@ -584,7 +594,7 @@ async fn a_kill_reaches_a_device_whose_refused_set_is_signed_with_a_key_not_held
     setup.check_in(Some(&refusal), T + 1000).await;
     setup.signer = file_signer(&setup._dir, 2);
     setup
-        .run("INSERT INTO kills VALUES ('a', 'alice', 2)")
+        .run("INSERT INTO kills (flag, killed_by, killed_at) VALUES ('a', 'alice', 2)")
         .await;
 
     let sent = setup.check_in(None, T + 2000).await.unwrap();
@@ -622,7 +632,7 @@ async fn a_signer_failure_serves_the_stored_set() {
     setup
         .run(
             "INSERT INTO flags (name, created_at) VALUES ('a', 1);
-              INSERT INTO settings VALUES ('a', 'all', '', 'on');",
+              INSERT INTO settings (flag, scope, scope_id, value) VALUES ('a', 'all', '', 'on');",
         )
         .await;
     // The device holds key 1, but the signer now offers only key 2.
@@ -631,10 +641,11 @@ async fn a_signer_failure_serves_the_stored_set() {
     let served = setup.check_in(Some(&full(1, None)), T + 1000).await;
 
     assert_eq!(served, Some(first));
-    let device = iof_server::reports::device(&mut setup.database.acquire().await.unwrap(), "d")
-        .await
-        .unwrap()
-        .unwrap();
+    let device =
+        iof_server::reports::device(&mut setup.database.acquire().await.unwrap(), "default", "d")
+            .await
+            .unwrap()
+            .unwrap();
     assert_eq!(device.report_sequence, Some(1));
 }
 
@@ -653,7 +664,15 @@ async fn a_report_naming_another_device_is_invalid_and_records_nothing() {
     let mut report = full(1, None);
     report.device_id = "other".to_owned();
 
-    let result = check_in(&setup.database, &setup.signer, "d", Some(&report), T).await;
+    let result = check_in(
+        &setup.database,
+        Some(&setup.signer),
+        "default",
+        "d",
+        Some(&report),
+        T,
+    )
+    .await;
 
     assert_eq!(
         result,
@@ -661,8 +680,9 @@ async fn a_report_naming_another_device_is_invalid_and_records_nothing() {
             "the report names device \"other\", not \"d\"".to_owned()
         ))
     );
-    let device = iof_server::reports::device(&mut setup.database.acquire().await.unwrap(), "d")
-        .await
-        .unwrap();
+    let device =
+        iof_server::reports::device(&mut setup.database.acquire().await.unwrap(), "default", "d")
+            .await
+            .unwrap();
     assert_eq!(device, None);
 }

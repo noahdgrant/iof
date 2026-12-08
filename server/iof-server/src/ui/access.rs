@@ -1,10 +1,10 @@
 //! The pages for roles, teams, flag owners and the access of keys and people
-//! (IOF-171 to IOF-179). See "In the web UI" in `design/roles/v1.1.md`. Their forms post
+//! (IOF-171 to IOF-179). See "In the web UI" in `design/roles/v1.2.md`. Their forms post
 //! to `/ui/change`; see `forms`.
 
 use axum::Router;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::Response;
 use axum::routing::{get, post};
 use serde_json::Value;
@@ -73,8 +73,8 @@ pub(super) fn owners(session: &Session, flag: &str, owners: &Value, changes: boo
     listed.join("<br>")
 }
 
-async fn roles_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
-    let session = match ui.session(&headers).await {
+async fn roles_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
+    let session = match ui.reading(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
@@ -126,8 +126,8 @@ async fn roles_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
     page(StatusCode::OK, "Roles", Some(&session), &body)
 }
 
-async fn teams_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
-    let session = match ui.session(&headers).await {
+async fn teams_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
+    let session = match ui.reading(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
@@ -228,7 +228,15 @@ fn new_key_form(session: &Session, names: &[&str]) -> String {
         textarea("groups", GROUPS_LABEL, &[]),
         checkbox("own_flags", "yes", "only flags it owns", false)
     );
-    form(session, "key-new", &[], &inputs, "Review")
+    let install = if session.caller.install_admin {
+        format!(
+            " {}",
+            checkbox("install_admin", "yes", "install admin", false)
+        )
+    } else {
+        String::new()
+    };
+    form(session, "key-new", &[], &(inputs + &install), "Review")
 }
 
 /// The form that replaces the role and limits of a key or person, filled with what it has,
@@ -266,8 +274,31 @@ fn access_form(session: &Session, kind: &str, holder: &Value, names: &[&str]) ->
     )
 }
 
+/// The form that makes a person an install admin, or stops them being one.
+fn install_admin_form(session: &Session, person: &Value) -> String {
+    if !session.caller.install_admin {
+        return String::new();
+    }
+    let id = person["id"].to_string();
+    let (value, button) = if person["install_admin"] == true {
+        ("no", "Remove install admin")
+    } else {
+        ("yes", "Make install admin")
+    };
+    form(
+        session,
+        "install-admin",
+        &[("id", &id), ("install_admin", value)],
+        "",
+        button,
+    )
+}
+
 /// A key's or a person's role and limits in words.
 fn described(holder: &Value) -> String {
+    if holder["install_admin"] == true {
+        return "install admin: admin in every project".to_owned();
+    }
     let role = holder["role"].as_str().unwrap_or("no role");
     let groups: Vec<&str> = items(&holder["groups"]).map(text).collect();
     let devices = if groups.is_empty() {
@@ -283,8 +314,8 @@ fn described(holder: &Value) -> String {
     escape(&format!("{role}, for {devices} and {flags}"))
 }
 
-async fn access_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
-    let session = match ui.session(&headers).await {
+async fn access_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
+    let session = match ui.reading(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
@@ -306,12 +337,18 @@ async fn access_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
         };
         let rows: String = items(&listed["people"])
             .map(|person| {
+                // An install admin's role is not set in a project.
+                let change = if person["install_admin"] == true {
+                    String::new()
+                } else {
+                    access_form(&session, "person", person, &names)
+                };
                 format!(
-                    "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td></tr>",
+                    "<tr><td>{}</td><td>{}</td><td>{}</td><td>{change}{}</td></tr>",
                     person["id"],
                     escape(text(&person["name"])),
                     described(person),
-                    access_form(&session, "person", person, &names)
+                    install_admin_form(&session, person)
                 )
             })
             .collect();
@@ -326,7 +363,9 @@ async fn access_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
         let rows: String = items(&listed["keys"])
             .filter(|key| key["revoked_at"].is_null())
             .map(|key| {
-                let (access, change) = if key["kind"] == "connector" {
+                let (access, change) = if key["install_admin"] == true {
+                    (described(key), String::new())
+                } else if key["kind"] == "connector" {
                     (
                         "connector: the check-in call only".to_owned(),
                         String::new(),

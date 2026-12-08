@@ -118,7 +118,7 @@ fn works_again_once_no_admin_key_reaches_every_device() {
     assert_eq!(init(&config, "alice").status.code(), Some(0));
     block_on(async {
         let mut connection = database::open(&workspace.database()).await.unwrap();
-        sqlx::raw_sql("INSERT INTO groups VALUES ('lab', 1)")
+        sqlx::raw_sql("INSERT INTO groups (name, created_at) VALUES ('lab', 1)")
             .execute(&mut connection)
             .await
             .unwrap();

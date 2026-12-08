@@ -205,7 +205,7 @@ impl Api {
             key_ids: Some(vec![1]),
         };
         let mut connection = self.pool.acquire().await.unwrap();
-        reports::apply(&mut connection, id, Some(&report), START)
+        reports::apply(&mut connection, "default", id, Some(&report), START)
             .await
             .unwrap();
     }
@@ -239,12 +239,14 @@ impl Api {
                 role: Role::Viewer,
                 groups: Some(vec!["lab".to_owned()]),
                 own_flags: false,
+                project: None,
             },
             Mapping {
                 provider_group: "iof-admins".to_owned(),
                 role: Role::Admin,
                 groups: None,
                 own_flags: false,
+                project: None,
             },
         ];
         let identity = Identity {
@@ -1339,6 +1341,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/groups",
             "POST /v1/groups",
             "PUT /v1/groups/lab/devices",
+            "GET /v1/install/change-log",
             "GET /v1/keys",
             "POST /v1/keys",
             "DELETE /v1/keys/1",
@@ -1346,6 +1349,9 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/openapi.json",
             "GET /v1/people",
             "PUT /v1/people/1/access",
+            "PUT /v1/people/1/install-admin",
+            "GET /v1/projects",
+            "POST /v1/projects",
             "GET /v1/roles",
             "POST /v1/roles",
             "DELETE /v1/roles/new-radio",
@@ -1397,8 +1403,8 @@ async fn the_document_is_served_to_an_operator() {
     assert_eq!(served["openapi"], "3.1.0");
 }
 
-// Roles and group scope: IOF-68, IOF-120, IOF-158 to IOF-162. See "Each route" in
-// design/roles/v1.1.md.
+// Roles and group scope: IOF-233, IOF-120, IOF-158 to IOF-162. See "Each route" in
+// design/roles/v1.2.md.
 
 /// The callers the role table calls each route with, and the letter that stands for each:
 /// viewer, operator and admin for every device, the same limited to the group "lab", and
@@ -1509,6 +1515,29 @@ fn role_table() -> Vec<(
             "VOAvoa",
         ),
         (Method::GET, "/v1/change-log", "/v1/change-log", None, "VOA"),
+        // No caller here is an install admin.
+        (Method::GET, "/v1/projects", "/v1/projects", None, "VOAvoa"),
+        (
+            Method::POST,
+            "/v1/projects",
+            "/v1/projects",
+            Some(json!({"name": "other"})),
+            "",
+        ),
+        (
+            Method::GET,
+            "/v1/install/change-log",
+            "/v1/install/change-log",
+            None,
+            "",
+        ),
+        (
+            Method::PUT,
+            "/v1/people/{id}/install-admin",
+            "/v1/people/1/install-admin",
+            Some(json!({"install_admin": true})),
+            "",
+        ),
         (Method::GET, "/v1/flags", "/v1/flags", None, "VOAvoa"),
         (Method::GET, "/v1/groups", "/v1/groups", None, "VOAvoa"),
         (Method::GET, "/v1/people", "/v1/people", None, "Aa"),
@@ -2585,8 +2614,9 @@ async fn each_read_answers_as_the_document_describes() {
     let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
 
     let mut errors = Vec::new();
-    for (method, route, path, ..) in role_table() {
-        if method != Method::GET {
+    for (method, route, path, _, allows) in role_table() {
+        // A route no project role reaches is read by the project tests.
+        if method != Method::GET || allows.is_empty() {
             continue;
         }
         let (status, answer) = api.call_as(Some(&tokens[&'A']), method, path, None).await;
@@ -2629,13 +2659,18 @@ fn the_check_finds_an_answer_that_does_not_fit() {
     );
 }
 
-// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.1.md.
+// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.2.md.
 
 /// The permission each row of the role table needs, or `None` where any role may call it.
 fn needs(method: &Method, route: &str) -> Option<&'static str> {
     let get = *method == Method::GET;
     Some(match route {
         "/v1/openapi.json" => return None,
+        "/v1/projects" if get => return None,
+        // No permission reaches these: they are for install admins (IOF-239).
+        "/v1/projects" | "/v1/install/change-log" | "/v1/people/{id}/install-admin" => {
+            "install admin"
+        }
         "/v1/roles" | "/v1/teams" if get => return None,
         "/v1/flags" if get => return None,
         "/v1/flags" => "flags.create",
@@ -2662,8 +2697,8 @@ fn needs(method: &Method, route: &str) -> Option<&'static str> {
     })
 }
 
-/// Every permission, as design/roles/v1.1.md lists them.
-const PERMISSIONS: [&str; 18] = [
+/// Every permission, as design/roles/v1.2.md lists them.
+const PERMISSIONS: [&str; 17] = [
     "devices.read",
     "change-log.read",
     "flags.create",
@@ -2681,7 +2716,6 @@ const PERMISSIONS: [&str; 18] = [
     "people.manage",
     "roles.manage",
     "teams.manage",
-    "settings.manage",
 ];
 
 impl Api {
@@ -2868,7 +2902,7 @@ async fn a_role_in_use_or_built_in_cannot_be_deleted_or_edited() {
         api.pool.clone(),
         false,
         Arc::new(|| START),
-        vec![Role::Custom("mapped".to_owned())],
+        vec![("default".to_owned(), Role::Custom("mapped".to_owned()))],
     );
     let request = Request::delete("/v1/roles/mapped")
         .header("authorization", format!("Bearer {}", api.alice))
@@ -2932,6 +2966,13 @@ async fn a_role_that_does_not_fit_is_refused() {
             new("connector"),
             StatusCode::BAD_REQUEST,
             "\"connector\" is a kind of key, not a role",
+        ),
+        (
+            Method::POST,
+            "/v1/roles",
+            new("install-admin"),
+            StatusCode::BAD_REQUEST,
+            "\"install-admin\" is a kind of key, not a role",
         ),
         (
             Method::POST,
@@ -3711,6 +3752,7 @@ async fn a_person_mapped_to_a_role_that_does_not_exist_is_refused() {
         role: Role::Custom("rollout".to_owned()),
         groups: None,
         own_flags: true,
+        project: None,
     }];
     let mut connection = api.pool.acquire().await.unwrap();
     let sam = people::sign_in(

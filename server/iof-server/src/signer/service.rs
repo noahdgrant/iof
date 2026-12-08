@@ -71,6 +71,11 @@ impl ServiceSigner {
         })
     }
 
+    /// The service's URL, without a trailing `/`.
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
     /// `GET {url}/keys`.
     pub async fn keys(&self) -> Result<Vec<u64>, String> {
         let keys: Keys = self.call("keys", |client, url| client.get(url)).await?;

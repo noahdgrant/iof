@@ -89,7 +89,7 @@ fn flag(name: &str, state: FlagState) -> DeviceFlag {
 }
 
 async fn record(connection: &mut SqliteConnection) -> Device {
-    device(connection, "d")
+    device(connection, "default", "d")
         .await
         .unwrap()
         .expect("device d exists")
@@ -101,14 +101,18 @@ async fn run(connection: &mut SqliteConnection, sql: &'static str) {
 
 /// Applies `report` from device `d` at time 100 and returns what happened.
 async fn send(connection: &mut SqliteConnection, report: &Report) -> Outcome {
-    apply(connection, "d", Some(report), 100).await.unwrap()
+    apply(connection, "default", "d", Some(report), 100)
+        .await
+        .unwrap()
 }
 
 #[tokio::test]
 async fn a_check_in_from_an_unknown_device_creates_it_and_asks_for_a_full_report() {
     let (_dir, mut connection) = migrated().await;
 
-    let outcome = apply(&mut connection, "d", None, 100).await.unwrap();
+    let outcome = apply(&mut connection, "default", "d", None, 100)
+        .await
+        .unwrap();
 
     assert_eq!(outcome, Outcome::NoReport);
     let device = record(&mut connection).await;
@@ -123,7 +127,9 @@ async fn a_check_in_without_a_report_from_a_device_with_a_record_asks_for_nothin
     let (_dir, mut connection) = migrated().await;
     send(&mut connection, &full(1, Vec::new())).await;
 
-    apply(&mut connection, "d", None, 200).await.unwrap();
+    apply(&mut connection, "default", "d", None, 200)
+        .await
+        .unwrap();
 
     let device = record(&mut connection).await;
     assert_eq!(device.first_check_in, 100);
@@ -134,7 +140,9 @@ async fn a_check_in_without_a_report_from_a_device_with_a_record_asks_for_nothin
 #[tokio::test]
 async fn a_full_report_replaces_the_record_and_ends_the_request() {
     let (_dir, mut connection) = migrated().await;
-    apply(&mut connection, "d", None, 50).await.unwrap();
+    apply(&mut connection, "default", "d", None, 50)
+        .await
+        .unwrap();
 
     let outcome = send(
         &mut connection,
@@ -257,7 +265,9 @@ async fn the_next_changes_only_report_updates_the_flags_it_names() {
 async fn an_older_changes_only_report_is_ignored_but_the_check_in_is_recorded() {
     let (_dir, mut connection) = migrated().await;
     let first = full(4, vec![state("a", FlagState::OnTrial)]);
-    apply(&mut connection, "d", Some(&first), 50).await.unwrap();
+    apply(&mut connection, "default", "d", Some(&first), 50)
+        .await
+        .unwrap();
 
     let mut stale = changes(3);
     stale.held_set = Some(1);
@@ -427,9 +437,17 @@ async fn a_retry_on_one_device_names_its_revert() {
     let (_dir, mut connection) = migrated().await;
     reverted_device(&mut connection).await;
 
-    let retried = retry(&mut connection, "a", Some("d"), None, "alice", 300)
-        .await
-        .unwrap();
+    let retried = retry(
+        &mut connection,
+        "default",
+        "a",
+        Some("d"),
+        None,
+        "alice",
+        300,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(retried, 1);
     let flags = record(&mut connection).await.flags;
@@ -441,9 +459,17 @@ async fn a_retry_on_one_device_names_its_revert() {
 async fn a_retry_stays_while_the_device_still_reports_that_revert() {
     let (_dir, mut connection) = migrated().await;
     reverted_device(&mut connection).await;
-    retry(&mut connection, "a", Some("d"), None, "alice", 300)
-        .await
-        .unwrap();
+    retry(
+        &mut connection,
+        "default",
+        "a",
+        Some("d"),
+        None,
+        "alice",
+        300,
+    )
+    .await
+    .unwrap();
 
     let mut again = changes(2);
     again.states = vec![reverted("a", RevertReason::Failure, 3)];
@@ -459,9 +485,17 @@ async fn a_retry_ends_when_the_device_reports_another_state() {
     for other in [FlagState::Off, FlagState::OnTrial, FlagState::Confirmed] {
         let (_dir, mut connection) = migrated().await;
         reverted_device(&mut connection).await;
-        retry(&mut connection, "a", Some("d"), None, "alice", 300)
-            .await
-            .unwrap();
+        retry(
+            &mut connection,
+            "default",
+            "a",
+            Some("d"),
+            None,
+            "alice",
+            300,
+        )
+        .await
+        .unwrap();
 
         let mut report = changes(2);
         report.states = vec![state("a", other)];
@@ -476,9 +510,17 @@ async fn a_retry_ends_when_the_device_reports_another_state() {
 async fn a_retry_ends_when_the_device_reverts_again_and_the_new_revert_is_kept() {
     let (_dir, mut connection) = migrated().await;
     reverted_device(&mut connection).await;
-    retry(&mut connection, "a", Some("d"), None, "alice", 300)
-        .await
-        .unwrap();
+    retry(
+        &mut connection,
+        "default",
+        "a",
+        Some("d"),
+        None,
+        "alice",
+        300,
+    )
+    .await
+    .unwrap();
 
     let mut report = changes(2);
     report.states = vec![reverted("a", RevertReason::Reset, 4)];
@@ -520,11 +562,19 @@ async fn a_reverted_state_without_a_number_is_kept_off() {
 async fn a_second_retry_of_the_same_revert_replaces_the_first() {
     let (_dir, mut connection) = migrated().await;
     reverted_device(&mut connection).await;
-    retry(&mut connection, "a", Some("d"), None, "alice", 300)
-        .await
-        .unwrap();
+    retry(
+        &mut connection,
+        "default",
+        "a",
+        Some("d"),
+        None,
+        "alice",
+        300,
+    )
+    .await
+    .unwrap();
 
-    let retried = retry(&mut connection, "a", Some("d"), None, "bob", 400)
+    let retried = retry(&mut connection, "default", "a", Some("d"), None, "bob", 400)
         .await
         .unwrap();
 
@@ -554,18 +604,21 @@ async fn a_retry_on_every_device_reaches_each_that_reverted_the_flag() {
         if let Some(number) = revert {
             report.states = vec![reverted("a", RevertReason::Failure, number)];
         }
-        apply(&mut connection, id, Some(&report), 100)
+        apply(&mut connection, "default", id, Some(&report), 100)
             .await
             .unwrap();
     }
 
-    let retried = retry(&mut connection, "a", None, None, "alice", 300)
+    let retried = retry(&mut connection, "default", "a", None, None, "alice", 300)
         .await
         .unwrap();
 
     assert_eq!(retried, 2);
     for (id, expected) in [("d1", Some(3)), ("d2", Some(5)), ("d3", None)] {
-        let device = device(&mut connection, id).await.unwrap().unwrap();
+        let device = device(&mut connection, "default", id)
+            .await
+            .unwrap()
+            .unwrap();
         assert_eq!(device.flags[0].retry, expected, "{id}");
     }
 }
@@ -584,9 +637,17 @@ async fn a_retry_on_a_device_that_did_not_revert_the_flag_retries_nothing() {
     )
     .await;
 
-    let retried = retry(&mut connection, "a", Some("d"), None, "alice", 300)
-        .await
-        .unwrap();
+    let retried = retry(
+        &mut connection,
+        "default",
+        "a",
+        Some("d"),
+        None,
+        "alice",
+        300,
+    )
+    .await
+    .unwrap();
 
     assert_eq!(retried, 0);
     assert_eq!(record(&mut connection).await.flags[0].retry, None);
@@ -732,10 +793,20 @@ async fn a_refusal_of_another_set_is_not_recorded() {
 async fn a_report_naming_another_device_is_refused_and_changes_nothing() {
     let (_dir, mut connection) = migrated().await;
 
-    let result = apply(&mut connection, "other", Some(&full(1, Vec::new())), 100).await;
+    let result = apply(
+        &mut connection,
+        "default",
+        "other",
+        Some(&full(1, Vec::new())),
+        100,
+    )
+    .await;
 
     assert!(matches!(result, Err(ApplyError::Invalid(_))), "{result:?}");
-    assert_eq!(device(&mut connection, "other").await.unwrap(), None);
+    assert_eq!(
+        device(&mut connection, "default", "other").await.unwrap(),
+        None
+    );
 }
 
 #[tokio::test]
@@ -749,7 +820,7 @@ async fn a_number_beyond_what_the_database_holds_is_refused_and_changes_nothing(
 
     let mut report = changes(2);
     report.states = vec![reverted("a", RevertReason::Reset, u64::MAX)];
-    let result = apply(&mut connection, "d", Some(&report), 200).await;
+    let result = apply(&mut connection, "default", "d", Some(&report), 200).await;
 
     assert!(matches!(result, Err(ApplyError::Invalid(_))), "{result:?}");
     let device = record(&mut connection).await;
@@ -761,5 +832,5 @@ async fn a_number_beyond_what_the_database_holds_is_refused_and_changes_nothing(
 #[tokio::test]
 async fn a_device_that_never_checked_in_has_no_record() {
     let (_dir, mut connection) = migrated().await;
-    assert_eq!(device(&mut connection, "d").await.unwrap(), None);
+    assert_eq!(device(&mut connection, "default", "d").await.unwrap(), None);
 }

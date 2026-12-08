@@ -4,6 +4,7 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-08 | 1.3 | Projects: every operator and check-in call acts in one, a signer per project, `[projects.<name>.signer]`, and `init` makes an install admin key. Approved by Noah Grant's decisions of 2026-12-08. Version 1.2 is superseded. | Noah Grant |
 | 2026-12-05 | 1.2 | Approved by Noah Grant, from the 2026-12-04 interview, with the web UI design. Version 1.1 is superseded. | Noah Grant |
 | 2026-12-05 | 1.2 | The `[oidc]` table for sign-in to the web UI; `GET /v1/flags`, `GET /v1/groups`, `GET /v1/people` and `PUT /v1/people/{id}/access`, which the web UI calls in the server's own process. | Noah Grant |
 | 2026-12-03 | 1.1 | Approved by Noah Grant. Version 1 is superseded. | Noah Grant |

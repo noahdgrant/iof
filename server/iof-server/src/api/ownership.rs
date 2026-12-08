@@ -1,5 +1,5 @@
 //! The routes for custom roles, flag owners and teams (IOF-171 to IOF-179). See "Each
-//! route" in `design/roles/v1.1.md`.
+//! route" in `design/roles/v1.2.md`.
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
@@ -12,7 +12,7 @@ use serde_json::json;
 
 use super::{Answer, Api, Body, Error, allowed, may_change, no_content, unlimited};
 use crate::keys::Caller;
-use crate::roles::{self, Permission};
+use crate::roles::{self, Permission, Role};
 use crate::teams::{self, Party};
 
 pub(super) fn routes() -> Router<Api> {
@@ -30,7 +30,7 @@ pub(super) fn routes() -> Router<Api> {
 
 fn role_error(error: roles::Error) -> Error {
     match error {
-        roles::Error::EmptyName | roles::Error::ReservedName => {
+        roles::Error::EmptyName | roles::Error::ReservedName(_) => {
             Error::BadRequest(error.to_string())
         }
         roles::Error::NameInUse(_) | roles::Error::BuiltIn(_) | roles::Error::InUse { .. } => {
@@ -69,7 +69,9 @@ fn everywhere(caller: &Caller, permission: Permission) -> Result<(), Error> {
 async fn list_roles(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.pool.acquire().await?;
-    let listed = roles::list(&mut connection).await.map_err(role_error)?;
+    let listed = roles::list(&mut connection, &caller.project)
+        .await
+        .map_err(role_error)?;
     Ok(Json(json!({"roles": listed})).into_response())
 }
 
@@ -95,6 +97,7 @@ async fn create_role(
     let mut transaction = api.begin().await?;
     let created = roles::create(
         &mut transaction,
+        &caller.project,
         &role.name,
         &role.permissions,
         (api.clock)(),
@@ -124,7 +127,7 @@ async fn set_role(
     everywhere(&caller, Permission::RolesManage)?;
     puts(&caller, &role.permissions)?;
     let mut transaction = api.begin().await?;
-    let permissions = roles::set(&mut transaction, &name, &role.permissions)
+    let permissions = roles::set(&mut transaction, &caller.project, &name, &role.permissions)
         .await
         .map_err(role_error)?;
     let detail = json!({"name": name, "permissions": permissions});
@@ -142,7 +145,13 @@ async fn delete_role(
     let Path(name) = name?;
     everywhere(&caller, Permission::RolesManage)?;
     let mut transaction = api.begin().await?;
-    roles::delete(&mut transaction, &name, &api.mapped_roles)
+    let mapped: Vec<Role> = api
+        .mapped_roles
+        .iter()
+        .filter(|(project, _)| project == &caller.project)
+        .map(|(_, role)| role.clone())
+        .collect();
+    roles::delete(&mut transaction, &caller.project, &name, &mapped)
         .await
         .map_err(role_error)?;
     api.log(
@@ -169,7 +178,7 @@ async fn add_owner(
     unlimited(&caller, Permission::FlagsOwners)?;
     let mut transaction = api.begin().await?;
     may_change(&mut transaction, &caller, &flag).await?;
-    teams::add_owner(&mut transaction, &flag, Party { kind, id })
+    teams::add_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
         .await
         .map_err(team_error)?;
     let detail = json!({"flag": flag, "kind": kind, "id": id});
@@ -188,7 +197,7 @@ async fn remove_owner(
     unlimited(&caller, Permission::FlagsOwners)?;
     let mut transaction = api.begin().await?;
     may_change(&mut transaction, &caller, &flag).await?;
-    teams::remove_owner(&mut transaction, &flag, Party { kind, id })
+    teams::remove_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
         .await
         .map_err(team_error)?;
     let detail = json!({"flag": flag, "kind": kind, "id": id});
@@ -203,7 +212,9 @@ async fn remove_owner(
 async fn list_teams(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.pool.acquire().await?;
-    let listed = teams::list(&mut connection).await.map_err(team_error)?;
+    let listed = teams::list(&mut connection, &caller.project)
+        .await
+        .map_err(team_error)?;
     Ok(Json(json!({"teams": listed})).into_response())
 }
 
@@ -238,6 +249,7 @@ async fn create_team(
     let mut transaction = api.begin().await?;
     let id = teams::create(
         &mut transaction,
+        &caller.project,
         &team.name,
         team.provider_group.as_deref(),
         (api.clock)(),
@@ -268,7 +280,7 @@ async fn update_team(
         Some(None) => teams::Link::Unlink,
         Some(Some(group)) => teams::Link::To(group),
     };
-    let provider_group = teams::update(&mut transaction, id, &team.name, link)
+    let provider_group = teams::update(&mut transaction, &caller.project, id, &team.name, link)
         .await
         .map_err(team_error)?;
     let detail = json!({"id": id, "name": team.name, "provider_group": provider_group});
@@ -286,7 +298,7 @@ async fn delete_team(
     let Path(id) = id?;
     everywhere(&caller, Permission::TeamsManage)?;
     let mut transaction = api.begin().await?;
-    let name = teams::delete(&mut transaction, id)
+    let name = teams::delete(&mut transaction, &caller.project, id)
         .await
         .map_err(team_error)?;
     let detail = json!({"id": id, "name": name});
@@ -312,7 +324,7 @@ async fn set_members(
     let Path(id) = id?;
     everywhere(&caller, Permission::TeamsManage)?;
     let mut transaction = api.begin().await?;
-    teams::set_members(&mut transaction, id, &members.members)
+    teams::set_members(&mut transaction, &caller.project, id, &members.members)
         .await
         .map_err(team_error)?;
     let detail = json!({"id": id, "members": members.members});

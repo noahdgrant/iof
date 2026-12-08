@@ -6,11 +6,11 @@
 //! posted to the flag's own path, which also counts the devices it reaches.
 
 use axum::extract::{Form, State};
-use axum::http::{HeaderMap, Method, StatusCode};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
 use serde_json::{Value, json};
 
-use super::{Session, Ui, escape, page, problem, see_other, segment};
+use super::{Session, Ui, escape, in_words, page, problem, see_other, segment};
 
 /// A form that posts `action`, with the hidden `fields`, the other `inputs` and a button.
 pub(super) fn form(
@@ -31,7 +31,8 @@ pub(super) fn form(
         })
         .collect();
     format!(
-        "<form method=\"post\" action=\"/ui/change\">{}{hidden}{inputs} <button>{button}</button></form>",
+        "<form method=\"post\" action=\"{}\">{}{hidden}{inputs} <button>{button}</button></form>",
+        session.href("/ui/change"),
         session.csrf_field()
     )
 }
@@ -181,12 +182,51 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
                 "/ui/devices",
             )
         }
+        "project-new" => planned(
+            Method::POST,
+            "/v1/projects".to_owned(),
+            Some(json!({"name": one("name")})),
+            format!(
+                "Create the project {}, with no flags, devices or keys. Its devices get flag \
+                 sets once the server's configuration gives it a signing key.",
+                one("name")
+            ),
+            "/ui/projects",
+        ),
+        "install-admin" => {
+            let id = number("id")?;
+            let install_admin = one("install_admin") == "yes";
+            let words = if install_admin {
+                format!(
+                    "Make the person {id} an install admin: the admin role in every project, \
+                     and managing people, projects and the install."
+                )
+            } else {
+                format!(
+                    "Stop the person {id} being an install admin. They keep the roles they \
+                     were given in each project."
+                )
+            };
+            planned(
+                Method::PUT,
+                format!("/v1/people/{id}/install-admin"),
+                Some(json!({"install_admin": install_admin})),
+                words,
+                "/ui/access",
+            )
+        }
         "key-new" => {
             let (name, kind, role) = (one("name"), one("kind"), one("role"));
             let groups = lines("groups");
             let own_flags = one("own_flags") == "yes";
             let mut body = json!({"name": name, "kind": kind});
             let mut words = format!("Make the {kind} key {name}");
+            if one("install_admin") == "yes" {
+                body["install_admin"] = json!(true);
+                words = format!(
+                    "Make the install admin key {name}, with the admin role in every project"
+                );
+            }
             if !role.is_empty() {
                 body["role"] = json!(role);
                 words.push_str(&format!(" with the role {role}"));
@@ -361,9 +401,10 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
 pub(super) async fn change(
     State(ui): State<Ui>,
     headers: HeaderMap,
+    uri: Uri,
     Form(fields): Form<Vec<(String, String)>>,
 ) -> Response {
-    let session = match ui.session(&headers).await {
+    let session = match ui.session(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
@@ -390,7 +431,7 @@ pub(super) async fn change(
             .await
         {
             Ok(answer) if planned.shows_key => new_key(&session, &answer),
-            Ok(_) => see_other(&planned.back, None),
+            Ok(_) => see_other(&session.href(&planned.back), None),
             Err((status, message)) => problem(status, Some(&session), &message),
         };
     }
@@ -405,11 +446,13 @@ pub(super) async fn change(
         })
         .collect();
     let body = format!(
-        "<p>{}</p><form method=\"post\" action=\"/ui/change\">{hidden}\
+        "{}<p>{}</p><form method=\"post\" action=\"{}\">{hidden}\
          <input type=\"hidden\" name=\"confirmed\" value=\"yes\">\
          <button>Confirm</button> <a href=\"{}\">Cancel</a></form>",
+        in_words(&session),
         escape(&planned.words),
-        planned.back
+        session.href("/ui/change"),
+        session.href(&planned.back)
     );
     page(StatusCode::OK, "Confirm the change", Some(&session), &body)
 }
@@ -418,9 +461,10 @@ pub(super) async fn change(
 fn new_key(session: &Session, answer: &Value) -> Response {
     let body = format!(
         "<p>Copy the key {} now. IoF shows it only this once.</p><p><code>{}</code></p>\
-         <p><a href=\"/ui/access\">Back to access</a></p>",
+         <p><a href=\"{}\">Back to access</a></p>",
         escape(answer["name"].as_str().unwrap_or_default()),
         escape(answer["key"].as_str().unwrap_or_default()),
+        session.href("/ui/access"),
     );
     page(StatusCode::OK, "New key", Some(session), &body)
 }

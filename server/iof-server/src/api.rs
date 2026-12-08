@@ -5,10 +5,15 @@
 //! Every route needs a live operator key as a bearer token. A missing, unknown or revoked
 //! key gets 401 and a connector key gets 403 (IOF-120). The web UI calls the same routes in
 //! this process as the person signed in (`router_as`), with no key. Each route then checks the
-//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.1.md`
+//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.2.md`
 //! says, and refuses with 403 and what it needed (IOF-162). Each change runs in one transaction with its entry in the
 //! change log, which names the key and the time (IOF-42). Errors are
 //! `{"error": "<sentence>"}`.
+//!
+//! Every route acts in one project, named by the `IoF-Project` header or else the key's
+//! own, and reads and changes nothing of another (IOF-187). The project routes and the
+//! install's change log act on the install, so they ignore the header. See
+//! `design/projects/v1.md`.
 
 use std::sync::Arc;
 
@@ -31,7 +36,11 @@ use crate::resolve::{self, Level, Resolution, Version};
 use crate::roles::{self, Access, Permission, Role};
 use crate::teams;
 
+mod install;
 mod ownership;
+
+/// The request header that names the project a call acts in.
+pub const PROJECT_HEADER: &str = "IoF-Project";
 
 /// The published OpenAPI document of this API.
 pub const OPENAPI: &str = include_str!("../openapi.json");
@@ -53,16 +62,17 @@ struct Api {
     pool: SqlitePool,
     restore_on_lift: bool,
     clock: Clock,
-    mapped_roles: Arc<[Role]>,
+    mapped_roles: Arc<[(String, Role)]>,
 }
 
 /// The operator API's routes, each behind the operator key check. `mapped_roles` is the
-/// role of each `[[oidc.map]]` entry, since a role an entry names can't be deleted.
+/// project and role of each `[[oidc.map]]` entry, since a role an entry names can't be
+/// deleted.
 pub fn router(
     pool: SqlitePool,
     restore_on_lift: bool,
     clock: Clock,
-    mapped_roles: Vec<Role>,
+    mapped_roles: Vec<(String, Role)>,
 ) -> Router {
     let api = Api {
         pool,
@@ -77,12 +87,13 @@ pub fn router(
 
 /// The operator API's routes called as `caller`, who has already been checked: the web
 /// UI's person with a live session. Each route checks the caller's access as it does a
-/// key's, so the UI can do nothing the API can't.
+/// key's, so the UI can do nothing the API can't. The caller already stands in one project,
+/// so the project header is not read.
 pub fn router_as(
     pool: SqlitePool,
     restore_on_lift: bool,
     clock: Clock,
-    mapped_roles: Vec<Role>,
+    mapped_roles: Vec<(String, Role)>,
     caller: Caller,
 ) -> Router {
     let api = Api {
@@ -120,6 +131,7 @@ fn routes() -> Router<Api> {
         .route("/v1/people/{id}/access", put(set_person_access))
         .route("/v1/change-log", get(change_log))
         .merge(ownership::routes())
+        .merge(install::routes())
 }
 
 /// What a route answers when it cannot do what was asked.
@@ -195,7 +207,8 @@ fn no_content() -> Answer {
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// Lets the request through only with a live operator key, and hands the route its holder.
+/// Lets the request through only with a live operator key that may act in the project the
+/// request names, and hands the route its holder.
 async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> Response {
     let token = request
         .headers()
@@ -204,8 +217,24 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
         .and_then(|value| value.strip_prefix("Bearer "))
         .unwrap_or("")
         .to_owned();
+    let path = request.uri().path();
+    let of_the_install = path == "/v1/projects" || path.starts_with("/v1/install/");
+    let project = match request.headers().get(PROJECT_HEADER) {
+        Some(value) if !of_the_install => match value.to_str() {
+            Ok(project) => Some(project.to_owned()),
+            Err(_) => {
+                return Error::BadRequest(format!(
+                    "the {PROJECT_HEADER} header is not a project name"
+                ))
+                .into_response();
+            }
+        },
+        _ => None,
+    };
     let checked = match api.pool.acquire().await {
-        Ok(mut connection) => keys::authenticate(&mut connection, &token, Kind::Operator).await,
+        Ok(mut connection) => {
+            keys::authenticate_in(&mut connection, &token, Kind::Operator, project.as_deref()).await
+        }
         Err(error) => Err(keys::Error::Database(error.to_string())),
     };
     match checked {
@@ -218,6 +247,12 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
             Error::Forbidden("a connector key reaches only the check-in call".to_owned())
                 .into_response()
         }
+        Err(error @ keys::Error::OtherProject { .. }) => {
+            Error::Forbidden(error.to_string()).into_response()
+        }
+        Err(error @ keys::Error::UnknownProject(_)) => {
+            Error::NotFound(error.to_string()).into_response()
+        }
         Err(error) => Error::Internal(error.to_string()).into_response(),
     }
 }
@@ -227,7 +262,8 @@ impl Api {
         Ok(self.pool.begin().await?)
     }
 
-    /// Writes the change log entry for a change, inside the change's transaction.
+    /// Writes the change log entry of the caller's project for a change, inside the
+    /// change's transaction.
     async fn log(
         &self,
         transaction: &mut Transaction<'static, Sqlite>,
@@ -236,8 +272,8 @@ impl Api {
         detail: Value,
     ) -> Result<(), Error> {
         sqlx::query(
-            "INSERT INTO change_log (at, key_name, action, detail, by_kind, by_id) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+            "INSERT INTO change_log (at, key_name, action, detail, by_kind, by_id, project) \
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
         .bind((self.clock)())
         .bind(&caller.name)
@@ -245,6 +281,31 @@ impl Api {
         .bind(detail.to_string())
         .bind(caller.holder.as_str())
         .bind(caller.id)
+        .bind(&caller.project)
+        .execute(&mut **transaction)
+        .await?;
+        Ok(())
+    }
+
+    /// Writes the install's change log entry for a change to the install (IOF-232), inside
+    /// the change's transaction.
+    async fn log_install(
+        &self,
+        transaction: &mut Transaction<'static, Sqlite>,
+        caller: &Caller,
+        action: &str,
+        detail: Value,
+    ) -> Result<(), Error> {
+        sqlx::query(
+            "INSERT INTO install_log (at, by_name, by_kind, by_id, action, detail) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind((self.clock)())
+        .bind(&caller.name)
+        .bind(caller.holder.as_str())
+        .bind(caller.id)
+        .bind(action)
+        .bind(detail.to_string())
         .execute(&mut **transaction)
         .await?;
         Ok(())
@@ -261,12 +322,15 @@ fn named(what: &str, name: &str) -> Result<(), Error> {
 
 async fn flag_exists(
     transaction: &mut Transaction<'static, Sqlite>,
+    project: &str,
     name: &str,
 ) -> Result<(), Error> {
-    let found: Option<String> = sqlx::query_scalar("SELECT name FROM flags WHERE name = ?")
-        .bind(name)
-        .fetch_optional(&mut **transaction)
-        .await?;
+    let found: Option<String> =
+        sqlx::query_scalar("SELECT name FROM flags WHERE project = ? AND name = ?")
+            .bind(project)
+            .bind(name)
+            .fetch_optional(&mut **transaction)
+            .await?;
     found
         .map(|_| ())
         .ok_or_else(|| Error::NotFound(format!("no flag is named \"{name}\"")))
@@ -274,12 +338,15 @@ async fn flag_exists(
 
 async fn group_exists(
     transaction: &mut Transaction<'static, Sqlite>,
+    project: &str,
     name: &str,
 ) -> Result<(), Error> {
-    let found: Option<String> = sqlx::query_scalar("SELECT name FROM groups WHERE name = ?")
-        .bind(name)
-        .fetch_optional(&mut **transaction)
-        .await?;
+    let found: Option<String> =
+        sqlx::query_scalar("SELECT name FROM groups WHERE project = ? AND name = ?")
+            .bind(project)
+            .bind(name)
+            .fetch_optional(&mut **transaction)
+            .await?;
     found
         .map(|_| ())
         .ok_or_else(|| Error::NotFound(format!("no group is named \"{name}\"")))
@@ -322,14 +389,14 @@ async fn may_change(
     caller: &Caller,
     flag: &str,
 ) -> Result<(), Error> {
-    flag_exists(transaction, flag).await?;
+    flag_exists(transaction, &caller.project, flag).await?;
     if caller.own_flags && !teams::owns(transaction, caller, flag).await? {
         return Err(Error::Forbidden(roles::ownership(caller, flag)));
     }
     Ok(())
 }
 
-// Flags: IOF-1, IOF-94, IOF-119.
+// Flags: IOF-1, IOF-94, IOF-188.
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -348,10 +415,11 @@ async fn create_flag(
     named("flag", &flag.name)?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
-    sqlx::query("INSERT INTO flags (name, description, created_at) VALUES (?, ?, ?)")
+    sqlx::query("INSERT INTO flags (name, description, created_at, project) VALUES (?, ?, ?, ?)")
         .bind(&flag.name)
         .bind(&flag.description)
         .bind(now)
+        .bind(&caller.project)
         .execute(&mut *transaction)
         .await
         .map_err(|error| {
@@ -368,7 +436,7 @@ async fn create_flag(
         },
         id: caller.id,
     };
-    teams::add_owner(&mut transaction, &flag.name, creator)
+    teams::add_owner(&mut transaction, &caller.project, &flag.name, creator)
         .await
         .map_err(ownership::team_error)?;
     let created = json!({"name": flag.name, "description": flag.description, "created_at": now});
@@ -388,7 +456,8 @@ async fn delete_flag(
     unlimited(&caller, Permission::FlagsDelete)?;
     let mut transaction = api.begin().await?;
     may_change(&mut transaction, &caller, &name).await?;
-    sqlx::query("DELETE FROM flags WHERE name = ?")
+    sqlx::query("DELETE FROM flags WHERE project = ? AND name = ?")
+        .bind(&caller.project)
         .bind(&name)
         .execute(&mut *transaction)
         .await?;
@@ -411,23 +480,30 @@ async fn delete_flag(
 async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.pool.acquire().await?;
-    let flags: Vec<(String, String, i64)> =
-        sqlx::query_as("SELECT name, description, created_at FROM flags ORDER BY name")
-            .fetch_all(&mut *connection)
-            .await?;
+    let flags: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT name, description, created_at FROM flags WHERE project = ? ORDER BY name",
+    )
+    .bind(&caller.project)
+    .fetch_all(&mut *connection)
+    .await?;
     let kills: Vec<(String, String, i64)> =
-        sqlx::query_as("SELECT flag, killed_by, killed_at FROM kills")
+        sqlx::query_as("SELECT flag, killed_by, killed_at FROM kills WHERE project = ?")
+            .bind(&caller.project)
             .fetch_all(&mut *connection)
             .await?;
     let limits: Vec<StoredLimit> = sqlx::query_as(
-        "SELECT flag, kind, value, range_min, range_max FROM flag_limits ORDER BY id",
+        "SELECT flag, kind, value, range_min, range_max FROM flag_limits
+         WHERE project = ? ORDER BY id",
     )
+    .bind(&caller.project)
     .fetch_all(&mut *connection)
     .await?;
-    let settings: Vec<(String, String, String, String)> =
-        sqlx::query_as("SELECT flag, scope, scope_id, value FROM settings ORDER BY scope_id")
-            .fetch_all(&mut *connection)
-            .await?;
+    let settings: Vec<(String, String, String, String)> = sqlx::query_as(
+        "SELECT flag, scope, scope_id, value FROM settings WHERE project = ? ORDER BY scope_id",
+    )
+    .bind(&caller.project)
+    .fetch_all(&mut *connection)
+    .await?;
     let mut visible = Vec::with_capacity(settings.len());
     for (flag, scope, scope_id, value) in settings {
         let sees = match scope.as_str() {
@@ -442,7 +518,7 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
             visible.push((flag, scope, scope_id, value));
         }
     }
-    let owners = teams::owners(&mut connection).await?;
+    let owners = teams::owners(&mut connection, &caller.project).await?;
     let owned = teams::owned(&mut connection, &caller).await?;
     let listed: Vec<Value> = flags
         .into_iter()
@@ -589,7 +665,8 @@ async fn set_limits(
     }
     let mut transaction = api.begin().await?;
     may_change(&mut transaction, &caller, &name).await?;
-    sqlx::query("DELETE FROM flag_limits WHERE flag = ?")
+    sqlx::query("DELETE FROM flag_limits WHERE project = ? AND flag = ?")
+        .bind(&caller.project)
         .bind(&name)
         .execute(&mut *transaction)
         .await?;
@@ -599,13 +676,15 @@ async fn set_limits(
         .map(|revision| ("hardware", Some(revision.as_str()), None, None));
     for (kind, value, min, max) in firmware.into_iter().chain(hardware) {
         sqlx::query(
-            "INSERT INTO flag_limits (flag, kind, value, range_min, range_max) VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO flag_limits (flag, kind, value, range_min, range_max, project)
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(&name)
         .bind(kind)
         .bind(value)
         .bind(min)
         .bind(max)
+        .bind(&caller.project)
         .execute(&mut *transaction)
         .await?;
     }
@@ -653,7 +732,7 @@ async fn set(
     let mut transaction = api.begin().await?;
     may_change(&mut transaction, caller, flag).await?;
     if scope == "group" {
-        group_exists(&mut transaction, scope_id).await?;
+        group_exists(&mut transaction, &caller.project, scope_id).await?;
     }
     let text = match value {
         SettingValue::On => Some("on"),
@@ -663,23 +742,29 @@ async fn set(
     match text {
         Some(text) => {
             sqlx::query(
-                "INSERT INTO settings (flag, scope, scope_id, value) VALUES (?, ?, ?, ?)
-                 ON CONFLICT (flag, scope, scope_id) DO UPDATE SET value = excluded.value",
+                "INSERT INTO settings (flag, scope, scope_id, value, project) VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT (project, flag, scope, scope_id)
+                 DO UPDATE SET value = excluded.value",
             )
             .bind(flag)
             .bind(scope)
             .bind(scope_id)
             .bind(text)
+            .bind(&caller.project)
             .execute(&mut *transaction)
             .await?;
         }
         None => {
-            sqlx::query("DELETE FROM settings WHERE flag = ? AND scope = ? AND scope_id = ?")
-                .bind(flag)
-                .bind(scope)
-                .bind(scope_id)
-                .execute(&mut *transaction)
-                .await?;
+            sqlx::query(
+                "DELETE FROM settings
+                 WHERE project = ? AND flag = ? AND scope = ? AND scope_id = ?",
+            )
+            .bind(&caller.project)
+            .bind(flag)
+            .bind(scope)
+            .bind(scope_id)
+            .execute(&mut *transaction)
+            .await?;
         }
     }
     let mut detail = json!({"flag": flag, "scope": scope, "value": text.unwrap_or("unset")});
@@ -738,12 +823,13 @@ async fn kill(
     let mut transaction = api.begin().await?;
     may_change(&mut transaction, &caller, &name).await?;
     sqlx::query(
-        "INSERT INTO kills (flag, killed_by, killed_at) VALUES (?, ?, ?)
-         ON CONFLICT (flag) DO NOTHING",
+        "INSERT INTO kills (flag, killed_by, killed_at, project) VALUES (?, ?, ?, ?)
+         ON CONFLICT (project, flag) DO NOTHING",
     )
     .bind(&name)
     .bind(&caller.name)
     .bind((api.clock)())
+    .bind(&caller.project)
     .execute(&mut *transaction)
     .await?;
     api.log(&mut transaction, &caller, "kill", json!({"flag": name}))
@@ -764,7 +850,8 @@ async fn lift(
     unlimited(&caller, Permission::FlagsKill)?;
     let mut transaction = api.begin().await?;
     may_change(&mut transaction, &caller, &name).await?;
-    let lifted = sqlx::query("DELETE FROM kills WHERE flag = ?")
+    let lifted = sqlx::query("DELETE FROM kills WHERE project = ? AND flag = ?")
+        .bind(&caller.project)
         .bind(&name)
         .execute(&mut *transaction)
         .await?;
@@ -776,7 +863,8 @@ async fn lift(
     let cleared = if api.restore_on_lift {
         0
     } else {
-        sqlx::query("DELETE FROM settings WHERE flag = ?")
+        sqlx::query("DELETE FROM settings WHERE project = ? AND flag = ?")
+            .bind(&caller.project)
             .bind(&name)
             .execute(&mut *transaction)
             .await?
@@ -817,6 +905,7 @@ async fn retry(
     may_change(&mut transaction, &caller, &name).await?;
     let retried = reports::retry(
         &mut transaction,
+        &caller.project,
         &name,
         asked.device.as_deref(),
         caller.groups.as_deref(),
@@ -848,9 +937,10 @@ async fn create_group(
     named("group", &group.name)?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
-    sqlx::query("INSERT INTO groups (name, created_at) VALUES (?, ?)")
+    sqlx::query("INSERT INTO groups (name, created_at, project) VALUES (?, ?, ?)")
         .bind(&group.name)
         .bind(now)
+        .bind(&caller.project)
         .execute(&mut *transaction)
         .await
         .map_err(|error| {
@@ -872,13 +962,16 @@ async fn list_groups(State(api): State<Api>, Extension(caller): Extension<Caller
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let mut connection = api.pool.acquire().await?;
     let groups: Vec<(String, i64)> =
-        sqlx::query_as("SELECT name, created_at FROM groups ORDER BY name")
+        sqlx::query_as("SELECT name, created_at FROM groups WHERE project = ? ORDER BY name")
+            .bind(&caller.project)
             .fetch_all(&mut *connection)
             .await?;
-    let members: Vec<(String, String)> =
-        sqlx::query_as("SELECT group_name, device_id FROM group_devices ORDER BY device_id")
-            .fetch_all(&mut *connection)
-            .await?;
+    let members: Vec<(String, String)> = sqlx::query_as(
+        "SELECT group_name, device_id FROM group_devices WHERE project = ? ORDER BY device_id",
+    )
+    .bind(&caller.project)
+    .fetch_all(&mut *connection)
+    .await?;
     let listed: Vec<Value> = groups
         .into_iter()
         .filter(|(name, _)| roles::group(&caller, name).is_ok())
@@ -913,17 +1006,21 @@ async fn set_group_devices(
         return Err(Error::BadRequest("a device ID cannot be empty".to_owned()));
     }
     let mut transaction = api.begin().await?;
-    group_exists(&mut transaction, &group).await?;
-    sqlx::query("DELETE FROM group_devices WHERE group_name = ?")
+    group_exists(&mut transaction, &caller.project, &group).await?;
+    sqlx::query("DELETE FROM group_devices WHERE project = ? AND group_name = ?")
+        .bind(&caller.project)
         .bind(&group)
         .execute(&mut *transaction)
         .await?;
     for device in &members.devices {
-        sqlx::query("INSERT OR IGNORE INTO group_devices (group_name, device_id) VALUES (?, ?)")
-            .bind(&group)
-            .bind(device)
-            .execute(&mut *transaction)
-            .await?;
+        sqlx::query(
+            "INSERT OR IGNORE INTO group_devices (group_name, device_id, project) VALUES (?, ?, ?)",
+        )
+        .bind(&group)
+        .bind(device)
+        .bind(&caller.project)
+        .execute(&mut *transaction)
+        .await?;
     }
     let detail = json!({"group": group, "devices": members.devices});
     api.log(&mut transaction, &caller, "set_group_devices", detail)
@@ -936,8 +1033,12 @@ async fn set_group_devices(
 
 /// A device as operators see it: what it reported, and for each flag IoF has, how
 /// resolution decides it and whether a change is pending.
-async fn view(connection: &mut sqlx::SqliteConnection, device: &Device) -> Result<Value, Error> {
-    let inputs = load_inputs(connection, device).await?;
+async fn view(
+    connection: &mut sqlx::SqliteConnection,
+    project: &str,
+    device: &Device,
+) -> Result<Value, Error> {
+    let inputs = load_inputs(connection, project, device).await?;
     let flags: Vec<Value> = inputs
         .iter()
         .map(|(name, inputs)| {
@@ -1004,8 +1105,12 @@ fn describe(resolution: Resolution) -> (&'static str, Option<&'static str>) {
     }
 }
 
-async fn read_device(connection: &mut sqlx::SqliteConnection, id: &str) -> Result<Device, Error> {
-    reports::device(connection, id)
+async fn read_device(
+    connection: &mut sqlx::SqliteConnection,
+    project: &str,
+    id: &str,
+) -> Result<Device, Error> {
+    reports::device(connection, project, id)
         .await
         .map_err(Error::Internal)?
         .ok_or_else(|| Error::NotFound(format!("no device has the ID \"{id}\"")))
@@ -1015,16 +1120,18 @@ async fn read_device(connection: &mut sqlx::SqliteConnection, id: &str) -> Resul
 async fn list_devices(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let mut connection = api.pool.acquire().await?;
-    let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM devices ORDER BY id")
-        .fetch_all(&mut *connection)
-        .await?;
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM devices WHERE project = ? ORDER BY id")
+            .bind(&caller.project)
+            .fetch_all(&mut *connection)
+            .await?;
     let mut devices = Vec::with_capacity(ids.len());
     for id in ids {
         if !roles::reaches(&mut connection, &caller, &id).await? {
             continue;
         }
-        let device = read_device(&mut connection, &id).await?;
-        devices.push(view(&mut connection, &device).await?);
+        let device = read_device(&mut connection, &caller.project, &id).await?;
+        devices.push(view(&mut connection, &caller.project, &device).await?);
     }
     Ok(Json(json!({"devices": devices})).into_response())
 }
@@ -1037,8 +1144,8 @@ async fn show_device(
     let Path(id) = id?;
     reaching(&api, &caller, Permission::DevicesRead, &id).await?;
     let mut connection = api.pool.acquire().await?;
-    let device = read_device(&mut connection, &id).await?;
-    Ok(Json(view(&mut connection, &device).await?).into_response())
+    let device = read_device(&mut connection, &caller.project, &id).await?;
+    Ok(Json(view(&mut connection, &caller.project, &device).await?).into_response())
 }
 
 /// Removes the device's record, its settings and its group membership (IOF-95). Change
@@ -1053,12 +1160,13 @@ async fn remove_device(
     let mut transaction = api.begin().await?;
     let mut removed = 0;
     for statement in [
-        "DELETE FROM devices WHERE id = ?",
-        "DELETE FROM settings WHERE scope = 'device' AND scope_id = ?",
-        "DELETE FROM group_devices WHERE device_id = ?",
+        "DELETE FROM devices WHERE id = ?1 AND project = ?2",
+        "DELETE FROM settings WHERE scope = 'device' AND scope_id = ?1 AND project = ?2",
+        "DELETE FROM group_devices WHERE device_id = ?1 AND project = ?2",
     ] {
         removed += sqlx::query(statement)
             .bind(&id)
+            .bind(&caller.project)
             .execute(&mut *transaction)
             .await?
             .rows_affected();
@@ -1086,10 +1194,12 @@ async fn request_report(
     let Path(id) = id?;
     reaching(&api, &caller, Permission::DevicesRequestReport, &id).await?;
     let mut transaction = api.begin().await?;
-    let asked = sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE id = ?")
-        .bind(&id)
-        .execute(&mut *transaction)
-        .await?;
+    let asked =
+        sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE project = ? AND id = ?")
+            .bind(&caller.project)
+            .bind(&id)
+            .execute(&mut *transaction)
+            .await?;
     if asked.rows_affected() == 0 {
         return Err(Error::NotFound(format!("no device has the ID \"{id}\"")));
     }
@@ -1104,7 +1214,7 @@ async fn request_report(
     Ok(StatusCode::ACCEPTED.into_response())
 }
 
-// Keys: IOF-41, IOF-68, IOF-73, IOF-120, IOF-160, IOF-161.
+// Keys: IOF-41, IOF-73, IOF-120, IOF-160, IOF-161, IOF-233, IOF-239.
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1117,6 +1227,8 @@ struct NewKey {
     groups: Option<Vec<String>>,
     #[serde(default)]
     own_flags: bool,
+    #[serde(default)]
+    install_admin: bool,
 }
 
 #[derive(Deserialize)]
@@ -1146,7 +1258,9 @@ fn key_error(error: keys::Error) -> Error {
         | keys::Error::RoleNeeded
         | keys::Error::ConnectorAccess
         | keys::Error::NoGroups => Error::BadRequest(error.to_string()),
-        keys::Error::NameInUse(_) => Error::Conflict(error.to_string()),
+        keys::Error::NameInUse(_) | keys::Error::InstallAccess => {
+            Error::Conflict(error.to_string())
+        }
         keys::Error::NotFound(_) | keys::Error::UnknownGroup(_) | keys::Error::UnknownRole(_) => {
             Error::NotFound(error.to_string())
         }
@@ -1155,17 +1269,24 @@ fn key_error(error: keys::Error) -> Error {
 }
 
 /// Refuses a caller without `keys.manage`, or that would manage the key with this ID
-/// while it reaches beyond the caller's limits.
-async fn manages(api: &Api, caller: &Caller, id: i64) -> Result<(), Error> {
+/// while it reaches beyond the caller's limits. A key of another project is not there, and
+/// an install admin key is managed only by an install admin.
+async fn manages(api: &Api, caller: &Caller, id: i64) -> Result<keys::Reach, Error> {
     allowed(roles::permission(caller, Permission::KeysManage))?;
     let mut connection = api.pool.acquire().await?;
-    let (_, groups, own_flags) = keys::reach(&mut connection, id).await.map_err(key_error)?;
+    let key = keys::reach(&mut connection, id).await.map_err(key_error)?;
+    if key.install_admin {
+        allowed(roles::install_admin(caller))?;
+    } else if key.project != caller.project {
+        return Err(key_error(keys::Error::NotFound(id)));
+    }
     allowed(roles::key_within(
         caller,
         &format!("the key {id}"),
-        groups.as_deref(),
-        own_flags,
-    ))
+        key.groups.as_deref(),
+        key.own_flags,
+    ))?;
+    Ok(key)
 }
 
 /// Refuses a caller that would give access beyond its own: limits wider than its own, or a
@@ -1178,7 +1299,7 @@ async fn gives(api: &Api, caller: &Caller, access: &Access) -> Result<(), Error>
         access.own_flags,
     ))?;
     let mut connection = api.pool.acquire().await?;
-    let permissions = roles::permissions_of(&mut connection, &access.role)
+    let permissions = roles::permissions_of(&mut connection, &caller.project, &access.role)
         .await?
         .ok_or_else(|| key_error(keys::Error::UnknownRole(access.role.as_str().to_owned())))?;
     allowed(roles::holds(
@@ -1194,6 +1315,9 @@ async fn create_key(
     Extension(caller): Extension<Caller>,
     Body(key): Body<NewKey>,
 ) -> Answer {
+    if key.install_admin {
+        return create_install_key(&api, &caller, key).await;
+    }
     allowed(roles::permission(&caller, Permission::KeysManage))?;
     let access = key.role.map(|role| Access {
         role,
@@ -1216,8 +1340,9 @@ async fn create_key(
         }));
     }
     let mut transaction = api.begin().await?;
-    let (id, token) = keys::create(
+    let (id, token) = keys::create_in(
         &mut transaction,
+        &caller.project,
         &key.name,
         key.kind,
         access.as_ref(),
@@ -1226,7 +1351,7 @@ async fn create_key(
     )
     .await
     .map_err(key_error)?;
-    let created = keys::list(&mut transaction)
+    let created = keys::list(&mut transaction, &caller.project, false)
         .await
         .map_err(key_error)?
         .into_iter()
@@ -1247,17 +1372,51 @@ async fn create_key(
     Ok((StatusCode::CREATED, Json(answer)).into_response())
 }
 
+/// Creates an install admin key (IOF-239), which only an install admin may.
+async fn create_install_key(api: &Api, caller: &Caller, key: NewKey) -> Answer {
+    allowed(roles::install_admin(caller))?;
+    let other_access = key.kind != Kind::Operator
+        || key.role.is_some_and(|role| role != Role::Admin)
+        || key.groups.is_some()
+        || key.own_flags;
+    if other_access {
+        return Err(Error::BadRequest(
+            "an install admin key is an operator key with the admin role and no limits".to_owned(),
+        ));
+    }
+    let mut transaction = api.begin().await?;
+    let (id, token) =
+        keys::create_install_admin(&mut transaction, &key.name, &caller.name, (api.clock)())
+            .await
+            .map_err(key_error)?;
+    let mut answer = json!({
+        "id": id,
+        "name": key.name,
+        "kind": "operator",
+        "role": Role::Admin,
+        "groups": null,
+        "own_flags": false,
+        "install_admin": true,
+    });
+    api.log_install(&mut transaction, caller, "create_key", answer.clone())
+        .await?;
+    transaction.commit().await?;
+    answer["key"] = json!(token);
+    Ok((StatusCode::CREATED, Json(answer)).into_response())
+}
+
 /// Lists every key the caller manages: all of them, or for a limited caller, those within
-/// its limits.
+/// its limits. An install admin also sees the install admin keys.
 async fn list_keys(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::permission(&caller, Permission::KeysManage))?;
     let mut connection = api.pool.acquire().await?;
-    let listed: Vec<keys::Listed> = keys::list(&mut connection)
-        .await
-        .map_err(key_error)?
-        .into_iter()
-        .filter(|key| roles::within(&caller, key.groups.as_deref(), key.own_flags))
-        .collect();
+    let listed: Vec<keys::Listed> =
+        keys::list(&mut connection, &caller.project, caller.install_admin)
+            .await
+            .map_err(key_error)?
+            .into_iter()
+            .filter(|key| roles::within(&caller, key.groups.as_deref(), key.own_flags))
+            .collect();
     Ok(Json(json!({"keys": listed})).into_response())
 }
 
@@ -1269,14 +1428,16 @@ async fn set_key_access(
     Body(access): Body<NewAccess>,
 ) -> Answer {
     let Path(id) = id?;
-    manages(&api, &caller, id).await?;
+    if manages(&api, &caller, id).await?.install_admin {
+        return Err(key_error(keys::Error::InstallAccess));
+    }
     let access = Access::from(access);
     gives(&api, &caller, &access).await?;
     let mut transaction = api.begin().await?;
     keys::set_access(&mut transaction, id, &access)
         .await
         .map_err(key_error)?;
-    let set = keys::list(&mut transaction)
+    let set = keys::list(&mut transaction, &caller.project, false)
         .await
         .map_err(key_error)?
         .into_iter()
@@ -1299,26 +1460,35 @@ async fn revoke_key(
     id: Result<Path<i64>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
-    if !caller.is_key(id) {
-        manages(&api, &caller, id).await?;
-    }
+    let install_admin = if caller.is_key(id) {
+        caller.install_admin
+    } else {
+        manages(&api, &caller, id).await?.install_admin
+    };
     let mut transaction = api.begin().await?;
     keys::revoke(&mut transaction, id, (api.clock)())
         .await
         .map_err(key_error)?;
-    api.log(&mut transaction, &caller, "revoke_key", json!({"id": id}))
-        .await?;
+    let detail = json!({"id": id});
+    if install_admin {
+        api.log_install(&mut transaction, &caller, "revoke_key", detail)
+            .await?;
+    } else {
+        api.log(&mut transaction, &caller, "revoke_key", detail)
+            .await?;
+    }
     transaction.commit().await?;
     no_content()
 }
 
-// People: IOF-68, IOF-160, IOF-161, IOF-164.
+// People: IOF-160, IOF-161, IOF-164, IOF-193, IOF-233.
 
 /// The API's answer to a refused change to a person.
 fn person_error(error: people::Error) -> Error {
     match error {
         people::Error::NotFound(_) => Error::NotFound(error.to_string()),
         people::Error::Access(error) => key_error(error),
+        people::Error::InstallAdmin(_) => Error::Conflict(error.to_string()),
         people::Error::Database(message) => Error::Internal(message),
     }
 }
@@ -1328,7 +1498,7 @@ fn person_error(error: people::Error) -> Error {
 async fn list_people(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::permission(&caller, Permission::PeopleManage))?;
     let mut connection = api.pool.acquire().await?;
-    let listed: Vec<people::Listed> = people::list(&mut connection)
+    let listed: Vec<people::Listed> = people::list(&mut connection, &caller.project)
         .await
         .map_err(person_error)?
         .into_iter()
@@ -1337,8 +1507,8 @@ async fn list_people(State(api): State<Api>, Extension(caller): Extension<Caller
     Ok(Json(json!({"people": listed})).into_response())
 }
 
-/// Sets a person's role and limits in IoF, so sign-in no longer takes them from the
-/// identity provider.
+/// Sets a person's role and limits in the project, so sign-in no longer takes them from
+/// the identity provider there.
 async fn set_person_access(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -1349,7 +1519,7 @@ async fn set_person_access(
     allowed(roles::permission(&caller, Permission::PeopleManage))?;
     {
         let mut connection = api.pool.acquire().await?;
-        let (groups, own_flags) = people::reach(&mut connection, id)
+        let (groups, own_flags) = people::reach(&mut connection, &caller.project, id)
             .await
             .map_err(person_error)?;
         allowed(roles::key_within(
@@ -1362,10 +1532,10 @@ async fn set_person_access(
     let access = Access::from(access);
     gives(&api, &caller, &access).await?;
     let mut transaction = api.begin().await?;
-    people::set_access(&mut transaction, id, &access)
+    people::set_access(&mut transaction, &caller.project, id, &access)
         .await
         .map_err(person_error)?;
-    let set = people::list(&mut transaction)
+    let set = people::list(&mut transaction, &caller.project)
         .await
         .map_err(person_error)?
         .into_iter()
@@ -1382,18 +1552,26 @@ async fn set_person_access(
 
 // The change log: IOF-42.
 
-/// Reads the whole log. A caller limited to groups is refused: entries name devices and
+/// Reads the project's whole log. A caller limited to groups is refused: entries name devices and
 /// groups it does not reach.
 async fn change_log(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     unlimited(&caller, Permission::ChangeLogRead)?;
     let mut connection = api.pool.acquire().await?;
-    /// ID, time, who by name, kind and ID, action and detail.
-    type Row = (i64, i64, String, String, Option<i64>, String, String);
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, at, key_name, by_kind, by_id, action, detail FROM change_log ORDER BY id",
+    let rows: Vec<LogRow> = sqlx::query_as(
+        "SELECT id, at, key_name, by_kind, by_id, action, detail FROM change_log
+         WHERE project = ? ORDER BY id",
     )
+    .bind(&caller.project)
     .fetch_all(&mut *connection)
     .await?;
+    Ok(entries(rows))
+}
+
+/// A row of a change log: ID, time, who by name, kind and ID, action and detail.
+type LogRow = (i64, i64, String, String, Option<i64>, String, String);
+
+/// The answer both change logs give.
+fn entries(rows: Vec<LogRow>) -> Response {
     let entries: Vec<Value> = rows
         .into_iter()
         .map(|(id, at, by, by_kind, by_id, action, detail)| {
@@ -1409,7 +1587,7 @@ async fn change_log(State(api): State<Api>, Extension(caller): Extension<Caller>
             })
         })
         .collect();
-    Ok(Json(json!({"entries": entries})).into_response())
+    Json(json!({"entries": entries})).into_response()
 }
 
 /// A row of `flag_limits`: flag, kind, value, range_min, range_max.
@@ -1421,33 +1599,41 @@ type StoredLimit = (
     Option<String>,
 );
 
-/// Reads what resolution needs for every flag IoF has on `device`, ordered by flag name.
+/// Reads what resolution needs for every flag of `project` on `device`, ordered by flag
+/// name.
 async fn load_inputs(
     connection: &mut sqlx::SqliteConnection,
+    project: &str,
     device: &Device,
 ) -> Result<Vec<(String, resolve::Inputs)>, sqlx::Error> {
     use std::collections::{HashMap, HashSet};
 
-    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM flags ORDER BY name")
-        .fetch_all(&mut *connection)
-        .await?;
-    let killed: HashSet<String> = sqlx::query_scalar("SELECT flag FROM kills")
+    let names: Vec<String> =
+        sqlx::query_scalar("SELECT name FROM flags WHERE project = ? ORDER BY name")
+            .bind(project)
+            .fetch_all(&mut *connection)
+            .await?;
+    let killed: HashSet<String> = sqlx::query_scalar("SELECT flag FROM kills WHERE project = ?")
+        .bind(project)
         .fetch_all(&mut *connection)
         .await?
         .into_iter()
         .collect();
     let limits: Vec<StoredLimit> = sqlx::query_as(
-        "SELECT flag, kind, value, range_min, range_max FROM flag_limits ORDER BY id",
+        "SELECT flag, kind, value, range_min, range_max FROM flag_limits
+         WHERE project = ? ORDER BY id",
     )
+    .bind(project)
     .fetch_all(&mut *connection)
     .await?;
     let settings: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT flag, scope, value FROM settings
-         WHERE scope = 'all' OR (scope = 'device' AND scope_id = ?1)
+         WHERE project = ?2 AND (scope = 'all' OR (scope = 'device' AND scope_id = ?1)
             OR (scope = 'group' AND scope_id IN
-                (SELECT group_name FROM group_devices WHERE device_id = ?1))",
+                (SELECT group_name FROM group_devices WHERE project = ?2 AND device_id = ?1)))",
     )
     .bind(&device.id)
+    .bind(project)
     .fetch_all(&mut *connection)
     .await?;
 
