@@ -58,6 +58,12 @@ kind = "file"
 path = {quoted(str(directory / "signing-key.pem"))}
 key_id = 1
 
+[webhooks]
+timeout_seconds = 5
+attempts = 1
+first_retry_seconds = 1
+keep_seconds = 3600
+
 [oidc]
 issuer = {quoted(self.provider.issuer)}
 client_id = {quoted(CLIENT_ID)}

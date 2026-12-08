@@ -169,7 +169,7 @@ With those running, turn the flag on for all devices:
 iof flag set status-led on
 ```
 
-The device gets the change at its [next check-in](../../design/server/v1.4.md#what-happens-at-a-check-in). In the sample that is every 5 seconds. A sleeping device gets it when it wakes.
+The device gets the change at its [next check-in](../../design/server/v1.5.md#what-happens-at-a-check-in). In the sample that is every 5 seconds. A sleeping device gets it when it wakes.
 
 Then see what the device says:
 
@@ -180,7 +180,7 @@ iof device show <the ID iof device list printed>
 
 Once the firmware has confirmed it, `status-led` shows `"state": "confirmed"` and `"pending": false`.
 
-To go further than all devices, `iof flag set` takes `--device` or `--group`. `iof flag kill status-led` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, kills and reverts combine](../../design/server/v1.4.md#resolving-a-devices-flags) and lists [each operator action](../../design/server/v1.4.md#operator-api).
+To go further than all devices, `iof flag set` takes `--device` or `--group`. `iof flag kill status-led` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, kills and reverts combine](../../design/server/v1.5.md#resolving-a-devices-flags) and lists [each operator action](../../design/server/v1.5.md#operator-api).
 
 ## What has run where
 

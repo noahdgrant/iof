@@ -1,5 +1,5 @@
 //! The web UI for operators (IOF-59, IOF-166): HTML pages rendered by the server, with one
-//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.2.md`.
+//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.3.md`.
 //!
 //! People sign in with OIDC (IOF-163); see `oidc` and `people`. Every page reads, and every
 //! change is made, by calling the operator API's own routes in this process as the person
@@ -7,7 +7,8 @@
 //! the person's access as it checks a key's. A change is shown for confirmation first, one
 //! to a flag with the number of devices it reaches, and made only when it is confirmed.
 //! The pages for the groups and devices are in `fleet`, those for roles, teams, owners and
-//! access in `access`, and the forms and what they post in `forms`.
+//! access in `access`, those for webhooks in `webhooks`, and the forms and what they post in
+//! `forms`.
 //!
 //! Forms carry a token derived from the session, and the session cookie is `SameSite=Lax`,
 //! so another site cannot make a change in a signed-in person's name.
@@ -40,11 +41,13 @@ use crate::projects;
 use crate::resolve;
 use crate::roles::{self, Permission, Role};
 use crate::signer::Credential;
+use crate::webhooks::Registration;
 
 mod access;
 mod fleet;
 mod forms;
 mod install;
+mod webhooks;
 
 /// The cookie that holds a person's session token.
 const SESSION: &str = "iof_session";
@@ -61,6 +64,7 @@ const FIRST_RETRY_WAIT: std::time::Duration = std::time::Duration::from_millis(5
 pub struct SignIn {
     provider: Provider,
     oidc: Oidc,
+    webhooks: Option<Registration>,
 }
 
 impl SignIn {
@@ -82,7 +86,18 @@ impl SignIn {
 
     /// Sign-in with `provider`, as `oidc` says.
     pub fn new(provider: Provider, oidc: Oidc) -> Self {
-        Self { provider, oidc }
+        Self {
+            provider,
+            oidc,
+            webhooks: Some(Registration { allow_http: false }),
+        }
+    }
+
+    /// What may be registered as a webhook through the pages; `None` when webhooks are
+    /// off. Without this call they are on, for https endpoints.
+    pub fn webhooks(mut self, registration: Option<Registration>) -> Self {
+        self.webhooks = registration;
+        self
     }
 }
 
@@ -123,6 +138,8 @@ pub fn router(
         .route("/ui/change-log", get(change_log_page))
         .merge(access::routes())
         .route("/ui/projects", get(install::projects_page))
+        .route("/ui/webhooks", get(webhooks::webhooks_page))
+        .route("/ui/webhooks/{id}", get(webhooks::deliveries_page))
         .with_state(ui)
 }
 
@@ -234,13 +251,21 @@ fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str
             .iter()
             .map(|(path, label)| format!("<a href=\"{}\">{label}</a> ", session.href(path)))
             .collect();
+            let admin = roles::admin(&session.caller)
+                .and_then(|()| roles::unlimited(&session.caller))
+                .is_ok();
+            let webhooks = if admin {
+                format!("<a href=\"{}\">Webhooks</a> ", session.href("/ui/webhooks"))
+            } else {
+                String::new()
+            };
             let install = if session.caller.install_admin {
                 "<a href=\"/ui/projects\">Projects</a>"
             } else {
                 ""
             };
             format!(
-                "<nav>{links}{install}{}\
+                "<nav>{links}{webhooks}{install}{}\
                  <span class=\"who\">{} ({role}{limited}{own})</span>\
                  <form method=\"post\" action=\"{}\">{}<button>Sign out</button></form></nav>",
                 session.switcher(),
@@ -429,12 +454,13 @@ impl Ui {
             .flat_map(|sign_in| &sign_in.oidc.map)
             .map(|entry| (entry.project().to_owned(), entry.role.clone()))
             .collect();
-        let router = api::router_as(
+        let router = api::router_as_with(
             self.pool.clone(),
             self.restore_on_lift,
             self.clock.clone(),
             mapped_roles,
             session.caller.clone(),
+            self.sign_in.as_ref().and_then(|sign_in| sign_in.webhooks),
         );
         let request = Request::builder().method(method).uri(path);
         let request = match body {

@@ -42,6 +42,36 @@ pub struct Config {
     pub restore_on_lift: bool,
     /// Sign-in to the web UI. Without it, sign-in is off and only keys work (IOF-165).
     pub oidc: Option<Oidc>,
+    /// How webhooks are delivered. Without it, webhooks are off.
+    pub webhooks: Option<Webhooks>,
+}
+
+/// The `[webhooks]` table. See "Turning it on" in `design/webhooks/v1.md`. The operator
+/// sets each value; only `allow_http` has a default, the safe one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Webhooks {
+    /// How long one attempt waits for the receiver's answer.
+    pub timeout: Duration,
+    /// How many times a delivery is tried.
+    pub attempts: u64,
+    /// The wait before the second attempt; each later wait doubles it.
+    pub first_retry: Duration,
+    /// How long a finished delivery stays readable.
+    pub keep: Duration,
+    /// Whether an endpoint may be `http`.
+    pub allow_http: bool,
+}
+
+/// The `[webhooks]` table as written.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WebhooksTable {
+    timeout_seconds: NonZeroU64,
+    attempts: NonZeroU64,
+    first_retry_seconds: NonZeroU64,
+    keep_seconds: NonZeroU64,
+    #[serde(default)]
+    allow_http: bool,
 }
 
 /// The `[oidc]` table: the OIDC provider people sign in to the web UI with (IOF-163), and
@@ -148,6 +178,7 @@ struct File {
     #[serde(default)]
     projects: BTreeMap<String, ProjectTable>,
     oidc: Option<Oidc>,
+    webhooks: Option<WebhooksTable>,
 }
 
 impl Config {
@@ -211,6 +242,13 @@ impl Config {
                 .collect(),
             restore_on_lift: file.restore_on_lift,
             oidc: file.oidc,
+            webhooks: file.webhooks.map(|table| Webhooks {
+                timeout: Duration::from_secs(table.timeout_seconds.get()),
+                attempts: table.attempts.get(),
+                first_retry: Duration::from_secs(table.first_retry_seconds.get()),
+                keep: Duration::from_secs(table.keep_seconds.get()),
+                allow_http: table.allow_http,
+            }),
         })
     }
 }

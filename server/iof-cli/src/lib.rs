@@ -1,6 +1,6 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
 //! the operator API, and makes each call through the `iof-client` crate, so the command,
-//! the crate and the API can't drift: see "Operator API" in `design/server/v1.4.md` and
+//! the crate and the API can't drift: see "Operator API" in `design/server/v1.5.md` and
 //! `design/rust/v1.md`. What a command prints is the route's answer, described by the
 //! server's OpenAPI document (`iof api show`).
 
@@ -72,6 +72,12 @@ pub enum Noun {
     /// List, make and remove teams, and set their members
     #[command(subcommand)]
     Team(TeamVerb),
+    /// Register, change and remove the endpoints IoF tells what it did
+    #[command(subcommand)]
+    Webhook(WebhookVerb),
+    /// See what was sent to a webhook, and what failed
+    #[command(subcommand)]
+    Delivery(DeliveryVerb),
     /// Read the project's change log
     #[command(subcommand, name = "change-log")]
     ChangeLog(ChangeLogVerb),
@@ -386,6 +392,46 @@ pub enum TeamVerb {
         /// Confirm the removal
         #[arg(long)]
         yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum WebhookVerb {
+    /// List every webhook endpoint with the events it gets
+    #[command(after_help = "Example:\n  iof webhook list")]
+    List,
+    /// Register an https endpoint for these events. Its secret is printed once and never
+    /// again. A mistyped event is refused with the list of events
+    #[command(
+        after_help = "Example:\n  iof webhook new https://hooks.example.net/iof flag.killed device.flag_reverted"
+    )]
+    New { url: String, events: Vec<String> },
+    /// Replace an endpoint's URL and events, keeping its secret
+    #[command(
+        after_help = "Example:\n  iof webhook set 1 https://hooks.example.net/iof flag.killed"
+    )]
+    Set {
+        id: i64,
+        url: String,
+        events: Vec<String>,
+    },
+    /// Remove an endpoint with its secret and its deliveries
+    #[command(after_help = "Example:\n  iof webhook remove 1 --yes")]
+    Remove {
+        id: i64,
+        /// Confirm the removal
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum DeliveryVerb {
+    /// List an endpoint's latest deliveries, newest first
+    #[command(after_help = "Example:\n  iof delivery list 1")]
+    List {
+        /// The webhook's ID
+        webhook: i64,
     },
 }
 
@@ -719,6 +765,25 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
                 Ok(None)
             }
         },
+        Noun::Webhook(verb) => match verb {
+            WebhookVerb::List => printed(client.webhooks().await?),
+            WebhookVerb::New { url, events } => printed(client.create_webhook(url, events).await?),
+            WebhookVerb::Set { id, url, events } => {
+                client.set_webhook(*id, url, events).await?;
+                Ok(None)
+            }
+            WebhookVerb::Remove { id, yes } => {
+                confirmed(
+                    *yes,
+                    format!("removes webhook {id} with its secret and its deliveries"),
+                )?;
+                client.remove_webhook(*id).await?;
+                Ok(None)
+            }
+        },
+        Noun::Delivery(DeliveryVerb::List { webhook }) => {
+            printed(client.webhook_deliveries(*webhook).await?)
+        }
         Noun::ChangeLog(ChangeLogVerb::Show) => printed(client.change_log().await?),
         Noun::Project(verb) => match verb {
             ProjectVerb::List => printed(client.projects().await?),

@@ -8,10 +8,10 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
 use iof_client::{
-    Access, ChangeLog, Client, CreatedKey, Device, DeviceFlag, Devices, Entry, Error,
+    Access, ChangeLog, Client, CreatedKey, Delivery, Device, DeviceFlag, Devices, Entry, Error,
     FirmwareLimit, Flag, FlagDetail, Flags, Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits,
     ListedLimits, Member, Owner, Party, PartyKind, People, Person, Project, Refusal, Retried, Role,
-    RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, Team, TeamLink, Teams,
+    RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, Team, TeamLink, Teams, Webhook,
 };
 use iof_server::roles;
 use iof_server::{api, database, keys};
@@ -1234,4 +1234,62 @@ fn a_project_name_no_header_can_carry_is_refused_before_any_call() {
     let refused = client("http://127.0.0.1:1", "key").in_project("a\nb");
 
     assert!(matches!(refused, Err(Error::InvalidRequest(_))));
+}
+
+#[tokio::test]
+async fn webhooks_are_registered_changed_listed_and_removed_through_the_client() {
+    let server = Server::start().await;
+    let client = &server.client;
+
+    let made = client
+        .create_webhook("https://hooks.example/a", &["flag.killed".to_owned()])
+        .await
+        .unwrap();
+    client
+        .set_webhook(
+            made.id,
+            "https://hooks.example/b",
+            &["flag.created".to_owned()],
+        )
+        .await
+        .unwrap();
+    client.create_flag("dark-mode", "").await.unwrap();
+    let listed = client.webhooks().await.unwrap();
+    let deliveries = client.webhook_deliveries(made.id).await.unwrap().deliveries;
+    client.remove_webhook(made.id).await.unwrap();
+
+    assert!(made.secret.starts_with("whsec_"));
+    assert_eq!(made.events, ["flag.killed"]);
+    assert_eq!(
+        listed.webhooks,
+        [Webhook {
+            id: made.id,
+            url: "https://hooks.example/b".to_owned(),
+            events: vec!["flag.created".to_owned()],
+            created_at: NOW,
+        }]
+    );
+    assert!(deliveries[0].event_id.starts_with("evt_"));
+    assert_eq!(
+        deliveries,
+        [Delivery {
+            event_id: deliveries[0].event_id.clone(),
+            event_type: "flag.created".to_owned(),
+            state: "pending".to_owned(),
+            attempts: 0,
+            created_at: NOW,
+            last_attempt_at: None,
+            next_attempt_at: Some(NOW),
+            response_status: None,
+            error: None,
+        }]
+    );
+    assert_eq!(client.webhooks().await.unwrap().webhooks, []);
+    assert_eq!(
+        client.webhook_deliveries(made.id).await.map(|_| ()),
+        Err(Error::NotFound(format!(
+            "no webhook has the ID {}",
+            made.id
+        )))
+    );
 }

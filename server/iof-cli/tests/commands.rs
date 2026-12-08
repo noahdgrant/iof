@@ -1183,3 +1183,116 @@ fn an_install_admin_key_takes_no_limits() {
         "iof: an install admin key has no limits, so it takes no --group or --own-flags\n"
     );
 }
+
+#[test]
+fn webhook_commands_register_change_list_and_remove_an_endpoint() {
+    let server = Server::start();
+
+    let made = server.ok(&["webhook", "new", "https://hooks.example/a", "flag.killed"]);
+    server.ok(&[
+        "webhook",
+        "set",
+        "1",
+        "https://hooks.example/b",
+        "flag.created",
+        "flag.killed",
+    ]);
+    server.ok(&["flag", "new", "dark-mode"]);
+
+    assert!(made["secret"].as_str().unwrap().starts_with("whsec_"));
+    assert_eq!(
+        server.ok(&["webhook", "list"]),
+        json!({"webhooks": [{
+            "id": 1,
+            "url": "https://hooks.example/b",
+            "events": ["flag.created", "flag.killed"],
+            "created_at": NOW,
+        }]})
+    );
+    let deliveries = server.ok(&["delivery", "list", "1"]);
+    assert_eq!(deliveries["deliveries"][0]["type"], "flag.created");
+    assert_eq!(deliveries["deliveries"][0]["state"], "pending");
+
+    let kept = server.iof(&["webhook", "remove", "1"]);
+    assert_eq!(kept.status.code(), Some(2));
+    assert_eq!(
+        stderr(&kept),
+        "iof: this removes webhook 1 with its secret and its deliveries; run it again with \
+         --yes to do it\n"
+    );
+    assert_eq!(server.ok(&["webhook", "remove", "1", "--yes"]), Value::Null);
+    assert_eq!(server.ok(&["webhook", "list"]), json!({"webhooks": []}));
+}
+
+#[test]
+fn a_webhook_the_server_refuses_exits_1_with_its_reason() {
+    let server = Server::start();
+
+    let refused = server.iof(&["webhook", "new", "http://hooks.example/a", "flag.killed"]);
+
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(
+        stderr(&refused).contains("this server takes only https endpoints"),
+        "{}",
+        stderr(&refused)
+    );
+}
+
+#[test]
+fn delivery_list_shows_what_was_delivered_and_what_failed() {
+    let server = Server::start();
+    server.runtime.block_on(async {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let receiver = format!("http://{}", listener.local_addr().unwrap());
+        let routes = axum::Router::new().route("/up", axum::routing::post(|| async {}));
+        tokio::spawn(async move { axum::serve(listener, routes).await });
+        let mut connection = server.pool.acquire().await.unwrap();
+        // The receiver is local, so it is http: registered as a server that allows it would.
+        for path in ["up", "gone"] {
+            iof_server::webhooks::create(
+                &mut connection,
+                "default",
+                &format!("{receiver}/{path}"),
+                &["flag.created".to_owned()],
+                iof_server::webhooks::Registration { allow_http: true },
+                NOW,
+            )
+            .await
+            .unwrap();
+        }
+    });
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.runtime.block_on(async {
+        let settings = iof_server::config::Webhooks {
+            timeout: std::time::Duration::from_secs(60),
+            attempts: 1,
+            first_retry: std::time::Duration::from_secs(1),
+            keep: std::time::Duration::from_secs(3600),
+            allow_http: true,
+        };
+        let dispatcher = iof_server::webhooks::delivery::Dispatcher::new(
+            server.pool.clone(),
+            settings,
+            Arc::new(|| NOW),
+        )
+        .unwrap();
+        Arc::new(dispatcher).deliver_due().await;
+    });
+
+    let delivered = server.ok(&["delivery", "list", "1"]);
+    let failed = server.ok(&["delivery", "list", "2"]);
+
+    let shown = |listed: &Value| {
+        let delivery = &listed["deliveries"][0];
+        (
+            delivery["state"].clone(),
+            delivery["attempts"].clone(),
+            delivery["response_status"].clone(),
+        )
+    };
+    assert_eq!(
+        shown(&delivered),
+        (json!("delivered"), json!(1), json!(200))
+    );
+    assert_eq!(shown(&failed), (json!("failed"), json!(1), json!(404)));
+}

@@ -1,7 +1,7 @@
 //! A client for the operator API of an IoF server (IOF-157): flags and their owners, groups,
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
-//! roles and teams (`design/roles/v1.2.md`), and the change log. Each method is one route of the API, as "Operator API" in
-//! `design/server/v1.4.md` lists them, and answers with that route's answer or the API's
+//! roles and teams (`design/roles/v1.3.md`), webhooks (`design/webhooks/v1.md`), and the change log. Each method is one route of the API, as "Operator API" in
+//! `design/server/v1.5.md` lists them, and answers with that route's answer or the API's
 //! error as a Rust type. The `iof` command makes every call through it (IOF-44).
 //!
 //! A call acts in the key's own project, or in the one [`Client::in_project`] names
@@ -534,6 +534,55 @@ pub struct Keys {
     pub keys: Vec<Key>,
 }
 
+/// A webhook endpoint, without its secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Webhook {
+    pub id: i64,
+    pub url: String,
+    /// The events it gets, such as `flag.killed`.
+    pub events: Vec<String>,
+    pub created_at: i64,
+}
+
+/// A new webhook endpoint with its secret, which the server never shows again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatedWebhook {
+    pub id: i64,
+    pub url: String,
+    pub events: Vec<String>,
+    pub created_at: i64,
+    /// What verifies each delivery's signature.
+    pub secret: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Webhooks {
+    pub webhooks: Vec<Webhook>,
+}
+
+/// One event's delivery to one endpoint.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Delivery {
+    pub event_id: String,
+    #[serde(rename = "type")]
+    pub event_type: String,
+    /// `pending`, `delivered` or `failed`.
+    pub state: String,
+    pub attempts: i64,
+    pub created_at: i64,
+    pub last_attempt_at: Option<i64>,
+    pub next_attempt_at: Option<i64>,
+    /// The status the receiver last answered.
+    pub response_status: Option<i64>,
+    /// Why the last attempt failed.
+    pub error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deliveries {
+    pub deliveries: Vec<Delivery>,
+}
+
 /// A key, without its token, which the server does not keep.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Key {
@@ -936,6 +985,45 @@ impl Client {
             Method::PUT,
             &["teams", &id.to_string(), "members"],
             Some(body),
+        )
+        .await
+    }
+
+    /// Lists the project's webhook endpoints, as an admin.
+    pub async fn webhooks(&self) -> Result<Webhooks, Error> {
+        self.answer(Method::GET, &["webhooks"], None).await
+    }
+
+    /// Registers an endpoint for these events. The answer holds its secret, which the
+    /// server never shows again.
+    pub async fn create_webhook(
+        &self,
+        url: &str,
+        events: &[String],
+    ) -> Result<CreatedWebhook, Error> {
+        let body = json!({"url": url, "events": events});
+        self.answer(Method::POST, &["webhooks"], Some(body)).await
+    }
+
+    /// Replaces an endpoint's URL and events, keeping its secret.
+    pub async fn set_webhook(&self, id: i64, url: &str, events: &[String]) -> Result<(), Error> {
+        let body = json!({"url": url, "events": events});
+        self.done(Method::PUT, &["webhooks", &id.to_string()], Some(body))
+            .await
+    }
+
+    /// Removes an endpoint with its deliveries.
+    pub async fn remove_webhook(&self, id: i64) -> Result<(), Error> {
+        self.done(Method::DELETE, &["webhooks", &id.to_string()], None)
+            .await
+    }
+
+    /// Lists an endpoint's latest deliveries, newest first.
+    pub async fn webhook_deliveries(&self, id: i64) -> Result<Deliveries, Error> {
+        self.answer(
+            Method::GET,
+            &["webhooks", &id.to_string(), "deliveries"],
+            None,
         )
         .await
     }

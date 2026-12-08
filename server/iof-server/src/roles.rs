@@ -1,6 +1,6 @@
 //! Permissions, roles and the two limits on a caller (IOF-68, IOF-158 to IOF-162, IOF-171
 //! to IOF-175): what a caller may do, for which devices and on which flags. See
-//! `design/roles/v1.2.md`, "Permissions and roles", "Each route" and "Refusals".
+//! `design/roles/v1.3.md`, "Permissions and roles", "Each route" and "Refusals".
 //!
 //! Each check returns the refusal sentence, which names what was needed and what the
 //! caller has. A check of a permission or a group runs before the route reads what it
@@ -471,6 +471,15 @@ pub fn install_admin(caller: &Caller) -> Result<(), String> {
         "this needs an install admin, and {} is not one",
         caller.called()
     ))
+}
+
+/// Refuses a caller whose role is not admin, for what only a project's admins do and no
+/// permission grants (IOF-216).
+pub fn admin(caller: &Caller) -> Result<(), String> {
+    if caller.role == Some(Role::Admin) {
+        return Ok(());
+    }
+    Err(lacking(caller, "the admin role"))
 }
 
 /// Refuses a caller limited to groups.

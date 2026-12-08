@@ -117,7 +117,7 @@ sudo chmod 640 /etc/iof/iof.toml
 | `max_body_bytes` | The largest request the server accepts; larger ones get 413. A check-in carries one report in base64, a third larger than the report, so set it above that for the largest report your firmware sends. The firmware developer knows how large that can be. |
 | `request_timeout_seconds` | How long the server waits for a request, from the TLS handshake to its answer; slower ones get 408. Allow for the slowest network between a connector and the server, and for the signer. |
 | `rate_limit_requests`, `rate_limit_window_seconds` | Each peer address (an IPv6 /64 counts as one) may make this many requests in each window; the rest get 429. A connector is one peer for all its devices, so allow the most check-ins one connector makes in a window, with room to spare. A connector tries a refused check-in again later. |
-| `[signer]` | `kind = "file"` with the key's `path` and its `key_id`, as above. Or `kind = "service"` with `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, for a signing service you run; the [server design](../design/server/v1.4.md) gives the service's two calls. |
+| `[signer]` | `kind = "file"` with the key's `path` and its `key_id`, as above. Or `kind = "service"` with `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, for a signing service you run; the [server design](../design/server/v1.5.md) gives the service's two calls. |
 | `restore_on_lift` | Optional. When a kill is lifted, IoF deletes the flag's settings, so it stays off until an operator sets it again. `true` keeps them instead. |
 | `[oidc]` | Optional. Sign-in to the web UI at `/ui` through your OIDC identity provider; without it, sign-in is off and keys still work. Register IoF with the provider as a confidential client whose redirect URL is this server's `/ui/callback`, then set `issuer` (https), `client_id`, `client_secret_file` (a file only its owner can read, holding the client secret), `redirect_url` and `session_seconds`, how long a sign-in lasts. To give people their role from the provider's groups, set `groups_claim` to the ID token claim that lists them and add `[[oidc.map]]` entries with `provider_group`, `role` (a built-in or custom role) and, to limit it, `groups` or `own_flags = true`, and `project` for a [project](#projects) other than `default`; in each project, the first entry that matches wins. Otherwise an admin sets each person's role with `iof person set`. The [web UI design](../design/ui/v1.md) has the details. |
 
@@ -131,7 +131,7 @@ export IOF_KEY
 echo "$IOF_KEY"
 ```
 
-`init` refuses to make a second admin key while one for every device is live. Make more, one per person, with `iof key new <name> <role>`: `viewer` reads, `operator` changes flags and their settings, `admin` has every permission, and `iof role new` makes others. Add `--group <group>` to limit a key to that group's devices, and `--own-flags` to limit it to changing the flags it owns. The [roles design](../design/roles/v1.2.md) says what each permission and limit allows.
+`init` refuses to make a second admin key while one for every device is live. Make more, one per person, with `iof key new <name> <role>`: `viewer` reads, `operator` changes flags and their settings, `admin` has every permission, and `iof role new` makes others. Add `--group <group>` to limit a key to that group's devices, and `--own-flags` to limit it to changing the flags it owns. The [roles design](../design/roles/v1.3.md) says what each permission and limit allows.
 
 ## 7. Start the server
 
@@ -211,6 +211,10 @@ key_id = 1
 ```
 
 The [projects design](../design/projects/v1.md) says what belongs to a project and what belongs to the install.
+
+## Webhooks
+
+IoF can call a URL of yours when something happens, once the configuration has a `[webhooks]` table. The [webhooks guide](webhooks.md) turns them on.
 
 ## Back up and upgrade
 

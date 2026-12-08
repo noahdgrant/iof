@@ -34,6 +34,8 @@ use crate::keys::{self, Caller, Kind};
 use crate::roles::Role;
 use crate::sets::{self, CheckInError};
 use crate::signer::{Signer, Signers};
+use crate::webhooks::Registration;
+use crate::webhooks::delivery::Dispatcher;
 
 /// What the routes share: the database and each project's signer.
 ///
@@ -44,6 +46,7 @@ pub struct App {
     database: SqlitePool,
     signers: Signers,
     mapped_roles: Vec<(String, Role)>,
+    webhooks: Option<Registration>,
 }
 
 impl App {
@@ -53,7 +56,15 @@ impl App {
             database,
             signers: Signers::new(signer),
             mapped_roles: Vec::new(),
+            webhooks: Some(Registration { allow_http: false }),
         }
+    }
+
+    /// What may be registered as a webhook; `None` when webhooks are off. Without this
+    /// call they are on, for https endpoints.
+    pub fn webhooks(mut self, registration: Option<Registration>) -> Self {
+        self.webhooks = registration;
+        self
     }
 
     /// Gives another project its signer. A key another project has is refused (IOF-190).
@@ -74,11 +85,12 @@ impl App {
 /// API's routes take an operator key, so a connector key is refused on each of them
 /// (IOF-120). Lifting a kill follows `restore_on_lift`.
 pub fn routes(app: Arc<App>, restore_on_lift: bool) -> Router {
-    let operator = crate::api::router(
+    let operator = crate::api::router_with(
         app.database.clone(),
         restore_on_lift,
         Arc::new(crate::api::system_time),
         app.mapped_roles.clone(),
+        app.webhooks,
     );
     Router::new()
         .route(
@@ -332,10 +344,16 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             Ok((project, signer))
         })
         .collect::<Result<Vec<_>, String>>()?;
+    let registration = config.webhooks.map(|webhooks| Registration {
+        allow_http: webhooks.allow_http,
+    });
     let sign_in = config
         .oidc
         .as_ref()
-        .map(|oidc| crate::ui::SignIn::open(oidc, config.request_timeout).map(Arc::new))
+        .map(|oidc| {
+            crate::ui::SignIn::open(oidc, config.request_timeout)
+                .map(|sign_in| Arc::new(sign_in.webhooks(registration)))
+        })
         .transpose()?;
     let pool = crate::database::pool(&config.database).await?;
     let ui = crate::ui::router(
@@ -350,7 +368,19 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         .flat_map(|oidc| &oidc.map)
         .map(|entry| (entry.project().to_owned(), entry.role.clone()))
         .collect();
-    let mut app = App::new(pool, signer).mapped_roles(mapped_roles);
+    let dispatcher = match config.webhooks {
+        Some(settings) => {
+            let clock = Arc::new(crate::api::system_time);
+            Some(Arc::new(Dispatcher::new(pool.clone(), settings, clock)?))
+        }
+        None => {
+            warn_of_unsent_webhooks(&pool).await?;
+            None
+        }
+    };
+    let mut app = App::new(pool, signer)
+        .mapped_roles(mapped_roles)
+        .webhooks(registration);
     for (project, signer) in project_signers {
         app = app.project_signer(project, signer)?;
     }
@@ -373,6 +403,9 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         .http_builder()
         .http1()
         .header_read_timeout(config.request_timeout);
+    if let Some(dispatcher) = dispatcher {
+        tokio::spawn(dispatcher.run());
+    }
     let served = match tls {
         Some(tls) => {
             let acceptor = RustlsAcceptor::new(tls).handshake_timeout(config.request_timeout);
@@ -385,6 +418,21 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         }
     };
     served.map_err(|error| format!("stopped serving on {address}: {error}"))
+}
+
+/// Says so when endpoints are registered and nothing will send to them.
+async fn warn_of_unsent_webhooks(pool: &SqlitePool) -> Result<(), String> {
+    let registered: i64 = sqlx::query_scalar("SELECT count(*) FROM webhooks")
+        .fetch_one(pool)
+        .await
+        .map_err(|error| format!("cannot read the webhooks: {error}"))?;
+    if registered > 0 {
+        eprintln!(
+            "iof-server: {registered} webhook endpoints are registered and the configuration \
+             has no [webhooks] table: their events are queued and not sent"
+        );
+    }
+    Ok(())
 }
 
 /// Reads the operator's certificate chain and private key, both PEM files.
@@ -442,6 +490,7 @@ mod tests {
             project_signers: Default::default(),
             restore_on_lift: false,
             oidc: None,
+            webhooks: None,
         }
     }
 

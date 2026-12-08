@@ -1375,6 +1375,11 @@ async fn the_document_describes_every_route_in_the_design() {
             "DELETE /v1/teams/1",
             "PUT /v1/teams/1",
             "PUT /v1/teams/1/members",
+            "GET /v1/webhooks",
+            "POST /v1/webhooks",
+            "DELETE /v1/webhooks/1",
+            "PUT /v1/webhooks/1",
+            "GET /v1/webhooks/1/deliveries",
         ]
     );
 }
@@ -1418,7 +1423,7 @@ async fn the_document_is_served_to_an_operator() {
 }
 
 // Roles and group scope: IOF-233, IOF-120, IOF-158 to IOF-162. See "Each route" in
-// design/roles/v1.2.md.
+// design/roles/v1.3.md.
 
 /// The callers the role table calls each route with, and the letter that stands for each:
 /// viewer, operator and admin for every device, the same limited to the group "lab", and
@@ -1503,6 +1508,13 @@ async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) 
         Method::POST,
         "/v1/teams",
         Some(json!({"name": "radio"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::POST,
+        "/v1/webhooks",
+        Some(json!({"url": "https://hooks.example.net", "events": ["flag.killed"]})),
         StatusCode::CREATED,
     )
     .await;
@@ -1767,6 +1779,35 @@ fn role_table() -> Vec<(
             "/v1/teams/{id}/members",
             "/v1/teams/1/members",
             Some(json!({"members": []})),
+            "A",
+        ),
+        (Method::GET, "/v1/webhooks", "/v1/webhooks", None, "A"),
+        (
+            Method::POST,
+            "/v1/webhooks",
+            "/v1/webhooks",
+            Some(json!({"url": "https://hooks.example.net/new", "events": ["flag.killed"]})),
+            "A",
+        ),
+        (
+            Method::PUT,
+            "/v1/webhooks/{id}",
+            "/v1/webhooks/1",
+            Some(json!({"url": "https://hooks.example.net", "events": ["flag.killed"]})),
+            "A",
+        ),
+        (
+            Method::DELETE,
+            "/v1/webhooks/{id}",
+            "/v1/webhooks/1",
+            None,
+            "A",
+        ),
+        (
+            Method::GET,
+            "/v1/webhooks/{id}/deliveries",
+            "/v1/webhooks/1/deliveries",
+            None,
             "A",
         ),
         (Method::GET, "/v1/keys", "/v1/keys", None, "Aa"),
@@ -2673,7 +2714,7 @@ fn the_check_finds_an_answer_that_does_not_fit() {
     );
 }
 
-// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.2.md.
+// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.3.md.
 
 /// The permission each row of the role table needs, or `None` where any role may call it.
 fn needs(method: &Method, route: &str) -> Option<&'static str> {
@@ -2707,11 +2748,13 @@ fn needs(method: &Method, route: &str) -> Option<&'static str> {
         "/v1/people" | "/v1/people/{id}/access" => "people.manage",
         "/v1/roles" | "/v1/roles/{name}" => "roles.manage",
         "/v1/teams" | "/v1/teams/{id}" | "/v1/teams/{id}/members" => "teams.manage",
+        // No permission reaches these: they need the admin role itself (IOF-216).
+        "/v1/webhooks" | "/v1/webhooks/{id}" | "/v1/webhooks/{id}/deliveries" => "admin role",
         other => panic!("no permission listed for {other}"),
     })
 }
 
-/// Every permission, as design/roles/v1.2.md lists them.
+/// Every permission, as design/roles/v1.3.md lists them.
 const PERMISSIONS: [&str; 17] = [
     "devices.read",
     "change-log.read",
