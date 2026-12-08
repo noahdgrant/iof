@@ -4,13 +4,21 @@
 # two units' entries land apart and merge. A Markdown link sorts by its text, where a
 # reader looks for it. Blank lines are not entries, nor is a table's header. Each file given must mark a list. scripts/test-check-sorted-lists.sh tests it.
 #
-#   scripts/check-sorted-lists.sh <file>...
+# With --paths each file is a list of patterns, such as a part's paths file, and needs no
+# marks: comment lines at the top only, then one entry a line in byte order, as written.
+#
+#   scripts/check-sorted-lists.sh [--paths] <file>...
 #
 # Exits 0 when every list is sorted, and 1 otherwise, naming the first line out of place.
 set -euo pipefail
+paths=0
+if [ "${1:-}" = --paths ]; then
+  paths=1
+  shift
+fi
 status=0
 for file in "$@"; do
-  LC_ALL=C awk -v file="$file" '
+  LC_ALL=C awk -v file="$file" -v paths="$paths" '
     function fail(message) { print message > "/dev/stderr"; failed = 1; exit 1 }
     # The line as it renders: each [text](target) reduced to its text.
     function rendered(line,    link) {
@@ -20,17 +28,23 @@ for file in "$@"; do
       }
       return line
     }
+    function entry(key) {
+      if (last != "" && key < last) fail(file ":" NR ": \047" $0 "\047 sorts before the entry above it")
+      last = key
+    }
+    paths && !entries && /^#/ { next }
+    paths && /^(#|[ \t]*$)/ { fail(file ":" NR ": only the comments at the top, then one pattern a line") }
+    paths { entries++; entry($0 ""); next }
     /sorted:start/ { listing = 1; lists++; last = ""; next }
     /sorted:end/ { listing = 0; next }
     !listing || /^[ \t]*$/ { next }
     /^\|[-| :]+\|$/ { last = ""; next }
     /^\|/ && !table[lists]++ { next }
     # Appending "" compares the two as strings, never as numbers.
-    { key = rendered($0) "" }
-    last != "" && key < last { fail(file ":" NR ": \047" $0 "\047 sorts before the entry above it") }
-    { last = key }
+    { entry(rendered($0) "") }
     END {
       if (failed) exit 1
+      if (paths) exit 0
       if (!lists) fail(file ": no list marked sorted:start")
       if (listing) fail(file ": a list has no sorted:end")
     }

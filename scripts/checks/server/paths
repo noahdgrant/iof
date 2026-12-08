@@ -1,7 +1,8 @@
-^server/
-^protocol/
+# The server and its design. The evals of the skills that use iof are
+# server/iof-cli/tests/skills.rs.
 ^design/server/
-^scripts/test-check-licences\.sh$
+^protocol/
 ^scripts/(test-)?publish-dry-run\.sh$
-# The evals of the skills that use iof (server/iof-cli/tests/skills.rs).
+^scripts/test-check-licences\.sh$
+^server/
 ^skills/

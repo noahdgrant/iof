@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # The C agent core: no Zephyr in it, its calls as the newest protocol design lists
-# them, then a plain build and test on Linux.
+# them, then a plain build and test on Linux, of the agent and of the samples that name this
+# part (scripts/checks/lib.sh).
 set -euo pipefail
 scripts/test-check-core-no-zephyr.sh
 scripts/check-core-no-zephyr.sh agent/core
@@ -8,20 +9,29 @@ scripts/test-check-core-calls.sh
 scripts/check-core-calls.sh
 # The directories agent/CMakeLists.txt adds stay sorted.
 scripts/check-sorted-lists.sh agent/CMakeLists.txt
+# A new sample's host tests run here with no edit to this script.
+scripts/test-check-samples.sh
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
-# The agent, then the bare metal and FreeRTOS samples' signature checks, projects of their
-# own: agent/ builds with nothing from samples/.
-for source in agent samples/baremetal/serial/test samples/freertos/serial/test; do
-  cmake -S "$source" -B "$build/$source" -DCMAKE_BUILD_TYPE=Debug
+cmake -S agent -B "$build/agent" -DCMAKE_BUILD_TYPE=Debug
+cmake --build "$build/agent"
+CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build/agent" --target test
+# Each sample's host tests, a project of their own (agent/ builds with nothing from
+# samples/), with the zcbor the agent's build fetched. A project may add agent/ without
+# building its tests, so only the tests named sample_ run.
+for project in samples/*/*/test/CMakeLists.txt; do
+  [ -f "$project" ] || continue
+  source=${project%/CMakeLists.txt}
+  sample=${source%/test}
+  if [ ! -f "$sample/check-paths" ]; then
+    echo "$sample: a host-test project and no check-paths file (scripts/checks/lib.sh)" >&2
+    exit 1
+  fi
+  grep -q '^core ' "$sample/check-paths" || continue
+  cmake -S "$source" -B "$build/$source" -DCMAKE_BUILD_TYPE=Debug \
+    -DFETCHCONTENT_SOURCE_DIR_ZCBOR="$build/agent/_deps/zcbor-src"
   cmake --build "$build/$source"
-  CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build/$source" --target test
+  ctest --test-dir "$build/$source" --output-on-failure --no-tests=error -R '^sample_'
 done
-# The ThreadX sample's host tests, a project of their own (samples/threadx/serial/test),
-# with the zcbor the agent's build fetched.
-cmake -S samples/threadx/serial/test -B "$build/sample-threadx" -DCMAKE_BUILD_TYPE=Debug \
-  -DFETCHCONTENT_SOURCE_DIR_ZCBOR="$build/agent/_deps/zcbor-src"
-cmake --build "$build/sample-threadx"
-(cd "$build/sample-threadx" && ctest --output-on-failure --no-tests=error -R '^sample_threadx_')
 # The agent on NuttX's simulator, with mbedTLS checking signatures.
 scripts/test-nuttx.sh

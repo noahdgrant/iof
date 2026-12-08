@@ -1,4 +1,4 @@
 ^protocol/
 ^scripts/(test-)?check-schema\.sh$
-^scripts/signed-vectors\.py$
 ^scripts/requirements\.txt$
+^scripts/signed-vectors\.py$

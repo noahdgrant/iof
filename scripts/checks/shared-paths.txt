@@ -7,6 +7,7 @@
 # How the checks run and how they are chosen.
 all ^\.github/workflows/
 all ^\.nightshift/check$
+all ^samples/[^/]+/[^/]+/check-paths$
 all ^scripts/check\.sh$
 all ^scripts/checks/
 all ^scripts/(test-)?changed-parts\.sh$
