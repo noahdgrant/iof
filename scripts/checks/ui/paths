@@ -1,0 +1,3 @@
+# The web UI's pages, and the browser tests of them with their configuration.
+^server/iof-server/src/ui(\.rs$|/)
+^tests/ui/

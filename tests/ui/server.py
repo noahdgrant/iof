@@ -1,0 +1,148 @@
+"""A real iof-server for one test, over HTTPS with its own database, certificates and test
+signing key, and the calls that seed it: the operator API with an admin key, and the
+check-in call as a connector makes it."""
+import base64
+import json
+import os
+import pathlib
+import ssl
+import subprocess
+import threading
+import urllib.parse
+import urllib.request
+
+import cbor2
+
+import certificates
+from provider import CLIENT_ID, CLIENT_SECRET, REDIRECT_URL, Provider
+
+REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
+# The key pair the protocol's test vectors are signed with, never one a device trusts.
+SIGNING_KEY = REPOSITORY / "protocol/vectors/keys/key-1-private.pem"
+# The values a report gives for a flag's state and why it reverted (protocol/iof.cddl).
+ON_TRIAL, CONFIRMED, REVERTED = 1, 2, 3
+RESET = 1
+
+
+def _secret(path, content):
+    """A file only its owner can read, as the server requires of a secret."""
+    path.touch(mode=0o600)
+    path.write_bytes(content)
+
+
+class Server:
+    def __init__(self, directory):
+        program = os.environ.get("IOF_SERVER")
+        if not program:
+            raise RuntimeError("IOF_SERVER names no iof-server; run the tests with scripts/check.sh ui")
+        certificates.make(directory)
+        self.provider = Provider(directory)
+        _secret(directory / "client-secret", CLIENT_SECRET.encode())
+        _secret(directory / "signing-key.pem", SIGNING_KEY.read_bytes())
+        config = directory / "iof.toml"
+        # A JSON string is also a TOML string.
+        quoted = json.dumps
+        config.write_text(
+            f"""
+listen = "127.0.0.1:0"
+database = {quoted(str(directory / "iof.db"))}
+max_body_bytes = 65536
+request_timeout_seconds = 30
+rate_limit_requests = 100000
+rate_limit_window_seconds = 60
+tls_cert = {quoted(str(directory / "tls.pem"))}
+tls_key = {quoted(str(directory / "tls.key"))}
+
+[signer]
+kind = "file"
+path = {quoted(str(directory / "signing-key.pem"))}
+key_id = 1
+
+[oidc]
+issuer = {quoted(self.provider.issuer)}
+client_id = {quoted(CLIENT_ID)}
+client_secret_file = {quoted(str(directory / "client-secret"))}
+redirect_url = {quoted(REDIRECT_URL)}
+session_seconds = 3600
+groups_claim = "groups"
+
+[[oidc.map]]
+provider_group = "iof-admins"
+role = "admin"
+
+[[oidc.map]]
+provider_group = "iof-viewers"
+role = "viewer"
+"""
+        )
+        self.admin_key = subprocess.run(
+            [program, "init", config, "seed"], check=True, capture_output=True, text=True
+        ).stdout.strip()
+        self._tls = ssl.create_default_context(cafile=directory / "ca.pem")
+        self._connector_key = None
+        # The server trusts the test's authority for its calls to the provider.
+        environment = {**os.environ, "SSL_CERT_FILE": str(directory / "ca.pem")}
+        self._process = subprocess.Popen(
+            [program, "serve", config], env=environment, stderr=subprocess.PIPE, text=True
+        )
+        self.log = []
+        self.url = self._serving()
+        self.provider.callback = f"{self.url}/ui/callback"
+        # The server logs each request, and stops if nothing reads the pipe.
+        self._drain = threading.Thread(target=lambda: self.log.extend(self._process.stderr), daemon=True)
+        self._drain.start()
+
+    def _serving(self):
+        for line in self._process.stderr:
+            self.log.append(line)
+            if line.startswith("iof-server: serving "):
+                return line.split()[-1]
+        raise RuntimeError("iof-server did not start:\n" + "".join(self.log))
+
+    def close(self):
+        self._process.terminate()
+        self._process.wait()
+        self._drain.join()
+        self.provider.close()
+
+    def api(self, method, path, body=None, key=None):
+        """Calls the API, with the admin key when no other is given."""
+        request = urllib.request.Request(
+            self.url + path,
+            method=method,
+            data=None if body is None else json.dumps(body).encode(),
+            headers={
+                "Authorization": f"Bearer {key or self.admin_key}",
+                "Content-Type": "application/json",
+            },
+        )
+        with urllib.request.urlopen(request, context=self._tls, timeout=30) as response:
+            content = response.read()
+        return json.loads(content) if content else None
+
+    def check_in(self, device, declared, states):
+        """Checks `device` in with a full report: the flags it declares, and the state of
+        each flag in `states`, a name to a state value."""
+        if self._connector_key is None:
+            made = self.api("POST", "/v1/keys", {"name": "gateway", "kind": "connector"})
+            self._connector_key = made["key"]
+        reported = []
+        for name, state in states.items():
+            entry = {0: name, 1: state}
+            if state == REVERTED:
+                entry |= {3: RESET, 4: 1}
+            reported.append(entry)
+        report = {
+            0: [1, 0],
+            1: device,
+            2: 1,
+            4: {0: "1.4.0", 1: "rev-b", 2: [[name, False] for name in declared]},
+            5: reported,
+            7: [1],
+        }
+        self.api(
+            "POST",
+            f"/connector/v1/devices/{urllib.parse.quote(device, safe='')}/check-ins",
+            {"report": base64.b64encode(cbor2.dumps(report)).decode()},
+            key=self._connector_key,
+        )
