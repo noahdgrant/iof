@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Guides · IoF{% endblock %}
+{% block content %}
+<h1>Guides</h1>
+<ul>
+  {% for page in section.pages %}
+  <li><a href="{{ page.permalink }}">{{ page.title }}</a></li>
+  {% endfor %}
+</ul>
+{% endblock %}

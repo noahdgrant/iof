@@ -1,0 +1,9 @@
+# The website's settings. scripts/build-site.sh builds it; site/README.md says how.
+base_url = "https://noahdgrant.github.io/iof"
+title = "IoF (Internet of Flags)"
+description = "Feature flags for IoT devices."
+default_language = "en"
+
+[extra]
+# Where a link to a file that is not a page of the site goes.
+repository = "https://github.com/noahdgrant/iof"

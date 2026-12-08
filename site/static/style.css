@@ -1,0 +1,52 @@
+/* The colours of the logo (docs/assets/NOTICE.md). */
+:root {
+  color-scheme: light dark;
+  --background: #ffffff;
+  --text: #1c1d20;
+  --quiet: #3d5170;
+  --link: #0b7048;
+  --line: #d6d9de;
+  --code: #f6f4ef;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --background: #151618;
+    --text: #d6d9de;
+    --quiet: #aab3bd;
+    --link: #19c37d;
+    --line: #3d5170;
+    --code: #24354f;
+  }
+}
+body {
+  margin: 0 auto;
+  max-width: 48rem;
+  padding: 0 1rem;
+  background: var(--background);
+  color: var(--text);
+  font: 1rem/1.6 system-ui, sans-serif;
+  overflow-wrap: break-word;
+}
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 1rem 0;
+  border-bottom: 3px solid #19c37d;
+}
+header img { display: block; height: 40px; width: auto; aspect-ratio: 281 / 128; }
+nav { display: flex; gap: 1.25rem; }
+a { color: var(--link); }
+h1, h2, h3 { line-height: 1.25; }
+img { max-width: 100%; height: auto; }
+pre, code { background: var(--code); border-radius: 4px; font-family: ui-monospace, monospace; }
+code { padding: 0.1em 0.25em; font-size: 0.9em; }
+pre { padding: 0.75rem; overflow-x: auto; }
+pre code { padding: 0; }
+table { display: block; overflow-x: auto; border-collapse: collapse; }
+th, td { border: 1px solid var(--line); padding: 0.35rem 0.6rem; text-align: left; vertical-align: top; }
+.mermaid { overflow-x: auto; }
+.meta, footer { color: var(--quiet); font-size: 0.9rem; }
+footer { margin-top: 3rem; padding: 1rem 0; border-top: 1px solid var(--line); }

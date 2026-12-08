@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{% block head %}
+  <title>{{ page.title }} · IoF</title>
+  <meta property="og:title" content="{{ page.title }}">
+{% endblock %}
+{% block content %}
+<article>
+  <h1>{{ page.title }}</h1>
+  {{ page.content | safe }}
+  <p class="meta"><a href="{{ page.extra.source }}">This page's source on GitHub</a></p>
+</article>
+{% endblock %}
+{% block scripts %}{% if page.extra.diagrams %}{% include "diagrams.html" %}{% endif %}{% endblock %}

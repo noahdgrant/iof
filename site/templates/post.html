@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block head %}
+  <title>{{ page.title }} · IoF</title>
+  <meta property="og:title" content="{{ page.title }}">
+  <meta property="og:type" content="article">
+  {% if page.description %}
+  <meta name="description" content="{{ page.description }}">
+  <meta property="og:description" content="{{ page.description }}">
+  {% endif %}
+{% endblock %}
+{% block content %}
+<article>
+  <h1>{{ page.title }}</h1>
+  <p class="meta">{{ page.date }}{% if page.draft %} · Draft{% endif %}</p>
+  {{ page.content | safe }}
+</article>
+{% endblock %}
+{% block scripts %}{% if page.extra.diagrams %}{% include "diagrams.html" %}{% endif %}{% endblock %}

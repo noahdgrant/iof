@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block head %}
+  <title>{{ section.title }}</title>
+  <meta name="description" content="{{ section.description }}">
+  <meta property="og:title" content="{{ section.title }}">
+  <meta property="og:description" content="{{ section.description }}">
+{% endblock %}
+{% block content %}
+<h1>{{ section.title }}</h1>
+{{ section.content | safe }}
+{% endblock %}
+{% block scripts %}{% if section.extra.diagrams %}{% include "diagrams.html" %}{% endif %}{% endblock %}

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  {% block head %}
+  <title>{% block title %}{{ config.title }}{% endblock %}</title>
+  {% endblock %}
+  <meta property="og:image" content="{{ get_url(path='social-preview.png') }}">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="{{ get_url(path='favicon.ico') }}">
+  <link rel="stylesheet" href="{{ get_url(path='style.css') }}">
+</head>
+<body>
+  <header>
+    <a class="home" href="{{ get_url(path='@/_index.md') }}">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="{{ get_url(path='logo-dark.svg') }}">
+        <img alt="IoF home" src="{{ get_url(path='logo-light.svg') }}" height="40">
+      </picture>
+    </a>
+    <nav>
+      <a href="{{ get_url(path='@/guides/_index.md') }}">Guides</a>
+      <a href="{{ get_url(path='@/blog/_index.md') }}">Blog</a>
+      <a href="{{ config.extra.repository }}">GitHub</a>
+    </nav>
+  </header>
+  <main>
+    {% block content %}{% endblock %}
+  </main>
+  <footer>
+    IoF is open source under <a href="{{ config.extra.repository }}/blob/main/LICENSE">Apache-2.0</a>.
+  </footer>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

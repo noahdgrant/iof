@@ -1,0 +1,6 @@
+# What the website is built from, and what builds and tests it.
+^README\.md$
+^docs/[^/]+\.md$
+^docs/assets/
+^scripts/(build-site\.(py|sh)|check-site-links\.py|fetch-pinned\.py|test-(build-site|fetch-pinned|site-check)\.sh)$
+^site/

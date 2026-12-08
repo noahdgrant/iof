@@ -1,0 +1,1 @@
+The website builds from the README, docs/ and its posts, with no broken internal link and no draft; it needs Python 3.11, and the network to download Zola and Mermaid once
