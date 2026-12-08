@@ -4,6 +4,7 @@
 ^LICENSE$
 ^agent/(core|zcbor\.cmake)
 ^agent/ports/(chip|freertos/(include|src)|linux|posix/include|esp-idf)/
+^agent/ports/esp-idf/iof/README\.md$
 ^protocol/
 ^scripts/(test-)?check-esp-idf\.sh$
 ^scripts/pack-esp-idf-component\.sh$

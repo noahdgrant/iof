@@ -2,6 +2,8 @@
 # the integrator's skill runs the suite as the skill says.
 ^connectors/(python|serial)-example/
 ^connectors/conformance/
+^connectors/conformance/README\.md$
 ^protocol/
 ^server/
 ^skills/iof-integrator/
+^skills/iof-integrator/.*\.md$

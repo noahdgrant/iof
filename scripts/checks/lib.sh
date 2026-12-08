@@ -18,6 +18,10 @@
 # test the sample's host-test project, test/CMakeLists.txt, whose tests are named sample_*.
 # A sample with such a project must have the file, even when another part runs the project.
 #
+# A pattern reaches a Markdown file only when it names one, with `\.md` in it, so that a
+# change to a README no build reads runs no more than the documents' parts. A part whose
+# build or tests read a Markdown file, such as a README a package holds, names it so.
+#
 # A paths or check-paths file holds its comments at the top, then its lines in byte order
 # (scripts/check-sorted-lists.sh --paths).
 

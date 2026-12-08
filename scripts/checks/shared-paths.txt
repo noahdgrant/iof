@@ -2,12 +2,12 @@
 # its directory here. scripts/changed-parts.sh reads both. A file `all` matches, or one no
 # pattern at all matches, runs every part. A file `none` matches counts as listed but runs no
 # part: no part reads it. Each line is `all` or `none`, then an extended regular expression
-# matched against a changed file's path from the repository's root.
+# matched against a changed file's path from the repository's root. A part's paths file and a
+# sample's check-paths match no pattern: scripts/changed-parts.sh says what they run.
 
 # How the checks run and how they are chosen.
 all ^\.github/workflows/
 all ^\.nightshift/check$
-all ^samples/[^/]+/[^/]+/check-paths$
 all ^scripts/check\.sh$
 all ^scripts/checks/
 all ^scripts/(test-)?changed-parts\.sh$

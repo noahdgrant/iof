@@ -1,8 +1,10 @@
 # The server and its design. The evals of the skills that use iof are
 # server/iof-cli/tests/skills.rs.
-^design/server/
+^design/server/.*\.md$
 ^protocol/
 ^scripts/(test-)?publish-dry-run\.sh$
 ^scripts/test-check-licences\.sh$
 ^server/
+^server/iof-client/README\.md$
 ^skills/
+^skills/.*\.md$

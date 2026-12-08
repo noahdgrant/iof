@@ -2,9 +2,11 @@
 # Prints the parts of the checks a change request runs, one per line, in their order: each
 # part declared under scripts/checks/ with a pattern in its paths file that matches a file
 # changed between the base commit and HEAD, or a pattern for it in a sample's check-paths
-# file (scripts/checks/lib.sh). A file an `all` pattern of
-# scripts/checks/shared-paths.txt matches, or one no pattern matches, runs every part, and
-# so does an empty or missing base commit, as on a push.
+# file (scripts/checks/lib.sh, which also says what a Markdown file runs). A changed list of
+# patterns runs no pattern's parts: a part's paths file runs that part, a sample's check-paths
+# the parts it names before and after the change, and either runs docs, which checks the
+# lists. A file an `all` pattern of scripts/checks/shared-paths.txt matches, or one no
+# pattern matches, runs every part, and so does an empty or missing base commit, as on a push.
 # It fetches the base commit from origin when the clone lacks it, as a shallow one does.
 # The parts are scripts/check.sh's and those of other workflows; CI runs only those it prints. With
 # --worktree it compares the base commit with the working tree instead of HEAD, untracked
@@ -72,11 +74,36 @@ else
   changed="$(git diff --name-only --no-renames "$base" HEAD)" || exit 2
 fi
 
+top="$(git rev-parse --show-toplevel)"
+# committed <commit>:<file>: its content there, or nothing when it is not there.
+committed() { ! git cat-file -e "$1" 2>/dev/null || git show "$1"; }
+
 declare -A run=()
 while IFS= read -r file; do
   [ -n "$file" ] || continue
+  if [[ "$file" =~ ^scripts/checks/([^/]+)/paths$ ]]; then
+    run[${BASH_REMATCH[1]}]=1 run[docs]=1
+    continue
+  fi
+  if [[ "$file" =~ ^samples/[^/]+/[^/]+/check-paths$ ]]; then
+    # Each side ends with a newline of its own, so a last line without one stays a line.
+    named="$(committed "$base:$file" && echo && { [ ! -f "$top/$file" ] || cat "$top/$file"; })"
+    while read -r owner _; do
+      [[ -z "$owner" || " ${parts[*]} " != *" $owner "* ]] || run[$owner]=1
+    done <<<"$named"
+    run[docs]=1
+    # The core part refuses a host-test project that has lost its check-paths.
+    if [ ! -f "$top/$file" ] && [ -f "$top/${file%check-paths}test/CMakeLists.txt" ]; then
+      run[core]=1
+    fi
+    continue
+  fi
   listed=false
   for i in "${!patterns[@]}"; do
+    # A part reads a Markdown file only when its pattern names one.
+    if [[ "$file" == *.md && "${owners[$i]}" != @(all|none) && "${patterns[$i]}" != *'\.md'* ]]; then
+      continue
+    fi
     rest=${file#"${prefixes[$i]}"}
     if [[ "$file" == "${prefixes[$i]}"* && "$rest" =~ ${patterns[$i]} ]]; then
       [ "${owners[$i]}" != all ] || every

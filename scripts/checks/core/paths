@@ -1,7 +1,7 @@
 # The agent core and what it is tested against. A sample names this part in its own
 # check-paths file (scripts/checks/lib.sh).
 ^agent/
-^design/protocol/
+^design/protocol/.*\.md$
 ^protocol/
 ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
 ^scripts/(test-)?check-sorted-lists\.sh$
