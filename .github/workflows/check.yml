@@ -13,6 +13,19 @@ name: Check
 # no job: it changes only versions and the changelog, the push to main that made it
 # ran every part, and the release runs its own steps before it publishes. Its jobs
 # are skipped, and a skipped job counts as passing, so it can still merge.
+#
+# Maven Central throttles downloads (429 Too Many Requests), so the two jobs that run Maven,
+# Check and End to end, run their builds with --offline. Each caches Maven (~/.m2/wrapper)
+# and its repository (~/.m2/repository) under a key of its own, which changes with a pom.xml,
+# the wrapper's Maven or scripts/prefetch-maven.sh. When no cache has that key, the job
+# restores an older one, runs that script, which downloads whatever the builds use that is
+# not there, and saves the result before any check runs. A build that wants an artifact the
+# script did not fetch fails every time: add its Maven command to the script.
+#
+# What does download (the script, and Maven runs outside these jobs, local ones included)
+# retries as connectors/leshan/.mvn/maven.config sets, which the phone gateway links to:
+# after a 429 or a 5xx it tries eight more times, waiting 5 seconds longer each time, three
+# minutes in all (scripts/test-maven-retry.sh).
 
 on:
   pull_request:
@@ -96,25 +109,35 @@ jobs:
         with:
           distribution: temurin
           java-version-file: connectors/leshan/.java-version
-          cache: maven
-          cache-dependency-path: |
-            connectors/leshan/pom.xml
-            connectors/phone/pom.xml
-      # setup-java caches Maven's repository but not the Maven ./mvnw downloads, and that
-      # download from Maven Central fails now and then. The key names this job: the End to
-      # end job runs in a container, where the cache is compressed differently and so is
-      # another entry under the same key, one this job cannot restore.
-      - name: Cache the Maven wrapper's Maven
-        if: steps.changed.outputs.check != ''
-        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+      # Maven's cache, as the top of this file says. Not setup-java's `cache: maven`, which
+      # saves only what the job happened to download.
+      - name: Restore Maven and its repository
+        if: contains(format(' {0} ', steps.changed.outputs.check), ' leshan ') || contains(format(' {0} ', steps.changed.outputs.check), ' phone ')
+        id: maven-cache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
-          path: ~/.m2/wrapper
-          key: maven-wrapper-check-${{ runner.os }}-${{ hashFiles('connectors/leshan/.mvn/wrapper/maven-wrapper.properties') }}
+          path: |
+            ~/.m2/wrapper
+            ~/.m2/repository
+          key: maven-check-${{ runner.os }}-${{ hashFiles('connectors/leshan/pom.xml', 'connectors/phone/pom.xml', 'connectors/leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
+          restore-keys: maven-check-${{ runner.os }}-
+      - name: Download what the Maven builds use
+        if: (contains(format(' {0} ', steps.changed.outputs.check), ' leshan ') || contains(format(' {0} ', steps.changed.outputs.check), ' phone ')) && steps.maven-cache.outputs.cache-hit != 'true'
+        run: scripts/prefetch-maven.sh
+      - name: Save Maven and its repository
+        if: (contains(format(' {0} ', steps.changed.outputs.check), ' leshan ') || contains(format(' {0} ', steps.changed.outputs.check), ' phone ')) && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.m2/wrapper
+            ~/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       - name: Check
         if: steps.changed.outputs.check != ''
         env:
           IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE: the Earlier connectors job
           PARTS: ${{ steps.changed.outputs.check }}
+          MAVEN_ARGS: --offline
         run: |
           read -ra parts <<<"$PARTS"
           scripts/check.sh "${parts[@]}"
@@ -308,20 +331,33 @@ jobs:
         with:
           distribution: temurin
           java-version-file: connectors/leshan/.java-version
-      # Downloads from Maven Central fail now and then, so the Maven ./mvnw downloads and
-      # Maven's repository are cached. Not setup-java's `cache: maven`: in this container
-      # it caches /root/.m2, while Maven uses $HOME, /github/home, so it never saves.
-      # The test script names the dependency plugin's version, so its hash is in the key.
-      # The key names this job, as the Check job's names that one.
-      - name: Cache Maven and its repository
+      # Maven's cache, as the top of this file says. In this container Java's user.home is
+      # not $HOME (/github/home), so Maven is told to keep its repository under $HOME, where
+      # the cache looks.
+      - name: Keep Maven's repository under HOME
         if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
-        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        run: echo "MAVEN_ARGS=-Dmaven.repo.local=$HOME/.m2/repository" >>"$GITHUB_ENV"
+      - name: Restore Maven and its repository
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
+        id: maven-cache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: |
             ~/.m2/wrapper
             ~/.m2/repository
-          key: maven-end-to-end-${{ runner.os }}-${{ hashFiles('connectors/leshan/.mvn/wrapper/maven-wrapper.properties', 'connectors/leshan/pom.xml', 'scripts/test-end-to-end.sh') }}
+          key: maven-end-to-end-${{ runner.os }}-${{ hashFiles('connectors/leshan/pom.xml', 'connectors/phone/pom.xml', 'connectors/leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
           restore-keys: maven-end-to-end-${{ runner.os }}-
+      - name: Download what the Maven builds use
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ') && steps.maven-cache.outputs.cache-hit != 'true'
+        run: scripts/prefetch-maven.sh
+      - name: Save Maven and its repository
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ') && steps.maven-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.m2/wrapper
+            ~/.m2/repository
+          key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       # rustup 1.28.2, checked against its checksum. It installs the toolchain
       # server/rust-toolchain.toml pins when the test first runs cargo.
       - name: Install rustup
@@ -345,6 +381,7 @@ jobs:
         run: |
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
+          export MAVEN_ARGS="--offline $MAVEN_ARGS"
           scripts/check.sh end-to-end
 
   # Every release's connector tests against this server (IOF-110), on every change

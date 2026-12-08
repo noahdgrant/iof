@@ -7,7 +7,7 @@
 ^connectors/serial-example/
 ^gateways/zephyr/
 ^protocol/
-^scripts/(test-end-to-end|test-end-to-end-mqtt|test-end-to-end-serial|test-ble-end-to-end|test-ble-radio|end-to-end-lib|zephyr-workspace|fetch-maven)\.sh$
+^scripts/(test-end-to-end|test-end-to-end-mqtt|test-end-to-end-serial|test-ble-end-to-end|test-ble-radio|end-to-end-lib|zephyr-workspace|fetch-maven|prefetch-maven)\.sh$
 ^server/
 ^tests/end-to-end/
 ^zephyr/
