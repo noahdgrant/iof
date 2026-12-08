@@ -1,12 +1,13 @@
 //! The web UI for operators (IOF-59, IOF-166): HTML pages rendered by the server, with one
-//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.md`.
+//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.1.md`.
 //!
 //! People sign in with OIDC (IOF-163); see `oidc` and `people`. Every page reads, and every
 //! change is made, by calling the operator API's own routes in this process as the person
 //! signed in (`api::router_as`), so the UI can do nothing the API can't and the API checks
-//! the person's access as it checks a key's. A change is shown for confirmation first, a
-//! flag's with the number of devices it reaches, and made only when it is confirmed. The
-//! pages for roles, teams, owners and access are in `access`: `design/roles/v1.1.md`.
+//! the person's access as it checks a key's. A change is shown for confirmation first, one
+//! to a flag with the number of devices it reaches, and made only when it is confirmed.
+//! The pages for the groups and devices are in `fleet`, those for roles, teams, owners and
+//! access in `access`, and the forms and what they post in `forms`.
 //!
 //! Forms carry a token derived from the session, and the session cookie is `SameSite=Lax`,
 //! so another site cannot make a change in a signed-in person's name.
@@ -35,6 +36,8 @@ use crate::roles::{self, Permission, Role};
 use crate::signer::Credential;
 
 mod access;
+mod fleet;
+mod forms;
 
 /// The cookie that holds a person's session token.
 const SESSION: &str = "iof_session";
@@ -107,8 +110,9 @@ pub fn router(
         .route("/ui/sign-out", post(sign_out))
         .route("/ui/flags", get(flags_page))
         .route("/ui/flags/{name}/change", post(change))
-        .route("/ui/groups", get(groups_page))
-        .route("/ui/devices", get(devices_page))
+        .route("/ui/groups", get(fleet::groups_page))
+        .route("/ui/devices", get(fleet::devices_page))
+        .route("/ui/devices/{id}", get(fleet::device_page))
         .route("/ui/change-log", get(change_log_page))
         .merge(access::routes())
         .with_state(ui)
@@ -633,6 +637,65 @@ fn limits(limits: &Value) -> String {
     }
 }
 
+/// The boxes of the limits form, filled with the flag's limits, so a change to one kind
+/// keeps the others.
+fn limit_boxes(limits: &Value) -> String {
+    let exact: Vec<&str> = items(&limits["firmware"])
+        .filter_map(|limit| limit["exact"].as_str())
+        .collect();
+    let ranges: Vec<String> = items(&limits["firmware"])
+        .filter(|limit| limit["exact"].is_null())
+        .map(|limit| {
+            format!(
+                "{}..{}",
+                limit["min"].as_str().unwrap_or_default(),
+                limit["max"].as_str().unwrap_or_default()
+            )
+        })
+        .collect();
+    let hardware: Vec<&str> = items(&limits["hardware"])
+        .filter_map(Value::as_str)
+        .collect();
+    let ranges: Vec<&str> = ranges.iter().map(String::as_str).collect();
+    [
+        forms::textarea("firmware_exact", "firmware versions, one a line", &exact),
+        forms::textarea(
+            "firmware_ranges",
+            "firmware ranges, min..max, one a line",
+            &ranges,
+        ),
+        forms::textarea("hardware", "hardware revisions, one a line", &hardware),
+    ]
+    .join(" ")
+}
+
+/// The limits the boxes hold, as the API takes them.
+fn new_limits(change: &Change) -> Result<Value, String> {
+    let lines = |text: &str| -> Vec<String> {
+        text.lines()
+            .filter(|line| !line.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    let mut firmware: Vec<Value> = lines(&change.firmware_exact)
+        .into_iter()
+        .map(|version| json!({"exact": version}))
+        .collect();
+    for line in lines(&change.firmware_ranges) {
+        let (min, max) = line
+            .split_once("..")
+            .ok_or_else(|| format!("\"{line}\" is not a range: write min..max"))?;
+        let mut range = json!({});
+        for (end, version) in [("min", min.trim()), ("max", max.trim())] {
+            if !version.is_empty() {
+                range[end] = json!(version);
+            }
+        }
+        firmware.push(range);
+    }
+    Ok(json!({"firmware": firmware, "hardware": lines(&change.hardware)}))
+}
+
 fn items(value: &Value) -> impl Iterator<Item = &Value> {
     value.as_array().into_iter().flatten()
 }
@@ -653,6 +716,9 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
         || everywhere && roles::has(caller, Permission::FlagsSetAll);
     let kills = everywhere && roles::has(caller, Permission::FlagsKill);
     let owners = everywhere && roles::has(caller, Permission::FlagsOwners);
+    let deletes = everywhere && roles::has(caller, Permission::FlagsDelete);
+    let limiting = everywhere && roles::has(caller, Permission::FlagsLimits);
+    let retries = roles::has(caller, Permission::FlagsRetry);
     let mut rows = String::new();
     for flag in items(&listed["flags"]) {
         let name = flag["name"].as_str().unwrap_or_default();
@@ -691,6 +757,28 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
                 session.csrf_field(),
             ));
         }
+        // A form that posts the change `value` to this flag.
+        let posting = |value: &str, inputs: &str, button: &str| {
+            format!(
+                "<form method=\"post\" action=\"{action}\">{}\
+                 <input type=\"hidden\" name=\"change\" value=\"{value}\">{inputs} \
+                 <button>{button}</button></form>",
+                session.csrf_field(),
+            )
+        };
+        if changes && retries {
+            let inputs = forms::input("target", "device; empty for all that reverted", "");
+            form.push_str(&posting("retry", &inputs, "Retry"));
+        }
+        if changes && limiting {
+            form.push_str(&format!(
+                "<details><summary>Limits</summary>{}</details>",
+                posting("limits", &limit_boxes(&flag["limits"]), "Review")
+            ));
+        }
+        if changes && deletes {
+            form.push_str(&posting("delete", "", "Delete"));
+        }
         let owned_by = access::owners(&session, name, &flag["owners"], changes && owners);
         rows.push_str(&format!(
             "<tr><td><strong>{}</strong><br><small>{}</small></td><td>{killed}</td>\
@@ -703,7 +791,7 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
             limits(&flag["limits"]),
         ));
     }
-    let body = if rows.is_empty() {
+    let mut body = if rows.is_empty() {
         "<p>No flags yet.</p>".to_owned()
     } else {
         format!(
@@ -711,130 +799,16 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
              <th>Devices</th><th>Limits</th><th>Owners</th><th></th></tr></thead><tbody>{rows}</tbody></table>"
         )
     };
-    page(StatusCode::OK, "Flags", Some(&session), &body)
-}
-
-async fn groups_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
-    let session = match ui.session(&headers).await {
-        Ok(session) => session,
-        Err(response) => return response,
-    };
-    let listed = match ui.read(&session, "/v1/groups").await {
-        Ok(listed) => listed,
-        Err(response) => return response,
-    };
-    let rows: String = items(&listed["groups"])
-        .map(|group| {
-            let devices: Vec<String> = items(&group["devices"])
-                .filter_map(Value::as_str)
-                .map(escape)
-                .collect();
-            format!(
-                "<tr><td>{}</td><td>{}</td><td>{}</td></tr>",
-                escape(group["name"].as_str().unwrap_or_default()),
-                devices.len(),
-                if devices.is_empty() {
-                    "—".to_owned()
-                } else {
-                    devices.join(", ")
-                }
-            )
-        })
-        .collect();
-    let body = if rows.is_empty() {
-        "<p>No groups you can see.</p>".to_owned()
-    } else {
-        format!(
-            "<table><thead><tr><th>Group</th><th>Devices</th><th>Members</th></tr></thead>\
-             <tbody>{rows}</tbody></table>"
-        )
-    };
-    page(StatusCode::OK, "Groups", Some(&session), &body)
-}
-
-/// The names of the device's flags for which `pick` gives some text, each with it.
-fn flags_where(device: &Value, pick: impl Fn(&Value) -> Option<String>) -> String {
-    let listed: Vec<String> = items(&device["flags"])
-        .filter_map(|flag| {
-            let name = escape(flag["name"].as_str().unwrap_or_default());
-            pick(flag).map(|text| {
-                if text.is_empty() {
-                    name
-                } else {
-                    format!("{name} ({text})")
-                }
-            })
-        })
-        .collect();
-    if listed.is_empty() {
-        "—".to_owned()
-    } else {
-        listed.join("<br>")
+    if roles::has(caller, Permission::FlagsCreate) {
+        let inputs = format!(
+            "{} {}",
+            forms::input("name", "name", ""),
+            forms::input("description", "description", "")
+        );
+        body.push_str("<h2>New flag</h2>");
+        body.push_str(&forms::form(&session, "flag-new", &[], &inputs, "Review"));
     }
-}
-
-async fn devices_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
-    let session = match ui.session(&headers).await {
-        Ok(session) => session,
-        Err(response) => return response,
-    };
-    let listed = match ui.read(&session, "/v1/devices").await {
-        Ok(listed) => listed,
-        Err(response) => return response,
-    };
-    let text = |value: &Value| value.as_str().map_or("—".to_owned(), escape);
-    let rows: String = items(&listed["devices"])
-        .map(|device| {
-            let held = device["held_set"]
-                .as_i64()
-                .map_or("none".to_owned(), |set| format!("set {set}"));
-            let refusal = match device["refusal"].as_object() {
-                Some(refusal) => format!(
-                    "<strong class=\"refused\">set {} refused</strong>: {}",
-                    refusal["set"].as_i64().unwrap_or_default(),
-                    escape(refusal["reason"].as_str().unwrap_or_default())
-                ),
-                None => "—".to_owned(),
-            };
-            let reverted = flags_where(device, |flag| {
-                (flag["state"] == "reverted").then(|| {
-                    flag["revert_reason"]
-                        .as_str()
-                        .map(escape)
-                        .unwrap_or_default()
-                })
-            });
-            let on = flags_where(device, |flag| {
-                matches!(flag["state"].as_str(), Some("on_trial" | "confirmed"))
-                    .then(|| escape(flag["state"].as_str().unwrap_or_default()).replace('_', " "))
-            });
-            let pending = flags_where(device, |flag| {
-                if flag["waiting_for_restart"] == true {
-                    Some("waiting for a restart".to_owned())
-                } else {
-                    (flag["pending"] == true).then(String::new)
-                }
-            });
-            format!(
-                "<tr><td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{held}</td><td>{refusal}</td>\
-                 <td>{on}</td><td>{reverted}</td><td>{pending}</td></tr>",
-                escape(device["id"].as_str().unwrap_or_default()),
-                text(&device["firmware_version"]),
-                text(&device["hardware_revision"]),
-                time(device["last_check_in"].as_i64().unwrap_or_default()),
-            )
-        })
-        .collect();
-    let body = if rows.is_empty() {
-        "<p>No devices you can see have checked in.</p>".to_owned()
-    } else {
-        format!(
-            "<table><thead><tr><th>Device</th><th>Firmware</th><th>Hardware</th>\
-             <th>Last check-in</th><th>Held set</th><th>Refusal</th><th>On</th><th>Reverted</th>\
-             <th>Pending</th></tr></thead><tbody>{rows}</tbody></table>"
-        )
-    };
-    page(StatusCode::OK, "Devices", Some(&session), &body)
+    page(StatusCode::OK, "Flags", Some(&session), &body)
 }
 
 async fn change_log_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
@@ -872,20 +846,27 @@ async fn change_log_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
     page(StatusCode::OK, "Change log", Some(&session), &body)
 }
 
-// Changing a flag: confirmed first, with the number of devices it reaches.
+// Changing a flag that exists: confirmed first, with the number of devices it reaches.
 
 #[derive(Deserialize)]
 struct Change {
     #[serde(default)]
     csrf: String,
-    /// `on`, `off`, `unset`, `kill` or `lift`.
+    /// `on`, `off`, `unset`, `kill`, `lift`, `limits`, `retry` or `delete`.
     change: String,
     /// For a setting: `all`, `group` or `device`.
     #[serde(default)]
     scope: String,
-    /// The group or device a setting is for.
+    /// The group or device a setting is for, or the device to retry on.
     #[serde(default)]
     target: String,
+    /// For `limits`: exact firmware versions, ranges and hardware revisions, one a line.
+    #[serde(default)]
+    firmware_exact: String,
+    #[serde(default)]
+    firmware_ranges: String,
+    #[serde(default)]
+    hardware: String,
     /// `yes` once the person has confirmed the change.
     #[serde(default)]
     confirmed: String,
@@ -907,6 +888,8 @@ enum Reach {
     Group(String),
     /// One device.
     Device,
+    /// The devices that reverted this flag.
+    Reverted(String),
 }
 
 fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
@@ -930,6 +913,58 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
             ),
             reach: Reach::AllDevices,
         }),
+        "delete" => Ok(Planned {
+            method: Method::DELETE,
+            path: base,
+            body: None,
+            words: format!(
+                "Delete {shown}, with its settings, limits, kill and owners. A device turns it \
+                 off when it receives its next flag set."
+            ),
+            reach: Reach::AllDevices,
+        }),
+        "limits" => {
+            let body = new_limits(change)?;
+            let listed = limits(&body).replace("<br>", "; ");
+            let words = if listed == "none" {
+                format!("Remove every limit of {shown}.")
+            } else {
+                format!(
+                    "Replace the limits of {shown} with: {listed}. It stays off on a device \
+                     outside them."
+                )
+            };
+            Ok(Planned {
+                method: Method::PUT,
+                path: format!("{base}/limits"),
+                body: Some(body),
+                words,
+                reach: Reach::AllDevices,
+            })
+        }
+        "retry" => {
+            let target = change.target.trim();
+            let (body, on, reach) = if target.is_empty() {
+                (
+                    json!({}),
+                    "every device that reverted it".to_owned(),
+                    Reach::Reverted(flag.to_owned()),
+                )
+            } else {
+                (
+                    json!({"device": target}),
+                    format!("the device {}", escape(target)),
+                    Reach::Device,
+                )
+            };
+            Ok(Planned {
+                method: Method::POST,
+                path: format!("{base}/retries"),
+                body: Some(body),
+                words: format!("Retry {shown} on {on}."),
+                reach,
+            })
+        }
         value @ ("on" | "off" | "unset") => {
             let target = change.target.trim();
             let (path, scope, reach) = match change.scope.as_str() {
@@ -995,6 +1030,15 @@ async fn change(
             .call(&session, planned.method, &planned.path, planned.body)
             .await
         {
+            // A retry may find nothing to retry, so its answer is shown.
+            Ok(answer) if change.change == "retry" => {
+                let count = answer["retried"].as_u64().unwrap_or_default();
+                let body = format!(
+                    "<p>Retried on {}.</p><p><a href=\"/ui/flags\">Back to flags</a></p>",
+                    devices(count as usize)
+                );
+                page(StatusCode::OK, "Retried", Some(&session), &body)
+            }
             Ok(_) => see_other("/ui/flags", None),
             Err((status, message)) => problem(status, Some(&session), &message),
         };
@@ -1005,6 +1049,21 @@ async fn change(
         Reach::Device => "It reaches 1 device.".to_owned(),
         Reach::AllDevices if !counts => "It reaches every device that has checked in.".to_owned(),
         Reach::Group(_) if !counts => "It reaches the devices in the group.".to_owned(),
+        Reach::Reverted(_) if !counts => "It reaches the devices that reverted it.".to_owned(),
+        Reach::Reverted(flag) => match ui.read(&session, "/v1/devices").await {
+            Ok(listed) => {
+                let count = items(&listed["devices"])
+                    .filter(|device| {
+                        items(&device["flags"]).any(|reported| {
+                            reported["name"] == flag.as_str()
+                                && !reported["revert_number"].is_null()
+                        })
+                    })
+                    .count();
+                format!("It reaches {}: those that reverted it.", devices(count))
+            }
+            Err(response) => return response,
+        },
         Reach::AllDevices => match ui.read(&session, "/v1/devices").await {
             Ok(listed) => {
                 let count = items(&listed["devices"]).count();
@@ -1033,7 +1092,7 @@ async fn change(
     };
     let body = format!(
         "<p>{}</p><p class=\"reach\">{reach}</p>\
-         <form method=\"post\" action=\"/ui/flags/{}/change\">{}{}{}{}{}\
+         <form method=\"post\" action=\"/ui/flags/{}/change\">{}{}{}{}{}{}{}{}\
          <button>Confirm</button> <a href=\"/ui/flags\">Cancel</a></form>",
         planned.words,
         segment(&flag),
@@ -1041,6 +1100,9 @@ async fn change(
         hidden("change", &change.change),
         hidden("scope", &change.scope),
         hidden("target", &change.target),
+        hidden("firmware_exact", &change.firmware_exact),
+        hidden("firmware_ranges", &change.firmware_ranges),
+        hidden("hardware", &change.hardware),
         hidden("confirmed", "yes"),
     );
     page(StatusCode::OK, "Confirm the change", Some(&session), &body)

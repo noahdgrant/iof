@@ -32,7 +32,6 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 - **Update firmware.** It turns on behaviour the firmware already has.
 - **Run as a hosted service**, or claim compliance with any regulated industry's standards.
 - **Include a connector for AWS IoT or Azure IoT Hub.**
-- **Do everything in the web UI.** It shows flags, groups, devices and the change log, changes a flag's settings and kill, and manages roles, teams and access. For the rest, such as creating a flag or a group, use `iof` or the API.
 
 ## How the parts fit together
 
