@@ -5,12 +5,13 @@
 #
 # End to end, an operator turns the flag new-greeting on and then off: the program's
 # greeting changes each time, and IoF shows the flag confirmed, then off, with nothing
-# pending. Stopped by SIGTERM and started again with no connector, the program still runs
-# the flag on. Checking in to a project that signs with another key, it refuses the set
-# (IOF-193). Then the program's other ways to run: on a port it is given, which it keeps
-# running without once the port is gone; with a state directory it can't use, where every
-# flag reads off; with a clean stop it can't record; and with arguments or a port it can't
-# run with.
+# pending. A percentage lowered past the device turns the flag off, and one raised past it
+# turns it on again. Stopped by SIGTERM and started again with no connector, the program
+# still runs the flag on. Checking in to a project that signs with another key, it refuses
+# the set (IOF-193). Then the program's other ways to run: on a port it is given, which it
+# keeps running without once the port is gone; with a state directory it can't use, where
+# every flag reads off; with a clean stop it can't record; and with arguments or a port it
+# can't run with.
 #
 # Needs cargo, cmake, a C compiler, OpenSSL 3's headers and python3. The first build
 # downloads zcbor. Usage: scripts/test-linux-sample.sh
@@ -107,6 +108,18 @@ step "IoF did not show the flag off" iof_shows off
 step "the greeting did not change with the flag on again" greets "$run/sample.log" "$new"
 step "IoF did not show the flag confirmed again" iof_shows confirmed
 echo "PASS end to end: the flag changes the greeting, and IoF shows its report"
+
+# A percentage (IOF-182, IOF-183): linux-1 has place 83 for new-greeting, so 83% drops it
+# and 84% takes it in, and the agent sees only off and on.
+"$iof" flag set new-greeting 83% >/dev/null
+step "the greeting did not change back when the percentage dropped the device" \
+  greets "$run/sample.log" "$old"
+step "IoF did not show the flag off below the percentage" iof_shows off
+"$iof" flag set new-greeting 84% >/dev/null
+step "the greeting did not change when the percentage took the device in" \
+  greets "$run/sample.log" "$new"
+step "IoF did not show the flag confirmed at the percentage" iof_shows confirmed
+echo "PASS percentage: lowering it past the device turns the flag off, raising it back on"
 
 stop "$sample_pid" 0
 [ ! -L "$run/tty" ] || fail "the program left its link behind"

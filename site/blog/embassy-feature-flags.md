@@ -209,7 +209,7 @@ The repository's checks run the agent through the Rust API on a host, with an in
 - **No ready-made platform.** For another chip, you write `Platform`.
 - **The one Rust transport is this serial example.** The Zephyr transports for LwM2M, MQTT and BLE are not part of the bindings.
 - **No change before the next check-in.** A kill waits too ([how it works](../../design/protocol/v1.2.md#how-it-works)).
-- **No values.** A flag is on or off ([IOF-65](../../requirements/iof/v2.2.md#wont-have)). There is no [rollout by percentage](../../README.md#what-it-doesn-t-do) yet.
+- **No values.** A flag is on or off ([IOF-65](../../requirements/iof/v2.2.md#wont-have)). A flag can be on for a [percentage](../../design/percentage/v1.md) of devices.
 - **No firmware updates.** IoF turns on behaviour that is already in your firmware ([IOF-69](../../requirements/iof/v2.2.md#wont-have)).
 
 ## Quickstart

@@ -1,7 +1,7 @@
 //! A client for the operator API of an IoF server (IOF-157): flags and their owners, groups,
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
 //! roles and teams (`design/roles/v1.2.md`), and the change log. Each method is one route of the API, as "Operator API" in
-//! `design/server/v1.3.md` lists them, and answers with that route's answer or the API's
+//! `design/server/v1.4.md` lists them, and answers with that route's answer or the API's
 //! error as a Rust type. The `iof` command makes every call through it (IOF-44).
 //!
 //! A call acts in the key's own project, or in the one [`Client::in_project`] names
@@ -123,13 +123,27 @@ impl fmt::Display for Error {
 impl std::error::Error for Error {}
 
 /// A flag's setting at one level.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Setting {
     On,
     Off,
     /// No setting at this level, so a lower-precedence level decides.
     Unset,
+    /// On for this share, from 0 to 100, of the devices of all devices or a group, and
+    /// off for the rest. The server refuses it for one device, and above 100.
+    Percentage(u8),
+}
+
+/// The value the API takes: `on`, `off`, `unset` or a percentage such as `25%`.
+impl Serialize for Setting {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Setting::On => serializer.serialize_str("on"),
+            Setting::Off => serializer.serialize_str("off"),
+            Setting::Unset => serializer.serialize_str("unset"),
+            Setting::Percentage(share) => serializer.collect_str(&format_args!("{share}%")),
+        }
+    }
 }
 
 /// Where a setting applies.
@@ -275,6 +289,9 @@ pub struct FlagDetail {
     pub killed: Option<Kill>,
     pub limits: ListedLimits,
     pub settings: Settings,
+    /// `None` when the flag has no percentage the caller may count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rollouts: Option<Rollouts>,
     pub owners: Vec<Owner>,
     /// The caller owns the flag, itself or through a team.
     pub owned: bool,
@@ -354,7 +371,26 @@ pub struct ListedLimits {
     pub hardware: Vec<String>,
 }
 
-/// A flag's settings, each `on` or `off`. A level with no setting is left out.
+/// For each target set to a percentage, how many of its devices are in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rollouts {
+    pub all_devices: Option<Rollout>,
+    /// By group name.
+    pub groups: std::collections::BTreeMap<String, Rollout>,
+}
+
+/// How many of a target's devices a percentage takes in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Rollout {
+    #[serde(rename = "in")]
+    pub taken: u64,
+    /// For all devices, those that have checked in and that the caller reaches; for a
+    /// group, its members.
+    pub devices: u64,
+}
+
+/// A flag's settings, each `on`, `off` or, but for a device, a percentage such as `25%`.
+/// A level with no setting is left out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     pub all_devices: Option<String>,

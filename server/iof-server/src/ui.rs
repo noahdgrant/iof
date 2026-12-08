@@ -37,6 +37,7 @@ use crate::keys::{Caller, DEFAULT_PROJECT};
 use crate::oidc::Provider;
 use crate::people;
 use crate::projects;
+use crate::resolve;
 use crate::roles::{self, Permission, Role};
 use crate::signer::Credential;
 
@@ -689,13 +690,27 @@ fn setting(value: &Value) -> String {
     value.as_str().map_or("—".to_owned(), escape)
 }
 
-/// `name: value` pairs of a JSON object, or a dash for none.
-fn pairs(object: &Value) -> String {
+/// A target's setting, with how many of its devices are in when it is a percentage the
+/// person may count.
+fn target(value: &Value, rollout: &Value) -> String {
+    match (rollout["in"].as_u64(), rollout["devices"].as_u64()) {
+        (Some(taken), Some(of)) => format!(
+            "{} <small>({taken} of {} in)</small>",
+            setting(value),
+            devices(of as usize)
+        ),
+        _ => setting(value),
+    }
+}
+
+/// `name: value` pairs of a JSON object, or a dash for none, each with its count in
+/// `rollouts`.
+fn pairs(object: &Value, rollouts: &Value) -> String {
     let listed: Vec<String> = object
         .as_object()
         .into_iter()
         .flatten()
-        .map(|(name, value)| format!("{}: {}", escape(name), setting(value)))
+        .map(|(name, value)| format!("{}: {}", escape(name), target(value, &rollouts[name])))
         .collect();
     if listed.is_empty() {
         "—".to_owned()
@@ -839,7 +854,10 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
             form.push_str(&format!(
                 "<form method=\"post\" action=\"{action}\">{}\
                  <select name=\"change\" aria-label=\"Setting\"><option value=\"on\">on</option>\
-                 <option value=\"off\">off</option><option value=\"unset\">unset</option></select> for \
+                 <option value=\"off\">off</option><option value=\"unset\">unset</option>\
+                 <option value=\"percentage\">a percentage</option></select> \
+                 <input name=\"percentage\" type=\"number\" min=\"0\" max=\"100\" \
+                 placeholder=\"%\" aria-label=\"Percentage\"> for \
                  <select name=\"scope\" aria-label=\"Level\"><option value=\"all\">all devices</option>\
                  <option value=\"group\">the group</option><option value=\"device\">the device</option></select> \
                  <input name=\"target\" placeholder=\"group or device\" aria-label=\"Group or device\"> \
@@ -887,9 +905,12 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
              <td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{owned_by}</td><td>{form}</td></tr>",
             escape(name),
             escape(flag["description"].as_str().unwrap_or_default()),
-            setting(&flag["settings"]["all_devices"]),
-            pairs(&flag["settings"]["groups"]),
-            pairs(&flag["settings"]["devices"]),
+            target(
+                &flag["settings"]["all_devices"],
+                &flag["rollouts"]["all_devices"]
+            ),
+            pairs(&flag["settings"]["groups"], &flag["rollouts"]["groups"]),
+            pairs(&flag["settings"]["devices"], &Value::Null),
             limits(&flag["limits"]),
         ));
     }
@@ -959,8 +980,11 @@ async fn change_log_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> 
 struct Change {
     #[serde(default)]
     csrf: String,
-    /// `on`, `off`, `unset`, `kill`, `lift`, `limits`, `retry` or `delete`.
+    /// `on`, `off`, `unset`, `percentage`, `kill`, `lift`, `limits`, `retry` or `delete`.
     change: String,
+    /// For a percentage: the share of the target's devices.
+    #[serde(default)]
+    percentage: String,
     /// For a setting: `all`, `group` or `device`.
     #[serde(default)]
     scope: String,
@@ -986,6 +1010,8 @@ struct Planned {
     body: Option<Value>,
     words: String,
     reach: Reach,
+    /// The percentage set, to count the devices of the reach that are in.
+    share: Option<u8>,
 }
 
 enum Reach {
@@ -999,6 +1025,14 @@ enum Reach {
     Reverted(String),
 }
 
+/// The percentage the box holds, with or without its percent sign.
+fn share(text: &str) -> Result<u8, String> {
+    let text = text.trim();
+    let digits = text.strip_suffix('%').unwrap_or(text);
+    resolve::percentage(&format!("{digits}%"))
+        .ok_or_else(|| "give a percentage, a whole number from 0 to 100".to_owned())
+}
+
 fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
     let base = format!("/v1/flags/{}", segment(flag));
     let shown = escape(flag);
@@ -1009,6 +1043,7 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
             body: None,
             words: format!("Kill {shown}: off on every device, whatever its settings say."),
             reach: Reach::AllDevices,
+            share: None,
         }),
         "lift" => Ok(Planned {
             method: Method::DELETE,
@@ -1019,6 +1054,7 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                  clears its settings, so it stays off until someone sets it again."
             ),
             reach: Reach::AllDevices,
+            share: None,
         }),
         "delete" => Ok(Planned {
             method: Method::DELETE,
@@ -1029,6 +1065,7 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                  off when it receives its next flag set."
             ),
             reach: Reach::AllDevices,
+            share: None,
         }),
         "limits" => {
             let body = new_limits(change)?;
@@ -1047,6 +1084,7 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                 body: Some(body),
                 words,
                 reach: Reach::AllDevices,
+                share: None,
             })
         }
         "retry" => {
@@ -1070,9 +1108,19 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                 body: Some(body),
                 words: format!("Retry {shown} on {on}."),
                 reach,
+                share: None,
             })
         }
-        value @ ("on" | "off" | "unset") => {
+        value @ ("on" | "off" | "unset" | "percentage") => {
+            let share = match value {
+                "percentage" => Some(share(&change.percentage)?),
+                _ => None,
+            };
+            if share.is_some() && change.scope == "device" {
+                return Err(
+                    "a percentage is for all devices or a group, not for one device".to_owned(),
+                );
+            }
             let target = change.target.trim();
             let (path, scope, reach) = match change.scope.as_str() {
                 "all" => (
@@ -1095,8 +1143,13 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                 }
                 _ => return Err("choose all devices, a group or a device".to_owned()),
             };
-            let words = match value {
-                "unset" => format!("Remove the setting of {shown} for {scope}."),
+            let value = share.map_or(value.to_owned(), |share| format!("{share}%"));
+            let words = match (value.as_str(), share) {
+                ("unset", _) => format!("Remove the setting of {shown} for {scope}."),
+                (_, Some(_)) => format!(
+                    "Set {shown} to {value} for {scope}. It is on for that share of the devices \
+                     and off for the rest."
+                ),
                 _ => format!("Set {shown} {value} for {scope}."),
             };
             Ok(Planned {
@@ -1105,6 +1158,7 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                 body: Some(json!({"value": value})),
                 words,
                 reach,
+                share,
             })
         }
         _ => Err("choose on, off, unset, kill or lift".to_owned()),
@@ -1152,6 +1206,17 @@ async fn change(
             Err((status, message)) => problem(status, Some(&session), &message),
         };
     }
+    // How many of these devices the percentage, if one is set, takes in.
+    let in_at = |ids: &[&str]| match planned.share {
+        Some(share) => {
+            let taken = ids
+                .iter()
+                .filter(|id| resolve::takes_in(&flag, id, share))
+                .count();
+            format!(" In at {share}%: {taken} of them.")
+        }
+        None => String::new(),
+    };
     // A role without devices.read may change a flag it can't count the devices of.
     let counts = roles::has(&session.caller, Permission::DevicesRead);
     let reach = match &planned.reach {
@@ -1175,20 +1240,32 @@ async fn change(
         },
         Reach::AllDevices => match ui.read(&session, "/v1/devices").await {
             Ok(listed) => {
-                let count = items(&listed["devices"]).count();
+                let ids: Vec<&str> = items(&listed["devices"])
+                    .filter_map(|device| device["id"].as_str())
+                    .collect();
                 format!(
-                    "It reaches {}: every device that has checked in.",
-                    devices(count)
+                    "It reaches {}: every device that has checked in.{}",
+                    devices(ids.len()),
+                    in_at(&ids)
                 )
             }
             Err(response) => return response,
         },
         Reach::Group(group) => match ui.read(&session, "/v1/groups").await {
             Ok(listed) => {
-                let count = items(&listed["groups"])
+                let ids: Vec<&str> = items(&listed["groups"])
                     .find(|listed| listed["name"] == group.as_str())
-                    .map_or(0, |listed| items(&listed["devices"]).count());
-                format!("It reaches {}: those in the group.", devices(count))
+                    .map(|listed| {
+                        items(&listed["devices"])
+                            .filter_map(Value::as_str)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                format!(
+                    "It reaches {}: those in the group.{}",
+                    devices(ids.len()),
+                    in_at(&ids)
+                )
             }
             Err(response) => return response,
         },
@@ -1201,13 +1278,14 @@ async fn change(
     };
     let body = format!(
         "{}<p>{}</p><p class=\"reach\">{reach}</p>\
-         <form method=\"post\" action=\"{}\">{}{}{}{}{}{}{}{}\
+         <form method=\"post\" action=\"{}\">{}{}{}{}{}{}{}{}{}\
          <button>Confirm</button> <a href=\"{}\">Cancel</a></form>",
         in_words(&session),
         planned.words,
         session.href(&format!("/ui/flags/{}/change", segment(&flag))),
         session.csrf_field(),
         hidden("change", &change.change),
+        hidden("percentage", &change.percentage),
         hidden("scope", &change.scope),
         hidden("target", &change.target),
         hidden("firmware_exact", &change.firmware_exact),

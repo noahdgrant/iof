@@ -16,7 +16,7 @@ use iof_protocol::flag_set::{self, FlagSet, Limit, Version};
 use iof_protocol::report::{RefusalReason, Report};
 
 use crate::reports::{self, ApplyError, Device};
-use crate::resolve::{Inputs, Resolution, Setting, resolve};
+use crate::resolve::{Inputs, Resolution, resolve, setting_for};
 use crate::signer::Signer;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -362,11 +362,7 @@ async fn content(
     .fetch_all(connection)
     .await?;
     for (flag, scope, value) in rows {
-        let value = if value == "on" {
-            Setting::On
-        } else {
-            Setting::Off
-        };
+        let value = setting_for(&value, &flag, &device.id);
         let inputs = settings.entry(flag).or_default();
         match scope.as_str() {
             "all" => inputs.all_devices_setting = Some(value),

@@ -476,7 +476,8 @@ async fn delete_flag(
 /// reads every flag. A caller limited to groups sees the group settings of its own groups
 /// and the device settings of the devices it reaches; the all-devices setting and the
 /// limits apply to every device. Device settings name devices, so they need
-/// `devices.read`.
+/// `devices.read`. So do `rollouts`, the counts of the devices each percentage takes in,
+/// which a flag with nothing to count leaves out.
 async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.pool.acquire().await?;
@@ -518,6 +519,7 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
             visible.push((flag, scope, scope_id, value));
         }
     }
+    let targets = Targets::read(&mut connection, &caller, &visible).await?;
     let owners = teams::owners(&mut connection, &caller.project).await?;
     let owned = teams::owned(&mut connection, &caller).await?;
     let listed: Vec<Value> = flags
@@ -565,7 +567,18 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
                 .filter(|(flag, _)| flag == &name)
                 .map(|(_, owner)| owner)
                 .collect();
-            json!({
+            let all_rolled_out = all.and_then(|value| targets.as_ref()?.count(&name, value, None));
+            let groups_rolled_out: serde_json::Map<String, Value> = visible
+                .iter()
+                .filter(|(flag, scope, ..)| flag == &name && scope == "group")
+                .filter_map(|(.., group, value)| {
+                    let count = targets.as_ref()?.count(&name, value, Some(group))?;
+                    Some((group.clone(), count))
+                })
+                .collect();
+            let rolled_out = (all_rolled_out.is_some() || !groups_rolled_out.is_empty())
+                .then(|| json!({"all_devices": all_rolled_out, "groups": groups_rolled_out}));
+            let mut flag = json!({
                 "owners": owners,
                 "owned": owned.contains(&name),
                 "name": name,
@@ -574,10 +587,81 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
                 "killed": killed,
                 "limits": {"firmware": firmware, "hardware": hardware},
                 "settings": {"all_devices": all, "groups": at("group"), "devices": at("device")},
-            })
+            });
+            if let Some(rolled_out) = rolled_out {
+                flag["rollouts"] = rolled_out;
+            }
+            flag
         })
         .collect();
     Ok(Json(json!({"flags": listed})).into_response())
+}
+
+/// The devices of each target a percentage can name, to count those it takes in.
+struct Targets {
+    /// The devices that have checked in and that the caller reaches.
+    all: Vec<String>,
+    /// Each group's members, as group and device ID. A member need not have checked in.
+    members: Vec<(String, String)>,
+}
+
+impl Targets {
+    /// Reads the targets, or `None` for a caller without `devices.read`, which counts
+    /// none. Nothing is read when no setting among `settings` is a percentage.
+    async fn read(
+        connection: &mut sqlx::SqliteConnection,
+        caller: &Caller,
+        settings: &[(String, String, String, String)],
+    ) -> Result<Option<Self>, sqlx::Error> {
+        if !roles::has(caller, Permission::DevicesRead) {
+            return Ok(None);
+        }
+        let mut targets = Self {
+            all: Vec::new(),
+            members: Vec::new(),
+        };
+        let any = settings
+            .iter()
+            .any(|(.., value)| resolve::percentage(value).is_some());
+        if !any {
+            return Ok(Some(targets));
+        }
+        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM devices WHERE project = ?")
+            .bind(&caller.project)
+            .fetch_all(&mut *connection)
+            .await?;
+        for id in ids {
+            if roles::reaches(connection, caller, &id).await? {
+                targets.all.push(id);
+            }
+        }
+        targets.members =
+            sqlx::query_as("SELECT group_name, device_id FROM group_devices WHERE project = ?")
+                .bind(&caller.project)
+                .fetch_all(connection)
+                .await?;
+        Ok(Some(targets))
+    }
+
+    /// How many of the target's devices `value` takes in, when it is a percentage. `group`
+    /// is `None` for all devices.
+    fn count(&self, flag: &str, value: &str, group: Option<&str>) -> Option<Value> {
+        let share = resolve::percentage(value)?;
+        let devices: Vec<&String> = match group {
+            None => self.all.iter().collect(),
+            Some(group) => self
+                .members
+                .iter()
+                .filter(|(name, _)| name == group)
+                .map(|(_, device)| device)
+                .collect(),
+        };
+        let taken = devices
+            .iter()
+            .filter(|device| resolve::takes_in(flag, device, share))
+            .count();
+        Some(json!({"in": taken, "devices": devices.len()}))
+    }
 }
 
 // Limits: IOF-76, IOF-77, IOF-98, IOF-99.
@@ -695,14 +779,36 @@ async fn set_limits(
     no_content()
 }
 
-// Settings: IOF-5, IOF-7, IOF-8.
+// Settings: IOF-5, IOF-7, IOF-8, and percentages: IOF-57, IOF-184, IOF-185.
 
 #[derive(Deserialize, Clone, Copy)]
-#[serde(rename_all = "lowercase")]
+#[serde(try_from = "String")]
 enum SettingValue {
     On,
     Off,
     Unset,
+    /// On for this share of the target's devices.
+    Percentage(u8),
+}
+
+impl TryFrom<String> for SettingValue {
+    type Error = String;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        match text.as_str() {
+            "on" => Ok(Self::On),
+            "off" => Ok(Self::Off),
+            "unset" => Ok(Self::Unset),
+            _ => resolve::percentage(&text)
+                .map(Self::Percentage)
+                .ok_or_else(|| {
+                    format!(
+                        "\"{text}\" is not \"on\", \"off\", \"unset\" or a percentage \
+                         from \"0%\" to \"100%\""
+                    )
+                }),
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -712,7 +818,7 @@ struct NewSetting {
 }
 
 /// Sets, or with `unset` removes, the flag's setting at one level. `scope_id` is empty for
-/// all devices.
+/// all devices. A percentage is for all devices or a group, and needs what `on` there needs.
 async fn set(
     api: &Api,
     caller: &Caller,
@@ -729,16 +835,23 @@ async fn set(
         "device" => reaching(api, caller, Permission::FlagsSet, scope_id).await?,
         _ => unlimited(caller, Permission::FlagsSetAll)?,
     }
+    if scope == "device" && matches!(value, SettingValue::Percentage(_)) {
+        return Err(Error::BadRequest(
+            "a percentage is for all devices or a group, not for one device".to_owned(),
+        ));
+    }
     let mut transaction = api.begin().await?;
     may_change(&mut transaction, caller, flag).await?;
     if scope == "group" {
         group_exists(&mut transaction, &caller.project, scope_id).await?;
     }
     let text = match value {
-        SettingValue::On => Some("on"),
-        SettingValue::Off => Some("off"),
+        SettingValue::On => Some("on".to_owned()),
+        SettingValue::Off => Some("off".to_owned()),
         SettingValue::Unset => None,
+        SettingValue::Percentage(share) => Some(format!("{share}%")),
     };
+    let text = text.as_deref();
     match text {
         Some(text) => {
             sqlx::query(
@@ -1677,13 +1790,9 @@ async fn load_inputs(
         }
     }
     for (flag, scope, value) in settings {
+        let setting = resolve::setting_for(&value, &flag, &device.id);
         let Some(inputs) = inputs.get_mut(flag.as_str()) else {
             continue;
-        };
-        let setting = if value == "on" {
-            resolve::Setting::On
-        } else {
-            resolve::Setting::Off
         };
         match scope.as_str() {
             "device" => inputs.device_setting = Some(setting),

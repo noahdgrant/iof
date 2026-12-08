@@ -33,10 +33,13 @@ iof flag new dark-mode --description "A darker screen"
 iof flag set dark-mode on --group beta
 iof flag set dark-mode on --device sensor-17
 iof flag set dark-mode unset --device sensor-17
+iof flag set dark-mode 10% --group beta
 iof flag limit dark-mode --firmware-range 2.1.0.. --hardware B
 ```
 
-With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/v1.3.md#resolving-a-devices-flags). Suggest a small group before all devices.
+With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/v1.4.md#resolving-a-devices-flags). Suggest a small group before all devices.
+
+A percentage such as `10%` turns the flag on for that share of all devices, or of a group, and off for the rest ([percentage rollout](../../design/percentage/v1.md)). Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag list` shows how many are in, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.
 
 ## Kill switch
 

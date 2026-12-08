@@ -468,3 +468,29 @@ async fn the_permissions_migration_keeps_each_role_and_session() {
     assert_eq!(person, ("admin".to_owned(), false));
     assert_eq!(count(&mut connection, "sessions").await, 1);
 }
+
+/// A percentage is stored as its text, for all devices or a group (design/percentage/v1.md).
+#[tokio::test]
+async fn a_setting_holds_a_percentage_for_all_devices_or_a_group_only() {
+    let (_dir, mut connection) = migrated().await;
+    run(&mut connection, BASE).await.unwrap();
+
+    run(
+        &mut connection,
+        "INSERT INTO settings (flag, scope, scope_id, value)
+         VALUES ('f', 'all', '', '0%'), ('f', 'group', 'g', '100%')",
+    )
+    .await
+    .unwrap();
+    for statement in [
+        "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'device', 'd', '5%')",
+        "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'group', 'h', '101%')",
+        "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'group', 'h', '05%')",
+        "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'group', 'h', '-1%')",
+        "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'group', 'h', '5')",
+        "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'group', 'h', 'maybe')",
+    ] {
+        let refused = run(&mut connection, statement).await.unwrap_err();
+        assert!(refused.contains("CHECK constraint failed"), "{refused}");
+    }
+}

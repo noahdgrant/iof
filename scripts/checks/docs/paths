@@ -40,7 +40,7 @@
 ^scripts/pack-esp-idf-component\.sh$
 ^scripts/test-end-to-end-drops\.sh$
 ^scripts/test-end-to-end\.sh$
-^server/iof-server/(migrations/0006_projects\.sql|src/(api/install|projects)\.rs)$
+^server/iof-server/(migrations/(0006_projects|0007_percentages)\.sql|src/(api|api/install|projects|resolve)\.rs)$
 ^server/iof-server/src/(roles|teams|ui|oidc|people)\.rs$
 ^skills/
 ^spikes/set-size/run\.sh$

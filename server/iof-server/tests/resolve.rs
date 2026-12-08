@@ -2,7 +2,9 @@
 //! the firmware and hardware limits, each as a table of literal cases.
 
 use Setting::{Off, On};
-use iof_server::resolve::{Inputs, Level, Limit, Resolution, Setting, Version, resolve};
+use iof_server::resolve::{
+    Inputs, Level, Limit, Resolution, Setting, Version, percentage, resolve, setting_for, takes_in,
+};
 
 fn version(major: u64, minor: u64, patch: u64) -> Version {
     Version {
@@ -468,4 +470,90 @@ fn version_parse() {
     for (text, expected) in cases {
         assert_eq!(Version::parse(text), expected, "{text:?}");
     }
+}
+
+/// The devices `d1` to `d10` a percentage of `flag` takes in.
+fn slice(flag: &str, share: u8) -> Vec<String> {
+    (1..=10)
+        .map(|n| format!("d{n}"))
+        .filter(|device| takes_in(flag, device, share))
+        .collect()
+}
+
+/// IOF-180: the devices taken in follow from the device's ID and the flag's name alone, so
+/// they are the same after a restart. The expected buckets were worked out apart from this
+/// code: SHA-256 of the flag name's length in four bytes, the name and the device ID, its
+/// first eight bytes as a number, modulo 100.
+#[test]
+fn a_percentage_takes_in_the_same_devices_every_time() {
+    // new_ui: d1 29, d2 13, d3 26, d4 28, d5 6, d6 66, d7 30, d8 2, d9 14, d10 73.
+    assert_eq!(slice("new_ui", 29), ["d2", "d3", "d4", "d5", "d8", "d9"]);
+    assert_eq!(
+        slice("new_ui", 30),
+        ["d1", "d2", "d3", "d4", "d5", "d8", "d9"]
+    );
+    // The boundary between the name and the ID is part of what is hashed: 4 and 30.
+    assert!(takes_in("ab", "c", 5));
+    assert!(!takes_in("a", "bc", 30));
+    assert!(takes_in("a", "bc", 31));
+}
+
+/// IOF-180: two flags at one percentage take in different devices.
+#[test]
+fn two_flags_at_one_percentage_take_in_different_devices() {
+    assert_eq!(
+        slice("new_ui", 30),
+        ["d1", "d2", "d3", "d4", "d5", "d8", "d9"]
+    );
+    assert_eq!(slice("new_radio", 30), ["d2", "d4", "d10"]);
+}
+
+/// IOF-181: raising a percentage keeps every device already in. 0% takes in none and 100%
+/// takes in every one.
+#[test]
+fn raising_a_percentage_keeps_every_device_already_in() {
+    let devices: Vec<String> = (0..500).map(|n| format!("sensor-{n}")).collect();
+    let mut before: Vec<&String> = Vec::new();
+
+    for share in 0..=100 {
+        let now: Vec<&String> = devices
+            .iter()
+            .filter(|device| takes_in("new_ui", device, share))
+            .collect();
+        assert!(
+            before.iter().all(|device| now.contains(device)),
+            "{share}% dropped a device"
+        );
+        if share == 0 {
+            assert!(now.is_empty());
+        }
+        before = now;
+    }
+
+    assert_eq!(before.len(), 500);
+}
+
+#[test]
+fn a_percentage_is_a_whole_number_from_0_to_100_written_one_way() {
+    for (text, share) in [("0%", 0), ("5%", 5), ("25%", 25), ("100%", 100)] {
+        assert_eq!(percentage(text), Some(share), "{text}");
+    }
+    for text in [
+        "", "%", "25", "on", "101%", "256%", "1000%", "-1%", "+5%", "05%", "00%", "5.5%", " 5%",
+        "5 %", "5%%",
+    ] {
+        assert_eq!(percentage(text), None, "{text:?}");
+    }
+}
+
+/// IOF-57: a percentage comes to on or off for each device of its target. A value that is
+/// none of the three is off, the safe state.
+#[test]
+fn a_stored_setting_comes_to_on_or_off_on_one_device() {
+    assert_eq!(setting_for("on", "new_ui", "d1"), On);
+    assert_eq!(setting_for("off", "new_ui", "d1"), Off);
+    // d1 is bucket 29 of new_ui.
+    assert_eq!(setting_for("30%", "new_ui", "d1"), On);
+    assert_eq!(setting_for("29%", "new_ui", "d1"), Off);
+    assert_eq!(setting_for("101%", "new_ui", "d1"), Off);
 }
