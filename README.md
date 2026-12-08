@@ -67,6 +67,22 @@ flowchart LR
 
 If your devices speak a protocol of your own, the [custom protocol guide](docs/custom-protocol.md) covers both the device and the device server. [Agent skills](skills/README.md) teach a coding agent the work of each of these three.
 
+**Protocols:** these are the ways a device reaches IoF. A reference connector is one to run, an example is one to copy, and each end-to-end test here runs a device program against `iof-server`, with no board.
+
+<!-- sorted:start -->
+
+| Protocol | On the device | At the device server | How far it's taken | Start here |
+|---|---|---|---|---|
+| A protocol of your own | You write the transport. The FreeRTOS and ThreadX ports carry messages to the core, so there you write only the link | You write the connector | Guide only, with the serial link as its worked example. The [conformance suite](connectors/conformance/README.md) tests your connector | [Custom protocol guide](docs/custom-protocol.md) |
+| BLE through a Linux or Zephyr gateway | Agent transport on Zephyr only | [BLE gateway](connectors/ble-gateway/README.md), itself the device server, on BlueZ or with a [Zephyr board](gateways/zephyr/README.md) as its radio | Example. Conformance suite, and end-to-end tests on `native_sim` and on Zephyr's simulated radio. No test runs the BlueZ radio, and no run on a real radio is recorded | [Zephyr guide](docs/zephyr.md#6-or-connect-it-over-ble) and [gateway](connectors/ble-gateway/README.md) |
+| BLE through a phone | The same Zephyr transport | [Phone gateway library](connectors/phone/README.md) in an Android app, which is the connector. None for iOS | Library with an example app. Conformance suite on emulated devices, but no end-to-end test with the agent. No test runs the Android code, and no run on a phone is recorded | [Phone gateway](connectors/phone/README.md) |
+| LwM2M 1.0 and 1.1 | Agent transport on Zephyr only | [Leshan connector](connectors/leshan/README.md) in an Eclipse Leshan server | Reference connector. Its own tests, not the conformance suite, and an end-to-end test on `native_sim`. [Has passed](research/2026-12-04-signing-cost-spike.md) on the STM32L476 Discovery kit with LwM2M 1.1 | [Zephyr guide](docs/zephyr.md#5-connect-it-to-the-lwm2m-client) and [connector](connectors/leshan/README.md) |
+| MQTT 3.1.1 and 5 | Agent transport on Zephyr, and [one for Linux and NuttX](agent/ports/posix/include/iof/mqtt.h), tested with a fake client and not yet against a broker | [MQTT connector](connectors/mqtt-example/README.md) with a broker such as Mosquitto | Example. Conformance suite and an end-to-end test on `native_sim`, both through Mosquitto. It has a [board test](docs/hardware-tests.md#4-run-the-mqtt-board-test), with no result recorded | [Zephyr guide](docs/zephyr.md#7-or-connect-it-over-mqtt) and [connector](connectors/mqtt-example/README.md) |
+| Serial link | [Example transport](agent/examples/serial/README.md) for Zephyr, FreeRTOS (ESP-IDF too), bare metal and Rust. The Linux, NuttX and ThreadX samples have their own link on the same frames | [Serial connector](connectors/serial-example/README.md), which opens the serial ports itself | Example. Conformance suite, and end-to-end tests on `native_sim`, Linux and ESP-IDF on QEMU. Has run on the STM32L476 Discovery kit with [Zephyr](docs/custom-protocol.md#run-it-on-the-board) and [bare metal](samples/baremetal/serial/README.md). No board run is recorded for the other firmware, and the ESP-IDF sample has not run on a real board | [Custom protocol guide](docs/custom-protocol.md#the-worked-example-a-serial-link) |
+| TCP line protocol | No agent transport | [Python connector](connectors/python-example/README.md), itself the device server | Example. Conformance suite and unit tests, but no end-to-end test with the agent, and no run on hardware | [Python connector](connectors/python-example/README.md) |
+
+<!-- sorted:end -->
+
 ## What is in this repository
 
 <!-- sorted:start -->
