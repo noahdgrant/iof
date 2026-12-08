@@ -20,7 +20,7 @@
 ^agent/ports/posix/include/iof/(mqtt|posix_port)\.h$
 ^agent/rust/examples/stm32l476-disco/(\.cargo/config\.toml|memory\.x|src/(main|platform)\.rs)$
 ^agent/rust/serial-link/src/lib\.rs$
-^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
+^agent/zephyr/(Kconfig|src/(ble|lwm2m)\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
 ^docs/assets/quickstart\.gif$
 ^release-please-config\.json$
 ^scripts/(check|test-check)-docs\.(py|sh)$
@@ -38,7 +38,9 @@
 ^scripts/footprint\.sh$
 ^scripts/pack-esp-idf-component\.sh$
 ^scripts/test-end-to-end-drops\.sh$
+^scripts/test-end-to-end\.sh$
 ^server/iof-server/src/(roles|teams|ui|oidc|people)\.rs$
 ^skills/
 ^spikes/set-size/run\.sh$
+^tests/footprint/iof\.conf$
 ^zephyr/module\.yml$
