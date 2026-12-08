@@ -10,6 +10,7 @@ The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery
 - [Linux crash tests](#run-the-linux-crash-tests), on the Pi itself: [`scripts/test-board-linux.sh`](../scripts/test-board-linux.sh)
 - [MQTT board test](#4-run-the-mqtt-board-test), the same path as the board test over MQTT: [`scripts/test-board-mqtt.sh`](../scripts/test-board-mqtt.sh)
 - [NuttX crash tests](#run-the-nuttx-crash-tests): [`scripts/test-board-nuttx.sh`](../scripts/test-board-nuttx.sh)
+- [NuttX sample](#run-the-nuttx-sample), flags over the serial link light an LED: [`scripts/test-board-nuttx-sample.sh`](../scripts/test-board-nuttx-sample.sh)
 - [Signature checking time](#measure-signature-checking-time): [`scripts/measure-board-signing.sh`](../scripts/measure-board-signing.sh)
 - [ThreadX sample](#run-the-threadx-sample), flags over the serial link light an LED: [`scripts/test-board-threadx.sh`](../scripts/test-board-threadx.sh)
 <!-- sorted:end -->
@@ -177,6 +178,16 @@ scripts/test-board-threadx.sh pi@raspberrypi
 ```
 
 It needs `cargo`, `cmake`, `ninja`, `python3` and `arm-none-eabi-gcc` (or `IOF_ARM_PREFIX`) on this machine, and OpenOCD and `python3` on the Pi; the board's Ethernet is not used. The script runs `iof-server` here and the serial example connector on the Pi, then checks that the flag turned on lights the LED and is reported confirmed, and that turned off it darkens it. As with the board test, close any terminal open on `/dev/ttyACM0` first.
+
+## Run the NuttX sample
+
+The [NuttX sample](../samples/nuttx/serial/README.md) is a whole firmware on Apache NuttX that takes flag sets from IoF over the ST-Link's serial port and lights an LED from a flag. On the Linux machine, from the repository's root:
+
+```sh
+scripts/test-board-nuttx-sample.sh pi@raspberrypi
+```
+
+It needs `cargo`, `git`, `cmake`, `ninja`, `make`, `python3` with `pip`, `arm-none-eabi-gcc` and the network on this machine, and OpenOCD and `python3` on the Pi; the board's Ethernet is not used. It checks what the ThreadX sample's script checks, above.
 
 ## Run the Linux crash tests
 

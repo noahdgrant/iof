@@ -15,6 +15,7 @@
 ^agent/examples/serial/freertos/serial\.h$
 ^agent/ports/(chip/include/iof/chip|freertos/include/iof/freertos|threadx/include/iof/threadx|baremetal/include/iof/baremetal|esp-idf/iof/include/iof/esp_idf)\.h$
 ^agent/ports/freertos/examples/stm32l476/src/chip_stm32l476\.c$
+^agent/ports/posix/include/iof/posix_port\.h$
 ^agent/rust/examples/stm32l476-disco/(\.cargo/config\.toml|memory\.x|src/(main|platform)\.rs)$
 ^agent/rust/serial-link/src/lib\.rs$
 ^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
@@ -28,7 +29,7 @@
 ^scripts/(test-)?publish-(crates|maven)\.sh$
 ^scripts/(test-)?release-notes-footprint\.sh$
 ^scripts/(test-)?release-tag\.sh$
-^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-freertos|test-board-embassy|test-board-threadx|test-board-linux|test-board-nuttx|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
+^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-freertos|test-board-embassy|test-board-threadx|test-board-linux|test-board-nuttx|test-board-nuttx-sample|board-sample-lib|build-nuttx-sample|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 ^scripts/check-earlier-connectors\.sh$
 ^scripts/test-end-to-end-drops\.sh$
 ^server/iof-server/src/(roles|teams|ui|oidc|people)\.rs$

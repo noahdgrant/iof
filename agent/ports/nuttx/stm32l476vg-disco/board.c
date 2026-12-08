@@ -1,14 +1,20 @@
 /* What NuttX 13.1.1 lacks on the STM32L476 Discovery kit, filled in by the firmware
  * (design: posix v1.2; IOF-25, IOF-26, IOF-152, IOF-153, IOF-154): the reset cause, read
  * from RCC_CSR, which the board does not answer through boardctl; a mark that an assertion
- * made the reset; and a board_reset the board does not define. Builds only on that board. */
+ * made the reset; and a board_reset the board does not define. It also mounts where the
+ * agent keeps its state and its boot marker on this board. Builds only on that board. */
 #include <nuttx/config.h>
 
 #include <nuttx/arch.h>
 #include <nuttx/board.h>
+#include <nuttx/fs/fs.h>
+#include <nuttx/mtd/mtd.h>
 #include <nuttx/sched.h>
+#include <errno.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <sys/mount.h>
+#include <sys/stat.h>
 
 #include "board.h"
 
@@ -31,6 +37,31 @@
 #define PANIC_MARK ((volatile uint32_t *)(SRAM2_END - 8))
 #define PANIC_MAGIC_A 0x1f1a6001u
 #define PANIC_MAGIC_B 0xe0c0ffeeu
+
+/* The store: the flash's last 64 KB (0x080f0000), the partition the Zephyr tests use too,
+ * which a mass erase clears. */
+#define STORE_BLOCKS 32
+
+const char *iof_board_mount_storage(void)
+{
+    mkdir("/tmp", 0777);
+    if (mount(NULL, "/tmp", "tmpfs", 0, NULL) < 0)
+        return "mount tmpfs";
+    struct mtd_dev_s *mtd = progmem_initialize();
+    struct mtd_geometry_s geo;
+    if (mtd == NULL || MTD_IOCTL(mtd, MTDIOC_GEOMETRY, (unsigned long)&geo) < 0)
+        return "progmem";
+    struct mtd_dev_s *part = mtd_partition(mtd, geo.neraseblocks - STORE_BLOCKS, STORE_BLOCKS);
+    if (part == NULL || register_mtddriver("/dev/iofstore", part, 0755, NULL) < 0)
+        return "partition";
+    mkdir("/mnt", 0777);
+    mkdir("/mnt/iof", 0777);
+    if (mount("/dev/iofstore", "/mnt/iof", "littlefs", 0, "autoformat") < 0)
+        return "mount littlefs";
+    if (mkdir(IOF_BOARD_STATE_DIR, 0700) < 0 && errno != EEXIST)
+        return "mkdir state";
+    return NULL;
+}
 
 uint32_t *iof_board_retained_memory(size_t len)
 {

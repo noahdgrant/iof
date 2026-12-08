@@ -1,0 +1,9 @@
+config IOF_SAMPLE_SERIAL
+	bool "IoF sample: an LED on a flag, over the serial link"
+	default n
+	depends on BUILTIN && CRYPTO_MBEDTLS && FS_TMPFS
+	---help---
+		Builds the application iof_sample for the STM32L476 Discovery kit: the
+		IoF agent on the POSIX platform layer, which takes flag sets over
+		/dev/ttyS0 and lights the green LED while the flag green-led is on.
+		scripts/build-nuttx-sample.sh sets the rest of the configuration.

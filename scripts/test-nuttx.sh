@@ -10,10 +10,9 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 repo="$PWD"
-# The NuttX release the tests run on, for NuttX and its apps both, and the kconfiglib its
-# CMake build needs. Raising either is a change to this script.
-nuttx_tag=nuttx-13.1.1
-kconfiglib=14.1.0
+# The NuttX release the tests run on, and how it is fetched.
+# shellcheck source=scripts/nuttx-lib.sh
+. scripts/nuttx-lib.sh
 
 missing=""
 for tool in git cmake ninja gcc python3; do
@@ -30,20 +29,8 @@ fi
 
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
-git clone --quiet --depth 1 --branch "$nuttx_tag" -c advice.detachedHead=false \
-  https://github.com/apache/nuttx.git "$work/nuttx"
-git clone --quiet --depth 1 --branch "$nuttx_tag" -c advice.detachedHead=false \
-  https://github.com/apache/nuttx-apps.git "$work/apps"
-# kconfiglib is pure Python, so any pip installs it for the python3 CMake runs.
-if python3 -m pip --version >/dev/null 2>&1; then pip=(python3 -m pip); else pip=(pip3); fi
-"${pip[@]}" install --quiet --target "$work/py" "kconfiglib==$kconfiglib"
-export PYTHONPATH="$work/py" PATH="$work/py/bin:$PATH"
-
 # The agent's directory joins the apps tree as an external application.
-mkdir "$work/apps/external"
-printf 'nuttx_add_subdirectory()\nnuttx_generate_kconfig(MENUDESC "External")\n' \
-  >"$work/apps/external/CMakeLists.txt"
-ln -s "$repo/agent/ports/nuttx" "$work/apps/external/iof"
+nuttx_fetch "$work" "$repo/agent/ports/nuttx"
 
 # The simulator's own nsh configuration, without its init script (which needs genromfs)
 # and with the tests' runner as the first program, which powers the simulator off.

@@ -14,7 +14,7 @@ It changes nothing in the agent core: it calls the core as [the core's header](.
 
 On Zephyr, the application includes `serial.c` and `serial_frame.c` in its build, sets `IOF_SERIAL_RECEIVE_SIZE` and `IOF_SERIAL_REPORT_SIZE`, calls `iof_serial_start()` once `iof_init()` has succeeded, and calls `iof_serial_report_send()` when its own report policy says (IOF-101). `tests/end-to-end/serial-device` is such an application.
 
-[`samples/baremetal/serial`](../../../samples/baremetal/serial/README.md) is a whole firmware on the main loop transport, which lights an LED from a flag. [`samples/linux/serial`](../../../samples/linux/serial/README.md) is a Linux program with a link of its own on these frames.
+[`samples/baremetal/serial`](../../../samples/baremetal/serial/README.md) is a whole firmware on the main loop transport, which lights an LED from a flag. [`samples/linux/serial`](../../../samples/linux/serial/README.md) is a Linux program with a link of its own on these frames. [`samples/nuttx/serial`](../../../samples/nuttx/serial/README.md) is one on NuttX, with its own link over a serial device on this framing and the POSIX platform layer.
 
 ## What the Zephyr transport does
 

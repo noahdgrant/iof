@@ -5,7 +5,7 @@
 #
 # This machine builds NuttX for the board with the agent, the POSIX platform layer, the
 # firmware's board glue and the test program from agent/ports/nuttx/stm32l476vg-disco
-# (the NuttX release scripts/test-nuttx.sh pins). The agent keeps its state in a littlefs
+# (the NuttX release scripts/nuttx-lib.sh pins). The agent keeps its state in a littlefs
 # on the flash's last 64 KB, its boot marker in tmpfs and its read marks in SRAM2. For each
 # case the script erases all of the board's flash, flashes the firmware, waits until the
 # agent has taken a flag set that puts new-filter on trial and read it as on, and ends the
@@ -37,9 +37,8 @@ pi=$1
 . scripts/board-lib.sh
 # shellcheck source=scripts/end-to-end-lib.sh
 . scripts/end-to-end-lib.sh
-# The NuttX release and the kconfiglib are the simulator test's, so they change together.
-nuttx_tag="$(sed -n 's/^nuttx_tag=//p' scripts/test-nuttx.sh)"
-kconfiglib="$(sed -n 's/^kconfiglib=//p' scripts/test-nuttx.sh)"
+# shellcheck source=scripts/nuttx-lib.sh
+. scripts/nuttx-lib.sh
 endings=(die panic watchdog clean power)
 # How long the application may take to be ready, a reset to end in the next start, and
 # the console to come back after the power is turned on, in seconds.
@@ -79,53 +78,13 @@ for tool in git cmake ninja python3 arm-none-eabi-gcc; do
   command -v "$tool" >/dev/null || fail "$tool is missing"
 done
 
-# Builds the firmware: NuttX and its apps, the agent's directory as an external
-# application, the CMake glue the board lacks in 13.1.1, and a configuration that is the
-# board's nsh one without its QSPI flash and ROM file system and with the agent's test.
+# Builds the firmware: NuttX with the agent's directory as an external application, and
+# the board's configuration with the agent's test.
 build_firmware() {
-  local work="$out/nuttx-work" board
-  mkdir "$work"
-  git clone --quiet --depth 1 --branch "$nuttx_tag" -c advice.detachedHead=false \
-    https://github.com/apache/nuttx.git "$work/nuttx"
-  git clone --quiet --depth 1 --branch "$nuttx_tag" -c advice.detachedHead=false \
-    https://github.com/apache/nuttx-apps.git "$work/apps"
-  # kconfiglib is pure Python, so any pip installs it for the python3 CMake runs.
-  if python3 -m pip --version >/dev/null 2>&1; then pip=(python3 -m pip); else pip=(pip3); fi
-  "${pip[@]}" install --quiet --target "$work/py" "kconfiglib==$kconfiglib"
-  export PYTHONPATH="$work/py" PATH="$work/py/bin:$PATH"
-  mkdir "$work/apps/external"
-  printf 'nuttx_add_subdirectory()\nnuttx_generate_kconfig(MENUDESC "External")\n' \
-    >"$work/apps/external/CMakeLists.txt"
-  ln -s "$repo/agent/ports/nuttx" "$work/apps/external/iof"
-  board="$work/nuttx/boards/arm/stm32l4/stm32l476vg-disco"
-  echo 'add_subdirectory(src)' >"$board/CMakeLists.txt"
-  cat >"$board/src/CMakeLists.txt" <<'CMAKE'
-set(SRCS stm32_boot.c stm32_bringup.c stm32_spi.c)
-if(CONFIG_ARCH_LEDS)
-  list(APPEND SRCS stm32_autoleds.c)
-else()
-  list(APPEND SRCS stm32_userleds.c)
-endif()
-if(CONFIG_BOARDCTL_IOCTL)
-  list(APPEND SRCS stm32_ioctl.c)
-endif()
-target_sources(board PRIVATE ${SRCS})
-set_property(GLOBAL PROPERTY LD_SCRIPT "${NUTTX_BOARD_DIR}/scripts/stm32l476vg-disco.ld")
-CMAKE
-  mkdir "$board/configs/iof"
-  {
-    grep -v '^CONFIG_ETC_ROMFS\|^CONFIG_FS_ROMFS\|^CONFIG_MTD_N25QXXX\|^CONFIG_STM32_QSPI\|^CONFIG_N25QXXX\|^CONFIG_EXAMPLES\|^CONFIG_ARCH_BUTTONS\|^CONFIG_ARCH_IRQBUTTONS\|^CONFIG_INIT_ENTRYPOINT\|^CONFIG_BOARDCTL_UNIQUEID\|^CONFIG_DEV_LOOP' \
-      "$board/configs/nsh/defconfig"
-    printf '%s\n' 'CONFIG_INIT_ENTRYPOINT="iof_board_test_main"' CONFIG_IOF_BOARD_TEST=y \
-      CONFIG_CRYPTO_MBEDTLS=y CONFIG_MTD_PROGMEM=y CONFIG_FS_LITTLEFS=y CONFIG_FS_LITTLEFS_PROGRAM_SIZE_FACTOR=1 CONFIG_WATCHDOG=y \
-      CONFIG_STM32_IWDG=y CONFIG_BOARDCTL_RESET=y CONFIG_BOARD_CRASHDUMP_CUSTOM=y \
-      CONFIG_BOARD_RESET_ON_ASSERT=2
-  } >"$board/configs/iof/defconfig"
-  cmake -S "$work/nuttx" -B "$work/build" -GNinja -DBOARD_CONFIG=stm32l476vg-disco:iof \
-    -DNUTTX_APPS_DIR="$work/apps" >"$work/configure.log" 2>&1 ||
-    { cat "$work/configure.log" >&2; fail "NuttX did not configure"; }
-  ninja -C "$work/build" >"$work/build.log" 2>&1 ||
-    { tail -50 "$work/build.log" >&2; fail "NuttX did not build"; }
+  local work="$out/nuttx-work"
+  nuttx_fetch "$work" "$repo/agent/ports/nuttx"
+  nuttx_disco_config "$work" 'CONFIG_INIT_ENTRYPOINT="iof_board_test_main"' CONFIG_IOF_BOARD_TEST=y
+  nuttx_disco_build "$work" || fail "the firmware did not build"
   cp "$work/build/nuttx" "$out/nuttx.elf"
 }
 build_firmware
