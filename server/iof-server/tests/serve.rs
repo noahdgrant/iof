@@ -986,3 +986,36 @@ fn serve_warns_of_a_hook_whose_timeout_is_no_longer_under_the_request_timeout() 
          a change they are silent about fails, whatever their rule says\n"
     );
 }
+
+#[test]
+fn mcp_is_served_to_a_key_behind_the_edge() {
+    let workspace = Workspace::new();
+    let config = workspace.config("insecure_http = true\n");
+    let init = run(&[Path::new("init"), &config, Path::new("alice")]);
+    assert!(init.status.success(), "init failed: {}", stderr(&init));
+    let token = String::from_utf8(init.stdout).unwrap().trim().to_owned();
+    let server = start(&config, "http");
+    let post = |authorization: &str, body: &str| {
+        let request = format!(
+            "POST /mcp HTTP/1.1\r\nHost: iof.example.net\r\nConnection: close\r\n\
+             Accept: application/json, text/event-stream\r\n\
+             Content-Type: application/json\r\n{authorization}\
+             Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        exchange(TcpStream::connect(server.address).unwrap(), &request)
+    };
+    let key = format!("Authorization: Bearer {token}\r\n");
+    let ping = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
+
+    let answered = post(&key, ping);
+    assert_eq!(status_line(&answered), "HTTP/1.1 200 OK", "{answered}");
+    assert!(answered.contains(r#""id":1"#), "{answered}");
+    assert_eq!(status_line(&post("", ping)), "HTTP/1.1 401 Unauthorized");
+    // The configuration's max_body_bytes is 100.
+    let long = format!("{ping}{}", " ".repeat(101 - ping.len()));
+    assert_eq!(
+        status_line(&post(&key, &long)),
+        "HTTP/1.1 413 Payload Too Large"
+    );
+}

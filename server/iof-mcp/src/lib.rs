@@ -1,0 +1,183 @@
+//! IoF's MCP server (IOF-227): a tool for each operation of the operator API, made from
+//! its OpenAPI document, so a new route is a new tool with no change here. A tool call
+//! becomes one call of that route through a [`Backend`], which carries the key: the API
+//! alone decides what the key may do (IOF-228) and writes the change log (IOF-229). See
+//! `design/mcp/v1.md`.
+
+use std::future::Future;
+use std::sync::Arc;
+
+use rmcp::ErrorData;
+use rmcp::handler::server::ServerHandler;
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
+    ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig,
+};
+use rmcp::service::{RequestContext, RoleServer};
+use serde_json::{Value, json};
+
+#[cfg(feature = "http")]
+mod http;
+mod tools;
+
+use tools::Operation;
+
+#[cfg(feature = "http")]
+pub use http::HttpService;
+/// What a transport tells the backend of a request, such as its HTTP headers.
+pub use rmcp::model::Extensions as Request;
+
+/// What an MCP client is told about the server as it connects.
+const INSTRUCTIONS: &str = "\
+The operator API of an IoF server, which turns new firmware behaviour on and off on IoT \
+devices. Each tool is one route of the API and runs with the role and limits of the API key \
+this server was given; a refusal says what the call needed. Every change is real, reaches \
+devices at their next check-in and is recorded in the change log under that key.";
+
+/// One call of the operator API.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Call {
+    /// The HTTP method, in capitals.
+    pub method: String,
+    /// The segments of the path after `/v1`, not yet percent-encoded.
+    pub path: Vec<String>,
+    pub query: Vec<(String, String)>,
+    /// The project to act in, in place of the connection's.
+    pub project: Option<String>,
+    pub body: Option<Value>,
+}
+
+/// The API's answer to a call: any status, a refusal included.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Answer {
+    pub status: u16,
+    /// `None` when the answer has no body.
+    pub body: Option<Value>,
+}
+
+/// How a call reaches the operator API with the caller's key.
+pub trait Backend: Send + Sync + 'static {
+    /// Makes the call. `request` is what the transport knows of the MCP request, such as
+    /// its HTTP headers. The error is a sentence: there was no answer to give.
+    fn call(
+        &self,
+        call: Call,
+        request: &Request,
+    ) -> impl Future<Output = Result<Answer, String>> + Send;
+}
+
+/// The MCP server over one backend. Cloning it shares both.
+pub struct Server<B> {
+    operations: Arc<[Operation]>,
+    backend: Arc<B>,
+}
+
+impl<B> Clone for Server<B> {
+    fn clone(&self) -> Self {
+        Self {
+            operations: self.operations.clone(),
+            backend: self.backend.clone(),
+        }
+    }
+}
+
+impl<B: Backend> Server<B> {
+    /// A server with a tool for each operation under `/v1` in `openapi`. The error is a
+    /// sentence naming what in the document can't be made into a tool.
+    pub fn new(openapi: &Value, backend: B) -> Result<Self, String> {
+        Ok(Self {
+            operations: tools::operations(openapi)?.into(),
+            backend: Arc::new(backend),
+        })
+    }
+
+    /// Serves one client over `transport` until it closes.
+    pub async fn serve<T, E, A>(
+        self,
+        transport: T,
+    ) -> Result<rmcp::service::RunningService<RoleServer, Self>, String>
+    where
+        T: rmcp::transport::IntoTransport<RoleServer, E, A>,
+        E: std::error::Error + Send + Sync + 'static,
+    {
+        rmcp::service::ServiceExt::serve(self, transport)
+            .await
+            .map_err(|error| format!("the MCP client did not connect: {error}"))
+    }
+
+    /// Serves one client on stdin and stdout until it closes stdin.
+    #[cfg(feature = "stdio")]
+    pub async fn serve_stdio(self) -> Result<(), String> {
+        let running = self.serve(rmcp::transport::stdio()).await?;
+        running
+            .waiting()
+            .await
+            .map(|_| ())
+            .map_err(|error| format!("the MCP server stopped: {error}"))
+    }
+
+    fn operation(&self, name: &str) -> Option<&Operation> {
+        self.operations
+            .iter()
+            .find(|operation| operation.tool.name == name)
+    }
+}
+
+impl<B: Backend> ServerHandler for Server<B> {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("iof", env!("CARGO_PKG_VERSION")))
+            .with_instructions(INSTRUCTIONS)
+    }
+
+    async fn list_tools(
+        &self,
+        _: Option<PaginatedRequestParams>,
+        _: RequestContext<RoleServer>,
+    ) -> Result<ListToolsResult, ErrorData> {
+        let tools = self.operations.iter().map(|op| op.tool.clone()).collect();
+        Ok(ListToolsResult::with_all_items(tools))
+    }
+
+    async fn call_tool(
+        &self,
+        request: CallToolRequestParams,
+        context: RequestContext<RoleServer>,
+    ) -> Result<CallToolResponse, ErrorData> {
+        let operation = self.operation(&request.name).ok_or_else(|| {
+            ErrorData::invalid_params(format!("no tool is named \"{}\"", request.name), None)
+        })?;
+        let call = match operation.call(request.arguments.unwrap_or_default()) {
+            Ok(call) => call,
+            Err(why) => return Ok(failed(why).into()),
+        };
+        let answer = self.backend.call(call, &context.extensions).await;
+        Ok(match answer {
+            Ok(answer) => result(answer),
+            Err(why) => failed(why),
+        }
+        .into())
+    }
+}
+
+/// A call that reached no answer, or could not be made.
+fn failed(why: String) -> CallToolResult {
+    CallToolResult::error(vec![ContentBlock::text(why)])
+}
+
+/// The API's answer as a tool's result. A refusal fails the call with the status and the
+/// API's sentence.
+fn result(answer: Answer) -> CallToolResult {
+    if !(200..300).contains(&answer.status) {
+        let reason = answer
+            .body
+            .as_ref()
+            .and_then(|body| body["error"].as_str())
+            .unwrap_or("no reason given");
+        return CallToolResult::structured_error(json!({"status": answer.status, "error": reason}));
+    }
+    match answer.body {
+        Some(body) => CallToolResult::structured(body),
+        None => CallToolResult::success(vec![ContentBlock::text("Done.")]),
+    }
+}

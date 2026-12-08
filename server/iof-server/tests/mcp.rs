@@ -1,0 +1,583 @@
+//! The MCP server at `/mcp`, used by the official MCP client over HTTP against the routes
+//! the server serves, with keys of differing roles and limits (IOF-227 to IOF-229). Each
+//! test has its own server and database.
+
+use std::collections::{BTreeSet, HashMap};
+use std::os::unix::fs::PermissionsExt;
+use std::sync::Arc;
+
+use rmcp::model::{CallToolRequestParams, CallToolResult};
+use rmcp::service::{RoleClient, RunningService, ServiceExt};
+use rmcp::transport::StreamableHttpClientTransport;
+use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
+use serde_json::{Value, json};
+use sqlx::SqlitePool;
+
+use iof_protocol::vectors;
+use iof_server::config::SignerConfig;
+use iof_server::roles::{Access, Role};
+use iof_server::server::{App, routes};
+use iof_server::signer::Signer;
+use iof_server::{api, database, keys};
+
+type Client = RunningService<RoleClient, ()>;
+
+struct Server {
+    _dir: tempfile::TempDir,
+    url: String,
+    pool: SqlitePool,
+    /// alice, an admin of the default project.
+    admin: String,
+}
+
+impl Server {
+    async fn start() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let key = dir.path().join("signing.pem");
+        std::fs::copy(vectors::path("keys/key-1-private.pem"), &key).unwrap();
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let signer = Signer::open(&SignerConfig::File {
+            path: key,
+            key_id: 1,
+        })
+        .unwrap();
+        let path = dir.path().join("iof.db");
+        database::migrate(&path).await.unwrap();
+        let pool = database::pool(&path).await.unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let router = routes(Arc::new(App::new(pool.clone(), signer)), false);
+        tokio::spawn(async move { axum::serve(listener, router).await });
+        let mut server = Self {
+            _dir: dir,
+            url,
+            pool,
+            admin: String::new(),
+        };
+        server.admin = server.key("alice", Role::Admin, None).await;
+        server
+    }
+
+    /// A new operator key of the default project.
+    async fn key(&self, name: &str, role: Role, groups: Option<Vec<String>>) -> String {
+        let access = Access {
+            role,
+            groups,
+            own_flags: false,
+        };
+        let mut connection = self.pool.acquire().await.unwrap();
+        let kind = keys::Kind::Operator;
+        keys::create(&mut connection, name, kind, Some(&access), "test", 0)
+            .await
+            .unwrap()
+            .1
+    }
+
+    /// An MCP client that presents `key`, in `project` when it names one.
+    async fn connect(&self, key: &str, project: Option<&str>) -> Client {
+        let mut config = StreamableHttpClientTransportConfig::with_uri(format!("{}/mcp", self.url))
+            .auth_header(key);
+        if let Some(project) = project {
+            config = config.custom_headers(HashMap::from([(
+                "iof-project".parse().unwrap(),
+                project.parse().unwrap(),
+            )]));
+        }
+        ().serve(StreamableHttpClientTransport::from_config(config))
+            .await
+            .unwrap()
+    }
+
+    /// What `/mcp` answers a request to list the tools with these headers.
+    async fn post(&self, headers: &[(&str, &str)]) -> (u16, String) {
+        let mut request = reqwest::Client::new()
+            .post(format!("{}/mcp", self.url))
+            .header("accept", "application/json, text/event-stream")
+            .json(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
+        for (name, value) in headers {
+            request = request.header(*name, *value);
+        }
+        let response = request.send().await.unwrap();
+        (response.status().as_u16(), response.text().await.unwrap())
+    }
+
+    async fn sql(&self, statement: &'static str) {
+        sqlx::query(statement).execute(&self.pool).await.unwrap();
+    }
+}
+
+async fn call(client: &Client, tool: &str, arguments: Value) -> CallToolResult {
+    let Value::Object(arguments) = arguments else {
+        panic!("arguments are an object")
+    };
+    client
+        .call_tool(CallToolRequestParams::new(tool.to_owned()).with_arguments(arguments))
+        .await
+        .unwrap()
+}
+
+/// The answer of a call that succeeded: its JSON, or null when the route sends no body.
+async fn done(client: &Client, tool: &str, arguments: Value) -> Value {
+    let result = call(client, tool, arguments).await;
+    assert_ne!(result.is_error, Some(true), "{tool}: {:?}", result.content);
+    result.structured_content.unwrap_or_default()
+}
+
+/// The status and sentence of a call the API refused.
+async fn refused(client: &Client, tool: &str, arguments: Value) -> Value {
+    let result = call(client, tool, arguments).await;
+    assert_eq!(result.is_error, Some(true), "{tool} was not refused");
+    result.structured_content.unwrap()
+}
+
+/// The `(by, action)` of each entry the log tool answers.
+async fn entries(client: &Client, log: &str) -> Vec<(String, String)> {
+    done(client, log, json!({})).await["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            let text = |key: &str| entry[key].as_str().unwrap().to_owned();
+            (text("by"), text("action"))
+        })
+        .collect()
+}
+
+/// Every `operationId` of the operator API.
+fn operations() -> BTreeSet<String> {
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+    document["paths"]
+        .as_object()
+        .unwrap()
+        .values()
+        .flat_map(|path| path.as_object().unwrap().values())
+        .filter_map(|operation| operation["operationId"].as_str().map(str::to_owned))
+        .collect()
+}
+
+#[tokio::test]
+async fn the_tools_are_the_actions_of_the_api() {
+    let server = Server::start().await;
+    let client = server.connect(&server.admin, None).await;
+    let tools = client.list_all_tools().await.unwrap();
+    let names: BTreeSet<String> = tools.iter().map(|tool| tool.name.to_string()).collect();
+    assert_eq!(names, operations());
+    assert!(names.contains("kill") && names.contains("listDevices"));
+    assert_eq!(
+        client
+            .peer_info()
+            .unwrap()
+            .server_info
+            .clone()
+            .unwrap()
+            .name,
+        "iof"
+    );
+}
+
+#[tokio::test]
+async fn a_read_answers_what_the_api_answers() {
+    let server = Server::start().await;
+    let client = server.connect(&server.admin, None).await;
+    assert_eq!(
+        done(&client, "listFlags", json!({})).await,
+        json!({"flags": []})
+    );
+}
+
+#[tokio::test]
+async fn a_change_is_made_and_logged_under_the_key() {
+    let server = Server::start().await;
+    let bot = server.key("release-bot", Role::Operator, None).await;
+    let client = server.connect(&bot, None).await;
+    done(
+        &client,
+        "createFlag",
+        json!({"body": {"name": "dark-mode"}}),
+    )
+    .await;
+    done(&client, "kill", json!({"name": "dark-mode"})).await;
+    assert_eq!(
+        entries(&client, "changeLog").await,
+        [
+            ("release-bot".to_owned(), "create_flag".to_owned()),
+            ("release-bot".to_owned(), "kill".to_owned()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_role_without_the_permission_is_refused_with_what_it_needed() {
+    let server = Server::start().await;
+    let viewer = server.key("dashboard", Role::Viewer, None).await;
+    let client = server.connect(&viewer, None).await;
+    let refusal = refused(
+        &client,
+        "createFlag",
+        json!({"body": {"name": "dark-mode"}}),
+    )
+    .await;
+    assert_eq!(refusal["status"], 403);
+    let sentence = refusal["error"].as_str().unwrap();
+    assert!(sentence.contains("flags.create"), "{sentence}");
+    assert_eq!(
+        done(&client, "listFlags", json!({})).await,
+        json!({"flags": []})
+    );
+}
+
+#[tokio::test]
+async fn a_key_limited_to_groups_is_held_to_them() {
+    let server = Server::start().await;
+    let admin = server.connect(&server.admin, None).await;
+    done(&admin, "createFlag", json!({"body": {"name": "dark-mode"}})).await;
+    done(&admin, "createGroup", json!({"body": {"name": "beta"}})).await;
+    let limited = server
+        .key("beta-bot", Role::Operator, Some(vec!["beta".to_owned()]))
+        .await;
+    let client = server.connect(&limited, None).await;
+    let on = json!({"value": "on"});
+    done(
+        &client,
+        "setGroup",
+        json!({"name": "dark-mode", "group": "beta", "body": on}),
+    )
+    .await;
+    let refusal = refused(
+        &client,
+        "setAllDevices",
+        json!({"name": "dark-mode", "body": on}),
+    )
+    .await;
+    assert_eq!(refusal["status"], 403);
+}
+
+#[tokio::test]
+async fn the_api_refuses_what_it_would_refuse_anyway() {
+    let server = Server::start().await;
+    let client = server.connect(&server.admin, None).await;
+    let refusal = refused(&client, "kill", json!({"name": "no-such-flag"})).await;
+    assert_eq!(refusal["status"], 404);
+    let refusal = refused(&client, "createFlag", json!({"body": {"name": 3}})).await;
+    assert_eq!(refusal["status"], 400);
+}
+
+#[tokio::test]
+async fn a_name_stays_one_segment_of_the_path() {
+    let server = Server::start().await;
+    let client = server.connect(&server.admin, None).await;
+    let name = "a/b ?c#d%2F..";
+    done(&client, "createGroup", json!({"body": {"name": name}})).await;
+    done(
+        &client,
+        "setGroupDevices",
+        json!({"group": name, "body": {"devices": []}}),
+    )
+    .await;
+    // A name made to look like another route reaches no other route.
+    let refusal = refused(&client, "deleteFlag", json!({"name": "x/kill"})).await;
+    assert_eq!(refusal["status"], 404);
+}
+
+#[tokio::test]
+async fn a_request_without_a_live_operator_key_is_refused() {
+    let server = Server::start().await;
+    let mut connection = server.pool.acquire().await.unwrap();
+    let (_, connector) = keys::create(
+        &mut connection,
+        "lwm2m",
+        keys::Kind::Connector,
+        None,
+        "alice",
+        1,
+    )
+    .await
+    .unwrap();
+    drop(connection);
+    for (headers, status, sentence) in [
+        (vec![], 401, "key"),
+        (vec![("authorization", "Bearer wrong")], 401, "key"),
+        (
+            vec![("authorization", format!("Bearer {connector}").as_str())],
+            403,
+            "a connector key reaches only the check-in call",
+        ),
+        (
+            vec![
+                ("authorization", format!("Bearer {}", server.admin).as_str()),
+                ("iof-project", "elsewhere"),
+            ],
+            403,
+            "elsewhere",
+        ),
+    ] {
+        let (answered, body) = server.post(&headers).await;
+        assert_eq!(answered, status, "{body}");
+        let body: Value = serde_json::from_str(&body).unwrap();
+        assert!(body["error"].as_str().unwrap().contains(sentence), "{body}");
+    }
+}
+
+#[tokio::test]
+async fn a_revoked_key_is_refused_at_its_next_request() {
+    let server = Server::start().await;
+    let bot = server.key("release-bot", Role::Operator, None).await;
+    let client = server.connect(&bot, None).await;
+    done(&client, "listFlags", json!({})).await;
+    server
+        .sql("UPDATE api_keys SET revoked_at = 1 WHERE name = 'release-bot'")
+        .await;
+    assert!(
+        client
+            .call_tool(CallToolRequestParams::new("listFlags"))
+            .await
+            .is_err()
+    );
+}
+
+#[tokio::test]
+async fn a_request_from_a_web_page_is_refused() {
+    let server = Server::start().await;
+    let bearer = format!("Bearer {}", server.admin);
+    let key = ("authorization", bearer.as_str());
+    let (status, body) = server.post(&[key]).await;
+    assert_eq!(status, 200, "{body}");
+    let (status, _) = server.post(&[key, ("origin", "https://example.net")]).await;
+    assert_eq!(status, 403);
+}
+
+#[tokio::test]
+async fn a_call_acts_in_the_project_it_or_the_connection_names() {
+    let server = Server::start().await;
+    let mut connection = server.pool.acquire().await.unwrap();
+    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+        .await
+        .unwrap();
+    drop(connection);
+    let client = server.connect(&root, None).await;
+    done(
+        &client,
+        "createProject",
+        json!({"body": {"name": "sensor"}}),
+    )
+    .await;
+    let new = json!({"project": "sensor", "body": {"name": "in-sensor"}});
+    done(&client, "createFlag", new).await;
+    assert_eq!(
+        done(&client, "listFlags", json!({})).await["flags"],
+        json!([])
+    );
+    let sensor = server.connect(&root, Some("sensor")).await;
+    let listed = done(&sensor, "listFlags", json!({})).await;
+    assert_eq!(listed["flags"][0]["name"], "in-sensor");
+    let named = done(&sensor, "listFlags", json!({"project": "default"})).await;
+    assert_eq!(named["flags"], json!([]));
+
+    // A key of one project is refused another, as the API refuses it.
+    let admin = server.connect(&server.admin, None).await;
+    let refusal = refused(&admin, "listFlags", json!({"project": "sensor"})).await;
+    assert_eq!(refusal["status"], 403);
+    let result = call(&admin, "listFlags", json!({"project": "a\nb"})).await;
+    assert_eq!(result.is_error, Some(true));
+    assert_eq!(
+        result.content[0].as_text().unwrap().text,
+        "\"a\\nb\" cannot be sent as a project name"
+    );
+}
+
+/// A change made through a tool is put to the project's decision hooks, as any other is.
+#[tokio::test]
+async fn a_decision_hook_can_refuse_a_tool_call() {
+    let server = Server::start().await;
+    let client = server.connect(&server.admin, None).await;
+    done(&client, "createFlag", json!({"body": {"name": "f"}})).await;
+    // Nothing listens on this port, so the hook's rule for no answer decides.
+    let hook = json!({"url": "https://127.0.0.1:9", "timeout_ms": 1000, "on_no_answer": "deny"});
+    done(&client, "createDecisionHook", json!({"body": hook})).await;
+
+    let on = json!({"name": "f", "body": {"value": "on"}});
+    let refusal = refused(&client, "setAllDevices", on).await;
+
+    assert_eq!(refusal["status"], 403, "{refusal}");
+    assert!(
+        refusal["error"].as_str().unwrap().contains("hook"),
+        "{refusal}"
+    );
+}
+
+/// IOF-227 and IOF-229: a tool for each action of the API, each change among them logged.
+#[tokio::test]
+async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
+    let server = Server::start().await;
+    let mut connection = server.pool.acquire().await.unwrap();
+    let (root_id, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+        .await
+        .unwrap();
+    let identity = iof_server::oidc::Identity {
+        subject: "sub-bo".to_owned(),
+        name: "bo".to_owned(),
+        groups: vec![],
+    };
+    let person =
+        iof_server::people::sign_in(&mut connection, "https://id.example", &identity, &[], 1)
+            .await
+            .unwrap();
+    drop(connection);
+    server
+        .sql("INSERT INTO devices (id, first_check_in, last_check_in) VALUES ('pump-3', 1, 2)")
+        .await;
+    let client = server.connect(&root, None).await;
+    let mut called = BTreeSet::new();
+    let mut run = async |tool: &str, arguments: Value| {
+        called.insert(tool.to_owned());
+        let read = tool.starts_with("list")
+            || tool.starts_with("get")
+            || tool.starts_with("show")
+            || tool.ends_with("hangeLog");
+        let logs = async || {
+            let mut all = entries(&client, "changeLog").await;
+            all.extend(entries(&client, "installChangeLog").await);
+            all
+        };
+        let before = logs().await.len();
+        let answer = done(&client, tool, arguments).await;
+        let after = logs().await;
+        if read {
+            assert_eq!(after.len(), before, "{tool} logged a change");
+        } else {
+            assert!(after.len() > before, "{tool} logged nothing");
+            assert!(
+                after.iter().all(|(by, _)| by == "root"),
+                "{tool}: {after:?}"
+            );
+        }
+        answer
+    };
+
+    run("getOpenApi", json!({})).await;
+    run("createFlag", json!({"body": {"name": "f"}})).await;
+    run("listFlags", json!({})).await;
+    run(
+        "setLimits",
+        json!({"name": "f", "body": {"hardware": ["B"]}}),
+    )
+    .await;
+    run("createGroup", json!({"body": {"name": "g"}})).await;
+    run(
+        "setGroupDevices",
+        json!({"group": "g", "body": {"devices": ["pump-3"]}}),
+    )
+    .await;
+    run("listGroups", json!({})).await;
+    run(
+        "setAllDevices",
+        json!({"name": "f", "body": {"value": "on"}}),
+    )
+    .await;
+    run(
+        "setGroup",
+        json!({"name": "f", "group": "g", "body": {"value": "50%"}}),
+    )
+    .await;
+    run(
+        "setDevice",
+        json!({"name": "f", "device": "pump-3", "body": {"value": "on"}}),
+    )
+    .await;
+    run("kill", json!({"name": "f"})).await;
+    run("lift", json!({"name": "f"})).await;
+    run("listDevices", json!({})).await;
+    run("showDevice", json!({"id": "pump-3"})).await;
+    run("requestReport", json!({"id": "pump-3"})).await;
+    server
+        .sql(
+            "INSERT INTO device_flags (device_id, flag, state, revert_reason, revert_number)
+             VALUES ('pump-3', 'f', 'reverted', 'reset', 1)",
+        )
+        .await;
+    run("retry", json!({"name": "f", "body": {"device": "pump-3"}})).await;
+    let key = run(
+        "createKey",
+        json!({"body": {"name": "k", "kind": "operator", "role": "viewer"}}),
+    )
+    .await["id"]
+        .clone();
+    run("listKeys", json!({})).await;
+    run(
+        "setKeyAccess",
+        json!({"id": key, "body": {"role": "operator"}}),
+    )
+    .await;
+    run("listPeople", json!({})).await;
+    run(
+        "setPersonAccess",
+        json!({"id": person, "body": {"role": "viewer"}}),
+    )
+    .await;
+    run(
+        "setInstallAdmin",
+        json!({"id": person, "body": {"install_admin": true}}),
+    )
+    .await;
+    run(
+        "createRole",
+        json!({"body": {"name": "r", "permissions": ["devices.read"]}}),
+    )
+    .await;
+    run(
+        "setRole",
+        json!({"name": "r", "body": {"permissions": ["change-log.read"]}}),
+    )
+    .await;
+    run("listRoles", json!({})).await;
+    run("deleteRole", json!({"name": "r"})).await;
+    let team = run("createTeam", json!({"body": {"name": "t"}})).await["id"].clone();
+    run("updateTeam", json!({"id": team, "body": {"name": "u"}})).await;
+    run(
+        "setTeamMembers",
+        json!({"id": team, "body": {"members": [{"kind": "key", "id": root_id}]}}),
+    )
+    .await;
+    run("listTeams", json!({})).await;
+    let owner = json!({"name": "f", "kind": "team", "id": team});
+    run("addFlagOwner", owner.clone()).await;
+    run("removeFlagOwner", owner).await;
+    run("deleteTeam", json!({"id": team})).await;
+    let hook = run(
+        "createWebhook",
+        json!({"body": {"url": "https://hooks.example/iof", "events": ["flag.killed"]}}),
+    )
+    .await["id"]
+        .clone();
+    run(
+        "updateWebhook",
+        json!({"id": hook, "body": {"url": "https://hooks.example/two", "events": ["flag.killed"]}}),
+    )
+    .await;
+    run("listWebhooks", json!({})).await;
+    run("listWebhookDeliveries", json!({"id": hook})).await;
+    run("deleteWebhook", json!({"id": hook})).await;
+    let rule = |url: &str| json!({"url": url, "timeout_ms": 100, "on_no_answer": "deny"});
+    let hook = run(
+        "createDecisionHook",
+        json!({"body": rule("https://decide.example/iof")}),
+    )
+    .await["id"]
+        .clone();
+    run(
+        "updateDecisionHook",
+        json!({"id": hook, "body": rule("https://decide.example/two")}),
+    )
+    .await;
+    run("listDecisionHooks", json!({})).await;
+    run("deleteDecisionHook", json!({"id": hook})).await;
+    run("revokeKey", json!({"id": key})).await;
+    run("removeDevice", json!({"id": "pump-3"})).await;
+    run("deleteFlag", json!({"name": "f"})).await;
+    run("createProject", json!({"body": {"name": "sensor"}})).await;
+    run("listProjects", json!({})).await;
+    run("changeLog", json!({})).await;
+    run("installChangeLog", json!({})).await;
+
+    assert_eq!(called, operations());
+}

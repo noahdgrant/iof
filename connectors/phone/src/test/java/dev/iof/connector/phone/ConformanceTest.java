@@ -53,8 +53,10 @@ class ConformanceTest {
                         "-Xlog:disable",
                         "-Xlog:all=warning:stderr",
                         // Makes the JVM warn as it starts, so the suite fails if a warning can
-                        // reach the stream it reads the replies from.
-                        "-Xloggc:" + logs.resolve("gc.log"),
+                        // reach the stream it reads the replies from. Each JVM gets its own file:
+                        // the suite starts several at once, and one fails to start when another
+                        // rotates the file it is opening.
+                        "-Xloggc:" + logs.resolve("gc-%p.log"),
                         "-cp",
                         System.getProperty("java.class.path"),
                         Adapter.class.getName())

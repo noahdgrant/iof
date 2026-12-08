@@ -2,9 +2,10 @@
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
 //! roles and teams (`design/roles/v1.4.md`), webhooks (`design/webhooks/v1.md`), decision
 //! hooks (`design/decision-hooks/v1.md`), and the change log. Each method is one route of the
-//! API, as "Operator API" in `design/server/v1.6.md` lists them, and answers with that route's
+//! API, as "Operator API" in `design/server/v1.7.md` lists them, and answers with that route's
 //! answer or the API's error as a Rust type. The `iof` command makes every call through it
 //! (IOF-44).
+//! [`Client::request`] calls a route by its path, for `iof mcp` (`design/mcp/v1.md`).
 //!
 //! A call acts in the key's own project, or in the one [`Client::in_project`] names
 //! (`design/projects/v1.md`).
@@ -722,6 +723,12 @@ impl Failure {
 /// Called before each retry with the error of the attempt that failed and its number.
 type OnRetry = Box<dyn Fn(&Error, u32) + Send + Sync>;
 
+/// The `IoF-Project` header's value for the project `name`.
+fn project_header(name: &str) -> Result<HeaderValue, Error> {
+    HeaderValue::from_str(name)
+        .map_err(|_| Error::InvalidRequest(format!("\"{name}\" cannot be sent as a project name")))
+}
+
 /// The operator API of one server, called with one operator key.
 pub struct Client {
     http: reqwest::Client,
@@ -767,10 +774,7 @@ impl Client {
     /// Makes every call act in the project `name`, in place of the key's own. A server
     /// from before projects ignores it.
     pub fn in_project(mut self, name: &str) -> Result<Self, Error> {
-        let name = HeaderValue::from_str(name).map_err(|_| {
-            Error::InvalidRequest(format!("\"{name}\" cannot be sent as a project name"))
-        })?;
-        self.project = Some(name);
+        self.project = Some(project_header(name)?);
         Ok(self)
     }
 
@@ -1152,6 +1156,34 @@ impl Client {
         self.answer(Method::GET, &["openapi.json"], None).await
     }
 
+    /// Calls the route whose path after `/v1` is `path`, for a caller that learns the
+    /// routes from the OpenAPI document, such as `iof mcp`. `project` names the project
+    /// in place of the client's. Answers the status and body, a refusal's included, with
+    /// `{"error": "<sentence>"}`; it is retried as every other call is.
+    pub async fn request(
+        &self,
+        method: &str,
+        path: &[&str],
+        query: &[(String, String)],
+        project: Option<&str>,
+        body: Option<Value>,
+    ) -> Result<(u16, Option<Value>), Error> {
+        let method = Method::from_bytes(method.as_bytes())
+            .map_err(|_| Error::InvalidRequest(format!("\"{method}\" is not an HTTP method")))?;
+        let project = project.map(project_header).transpose()?;
+        let mut url = self.url(path)?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        match self.send(method, url, project.as_ref(), body).await {
+            Ok((status, body)) => Ok((status.as_u16(), body)),
+            Err(error) => match error.status() {
+                Some(status) => Ok((status, Some(json!({"error": error.message()})))),
+                None => Err(error),
+            },
+        }
+    }
+
     /// Makes a call whose route answers with a body, and decodes it.
     async fn answer<T: DeserializeOwned>(
         &self,
@@ -1172,15 +1204,25 @@ impl Client {
         self.call(method, path, body).await.map(|_| ())
     }
 
-    /// Makes the call, again after a failure that can pass when making it again is safe,
-    /// and returns the answer's status and body, or `None` when it has none.
+    /// Calls the route at `path` in the client's project.
     async fn call(
         &self,
         method: Method,
         path: &[&str],
         body: Option<Value>,
     ) -> Result<(StatusCode, Option<Value>), Error> {
-        let url = self.url(path)?;
+        self.send(method, self.url(path)?, None, body).await
+    }
+
+    /// Makes the call, again after a failure that can pass when making it again is safe,
+    /// and returns the answer's status and body, or `None` when it has none.
+    async fn send(
+        &self,
+        method: Method,
+        url: Url,
+        project: Option<&HeaderValue>,
+        body: Option<Value>,
+    ) -> Result<(StatusCode, Option<Value>), Error> {
         // A GET changes nothing, so it is made again after any failure that can pass. A PUT
         // or DELETE the server may have applied would get another answer made again (a
         // lifted kill is refused, a removed flag is not found), so it is made again only
@@ -1194,7 +1236,8 @@ impl Client {
         let mut wait = self.first_wait;
         let mut attempt = 1;
         loop {
-            match self.attempt(&method, url.clone(), body.as_ref()).await {
+            let attempted = self.attempt(&method, url.clone(), project, body.as_ref());
+            match attempted.await {
                 Err(failure) if retries(failure.retry) && attempt < ATTEMPTS => {
                     if let Some(notice) = &self.on_retry {
                         notice(&failure.error, attempt);
@@ -1212,13 +1255,14 @@ impl Client {
         &self,
         method: &Method,
         url: Url,
+        project: Option<&HeaderValue>,
         body: Option<&Value>,
     ) -> Result<(StatusCode, Option<Value>), Failure> {
         let mut request = self
             .http
             .request(method.clone(), url)
             .bearer_auth(&self.key);
-        if let Some(project) = &self.project {
+        if let Some(project) = project.or(self.project.as_ref()) {
             request = request.header("IoF-Project", project.clone());
         }
         if let Some(body) = body {

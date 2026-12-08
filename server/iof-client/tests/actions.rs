@@ -1328,3 +1328,94 @@ async fn decision_hooks_are_registered_changed_listed_and_removed_through_the_cl
     );
     assert_eq!(client.decision_hooks().await.unwrap().hooks, []);
 }
+
+#[tokio::test]
+async fn request_calls_any_route() {
+    let server = Server::start().await;
+    let created = server
+        .client
+        .request("POST", &["flags"], &[], None, Some(json!({"name": "a b"})))
+        .await
+        .unwrap();
+    assert_eq!(
+        created,
+        (
+            201,
+            Some(json!({"name": "a b", "description": "", "created_at": NOW}))
+        )
+    );
+    let killed = server
+        .client
+        .request("PUT", &["flags", "a b", "kill"], &[], None, None)
+        .await
+        .unwrap();
+    assert_eq!(killed, (204, None));
+}
+
+#[tokio::test]
+async fn request_sends_its_query_and_its_project_in_place_of_the_clients() {
+    let stand_in = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::any())
+        .respond_with(wiremock::ResponseTemplate::new(200))
+        .mount(&stand_in)
+        .await;
+    let client = client(&stand_in.uri(), "any").in_project("pump").unwrap();
+    let query = [("q".to_owned(), "a b&c".to_owned())];
+    for (query, project) in [(&query[..], Some("sensor")), (&[], None)] {
+        client
+            .request("GET", &["flags"], query, project, None)
+            .await
+            .unwrap();
+    }
+
+    let sent: Vec<(Option<String>, String)> = stand_in
+        .received_requests()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|request| {
+            let query = request.url.query().map(str::to_owned);
+            let project = request.headers["IoF-Project"].to_str().unwrap();
+            (query, project.to_owned())
+        })
+        .collect();
+    assert_eq!(
+        sent,
+        [
+            (Some("q=a+b%26c".to_owned()), "sensor".to_owned()),
+            (None, "pump".to_owned()),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn request_answers_a_refusal_with_its_status_and_sentence() {
+    let server = Server::start().await;
+    let answer = server
+        .client
+        .request("GET", &["flags"], &[], Some("sensor"), None)
+        .await
+        .unwrap();
+    assert_eq!(answer.0, 403);
+    let sentence = answer.1.unwrap()["error"].as_str().unwrap().to_owned();
+    assert!(sentence.contains("sensor"), "{sentence}");
+}
+
+#[tokio::test]
+async fn request_refuses_what_cannot_be_sent() {
+    let server = Server::start().await;
+    for (method, path, project) in [
+        ("NOT A METHOD", vec!["flags"], None),
+        ("DELETE", vec!["flags", ".."], None),
+        ("GET", vec!["flags"], Some("a\nb")),
+    ] {
+        let refused = server
+            .client
+            .request(method, &path, &[], project, None)
+            .await;
+        assert!(
+            matches!(refused, Err(Error::InvalidRequest(_))),
+            "{method} {path:?}: {refused:?}"
+        );
+    }
+}

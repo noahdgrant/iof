@@ -1,6 +1,6 @@
 ---
 name: iof-operator
-description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, kill, lift, retry or remove a flag, manage groups, devices or keys, find out why a device refused a flag set or reverted a flag, or read the change log.
+description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, kill, lift, retry or remove a flag, manage groups, devices or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
 ---
 
 # Operate IoF with `iof`
@@ -16,6 +16,14 @@ The words used here (flag set, report, operator, device server, check-in, on tri
 A key has a role and may be limited to groups and to the flags it owns (the [roles design](../../design/roles/v1.4.md)). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.
 
 A project may have [decision hooks](../../docs/decision-hooks.md), which can refuse a change that would turn a flag on. When one does, tell the person its reason; do not get the same effect another way, and do not change or remove the hook.
+
+## Over MCP instead
+
+If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `kill`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `removeDevice`, `lift` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
+
+```sh
+iof mcp
+```
 
 ## Projects
 
@@ -39,7 +47,7 @@ iof flag set dark-mode 10% --group beta
 iof flag limit dark-mode --firmware-range 2.1.0.. --hardware B
 ```
 
-With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/v1.6.md#resolving-a-devices-flags). Suggest a small group before all devices.
+With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/v1.7.md#resolving-a-devices-flags). Suggest a small group before all devices.
 
 A percentage such as `10%` turns the flag on for that share of all devices, or of a group, and off for the rest ([percentage rollout](../../design/percentage/v1.md)). Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag list` shows how many are in, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.
 
