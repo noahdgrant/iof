@@ -35,6 +35,7 @@
 ^scripts/(test-)?release-tag\.sh$
 ^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-freertos|test-board-embassy|test-board-threadx|test-board-linux|test-board-nuttx|test-board-nuttx-sample|board-sample-lib|build-nuttx-sample|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 ^scripts/check-earlier-connectors\.sh$
+^scripts/footprint\.sh$
 ^scripts/pack-esp-idf-component\.sh$
 ^scripts/test-end-to-end-drops\.sh$
 ^server/iof-server/src/(roles|teams|ui|oidc|people)\.rs$
