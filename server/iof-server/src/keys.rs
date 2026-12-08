@@ -3,7 +3,7 @@
 //! A key is a random token whose prefix names its kind. It is returned once, when it is
 //! created, and only its SHA-256 fingerprint is stored. A request presents the token and
 //! the kind of key the action needs; anything else is refused. An operator key has a role
-//! and may be limited to groups and to the flags it owns (`design/roles/v1.3.md`); a
+//! and may be limited to groups and to the flags it owns (`design/roles/v1.4.md`); a
 //! connector key has none of the three.
 
 use sha2::{Digest, Sha256};
@@ -349,12 +349,39 @@ pub async fn authenticate(
     authenticate_in(connection, token, needs, None).await
 }
 
+/// The operator key with this ID as it stands now in `project`, as [`authenticate_in`]
+/// would accept it: for a change that waited, since the key may have been revoked or
+/// narrowed meanwhile.
+pub(crate) async fn current(
+    connection: &mut SqliteConnection,
+    id: i64,
+    project: &str,
+) -> Result<Caller, Error> {
+    let held: Option<Vec<u8>> = sqlx::query_scalar("SELECT fingerprint FROM api_keys WHERE id = ?")
+        .bind(id)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(database)?;
+    let held = held.ok_or(Error::Refused)?;
+    accepted(connection, held, Kind::Operator, Some(project)).await
+}
+
 /// Accepts `token` if it is a live key of kind `needs` that may act in `project`, or with
 /// `None` in its own. A key of one project is refused every other, whether or not it
 /// exists; an install admin key acts in any that does (IOF-231).
 pub async fn authenticate_in(
     connection: &mut SqliteConnection,
     token: &str,
+    needs: Kind,
+    project: Option<&str>,
+) -> Result<Caller, Error> {
+    accepted(connection, fingerprint(token), needs, project).await
+}
+
+/// [`authenticate_in`], by the token's stored fingerprint.
+async fn accepted(
+    connection: &mut SqliteConnection,
+    fingerprint: Vec<u8>,
     needs: Kind,
     project: Option<&str>,
 ) -> Result<Caller, Error> {
@@ -373,7 +400,7 @@ pub async fn authenticate_in(
         "SELECT id, name, kind, role, groups, own_flags, project, install_admin FROM api_keys \
          WHERE fingerprint = ? AND revoked_at IS NULL",
     )
-    .bind(fingerprint(token))
+    .bind(fingerprint)
     .fetch_optional(&mut *connection)
     .await
     .map_err(database)?;

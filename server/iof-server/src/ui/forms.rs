@@ -1,6 +1,6 @@
 //! The forms of the pages, and the changes they post to `/ui/change` with an `action`: a
 //! new flag, and changes to groups, devices, roles, teams, flag owners, keys, the access of
-//! keys and people, and webhooks. The first post is answered with a page that says what the change does; only the
+//! keys and people, webhooks and decision hooks. The first post is answered with a page that says what the change does; only the
 //! second, with `confirmed=yes`, makes the API call. A page offers a form by the person's
 //! access, and the API checks the change again. A change to a flag that already exists is
 //! posted to the flag's own path, which also counts the devices it reaches.
@@ -435,6 +435,61 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
                 "/ui/webhooks",
             )
         }
+        action @ ("hook-new" | "hook-set") => {
+            let url = one("url");
+            // Neither has a default, so a form that leaves one out is refused here.
+            let timeout: u64 = one("timeout_ms")
+                .trim()
+                .parse()
+                .map_err(|_| "give the timeout in whole milliseconds".to_owned())?;
+            let rule = match one("on_no_answer") {
+                rule @ ("allow" | "deny") => rule,
+                _ => return Err("choose what to do when the hook does not answer".to_owned()),
+            };
+            let body = Some(json!({"url": url, "timeout_ms": timeout, "on_no_answer": rule}));
+            let asked = format!(
+                "before a change that can turn a flag on. A change waits {timeout} ms for its \
+                 answer, and with none the rule is to {rule} the change."
+            );
+            if action == "hook-new" {
+                planned(
+                    Method::POST,
+                    "/v1/decision-hooks".to_owned(),
+                    body,
+                    format!(
+                        "Ask the decision hook {url} {asked} The next page shows its secret, \
+                         this once."
+                    ),
+                    "/ui/decision-hooks",
+                )
+                .map(|planned| Planned {
+                    shows: Some(new_hook_secret),
+                    ..planned
+                })
+            } else {
+                let id = number("id")?;
+                planned(
+                    Method::PUT,
+                    format!("/v1/decision-hooks/{id}"),
+                    body,
+                    format!("Ask the decision hook {id} at {url} {asked} Its secret stays."),
+                    "/ui/decision-hooks",
+                )
+            }
+        }
+        "hook-remove" => {
+            let id = number("id")?;
+            planned(
+                Method::DELETE,
+                format!("/v1/decision-hooks/{id}"),
+                None,
+                format!(
+                    "Remove the decision hook {id}. No change is put to it again, and its secret \
+                     is gone."
+                ),
+                "/ui/decision-hooks",
+            )
+        }
         _ => Err("this form asks for no change IoF knows".to_owned()),
     }
 }
@@ -523,4 +578,17 @@ fn new_secret(session: &Session, answer: &Value) -> Response {
         session.href("/ui/webhooks"),
     );
     page(StatusCode::OK, "New webhook", Some(session), &body)
+}
+
+/// The one page that shows a new decision hook's secret.
+fn new_hook_secret(session: &Session, answer: &Value) -> Response {
+    let body = format!(
+        "<p>Copy the secret of the decision hook {} now, for the service to verify questions \
+         with. IoF shows it only this once.</p><p><code>{}</code></p>\
+         <p><a href=\"{}\">Back to decision hooks</a></p>",
+        answer["id"],
+        escape(answer["secret"].as_str().unwrap_or_default()),
+        session.href("/ui/decision-hooks"),
+    );
+    page(StatusCode::OK, "New decision hook", Some(session), &body)
 }

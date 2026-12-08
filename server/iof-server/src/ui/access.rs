@@ -1,5 +1,5 @@
 //! The pages for roles, teams, flag owners and the access of keys and people
-//! (IOF-171 to IOF-179). See "In the web UI" in `design/roles/v1.3.md`. Their forms post
+//! (IOF-171 to IOF-179). See "In the web UI" in `design/roles/v1.4.md`. Their forms post
 //! to `/ui/change`; see `forms`.
 
 use axum::Router;

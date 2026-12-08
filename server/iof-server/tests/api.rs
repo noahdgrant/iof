@@ -1336,6 +1336,10 @@ async fn the_document_describes_every_route_in_the_design() {
         operations,
         [
             "GET /v1/change-log",
+            "GET /v1/decision-hooks",
+            "POST /v1/decision-hooks",
+            "DELETE /v1/decision-hooks/1",
+            "PUT /v1/decision-hooks/1",
             "GET /v1/devices",
             "DELETE /v1/devices/1",
             "GET /v1/devices/1",
@@ -1423,7 +1427,7 @@ async fn the_document_is_served_to_an_operator() {
 }
 
 // Roles and group scope: IOF-233, IOF-120, IOF-158 to IOF-162. See "Each route" in
-// design/roles/v1.3.md.
+// design/roles/v1.4.md.
 
 /// The callers the role table calls each route with, and the letter that stands for each:
 /// viewer, operator and admin for every device, the same limited to the group "lab", and
@@ -1519,6 +1523,11 @@ async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) 
     )
     .await;
     (api, tokens, target["id"].as_i64().unwrap())
+}
+
+/// A decision hook at `url`.
+fn decision_hook(url: &str) -> Value {
+    json!({"url": url, "timeout_ms": 1000, "on_no_answer": "deny"})
 }
 
 /// Every route of the role table: its method and path as the OpenAPI document writes
@@ -1781,6 +1790,34 @@ fn role_table() -> Vec<(
             Some(json!({"members": []})),
             "A",
         ),
+        (
+            Method::GET,
+            "/v1/decision-hooks",
+            "/v1/decision-hooks",
+            None,
+            "A",
+        ),
+        (
+            Method::POST,
+            "/v1/decision-hooks",
+            "/v1/decision-hooks",
+            Some(decision_hook("https://decide.example.net/new")),
+            "A",
+        ),
+        (
+            Method::PUT,
+            "/v1/decision-hooks/{id}",
+            "/v1/decision-hooks/1",
+            Some(decision_hook("https://decide.example.net")),
+            "A",
+        ),
+        (
+            Method::DELETE,
+            "/v1/decision-hooks/{id}",
+            "/v1/decision-hooks/1",
+            None,
+            "A",
+        ),
         (Method::GET, "/v1/webhooks", "/v1/webhooks", None, "A"),
         (
             Method::POST,
@@ -1835,6 +1872,23 @@ fn role_table() -> Vec<(
     ]
 }
 
+impl Api {
+    /// Registers the hook that a row of the role table changes or removes. Only for those
+    /// rows, or the hook would be asked about the other rows' changes.
+    async fn hook_to_change(&self, path: &str) {
+        if path.starts_with("/v1/decision-hooks/") {
+            let registered = Some(decision_hook("https://decide.example.net"));
+            self.expect(
+                Method::POST,
+                "/v1/decision-hooks",
+                registered,
+                StatusCode::CREATED,
+            )
+            .await;
+        }
+    }
+}
+
 #[tokio::test]
 async fn the_role_table_has_a_row_for_every_documented_route() {
     let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
@@ -1872,6 +1926,7 @@ async fn each_route_allows_only_the_roles_and_groups_the_design_names() {
                 api.expect(Method::PUT, path, None, StatusCode::NO_CONTENT)
                     .await;
             }
+            api.hook_to_change(path).await;
             let path = path.replace("{target}", &target.to_string());
             let (status, answer) = api
                 .call_as(Some(&tokens[&letter]), method.clone(), &path, body.clone())
@@ -2714,7 +2769,7 @@ fn the_check_finds_an_answer_that_does_not_fit() {
     );
 }
 
-// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.3.md.
+// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.4.md.
 
 /// The permission each row of the role table needs, or `None` where any role may call it.
 fn needs(method: &Method, route: &str) -> Option<&'static str> {
@@ -2748,13 +2803,14 @@ fn needs(method: &Method, route: &str) -> Option<&'static str> {
         "/v1/people" | "/v1/people/{id}/access" => "people.manage",
         "/v1/roles" | "/v1/roles/{name}" => "roles.manage",
         "/v1/teams" | "/v1/teams/{id}" | "/v1/teams/{id}/members" => "teams.manage",
-        // No permission reaches these: they need the admin role itself (IOF-216).
+        // No permission reaches these: they need the admin role itself (IOF-216, IOF-221).
+        "/v1/decision-hooks" | "/v1/decision-hooks/{id}" => "admin role",
         "/v1/webhooks" | "/v1/webhooks/{id}" | "/v1/webhooks/{id}/deliveries" => "admin role",
         other => panic!("no permission listed for {other}"),
     })
 }
 
-/// Every permission, as design/roles/v1.3.md lists them.
+/// Every permission, as design/roles/v1.4.md lists them.
 const PERMISSIONS: [&str; 17] = [
     "devices.read",
     "change-log.read",
@@ -2865,6 +2921,7 @@ async fn a_custom_role_gets_exactly_its_permissions() {
                 api.expect(Method::PUT, path, None, StatusCode::NO_CONTENT)
                     .await;
             }
+            api.hook_to_change(path).await;
             let path = path.replace("{target}", &target.to_string());
             let (status, answer) = api.call_as(Some(&token), method.clone(), &path, body).await;
             let allowed = needs(&method, route).is_none_or(|needed| needed == permission);

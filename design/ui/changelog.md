@@ -4,6 +4,7 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-08 | 1.4 | A page for decision hooks. Draft, since version 1.3, which it builds on, is not yet approved. | Noah Grant |
 | 2026-12-08 | 1.3 | Pages for webhooks and their deliveries. Draft, since version 1.2, which it builds on, is not yet approved. | Noah Grant |
 | 2026-12-08 | 1.2 | A flag's setting for all devices or a group can be a percentage, shown with how many devices are in, as the percentage rollout design says. Draft. | Noah Grant |
 | 2026-12-08 | 1.2 | A page names the project it works in; a page for projects; install admins on the Access page. Draft, since version 1.1, which it builds on, is not yet approved. | Noah Grant |

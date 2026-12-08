@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Projects, flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners, webhooks and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects/v1.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles/v1.3.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
+    "description": "Projects, flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects/v1.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles/v1.4.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
   },
   "security": [
     {
@@ -318,7 +318,17 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -393,7 +403,17 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -478,7 +498,17 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -563,7 +593,17 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -663,7 +703,7 @@
             }
           },
           "409": {
-            "description": "The flag is not killed",
+            "description": "The flag is not killed. Or: the flag changed while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -683,7 +723,7 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
             "content": {
               "application/json": {
                 "schema": {
@@ -782,7 +822,17 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -1166,7 +1216,7 @@
       "delete": {
         "operationId": "removeDevice",
         "summary": "Remove the device, its settings and its group membership",
-        "description": "Change log entries that name it stay.",
+        "description": "Change log entries that name it stay. Removing its own settings can turn a flag on, and the project's decision hooks are then asked first.",
         "parameters": [
           {
             "name": "id",
@@ -1206,7 +1256,17 @@
             }
           },
           "403": {
-            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A flag or setting changed while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -3440,6 +3500,280 @@
           }
         }
       }
+    },
+    "/v1/decision-hooks": {
+      "get": {
+        "operationId": "listDecisionHooks",
+        "summary": "List the project's decision hooks, without their secrets",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The decision hooks, oldest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "hooks"
+                  ],
+                  "properties": {
+                    "hooks": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/DecisionHook"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createDecisionHook",
+        "summary": "Register a decision hook; the answer holds its signing secret, this once",
+        "description": "IoF asks each of the project's hooks before a change that can turn a flag on takes effect: see design/decision-hooks/v1.md.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDecisionHook"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new decision hook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedDecisionHook"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed, or the URL or the timeout can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another decision hook of the project has that URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/decision-hooks/{id}": {
+      "put": {
+        "operationId": "updateDecisionHook",
+        "summary": "Replace a decision hook's URL, timeout and rule; its secret stays",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The decision hook's ID",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDecisionHook"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed, or the URL or the timeout can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No decision hook of the project has that ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another decision hook of the project has that URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteDecisionHook",
+        "summary": "Remove a decision hook, which is then asked about nothing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The decision hook's ID",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "A path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No decision hook of the project has that ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -4547,6 +4881,103 @@
               }
             ],
             "description": "Why the last attempt failed"
+          }
+        }
+      },
+      "NewDecisionHook": {
+        "type": "object",
+        "required": [
+          "url",
+          "timeout_ms",
+          "on_no_answer"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "An https URL, or http where the server's [decision_hooks] table allows it, with no user name or password"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "How long a change waits for the answer, every attempt included. Under the server's request timeout"
+          },
+          "on_no_answer": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ],
+            "description": "What happens to a change when the service gives no decision"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DecisionHook": {
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "timeout_ms",
+          "on_no_answer",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "on_no_answer": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Time"
+          }
+        }
+      },
+      "CreatedDecisionHook": {
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "timeout_ms",
+          "on_no_answer",
+          "created_at",
+          "secret"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "url": {
+            "type": "string"
+          },
+          "timeout_ms": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "on_no_answer": {
+            "type": "string",
+            "enum": [
+              "allow",
+              "deny"
+            ]
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "secret": {
+            "type": "string",
+            "description": "The key questions are signed with, as whsec_<base64>. Shown only here"
           }
         }
       }

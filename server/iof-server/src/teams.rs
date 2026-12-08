@@ -1,4 +1,4 @@
-//! Teams and flag owners (IOF-176 to IOF-179). See `design/roles/v1.3.md`, "Flag owners"
+//! Teams and flag owners (IOF-176 to IOF-179). See `design/roles/v1.4.md`, "Flag owners"
 //! and "Teams".
 //!
 //! A flag's owners are keys, people and teams. Every member of an owner team counts as an

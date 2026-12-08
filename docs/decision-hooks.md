@@ -1,0 +1,57 @@
+# Decision hooks
+
+IoF can ask a service of yours before a change turns a flag on, and refuse the change when the service says no. A kill and turning a flag off are never held back. This guide registers a hook and answers its questions. The [decision hooks design](../design/decision-hooks/v1.md) lists which changes are asked about.
+
+## 1. Write the service
+
+It receives a POST of JSON, signed the same way as a [webhook](webhooks.md#3-verify-each-delivery), so verify it with the same code and the hook's own secret:
+
+```json
+{"id":"dec_00112233445566778899aabbccddeeff","type":"flag.setting_set","created_at":1764633600000,"project":"default","data":{"flag":"new-radio","scope":"all","value":"on","by":"alice","by_kind":"key"}}
+```
+
+Answer with a 2xx and one of these:
+
+```json
+{"allow": true}
+```
+
+```json
+{"allow": false, "reason": "release freeze until Monday"}
+```
+
+The reason is shown to whoever tried the change and kept in the change log, so put no secret in it. Anything else, an error status included, counts as no answer. To refuse a change, answer `{"allow": false}`, never a 403.
+
+IoF may ask the same question twice, with the same `id`.
+
+## 2. Register it
+
+You need the admin role in the project, not limited to groups.
+
+```sh
+iof decision-hook new https://decide.example.net/iof 2000 deny
+```
+
+The two values after the URL are yours to choose, and neither has a default:
+
+| Value | Is |
+|---|---|
+| Timeout, in milliseconds | How long a change waits for your answer. It must be under the server's `request_timeout_seconds` |
+| `allow` or `deny` | What happens to a change when your service gives no answer. With `deny`, nothing can be turned on while your service is down |
+
+The answer holds the hook's `secret`, which starts `whsec_`. IoF shows it only this once. `iof decision-hook list`, `set` and `remove` manage hooks, and the web UI has a Decision hooks page.
+
+A hook's URL is `https`. For one on a network you trust, the server's configuration can allow `http`:
+
+```toml
+[decision_hooks]
+allow_http = true
+```
+
+## 3. See what was refused
+
+A refused change says which hook refused it and why, and `iof change-log show` records it as `deny_change`. A change that went through because a hook with the rule `allow` gave no answer is recorded as `hook_unanswered`.
+
+A change can also be refused because the flag or the device changed while its decision hooks were deciding: someone changed it in the meantime. Look at it, then try again. It is refused too if your key, session or access was taken away while it waited.
+
+Removing a device removes its own settings. If that would turn a flag on, your service is asked first, as for removing the setting.

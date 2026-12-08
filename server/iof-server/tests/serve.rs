@@ -37,9 +37,14 @@ impl Workspace {
     /// A configuration on a free port, with `extra` keys for the transport and `edge`
     /// for the request timeout and the rate limit.
     fn config_with_edge(&self, extra: &str, edge: &str) -> PathBuf {
+        self.config_of_size(100, extra, edge)
+    }
+
+    /// As [`Workspace::config_with_edge`], taking bodies of `max_body_bytes`.
+    fn config_of_size(&self, max_body_bytes: usize, extra: &str, edge: &str) -> PathBuf {
         let path = self.path("iof.toml");
         let body = format!(
-            "listen = \"127.0.0.1:0\"\ndatabase = \"{}\"\nmax_body_bytes = 100\n{edge}{extra}{}",
+            "listen = \"127.0.0.1:0\"\ndatabase = \"{}\"\nmax_body_bytes = {max_body_bytes}\n{edge}{extra}{}",
             self.path("iof.db").display(),
             self.signer()
         );
@@ -458,6 +463,7 @@ fn serve_applies_the_migrations_first() {
         [
             "api_keys",
             "change_log",
+            "decision_hooks",
             "device_flags",
             "device_sets",
             "devices",
@@ -840,4 +846,143 @@ fn the_server_sends_what_is_queued_and_warns_once_webhooks_are_turned_off() {
          [webhooks] table: their events are queued and not sent"
     );
     assert_eq!(status_line(&refused), "HTTP/1.1 409 Conflict");
+}
+
+const HOOKS_EDGE: &str = "request_timeout_seconds = 30\nrate_limit_requests = 1000\n\
+                          rate_limit_window_seconds = 60\n";
+
+/// `[decision_hooks]` and the request timeout reach both the API and the web UI of a
+/// running server.
+#[test]
+fn serve_gives_the_api_and_the_web_ui_the_decision_hook_settings() {
+    let workspace = Workspace::new();
+    let secret = workspace.path("oidc-secret");
+    std::fs::write(&secret, "s").unwrap();
+    std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let config = workspace.config_of_size(
+        1000,
+        &format!(
+            "insecure_http = true\n[decision_hooks]\nallow_http = true\n\
+             [oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof\"\n\
+             client_secret_file = \"{}\"\nredirect_url = \"http://127.0.0.1/ui/callback\"\n\
+             session_seconds = 3600\ngroups_claim = \"groups\"\n",
+            secret.display()
+        ),
+        HOOKS_EDGE,
+    );
+    let init = run(&[Path::new("init"), &config, Path::new("alice")]);
+    assert!(init.status.success(), "init failed: {}", stderr(&init));
+    let token = String::from_utf8(init.stdout).unwrap().trim().to_owned();
+    let session = admin_session(&workspace.path("iof.db"));
+    let server = start(&config, "http");
+    let register = |url: &str, timeout: u32| {
+        let body = format!(r#"{{"url":"{url}","timeout_ms":{timeout},"on_no_answer":"deny"}}"#);
+        operator(&server, &token, "POST", "/v1/decision-hooks", &body)
+    };
+
+    let made = register("http://127.0.0.1:9/a", 100);
+    let slow = register("http://127.0.0.1:9/b", 30_000);
+
+    assert_eq!(status_line(&made), "HTTP/1.1 201 Created", "{made}");
+    assert!(
+        slow.contains("under the server's request timeout of 30000 ms"),
+        "{slow}"
+    );
+
+    let browse = |method: &str, path: &str, body: &str| {
+        let request = format!(
+            "{method} {path} HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\
+             Cookie: iof_session={session}\r\n\
+             Content-Type: application/x-www-form-urlencoded\r\n\
+             Content-Length: {}\r\n\r\n{body}",
+            body.len()
+        );
+        exchange(TcpStream::connect(server.address).unwrap(), &request)
+    };
+    let page = browse("GET", "/ui/flags", "");
+    let at = page.find("name=\"csrf\" value=\"").unwrap() + 19;
+    let csrf = &page[at..at + 64];
+    let confirm = |url: &str, timeout: u32| {
+        let form = format!(
+            "csrf={csrf}&action=hook-new&url={url}&timeout_ms={timeout}&on_no_answer=deny\
+             &confirmed=yes"
+        );
+        browse("POST", "/ui/change", &form)
+    };
+
+    let made = confirm("http%3A%2F%2F127.0.0.1%3A9%2Fc", 100);
+    let slow = confirm("http%3A%2F%2F127.0.0.1%3A9%2Fd", 30_000);
+
+    assert!(made.contains("<code>whsec_"), "{made}");
+    assert!(slow.contains("request timeout of 30000 ms"), "{slow}");
+}
+
+/// Makes an install admin who is signed in, and returns the session's token.
+fn admin_session(database: &Path) -> String {
+    use sqlx::Connection;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap()
+        .block_on(async {
+            let url = format!("sqlite:{}", database.display());
+            let mut connection = sqlx::SqliteConnection::connect(&url).await.unwrap();
+            let identity = iof_server::oidc::Identity {
+                subject: "sub-ada".to_owned(),
+                name: "Ada".to_owned(),
+                groups: Vec::new(),
+            };
+            let now = iof_server::api::system_time();
+            let person = iof_server::people::sign_in(
+                &mut connection,
+                "https://id.example",
+                &identity,
+                &[],
+                now,
+            )
+            .await
+            .unwrap();
+            iof_server::people::set_install_admin(&mut connection, person, true)
+                .await
+                .unwrap();
+            iof_server::people::open_session(&mut connection, person, now + 3_600_000)
+                .await
+                .unwrap()
+        })
+}
+
+#[test]
+fn serve_warns_of_a_hook_whose_timeout_is_no_longer_under_the_request_timeout() {
+    let workspace = Workspace::new();
+    let config = workspace.config_of_size(1000, "insecure_http = true\n", HOOKS_EDGE);
+    let init = run(&[Path::new("init"), &config, Path::new("alice")]);
+    assert!(init.status.success(), "init failed: {}", stderr(&init));
+    let token = String::from_utf8(init.stdout).unwrap().trim().to_owned();
+    let mut server = start(&config, "http");
+    let body = r#"{"url":"https://d.example","timeout_ms":20000,"on_no_answer":"allow"}"#;
+    let made = operator(&server, &token, "POST", "/v1/decision-hooks", body);
+    assert_eq!(status_line(&made), "HTTP/1.1 201 Created", "{made}");
+    server.stop();
+    let shorter = HOOKS_EDGE.replace("= 30\n", "= 20\n");
+    let config = workspace.config_of_size(1000, "insecure_http = true\n", &shorter);
+
+    // The warning comes before the line that says where the server serves.
+    let mut child = Command::new(BINARY)
+        .arg("serve")
+        .arg(config)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stderr.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+
+    assert_eq!(
+        line,
+        "iof-server: 1 decision hooks have a timeout that is not under request_timeout_seconds: \
+         a change they are silent about fails, whatever their rule says\n"
+    );
 }

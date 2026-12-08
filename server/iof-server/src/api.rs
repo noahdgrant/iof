@@ -5,7 +5,7 @@
 //! Every route needs a live operator key as a bearer token. A missing, unknown or revoked
 //! key gets 401 and a connector key gets 403 (IOF-120). The web UI calls the same routes in
 //! this process as the person signed in (`router_as`), with no key. Each route then checks the
-//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.3.md`
+//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.4.md`
 //! says, and refuses with 403 and what it needed (IOF-162). Each change runs in one transaction with its entry in the
 //! change log, which names the key and the time (IOF-42). Errors are
 //! `{"error": "<sentence>"}`.
@@ -14,6 +14,9 @@
 //! own, and reads and changes nothing of another (IOF-187). The project routes and the
 //! install's change log act on the install, so they ignore the header. See
 //! `design/projects/v1.md`.
+//!
+//! A change to a flag that can turn it on is first put to the project's decision hooks,
+//! which may refuse it (IOF-221). See `design/decision-hooks/v1.md`.
 //!
 //! A change to a flag also queues its webhook event in the change's own transaction, and
 //! nothing here sends it (IOF-216). See `design/webhooks/v1.md`.
@@ -32,6 +35,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
+use crate::decision_hooks::{self, Change};
 use crate::keys::{self, Caller, Kind};
 use crate::people;
 use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text};
@@ -40,6 +44,8 @@ use crate::roles::{self, Access, Permission, Role};
 use crate::teams;
 use crate::webhooks::Registration;
 
+mod hooks;
+use hooks::{Needs, Proposed, Reach};
 mod install;
 mod ownership;
 mod webhooks;
@@ -70,6 +76,10 @@ struct Api {
     mapped_roles: Arc<[(String, Role)]>,
     /// `None` when webhooks are off.
     webhooks: Option<Registration>,
+    hooks: decision_hooks::Settings,
+    /// The session token of the person the web UI calls as, to see that it is still live
+    /// after a wait. `None` for the routes a key calls.
+    session: Option<Arc<str>>,
 }
 
 /// The operator API's routes, each behind the operator key check. `mapped_roles` is the
@@ -82,16 +92,30 @@ pub fn router(
     mapped_roles: Vec<(String, Role)>,
 ) -> Router {
     let webhooks = Some(Registration { allow_http: false });
-    router_with(pool, restore_on_lift, clock, mapped_roles, webhooks)
+    let hooks = decision_hooks::Settings::default();
+    router_with(pool, restore_on_lift, clock, mapped_roles, webhooks, hooks)
 }
 
-/// As [`router`], with what may be registered as a webhook.
+/// As [`router`], with what may be registered as a decision hook and how one is asked.
+pub fn router_deciding(
+    pool: SqlitePool,
+    restore_on_lift: bool,
+    clock: Clock,
+    mapped_roles: Vec<(String, Role)>,
+    hooks: decision_hooks::Settings,
+) -> Router {
+    let webhooks = Some(Registration { allow_http: false });
+    router_with(pool, restore_on_lift, clock, mapped_roles, webhooks, hooks)
+}
+
+/// As [`router`], with what may be registered as a webhook and as a decision hook.
 pub(crate) fn router_with(
     pool: SqlitePool,
     restore_on_lift: bool,
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
     webhooks: Option<Registration>,
+    hooks: decision_hooks::Settings,
 ) -> Router {
     let api = Api {
         pool,
@@ -99,6 +123,8 @@ pub(crate) fn router_with(
         clock,
         mapped_roles: mapped_roles.into(),
         webhooks,
+        hooks,
+        session: None,
     };
     routes()
         .route_layer(middleware::from_fn_with_state(api.clone(), operator))
@@ -117,17 +143,22 @@ pub fn router_as(
     caller: Caller,
 ) -> Router {
     let webhooks = Some(Registration { allow_http: false });
-    router_as_with(pool, restore_on_lift, clock, mapped_roles, caller, webhooks)
+    let hooks = decision_hooks::Settings::default();
+    let settings = (webhooks, hooks);
+    let person = (caller, None);
+    router_as_with(pool, restore_on_lift, clock, mapped_roles, person, settings)
 }
 
-/// As [`router_as`], with what may be registered as a webhook.
+/// As [`router_as`], with the person's session token and what may be registered as a
+/// webhook and as a decision hook. Without the token, a change that a hook is asked about
+/// is refused, since the session can't be seen to still be live.
 pub(crate) fn router_as_with(
     pool: SqlitePool,
     restore_on_lift: bool,
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
-    caller: Caller,
-    webhooks: Option<Registration>,
+    (caller, session): (Caller, Option<&str>),
+    (webhooks, hooks): (Option<Registration>, decision_hooks::Settings),
 ) -> Router {
     let api = Api {
         pool,
@@ -135,6 +166,8 @@ pub(crate) fn router_as_with(
         clock,
         mapped_roles: mapped_roles.into(),
         webhooks,
+        hooks,
+        session: session.map(Arc::from),
     };
     routes().layer(Extension(caller)).with_state(api)
 }
@@ -167,6 +200,7 @@ fn routes() -> Router<Api> {
         .merge(ownership::routes())
         .merge(install::routes())
         .merge(webhooks::routes())
+        .merge(hooks::routes())
 }
 
 /// What a route answers when it cannot do what was asked.
@@ -778,7 +812,9 @@ async fn set_limits(
     Body(limits): Body<Limits>,
 ) -> Answer {
     let Path(name) = name?;
-    unlimited(&caller, Permission::FlagsLimits)?;
+    let needs = Needs::of_flag(Permission::FlagsLimits, Reach::Unlimited, &name);
+    let mut transaction = api.begin().await?;
+    needs.access(&mut transaction, &caller).await?;
     let firmware = limits
         .firmware
         .iter()
@@ -789,8 +825,13 @@ async fn set_limits(
             "a hardware revision cannot be empty".to_owned(),
         ));
     }
-    let mut transaction = api.begin().await?;
     may_change(&mut transaction, &caller, &name).await?;
+    let detail = json!({"flag": name, "firmware": limits.firmware, "hardware": limits.hardware});
+    let change = hooks::limits_change(&mut transaction, &caller.project, &name, &limits).await?;
+    let asking = Proposed::new(&name, "set_limits", detail.clone(), change);
+    let (mut transaction, caller) = api
+        .decided(transaction, &caller, needs, vec![asking])
+        .await?;
     sqlx::query("DELETE FROM flag_limits WHERE project = ? AND flag = ?")
         .bind(&caller.project)
         .bind(&name)
@@ -814,7 +855,6 @@ async fn set_limits(
         .execute(&mut *transaction)
         .await?;
     }
-    let detail = json!({"flag": name, "firmware": limits.firmware, "hardware": limits.hardware});
     api.log(&mut transaction, &caller, "set_limits", detail)
         .await?;
     transaction.commit().await?;
@@ -869,20 +909,18 @@ async fn set(
     scope_id: &str,
     value: SettingValue,
 ) -> Answer {
-    match scope {
-        "group" => {
-            allowed(roles::permission(caller, Permission::FlagsSet))?;
-            allowed(roles::group(caller, scope_id))?;
-        }
-        "device" => reaching(api, caller, Permission::FlagsSet, scope_id).await?,
-        _ => unlimited(caller, Permission::FlagsSetAll)?,
-    }
+    let needs = match scope {
+        "group" => Needs::of_flag(Permission::FlagsSet, Reach::Group(scope_id), flag),
+        "device" => Needs::of_flag(Permission::FlagsSet, Reach::Device(scope_id), flag),
+        _ => Needs::of_flag(Permission::FlagsSetAll, Reach::Unlimited, flag),
+    };
+    let mut transaction = api.begin().await?;
+    needs.access(&mut transaction, caller).await?;
     if scope == "device" && matches!(value, SettingValue::Percentage(_)) {
         return Err(Error::BadRequest(
             "a percentage is for all devices or a group, not for one device".to_owned(),
         ));
     }
-    let mut transaction = api.begin().await?;
     may_change(&mut transaction, caller, flag).await?;
     if scope == "group" {
         group_exists(&mut transaction, &caller.project, scope_id).await?;
@@ -894,6 +932,19 @@ async fn set(
         SettingValue::Percentage(share) => Some(format!("{share}%")),
     };
     let text = text.as_deref();
+    let mut detail = json!({"flag": flag, "scope": scope, "value": text.unwrap_or("unset")});
+    match scope {
+        "group" => detail["group"] = json!(scope_id),
+        "device" => detail["device"] = json!(scope_id),
+        _ => {}
+    }
+    let target = (scope, scope_id);
+    let change =
+        hooks::setting_change(&mut transaction, &caller.project, flag, target, text).await?;
+    let asking = Proposed::new(flag, "set_setting", detail.clone(), change);
+    let (mut transaction, caller) = api
+        .decided(transaction, caller, needs, vec![asking])
+        .await?;
     match text {
         Some(text) => {
             sqlx::query(
@@ -922,13 +973,7 @@ async fn set(
             .await?;
         }
     }
-    let mut detail = json!({"flag": flag, "scope": scope, "value": text.unwrap_or("unset")});
-    match scope {
-        "group" => detail["group"] = json!(scope_id),
-        "device" => detail["device"] = json!(scope_id),
-        _ => {}
-    }
-    api.log(&mut transaction, caller, "set_setting", detail)
+    api.log(&mut transaction, &caller, "set_setting", detail)
         .await?;
     transaction.commit().await?;
     no_content()
@@ -1002,19 +1047,31 @@ async fn lift(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    unlimited(&caller, Permission::FlagsKill)?;
+    let needs = Needs::of_flag(Permission::FlagsKill, Reach::Unlimited, &name);
     let mut transaction = api.begin().await?;
+    needs.access(&mut transaction, &caller).await?;
     may_change(&mut transaction, &caller, &name).await?;
-    let lifted = sqlx::query("DELETE FROM kills WHERE project = ? AND flag = ?")
-        .bind(&caller.project)
-        .bind(&name)
-        .execute(&mut *transaction)
-        .await?;
-    if lifted.rows_affected() == 0 {
+    let killed: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM kills WHERE project = ? AND flag = ?")
+            .bind(&caller.project)
+            .bind(&name)
+            .fetch_optional(&mut *transaction)
+            .await?;
+    if killed.is_none() {
         return Err(Error::Conflict(format!(
             "the flag \"{name}\" is not killed"
         )));
     }
+    let asked = json!({"flag": name, "settings_kept": api.restore_on_lift});
+    let asking = Proposed::new(&name, "lift_kill", asked, Change::LiftKill);
+    let (mut transaction, caller) = api
+        .decided(transaction, &caller, needs, vec![asking])
+        .await?;
+    sqlx::query("DELETE FROM kills WHERE project = ? AND flag = ?")
+        .bind(&caller.project)
+        .bind(&name)
+        .execute(&mut *transaction)
+        .await?;
     let cleared = if api.restore_on_lift {
         0
     } else {
@@ -1051,13 +1108,17 @@ async fn retry(
     Body(asked): Body<NewRetry>,
 ) -> Answer {
     let Path(name) = name?;
-    match &asked.device {
-        Some(device) => reaching(&api, &caller, Permission::FlagsRetry, device).await?,
-        None => allowed(roles::permission(&caller, Permission::FlagsRetry))?,
-    }
-    let now = (api.clock)();
+    let reach = asked.device.as_deref().map_or(Reach::Any, Reach::Device);
+    let needs = Needs::of_flag(Permission::FlagsRetry, reach, &name);
     let mut transaction = api.begin().await?;
+    needs.access(&mut transaction, &caller).await?;
     may_change(&mut transaction, &caller, &name).await?;
+    let asking = json!({"flag": name, "device": asked.device});
+    let asking = Proposed::new(&name, "retry", asking, Change::Retry);
+    let (mut transaction, caller) = api
+        .decided(transaction, &caller, needs, vec![asking])
+        .await?;
+    let now = (api.clock)();
     let retried = reports::retry(
         &mut transaction,
         &caller.project,
@@ -1311,8 +1372,25 @@ async fn remove_device(
     id: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
-    reaching(&api, &caller, Permission::DevicesRemove, &id).await?;
+    let needs = Needs {
+        permission: Permission::DevicesRemove,
+        reach: Reach::Device(&id),
+        flag: None,
+    };
     let mut transaction = api.begin().await?;
+    needs.access(&mut transaction, &caller).await?;
+    // Removing the device removes its own settings, which can turn a flag on (IOF-221).
+    let asking = hooks::unmasked(&mut transaction, &caller.project, &id).await?;
+    let asked: Vec<String> = asking.iter().map(|asking| asking.flag.clone()).collect();
+    let (mut transaction, caller) = api.decided(transaction, &caller, needs, asking).await?;
+    // A setting made while the hooks decided may unmask a flag none was asked about.
+    let now = hooks::unmasked(&mut transaction, &caller.project, &id).await?;
+    if now.iter().any(|now| !asked.contains(&now.flag)) {
+        return Err(Error::Conflict(format!(
+            "the settings of the device \"{id}\" changed while its decision hooks were deciding; \
+             try again"
+        )));
+    }
     let mut removed = 0;
     for statement in [
         "DELETE FROM devices WHERE id = ?1 AND project = ?2",

@@ -1,8 +1,10 @@
 //! A client for the operator API of an IoF server (IOF-157): flags and their owners, groups,
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
-//! roles and teams (`design/roles/v1.3.md`), webhooks (`design/webhooks/v1.md`), and the change log. Each method is one route of the API, as "Operator API" in
-//! `design/server/v1.5.md` lists them, and answers with that route's answer or the API's
-//! error as a Rust type. The `iof` command makes every call through it (IOF-44).
+//! roles and teams (`design/roles/v1.4.md`), webhooks (`design/webhooks/v1.md`), decision
+//! hooks (`design/decision-hooks/v1.md`), and the change log. Each method is one route of the
+//! API, as "Operator API" in `design/server/v1.6.md` lists them, and answers with that route's
+//! answer or the API's error as a Rust type. The `iof` command makes every call through it
+//! (IOF-44).
 //!
 //! A call acts in the key's own project, or in the one [`Client::in_project`] names
 //! (`design/projects/v1.md`).
@@ -560,6 +562,42 @@ pub struct Webhooks {
     pub webhooks: Vec<Webhook>,
 }
 
+/// What happens to a change when a decision hook gives no answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OnNoAnswer {
+    Allow,
+    Deny,
+}
+
+/// A decision hook, without its secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionHook {
+    pub id: i64,
+    pub url: String,
+    /// How long a change waits for the hook's answer.
+    pub timeout_ms: u64,
+    pub on_no_answer: OnNoAnswer,
+    pub created_at: i64,
+}
+
+/// A new decision hook with its secret, which the server never shows again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CreatedDecisionHook {
+    pub id: i64,
+    pub url: String,
+    pub timeout_ms: u64,
+    pub on_no_answer: OnNoAnswer,
+    pub created_at: i64,
+    /// What verifies each question's signature.
+    pub secret: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DecisionHooks {
+    pub hooks: Vec<DecisionHook>,
+}
+
 /// One event's delivery to one endpoint.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Delivery {
@@ -1026,6 +1064,47 @@ impl Client {
             None,
         )
         .await
+    }
+
+    /// Lists the project's decision hooks, as an admin.
+    pub async fn decision_hooks(&self) -> Result<DecisionHooks, Error> {
+        self.answer(Method::GET, &["decision-hooks"], None).await
+    }
+
+    /// Registers a hook that is asked before a change that can turn a flag on takes
+    /// effect. The answer holds its secret, which the server never shows again.
+    pub async fn create_decision_hook(
+        &self,
+        url: &str,
+        timeout_ms: u64,
+        on_no_answer: OnNoAnswer,
+    ) -> Result<CreatedDecisionHook, Error> {
+        let body = json!({"url": url, "timeout_ms": timeout_ms, "on_no_answer": on_no_answer});
+        self.answer(Method::POST, &["decision-hooks"], Some(body))
+            .await
+    }
+
+    /// Replaces a hook's URL, timeout and rule, keeping its secret.
+    pub async fn set_decision_hook(
+        &self,
+        id: i64,
+        url: &str,
+        timeout_ms: u64,
+        on_no_answer: OnNoAnswer,
+    ) -> Result<(), Error> {
+        let body = json!({"url": url, "timeout_ms": timeout_ms, "on_no_answer": on_no_answer});
+        self.done(
+            Method::PUT,
+            &["decision-hooks", &id.to_string()],
+            Some(body),
+        )
+        .await
+    }
+
+    /// Removes a hook, which is then asked about nothing.
+    pub async fn remove_decision_hook(&self, id: i64) -> Result<(), Error> {
+        self.done(Method::DELETE, &["decision-hooks", &id.to_string()], None)
+            .await
     }
 
     /// Reads every change, oldest first.
