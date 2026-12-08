@@ -43,6 +43,7 @@ trap 'stop_all; rm -rf "$out"' EXIT
 fail() { echo "test-ble-radio: $1" >&2; exit 1; }
 # shellcheck source=scripts/end-to-end-lib.sh
 . scripts/end-to-end-lib.sh
+e2e_dirs ble-radio
 
 (cd server && cargo build --locked --quiet --bins)
 iof_server=$PWD/server/target/debug/iof-server
@@ -51,9 +52,9 @@ iof=$PWD/server/target/debug/iof
 gateway=$PWD/connectors/ble-gateway/target/debug/iof-ble-gateway
 for app in "device tests/end-to-end/ble-radio-device" "gateway gateways/zephyr"; do
   set -- $app
-  cmake -GNinja -S "$2" -B "$out/$1" -DBOARD=nrf52_bsim >"$out/$1-build.log" 2>&1 &&
-    cmake --build "$out/$1" >>"$out/$1-build.log" 2>&1 ||
-    { cat "$out/$1-build.log"; fail "the $1 did not build"; }
+  cmake -GNinja -S "$2" -B "$builds/$1" -DBOARD=nrf52_bsim >"$builds/$1-build.log" 2>&1 &&
+    cmake --build "$builds/$1" >>"$builds/$1-build.log" 2>&1 ||
+    { cat "$builds/$1-build.log"; fail "the $1 did not build"; }
 done
 
 # passed <dir> <off|on>: whether the device and IoF both say the flag runs off, or on and
@@ -80,7 +81,7 @@ failed() {
   fail "$2"
 }
 
-dir="$out/case"
+dir="$cases/case"
 mkdir "$dir"
 start_server "$dir"
 bin="$BSIM_OUT_PATH/bin"
@@ -91,10 +92,10 @@ sim="iofble$$"
 # to real time (2), because the gateway program and IoF run in real time.
 "$bin/bs_2G4_phy_v1" -s="$sim" -D=3 -sim_length="$sim_length" >"$dir/phy.log" 2>&1 &
 pids+=($!)
-"$out/device/zephyr/zephyr.exe" -s="$sim" -d=0 -flash="$dir/flash.bin" -flash_erase \
+"$builds/device/zephyr/zephyr.exe" -s="$sim" -d=0 -flash="$dir/flash.bin" -flash_erase \
   >"$dir/device.log" 2>&1 &
 pids+=($!)
-"$out/gateway/zephyr/zephyr.exe" -s="$sim" -d=1 -uart0_pty >"$dir/board.log" 2>&1 &
+"$builds/gateway/zephyr/zephyr.exe" -s="$sim" -d=1 -uart0_pty >"$dir/board.log" 2>&1 &
 pids+=($!)
 "$bin/bs_device_handbrake" -s="$sim" -d=2 >"$dir/handbrake.log" 2>&1 &
 pids+=($!)

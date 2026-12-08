@@ -17,12 +17,13 @@ name: Check
 # ran every part, and the release runs its own steps before it publishes. Its jobs
 # are skipped, and a skipped job counts as passing, so it can still merge.
 #
-# Maven Central throttles downloads (429 Too Many Requests), so the two jobs that run Maven,
-# Check and End to end, run their builds with --offline. Each caches Maven (~/.m2/wrapper)
+# Maven Central throttles downloads (429 Too Many Requests), so the jobs that run Maven,
+# Check and End to end's LwM2M shards, run their builds with --offline. Each caches Maven (~/.m2/wrapper)
 # and its repository (~/.m2/repository) under a key of its own, which changes with a pom.xml,
 # the wrapper's Maven or scripts/prefetch-maven.sh. When no cache has that key, the job
 # restores an older one, runs that script, which downloads whatever the builds use that is
-# not there, and saves the result before any check runs. A build that wants an artifact the
+# not there, and saves the result before any check runs (End to end only on a push to main,
+# as its job says). A build that wants an artifact the
 # script did not fetch fails every time: add its Maven command to the script.
 #
 # A stalled package mirror once held a job until it was cancelled, so every package install
@@ -275,24 +276,98 @@ jobs:
           export IDF_PATH=/opt/esp/idf
           scripts/check.sh esp-idf-sample
 
+  # The end-to-end tests, one shard to a scenario (scripts/checks/end-to-end/run), at the
+  # same time. Each shard starts from what the last push to main built, and only a push to
+  # main saves: a change request reads main's caches and cannot push them out of the
+  # repository's cache. The caches:
+  #
+  # - The Zephyr workspace, keyed on the image that builds BabbleSim and on
+  #   scripts/zephyr-workspace.sh, which pins Zephyr's commit, whose west.yml pins each
+  #   module. Only that exact key is restored.
+  # - Each shard's builds: cargo's registry and target folders, and the devices' build
+  #   folders. The key holds the image, the workspace script, the Rust toolchains and the
+  #   tests' scripts, which no older cache may differ in; then the Cargo.lock files; then
+  #   the sources. Without the exact key the newest one with the same lock files, or else
+  #   the same first part, is restored, and cargo and ninja build what changed:
+  #   scripts/cache-mtimes.py tells them which files did, by content.
+  # - Maven and its repository, for the LwM2M shards, as the top of this file says.
   end-to-end:
-    name: End to end
+    name: End to end (${{ matrix.scenario }})
     needs: changed
     if: contains(format(' {0} ', needs.changed.outputs.jobs), ' end-to-end ')
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    # The Zephyr job's image, for native_sim; the JDK and Rust are added below.
+    timeout-minutes: 45
+    strategy:
+      # A shard that fails leaves the others to say what they find.
+      fail-fast: false
+      matrix:
+        scenario: [lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt]
+        # The Zephyr job's image, for native_sim; the JDK and Rust are added below. It is
+        # here so that the caches' keys can name it.
+        image: ['ghcr.io/zephyrproject-rtos/ci@sha256:427a55fe95911ea97aa99fa0aedce95cb5550cbdd74f3525d23e35b2221f2335']
     container:
-      image: ghcr.io/zephyrproject-rtos/ci@sha256:427a55fe95911ea97aa99fa0aedce95cb5550cbdd74f3525d23e35b2221f2335
+      image: ${{ matrix.image }}
       options: --entrypoint /bin/bash
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Restore the Zephyr workspace
+        id: workspace-cache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/zephyr-ws
+          key: zephyr-ws-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/zephyr-workspace.sh') }}
       - name: Zephyr workspace
-        run: scripts/zephyr-workspace.sh "$RUNNER_TEMP/zephyr-ws"
-      # The test builds the Leshan connector with Maven on this JDK.
+        if: steps.workspace-cache.outputs.cache-hit != 'true'
+        run: scripts/zephyr-workspace.sh "$HOME/zephyr-ws"
+      # Before any test, so that a failing one does not cost the next run the workspace.
+      # The shards that find none all make one, and the first to save it wins.
+      - name: Save the Zephyr workspace
+        if: github.event_name == 'push' && steps.workspace-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/zephyr-ws
+          key: ${{ steps.workspace-cache.outputs.cache-primary-key }}
+      # Without debug information and incremental builds, target folders are small enough
+      # to cache. The devices are built where the cache looks.
+      - name: Say where and how to build
+        run: |
+          {
+            echo "CARGO_HOME=$HOME/.cargo"
+            echo "CARGO_INCREMENTAL=0"
+            echo "CARGO_PROFILE_DEV_DEBUG=0"
+            echo "IOF_E2E_BUILD_DIR=$GITHUB_WORKSPACE/build/end-to-end"
+          } >>"$GITHUB_ENV"
+      - name: Name the builds' cache
+        id: build-key
+        run: |
+          {
+            echo "tools=e2e-build-${{ matrix.scenario }}-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/zephyr-workspace.sh', '**/rust-toolchain.toml', 'scripts/test-end-to-end*.sh', 'scripts/test-ble-*.sh', 'scripts/end-to-end-lib.sh') }}"
+            echo "locks=${{ hashFiles('server/Cargo.lock', 'connectors/ble-gateway/Cargo.lock', 'connectors/mqtt-example/Cargo.lock') }}"
+            echo "sources=${{ hashFiles('agent/**', 'connectors/**', 'gateways/**', 'protocol/**', 'server/**', 'tests/end-to-end/**', 'zephyr/**') }}"
+          } >>"$GITHUB_OUTPUT"
+      - name: Restore the builds
+        id: build-cache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            server/target
+            connectors/ble-gateway/target
+            connectors/mqtt-example/target
+            build/end-to-end
+            build/end-to-end-cache
+          key: ${{ steps.build-key.outputs.tools }}-${{ steps.build-key.outputs.locks }}-${{ steps.build-key.outputs.sources }}
+          restore-keys: |
+            ${{ steps.build-key.outputs.tools }}-${{ steps.build-key.outputs.locks }}-
+            ${{ steps.build-key.outputs.tools }}-
+      - name: Give unchanged files the times of the cached builds
+        run: scripts/cache-mtimes.py restore build/end-to-end-cache/mtimes.json
+      # The LwM2M tests build the Leshan connector with Maven on this JDK.
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
+        if: startsWith(matrix.scenario, 'lwm2m-')
         with:
           distribution: temurin
           java-version-file: connectors/leshan/.java-version
@@ -302,6 +377,7 @@ jobs:
       - name: Keep Maven's repository under HOME
         run: echo "MAVEN_ARGS=-Dmaven.repo.local=$HOME/.m2/repository" >>"$GITHUB_ENV"
       - name: Restore Maven and its repository
+        if: startsWith(matrix.scenario, 'lwm2m-')
         id: maven-cache
         uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
@@ -311,10 +387,10 @@ jobs:
           key: maven-end-to-end-${{ runner.os }}-${{ hashFiles('connectors/leshan/pom.xml', 'connectors/phone/pom.xml', 'connectors/leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
           restore-keys: maven-end-to-end-${{ runner.os }}-
       - name: Download what the Maven builds use
-        if: steps.maven-cache.outputs.cache-hit != 'true'
+        if: startsWith(matrix.scenario, 'lwm2m-') && steps.maven-cache.outputs.cache-hit != 'true'
         run: scripts/prefetch-maven.sh
       - name: Save Maven and its repository
-        if: steps.maven-cache.outputs.cache-hit != 'true'
+        if: github.event_name == 'push' && startsWith(matrix.scenario, 'lwm2m-') && steps.maven-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: |
@@ -332,14 +408,62 @@ jobs:
       # The MQTT end-to-end test's broker. The job runs in a container, which has no
       # Docker, so Mosquitto comes from the image's Ubuntu 24.04 packages, pinned.
       - name: Install Mosquitto
+        if: matrix.scenario == 'mqtt'
         timeout-minutes: 12
         run: scripts/apt-install.sh mosquitto=2.0.18-1build3
       - name: Run the end-to-end tests
+        env:
+          IOF_E2E_SCENARIO: ${{ matrix.scenario }}
         run: |
-          export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
+          export ZEPHYR_BASE="$HOME/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
           export MAVEN_ARGS="--offline $MAVEN_ARGS"
           scripts/check.sh end-to-end
+      - name: Keep the cases' logs
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: end-to-end-logs-${{ matrix.scenario }}
+          path: |
+            build/end-to-end-logs/**/*.log
+            build/end-to-end-logs/**/*.json
+          if-no-files-found: warn
+          # A run again of the job replaces the artifact of the run before.
+          overwrite: true
+      - name: Record the sources the builds are of
+        if: github.event_name == 'push' && steps.build-cache.outputs.cache-hit != 'true'
+        run: scripts/cache-mtimes.py save build/end-to-end-cache/mtimes.json
+      - name: Save the builds
+        if: github.event_name == 'push' && steps.build-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            server/target
+            connectors/ble-gateway/target
+            connectors/mqtt-example/target
+            build/end-to-end
+            build/end-to-end-cache
+          key: ${{ steps.build-cache.outputs.cache-primary-key }}
+
+  # The shards' result under one name, which branch protection can require in place of
+  # each of them. It runs whatever became of them, so that a cancelled shard fails it.
+  end-to-end-result:
+    name: End to end
+    needs: [changed, end-to-end]
+    if: always() && contains(format(' {0} ', needs.changed.outputs.jobs), ' end-to-end ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every shard passed
+        env:
+          RESULT: ${{ needs.end-to-end.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::The end-to-end shards ended with: $RESULT"
+            exit 1
+          fi
 
   # The web UI's pages, driven in Chromium against an iof-server built here (the ui part of
   # scripts/check.sh). The screenshots the tests take are kept as an artifact, whether they

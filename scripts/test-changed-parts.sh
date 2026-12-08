@@ -304,6 +304,22 @@ done
 in_job check '!cancelled()'
 in_job check "needs.changed.result != 'success'"
 
+# End to end, the shards' one result, can be required on main in their place. A skipped job
+# counts as passing, so it must run when a shard has failed or was cancelled, and fail
+# unless every shard passed.
+expect end-to-end-result-head "name: End to end
+needs: [changed, end-to-end]
+if: always() && contains(format(' {0} ', needs.changed.outputs.jobs), ' end-to-end ')" \
+  "$(job_block end-to-end-result | sed -nE 's/^    ((name|needs|if): .*)/\1/p')"
+in_job end-to-end-result 'RESULT: ${{ needs.end-to-end.result }}'
+# Its step's script, run as the workflow's shell runs it, with each result a job can have.
+script_of_result="$(job_block end-to-end-result | sed -n '/^        run: |$/,$ s/^          //p')"
+for result in success:0 failure:1 cancelled:1 skipped:1; do
+  status=0
+  RESULT="${result%:*}" bash -eo pipefail -c "$script_of_result" >/dev/null 2>&1 || status=$?
+  expect "End to end when the shards ended with ${result%:*}" "${result#*:}" "$status"
+done
+
 # Each output reaches the jobs under its own name. A name lost on the way reads as empty,
 # which skips every job that asks for it and leaves Check passing with nothing checked.
 first=.github/workflows/changed-parts.yml

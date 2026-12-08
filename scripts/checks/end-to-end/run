@@ -1,28 +1,57 @@
 #!/usr/bin/env bash
-# The end-to-end tests: the agent on native_sim, the Leshan connector and the server, on
-# LwM2M 1.0 and 1.1, dropping each message in turn (IOF-47, IOF-49); then the agent, the
-# BLE gateway and the server, with a simulated gateway board (IOF-82, IOF-83); then the
-# BLE device and the Zephyr gateway over BabbleSim's simulated radio (IOF-142, IOF-143);
-# then the serial example, dropping and damaging each frame in turn (IOF-82, IOF-83); and
-# then the agent, Mosquitto, the MQTT example connector and the server, on MQTT 3.1.1 and 5
-# (IOF-62, IOF-137), when mosquitto is on PATH or Docker is running. They need a Zephyr
-# workspace as the Zephyr package does. CI runs them in their own job, the End to end job in
-# .github/workflows/check.yml, and the Check job does not run this part. Anywhere else in
-# CI, a missing workspace or broker fails.
+# The end-to-end tests, in scenarios that each run on their own:
+#
+#   lwm2m-1.0, lwm2m-1.1  the agent on native_sim, the Leshan connector and the server on
+#                         that LwM2M version, dropping each message in turn (IOF-47, IOF-49)
+#   ble                   the agent, the BLE gateway and the server, with a simulated gateway
+#                         board (IOF-82, IOF-83); then the BLE device and the Zephyr gateway
+#                         over BabbleSim's simulated radio (IOF-142, IOF-143)
+#   serial                the serial example, dropping and damaging each frame in turn
+#                         (IOF-82, IOF-83)
+#   mqtt                  the agent, Mosquitto, the MQTT example connector and the server, on
+#                         MQTT 3.1.1 and 5 (IOF-62, IOF-137), when mosquitto is on PATH or
+#                         Docker is running
+#
+# IOF_E2E_SCENARIO names one to run; unset or empty, all run. The tests that drop messages
+# run their cases side by side (scripts/end-to-end-lib.sh, which also names the settings).
+# They need a Zephyr workspace as the Zephyr package does. CI runs each scenario in a shard
+# of its own, in .github/workflows/check.yml, and the Check job does not run this part.
+# Anywhere else in CI, a missing workspace or broker fails. Exits 2 on an unknown scenario.
 set -euo pipefail
+scenario=${IOF_E2E_SCENARIO:-}
+versions=()
+case $scenario in
+  '' | ble | serial | mqtt) ;;
+  lwm2m-1.0 | lwm2m-1.1) versions=("${scenario#lwm2m-}") ;;
+  *)
+    echo "scripts/checks/end-to-end/run: no scenario '$scenario'; IOF_E2E_SCENARIO is lwm2m-1.0, lwm2m-1.1, ble, serial or mqtt" >&2
+    exit 2
+    ;;
+esac
+# runs <scenario>: whether to run it.
+runs() { [ -z "$scenario" ] || [ "$scenario" = "$1" ]; }
+
 if [ -n "${ZEPHYR_BASE:-}" ]; then
-  scripts/test-end-to-end.sh
-  scripts/test-ble-end-to-end.sh
-  scripts/test-ble-radio.sh
-  # The serial example's transport and connector, over an emulated link (IOF-82, IOF-83).
-  scripts/test-end-to-end-serial.sh
-  if command -v mosquitto >/dev/null || docker info >/dev/null 2>&1; then
-    scripts/test-end-to-end-mqtt.sh
-  elif [ -n "${CI:-}" ]; then
-    echo "Neither mosquitto nor Docker is there, so CI would not run the MQTT end-to-end test (see scripts/checks/end-to-end/run)" >&2
-    exit 1
-  else
-    echo "MQTT end-to-end test not run: neither mosquitto nor Docker is there"
+  if [ -z "$scenario" ] || [ ${#versions[@]} -gt 0 ]; then
+    scripts/test-end-to-end.sh "${versions[@]}"
+  fi
+  if runs ble; then
+    scripts/test-ble-end-to-end.sh
+    scripts/test-ble-radio.sh
+  fi
+  if runs serial; then
+    # The serial example's transport and connector, over an emulated link (IOF-82, IOF-83).
+    scripts/test-end-to-end-serial.sh
+  fi
+  if runs mqtt; then
+    if command -v mosquitto >/dev/null || docker info >/dev/null 2>&1; then
+      scripts/test-end-to-end-mqtt.sh
+    elif [ -n "${CI:-}" ]; then
+      echo "Neither mosquitto nor Docker is there, so CI would not run the MQTT end-to-end test (see scripts/checks/end-to-end/run)" >&2
+      exit 1
+    else
+      echo "MQTT end-to-end test not run: neither mosquitto nor Docker is there"
+    fi
   fi
 elif [ -n "${CI:-}" ]; then
   echo "ZEPHYR_BASE is not set, so CI would not run the end-to-end test (see scripts/checks/end-to-end/run)" >&2

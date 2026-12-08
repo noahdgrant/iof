@@ -36,29 +36,9 @@ stop_all() {
 }
 trap 'stop_all; rm -rf "$out"' EXIT
 fail() { echo "test-end-to-end-mqtt: $1" >&2; exit 1; }
-free_port() {
-  python3 -c 'import socket
-s = socket.socket()
-s.bind(("127.0.0.1", 0))
-print(s.getsockname()[1])'
-}
-# wait_for <file> <text> <pid>: waits until the file holds the text, or the process ends.
-wait_for() {
-  until grep -q "$2" "$1" 2>/dev/null; do
-    kill -0 "$3" 2>/dev/null || { cat "$1" >&2; fail "$1 ended before it printed: $2"; }
-    sleep 0.1
-  done
-}
-# until_by <deadline> <command...>: runs the command each half second until it succeeds;
-# fails once SECONDS reaches the deadline.
-until_by() {
-  local deadline=$1
-  shift
-  until "$@"; do
-    [ "$SECONDS" -lt "$deadline" ] || return 1
-    sleep 0.5
-  done
-}
+# shellcheck source=scripts/end-to-end-lib.sh
+. scripts/end-to-end-lib.sh
+e2e_dirs mqtt
 
 if command -v mosquitto >/dev/null; then
   broker=local
@@ -80,10 +60,10 @@ for version in "${versions[@]}"; do
     5) extra=(-DEXTRA_CONF_FILE=overlay-5.conf) ;;
     *) fail "unknown MQTT version $version: give 3.1.1 or 5" ;;
   esac
-  cmake -GNinja -S tests/end-to-end/mqtt-device -B "$out/device-$version" -DBOARD=native_sim \
-    "${extra[@]}" >"$out/device-$version.log" 2>&1 &&
-    cmake --build "$out/device-$version" >>"$out/device-$version.log" 2>&1 ||
-    { cat "$out/device-$version.log"; fail "the device for MQTT $version did not build"; }
+  cmake -GNinja -S tests/end-to-end/mqtt-device -B "$builds/device-$version" -DBOARD=native_sim \
+    "${extra[@]}" >"$builds/device-$version.log" 2>&1 &&
+    cmake --build "$builds/device-$version" >>"$builds/device-$version.log" 2>&1 ||
+    { cat "$builds/device-$version.log"; fail "the device for MQTT $version did not build"; }
 done
 
 # start_broker <dir> <port>: Mosquitto on 127.0.0.1:<port>, logging every packet.
@@ -134,8 +114,8 @@ run_case() {
   local what="MQTT $version"
   mkdir "$dir"
   local http_port mqtt_port
-  http_port="$(free_port)"
-  mqtt_port="$(free_port)"
+  http_port="$(free_port SOCK_STREAM)"
+  mqtt_port="$(free_port SOCK_STREAM)"
   cp protocol/vectors/keys/key-1-private.pem "$dir/signing-key.pem"
   chmod 600 "$dir/signing-key.pem"
   cat >"$dir/iof.toml" <<EOF
@@ -172,7 +152,7 @@ EOF
   # The broker drops a check-in no one subscribes to, so the device starts once the
   # connector's subscription stands.
   wait_for "$dir/mosquitto.log" "Sending SUBACK to e2e-connector" "$!"
-  "$out/device-$version/zephyr/zephyr.exe" --flash="$dir/flash.bin" --flash_erase \
+  "$builds/device-$version/zephyr/zephyr.exe" --flash="$dir/flash.bin" --flash_erase \
     -testargs 127.0.0.1 "$mqtt_port" >"$dir/device.log" 2>&1 &
   pids+=($!)
 
@@ -191,6 +171,6 @@ EOF
 }
 
 for version in "${versions[@]}"; do
-  run_case "$out/v$version" "$version"
+  run_case "$cases/v$version" "$version"
   echo "PASS MQTT $version"
 done

@@ -36,15 +36,16 @@ trap 'stop_all; rm -rf "$out"' EXIT
 fail() { echo "test-ble-end-to-end: $1" >&2; exit 1; }
 # shellcheck source=scripts/end-to-end-lib.sh
 . scripts/end-to-end-lib.sh
+e2e_dirs ble-gateway
 
 (cd server && cargo build --locked --quiet --bins)
 iof_server=server/target/debug/iof-server
 iof=server/target/debug/iof
 (cd connectors/ble-gateway && cargo build --locked --quiet --bin iof-ble-gateway)
 gateway=connectors/ble-gateway/target/debug/iof-ble-gateway
-cmake -GNinja -S tests/end-to-end/ble-device -B "$out/device" -DBOARD=native_sim \
-  >"$out/device-build.log" 2>&1 && cmake --build "$out/device" >>"$out/device-build.log" 2>&1 ||
-  { cat "$out/device-build.log"; fail "the device did not build"; }
+cmake -GNinja -S tests/end-to-end/ble-device -B "$builds/device" -DBOARD=native_sim \
+  >"$builds/device-build.log" 2>&1 && cmake --build "$builds/device" >>"$builds/device-build.log" 2>&1 ||
+  { cat "$builds/device-build.log"; fail "the device did not build"; }
 
 # passed <dir> <off|on>: whether the device and IoF both say the flag runs off, or on and
 # confirmed, with nothing left to deliver.
@@ -70,11 +71,11 @@ failed() {
   fail "$2"
 }
 
-dir="$out/case"
+dir="$cases/case"
 mkdir "$dir"
 start_server "$dir"
 board_port="$(free_port SOCK_STREAM)"
-"$out/device/zephyr/zephyr.exe" --flash="$dir/flash.bin" --flash_erase \
+"$builds/device/zephyr/zephyr.exe" --flash="$dir/flash.bin" --flash_erase \
   -testargs "$board_port" >"$dir/device.log" 2>&1 &
 pids+=($!)
 wait_for "$dir/device.log" "e2e: listening" "$!"

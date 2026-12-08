@@ -36,6 +36,9 @@ scripts/test-publish-crates.sh
 scripts/test-publish-maven.sh
 # How it uploads the ESP-IDF component to the ESP Component Registry (IOF-61).
 scripts/test-publish-esp-idf-component.sh
-# Which datagrams the end-to-end test must drop and which it may skip. It needs no Zephyr,
-# so it is here and not in the end-to-end part, which does.
+# Which datagrams the end-to-end test must drop and which it may skip, and how its cases run
+# side by side. It needs no Zephyr, so it is here and not in the end-to-end part, which does.
 scripts/test-end-to-end-drops.sh
+# Which tests each shard of CI's End to end job runs, and how its cached builds stay usable.
+scripts/test-end-to-end-scenarios.sh
+scripts/test-cache-mtimes.sh

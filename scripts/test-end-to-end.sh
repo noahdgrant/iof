@@ -21,10 +21,13 @@
 # the number `least` gives its version below, and a slow one a few more. A case that passes
 # before its datagram comes runs again. A datagram up to `least` that never comes fails the
 # test, and one above it is skipped, with those after it (drop_each_datagram in
-# scripts/end-to-end-lib.sh).
+# scripts/end-to-end-lib.sh). The cases run side by side, each with a server, a connector
+# and a device of its own, on ports of its own.
 #
 # Needs ZEPHYR_BASE (a Zephyr 4.3 workspace, see scripts/zephyr-workspace.sh), cargo, the
-# JDK connectors/leshan/.java-version names, and python3. Logs of a failed case are shown.
+# JDK connectors/leshan/.java-version names, and python3. Logs of a failed case are shown,
+# and every case's are kept (scripts/end-to-end-lib.sh, which also names the settings, such
+# as how many cases run at once).
 # Usage: scripts/test-end-to-end.sh [VERSION...], VERSION 1.0 or 1.1, both by default.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -47,10 +50,11 @@ stop_all() {
   for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
   pids=()
 }
-trap 'stop_all; rm -rf "$out"' EXIT
+trap 'stop_cases; stop_all; rm -rf "$out"' EXIT
 fail() { echo "test-end-to-end: $1" >&2; exit 1; }
 # shellcheck source=scripts/end-to-end-lib.sh
 . scripts/end-to-end-lib.sh
+e2e_dirs lwm2m
 
 # Builds: the server and the tool, the connector with its test classes, and the device.
 (cd server && cargo build --locked --quiet --bins)
@@ -70,10 +74,10 @@ for version in "${versions[@]}"; do
     1.1) extra=(-DEXTRA_CONF_FILE=overlay-1.1.conf) ;;
     *) fail "unknown LwM2M version $version: give 1.0 or 1.1" ;;
   esac
-  cmake -GNinja -S tests/end-to-end/device -B "$out/device-$version" -DBOARD=native_sim \
-    "${extra[@]}" >"$out/device-$version.log" 2>&1 &&
-    cmake --build "$out/device-$version" >>"$out/device-$version.log" 2>&1 ||
-    { cat "$out/device-$version.log"; fail "the device for LwM2M $version did not build"; }
+  cmake -GNinja -S tests/end-to-end/device -B "$builds/device-$version" -DBOARD=native_sim \
+    "${extra[@]}" >"$builds/device-$version.log" 2>&1 &&
+    cmake --build "$builds/device-$version" >>"$builds/device-$version.log" 2>&1 ||
+    { cat "$builds/device-$version.log"; fail "the device for LwM2M $version did not build"; }
 done
 
 # failed <dir> <why>: shows a case's logs and fails the test.
@@ -98,7 +102,7 @@ run_case() {
     "$IOF_SERVER" "$connector_key" "$drop" >"$dir/leshan.log" 2>&1 &
   pids+=($!)
   wait_for "$dir/leshan.log" listening "$!"
-  "$out/device-$version/zephyr/zephyr.exe" --flash="$dir/flash.bin" --flash_erase \
+  "$builds/device-$version/zephyr/zephyr.exe" --flash="$dir/flash.bin" --flash_erase \
     -testargs "coap://127.0.0.1:$relay_port" >"$dir/device.log" 2>&1 &
   pids+=($!)
 
