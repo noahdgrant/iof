@@ -162,3 +162,14 @@ void iof_serial_received_from_isr(uint8_t byte, BaseType_t *woken)
     if (queue != NULL)
         (void)xQueueSendFromISR(queue, &item, woken);
 }
+
+void iof_serial_received(const uint8_t *bytes, size_t len)
+{
+    if (queue == NULL)
+        return;
+    for (size_t i = 0; i < len; i++) {
+        uint16_t item = bytes[i];
+
+        (void)xQueueSend(queue, &item, portMAX_DELAY);
+    }
+}

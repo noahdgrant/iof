@@ -1,0 +1,32 @@
+# The sample's build settings: what your product changes. IoF has no default for the
+# CONFIG_IOF_ ones (agent/ports/esp-idf/iof/Kconfig).
+CONFIG_IOF_FLAGS_HEADER="app_flags.h"
+CONFIG_IOF_RETAINED_SIZE=64
+CONFIG_IOF_STORE_RECORD_MAX=269
+CONFIG_IOF_RECEIVE_BUFFER_SIZE=1024
+CONFIG_IOF_SET_SLOT_SIZE=1024
+CONFIG_IOF_SET_PIECE_SIZE=256
+CONFIG_IOF_CONTACT_LIMIT_S=3600
+CONFIG_IOF_CONTACT_SAVE_S=600
+CONFIG_IOF_TRANSPORT_TASK_STACK=8192
+CONFIG_IOF_TRANSPORT_TICK_S=1
+# The connector's --max-payload-bytes covers this.
+CONFIG_IOF_REPORT_SIZE=512
+
+# The LED, and the link on UART0, the board's USB serial port, with no console to mix into
+# it. For a board with no LED, see sdkconfig.console.
+CONFIG_SAMPLE_LED_GPIO=2
+CONFIG_SAMPLE_LINK_UART=0
+CONFIG_SAMPLE_LINK_TX_GPIO=-1
+CONFIG_SAMPLE_LINK_RX_GPIO=-1
+CONFIG_ESP_CONSOLE_NONE=y
+CONFIG_BOOTLOADER_LOG_LEVEL_NONE=y
+
+# The agent's start checks a signature on the main task.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# A hang ends in a panic, and the panic handler reboots.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y

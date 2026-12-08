@@ -222,13 +222,14 @@ jobs:
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
           scripts/check.sh zephyr
 
-  # The ESP-IDF layer, built as a component into a test app and run on QEMU for the ESP32
-  # (the esp-idf part of scripts/check.sh). Espressif's image v5.4.2, by digest.
+  # The ESP-IDF layer, built as a component into a test app, and the ESP-IDF sample, each run
+  # on QEMU for the ESP32 (the esp-idf and esp-idf-sample parts of scripts/check.sh).
+  # Espressif's image v5.4.2, by digest.
   esp-idf:
     name: ESP-IDF
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 45
     container:
       image: espressif/idf@sha256:4317595a911886e04cbc6d731315d5fc2918e510b6733fc7d03381ab2d270082
       options: --entrypoint /bin/bash
@@ -247,15 +248,32 @@ jobs:
           parts="$(scripts/changed-parts.sh "$BASE")"
           echo "Parts to check: ${parts//$'\n'/ }"
           echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
-      - name: Check the ESP-IDF layer
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf ')
+      # The libraries Espressif's QEMU needs, which the image does not carry.
+      - name: Install QEMU's libraries
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf ') || contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf-sample ')
         run: |
-          # The libraries Espressif's QEMU needs, which the image does not carry.
           apt-get update
           apt-get install -y --no-install-recommends \
             libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+      - name: Check the ESP-IDF layer
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf ')
+        run: |
           export IDF_PATH=/opt/esp/idf
           scripts/check.sh esp-idf
+      # The sample runs against iof-server, built here: rustup 1.28.2, checked against its
+      # checksum, installs the toolchain server/rust-toolchain.toml pins.
+      - name: Install rustup
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf-sample ')
+        run: |
+          wget -q -O "$RUNNER_TEMP/rustup-init" https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
+          echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  $RUNNER_TEMP/rustup-init" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/rustup-init"
+          "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
+      - name: Check the ESP-IDF sample
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf-sample ')
+        run: |
+          export IDF_PATH=/opt/esp/idf
+          scripts/check.sh esp-idf-sample
 
   end-to-end:
     name: End to end

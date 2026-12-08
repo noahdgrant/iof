@@ -41,6 +41,7 @@ flowchart LR
 | Connector conformance suite, the tests every connector must pass | Rust | `connectors/conformance` |
 | Device agent core, portable | C | `agent/core` |
 | ESP-IDF component, on NVS, RTC memory and mbedTLS ([design](design/esp-idf/v1.md)) | C | `agent/ports/esp-idf` |
+| ESP-IDF sample that checks in with IoF and lights an LED from a flag ([guide](samples/esp-idf/serial/README.md)) | C | `samples/esp-idf/serial` |
 | Example connector for BLE: a gateway with BlueZ, or a Zephyr board as the radio | Rust | `connectors/ble-gateway` |
 | Example connector for MQTT | Rust | `connectors/mqtt-example` |
 | Example connector for a TCP line protocol | Python | `connectors/python-example` |
@@ -69,6 +70,7 @@ Agents for more platforms, more transports, roles and a web interface are planne
 - [Install guide](docs/install.md): run IoF on your own machine.
 - [Connector guide](docs/connector.md): connect your device server to IoF.
 - [FreeRTOS sample](samples/freertos/serial/README.md): turn on a board's LED with `iof`.
+- [ESP-IDF sample](samples/esp-idf/serial/README.md): the same on an ESP32.
 - [Embassy example](agent/rust/examples/stm32l476-disco/README.md): the same from Rust firmware.
 - [Agent skills](skills/README.md): teach a coding agent to operate IoF, add the agent to firmware or write a connector.
 - [Custom protocol guide](docs/custom-protocol.md): carry IoF over a protocol of your own, with a worked example over a serial link.

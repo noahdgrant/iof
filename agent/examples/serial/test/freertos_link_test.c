@@ -1,7 +1,7 @@
 /* The serial example's FreeRTOS transport (agent/examples/serial/freertos), on FreeRTOS's
  * POSIX port (IOF-60, IOF-146). The test is the other end of the link: it reads the
  * frames the link writes and hands back the connector's, as the serial port's interrupt
- * would. iof_core_contact is wrapped by the linker to count server contacts. The tests run
+ * or a task that reads the port would. iof_core_contact is wrapped by the linker to count server contacts. The tests run
  * in order in one task: the transport is started once and runs until the process exits. */
 #include <stdlib.h>
 #include <string.h>
@@ -147,6 +147,7 @@ static void test_a_wrong_config_is_refused(void)
     BaseType_t woken = pdFALSE;
 
     iof_serial_received_from_isr(0x7e, &woken);
+    iof_serial_received((const uint8_t *)"~", 1);
     iof_serial_report_send();
     CHECK(woken == pdFALSE);
 
@@ -222,6 +223,28 @@ static void test_a_set_frame_reaches_the_core(void)
     receive(ACK, checkin.number, NULL, 0);
 }
 
+/* A driver that reads the port in a task hands the bytes in with iof_serial_received,
+ * which waits for room: none is lost, also when they are more than the queue holds. */
+static void test_bytes_from_a_task_are_not_lost(void)
+{
+    /* Set 11 for device "d", listing no flag. */
+    static const uint8_t empty[] = {0xa5, 0x00, 0x82, 0x01, 0x00, 0x01, 0x61, 0x64,
+                                    0x02, 0x0b, 0x03, 0x80, 0x04, 0x80};
+    static uint8_t message[128], bytes[2 * IOF_SERIAL_RX_QUEUE_BYTES + 300];
+    size_t len = cose_wrap(message, esp256_kid_1, sizeof esp256_kid_1, empty, sizeof empty);
+    /* Line noise ahead of the frame, more than the queue holds. */
+    size_t noise = 2 * IOF_SERIAL_RX_QUEUE_BYTES;
+    size_t n = iof_frame_encode(SET, 0, message, len, bytes + noise, sizeof bytes - noise);
+    struct frame checkin = next_frame();
+
+    CHECK(checkin.type == CHECKIN && n > 0);
+    CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    iof_serial_received(bytes, noise + n);
+    CHECK(xSemaphoreTake(changed, 10 * configTICK_RATE_HZ) == pdTRUE);
+    CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
+    receive(ACK, checkin.number, NULL, 0);
+}
+
 /* A report goes when the firmware asks, stays pending when no ACK comes, which also makes
  * the link say HELLO again, and is delivered by its ACK (IOF-101, IOF-19). */
 static void test_a_report_stays_pending_until_it_is_acknowledged(void)
@@ -294,6 +317,7 @@ static void test_task(void *arg)
     CHECK(iof_serial_start(&config, 2, 1) == IOF_ERR_CONFIG);
     test_hello_is_sent_until_it_is_acknowledged();
     test_a_set_frame_reaches_the_core();
+    test_bytes_from_a_task_are_not_lost();
     test_a_report_stays_pending_until_it_is_acknowledged();
 
     printf(failures == 0 ? "freertos_link_test: ok\n" : "freertos_link_test: failed\n");

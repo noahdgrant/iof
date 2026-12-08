@@ -8,7 +8,8 @@
  * The firmware developer sets, beside what iof/freertos.h asks for:
  * - IOF_SERIAL_TASK_STACK_WORDS: the link task's stack, in words;
  * - IOF_SERIAL_RX_QUEUE_BYTES: the received bytes that can wait for the link task. A
- *   byte that finds the queue full is dropped, and the frame's CRC then catches it.
+ *   byte from an interrupt that finds the queue full is dropped, and the frame's CRC then
+ *   catches it.
  * Neither has a default. IOF_RECEIVE_BUFFER_SIZE is also the largest flag set the link
  * takes, and IOF_FREERTOS_REPORT_SIZE the largest report it sends. */
 #ifndef IOF_SERIAL_FREERTOS_H
@@ -54,9 +55,16 @@ int iof_serial_start(const struct iof_serial_config *config, UBaseType_t link_pr
  * link task. */
 void iof_serial_report_send(void);
 
-/* The serial port's receive interrupt hands in each byte, at a priority that may call
+/* The bytes that arrive come in by one of the two calls below.
+ *
+ * The serial port's receive interrupt hands in each byte, at a priority that may call
  * FreeRTOS's FromISR functions. Sets *woken as those do. Ignored before
  * iof_serial_start. */
 void iof_serial_received_from_isr(uint8_t byte, BaseType_t *woken);
+
+/* A task that reads the port from a driver's buffer, as on ESP-IDF, hands in what it read.
+ * It waits while the queue is full, so no byte is lost, and so must not be the link task
+ * or an interrupt. Ignored before iof_serial_start. */
+void iof_serial_received(const uint8_t *bytes, size_t len);
 
 #endif
