@@ -76,6 +76,9 @@ final class StubIof implements AutoCloseable {
                 exchange.close();
                 return;
             }
+            // A client reusing a connection can find the server has dropped it, which fails a
+            // call the test queued an answer for.
+            exchange.getResponseHeaders().set("Connection", "close");
             byte[] out = ((String) answer[1]).getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders((Integer) answer[0], out.length == 0 ? -1 : out.length);
             try (OutputStream stream = exchange.getResponseBody()) {

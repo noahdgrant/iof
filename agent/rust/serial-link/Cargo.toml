@@ -4,7 +4,7 @@ version = "0.1.0"
 edition.workspace = true
 license.workspace = true
 description = "The serial example's agent transport for Rust firmware"
-# An example, not a package (docs/custom-protocol.md), on crates that are not published.
+# An example, not a package (docs/custom-protocol.md).
 publish = false
 
 [dependencies]

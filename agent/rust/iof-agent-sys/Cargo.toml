@@ -5,9 +5,21 @@ edition.workspace = true
 license.workspace = true
 description = "Raw bindings to the IoF agent core, which its build script compiles with the target's C compiler"
 links = "iof_agent"
-# It builds the core from agent/core, outside its own folder, which a published package
-# can't hold (design/rust/v1.1.md, Non-goals).
-publish = false
+repository.workspace = true
+readme = "README.md"
+keywords = ["iot", "feature-flags", "embedded", "firmware", "ffi"]
+categories = ["embedded", "no-std", "external-ffi-bindings"]
+# core is a link to agent/core, whose sources the package holds as plain files.
+include = [
+    "/README.md",
+    "/build.rs",
+    "/c/",
+    "/core/include/",
+    "/core/sources.cmake",
+    "/core/src/",
+    "/src/",
+    "/zcbor/",
+]
 
 [build-dependencies]
 cc = "1.13.0"
