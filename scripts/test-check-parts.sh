@@ -2,7 +2,8 @@
 # Tests that a part of the checks declares itself (scripts/checks/lib.sh): in a scratch copy
 # of the repository, adding only a part's directory is enough for scripts/check.sh --list,
 # scripts/check.sh <part>, scripts/check.sh --changed and scripts/changed-parts.sh to pick
-# it up, and a directory that declares a part badly is refused.
+# it up, and a directory that declares a part badly is refused. With such parts it also tests
+# how scripts/check.sh runs them: the log, the progress lines and one run at a time.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 work="$(mktemp -d)"
@@ -50,6 +51,89 @@ added="$(git rev-parse HEAD)"
 check "--list prints the part in its place" 0 $'\nscratch\tA part added by a test\nprotocol\t' scripts/check.sh --list
 check "the part runs by name" 0 "the scratch part ran" scripts/check.sh scratch
 check "the part can be left to CI" 0 "scratch: left to CI" env IOF_CHECK_SKIP=scratch scripts/check.sh scratch
+
+# fail <case>: counts a failure that check does not.
+fail() {
+  echo "FAIL $1"
+  failures=$((failures + 1))
+}
+log="$(git rev-parse --show-toplevel)/.check.log"
+# logged <case> <line the log must hold>
+logged() { grep -qxF "$2" "$log" || fail "$1: no line '$2' in the log"; }
+
+# What check.sh runs before any part is stubbed: it is slow, and only its failing is tested.
+passing_pre_checks() {
+  echo 'exit 0' >scripts/test-changed-parts.sh
+  echo '#!/usr/bin/env python3' >scripts/check-ci-installs.py
+}
+passing_pre_checks
+
+check "a run says where its log is" 0 "check: log: $log" scripts/check.sh scratch
+logged "the log" "check: scratch: started"
+logged "the log" "the scratch part ran"
+logged "the log" "check: scratch: passed"
+logged "the log" "check: passed"
+check "a skipped part has a progress line" 0 "check: scratch: left to CI" env IOF_CHECK_SKIP=scratch scripts/check.sh scratch
+
+echo 'set -e; false; echo not reached' >scripts/checks/scratch/run
+check "a failing part ends the run with its exit code" 1 "check: scratch: failed (exit 1)" scripts/check.sh scratch protocol
+logged "a failing part" "check: failed (exit 1)"
+! grep -q -e "not reached" -e "check: protocol" "$log" || fail "a failing part: the run went on"
+echo 'echo to stderr >&2; exit 7' >scripts/checks/scratch/run
+check "a part's own exit code is kept" 7 "check: failed (exit 7)" scripts/check.sh scratch
+logged "stderr" "to stderr"
+
+# failing_pre_check <script> <exit code>: the script has been made to exit with that code.
+failing_pre_check() {
+  check "a failing $1 ends the run" "$2" "check: failed (exit $2)" scripts/check.sh scratch
+  logged "a failing $1" "check: failed (exit $2)"
+  ! grep -q "check: scratch" "$log" || fail "a failing $1: a part still ran"
+  passing_pre_checks
+}
+echo 'exit 5' >scripts/test-changed-parts.sh
+failing_pre_check test-changed-parts.sh 5
+printf '#!/usr/bin/env python3\nraise SystemExit(6)\n' >scripts/check-ci-installs.py
+failing_pre_check check-ci-installs.py 6
+
+echo 'scripts/check.sh --list >/dev/null && IOF_CHECK_SKIP=scratch scripts/check.sh scratch' >scripts/checks/scratch/run
+check "a part can run check.sh" 0 "check: passed" scripts/check.sh scratch
+
+# A part that says it is running, then waits to be let go. The timeouts only stop a broken
+# test from hanging.
+mkfifo "$work/up" "$work/go"
+echo "echo >'$work/up'; read -r _ <'$work/go'; echo let go" >scripts/checks/scratch/run
+running() { timeout 60 cat "$work/up" >/dev/null; }
+let_go() { timeout 60 bash -c 'echo >"$1"' _ "$work/go"; }
+refusal="a check is already running in this workspace"
+
+scripts/check.sh scratch >"$work/first" 2>&1 &
+first=$!
+running
+check "a second run is refused" 3 "$refusal" timeout 60 scripts/check.sh scratch
+check "--list still works during a run" 0 scratch scripts/check.sh --list
+logged "a refused run leaves the log alone" "check: scratch: started"
+let_go
+wait "$first" || fail "the first run passes after a second was refused"
+logged "the first run's log" "let go"
+
+# Killing check.sh alone leaves its part running, which still counts.
+scripts/check.sh scratch >"$work/killed" 2>&1 &
+first=$!
+running
+kill -9 "$first"
+wait "$first" 2>/dev/null || true
+check "a killed run's part still counts" 3 "$refusal" timeout 60 scripts/check.sh scratch
+exec 8<>"$work/go"
+echo >&8
+# The lock is free once the orphaned part has ended.
+timeout 60 flock .check.lock true || fail "a killed run's lock is freed when its part ends"
+exec 8>&-
+
+echo "sleep 60 >/dev/null 2>&1 & echo \$! >'$work/left'" >scripts/checks/scratch/run
+check "a part may leave a process behind" 0 "check: passed" scripts/check.sh scratch
+check "which does not hold the next run up" 0 "check: passed" scripts/check.sh scratch
+kill "$(cat "$work/left")"
+git checkout -q scripts
 
 # change <file>: commits a change to it on the commit that added the part.
 change() {

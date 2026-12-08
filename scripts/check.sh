@@ -9,13 +9,20 @@
 #                                 against the merge base with origin/main, or every part
 #                                 when that does not resolve (what ns runs)
 #
+# A run writes all it prints to .check.log at the repository's root too, and says so first. A
+# line starting `check: ` says when each part starts and how it ends, and the last one how
+# the run ended, so a run in the background is followed from the log. Only one runs in a
+# workspace at a time: a second exits 3 and leaves the first one's log alone. The lock is
+# .check.lock, which the run's processes inherit, so a run that was killed counts as running
+# while a part of it still is. A check.sh that a part runs is part of the run it is in.
+#
 # Each part declares itself in a directory under scripts/checks/ (scripts/checks/lib.sh says
 # how), so a part is added there and nowhere here.
 # IOF_CHECK_SKIP, a space-separated list of parts, leaves those parts to CI: a machine that
 # runs several units at once can set it to skip its slowest parts, since each change
 # request's checks run them all. CI never skips one: with CI set, the variable is an error.
-# Exits 0 when every part named passes, 2 on an unknown or badly declared part, and
-# otherwise as the first check that fails.
+# Exits 0 when every part named passes, 2 on an unknown or badly declared part, 3 when a
+# check is already running, and otherwise as the first check that fails.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
@@ -56,21 +63,59 @@ for part in "$@" "${skip[@]}"; do
     exit 2
   fi
 done
-# Every check is a part of this script, so .nightshift/check must run only this script.
-if [ "$(cat .nightshift/check)" != "scripts/check.sh --changed" ]; then
-  echo ".nightshift/check: must hold only scripts/check.sh --changed; add checks as parts under scripts/checks/" >&2
-  exit 1
-fi
-# Which parts CI runs for a change request (scripts/changed-parts.sh).
-scripts/test-changed-parts.sh
-# On every run, as an apt command can come in with any part's files.
-scripts/check-ci-installs.py
-
-if [ $# -eq 0 ]; then set -- "${parts[@]}"; fi
-for part in "$@"; do
-  if [[ " ${skip[*]} " == *" $part "* ]]; then
-    echo "$part: left to CI (IOF_CHECK_SKIP)"
-    continue
+run_checks() {
+  # Every check is a part of this script, so .nightshift/check must run only this script.
+  if [ "$(cat .nightshift/check)" != "scripts/check.sh --changed" ]; then
+    echo ".nightshift/check: must hold only scripts/check.sh --changed; add checks as parts under scripts/checks/" >&2
+    exit 1
   fi
-  bash "scripts/checks/$part/run"
-done
+  # Which parts CI runs for a change request (scripts/changed-parts.sh).
+  scripts/test-changed-parts.sh
+  # On every run, as an apt command can come in with any part's files.
+  scripts/check-ci-installs.py
+
+  if [ $# -eq 0 ]; then set -- "${parts[@]}"; fi
+  for part in "$@"; do
+    if [[ " ${skip[*]} " == *" $part "* ]]; then
+      echo "check: $part: left to CI (IOF_CHECK_SKIP)"
+      continue
+    fi
+    echo "check: $part: started"
+    status=0
+    bash "scripts/checks/$part/run" || status=$?
+    if [ "$status" != 0 ]; then
+      echo "check: $part: failed (exit $status)"
+      exit "$status"
+    fi
+    echo "check: $part: passed"
+  done
+}
+
+if [ "${IOF_CHECK_RUNNING:-}" = "$PWD" ]; then
+  run_checks "$@"
+  exit 0
+fi
+export IOF_CHECK_RUNNING="$PWD"
+log="$PWD/.check.log"
+exec 9>>.check.lock
+# Before the log is opened, which would empty the running check's.
+flock -n -E 3 9 || {
+  status=$?
+  [ "$status" != 3 ] ||
+    echo "scripts/check.sh: a check is already running in this workspace; wait for it to finish, following $log" >&2
+  exit "$status"
+}
+# Not `|| status=$?`, which would turn errexit off inside the subshell.
+set +e
+(
+  set -e
+  echo "check: log: $log"
+  run_checks "$@"
+) 2>&1 | tee "$log"
+status=${PIPESTATUS[0]}
+set -e
+if [ "$status" = 0 ]; then result=passed; else result="failed (exit $status)"; fi
+echo "check: $result" | tee -a "$log"
+# Unlocked by name: a process a part left behind holds the descriptor still.
+flock -u 9
+exit "$status"
