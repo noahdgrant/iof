@@ -16,14 +16,16 @@
 # for each of them, one case drops that frame and another passes it with a bit changed, so
 # its CRC fails, and each must pass the same way. How many frames a run carries depends on
 # timing, so a case that passes before its frame comes runs again, and one that never sees it
-# fails the test.
+# fails the test. The cases after the first run side by side, each with a server, a device,
+# a relay and a connector of its own.
 #
 # A last case runs a device with a short limit on time without server contact, which never
 # confirms its flag (IOF-32). The flag stays on trial for longer than the limit while the
 # link works, and the device turns it off once the connector is stopped.
 #
 # Needs ZEPHYR_BASE (a Zephyr 4.3 workspace, see scripts/zephyr-workspace.sh), cargo and
-# python3. Logs of a failed case are shown. Usage: scripts/test-end-to-end-serial.sh
+# python3. Logs of a failed case are shown, and every case's are kept
+# (scripts/end-to-end-lib.sh, which also names the settings). Usage: scripts/test-end-to-end-serial.sh
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
@@ -39,10 +41,11 @@ stop_all() {
   for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
   pids=()
 }
-trap 'stop_all; rm -rf "$out"' EXIT
+trap 'stop_cases; stop_all; rm -rf "$out"' EXIT
 fail() { echo "test-end-to-end-serial: $1" >&2; exit 1; }
 # shellcheck source=scripts/end-to-end-lib.sh
 . scripts/end-to-end-lib.sh
+e2e_dirs serial
 
 (cd server && cargo build --locked --quiet --bins)
 iof_server=server/target/debug/iof-server
@@ -56,8 +59,8 @@ build_device() {
     { cat "$dir.log"; fail "the device did not build"; }
 }
 contact_limit=8
-build_device "$out/device"
-build_device "$out/trial-device" -DCONFIG_IOF_CONTACT_LIMIT_S="$contact_limit" \
+build_device "$builds/device"
+build_device "$builds/trial-device" -DCONFIG_IOF_CONTACT_LIMIT_S="$contact_limit" \
   -DCONFIG_IOF_CONTACT_SAVE_S=4 -DE2E_NEVER_CONFIRMS=ON
 
 # failed <dir> <why>: shows a case's logs and fails the test.
@@ -99,7 +102,7 @@ start_link() {
 run_case() {
   local dir=$1 frame=$2 mode=$3
   local what="frame $frame, $mode"
-  start_link "$dir" "$out/device" "$frame" "$mode"
+  start_link "$dir" "$builds/device" "$frame" "$mode"
 
   local deadline=$((SECONDS + case_limit)) carried=""
   until_by "$deadline" device_passed "$dir" off ||
@@ -117,40 +120,54 @@ run_case() {
   echo "$carried" >"$dir/carried"
 }
 
-run_case "$out/drop0" 0 drop
-count="$(cat "$out/drop0/carried")"
+run_case "$cases/drop0" 0 drop
+count="$(cat "$cases/drop0/carried")"
 echo "PASS nothing dropped: $count frames"
-for frame in $(seq 1 "$count"); do
-  for mode in drop corrupt; do
-    touched=""
-    for attempt in $(seq 1 "$attempts"); do
-      dir="$out/$mode$frame-$attempt"
-      run_case "$dir" "$frame" "$mode"
-      touched="$(grep -m1 -E 'DROPPED|CORRUPTED' "$dir/relay.log" | sed 's/^relay: //')" || true
-      [ -n "$touched" ] && break
-      echo "AGAIN frame $frame, $mode: the case passed before it came"
-    done
-    [ -n "$touched" ] || fail "frame $frame, $mode: it never came in $attempts runs"
-    echo "PASS $touched"
+
+# frame_case <frame>-<drop|corrupt>: the case for one frame.
+frame_case() {
+  local frame=${1%-*} mode=${1#*-} attempt dir touched=""
+  for attempt in $(seq 1 "$attempts"); do
+    dir="$cases/$mode$frame-$attempt"
+    run_case "$dir" "$frame" "$mode"
+    touched="$(grep -m1 -E 'DROPPED|CORRUPTED' "$dir/relay.log" | sed 's/^relay: //')" || true
+    [ -n "$touched" ] && break
+    echo "AGAIN frame $frame, $mode: the case passed before it came"
   done
-done
+  [ -n "$touched" ] || fail "frame $frame, $mode: it never came in $attempts runs"
+  echo "PASS $touched"
+}
 
 # device_says <dir> <text>: whether the device's last state line holds the text.
 device_says() { grep 'e2e: state' "$1/device.log" | tail -n 1 | grep -q "$2"; }
 
-dir="$out/lost-contact"
-start_link "$dir" "$out/trial-device" 0 drop
-deadline=$((SECONDS + case_limit))
-until_by "$deadline" device_says "$dir" 'flag=off report=none' ||
-  failed "$dir" "lost contact: the first report was not delivered within ${case_limit}s"
-"$iof" flag set e2e-flag on >/dev/null
-until_by "$deadline" device_says "$dir" 'flag=on report=none' ||
-  failed "$dir" "lost contact: the flag change did not reach the device within ${case_limit}s"
-# Check-ins keep the count down, so the limit does not pass while the link works.
-sleep $((contact_limit + 2))
-device_says "$dir" 'flag=on' || failed "$dir" "lost contact: the flag went off while the link worked"
-kill "${pids[-1]}"
-until_by "$((SECONDS + case_limit))" device_says "$dir" 'flag=off' ||
-  failed "$dir" "lost contact: the flag stayed on for ${case_limit}s with the link cut"
-stop_all
-echo "PASS lost contact: the flag on trial went off with the link cut"
+lost_contact_case() {
+  local dir="$cases/lost-contact" deadline
+  start_link "$dir" "$builds/trial-device" 0 drop
+  deadline=$((SECONDS + case_limit))
+  until_by "$deadline" device_says "$dir" 'flag=off report=none' ||
+    failed "$dir" "lost contact: the first report was not delivered within ${case_limit}s"
+  "$iof" flag set e2e-flag on >/dev/null
+  until_by "$deadline" device_says "$dir" 'flag=on report=none' ||
+    failed "$dir" "lost contact: the flag change did not reach the device within ${case_limit}s"
+  # Check-ins keep the count down, so the limit does not pass while the link works.
+  sleep $((contact_limit + 2))
+  device_says "$dir" 'flag=on' || failed "$dir" "lost contact: the flag went off while the link worked"
+  kill "${pids[-1]}"
+  until_by "$((SECONDS + case_limit))" device_says "$dir" 'flag=off' ||
+    failed "$dir" "lost contact: the flag stayed on for ${case_limit}s with the link cut"
+  stop_all
+  echo "PASS lost contact: the flag on trial went off with the link cut"
+}
+
+# link_case <frame>-<drop|corrupt> or lost-contact
+link_case() {
+  case $1 in
+    lost-contact) lost_contact_case ;;
+    *) frame_case "$1" ;;
+  esac
+}
+
+links=()
+for frame in $(seq 1 "$count"); do links+=("$frame-drop" "$frame-corrupt"); done
+side_by_side link link_case "${links[@]}" lost-contact

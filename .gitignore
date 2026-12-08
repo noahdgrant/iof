@@ -1,3 +1,5 @@
+# The end-to-end tests' logs, and what CI builds them in and caches.
+/build/end-to-end*/
 # What scripts/release-build.sh packs.
 /dist/
 # What Python writes when the connectors under connectors/ run.

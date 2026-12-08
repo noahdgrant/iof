@@ -1,8 +1,8 @@
 # The documents, and the files they link to that are not documents
 # (scripts/test-changed-parts.sh checks every such file runs this part), a sample's in
 # its own check-paths file (scripts/checks/lib.sh). The agent skills, and the agent's
-# interface the firmware developer's skill names. The end-to-end test's drop loop, in
-# scripts/end-to-end-lib.sh. The release workflow's tag, and the release version every
+# interface the firmware developer's skill names. The end-to-end tests' drop loop and side-by-side cases, in
+# scripts/end-to-end-lib.sh, their shards and their cached builds. The release workflow's tag, and the release version every
 # manifest carries. The README's recording and what makes it. The script the ESP-IDF
 # component's publish test packs with.
 (^|/)Cargo\.(toml|lock)$
@@ -29,6 +29,7 @@
 ^scripts/(check|test-check)-skills\.(py|sh)$
 ^scripts/(doc-links\.py|test-doc-links\.sh)$
 ^scripts/(quickstart-tape\.py|(record-quickstart|test-quickstart-tape)\.sh)$
+^scripts/(test-)?cache-mtimes\.(py|sh)$
 ^scripts/(test-)?check-sorted-lists\.sh$
 ^scripts/(test-)?guide-blocks\.(py|sh)$
 ^scripts/(test-)?publish-(crates|esp-idf-component|maven)\.sh$
@@ -39,6 +40,7 @@
 ^scripts/footprint\.sh$
 ^scripts/pack-esp-idf-component\.sh$
 ^scripts/test-end-to-end-drops\.sh$
+^scripts/test-end-to-end-scenarios\.sh$
 ^scripts/test-end-to-end\.sh$
 ^server/iof-server/(migrations/(0006_projects|0007_percentages)\.sql|src/(api|api/install|projects|resolve)\.rs)$
 ^server/iof-server/(migrations/0008_webhooks\.sql|src/(api/webhooks|webhooks(/delivery)?)\.rs)$
