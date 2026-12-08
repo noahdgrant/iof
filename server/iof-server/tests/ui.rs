@@ -1,6 +1,6 @@
 //! The web UI (IOF-59, IOF-163, IOF-164, IOF-166), driven as a browser drives it: pages,
 //! forms and cookies, with sign-in through a test OIDC provider. Each test has its own
-//! database, clock and provider. See design/ui/v1.md.
+//! database, clock and provider. See design/ui/v1.1.md.
 
 #[path = "support/provider.rs"]
 mod provider;
@@ -689,7 +689,7 @@ async fn a_limited_person_sees_only_what_their_groups_reach() {
 
     assert!(!flags.body.contains("d2: on"), "{}", flags.body);
     assert!(groups.body.contains("<td>lab</td>") && !groups.body.contains("beta"));
-    assert!(devices.body.contains("<td>d1</td>") && !devices.body.contains("<td>d2</td>"));
+    assert!(devices.body.contains(">d1</a>") && !devices.body.contains(">d2</a>"));
     assert_eq!(log.status, StatusCode::FORBIDDEN);
     assert!(log.body.contains("this needs a role not limited to groups"));
 }
@@ -742,7 +742,7 @@ async fn the_devices_page_shows_held_sets_refusals_and_reverts() {
     let page = ui.get("/ui/devices", &[&cookie]).await;
 
     for shown in [
-        "<tr><td>d1</td><td>1.2.0</td><td>B</td><td>2025-12-02 00:00:00 UTC</td><td>set 4</td><td>—</td>\
+        "<tr><td><a href=\"/ui/devices/d1\">d1</a></td><td>1.2.0</td><td>B</td><td>2025-12-02 00:00:00 UTC</td><td>set 4</td><td>—</td>\
          <td>dark-mode (on trial)</td><td>new-radio (lost_contact)</td><td>dark-mode</td></tr>",
         "<td>none</td><td><strong class=\"refused\">set 7 refused</strong>: too_large</td>",
     ] {
@@ -1249,13 +1249,17 @@ async fn a_kill_by_a_role_that_cannot_count_devices_is_still_confirmed() {
     ui.api(
         Method::POST,
         "/v1/roles",
-        Some(json!({"name": "killer", "permissions": ["flags.kill", "flags.set"]})),
+        Some(json!({"name": "killer", "permissions": ["flags.kill", "flags.set", "flags.retry"]})),
     )
     .await;
     let (_, cookie) = ui.signed_in("Kim", "killers").await;
     let csrf = ui.csrf(&cookie).await;
     let mut reaches = Vec::new();
-    for form in ["change=kill", "change=on&scope=group&target=lab"] {
+    for form in [
+        "change=kill",
+        "change=on&scope=group&target=lab",
+        "change=retry&target=",
+    ] {
         let review = ui
             .browse(
                 Method::POST,
@@ -1269,6 +1273,7 @@ async fn a_kill_by_a_role_that_cannot_count_devices_is_still_confirmed() {
 
     contains(&reaches[0], "It reaches every device that has checked in.");
     contains(&reaches[1], "It reaches the devices in the group.");
+    contains(&reaches[2], "It reaches the devices that reverted it.");
 }
 
 #[tokio::test]
@@ -1303,5 +1308,1066 @@ async fn a_malformed_or_forged_change_is_refused() {
     assert_eq!(
         ui.api(Method::GET, "/v1/teams", None).await,
         json!({"teams": []})
+    );
+}
+
+// Every API action that changes something has a UI action: IOF-59. A form is read off the
+// real page and submitted as a browser submits it, so the table below can't name a form
+// that isn't there.
+
+/// A form on a page: where it posts, and each control's name, value and whether it is
+/// hidden. An unchecked box has no value.
+#[derive(Debug)]
+struct Form {
+    action: String,
+    controls: Vec<(String, Option<String>, bool)>,
+}
+
+/// `text` with the entities the UI writes turned back.
+fn unescape(text: &str) -> String {
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+fn attribute(tag: &str, name: &str) -> Option<String> {
+    let start = tag.find(&format!(" {name}=\""))? + name.len() + 3;
+    let length = tag[start..].find('"')?;
+    Some(unescape(&tag[start..start + length]))
+}
+
+fn forms(body: &str) -> Vec<Form> {
+    body.split("<form ")
+        .skip(1)
+        .map(|rest| {
+            let inner = &rest[..rest.find("</form>").unwrap()];
+            let (opening, inner) = inner.split_once('>').unwrap();
+            let action = attribute(&format!(" {opening}"), "action").unwrap();
+            let mut controls = Vec::new();
+            for piece in inner.split('<').skip(1) {
+                let (tag, after) = piece.split_once('>').unwrap();
+                let Some(name) = attribute(tag, "name") else {
+                    continue;
+                };
+                let hidden = tag.contains("type=\"hidden\"");
+                let value = if tag.starts_with("textarea") {
+                    Some(unescape(after.strip_prefix('\n').unwrap_or(after)))
+                } else if tag.starts_with("select") {
+                    let options = inner.split_once(tag).unwrap().1;
+                    let options = &options[..options.find("</select>").unwrap()];
+                    let chosen = options
+                        .split("<option")
+                        .skip(1)
+                        .find(|option| option.split('>').next().unwrap().contains(" selected"))
+                        .or_else(|| options.split("<option").nth(1))
+                        .unwrap();
+                    attribute(chosen, "value")
+                } else if tag.contains("type=\"checkbox\"") {
+                    tag.contains(" checked")
+                        .then(|| attribute(tag, "value").unwrap())
+                } else {
+                    Some(attribute(tag, "value").unwrap_or_default())
+                };
+                controls.push((name, value, hidden));
+            }
+            Form { action, controls }
+        })
+        .collect()
+}
+
+fn urlencoded(pairs: &[(String, String)]) -> String {
+    let encode = |text: &str| -> String {
+        text.bytes()
+            .map(|byte| {
+                if byte.is_ascii_alphanumeric() {
+                    (byte as char).to_string()
+                } else {
+                    format!("%{byte:02X}")
+                }
+            })
+            .collect()
+    };
+    pairs
+        .iter()
+        .map(|(name, value)| format!("{}={}", encode(name), encode(value)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+/// The UI action for one API route: the page that offers the form, where the form posts,
+/// the hidden fields that pick it out, what the person fills in, and the change log entry
+/// it makes.
+struct UiAction {
+    page: &'static str,
+    posts: &'static str,
+    marks: &'static [(&'static str, &'static str)],
+    typed: &'static [(&'static str, &'static str)],
+    logs: &'static str,
+    detail: Value,
+}
+
+impl UiAction {
+    /// The fields a browser sends: the form's own, with what the person fills in.
+    fn fill(&self, page: &Page) -> Vec<(String, String)> {
+        let form = forms(&page.body)
+            .into_iter()
+            .find(|form| {
+                let has = |name: &str, hidden: bool| {
+                    form.controls
+                        .iter()
+                        .find(|control| control.0 == name && control.2 == hidden)
+                };
+                form.action == self.posts
+                    && self.marks.iter().all(|(name, value)| {
+                        has(name, true).is_some_and(|control| control.1.as_deref() == Some(value))
+                    })
+                    && self
+                        .typed
+                        .iter()
+                        .all(|(name, _)| has(name, false).is_some())
+            })
+            .unwrap_or_else(|| panic!("no form for {} on {}", self.logs, page.body));
+        let mut fields: Vec<(String, String)> = form
+            .controls
+            .iter()
+            .filter(|(name, ..)| !self.typed.iter().any(|(typed, _)| typed == name))
+            .filter_map(|(name, value, _)| Some((name.clone(), value.clone()?)))
+            .collect();
+        fields.extend(
+            self.typed
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned())),
+        );
+        fields
+    }
+}
+
+/// Every API route that changes something, with its UI action, or why it has none.
+fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
+    let to = |page, posts, marks, typed, logs, detail| {
+        Ok(UiAction {
+            page,
+            posts,
+            marks,
+            typed,
+            logs,
+            detail,
+        })
+    };
+    const CHANGE: &str = "/ui/change";
+    const RADIO: &str = "/ui/flags/new-radio/change";
+    const DARK: &str = "/ui/flags/dark-mode/change";
+    vec![
+        (
+            "POST /v1/flags",
+            to(
+                "/ui/flags",
+                CHANGE,
+                &[("action", "flag-new")],
+                &[("name", "new-led"), ("description", "A LED")],
+                "create_flag",
+                json!({"name": "new-led", "description": "A LED"}),
+            ),
+        ),
+        (
+            "DELETE /v1/flags/{name}",
+            to(
+                "/ui/flags",
+                DARK,
+                &[("change", "delete")],
+                &[],
+                "delete_flag",
+                json!({"flag": "dark-mode"}),
+            ),
+        ),
+        (
+            "PUT /v1/flags/{name}/limits",
+            to(
+                "/ui/flags",
+                RADIO,
+                &[("change", "limits")],
+                &[
+                    ("firmware_exact", "nightly 7\r\n"),
+                    ("firmware_ranges", "1.0.0..2.0.0\r\n3.0.0.."),
+                    ("hardware", "B\r\nC"),
+                ],
+                "set_limits",
+                json!({
+                    "firmware": [{"exact": "nightly 7"}, {"min": "1.0.0", "max": "2.0.0"}, {"min": "3.0.0"}],
+                    "hardware": ["B", "C"],
+                }),
+            ),
+        ),
+        (
+            "PUT /v1/flags/{name}/settings/all",
+            to(
+                "/ui/flags",
+                RADIO,
+                &[],
+                &[("change", "on"), ("scope", "all"), ("target", "")],
+                "set_setting",
+                json!({"scope": "all", "value": "on"}),
+            ),
+        ),
+        (
+            "PUT /v1/flags/{name}/settings/groups/{group}",
+            to(
+                "/ui/flags",
+                RADIO,
+                &[],
+                &[("change", "on"), ("scope", "group"), ("target", "lab")],
+                "set_setting",
+                json!({"scope": "group", "group": "lab"}),
+            ),
+        ),
+        (
+            "PUT /v1/flags/{name}/settings/devices/{device}",
+            to(
+                "/ui/flags",
+                RADIO,
+                &[],
+                &[("change", "off"), ("scope", "device"), ("target", "d1")],
+                "set_setting",
+                json!({"scope": "device", "device": "d1", "value": "off"}),
+            ),
+        ),
+        (
+            "PUT /v1/flags/{name}/kill",
+            to(
+                "/ui/flags",
+                RADIO,
+                &[("change", "kill")],
+                &[],
+                "kill",
+                json!({"flag": "new-radio"}),
+            ),
+        ),
+        (
+            "DELETE /v1/flags/{name}/kill",
+            to(
+                "/ui/flags",
+                DARK,
+                &[("change", "lift")],
+                &[],
+                "lift_kill",
+                json!({"flag": "dark-mode"}),
+            ),
+        ),
+        (
+            "POST /v1/flags/{name}/retries",
+            to(
+                "/ui/flags",
+                RADIO,
+                &[("change", "retry")],
+                &[("target", "")],
+                "retry",
+                json!({"flag": "new-radio", "device": null, "retried": 1}),
+            ),
+        ),
+        (
+            "PUT /v1/flags/{name}/owners/{kind}/{id}",
+            to(
+                "/ui/flags",
+                CHANGE,
+                &[("action", "owner-add"), ("flag", "new-radio")],
+                &[("kind", "team"), ("id", "1")],
+                "add_owner",
+                json!({"flag": "new-radio", "kind": "team", "id": 1}),
+            ),
+        ),
+        (
+            "DELETE /v1/flags/{name}/owners/{kind}/{id}",
+            to(
+                "/ui/flags",
+                CHANGE,
+                &[("action", "owner-remove"), ("flag", "dark-mode")],
+                &[],
+                "remove_owner",
+                json!({"flag": "dark-mode", "kind": "key", "id": 1}),
+            ),
+        ),
+        (
+            "POST /v1/groups",
+            to(
+                "/ui/groups",
+                CHANGE,
+                &[("action", "group-new")],
+                &[("name", "beta")],
+                "create_group",
+                json!({"name": "beta"}),
+            ),
+        ),
+        (
+            "PUT /v1/groups/{group}/devices",
+            to(
+                "/ui/groups",
+                CHANGE,
+                &[("action", "group-devices"), ("group", "lab")],
+                &[("devices", "d1\r\nd2\r\n")],
+                "set_group_devices",
+                json!({"group": "lab", "devices": ["d1", "d2"]}),
+            ),
+        ),
+        (
+            "DELETE /v1/devices/{id}",
+            to(
+                "/ui/devices/d2",
+                CHANGE,
+                &[("action", "device-remove"), ("device", "d2")],
+                &[],
+                "remove_device",
+                json!({"device": "d2"}),
+            ),
+        ),
+        (
+            "POST /v1/devices/{id}/report-requests",
+            to(
+                "/ui/devices/d1",
+                CHANGE,
+                &[("action", "report-request"), ("device", "d1")],
+                &[],
+                "request_full_report",
+                json!({"device": "d1"}),
+            ),
+        ),
+        (
+            "POST /v1/keys",
+            to(
+                "/ui/access",
+                CHANGE,
+                &[("action", "key-new")],
+                &[("name", "gateway"), ("kind", "connector"), ("role", "")],
+                "create_key",
+                json!({"name": "gateway", "kind": "connector"}),
+            ),
+        ),
+        (
+            "DELETE /v1/keys/{id}",
+            to(
+                "/ui/access",
+                CHANGE,
+                &[("action", "key-revoke"), ("id", "2")],
+                &[],
+                "revoke_key",
+                json!({"id": 2}),
+            ),
+        ),
+        (
+            "PUT /v1/keys/{id}/access",
+            to(
+                "/ui/access",
+                CHANGE,
+                &[("action", "access"), ("kind", "key"), ("id", "2")],
+                &[("role", "operator")],
+                "set_key_access",
+                json!({"id": 2, "role": "operator"}),
+            ),
+        ),
+        (
+            "PUT /v1/people/{id}/access",
+            to(
+                "/ui/access",
+                CHANGE,
+                &[("action", "access"), ("kind", "person"), ("id", "1")],
+                &[("role", "admin")],
+                "set_person_access",
+                json!({"id": 1, "role": "admin"}),
+            ),
+        ),
+        (
+            "POST /v1/roles",
+            to(
+                "/ui/roles",
+                CHANGE,
+                &[("action", "role-new")],
+                &[("name", "rollout")],
+                "create_role",
+                json!({"name": "rollout"}),
+            ),
+        ),
+        (
+            "PUT /v1/roles/{name}",
+            to(
+                "/ui/roles",
+                CHANGE,
+                &[("action", "role-set"), ("name", "spare")],
+                &[],
+                "set_role",
+                json!({"name": "spare"}),
+            ),
+        ),
+        (
+            "DELETE /v1/roles/{name}",
+            to(
+                "/ui/roles",
+                CHANGE,
+                &[("action", "role-remove"), ("name", "spare")],
+                &[],
+                "delete_role",
+                json!({"name": "spare"}),
+            ),
+        ),
+        (
+            "POST /v1/teams",
+            to(
+                "/ui/teams",
+                CHANGE,
+                &[("action", "team-new")],
+                &[("name", "modem")],
+                "create_team",
+                json!({"name": "modem"}),
+            ),
+        ),
+        (
+            "PUT /v1/teams/{id}",
+            to(
+                "/ui/teams",
+                CHANGE,
+                &[("action", "team-edit"), ("id", "1")],
+                &[("name", "modem")],
+                "update_team",
+                json!({"id": 1, "name": "modem"}),
+            ),
+        ),
+        (
+            "PUT /v1/teams/{id}/members",
+            to(
+                "/ui/teams",
+                CHANGE,
+                &[("action", "team-members"), ("id", "1")],
+                &[("members", "key:1")],
+                "set_team_members",
+                json!({"id": 1}),
+            ),
+        ),
+        (
+            "DELETE /v1/teams/{id}",
+            to(
+                "/ui/teams",
+                CHANGE,
+                &[("action", "team-remove"), ("id", "1")],
+                &[],
+                "delete_team",
+                json!({"id": 1}),
+            ),
+        ),
+    ]
+}
+
+impl Ui {
+    /// The fleet, with what each UI action needs to act on: `dark-mode` killed, `new-radio`
+    /// reverted on "d1", the key "bob" (2), the role "spare" and the team "radio" (1).
+    async fn everything() -> Self {
+        let ui = Self::new().await;
+        ui.fleet().await;
+        ui.revert("d1", "new-radio").await;
+        ui.api(Method::PUT, "/v1/flags/dark-mode/kill", None).await;
+        ui.api(
+            Method::POST,
+            "/v1/keys",
+            Some(json!({"name": "bob", "kind": "operator", "role": "viewer"})),
+        )
+        .await;
+        ui.api(
+            Method::POST,
+            "/v1/roles",
+            Some(json!({"name": "spare", "permissions": []})),
+        )
+        .await;
+        ui.api(Method::POST, "/v1/teams", Some(json!({"name": "radio"})))
+            .await;
+        ui
+    }
+
+    async fn revert(&self, device: &str, flag: &str) {
+        let reverted = State {
+            name: flag.to_owned(),
+            state: FlagState::Reverted,
+            waiting_for_restart: false,
+            revert_reason: Some(RevertReason::Reset),
+            revert_number: Some(1),
+        };
+        self.device(device, vec![reverted], None).await;
+    }
+
+    async fn log(&self) -> Vec<Value> {
+        let log = self.api(Method::GET, "/v1/change-log", None).await;
+        log["entries"].as_array().unwrap().clone()
+    }
+
+    async fn post(&self, cookie: &str, path: &str, fields: &[(String, String)]) -> Page {
+        self.browse(Method::POST, path, &[cookie], Some(&urlencoded(fields)))
+            .await
+    }
+}
+
+/// Every operation of the OpenAPI document but the reads, as `METHOD /path`.
+fn changing_routes() -> Vec<String> {
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+    document["paths"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .flat_map(|(path, item)| {
+            item.as_object()
+                .unwrap()
+                .keys()
+                .filter(|method| *method != "get")
+                .map(move |method| format!("{} {path}", method.to_uppercase()))
+        })
+        .collect()
+}
+
+#[test]
+fn every_api_route_that_changes_something_has_a_ui_action_or_a_reason() {
+    let mut documented = changing_routes();
+    let mut listed: Vec<String> = ui_actions()
+        .iter()
+        .map(|(route, _)| (*route).to_owned())
+        .collect();
+    documented.sort();
+    listed.sort();
+
+    assert_eq!(listed, documented);
+}
+
+/// The table above follows the OpenAPI document, so the document must leave no route out:
+/// neither a path the API's source routes, nor a method one of its paths answers.
+#[tokio::test]
+async fn the_openapi_document_leaves_out_no_route_that_changes_something() {
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+    let paths = document["paths"].as_object().unwrap();
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![source.join("api.rs")];
+    files.extend(
+        std::fs::read_dir(source.join("api"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path()),
+    );
+    let mut routed = 0;
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for call in text.split(".route(").skip(1) {
+            let path = call.split('"').nth(1).unwrap();
+            assert!(paths.contains_key(path), "{path} is not in openapi.json");
+            routed += 1;
+        }
+    }
+    assert!(routed >= paths.len(), "{routed} routes found in the source");
+
+    let ui = Ui::without_sign_in().await;
+    let router = api::router(ui.pool.clone(), false, Arc::new(|| START), Vec::new());
+    for (path, item) in paths {
+        for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            if item.get(method.as_str().to_lowercase()).is_some() {
+                continue;
+            }
+            let request = Request::builder()
+                .method(method.clone())
+                .uri(path.replace(['{', '}'], ""))
+                .header(header::AUTHORIZATION, format!("Bearer {}", ui.alice))
+                .body(Body::empty())
+                .unwrap();
+            let status = router.clone().oneshot(request).await.unwrap().status();
+            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn each_ui_action_is_reviewed_then_confirmed_and_logged_as_the_persons() {
+    for (route, action) in ui_actions() {
+        let Ok(action) = action else { continue };
+        let ui = Ui::everything().await;
+        let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+        let before = ui.log().await.len();
+
+        let page = ui.get(action.page, &[&cookie]).await;
+        let review = ui.post(&cookie, action.posts, &action.fill(&page)).await;
+        assert_eq!(review.status, StatusCode::OK, "{route}: {}", review.body);
+        assert_eq!(ui.log().await.len(), before, "{route} changed unconfirmed");
+        let confirm = forms(&review.body)
+            .into_iter()
+            .find(|form| form.action == action.posts)
+            .unwrap();
+        let fields: Vec<(String, String)> = confirm
+            .controls
+            .into_iter()
+            .filter_map(|(name, value, _)| Some((name, value?)))
+            .collect();
+        let done = ui.post(&cookie, action.posts, &fields).await;
+        assert!(
+            matches!(done.status, StatusCode::OK | StatusCode::SEE_OTHER),
+            "{route}: {}",
+            done.body
+        );
+
+        let log = ui.log().await;
+        assert_eq!(log.len(), before + 1, "{route}");
+        let entry = &log[before];
+        assert_eq!(
+            (&entry["action"], &entry["by"]),
+            (&json!(action.logs), &json!("Ada")),
+            "{route}"
+        );
+        for (key, value) in action.detail.as_object().unwrap() {
+            assert_eq!(&entry["detail"][key], value, "{route}: {}", entry["detail"]);
+        }
+    }
+}
+
+#[tokio::test]
+async fn each_ui_action_is_refused_for_a_role_without_the_permission() {
+    for (route, action) in ui_actions() {
+        let Ok(action) = action else { continue };
+        let ui = Ui::everything().await;
+        let (_, admin) = ui.signed_in("Ada", "iof-admins").await;
+        let (_, viewer) = ui.signed_in("Vic", "iof-viewers").await;
+        let before = ui.log().await.len();
+        // The viewer sends what the admin's form would, with the viewer's own form token.
+        let mut fields = action.fill(&ui.get(action.page, &[&admin]).await);
+        let csrf = ui.csrf(&viewer).await;
+        for field in &mut fields {
+            if field.0 == "csrf" {
+                field.1.clone_from(&csrf);
+            }
+        }
+        fields.push(("confirmed".to_owned(), "yes".to_owned()));
+
+        let offered = ui.get(action.page, &[&viewer]).await;
+        let refused = ui.post(&viewer, action.posts, &fields).await;
+
+        for form in forms(&offered.body) {
+            assert_eq!(form.action, "/ui/sign-out", "{route}");
+        }
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{route}");
+        contains(&refused, "this needs the permission");
+        assert_eq!(ui.log().await.len(), before, "{route}");
+    }
+}
+
+#[tokio::test]
+async fn a_new_key_is_shown_once_on_the_page_that_makes_it() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let made = ui
+        .post_change(
+            &cookie,
+            "action=key-new&name=ci&kind=operator&role=operator&groups=lab&own_flags=yes&confirmed=yes",
+        )
+        .await;
+
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    assert_eq!(made.headers[header::CACHE_CONTROL], "no-store");
+    let token = made.body.split("<code>").nth(1).unwrap();
+    let token = &token[..token.find("</code>").unwrap()];
+    let mut connection = ui.pool.acquire().await.unwrap();
+    let caller = keys::authenticate(&mut connection, token, keys::Kind::Operator)
+        .await
+        .unwrap();
+    assert_eq!(
+        (caller.name.as_str(), caller.groups, caller.own_flags),
+        ("ci", Some(vec!["lab".to_owned()]), true)
+    );
+    drop(connection);
+    let access = ui.get("/ui/access", &[&cookie]).await;
+    assert!(!access.body.contains(token));
+    // The API's own refusals are shown.
+    let again = ui
+        .post_change(
+            &cookie,
+            "action=key-new&name=ci&kind=connector&role=&confirmed=yes",
+        )
+        .await;
+    assert_eq!(again.status, StatusCode::CONFLICT);
+    let roleless = ui
+        .post_change(
+            &cookie,
+            "action=key-new&name=x&kind=operator&role=&confirmed=yes",
+        )
+        .await;
+    assert_eq!(roleless.status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn the_access_page_lists_connector_keys_so_they_can_be_revoked() {
+    let ui = Ui::new().await;
+    ui.api(
+        Method::POST,
+        "/v1/keys",
+        Some(json!({"name": "gateway", "kind": "connector"})),
+    )
+    .await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let page = ui.get("/ui/access", &[&cookie]).await;
+    contains(
+        &page,
+        "<td>gateway</td><td>connector: the check-in call only</td>",
+    );
+    assert!(!page.body.contains(
+        "name=\"kind\" value=\"key\"><input type=\"hidden\" name=\"id\" value=\"2\"><select"
+    ));
+    let back = ui
+        .confirm(
+            &cookie,
+            "action=key-revoke&id=2",
+            "Revoke the key 2. Every request that uses it is refused from then on",
+        )
+        .await;
+
+    assert_eq!(back, "/ui/access");
+    let after = ui.get("/ui/access", &[&cookie]).await;
+    assert!(!after.body.contains("<td>gateway</td>"), "{}", after.body);
+}
+
+#[tokio::test]
+async fn deleting_limiting_and_retrying_a_flag_say_what_they_do_and_whom_they_reach() {
+    let ui = Ui::everything().await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+    let csrf = ui.csrf(&cookie).await;
+
+    for (form, words, reach) in [
+        (
+            "change=delete",
+            "Delete new-radio, with its settings, limits, kill and owners.",
+            "It reaches 2 devices: every device that has checked in.",
+        ),
+        (
+            "change=limits&firmware_exact=%3Cb%3E&firmware_ranges=..2.0.0&hardware=B",
+            "Replace the limits of new-radio with: firmware &lt;b&gt;; firmware any to 2.0.0; hardware B.",
+            "It reaches 2 devices: every device that has checked in.",
+        ),
+        (
+            "change=limits&firmware_exact=&firmware_ranges=&hardware=",
+            "Remove every limit of new-radio.",
+            "It reaches 2 devices",
+        ),
+        (
+            "change=retry&target=",
+            "Retry new-radio on every device that reverted it.",
+            "It reaches 1 device: those that reverted it.",
+        ),
+        (
+            "change=retry&target=d2",
+            "Retry new-radio on the device d2.",
+            "It reaches 1 device.",
+        ),
+    ] {
+        let review = ui
+            .browse(
+                Method::POST,
+                "/ui/flags/new-radio/change",
+                &[&cookie],
+                Some(&format!("csrf={csrf}&{form}")),
+            )
+            .await;
+        contains(&review, words);
+        contains(&review, reach);
+    }
+    let retried = ui
+        .browse(
+            Method::POST,
+            "/ui/flags/new-radio/change",
+            &[&cookie],
+            Some(&format!("csrf={csrf}&change=retry&target=d2&confirmed=yes")),
+        )
+        .await;
+    contains(&retried, "Retried on 0 devices.");
+    let bad = ui
+        .browse(
+            Method::POST,
+            "/ui/flags/new-radio/change",
+            &[&cookie],
+            Some(&format!("csrf={csrf}&change=limits&firmware_ranges=1.0.0")),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
+    contains(&bad, "&quot;1.0.0&quot; is not a range: write min..max");
+}
+
+#[tokio::test]
+async fn the_limits_and_members_forms_start_with_what_is_there() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.api(
+        Method::PUT,
+        "/v1/flags/new-radio/limits",
+        Some(json!({
+            "firmware": [{"exact": "nightly"}, {"min": "1.0.0"}, {"max": "2.0.0"}],
+            "hardware": ["B", "C"],
+        })),
+    )
+    .await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+
+    let flags = ui.get("/ui/flags", &[&cookie]).await;
+    let groups = ui.get("/ui/groups", &[&cookie]).await;
+
+    contains(&flags, ">\nnightly</textarea>");
+    contains(&flags, ">\n1.0.0..\n..2.0.0</textarea>");
+    contains(&flags, ">\nB\nC</textarea>");
+    contains(&groups, ">\nd1</textarea>");
+}
+
+#[tokio::test]
+async fn a_person_limited_to_groups_is_offered_only_what_their_groups_allow() {
+    let ui = Ui::everything().await;
+    ui.api(
+        Method::POST,
+        "/v1/roles",
+        Some(json!({"name": "killer", "permissions": [
+            "devices.read", "flags.create", "flags.delete", "flags.limits", "flags.retry",
+            "groups.manage", "devices.remove", "devices.request-report",
+        ]})),
+    )
+    .await;
+    let (person, cookie) = ui.signed_in("Lee", "killers").await;
+    ui.api(
+        Method::PUT,
+        &format!("/v1/people/{person}/access"),
+        Some(json!({"role": "killer", "groups": ["lab"]})),
+    )
+    .await;
+
+    let flags = ui.get("/ui/flags", &[&cookie]).await;
+    let groups = ui.get("/ui/groups", &[&cookie]).await;
+    let refused = ui
+        .post_change(&cookie, "action=device-remove&device=d2&confirmed=yes")
+        .await;
+
+    contains(&flags, "value=\"flag-new\"");
+    contains(&flags, "value=\"retry\"");
+    assert!(!flags.body.contains("value=\"delete\""), "{}", flags.body);
+    assert!(!flags.body.contains("value=\"limits\""), "{}", flags.body);
+    assert!(!groups.body.contains("value=\"group-"), "{}", groups.body);
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    contains(
+        &refused,
+        "this needs a group that holds the device &quot;d2&quot;",
+    );
+}
+
+#[tokio::test]
+async fn a_role_that_cannot_read_devices_still_acts_on_them_by_name() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.api(
+        Method::POST,
+        "/v1/roles",
+        Some(json!({"name": "killer", "permissions": [
+            "groups.manage", "devices.remove", "devices.request-report",
+        ]})),
+    )
+    .await;
+    let (_, cookie) = ui.signed_in("Kim", "killers").await;
+
+    let groups = ui.get("/ui/groups", &[&cookie]).await;
+    let devices = ui.get("/ui/devices", &[&cookie]).await;
+
+    assert_eq!(
+        (groups.status, devices.status),
+        (StatusCode::OK, StatusCode::OK)
+    );
+    for action in ["group-new", "group-devices"] {
+        contains(&groups, &format!("value=\"{action}\""));
+    }
+    for action in ["device-remove", "report-request"] {
+        contains(&devices, &format!("value=\"{action}\""));
+    }
+    // Nothing it may not read is shown.
+    assert!(!groups.body.contains("<table"), "{}", groups.body);
+    assert!(!devices.body.contains("<table"), "{}", devices.body);
+    ui.confirm(
+        &cookie,
+        "action=report-request&device=d1",
+        "Ask the device d1 for a full report",
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_device_has_a_page_with_what_it_reported_and_how_each_flag_resolves() {
+    let ui = Ui::everything().await;
+    let (_, cookie) = ui.signed_in("Vic", "iof-viewers").await;
+
+    let list = ui.get("/ui/devices", &[&cookie]).await;
+    let page = ui.get("/ui/devices/d1", &[&cookie]).await;
+    let missing = ui.get("/ui/devices/nobody", &[&cookie]).await;
+
+    contains(&list, "<a href=\"/ui/devices/d1\">d1</a>");
+    for shown in [
+        "<dt>Firmware</dt><dd>1.2.0</dd>",
+        "<dt>Protocol</dt><dd>1.0</dd>",
+        "<dt>Signing key IDs</dt><dd>1</dd>",
+        "<dt>Full report asked for</dt><dd>no</dd>",
+        "<td>dark-mode</td><td>killed</td>",
+        "<td>new-radio</td><td>reverted</td><td>reverted (reset)</td>",
+    ] {
+        contains(&page, shown);
+    }
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+    // A set d2 refused, a flag it is yet to turn on, and one IoF no longer has.
+    ui.api(
+        Method::PUT,
+        "/v1/flags/new-radio/settings/devices/d2",
+        Some(json!({"value": "on"})),
+    )
+    .await;
+    ui.api(Method::DELETE, "/v1/flags/dark-mode", None).await;
+    sqlx::query(
+        "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason)
+         VALUES ('d2', 7, x'00', x'00', 1, 'too_large')",
+    )
+    .execute(&ui.pool)
+    .await
+    .unwrap();
+    let other = ui.get("/ui/devices/d2", &[&cookie]).await;
+    for shown in [
+        "<dt>Refusal</dt><dd>set 7 refused: too_large</dd>",
+        "<dt>Declared flags IoF lacks</dt><dd>dark-mode</dd>",
+        "<td>new-radio</td><td>on <small>(device)</small></td><td>—</td><td>pending</td>",
+    ] {
+        contains(&other, shown);
+    }
+    // A viewer may neither remove a device by its ID nor ask it for a report.
+    assert!(!list.body.contains("device-remove"), "{}", list.body);
+}
+
+#[tokio::test]
+async fn a_form_that_names_nothing_to_act_on_is_refused() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    for (fields, why) in [
+        ("action=device-remove&device=", "name the device"),
+        ("action=report-request", "name the device"),
+        ("action=group-devices&group=&devices=d1", "name the group"),
+    ] {
+        let page = ui.post_change(&cookie, fields).await;
+        assert_eq!(page.status, StatusCode::BAD_REQUEST, "{fields}");
+        contains(&page, why);
+    }
+}
+
+#[tokio::test]
+async fn each_new_confirmation_says_what_the_change_does() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    for (fields, words) in [
+        (
+            "action=flag-new&name=new-led&description=",
+            "<p>Create the flag new-led. It is off on every device until someone sets it.</p>",
+        ),
+        (
+            "action=group-new&name=bench",
+            "<p>Make the group bench, with no devices yet.</p>",
+        ),
+        (
+            "action=group-devices&group=lab&devices=d1%0D%0Ad2",
+            "<p>Set the devices of the group lab to: d1, d2. The group",
+        ),
+        (
+            "action=group-devices&group=lab&devices=",
+            "<p>Set the devices of the group lab to: none. The group",
+        ),
+        (
+            "action=device-remove&device=d2",
+            "<p>Remove the device d2: its record, its own settings and its group membership. \
+             If it checks in again it appears as a new device.</p>",
+        ),
+        (
+            "action=key-new&name=ci&kind=operator&role=operator&groups=lab%0D%0Abench&own_flags=yes",
+            "<p>Make the operator key ci with the role operator, for the groups lab, bench, \
+             for only the flags it owns. The next page shows the key, this once.</p>",
+        ),
+        (
+            "action=key-new&name=gw&kind=connector&role=&groups=",
+            "<p>Make the connector key gw. The next page shows the key, this once.</p>",
+        ),
+    ] {
+        let review = ui.post_change(&cookie, fields).await;
+        assert_eq!(review.status, StatusCode::OK, "{fields}: {}", review.body);
+        contains(&review, words);
+    }
+}
+
+#[tokio::test]
+async fn a_device_that_never_checked_in_is_removed_by_its_id() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.api(
+        Method::PUT,
+        "/v1/groups/lab/devices",
+        Some(json!({"devices": ["d1", "ghost"]})),
+    )
+    .await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+
+    let list = ui.get("/ui/devices", &[&cookie]).await;
+    contains(&list, "<h2>Remove a device</h2>");
+    contains(
+        &list,
+        "name=\"action\" value=\"device-remove\"><input name=\"device\" placeholder=\"device ID\"",
+    );
+    let back = ui
+        .confirm(
+            &cookie,
+            "action=device-remove&device=ghost",
+            "Remove the device ghost",
+        )
+        .await;
+
+    assert_eq!(back, "/ui/devices");
+    let groups = ui.api(Method::GET, "/v1/groups", None).await;
+    assert_eq!(groups["groups"][0]["devices"], json!(["d1"]));
+}
+
+#[tokio::test]
+async fn a_change_waiting_for_a_restart_is_shown_on_the_device_and_in_the_list() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let waiting = State {
+        name: "new-radio".to_owned(),
+        state: FlagState::OnTrial,
+        waiting_for_restart: true,
+        revert_reason: None,
+        revert_number: None,
+    };
+    ui.device("d3", vec![waiting], None).await;
+    let (_, cookie) = ui.signed_in("Vic", "iof-viewers").await;
+
+    let page = ui.get("/ui/devices/d3", &[&cookie]).await;
+    let list = ui.get("/ui/devices", &[&cookie]).await;
+
+    contains(&page, "<td>on trial</td><td>waiting for a restart</td>");
+    contains(&list, "new-radio (waiting for a restart)");
+}
+
+#[tokio::test]
+async fn a_person_limited_to_groups_cannot_open_a_device_outside_them() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Lee", "lab-team").await;
+
+    let inside = ui.get("/ui/devices/d1", &[&cookie]).await;
+    let outside = ui.get("/ui/devices/d2", &[&cookie]).await;
+
+    assert_eq!(inside.status, StatusCode::OK, "{}", inside.body);
+    assert_eq!(outside.status, StatusCode::FORBIDDEN, "{}", outside.body);
+    contains(
+        &outside,
+        "this needs a group that holds the device &quot;d2&quot;",
+    );
+    assert!(
+        !outside.body.contains("<dt>Firmware</dt>"),
+        "{}",
+        outside.body
     );
 }

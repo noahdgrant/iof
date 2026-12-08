@@ -1,0 +1,426 @@
+//! The forms of the pages, and the changes they post to `/ui/change` with an `action`: a
+//! new flag, and changes to groups, devices, roles, teams, flag owners, keys and the access
+//! of keys and people. The first post is answered with a page that says what the change does; only the
+//! second, with `confirmed=yes`, makes the API call. A page offers a form by the person's
+//! access, and the API checks the change again. A change to a flag that already exists is
+//! posted to the flag's own path, which also counts the devices it reaches.
+
+use axum::extract::{Form, State};
+use axum::http::{HeaderMap, Method, StatusCode};
+use axum::response::Response;
+use serde_json::{Value, json};
+
+use super::{Session, Ui, escape, page, problem, see_other, segment};
+
+/// A form that posts `action`, with the hidden `fields`, the other `inputs` and a button.
+pub(super) fn form(
+    session: &Session,
+    action: &str,
+    fields: &[(&str, &str)],
+    inputs: &str,
+    button: &str,
+) -> String {
+    let hidden: String = [("action", action)]
+        .iter()
+        .chain(fields)
+        .map(|(name, value)| {
+            format!(
+                "<input type=\"hidden\" name=\"{name}\" value=\"{}\">",
+                escape(value)
+            )
+        })
+        .collect();
+    format!(
+        "<form method=\"post\" action=\"/ui/change\">{}{hidden}{inputs} <button>{button}</button></form>",
+        session.csrf_field()
+    )
+}
+
+pub(super) fn input(name: &str, label: &str, value: &str) -> String {
+    format!(
+        "<input name=\"{name}\" placeholder=\"{label}\" aria-label=\"{label}\" value=\"{}\">",
+        escape(value)
+    )
+}
+
+pub(super) fn checkbox(name: &str, value: &str, label: &str, checked: bool) -> String {
+    format!(
+        "<label><input type=\"checkbox\" name=\"{name}\" value=\"{}\"{}> {}</label>",
+        escape(value),
+        if checked { " checked" } else { "" },
+        escape(label)
+    )
+}
+
+/// A box for one value a line, filled with `lines`.
+pub(super) fn textarea(name: &str, label: &str, lines: &[&str]) -> String {
+    // A browser drops the first newline of a textarea, so one is added for it to drop.
+    format!(
+        "<textarea name=\"{name}\" aria-label=\"{label}\" placeholder=\"{label}\">\n{}</textarea>",
+        escape(&lines.join("\n"))
+    )
+}
+
+pub(super) fn table(headings: &[&str], rows: &str) -> String {
+    let headings: String = headings
+        .iter()
+        .map(|heading| format!("<th>{heading}</th>"))
+        .collect();
+    format!("<table><thead><tr>{headings}</tr></thead><tbody>{rows}</tbody></table>")
+}
+
+/// What a posted form asks for: the API call, what it does in words (not yet escaped), and
+/// the page it came from.
+struct Planned {
+    method: Method,
+    path: String,
+    body: Option<Value>,
+    words: String,
+    back: String,
+    /// Whether the API answers with a new key, which is shown on the page that follows.
+    shows_key: bool,
+}
+
+fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
+    let all = |name: &'static str| {
+        fields
+            .iter()
+            .filter(move |(key, _)| key == name)
+            .map(|(_, value)| value.as_str())
+    };
+    let one = |name: &'static str| all(name).next().unwrap_or_default();
+    let number = |name: &'static str| -> Result<i64, String> {
+        one(name)
+            .trim()
+            .parse()
+            .map_err(|_| format!("\"{}\" is not an ID", one(name)))
+    };
+    // An empty field is left out.
+    let optional = |name: &'static str| Some(one(name).trim()).filter(|value| !value.is_empty());
+    let planned = |method, path, body, words, back: &str| {
+        Ok(Planned {
+            method,
+            path,
+            body,
+            words,
+            back: back.to_owned(),
+            shows_key: false,
+        })
+    };
+    let lines =
+        |name: &'static str| -> Vec<&str> { one(name).lines().filter(|l| !l.is_empty()).collect() };
+    // A name that goes into the API's path, which an empty one would not reach.
+    let required = |name: &'static str| -> Result<&str, String> {
+        Some(one(name))
+            .filter(|value| !value.is_empty())
+            .ok_or_else(|| format!("name the {name}"))
+    };
+    let permissions: Vec<&str> = all("permission").collect();
+    let held = if permissions.is_empty() {
+        "no permissions".to_owned()
+    } else {
+        permissions.join(", ")
+    };
+    match one("action") {
+        "flag-new" => planned(
+            Method::POST,
+            "/v1/flags".to_owned(),
+            Some(json!({"name": one("name"), "description": one("description")})),
+            format!(
+                "Create the flag {}. It is off on every device until someone sets it.",
+                one("name")
+            ),
+            "/ui/flags",
+        ),
+        "group-new" => planned(
+            Method::POST,
+            "/v1/groups".to_owned(),
+            Some(json!({"name": one("name")})),
+            format!("Make the group {}, with no devices yet.", one("name")),
+            "/ui/groups",
+        ),
+        "group-devices" => {
+            let group = required("group")?;
+            let members = lines("devices");
+            let named = if members.is_empty() {
+                "none".to_owned()
+            } else {
+                members.join(", ")
+            };
+            planned(
+                Method::PUT,
+                format!("/v1/groups/{}/devices", segment(group)),
+                Some(json!({"devices": members})),
+                format!(
+                    "Set the devices of the group {group} to: {named}. The group's settings, and \
+                     anyone limited to the group, then reach these devices and no others."
+                ),
+                "/ui/groups",
+            )
+        }
+        "device-remove" => {
+            let device = required("device")?;
+            planned(
+                Method::DELETE,
+                format!("/v1/devices/{}", segment(device)),
+                None,
+                format!(
+                    "Remove the device {device}: its record, its own settings and its group \
+                     membership. If it checks in again it appears as a new device."
+                ),
+                "/ui/devices",
+            )
+        }
+        "report-request" => {
+            let device = required("device")?;
+            planned(
+                Method::POST,
+                format!("/v1/devices/{}/report-requests", segment(device)),
+                None,
+                format!("Ask the device {device} for a full report at its next check-in."),
+                "/ui/devices",
+            )
+        }
+        "key-new" => {
+            let (name, kind, role) = (one("name"), one("kind"), one("role"));
+            let groups = lines("groups");
+            let own_flags = one("own_flags") == "yes";
+            let mut body = json!({"name": name, "kind": kind});
+            let mut words = format!("Make the {kind} key {name}");
+            if !role.is_empty() {
+                body["role"] = json!(role);
+                words.push_str(&format!(" with the role {role}"));
+            }
+            if !groups.is_empty() {
+                body["groups"] = json!(groups);
+                words.push_str(&format!(", for the groups {}", groups.join(", ")));
+            }
+            if own_flags {
+                body["own_flags"] = json!(true);
+                words.push_str(", for only the flags it owns");
+            }
+            words.push_str(". The next page shows the key, this once.");
+            planned(
+                Method::POST,
+                "/v1/keys".to_owned(),
+                Some(body),
+                words,
+                "/ui/access",
+            )
+            .map(|planned| Planned {
+                shows_key: true,
+                ..planned
+            })
+        }
+        "key-revoke" => {
+            let id = number("id")?;
+            planned(
+                Method::DELETE,
+                format!("/v1/keys/{id}"),
+                None,
+                format!(
+                    "Revoke the key {id}. Every request that uses it is refused from then on, and \
+                     it can't be restored."
+                ),
+                "/ui/access",
+            )
+        }
+        "role-new" => planned(
+            Method::POST,
+            "/v1/roles".to_owned(),
+            Some(json!({"name": one("name"), "permissions": permissions})),
+            format!("Make the role {} with {held}.", one("name")),
+            "/ui/roles",
+        ),
+        "role-set" => planned(
+            Method::PUT,
+            format!("/v1/roles/{}", segment(one("name"))),
+            Some(json!({"permissions": permissions})),
+            format!(
+                "Give the role {} exactly {held}, at once for every key, person and sign-in \
+                 mapping that has it.",
+                one("name")
+            ),
+            "/ui/roles",
+        ),
+        "role-remove" => planned(
+            Method::DELETE,
+            format!("/v1/roles/{}", segment(one("name"))),
+            None,
+            format!("Delete the role {}.", one("name")),
+            "/ui/roles",
+        ),
+        "team-new" => planned(
+            Method::POST,
+            "/v1/teams".to_owned(),
+            Some(json!({"name": one("name"), "provider_group": optional("provider_group")})),
+            format!("Make the team {}.", one("name")),
+            "/ui/teams",
+        ),
+        "team-edit" => {
+            let id = number("id")?;
+            let linked = optional("provider_group").map_or_else(
+                || "linked to no provider group".to_owned(),
+                |group| format!("linked to the provider group {group}"),
+            );
+            planned(
+                Method::PUT,
+                format!("/v1/teams/{id}"),
+                Some(json!({"name": one("name"), "provider_group": optional("provider_group")})),
+                format!("Name the team {id} {}, {linked}.", one("name")),
+                "/ui/teams",
+            )
+        }
+        "team-members" => {
+            let id = number("id")?;
+            let members = one("members")
+                .split_whitespace()
+                .map(|member| {
+                    member
+                        .split_once(':')
+                        .and_then(|(kind, id)| {
+                            let id: i64 = id.parse().ok()?;
+                            Some(json!({"kind": kind, "id": id}))
+                        })
+                        .ok_or_else(|| format!("\"{member}\" is not key:ID or person:ID"))
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let named = optional("members").unwrap_or("nobody");
+            planned(
+                Method::PUT,
+                format!("/v1/teams/{id}/members"),
+                Some(json!({"members": members})),
+                format!("Set the members added by hand to the team {id}: {named}."),
+                "/ui/teams",
+            )
+        }
+        "team-remove" => {
+            let id = number("id")?;
+            planned(
+                Method::DELETE,
+                format!("/v1/teams/{id}"),
+                None,
+                format!("Delete the team {id}."),
+                "/ui/teams",
+            )
+        }
+        action @ ("owner-add" | "owner-remove") => {
+            let (flag, kind, id) = (one("flag"), one("kind"), number("id")?);
+            let (method, words) = if action == "owner-add" {
+                (
+                    Method::PUT,
+                    format!("Make the {kind} {id} an owner of the flag {flag}."),
+                )
+            } else {
+                (
+                    Method::DELETE,
+                    format!("Take the {kind} {id} off the owners of the flag {flag}."),
+                )
+            };
+            let path = format!("/v1/flags/{}/owners/{}/{id}", segment(flag), segment(kind));
+            planned(method, path, None, words, "/ui/flags")
+        }
+        "access" => {
+            let id = number("id")?;
+            let (kind, collection) = match one("kind") {
+                "key" => ("key", "keys"),
+                "person" => ("person", "people"),
+                _ => return Err("choose a key or a person".to_owned()),
+            };
+            let groups = lines("groups");
+            let own_flags = one("own_flags") == "yes";
+            let devices = if groups.is_empty() {
+                "every device".to_owned()
+            } else {
+                format!("the groups {}", groups.join(", "))
+            };
+            let flags = if own_flags {
+                "only the flags it owns"
+            } else {
+                "every flag"
+            };
+            let mut body = json!({"role": one("role"), "own_flags": own_flags});
+            if !groups.is_empty() {
+                body["groups"] = json!(groups);
+            }
+            planned(
+                Method::PUT,
+                format!("/v1/{collection}/{id}/access"),
+                Some(body),
+                format!(
+                    "Give the {kind} {id} the role {}, for {devices} and {flags}.",
+                    one("role")
+                ),
+                "/ui/access",
+            )
+        }
+        _ => Err("this form asks for no change IoF knows".to_owned()),
+    }
+}
+
+pub(super) async fn change(
+    State(ui): State<Ui>,
+    headers: HeaderMap,
+    Form(fields): Form<Vec<(String, String)>>,
+) -> Response {
+    let session = match ui.session(&headers).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
+    let field = |name: &str| {
+        fields
+            .iter()
+            .find(|(key, _)| key == name)
+            .map_or("", |(_, value)| value.as_str())
+    };
+    if field("csrf") != session.csrf() {
+        return problem(
+            StatusCode::FORBIDDEN,
+            Some(&session),
+            "this form did not come from this server's page; go back and try again",
+        );
+    }
+    let planned = match plan(&fields) {
+        Ok(planned) => planned,
+        Err(message) => return problem(StatusCode::BAD_REQUEST, Some(&session), &message),
+    };
+    if field("confirmed") == "yes" {
+        return match ui
+            .call(&session, planned.method, &planned.path, planned.body)
+            .await
+        {
+            Ok(answer) if planned.shows_key => new_key(&session, &answer),
+            Ok(_) => see_other(&planned.back, None),
+            Err((status, message)) => problem(status, Some(&session), &message),
+        };
+    }
+    let hidden: String = fields
+        .iter()
+        .map(|(name, value)| {
+            format!(
+                "<input type=\"hidden\" name=\"{}\" value=\"{}\">",
+                escape(name),
+                escape(value)
+            )
+        })
+        .collect();
+    let body = format!(
+        "<p>{}</p><form method=\"post\" action=\"/ui/change\">{hidden}\
+         <input type=\"hidden\" name=\"confirmed\" value=\"yes\">\
+         <button>Confirm</button> <a href=\"{}\">Cancel</a></form>",
+        escape(&planned.words),
+        planned.back
+    );
+    page(StatusCode::OK, "Confirm the change", Some(&session), &body)
+}
+
+/// The one page that shows a new key: IoF keeps only its fingerprint.
+fn new_key(session: &Session, answer: &Value) -> Response {
+    let body = format!(
+        "<p>Copy the key {} now. IoF shows it only this once.</p><p><code>{}</code></p>\
+         <p><a href=\"/ui/access\">Back to access</a></p>",
+        escape(answer["name"].as_str().unwrap_or_default()),
+        escape(answer["key"].as_str().unwrap_or_default()),
+    );
+    page(StatusCode::OK, "New key", Some(session), &body)
+}

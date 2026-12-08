@@ -1,0 +1,334 @@
+//! The pages of the fleet: the groups, the devices and each device, with the forms that
+//! change them. Where a person may change what they may not read, the page offers the
+//! forms with the group or device typed in, since the API allows the change.
+
+use axum::extract::{Path, State};
+use axum::http::{HeaderMap, StatusCode};
+use axum::response::Response;
+use serde_json::Value;
+
+use super::forms::{form, input, table, textarea};
+use super::{Session, Ui, escape, items, page, segment, time};
+use crate::roles::{self, Permission};
+
+/// The form that sets a group's devices: of `group`, filled with its `members`, or of a
+/// group the person names.
+fn members_form(session: &Session, group: Option<&str>, members: &[&str]) -> String {
+    let boxed = textarea("devices", "device IDs, one a line", members);
+    match group {
+        Some(group) => form(
+            session,
+            "group-devices",
+            &[("group", group)],
+            &boxed,
+            "Set devices",
+        ),
+        None => {
+            let inputs = format!("{} {boxed}", input("group", "group", ""));
+            form(session, "group-devices", &[], &inputs, "Set devices")
+        }
+    }
+}
+
+pub(super) async fn groups_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
+    let session = match ui.session(&headers).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
+    let reads = roles::has(&session.caller, Permission::DevicesRead);
+    let manages =
+        session.caller.groups.is_none() && roles::has(&session.caller, Permission::GroupsManage);
+    let mut body = String::new();
+    if reads || !manages {
+        let listed = match ui.read(&session, "/v1/groups").await {
+            Ok(listed) => listed,
+            Err(response) => return response,
+        };
+        let rows: String = items(&listed["groups"])
+            .map(|group| {
+                let name = group["name"].as_str().unwrap_or_default();
+                let members: Vec<&str> =
+                    items(&group["devices"]).filter_map(Value::as_str).collect();
+                let shown: Vec<String> = members.iter().map(|device| escape(device)).collect();
+                let change = if manages {
+                    format!("<td>{}</td>", members_form(&session, Some(name), &members))
+                } else {
+                    String::new()
+                };
+                format!(
+                    "<tr><td>{}</td><td>{}</td><td>{}</td>{change}</tr>",
+                    escape(name),
+                    members.len(),
+                    if shown.is_empty() {
+                        "—".to_owned()
+                    } else {
+                        shown.join(", ")
+                    }
+                )
+            })
+            .collect();
+        body = if rows.is_empty() {
+            "<p>No groups you can see.</p>".to_owned()
+        } else if manages {
+            table(&["Group", "Devices", "Members", ""], &rows)
+        } else {
+            table(&["Group", "Devices", "Members"], &rows)
+        };
+    }
+    if manages {
+        body.push_str("<h2>New group</h2>");
+        body.push_str(&form(
+            &session,
+            "group-new",
+            &[],
+            &input("name", "name", ""),
+            "Review",
+        ));
+        if !reads {
+            body.push_str("<h2>A group's devices</h2>");
+            body.push_str(&members_form(&session, None, &[]));
+        }
+    }
+    page(StatusCode::OK, "Groups", Some(&session), &body)
+}
+
+/// The names of the device's flags for which `pick` gives some text, each with it.
+fn flags_where(device: &Value, pick: impl Fn(&Value) -> Option<String>) -> String {
+    let listed: Vec<String> = items(&device["flags"])
+        .filter_map(|flag| {
+            let name = escape(flag["name"].as_str().unwrap_or_default());
+            pick(flag).map(|text| {
+                if text.is_empty() {
+                    name
+                } else {
+                    format!("{name} ({text})")
+                }
+            })
+        })
+        .collect();
+    if listed.is_empty() {
+        "—".to_owned()
+    } else {
+        listed.join("<br>")
+    }
+}
+
+pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
+    let session = match ui.session(&headers).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
+    let reads = roles::has(&session.caller, Permission::DevicesRead);
+    let removes = roles::has(&session.caller, Permission::DevicesRemove);
+    let asks = roles::has(&session.caller, Permission::DevicesRequestReport);
+    // A device in a group or with a setting may never have checked in, so removing one by
+    // its ID is always offered.
+    let by_id = |action: &str, heading: &str| {
+        let inputs = input("device", "device ID", "");
+        format!(
+            "<h2>{heading}</h2>{}",
+            form(&session, action, &[], &inputs, "Review")
+        )
+    };
+    let mut forms = String::new();
+    if removes {
+        forms.push_str(&by_id("device-remove", "Remove a device"));
+    }
+    if !reads && asks {
+        forms.push_str(&by_id("report-request", "Ask a device for a full report"));
+    }
+    if !reads && !forms.is_empty() {
+        return page(StatusCode::OK, "Devices", Some(&session), &forms);
+    }
+    let listed = match ui.read(&session, "/v1/devices").await {
+        Ok(listed) => listed,
+        Err(response) => return response,
+    };
+    let text = |value: &Value| value.as_str().map_or("—".to_owned(), escape);
+    let rows: String = items(&listed["devices"])
+        .map(|device| {
+            let held = device["held_set"]
+                .as_i64()
+                .map_or("none".to_owned(), |set| format!("set {set}"));
+            let refusal = match device["refusal"].as_object() {
+                Some(refusal) => format!(
+                    "<strong class=\"refused\">set {} refused</strong>: {}",
+                    refusal["set"].as_i64().unwrap_or_default(),
+                    escape(refusal["reason"].as_str().unwrap_or_default())
+                ),
+                None => "—".to_owned(),
+            };
+            let reverted = flags_where(device, |flag| {
+                (flag["state"] == "reverted").then(|| {
+                    flag["revert_reason"]
+                        .as_str()
+                        .map(escape)
+                        .unwrap_or_default()
+                })
+            });
+            let on = flags_where(device, |flag| {
+                matches!(flag["state"].as_str(), Some("on_trial" | "confirmed"))
+                    .then(|| escape(flag["state"].as_str().unwrap_or_default()).replace('_', " "))
+            });
+            let pending = flags_where(device, |flag| {
+                if flag["waiting_for_restart"] == true {
+                    Some("waiting for a restart".to_owned())
+                } else {
+                    (flag["pending"] == true).then(String::new)
+                }
+            });
+            let id = device["id"].as_str().unwrap_or_default();
+            format!(
+                "<tr><td><a href=\"/ui/devices/{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td><td>{held}</td><td>{refusal}</td>\
+                 <td>{on}</td><td>{reverted}</td><td>{pending}</td></tr>",
+                segment(id),
+                escape(id),
+                text(&device["firmware_version"]),
+                text(&device["hardware_revision"]),
+                time(device["last_check_in"].as_i64().unwrap_or_default()),
+            )
+        })
+        .collect();
+    let body = if rows.is_empty() {
+        "<p>No devices you can see have checked in.</p>".to_owned()
+    } else {
+        format!(
+            "<table><thead><tr><th>Device</th><th>Firmware</th><th>Hardware</th>\
+             <th>Last check-in</th><th>Held set</th><th>Refusal</th><th>On</th><th>Reverted</th>\
+             <th>Pending</th></tr></thead><tbody>{rows}</tbody></table>"
+        )
+    };
+    page(StatusCode::OK, "Devices", Some(&session), &(body + &forms))
+}
+
+/// One device: what it reported, how each flag resolves for it, and the forms that ask it
+/// for a report and remove it.
+pub(super) async fn device_page(
+    State(ui): State<Ui>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Response {
+    let session = match ui.session(&headers).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
+    let device = match ui
+        .read(&session, &format!("/v1/devices/{}", segment(&id)))
+        .await
+    {
+        Ok(device) => device,
+        Err(response) => return response,
+    };
+    let text = |value: &Value| value.as_str().map_or("—".to_owned(), escape);
+    let at = |value: &Value| value.as_i64().map_or("—".to_owned(), time);
+    let list = |value: &Value| {
+        let listed: Vec<String> = items(value)
+            .map(|item| item.as_str().map_or_else(|| item.to_string(), escape))
+            .collect();
+        if listed.is_empty() {
+            "—".to_owned()
+        } else {
+            listed.join(", ")
+        }
+    };
+    let words = |value: &Value| text(value).replace('_', " ");
+    let facts = [
+        ("Firmware", text(&device["firmware_version"])),
+        ("Hardware", text(&device["hardware_revision"])),
+        (
+            "Protocol",
+            device["protocol_version"]
+                .as_array()
+                .map_or("—".to_owned(), |version| {
+                    let parts: Vec<String> = version.iter().map(Value::to_string).collect();
+                    parts.join(".")
+                }),
+        ),
+        ("Signing key IDs", list(&device["key_ids"])),
+        ("First check-in", at(&device["first_check_in"])),
+        ("Last check-in", at(&device["last_check_in"])),
+        (
+            "Held set",
+            device["held_set"]
+                .as_i64()
+                .map_or("none".to_owned(), |set| format!("set {set}")),
+        ),
+        (
+            "Refusal",
+            device["refusal"]
+                .as_object()
+                .map_or("—".to_owned(), |refusal| {
+                    format!(
+                        "set {} refused: {}",
+                        refusal["set"],
+                        text(&refusal["reason"])
+                    )
+                }),
+        ),
+        (
+            "Full report asked for",
+            if device["full_report_requested"] == true {
+                "yes".to_owned()
+            } else {
+                "no".to_owned()
+            },
+        ),
+        ("Declared flags IoF lacks", list(&device["unknown_flags"])),
+    ];
+    let facts: String = facts
+        .iter()
+        .map(|(name, value)| format!("<dt>{name}</dt><dd>{value}</dd>"))
+        .collect();
+    let rows: String = items(&device["flags"])
+        .map(|flag| {
+            let level = flag["level"].as_str().map_or(String::new(), |level| {
+                format!(" <small>({})</small>", escape(level).replace('_', " "))
+            });
+            let reason = flag["revert_reason"]
+                .as_str()
+                .map_or(String::new(), |reason| format!(" ({})", escape(reason)));
+            let pending = if flag["waiting_for_restart"] == true {
+                "waiting for a restart"
+            } else if flag["pending"] == true {
+                "pending"
+            } else {
+                "—"
+            };
+            format!(
+                "<tr><td>{}</td><td>{}{level}</td><td>{}{reason}</td><td>{pending}</td></tr>",
+                text(&flag["name"]),
+                words(&flag["resolution"]),
+                words(&flag["state"]),
+            )
+        })
+        .collect();
+    let mut body = format!(
+        "<dl>{facts}</dl>{}",
+        table(&["Flag", "Resolves to", "Reported", "Pending"], &rows)
+    );
+    let hidden = [("device", id.as_str())];
+    if roles::has(&session.caller, Permission::DevicesRequestReport) {
+        body.push_str(&form(
+            &session,
+            "report-request",
+            &hidden,
+            "",
+            "Ask for a full report",
+        ));
+    }
+    if roles::has(&session.caller, Permission::DevicesRemove) {
+        body.push_str(&form(
+            &session,
+            "device-remove",
+            &hidden,
+            "",
+            "Remove the device",
+        ));
+    }
+    page(
+        StatusCode::OK,
+        &format!("Device {id}"),
+        Some(&session),
+        &body,
+    )
+}

@@ -4,5 +4,6 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-08 | 1.1 | Every action of the operator API that changes something is done in the UI: creating, limiting, retrying and deleting flags, groups, report requests, removing devices, and making and revoking keys. A page for each device. A test fails when a changing route has no UI action or stated reason. Draft, awaiting approval. | Noah Grant |
 | 2026-12-05 | 1 | Approved by Noah Grant, from the 2026-12-04 interview. | Noah Grant |
 | 2026-12-05 | 1 | Created: OIDC sign-in, the read-only pages, and changing a flag's settings and kill with confirmation, through the operator API called in-process. | Noah Grant |
