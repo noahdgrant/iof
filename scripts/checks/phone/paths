@@ -5,4 +5,5 @@
 ^connectors/phone/
 ^protocol/
 ^scripts/(test-)?fetch-maven\.sh$
+^scripts/prefetch-maven\.sh$
 ^server/

@@ -76,7 +76,7 @@ iof=server/target/debug/iof
 (
   cd connectors/leshan
   ./mvnw --batch-mode --quiet --no-transfer-progress test-compile \
-    org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies \
+    dependency:copy-dependencies \
     -DincludeScope=test -DoutputDirectory="$out/connector/lib"
 )
 cp -r connectors/leshan/target/classes connectors/leshan/target/test-classes "$out/connector/"

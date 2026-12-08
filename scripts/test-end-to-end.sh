@@ -60,7 +60,7 @@ iof=server/target/debug/iof
   cd connectors/leshan
   ../../scripts/fetch-maven.sh . >/dev/null
   ./mvnw --batch-mode --quiet --no-transfer-progress test-compile \
-    org.apache.maven.plugins:maven-dependency-plugin:3.8.1:build-classpath \
+    dependency:build-classpath \
     -Dmdep.includeScope=test -Dmdep.outputFile="$out/classpath"
 )
 classpath="connectors/leshan/target/classes:connectors/leshan/target/test-classes:$(cat "$out/classpath")"
