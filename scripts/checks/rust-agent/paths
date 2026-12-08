@@ -2,6 +2,8 @@
 ^agent/core/
 ^agent/zcbor\.cmake$
 ^agent/rust/
+# The serial transport in agent/rust builds the example's C framing.
+^agent/examples/serial/(include|src)/
 ^protocol/vectors/
 ^server/rust-toolchain\.toml$
 ^server/deny\.toml$

@@ -245,6 +245,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "iof-serial-link"
+version = "0.1.0"
+dependencies = [
+ "bindgen",
+ "cc",
+ "iof-agent",
+ "p256",
+]
+
+[[package]]
 name = "libc"
 version = "0.2.191"
 source = "registry+https://github.com/rust-lang/crates.io-index"

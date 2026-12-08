@@ -5,6 +5,7 @@ The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery
 <!-- sorted:start -->
 - [Board test](#3-run-the-board-test), the end-to-end happy path over LwM2M: [`scripts/test-board.sh`](../scripts/test-board.sh)
 - [Crash tests](#5-run-the-crash-tests), crashes and power cuts on Zephyr, FreeRTOS, ThreadX, no operating system and Rust: [`scripts/test-board-crashes.sh`](../scripts/test-board-crashes.sh)
+- [Embassy example](#run-the-embassy-example), flags over the serial link light an LED: [`scripts/test-board-embassy.sh`](../scripts/test-board-embassy.sh)
 - [FreeRTOS sample](#run-the-freertos-sample), flags over the serial link light an LED: [`scripts/test-board-freertos.sh`](../scripts/test-board-freertos.sh)
 - [Linux crash tests](#run-the-linux-crash-tests), on the Pi itself: [`scripts/test-board-linux.sh`](../scripts/test-board-linux.sh)
 - [MQTT board test](#4-run-the-mqtt-board-test), the same path as the board test over MQTT: [`scripts/test-board-mqtt.sh`](../scripts/test-board-mqtt.sh)
@@ -146,6 +147,16 @@ The build downloads the FreeRTOS kernel, ST's HAL and device files and Arm's CMS
 ### The same tests with no operating system
 
 `scripts/test-board-crashes.sh pi@raspberrypi baremetal` runs the five cases from a main loop (IOF-148), with what the FreeRTOS form needs. It builds [`agent/ports/baremetal/examples/stm32l476`](../agent/ports/baremetal/examples/stm32l476): the same chip struct with the bare metal layer ([guide](bare-metal.md)). What each case must report is what it is on FreeRTOS: a fatal error ends in `iof_baremetal_record_fatal`, so `fatal` reports a watchdog reset. `scripts/check-zephyr.sh` builds this example too.
+
+## Run the Embassy example
+
+The [Embassy example](../agent/rust/examples/stm32l476-disco/README.md) is a Rust firmware that checks in with IoF over the ST-Link's serial port and lights the board's green LED from a flag. On the Linux machine, from the repository's root:
+
+```sh
+scripts/test-board-embassy.sh pi@raspberrypi
+```
+
+It needs `cargo`, `arm-none-eabi-gcc` with newlib and `python3` on this machine, and OpenOCD and `python3` on the Pi; the board's Ethernet is not used. The script runs `iof-server` here and the serial example connector on the Pi, then checks that the flag turned on lights the LED and is reported confirmed, and that turned off it darkens it. As with the board test, close any terminal open on `/dev/ttyACM0` first.
 
 ## Run the FreeRTOS sample
 

@@ -1,0 +1,19 @@
+[package]
+name = "iof-serial-link"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "The serial example's agent transport for Rust firmware"
+# An example, not a package (docs/custom-protocol.md), on crates that are not published.
+publish = false
+
+[dependencies]
+iof-agent = { path = "../iof-agent", version = "0.1.0" }
+
+[build-dependencies]
+cc = "1.13.0"
+
+[dev-dependencies]
+bindgen = { version = "0.73.2", default-features = false, features = ["runtime"] }
+# The agent's test platform, shared with iof-agent's tests, checks real signatures.
+p256 = { version = "0.13.2", default-features = false, features = ["ecdsa"] }
