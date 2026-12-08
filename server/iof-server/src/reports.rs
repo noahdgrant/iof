@@ -9,6 +9,8 @@
 
 use sqlx::{Acquire, Row, SqliteConnection};
 
+mod events;
+
 use iof_protocol::report::{
     Declared, FlagState, Refusal, RefusalReason, Report, RevertReason, State,
 };
@@ -123,6 +125,8 @@ pub async fn apply(
         }
         Some(report) => {
             let sequence = number(report.sequence, "report sequence")?;
+            // Read before the report replaces them, to tell what is new to webhooks.
+            let before = events::before(&mut transaction, project, device_id).await?;
             if report.full.is_some() {
                 replace_record(&mut transaction, project, device_id, report).await?;
             } else if last.is_some_and(|last| sequence < last) {
@@ -168,6 +172,7 @@ pub async fn apply(
                 .execute(&mut *transaction)
                 .await?;
             }
+            events::emit(&mut transaction, project, device_id, report, before, now).await?;
             Outcome::Recorded
         }
     };

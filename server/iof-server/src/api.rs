@@ -5,7 +5,7 @@
 //! Every route needs a live operator key as a bearer token. A missing, unknown or revoked
 //! key gets 401 and a connector key gets 403 (IOF-120). The web UI calls the same routes in
 //! this process as the person signed in (`router_as`), with no key. Each route then checks the
-//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.2.md`
+//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.3.md`
 //! says, and refuses with 403 and what it needed (IOF-162). Each change runs in one transaction with its entry in the
 //! change log, which names the key and the time (IOF-42). Errors are
 //! `{"error": "<sentence>"}`.
@@ -14,6 +14,9 @@
 //! own, and reads and changes nothing of another (IOF-187). The project routes and the
 //! install's change log act on the install, so they ignore the header. See
 //! `design/projects/v1.md`.
+//!
+//! A change to a flag also queues its webhook event in the change's own transaction, and
+//! nothing here sends it (IOF-216). See `design/webhooks/v1.md`.
 
 use std::sync::Arc;
 
@@ -35,9 +38,11 @@ use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text}
 use crate::resolve::{self, Level, Resolution, Version};
 use crate::roles::{self, Access, Permission, Role};
 use crate::teams;
+use crate::webhooks::Registration;
 
 mod install;
 mod ownership;
+mod webhooks;
 
 /// The request header that names the project a call acts in.
 pub const PROJECT_HEADER: &str = "IoF-Project";
@@ -63,6 +68,8 @@ struct Api {
     restore_on_lift: bool,
     clock: Clock,
     mapped_roles: Arc<[(String, Role)]>,
+    /// `None` when webhooks are off.
+    webhooks: Option<Registration>,
 }
 
 /// The operator API's routes, each behind the operator key check. `mapped_roles` is the
@@ -74,11 +81,24 @@ pub fn router(
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
 ) -> Router {
+    let webhooks = Some(Registration { allow_http: false });
+    router_with(pool, restore_on_lift, clock, mapped_roles, webhooks)
+}
+
+/// As [`router`], with what may be registered as a webhook.
+pub(crate) fn router_with(
+    pool: SqlitePool,
+    restore_on_lift: bool,
+    clock: Clock,
+    mapped_roles: Vec<(String, Role)>,
+    webhooks: Option<Registration>,
+) -> Router {
     let api = Api {
         pool,
         restore_on_lift,
         clock,
         mapped_roles: mapped_roles.into(),
+        webhooks,
     };
     routes()
         .route_layer(middleware::from_fn_with_state(api.clone(), operator))
@@ -96,11 +116,25 @@ pub fn router_as(
     mapped_roles: Vec<(String, Role)>,
     caller: Caller,
 ) -> Router {
+    let webhooks = Some(Registration { allow_http: false });
+    router_as_with(pool, restore_on_lift, clock, mapped_roles, caller, webhooks)
+}
+
+/// As [`router_as`], with what may be registered as a webhook.
+pub(crate) fn router_as_with(
+    pool: SqlitePool,
+    restore_on_lift: bool,
+    clock: Clock,
+    mapped_roles: Vec<(String, Role)>,
+    caller: Caller,
+    webhooks: Option<Registration>,
+) -> Router {
     let api = Api {
         pool,
         restore_on_lift,
         clock,
         mapped_roles: mapped_roles.into(),
+        webhooks,
     };
     routes().layer(Extension(caller)).with_state(api)
 }
@@ -132,6 +166,7 @@ fn routes() -> Router<Api> {
         .route("/v1/change-log", get(change_log))
         .merge(ownership::routes())
         .merge(install::routes())
+        .merge(webhooks::routes())
 }
 
 /// What a route answers when it cannot do what was asked.
@@ -271,11 +306,18 @@ impl Api {
         action: &str,
         detail: Value,
     ) -> Result<(), Error> {
+        let now = (self.clock)();
+        let by_kind = caller.holder.as_str();
+        if let Some((event_type, data)) =
+            crate::webhooks::of_change(action, &detail, &caller.name, by_kind)
+        {
+            crate::webhooks::emit(transaction, &caller.project, event_type, data, now).await?;
+        }
         sqlx::query(
             "INSERT INTO change_log (at, key_name, action, detail, by_kind, by_id, project) \
              VALUES (?, ?, ?, ?, ?, ?, ?)",
         )
-        .bind((self.clock)())
+        .bind(now)
         .bind(&caller.name)
         .bind(action)
         .bind(detail.to_string())

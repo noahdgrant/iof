@@ -21,6 +21,7 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 - **Signed flag sets**, one per device, that the device verifies before it changes anything.
 - **Revert on the device.** A new flag is on trial until the firmware confirms it worked. A crash, a failure the firmware reports, or too long without server contact turns it off, with no help from the server. The firmware developer sets how long is too long, or "never".
 - **Operator tools:** a kill switch, a change log, an API, the `iof` command-line tool and a web UI.
+- **[Webhooks](docs/webhooks.md):** signed calls that tell your other systems of flag changes, kills and device reports.
 - **Access control:** roles, limits to device groups or owned flags, teams, and single sign-on (OIDC) for the web UI.
 - **Your existing connection.** Devices keep talking to their device server, and a connector there passes IoF's messages through. The reference connector is for LwM2M (Eclipse Leshan), and the server depends on no device protocol.
 - **Projects:** one server serves several independent products, each with its own flags, devices, access and signing key.
@@ -123,12 +124,13 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 - [Requirements](requirements/iof/v2.2.md): what IoF must do.
 - Designs, which say how:
   - [Protocol](design/protocol/v1.2.md): the messages and the connector interface.
-  - [Server](design/server/v1.4.md): how flags are resolved, signed and delivered.
+  - [Server](design/server/v1.5.md): how flags are resolved, signed and delivered.
   - [Agent](design/agent/v1.4.md): the device side, including crash detection and storage.
-  - [Roles](design/roles/v1.2.md): permissions, limits, flag owners and teams.
+  - [Roles](design/roles/v1.3.md): permissions, limits, flag owners and teams.
   - [Web UI](design/ui/v1.md): the pages under `/ui` and OIDC sign-in.
   - [Projects](design/projects/v1.md): one install for several independent products.
   - [Percentage rollout](design/percentage/v1.md): which devices a percentage takes in.
+  - [Webhooks](design/webhooks/v1.md): telling other systems what IoF did.
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.
   - [Rust bindings](design/rust/v1.1.md): how Rust firmware uses the C agent core.
   - [BLE](design/ble/v1.1.md): reaching devices with no IP through a gateway.

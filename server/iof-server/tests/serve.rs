@@ -479,6 +479,8 @@ fn serve_applies_the_migrations_first() {
             "sign_ins",
             "team_members",
             "teams",
+            "webhook_deliveries",
+            "webhooks",
         ]
     );
 }
@@ -764,4 +766,78 @@ fn a_project_signer_that_cannot_be_opened_stops_the_server() {
         "{}",
         stderr(&output)
     );
+}
+
+/// Makes the first admin key of the configuration's database.
+fn admin(config: &Path) -> String {
+    let output = run(&[Path::new("init"), config, Path::new("alice")]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+/// A POST of `body` to the operator API with `key`.
+fn api_post(address: SocketAddr, key: &str, path: &str, body: &str) -> String {
+    let request = format!(
+        "POST {path} HTTP/1.1\r\nHost: iof\r\nConnection: close\r\nAuthorization: Bearer {key}\r\n\
+         Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    exchange(TcpStream::connect(address).unwrap(), &request)
+}
+
+const WEBHOOKS: &str = "insecure_http = true\n[webhooks]\ntimeout_seconds = 30\nattempts = 2\n\
+                        first_retry_seconds = 30\nkeep_seconds = 60\nallow_http = true\n";
+
+#[test]
+fn the_server_sends_what_is_queued_and_warns_once_webhooks_are_turned_off() {
+    let workspace = Workspace::new();
+    let receiver = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", receiver.local_addr().unwrap());
+    let config = workspace.config(WEBHOOKS);
+    let key = admin(&config);
+    let mut server = start(&config, "http");
+
+    let registered = api_post(
+        server.address,
+        &key,
+        "/v1/webhooks",
+        &format!("{{\"url\":\"{url}\",\"events\":[\"flag.created\"]}}"),
+    );
+    api_post(server.address, &key, "/v1/flags", "{\"name\":\"f\"}");
+    // The test waits for the delivery itself: accept returns when it arrives.
+    let (mut delivery, _) = receiver.accept().unwrap();
+    let mut first = [0; 15];
+    delivery.read_exact(&mut first).unwrap();
+    server.stop();
+
+    assert_eq!(status_line(&registered), "HTTP/1.1 201 Created");
+    assert_eq!(&first, b"POST / HTTP/1.1");
+
+    // Without the table the server says that nothing will send, and registers no more.
+    let config = workspace.config("insecure_http = true\n");
+    let mut off = Command::new(BINARY)
+        .arg("serve")
+        .arg(&config)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(off.stderr.take().unwrap()).lines();
+    let warning = lines.next().unwrap().unwrap();
+    let serving = lines.next().unwrap().unwrap();
+    let address = serving.rsplit("//").next().unwrap().parse().unwrap();
+    let refused = api_post(
+        address,
+        &key,
+        "/v1/webhooks",
+        &format!("{{\"url\":\"{url}\",\"events\":[\"flag.created\"]}}"),
+    );
+    off.kill().unwrap();
+    off.wait().unwrap();
+
+    assert_eq!(
+        warning,
+        "iof-server: 1 webhook endpoints are registered and the configuration has no \
+         [webhooks] table: their events are queued and not sent"
+    );
+    assert_eq!(status_line(&refused), "HTTP/1.1 409 Conflict");
 }

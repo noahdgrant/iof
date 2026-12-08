@@ -1,6 +1,6 @@
 //! The forms of the pages, and the changes they post to `/ui/change` with an `action`: a
-//! new flag, and changes to groups, devices, roles, teams, flag owners, keys and the access
-//! of keys and people. The first post is answered with a page that says what the change does; only the
+//! new flag, and changes to groups, devices, roles, teams, flag owners, keys, the access of
+//! keys and people, and webhooks. The first post is answered with a page that says what the change does; only the
 //! second, with `confirmed=yes`, makes the API call. A page offers a form by the person's
 //! access, and the API checks the change again. A change to a flag that already exists is
 //! posted to the flag's own path, which also counts the devices it reaches.
@@ -78,8 +78,8 @@ struct Planned {
     body: Option<Value>,
     words: String,
     back: String,
-    /// Whether the API answers with a new key, which is shown on the page that follows.
-    shows_key: bool,
+    /// The page that follows, when the API answers with a secret to show this once.
+    shows: Option<fn(&Session, &Value) -> Response>,
 }
 
 fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
@@ -105,7 +105,7 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
             body,
             words,
             back: back.to_owned(),
-            shows_key: false,
+            shows: None,
         })
     };
     let lines =
@@ -248,7 +248,7 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
                 "/ui/access",
             )
             .map(|planned| Planned {
-                shows_key: true,
+                shows: Some(new_key),
                 ..planned
             })
         }
@@ -394,6 +394,47 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
                 "/ui/access",
             )
         }
+        "webhook-new" => {
+            let (url, events) = (one("url"), all("event").collect::<Vec<_>>());
+            planned(
+                Method::POST,
+                "/v1/webhooks".to_owned(),
+                Some(json!({"url": url, "events": events})),
+                format!(
+                    "Register the webhook {url} for {}. The next page shows its secret, this once.",
+                    events.join(", ")
+                ),
+                "/ui/webhooks",
+            )
+            .map(|planned| Planned {
+                shows: Some(new_secret),
+                ..planned
+            })
+        }
+        "webhook-set" => {
+            let id = number("id")?;
+            let (url, events) = (one("url"), all("event").collect::<Vec<_>>());
+            planned(
+                Method::PUT,
+                format!("/v1/webhooks/{id}"),
+                Some(json!({"url": url, "events": events})),
+                format!(
+                    "Send the webhook {id} to {url}, for {}. Its secret stays.",
+                    events.join(", ")
+                ),
+                "/ui/webhooks",
+            )
+        }
+        "webhook-remove" => {
+            let id = number("id")?;
+            planned(
+                Method::DELETE,
+                format!("/v1/webhooks/{id}"),
+                None,
+                format!("Remove the webhook {id}, with its secret and its deliveries."),
+                "/ui/webhooks",
+            )
+        }
         _ => Err("this form asks for no change IoF knows".to_owned()),
     }
 }
@@ -430,8 +471,10 @@ pub(super) async fn change(
             .call(&session, planned.method, &planned.path, planned.body)
             .await
         {
-            Ok(answer) if planned.shows_key => new_key(&session, &answer),
-            Ok(_) => see_other(&session.href(&planned.back), None),
+            Ok(answer) => match planned.shows {
+                Some(shows) => shows(&session, &answer),
+                None => see_other(&session.href(&planned.back), None),
+            },
             Err((status, message)) => problem(status, Some(&session), &message),
         };
     }
@@ -467,4 +510,17 @@ fn new_key(session: &Session, answer: &Value) -> Response {
         session.href("/ui/access"),
     );
     page(StatusCode::OK, "New key", Some(session), &body)
+}
+
+/// The one page that shows a new webhook's secret.
+fn new_secret(session: &Session, answer: &Value) -> Response {
+    let body = format!(
+        "<p>Copy the secret of the webhook {} now, for the receiver to verify deliveries with. \
+         IoF shows it only this once.</p><p><code>{}</code></p>\
+         <p><a href=\"{}\">Back to webhooks</a></p>",
+        answer["id"],
+        escape(answer["secret"].as_str().unwrap_or_default()),
+        session.href("/ui/webhooks"),
+    );
+    page(StatusCode::OK, "New webhook", Some(session), &body)
 }

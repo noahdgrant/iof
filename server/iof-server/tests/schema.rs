@@ -50,7 +50,7 @@ const BASE: &str = "
 async fn every_table_has_the_columns_in_the_design() {
     let (_dir, mut connection) = migrated().await;
 
-    let expected: [(&str, &[&str]); 13] = [
+    let expected: [(&str, &[&str]); 15] = [
         ("flags", &["name", "description", "created_at", "project"]),
         (
             "flag_limits",
@@ -148,6 +148,35 @@ async fn every_table_has_the_columns_in_the_design() {
             ],
         ),
         ("meta", &["id", "last_set_number"]),
+        (
+            "webhooks",
+            &[
+                "id",
+                "project",
+                "url",
+                "events",
+                "secret",
+                "created_at",
+                "held_until",
+            ],
+        ),
+        (
+            "webhook_deliveries",
+            &[
+                "id",
+                "webhook",
+                "event_id",
+                "type",
+                "body",
+                "created_at",
+                "state",
+                "attempts",
+                "next_attempt_at",
+                "last_attempt_at",
+                "response_status",
+                "error",
+            ],
+        ),
     ];
     for (table, names) in expected {
         assert_eq!(

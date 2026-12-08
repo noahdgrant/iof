@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use std::num::NonZeroU64;
 
-use iof_server::config::{Config, Mapping, Oidc, RateLimit, SignerConfig, Transport};
+use iof_server::config::{Config, Mapping, Oidc, RateLimit, SignerConfig, Transport, Webhooks};
 use iof_server::roles::Role;
 
 /// Writes `body` to a configuration file and loads it.
@@ -62,6 +62,7 @@ fn a_certificate_and_key_serve_https() {
             project_signers: Default::default(),
             restore_on_lift: false,
             oidc: None,
+            webhooks: None,
         }
     );
 }
@@ -475,4 +476,53 @@ fn an_oidc_map_entry_for_a_name_no_project_can_have_is_refused() {
         "FILE: an [[oidc.map]] entry: \"a b\" cannot name a project: use ASCII letters, digits, \
          \"-\" and \"_\""
     );
+}
+
+const WEBHOOKS: [&str; 4] = [
+    "timeout_seconds = 10\n",
+    "attempts = 8\n",
+    "first_retry_seconds = 30\n",
+    "keep_seconds = 604800\n",
+];
+
+#[test]
+fn the_webhooks_table_sets_how_deliveries_are_made_and_allows_no_http_unless_it_says() {
+    let table = format!("[webhooks]\n{}", WEBHOOKS.concat());
+    let default = load_signer(&format!("{table}{SIGNER}")).unwrap();
+    let http = load_signer(&format!("{table}allow_http = true\n{SIGNER}")).unwrap();
+
+    let expected = Webhooks {
+        timeout: Duration::from_secs(10),
+        attempts: 8,
+        first_retry: Duration::from_secs(30),
+        keep: Duration::from_secs(604800),
+        allow_http: false,
+    };
+    assert_eq!(default.webhooks, Some(expected));
+    assert_eq!(
+        http.webhooks,
+        Some(Webhooks {
+            allow_http: true,
+            ..expected
+        })
+    );
+}
+
+#[test]
+fn no_value_of_the_webhooks_table_but_allow_http_has_a_default_or_may_be_zero() {
+    for (index, line) in WEBHOOKS.iter().enumerate() {
+        let key = line.split(' ').next().unwrap();
+        let mut lines = WEBHOOKS.to_vec();
+        lines.remove(index);
+        let without = lines.concat();
+
+        let missing = load_signer(&format!("[webhooks]\n{without}{SIGNER}")).unwrap_err();
+        let zero = load_signer(&format!("[webhooks]\n{without}{key} = 0\n{SIGNER}")).unwrap_err();
+
+        assert!(
+            missing.contains(&format!("missing field `{key}`")),
+            "{missing}"
+        );
+        assert!(zero.contains("nonzero"), "{zero}");
+    }
 }

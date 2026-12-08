@@ -48,6 +48,8 @@ struct Ui {
     provider: Option<TestProvider>,
     /// The key of the admin "alice", who arranges each test through the API.
     alice: String,
+    /// The pages are those of a server whose configuration has no `[webhooks]` table.
+    webhooks_off: bool,
 }
 
 impl Ui {
@@ -85,6 +87,7 @@ impl Ui {
             clock: Arc::new(AtomicI64::new(START)),
             provider,
             alice,
+            webhooks_off: false,
         }
     }
 
@@ -128,7 +131,12 @@ impl Ui {
                 Duration::ZERO,
             )
             .unwrap();
-            Arc::new(SignIn::new(client, self.oidc()))
+            let sign_in = SignIn::new(client, self.oidc());
+            Arc::new(if self.webhooks_off {
+                sign_in.webhooks(None)
+            } else {
+                sign_in
+            })
         });
         iof_server::ui::router(
             self.pool.clone(),
@@ -990,7 +998,7 @@ async fn a_name_with_markup_or_a_slash_is_escaped_and_reaches_its_own_flag() {
     assert_eq!(ui.flag("a/<b>").await["killed"]["by"], "Ann");
 }
 
-// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.2.md.
+// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.3.md.
 
 impl Ui {
     /// Posts `fields` to `/ui/change` as the person with `cookie`.
@@ -1782,12 +1790,56 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
                 json!({"id": 1}),
             ),
         ),
+        (
+            "POST /v1/webhooks",
+            to(
+                "/ui/webhooks",
+                CHANGE,
+                &[("action", "webhook-new")],
+                &[
+                    ("url", "https://hooks.example/new"),
+                    ("event", "flag.killed"),
+                    ("event", "device.flag_reverted"),
+                ],
+                "create_webhook",
+                json!({
+                    "url": "https://hooks.example",
+                    "events": ["flag.killed", "device.flag_reverted"],
+                }),
+            ),
+        ),
+        (
+            "PUT /v1/webhooks/{id}",
+            to(
+                "/ui/webhooks",
+                CHANGE,
+                &[("action", "webhook-set"), ("id", "1")],
+                &[
+                    ("url", "https://hooks.example/b"),
+                    ("event", "flag.created"),
+                ],
+                "set_webhook",
+                json!({"id": 1, "events": ["flag.created"]}),
+            ),
+        ),
+        (
+            "DELETE /v1/webhooks/{id}",
+            to(
+                "/ui/webhooks",
+                CHANGE,
+                &[("action", "webhook-remove"), ("id", "1")],
+                &[],
+                "delete_webhook",
+                json!({"id": 1}),
+            ),
+        ),
     ]
 }
 
 impl Ui {
     /// The fleet, with what each UI action needs to act on: `dark-mode` killed, `new-radio`
-    /// reverted on "d1", the key "bob" (2), the role "spare" and the team "radio" (1).
+    /// reverted on "d1", the key "bob" (2), the role "spare", the team "radio" (1) and a
+    /// webhook (1).
     async fn everything() -> Self {
         let ui = Self::new().await;
         ui.fleet().await;
@@ -1807,7 +1859,14 @@ impl Ui {
         .await;
         ui.api(Method::POST, "/v1/teams", Some(json!({"name": "radio"})))
             .await;
+        ui.webhook("https://hooks.example/a").await;
         ui
+    }
+
+    /// Registers a webhook for new flags.
+    async fn webhook(&self, url: &str) {
+        let body = json!({"url": url, "events": ["flag.created"]});
+        self.api(Method::POST, "/v1/webhooks", Some(body)).await;
     }
 
     async fn install_admin(&self, person: i64) {
@@ -2026,6 +2085,8 @@ async fn each_ui_action_is_refused_for_a_role_without_the_permission() {
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "{route}");
         let needed = if of_the_install(route) {
             "this needs an install admin"
+        } else if route.contains("/v1/webhooks") {
+            "this needs the admin role"
         } else {
             "this needs the permission"
         };
@@ -2897,4 +2958,119 @@ async fn a_percentage_by_a_role_that_cannot_read_devices_is_confirmed_without_a_
     let page = ui.get("/ui/flags", &[&cookie]).await;
     contains(&page, "30%");
     assert!(!page.body.contains("devices in)"), "{}", page.body);
+}
+
+// Webhooks: IOF-216, IOF-220, IOF-240. See design/webhooks/v1.md.
+
+#[tokio::test]
+async fn a_new_webhooks_secret_is_shown_once_on_the_page_that_registers_it() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let made = ui
+        .post_change(
+            &cookie,
+            "action=webhook-new&url=https%3A%2F%2Fhooks.example%2Fa&event=flag.killed&confirmed=yes",
+        )
+        .await;
+    let listed = ui.get("/ui/webhooks", &[&cookie]).await;
+
+    assert_eq!(made.status, StatusCode::OK, "{}", made.body);
+    assert_eq!(made.headers[header::CACHE_CONTROL], "no-store");
+    contains(&made, "<code>whsec_");
+    contains(&listed, "https://hooks.example/a");
+    contains(&listed, "href=\"/ui/webhooks/1\"");
+    assert!(!listed.body.contains("whsec_"), "{}", listed.body);
+}
+
+#[tokio::test]
+async fn an_endpoints_page_shows_what_was_delivered_and_why_one_failed() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    // Nothing listens on port 1.
+    ui.webhook("https://127.0.0.1:1/hook").await;
+    // A receiver that takes it. It is local, so http, as a server that allows it registers.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let receiver = format!("http://{}/up", listener.local_addr().unwrap());
+    let routes = Router::new().route("/up", axum::routing::post(|| async {}));
+    tokio::spawn(async move { axum::serve(listener, routes).await });
+    let mut connection = ui.pool.acquire().await.unwrap();
+    iof_server::webhooks::create(
+        &mut connection,
+        "default",
+        &receiver,
+        &["flag.created".to_owned()],
+        iof_server::webhooks::Registration { allow_http: true },
+        START,
+    )
+    .await
+    .unwrap();
+    drop(connection);
+    ui.api(Method::POST, "/v1/flags", Some(json!({"name": "new-led"})))
+        .await;
+    let waiting = ui.get("/ui/webhooks/1", &[&cookie]).await;
+    let config = iof_server::config::Webhooks {
+        timeout: Duration::from_secs(5),
+        attempts: 1,
+        first_retry: Duration::from_secs(1),
+        keep: Duration::from_secs(3600),
+        allow_http: true,
+    };
+    let clock = ui.clock.clone();
+    let dispatcher = iof_server::webhooks::delivery::Dispatcher::new(
+        ui.pool.clone(),
+        config,
+        Arc::new(move || clock.load(Ordering::SeqCst)),
+    )
+    .unwrap();
+    Arc::new(dispatcher).deliver_due().await;
+
+    let failed = ui.get("/ui/webhooks/1", &[&cookie]).await;
+    let delivered = ui.get("/ui/webhooks/2", &[&cookie]).await;
+    let unknown = ui.get("/ui/webhooks/9", &[&cookie]).await;
+
+    contains(&waiting, "flag.created");
+    contains(&waiting, "<td>pending</td><td>0</td>");
+    contains(&failed, "<td>failed</td><td>1</td>");
+    contains(&failed, "cannot reach the receiver");
+    contains(&delivered, "<td>delivered</td><td>1</td>");
+    contains(&delivered, "<td>200</td>");
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    contains(&unknown, "no webhook has the ID 9");
+}
+
+#[tokio::test]
+async fn only_an_admin_for_every_device_is_shown_webhooks() {
+    let ui = Ui::new().await;
+    ui.webhook("https://hooks.example/a").await;
+    let (_, admin) = ui.signed_in("Ada", "iof-admins").await;
+    let (_, operator) = ui.signed_in("Ola", "iof-ops").await;
+
+    let shown = ui.get("/ui/flags", &[&admin]).await;
+    let hidden = ui.get("/ui/flags", &[&operator]).await;
+    let listed = ui.get("/ui/webhooks", &[&operator]).await;
+    let deliveries = ui.get("/ui/webhooks/1", &[&operator]).await;
+
+    contains(&shown, "href=\"/ui/webhooks\"");
+    assert!(!hidden.body.contains("/ui/webhooks"), "{}", hidden.body);
+    for page in [listed, deliveries] {
+        assert_eq!(page.status, StatusCode::FORBIDDEN);
+        contains(&page, "this needs the admin role");
+        assert!(!page.body.contains("hooks.example"), "{}", page.body);
+    }
+}
+
+#[tokio::test]
+async fn with_webhooks_off_the_page_says_so_and_offers_only_removal() {
+    let mut ui = Ui::new().await;
+    ui.webhook("https://hooks.example/a").await;
+    ui.webhooks_off = true;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let page = ui.get("/ui/webhooks", &[&cookie]).await;
+
+    contains(&page, "Webhooks are off on this server");
+    contains(&page, "value=\"webhook-remove\"");
+    assert!(!page.body.contains("webhook-new"), "{}", page.body);
+    assert!(!page.body.contains("webhook-set"), "{}", page.body);
 }
