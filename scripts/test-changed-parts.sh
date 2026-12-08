@@ -224,6 +224,34 @@ expect push "$every" "$(cd "$work/origin" && "$script" "")"
 # No change: no part runs.
 expect no-change "" "$(cd "$work/origin" && "$script" "$base")"
 
+# --outputs prints what CI's first job hands the others: the parts, those of them the Check
+# job runs, and the other jobs that have a part to run (scripts/checks/<part>/job).
+# output <name> <outputs>: the words of one line of them, one per line.
+output() { sed -n "s/^$1=//p" <<<"$2" | tr ' ' '\n'; }
+# has <case> <line> <outputs> <word>...: that line holds each word.
+has() {
+  local word
+  for word in "${@:4}"; do
+    grep -qx -- "$word" <<<"$(output "$2" "$3")" || expect "$1" "$word in $2" "$3"
+  done
+}
+git clone -q "$work/origin" "$work/outputs"
+mkdir -p "$work/outputs/site/blog" && echo post >"$work/outputs/site/blog/new.md"
+commit "$work/outputs"
+expect outputs-post $'parts=docs site\ncheck=docs\njobs=site' \
+  "$(cd "$work/outputs" && "$script" --outputs "$base")"
+mkdir -p "$work/outputs/agent/core/src" && echo code >"$work/outputs/agent/core/src/iof.c"
+commit "$work/outputs"
+got="$(cd "$work/outputs" && "$script" --outputs "$base")"
+has outputs-agent-core jobs "$got" rust-agent nuttx-sample zephyr esp-idf end-to-end fuzz site
+has outputs-agent-core check "$got" docs core
+got="$(cd "$work/origin" && "$script" --outputs "")"
+expect outputs-push-jobs "end-to-end esp-idf fuzz image nuttx-sample rust-agent site ui zephyr" \
+  "$(output jobs "$got" | LC_ALL=C sort | paste -sd' ')"
+has outputs-push check "$got" docs server leshan
+has outputs-push parts "$got" docs server zephyr quickstart
+expect outputs-no-change $'parts=\ncheck=\njobs=' "$(cd "$work/origin" && "$script" --outputs "$base")"
+
 # A shallow clone, as CI's checkout makes, fetches the base it lacks.
 git -C "$work/origin" config uploadpack.allowAnySHA1InWant true
 git -C "$work/origin" -c user.name=t -c user.email=t@t commit -q --allow-empty -m next
@@ -239,18 +267,69 @@ status=0
 (cd "$work/shallow" && "$script" 0000000000000000000000000000000000000001 >/dev/null 2>&1) || status=$?
 expect unknown-base 2 "$status"
 
-# A part whose directory names a job is one the Check job leaves to that job, which must be
-# in a workflow and test for the part. A part with no run script is always another's.
+# The workflows take which job runs which part from those outputs.
+# job_block <job> [workflow]: that job's lines in the workflow, or in the first that has it.
+job_block() {
+  local files=(.github/workflows/*.yml)
+  [ -z "${2:-}" ] || files=("$2")
+  awk -v head="  $1:" '$0 == head { on = 1; print; next } on && /^(  )?[^ #]/ { exit } on' \
+    "${files[@]}"
+}
+# in_job <job> <text>: the job's lines hold the text.
+in_job() {
+  grep -qF -- "$2" <<<"$(job_block "$1")" || expect "job $1" "$2" "$(job_block "$1")"
+}
 for dir in scripts/checks/*/; do
   part="$(basename "$dir")"
-  if [ -f "$dir/job" ]; then
-    job="$(cat "$dir/job")"
-    grep -qx "  $job:" .github/workflows/*.yml || expect "job of $part" "a job '$job' in a workflow" "none"
-    grep -qF "' $part '" .github/workflows/*.yml || expect "job of $part" "a step that runs for '$part'" "none"
-  else
+  if [ ! -f "$dir/job" ]; then
+    # A part with no run script is another workflow's, so it must name its job.
     [ -f "$dir/run" ] || expect "job of $part" "a job file, as it has no run script" "none"
+    continue
+  fi
+  job="$(cat "$dir/job")"
+  in_job "$job" "contains(format(' {0} ', needs.changed.outputs.jobs), ' $job ')"
+  [ ! -f "$dir/run" ] || in_job "$job" "scripts/check.sh $part"
+  # A job of more than one part runs the steps of each only when it changed.
+  if [ "$(cat scripts/checks/*/job | grep -cx "$job")" -gt 1 ]; then
+    in_job "$job" "contains(format(' {0} ', needs.changed.outputs.parts), ' $part ')"
   fi
 done
+# The Earlier connectors job runs a part the Check job runs too, so no job file names it.
+in_job earlier-connectors "contains(format(' {0} ', needs.changed.outputs.parts), ' earlier-connectors ')"
+for job in check rust-agent nuttx-sample zephyr esp-idf end-to-end earlier-connectors image fuzz site ui; do
+  in_job "$job" "needs: changed"
+done
+# Check is required on main, and a skipped job counts as passing: it must run, and fail,
+# when the parts could not be worked out.
+in_job check '!cancelled()'
+in_job check "needs.changed.result != 'success'"
+
+# Each output reaches the jobs under its own name. A name lost on the way reads as empty,
+# which skips every job that asks for it and leaves Check passing with nothing checked.
+first=.github/workflows/changed-parts.yml
+in_job changed 'BASE: ${{ github.event.pull_request.base.sha }}'
+in_job changed 'id: changed'
+in_job changed 'outputs="$(scripts/changed-parts.sh --outputs "$BASE")"'
+in_job changed 'echo "$outputs" >>"$GITHUB_OUTPUT"'
+expect step-to-job-outputs 'parts: ${{ steps.changed.outputs.parts }}
+check: ${{ steps.changed.outputs.check }}
+jobs: ${{ steps.changed.outputs.jobs }}' \
+  "$(job_block changed "$first" | sed -nE 's/^      ((parts|check|jobs): .*)/\1/p')"
+expect job-to-workflow-outputs 'parts: ${{ jobs.changed.outputs.parts }}
+check: ${{ jobs.changed.outputs.check }}
+jobs: ${{ jobs.changed.outputs.jobs }}' \
+  "$(awk '/^      [a-z]+:$/ { name = $1 } sub(/^        value: /, "") { print name, $0 }' "$first")"
+for workflow in $(grep -l 'needs\.changed\.' .github/workflows/*.yml); do
+  expect "changed job of $workflow" 'uses: ./.github/workflows/changed-parts.yml' \
+    "$(job_block changed "$workflow" | sed -n 's/^    \(uses: .*\)/\1/p')"
+done
+expect outputs-read $'check\njobs\nparts' \
+  "$(grep -ohE 'needs\.changed\.outputs\.[A-Za-z0-9_-]+' .github/workflows/*.yml |
+    cut -d. -f4 | LC_ALL=C sort -u)"
+expect check-step-condition "if: needs.changed.outputs.check != ''" \
+  "$(job_block check | sed -n '/^      - name: Check$/{n;s/^ *//p;}')"
+in_job check 'PARTS: ${{ needs.changed.outputs.check }}'
+in_job check 'scripts/check.sh "${parts[@]}"'
 
 # The Check job sets an IOF_*_CHECKED_ELSEWHERE variable only for a part it still runs in
 # part, and only one that a part's run script reads.

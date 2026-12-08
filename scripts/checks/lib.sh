@@ -9,7 +9,8 @@
 #                a changed file's path from the repository's root; # starts a comment line
 #   run          what it runs: a bash script, run from the repository's root. A part with
 #                none is another workflow's, which check.sh does not have.
-#   job          only when a CI job of its own runs it instead of the Check job: its name
+#   job          only when a CI job of its own runs it instead of the Check job: that job's
+#                id in its workflow, which CI skips when none of its parts is to run
 #
 # A sample declares which parts read it in a file of its own,
 # samples/<platform>/<name>/check-paths, so that adding a sample edits no part: one part and

@@ -13,7 +13,12 @@
 # files included, so a change not yet committed counts too: .nightshift/check runs the
 # parts it prints for the work in progress.
 #
-#   scripts/changed-parts.sh [--worktree] [base commit]
+# With --outputs it prints instead the three step outputs CI's jobs are chosen by
+# (.github/workflows/changed-parts.yml), each a list separated by spaces: `parts`, the parts
+# above; `check`, those the Check job runs; and `jobs`, the other jobs that have a part to run,
+# as the parts' job files name them.
+#
+#   scripts/changed-parts.sh [--worktree | --outputs] [base commit]
 #
 # Exits 0 when it prints the parts, 2 when it cannot read the changes, or a part or a
 # sample's check-paths is badly declared.
@@ -21,11 +26,11 @@ set -euo pipefail
 checks="$(dirname "$0")/checks"
 # shellcheck source=scripts/checks/lib.sh
 . "$checks/lib.sh"
-worktree=false
-if [ "${1:-}" = --worktree ]; then
-  worktree=true
-  shift
-fi
+worktree=false outputs=false
+case "${1:-}" in
+  --worktree) worktree=true; shift ;;
+  --outputs) outputs=true; shift ;;
+esac
 base="${1:-}"
 
 declared="$(parts_in "$checks")"
@@ -62,7 +67,24 @@ for list in "$root"/samples/*/*/check-paths; do
   done <"$list"
 done
 
-every() { printf '%s\n' "${parts[@]}"; exit 0; }
+# print_parts <part>...: the parts to run, as asked for.
+print_parts() {
+  if ! "$outputs"; then
+    [ $# -eq 0 ] || printf '%s\n' "$@"
+    return
+  fi
+  local part job check="" jobs=""
+  for part; do
+    if [ -f "$checks/$part/job" ]; then
+      job="$(cat "$checks/$part/job")"
+      [[ " $jobs " == *" $job "* ]] || jobs+=" $job"
+    else
+      check+=" $part"
+    fi
+  done
+  printf 'parts=%s\ncheck=%s\njobs=%s\n' "$*" "${check# }" "${jobs# }"
+}
+every() { print_parts "${parts[@]}"; exit 0; }
 [ -n "$base" ] || every
 
 if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
@@ -114,6 +136,8 @@ while IFS= read -r file; do
   "$listed" || every
 done <<<"$changed"
 
+selected=()
 for part in "${parts[@]}"; do
-  if [ -n "${run[$part]:-}" ]; then echo "$part"; fi
+  [ -z "${run[$part]:-}" ] || selected+=("$part")
 done
+print_parts "${selected[@]}"

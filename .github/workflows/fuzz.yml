@@ -5,6 +5,7 @@ name: Fuzz
 # each for FUZZ_SECONDS. A crash, a sanitizer finding or a hang fails the job, and the
 # input that caused it is uploaded as an artifact.
 
+# The job is skipped unless a file the fuzz part reads changed (changed-parts.yml).
 # Release-please's release change request runs no fuzzing, as check.yml says.
 
 on:
@@ -24,9 +25,15 @@ env:
   FUZZ_SECONDS: 120
 
 jobs:
+  changed:
+    name: Changed parts
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    uses: ./.github/workflows/changed-parts.yml
+
   fuzz:
     name: Fuzz (${{ matrix.target }})
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' fuzz ')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     strategy:
@@ -35,32 +42,19 @@ jobs:
         target: [envelope, payload]
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # The parts of the checks this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
-      # reports, so the job can be required.
-      - name: Changed parts
-        id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          parts="$(scripts/changed-parts.sh "$BASE")"
-          echo "Parts to check: ${parts//$'\n'/ }"
-          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       # clang-18 comes with the ubuntu-24.04 image; libFuzzer and the sanitizer runtimes
       # are in libclang-rt-18-dev, which clang-18 only recommends.
       - name: Install libFuzzer
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' fuzz ')
         timeout-minutes: 12
         run: scripts/apt-install.sh libclang-rt-18-dev
       - name: Fuzz
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' fuzz ')
         env:
           CC: clang-18
           TARGET: ${{ matrix.target }}
         run: scripts/fuzz.sh "$TARGET" "$FUZZ_SECONDS" "$RUNNER_TEMP/crashes"
       # Commit an input found here under agent/fuzz/regressions/<target> with its fix.
       - name: Upload the failing input
-        if: failure() && contains(format(' {0} ', steps.changed.outputs.parts), ' fuzz ')
+        if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: fuzz-${{ matrix.target }}-crash
