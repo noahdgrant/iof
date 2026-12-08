@@ -17,6 +17,8 @@ scripts/check-sorted-lists.sh --paths scripts/checks/*/paths samples/*/*/check-p
 # run the other skills' evals.
 python3 scripts/check-skills.py
 scripts/test-check-skills.sh
+# The README's recording can still be made from the quickstart's commands.
+scripts/test-quickstart-tape.sh
 # How scripts/doc-links.py finds the documents and their links.
 scripts/test-doc-links.sh
 # The reader scripts/test-guides.sh follows the guides with, which needs no Docker.

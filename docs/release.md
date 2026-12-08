@@ -52,3 +52,15 @@ The packages are published to crates.io with the `CARGO_REGISTRY_TOKEN` secret, 
 ## A release by hand
 
 Pushing a `v*` tag still releases as before: its own run of the `Release` workflow makes the release, if none exists, and runs the same steps. A release that exists for the tag stays a draft or public as it is. Its packages are not published to crates.io; run the `Release` workflow by hand with the tag and `publish` ticked to publish them and the release. release-please then takes that release as the latest. Set the manifests and `.release-please-manifest.json` to the tag's version first, or `scripts/check-release-version.py` and the next release change request will disagree with it.
+
+## Re-record the README's recording
+
+The README shows a recording of the [quickstart](quickstart.md), `docs/assets/quickstart.gif`. Record it again after a change to a command in the quickstart, or to what `iof` or the sample prints, and look over those before you merge a release change request. A release makes no recording of its own.
+
+```sh
+scripts/record-quickstart.sh
+```
+
+It needs what the quickstart needs, `python3`, and Docker's socket at `/var/run/docker.sock`. Open the GIF to check it, then commit it.
+
+The script starts a fresh quickstart under a Compose project of its own, and records it with [VHS](https://github.com/charmbracelet/vhs): the device's log above, and below it the quickstart's `iof` commands up to the device's report. `scripts/quickstart-tape.py` takes the commands from the quickstart, and what to wait for from its `guide-test` markers, so a changed command needs no change to the script. The one thing it adds is a `grep` after `iof device show`, which keeps the report to the lines the quickstart points at. If a step does not show what the quickstart says, the script fails and leaves the recording as it was.
