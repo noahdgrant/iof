@@ -53,6 +53,17 @@ repo
 printf '[Old](requirements/iof/v1.md)\n' >>"$work/repo/README.md"
 check 'the README links a version not approved' fail 'README.md: links requirements/iof/v1.md, whose Status is not Approved'
 
+repo
+printf '| Status | Approved |\n' >>"$work/repo/design/x/v1.md"
+printf '| Status | Approved |\n' >"$work/repo/design/x/v2.md"
+check 'a design with two approved versions' fail 'design/x: more than one version is Approved: v1.md, v2.md'
+
+repo
+mkdir -p "$work/repo/design/rust"
+printf '| Status | Approved |\n' >"$work/repo/design/rust/v1.md"
+printf '| Status | Approved |\n' >"$work/repo/design/rust/v1.1.md"
+check 'an approved version that only adds to another' pass 'documents agree: 2 requirements, 6 documents'
+
 python3 scripts/check-docs.py >"$work/out" 2>&1 || { echo 'the repository:'; cat "$work/out"; failures=$((failures + 1)); }
 
 if [ "$failures" -ne 0 ]; then

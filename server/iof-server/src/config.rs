@@ -3,6 +3,7 @@
 //! Every key the design names is read here as its feature arrives. A value whose wrong
 //! default would be unsafe has no default, so a file without it is refused.
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::num::NonZeroU64;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,8 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::keys::DEFAULT_PROJECT;
+use crate::projects;
 use crate::roles::Role;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -29,8 +32,11 @@ pub struct Config {
     pub rate_limit: RateLimit,
     /// HTTPS, or plain HTTP when the operator switched it on.
     pub transport: Transport,
-    /// What signs flag sets. The operator chooses; there is no default.
+    /// What signs the default project's flag sets. The operator chooses; there is no default.
     pub signer: SignerConfig,
+    /// What signs each other project's flag sets, from its `[projects.<name>.signer]` table.
+    /// A project with none gets no new sets, since no two projects share a key (IOF-190).
+    pub project_signers: BTreeMap<String, SignerConfig>,
     /// Lifting a kill keeps the flag's settings when `true`. By default it deletes them,
     /// so the flag stays off until an operator sets it again (IOF-71, IOF-72).
     pub restore_on_lift: bool,
@@ -61,8 +67,8 @@ pub struct Oidc {
 }
 
 /// One `[[oidc.map]]` entry: a person in the provider's group `provider_group` gets `role`,
-/// built in or custom, limited to `groups` when it is given and to the flags they own when
-/// `own_flags` is true.
+/// built in or custom, in one project, limited to `groups` when it is given and to the
+/// flags they own when `own_flags` is true.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Mapping {
@@ -72,6 +78,22 @@ pub struct Mapping {
     pub groups: Option<Vec<String>>,
     #[serde(default)]
     pub own_flags: bool,
+    /// The project the entry gives access in; the default one when left out.
+    #[serde(default)]
+    pub project: Option<String>,
+}
+
+impl Mapping {
+    pub fn project(&self) -> &str {
+        self.project.as_deref().unwrap_or(DEFAULT_PROJECT)
+    }
+}
+
+/// A `[projects.<name>]` table.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProjectTable {
+    signer: SignerConfig,
 }
 
 /// The `[signer]` table: a key file or a signing service.
@@ -123,6 +145,8 @@ struct File {
     #[serde(default)]
     restore_on_lift: bool,
     signer: SignerConfig,
+    #[serde(default)]
+    projects: BTreeMap<String, ProjectTable>,
     oidc: Option<Oidc>,
 }
 
@@ -155,6 +179,20 @@ impl Config {
             check_oidc(oidc, transport == Transport::Http)
                 .map_err(|why| format!("{path}: {why}"))?;
         }
+        for name in file.projects.keys() {
+            if name == DEFAULT_PROJECT {
+                return Err(format!(
+                    "{path} has [projects.{DEFAULT_PROJECT}.signer]: the default project signs \
+                     with [signer]"
+                ));
+            }
+            if !projects::valid_name(name) {
+                return Err(format!(
+                    "{path}: {}",
+                    projects::Error::BadName(name.clone())
+                ));
+            }
+        }
         Ok(Self {
             listen: file.listen,
             database: file.database,
@@ -166,6 +204,11 @@ impl Config {
             },
             transport,
             signer: file.signer,
+            project_signers: file
+                .projects
+                .into_iter()
+                .map(|(name, table)| (name, table.signer))
+                .collect(),
             restore_on_lift: file.restore_on_lift,
             oidc: file.oidc,
         })
@@ -205,6 +248,17 @@ fn check_oidc(oidc: &Oidc, plain_http: bool) -> Result<(), String> {
             "an [[oidc.map]] entry's groups needs at least one; leave it out for every device"
                 .to_owned(),
         );
+    }
+    if let Some(name) = oidc
+        .map
+        .iter()
+        .map(Mapping::project)
+        .find(|name| !projects::valid_name(name))
+    {
+        return Err(format!(
+            "an [[oidc.map]] entry: {}",
+            projects::Error::BadName(name.to_owned())
+        ));
     }
     Ok(())
 }

@@ -195,7 +195,7 @@ iof flag new new-greeting
 iof flag set new-greeting on
 ```
 
-The device gets the change at its [next check-in](../../design/server/v1.2.md#what-happens-at-a-check-in). A sleeping device gets it when it wakes. Then see what the device says:
+The device gets the change at its [next check-in](../../design/server/v1.3.md#what-happens-at-a-check-in). A sleeping device gets it when it wakes. Then see what the device says:
 
 ```sh
 iof device list
@@ -204,7 +204,7 @@ iof device show <the ID iof device list printed>
 
 Once the firmware has confirmed it, `new-greeting` shows `"state": "confirmed"` and `"pending": false`.
 
-`iof flag set` also takes `--device` or `--group`. `iof flag kill new-greeting` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, kills and reverts combine](../../design/server/v1.2.md#resolving-a-devices-flags).
+`iof flag set` also takes `--device` or `--group`. `iof flag kill new-greeting` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, kills and reverts combine](../../design/server/v1.3.md#resolving-a-devices-flags).
 
 ## What it costs in flash and RAM
 

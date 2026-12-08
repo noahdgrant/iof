@@ -6,7 +6,8 @@
 # End to end, an operator turns the flag new-greeting on and then off: the program's
 # greeting changes each time, and IoF shows the flag confirmed, then off, with nothing
 # pending. Stopped by SIGTERM and started again with no connector, the program still runs
-# the flag on. Then the program's other ways to run: on a port it is given, which it keeps
+# the flag on. Checking in to a project that signs with another key, it refuses the set
+# (IOF-193). Then the program's other ways to run: on a port it is given, which it keeps
 # running without once the port is gone; with a state directory it can't use, where every
 # flag reads off; with a clean stop it can't record; and with arguments or a port it can't
 # run with.
@@ -115,6 +116,53 @@ start_sample restarted
 step "the flag did not stay on across a restart" greets "$run/restarted.log" "$new"
 stop "$sample_pid" 0
 echo "PASS restart: stopped by SIGTERM, the program starts again with the flag on"
+
+# A set signed with another project's key (IOF-193). The program holds the default
+# project's key, and the project lab signs with a key of its own, so a program that checks
+# in to lab refuses what IoF sends it.
+stop_all
+other="$out/run/other-project"
+mkdir "$other"
+start_server "$other"
+stop_all
+cp protocol/vectors/keys/key-2-private.pem "$other/lab-signing-key.pem"
+chmod 600 "$other/lab-signing-key.pem"
+cat >>"$other/iof.toml" <<EOF
+
+[projects.lab.signer]
+kind = "file"
+path = "$other/lab-signing-key.pem"
+key_id = 1
+EOF
+"$iof_server" serve "$other/iof.toml" >/dev/null 2>"$other/iof-server.log" &
+pids+=($!)
+wait_for "$other/iof-server.log" serving "$!"
+# The key `iof-server init` made is an install admin's, so it works in every project.
+"$iof" project new lab >/dev/null
+lab_key="$("$iof" --project lab key new serial connector |
+  python3 -I -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
+"$iof" --project lab flag new new-greeting >/dev/null
+"$iof" --project lab flag set new-greeting on >/dev/null
+"$sample" --pty linux-1 "$other/state" "$other/retained" "$other/tty" >"$other/sample.log" 2>&1 &
+sample_pid=$!
+pids+=("$sample_pid")
+wait_for "$other/sample.log" 'the link is ready' "$sample_pid"
+IOF_CONNECTOR_KEY="$lab_key" python3 connectors/serial-example/serial_connector.py \
+  --port "$other/tty" --baud 115200 --iof-url "$IOF_SERVER" --retry-ms 100 \
+  --retry-max-ms 1000 --timeout-ms 5000 --max-payload-bytes 512 >"$other/connector.log" 2>&1 &
+pids+=($!)
+# refused_signature: whether IoF holds a report that refused a set for its signature.
+refused_signature() {
+  "$iof" --project lab device show linux-1 2>/dev/null | python3 -I -c '
+import json, sys
+text = sys.stdin.read()
+refusal = json.loads(text)["refusal"] if text else None
+sys.exit(0 if refusal and refusal["reason"] == "signature" else 1)'
+}
+step "the device did not refuse a set signed with another project's key" refused_signature
+greets "$other/sample.log" "$old" || fail "a set signed with another project's key was applied"
+stop "$sample_pid" 0
+echo "PASS projects: a device refuses a set signed with another project's key"
 
 # A port the program is given: a pseudo terminal this reads the first frame of, then closes.
 python3 -I - "$sample" "$out" <<'PY' || fail "the program did not run on a port it was given"

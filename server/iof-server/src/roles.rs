@@ -1,6 +1,6 @@
 //! Permissions, roles and the two limits on a caller (IOF-68, IOF-158 to IOF-162, IOF-171
 //! to IOF-175): what a caller may do, for which devices and on which flags. See
-//! `design/roles/v1.1.md`, "Permissions and roles", "Each route" and "Refusals".
+//! `design/roles/v1.2.md`, "Permissions and roles", "Each route" and "Refusals".
 //!
 //! Each check returns the refusal sentence, which names what was needed and what the
 //! caller has. A check of a permission or a group runs before the route reads what it
@@ -52,7 +52,6 @@ permissions! {
     PeopleManage => "people.manage",
     RolesManage => "roles.manage",
     TeamsManage => "teams.manage",
-    SettingsManage => "settings.manage",
 }
 
 /// A role's name: one of the three built in, or a custom role an admin made.
@@ -167,8 +166,9 @@ pub struct Listed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     EmptyName,
-    /// A custom role would be named `connector`, which `iof key new` reads as a kind.
-    ReservedName,
+    /// A custom role would be named `connector` or `install-admin`, which `iof key new`
+    /// reads as a kind.
+    ReservedName(String),
     NameInUse(String),
     BuiltIn(String),
     NotFound(String),
@@ -191,7 +191,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::EmptyName => f.write_str("a role needs a name"),
-            Error::ReservedName => f.write_str("\"connector\" is a kind of key, not a role"),
+            Error::ReservedName(name) => write!(f, "\"{name}\" is a kind of key, not a role"),
             Error::NameInUse(name) => write!(f, "a role named \"{name}\" already exists"),
             Error::BuiltIn(name) => write!(
                 f,
@@ -245,25 +245,29 @@ fn parse_permissions(text: &str) -> Vec<Permission> {
         .collect()
 }
 
-/// The role's permissions, or `None` when no role has its name.
+/// The role's permissions in `project`, or `None` when no role of it has the name.
 pub async fn permissions_of(
     connection: &mut SqliteConnection,
+    project: &str,
     role: &Role,
 ) -> Result<Option<Vec<Permission>>, sqlx::Error> {
     if let Some(permissions) = role.built_in_permissions() {
         return Ok(Some(permissions));
     }
-    let stored: Option<String> = sqlx::query_scalar("SELECT permissions FROM roles WHERE name = ?")
-        .bind(role.as_str())
-        .fetch_optional(connection)
-        .await?;
+    let stored: Option<String> =
+        sqlx::query_scalar("SELECT permissions FROM roles WHERE project = ? AND name = ?")
+            .bind(project)
+            .bind(role.as_str())
+            .fetch_optional(connection)
+            .await?;
     Ok(stored.map(|text| parse_permissions(&text)))
 }
 
-/// Every role: the built-in ones, then the custom ones by name.
-pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Listed>, Error> {
+/// Every role of `project`: the built-in ones, then its custom ones by name.
+pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Vec<Listed>, Error> {
     let custom: Vec<(String, String)> =
-        sqlx::query_as("SELECT name, permissions FROM roles ORDER BY name")
+        sqlx::query_as("SELECT name, permissions FROM roles WHERE project = ? ORDER BY name")
+            .bind(project)
             .fetch_all(connection)
             .await
             .map_err(database)?;
@@ -280,9 +284,10 @@ pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Listed>, Erro
     Ok(built_in.chain(custom).collect())
 }
 
-/// Makes a custom role and returns it. `now` is Unix milliseconds.
+/// Makes a custom role of `project` and returns it. `now` is Unix milliseconds.
 pub async fn create(
     connection: &mut SqliteConnection,
+    project: &str,
     name: &str,
     permissions: &[Permission],
     now: i64,
@@ -290,17 +295,18 @@ pub async fn create(
     if name.trim().is_empty() {
         return Err(Error::EmptyName);
     }
-    if name == "connector" {
-        return Err(Error::ReservedName);
+    if name == "connector" || name == "install-admin" {
+        return Err(Error::ReservedName(name.to_owned()));
     }
     if Role::from(name.to_owned()).built_in_permissions().is_some() {
         return Err(Error::NameInUse(name.to_owned()));
     }
     let permissions = stored(permissions);
-    sqlx::query("INSERT INTO roles (name, permissions, created_at) VALUES (?, ?, ?)")
+    sqlx::query("INSERT INTO roles (name, permissions, created_at, project) VALUES (?, ?, ?, ?)")
         .bind(name)
         .bind(serde_json::to_string(&permissions).expect("names are JSON"))
         .bind(now)
+        .bind(project)
         .execute(connection)
         .await
         .map_err(|error| match error.as_database_error() {
@@ -318,13 +324,15 @@ pub async fn create(
 /// with the role has them from its next request.
 pub async fn set(
     connection: &mut SqliteConnection,
+    project: &str,
     name: &str,
     permissions: &[Permission],
 ) -> Result<Vec<Permission>, Error> {
     custom(name)?;
     let permissions = stored(permissions);
-    let changed = sqlx::query("UPDATE roles SET permissions = ? WHERE name = ?")
+    let changed = sqlx::query("UPDATE roles SET permissions = ? WHERE project = ? AND name = ?")
         .bind(serde_json::to_string(&permissions).expect("names are JSON"))
+        .bind(project)
         .bind(name)
         .execute(connection)
         .await
@@ -342,28 +350,34 @@ fn custom(name: &str) -> Result<(), Error> {
     }
 }
 
-/// Deletes a custom role that no live key, person or `[[oidc.map]]` entry names. A revoked
-/// key can't act again, so it does not count. `mapped` is the role of each entry.
+/// Deletes a custom role of `project` that no live key, person or `[[oidc.map]]` entry
+/// names there. A revoked key can't act again, so it does not count. `mapped` is the role of
+/// each entry for the project.
 pub async fn delete(
     connection: &mut SqliteConnection,
+    project: &str,
     name: &str,
     mapped: &[Role],
 ) -> Result<(), Error> {
     custom(name)?;
     let (keys, people): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM api_keys WHERE role = ?1 AND revoked_at IS NULL),
-                (SELECT count(*) FROM people WHERE role = ?1)",
+        "SELECT (SELECT count(*) FROM api_keys
+                 WHERE role = ?1 AND project = ?2 AND revoked_at IS NULL),
+                (SELECT count(*) FROM person_access WHERE role = ?1 AND project = ?2)",
     )
     .bind(name)
+    .bind(project)
     .fetch_one(&mut *connection)
     .await
     .map_err(database)?;
     let mappings = mapped.iter().filter(|role| role.as_str() == name).count();
-    let found: Option<String> = sqlx::query_scalar("SELECT name FROM roles WHERE name = ?")
-        .bind(name)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(database)?;
+    let found: Option<String> =
+        sqlx::query_scalar("SELECT name FROM roles WHERE project = ? AND name = ?")
+            .bind(project)
+            .bind(name)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(database)?;
     if found.is_none() {
         return Err(Error::NotFound(name.to_owned()));
     }
@@ -375,7 +389,8 @@ pub async fn delete(
             mappings,
         });
     }
-    sqlx::query("DELETE FROM roles WHERE name = ?")
+    sqlx::query("DELETE FROM roles WHERE project = ? AND name = ?")
+        .bind(project)
         .bind(name)
         .execute(connection)
         .await
@@ -447,6 +462,17 @@ pub fn holds(caller: &Caller, permissions: &[Permission], to: &str) -> Result<()
     }
 }
 
+/// Refuses a caller that does not manage the install (IOF-239).
+pub fn install_admin(caller: &Caller) -> Result<(), String> {
+    if caller.install_admin {
+        return Ok(());
+    }
+    Err(format!(
+        "this needs an install admin, and {} is not one",
+        caller.called()
+    ))
+}
+
 /// Refuses a caller limited to groups.
 pub fn unlimited(caller: &Caller) -> Result<(), String> {
     match &caller.groups {
@@ -501,8 +527,9 @@ pub async fn reaches(
     };
     let held: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM group_devices
-         WHERE device_id = ? AND group_name IN (SELECT value FROM json_each(?))",
+         WHERE project = ? AND device_id = ? AND group_name IN (SELECT value FROM json_each(?))",
     )
+    .bind(&caller.project)
     .bind(device)
     .bind(serde_json::to_string(groups).expect("names are JSON"))
     .fetch_one(connection)

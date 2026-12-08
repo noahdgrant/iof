@@ -10,7 +10,7 @@ use sqlx::SqlitePool;
 use iof_client::{
     Access, ChangeLog, Client, CreatedKey, Device, DeviceFlag, Devices, Entry, Error,
     FirmwareLimit, Flag, FlagDetail, Flags, Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits,
-    ListedLimits, Member, Owner, Party, PartyKind, People, Person, Refusal, Retried, Role,
+    ListedLimits, Member, Owner, Party, PartyKind, People, Person, Project, Refusal, Retried, Role,
     RoleDetail, Roles, Scope, Setting, Settings, Team, TeamLink, Teams,
 };
 use iof_server::roles;
@@ -698,6 +698,7 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
             created_by: "alice".to_owned(),
             created_at: NOW,
             revoked_at: None,
+            install_admin: false,
         }
     );
     assert_eq!(
@@ -798,6 +799,7 @@ async fn people_lists_them_and_set_person_access_changes_one() {
                 role: Some("operator".to_owned()),
                 groups: None,
                 own_flags: false,
+                install_admin: false,
                 access_from: "iof".to_owned(),
                 first_sign_in: NOW,
                 last_sign_in: NOW,
@@ -1059,4 +1061,114 @@ async fn teams_are_made_renamed_given_members_listed_and_removed() {
 
     assert_eq!(server.client.remove_team(made.id).await, Ok(()));
     assert_eq!(server.client.teams().await, Ok(Teams { teams: vec![] }));
+}
+
+// Projects: IOF-194. See design/projects/v1.md.
+
+impl Server {
+    /// A client that holds a new install admin key named `name`.
+    async fn admin(&self, name: &str) -> String {
+        let mut connection = self.pool.acquire().await.unwrap();
+        let (_, token) = keys::create_install_admin(&mut connection, name, "test", 0)
+            .await
+            .unwrap();
+        token
+    }
+
+    async fn root(&self) -> Client {
+        client(&self.url, &self.admin("root").await)
+    }
+}
+
+#[tokio::test]
+async fn an_install_admin_creates_a_project_and_acts_in_it() {
+    let server = Server::start().await;
+    let root = server.root().await;
+    server.client.create_flag("new_ui", "").await.unwrap();
+
+    let created = root.create_project("lab").await.unwrap();
+    let lab = client(&server.url, &server.admin("lab-root").await)
+        .in_project("lab")
+        .unwrap();
+    lab.create_flag("new_ui", "").await.unwrap();
+    lab.kill_flag("new_ui").await.unwrap();
+
+    assert_eq!(
+        created,
+        Project {
+            name: "lab".to_owned(),
+            created_at: NOW,
+        }
+    );
+    let names: Vec<String> = root
+        .projects()
+        .await
+        .unwrap()
+        .projects
+        .into_iter()
+        .map(|project| project.name)
+        .collect();
+    assert_eq!(names, ["default", "lab"]);
+    assert!(lab.flags().await.unwrap().flags[0].killed.is_some());
+    assert!(
+        server.client.flags().await.unwrap().flags[0]
+            .killed
+            .is_none()
+    );
+    let log = root.install_change_log().await.unwrap();
+    assert_eq!(log.entries[0].action, "create_project");
+}
+
+#[tokio::test]
+async fn install_admins_are_made_through_the_client_and_nobody_else_may() {
+    let server = Server::start().await;
+    let root = server.root().await;
+    let ann = server.person("Ann").await;
+
+    let refused = server.client.set_install_admin(ann, true).await;
+    root.set_install_admin(ann, true).await.unwrap();
+    let made = root.create_install_key("ops").await.unwrap();
+
+    assert_eq!(
+        refused,
+        Err(Error::Forbidden(
+            "this needs an install admin, and the key \"alice\" is not one".to_owned()
+        ))
+    );
+    assert!(root.people().await.unwrap().people[0].install_admin);
+    assert!(made.install_admin);
+    assert_eq!(
+        client(&server.url, &made.key)
+            .projects()
+            .await
+            .unwrap()
+            .projects
+            .len(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_key_of_one_project_is_refused_another_through_the_client() {
+    let server = Server::start().await;
+    server.root().await.create_project("lab").await.unwrap();
+
+    let alice = client(&server.url, &server.key).in_project("lab").unwrap();
+    let read = alice.flags().await;
+    let changed = alice.create_flag("sneaky", "").await;
+
+    let refused = Error::Forbidden(
+        "this needs access to the project \"lab\", and the key \"alice\" belongs to the project \
+         \"default\""
+            .to_owned(),
+    );
+    assert_eq!(read, Err(refused.clone()));
+    assert_eq!(changed, Err(refused));
+}
+
+#[test]
+fn a_project_name_no_header_can_carry_is_refused_before_any_call() {
+    let refused = client("http://127.0.0.1:1", "key").in_project("a\nb");
+
+    assert!(matches!(refused, Err(Error::InvalidRequest(_))));
 }

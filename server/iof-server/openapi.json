@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners and the change log. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). Each operation needs a permission of the caller's role, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles/v1.1.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group or ownership the request needed."
+    "description": "Projects, flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects/v1.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles/v1.2.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
   },
   "security": [
     {
@@ -117,8 +117,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       },
       "get": {
         "operationId": "listFlags",
@@ -165,8 +180,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       }
     },
     "/v1/flags/{name}": {
@@ -182,6 +212,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -235,6 +268,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -307,6 +343,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -388,6 +427,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -469,6 +511,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -542,6 +587,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -593,6 +641,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -655,6 +706,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -812,8 +866,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       },
       "get": {
         "operationId": "listGroups",
@@ -860,8 +929,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       }
     },
     "/v1/groups/{group}/devices": {
@@ -877,6 +961,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -994,8 +1081,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       }
     },
     "/v1/devices/{id}": {
@@ -1011,6 +1113,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -1069,6 +1174,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -1121,6 +1229,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -1200,6 +1311,10 @@
                   "own_flags": {
                     "type": "boolean",
                     "description": "Limit an operator key to the flags it owns. Leave out for every flag"
+                  },
+                  "install_admin": {
+                    "type": "boolean",
+                    "description": "Make an install admin key, as an install admin: an operator key with the admin role in every project and no limits"
                   }
                 },
                 "additionalProperties": false
@@ -1268,7 +1383,12 @@
               }
             }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       },
       "get": {
         "operationId": "listKeys",
@@ -1314,8 +1434,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       }
     },
     "/v1/keys/{id}": {
@@ -1331,6 +1466,9 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -1425,8 +1563,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       }
     },
     "/v1/keys/{id}/access": {
@@ -1442,6 +1595,9 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -1518,6 +1674,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The key is an install admin key, whose access can't be changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1567,8 +1733,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       }
     },
     "/v1/people/{id}/access": {
@@ -1584,6 +1765,9 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -1660,6 +1844,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The person is an install admin, who has the admin role in every project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1709,8 +1903,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       },
       "post": {
         "operationId": "createRole",
@@ -1792,8 +2001,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       }
     },
     "/v1/roles/{name}": {
@@ -1809,6 +2033,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -1901,6 +2128,9 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -1995,6 +2225,9 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -2077,6 +2310,9 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -2171,8 +2407,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       },
       "post": {
         "operationId": "createTeam",
@@ -2254,8 +2505,23 @@
                 }
               }
             }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
-        }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
       }
     },
     "/v1/teams/{id}": {
@@ -2271,6 +2537,9 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -2368,6 +2637,9 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "responses": {
@@ -2440,6 +2712,9 @@
             "schema": {
               "type": "integer"
             }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
           }
         ],
         "requestBody": {
@@ -2500,6 +2775,267 @@
           },
           "403": {
             "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/projects": {
+      "get": {
+        "operationId": "listProjects",
+        "summary": "The projects the caller can act in",
+        "description": "Every project for an install admin, a key's own project, or those a person has a role in. The IoF-Project header is ignored.",
+        "responses": {
+          "200": {
+            "description": "The projects, ordered by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "projects"
+                  ],
+                  "properties": {
+                    "projects": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Project"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A person with a role in no project, or a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createProject",
+        "summary": "Create a project, as an install admin",
+        "description": "The IoF-Project header is ignored. The project's devices get flag sets once the server's configuration gives it a signing key.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "pattern": "^[A-Za-z0-9_-]+$"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed, or the name has other characters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A project with that name exists",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/install/change-log": {
+      "get": {
+        "operationId": "installChangeLog",
+        "summary": "Every change to the install, oldest first, as an install admin",
+        "description": "Projects created, install admin keys created and revoked, and who was made or stopped being an install admin. The IoF-Project header is ignored.",
+        "responses": {
+          "200": {
+            "description": "The log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "entries"
+                  ],
+                  "properties": {
+                    "entries": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/LogEntry"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/people/{id}/install-admin": {
+      "put": {
+        "operationId": "setInstallAdmin",
+        "summary": "Make a person an install admin, or stop them being one, as an install admin",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The person's ID",
+            "schema": {
+              "type": "integer"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "install_admin"
+                ],
+                "properties": {
+                  "install_admin": {
+                    "type": "boolean"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No person has that ID",
             "content": {
               "application/json": {
                 "schema": {
@@ -2886,6 +3422,10 @@
           },
           "key": {
             "type": "string"
+          },
+          "install_admin": {
+            "type": "boolean",
+            "description": "Present, and true, for an install admin"
           }
         }
       },
@@ -3039,6 +3579,10 @@
                 "type": "null"
               }
             ]
+          },
+          "install_admin": {
+            "type": "boolean",
+            "description": "Present, and true, for an install admin"
           }
         }
       },
@@ -3227,6 +3771,10 @@
           },
           "last_sign_in": {
             "$ref": "#/components/schemas/Time"
+          },
+          "install_admin": {
+            "type": "boolean",
+            "description": "Present, and true, for an install admin"
           }
         }
       },
@@ -3248,8 +3796,7 @@
           "keys.manage",
           "people.manage",
           "roles.manage",
-          "teams.manage",
-          "settings.manage"
+          "teams.manage"
         ]
       },
       "RoleDetail": {
@@ -3377,6 +3924,34 @@
               "$ref": "#/components/schemas/Member"
             }
           }
+        }
+      },
+      "Project": {
+        "type": "object",
+        "required": [
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Time",
+            "description": "0 for the default project"
+          }
+        }
+      }
+    },
+    "parameters": {
+      "Project": {
+        "name": "IoF-Project",
+        "in": "header",
+        "required": false,
+        "description": "The project the call acts in. Left out, the key's own project: the default one for an install admin key. A key of one project is refused every other with 403; an install admin that names a project that does not exist gets 404.",
+        "schema": {
+          "type": "string"
         }
       }
     }

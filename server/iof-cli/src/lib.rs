@@ -1,6 +1,6 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
 //! the operator API, and makes each call through the `iof-client` crate, so the command,
-//! the crate and the API can't drift: see "Operator API" in `design/server/v1.2.md` and
+//! the crate and the API can't drift: see "Operator API" in `design/server/v1.3.md` and
 //! `design/rust/v1.md`. What a command prints is the route's answer, described by the
 //! server's OpenAPI document (`iof api show`).
 
@@ -16,9 +16,11 @@ use serde_json::Value;
     about = "Turn flags on and off through an IoF server's operator API",
     after_help = "\
 Settings:
-  IOF_SERVER  The server's URL, such as https://iof.example.net (or --server)
-  IOF_KEY     An operator key. It is read only from the environment, so it never shows in a
-              process list
+  IOF_SERVER   The server's URL, such as https://iof.example.net (or --server)
+  IOF_KEY      An operator key. It is read only from the environment, so it never shows in a
+               process list
+  IOF_PROJECT  The project to act in (or --project). Without it, the key's own, which for an
+               install admin is \"default\"
 
 Output:
   A command prints the route's JSON answer on stdout, as the server's OpenAPI document
@@ -38,6 +40,10 @@ pub struct Cli {
     /// The server's URL
     #[arg(long, env = "IOF_SERVER", global = true, hide_env_values = true)]
     pub server: Option<String>,
+
+    /// The project to act in
+    #[arg(long, env = "IOF_PROJECT", global = true, hide_env_values = true)]
+    pub project: Option<String>,
 
     #[command(subcommand)]
     pub command: Noun,
@@ -66,9 +72,18 @@ pub enum Noun {
     /// List, make and remove teams, and set their members
     #[command(subcommand)]
     Team(TeamVerb),
-    /// Read the change log
+    /// Read the project's change log
     #[command(subcommand, name = "change-log")]
     ChangeLog(ChangeLogVerb),
+    /// List and create projects
+    #[command(subcommand)]
+    Project(ProjectVerb),
+    /// Make people install admins, who manage projects and who else is one
+    #[command(subcommand, name = "install-admin")]
+    InstallAdmin(InstallAdminVerb),
+    /// Read the change log of the install
+    #[command(subcommand, name = "install-log")]
+    InstallLog(InstallLogVerb),
     /// Read the operator API's OpenAPI document
     #[command(subcommand)]
     Api(ApiVerb),
@@ -238,8 +253,9 @@ pub enum KeyVerb {
     #[command(after_help = "Example:\n  iof key new bob operator --group beta --own-flags")]
     New {
         name: String,
-        /// viewer, operator, admin or a custom role of an operator key, or connector for a
-        /// key that reaches only the check-in call
+        /// viewer, operator, admin or a custom role of an operator key; connector for a key
+        /// that reaches only the check-in call; or install-admin for a key that manages the
+        /// install
         #[arg(value_name = "ROLE")]
         role: String,
         #[command(flatten)]
@@ -363,6 +379,42 @@ pub enum TeamVerb {
 pub enum ChangeLogVerb {
     /// Show every change, oldest first
     #[command(after_help = "Example:\n  iof change-log show")]
+    Show,
+}
+
+#[derive(Subcommand)]
+pub enum ProjectVerb {
+    /// List the projects you can act in
+    #[command(after_help = "Example:\n  iof project list")]
+    List,
+    /// Create a project, as an install admin
+    #[command(after_help = "Example:\n  iof project new heat-pump")]
+    New { name: String },
+}
+
+#[derive(Subcommand)]
+pub enum InstallAdminVerb {
+    /// Make a person an install admin: the admin role in every project
+    #[command(after_help = "Example:\n  iof install-admin add 2")]
+    Add {
+        /// The person's ID
+        id: i64,
+    },
+    /// Stop a person being an install admin. They keep the roles given in each project
+    #[command(after_help = "Example:\n  iof install-admin remove 2 --yes")]
+    Remove {
+        /// The person's ID
+        id: i64,
+        /// Confirm the removal
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum InstallLogVerb {
+    /// Show every change to the install, oldest first, as an install admin
+    #[command(after_help = "Example:\n  iof install-log show")]
     Show,
 }
 
@@ -554,7 +606,7 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
         },
         Noun::Key(verb) => match verb {
             KeyVerb::New { name, role, limit } => {
-                if role != "connector" {
+                if role != "connector" && role != "install-admin" {
                     let access = access(role, limit);
                     return printed(
                         client
@@ -562,7 +614,18 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
                             .await?,
                     );
                 }
-                if !limit.groups.is_empty() || limit.own_flags {
+                let limited = !limit.groups.is_empty() || limit.own_flags;
+                if role == "install-admin" {
+                    if limited {
+                        return Err(Error::CannotRun(
+                            "an install admin key has no limits, so it takes no --group or \
+                             --own-flags"
+                                .to_owned(),
+                        ));
+                    }
+                    return printed(client.create_install_key(name).await?);
+                }
+                if limited {
                     return Err(Error::CannotRun(
                         "a connector key has no role and no limits, so it takes no --group or \
                          --own-flags"
@@ -648,6 +711,22 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
             }
         },
         Noun::ChangeLog(ChangeLogVerb::Show) => printed(client.change_log().await?),
+        Noun::Project(verb) => match verb {
+            ProjectVerb::List => printed(client.projects().await?),
+            ProjectVerb::New { name } => printed(client.create_project(name).await?),
+        },
+        Noun::InstallAdmin(verb) => match verb {
+            InstallAdminVerb::Add { id } => {
+                client.set_install_admin(*id, true).await?;
+                Ok(None)
+            }
+            InstallAdminVerb::Remove { id, yes } => {
+                confirmed(*yes, format!("stops person {id} being an install admin"))?;
+                client.set_install_admin(*id, false).await?;
+                Ok(None)
+            }
+        },
+        Noun::InstallLog(InstallLogVerb::Show) => printed(client.install_change_log().await?),
         Noun::Api(ApiVerb::Show) => printed(client.openapi().await?),
     }
 }

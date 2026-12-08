@@ -11,7 +11,7 @@ use sha2::{Digest, Sha256};
 use sqlx::{Connection, SqliteConnection};
 
 use crate::config::Mapping;
-use crate::keys::{self, Caller, Holder, Kind};
+use crate::keys::{self, Caller, DEFAULT_PROJECT, Holder, Kind};
 use crate::oidc::Identity;
 use crate::roles::{self, Access, Role};
 use crate::teams;
@@ -31,6 +31,9 @@ pub struct Listed {
     pub access_from: &'static str,
     pub first_sign_in: i64,
     pub last_sign_in: i64,
+    /// Left out of the JSON for a person who does not manage the install.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub install_admin: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +42,8 @@ pub enum Error {
     NotFound(i64),
     /// The access refused, as a key's would be.
     Access(keys::Error),
+    /// The person manages the install, so no project's role of theirs can be set.
+    InstallAdmin(i64),
     Database(String),
 }
 
@@ -47,6 +52,10 @@ impl std::fmt::Display for Error {
         match self {
             Error::NotFound(id) => write!(f, "no person has the ID {id}"),
             Error::Access(error) => error.fmt(f),
+            Error::InstallAdmin(id) => write!(
+                f,
+                "the person {id} is an install admin, who has the admin role in every project"
+            ),
             Error::Database(message) => write!(f, "database error: {message}"),
         }
     }
@@ -60,14 +69,14 @@ fn fingerprint(token: &str) -> Vec<u8> {
     Sha256::digest(token.as_bytes()).to_vec()
 }
 
-/// The access the first entry of `map` whose provider group the person is in gives, or
-/// none when no entry matches.
-fn mapped<'a>(map: &'a [Mapping], identity: &Identity) -> Option<&'a Mapping> {
+/// The access the first entry of `map` for `project` whose provider group the person is in
+/// gives, or none when no entry matches.
+fn mapped<'a>(map: &'a [Mapping], identity: &Identity, project: &str) -> Option<&'a Mapping> {
     map.iter()
-        .find(|entry| identity.groups.contains(&entry.provider_group))
+        .find(|entry| entry.project() == project && identity.groups.contains(&entry.provider_group))
 }
 
-/// The role, groups and flag limit as the people table stores them. The configuration
+/// The role, groups and flag limit as the person_access table stores them. The configuration
 /// can name a role that does not exist; it is stored, and grants nothing until it does.
 fn stored(access: Option<&Mapping>) -> (Option<String>, Option<String>, bool) {
     match access {
@@ -90,9 +99,9 @@ fn stored(access: Option<&Mapping>) -> (Option<String>, Option<String>, bool) {
 
 /// Records a sign-in and returns the person's ID. A new person takes their access from
 /// the provider when `map` has entries, and otherwise starts with no role until an admin
-/// gives them one. A person whose access comes from the provider gets it again from
-/// `map` at each sign-in. Teams linked to a provider group take the person in or let them
-/// go. `now` is Unix milliseconds.
+/// gives them one. In each project where a person's access comes from the provider, they
+/// get it again from `map` at each sign-in. Teams linked to a provider group take the
+/// person in or let them go. `now` is Unix milliseconds.
 pub async fn sign_in(
     connection: &mut SqliteConnection,
     issuer: &str,
@@ -100,35 +109,64 @@ pub async fn sign_in(
     map: &[Mapping],
     now: i64,
 ) -> Result<i64, Error> {
-    let (role, groups, own_flags) = stored(mapped(map, identity));
     let from = if map.is_empty() { "iof" } else { "provider" };
     let mut transaction = connection.begin().await.map_err(database)?;
-    let id: i64 = sqlx::query_scalar(
-        "INSERT INTO people (issuer, subject, name, role, groups, own_flags, access_from,
-                             first_sign_in, last_sign_in)
-         VALUES (?1, ?2, ?3, CASE WHEN ?6 = 'provider' THEN ?4 END,
-                 CASE WHEN ?6 = 'provider' THEN ?5 END,
-                 CASE WHEN ?6 = 'provider' THEN ?8 ELSE 0 END, ?6, ?7, ?7)
+    let (id, from): (i64, String) = sqlx::query_as(
+        "INSERT INTO people (issuer, subject, name, access_from, first_sign_in, last_sign_in)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?5)
          ON CONFLICT (issuer, subject) DO UPDATE SET
              name = excluded.name,
-             last_sign_in = excluded.last_sign_in,
-             role = CASE WHEN people.access_from = 'provider' THEN ?4 ELSE people.role END,
-             groups = CASE WHEN people.access_from = 'provider' THEN ?5 ELSE people.groups END,
-             own_flags = CASE WHEN people.access_from = 'provider' THEN ?8
-                              ELSE people.own_flags END
-         RETURNING id",
+             last_sign_in = excluded.last_sign_in
+         RETURNING id, access_from",
     )
     .bind(issuer)
     .bind(&identity.subject)
     .bind(&identity.name)
-    .bind(role)
-    .bind(groups)
     .bind(from)
     .bind(now)
-    .bind(own_flags)
     .fetch_one(&mut *transaction)
     .await
     .map_err(database)?;
+    // The projects the provider may speak for: those the map names, and those where it
+    // gave the person access before, which it takes back once no entry matches.
+    let given: Vec<(String, String)> =
+        sqlx::query_as("SELECT project, access_from FROM person_access WHERE person = ?")
+            .bind(id)
+            .fetch_all(&mut *transaction)
+            .await
+            .map_err(database)?;
+    let mut projects: Vec<&str> = map.iter().map(Mapping::project).collect();
+    projects.extend(given.iter().map(|(project, _)| project.as_str()));
+    projects.sort_unstable();
+    projects.dedup();
+    for project in projects {
+        // Who set the person's access is each project's own. With none there yet it is the
+        // provider's, except in the default project, where a person first seen with no map
+        // is IoF's to set.
+        let set_by = match given.iter().find(|(own, _)| own == project) {
+            Some((_, from)) => from.as_str(),
+            None if project == DEFAULT_PROJECT => from.as_str(),
+            None => "provider",
+        };
+        if set_by != "provider" {
+            continue;
+        }
+        let (role, groups, own_flags) = stored(mapped(map, identity, project));
+        sqlx::query(
+            "INSERT INTO person_access (person, project, role, groups, own_flags, access_from)
+             VALUES (?, ?, ?, ?, ?, 'provider')
+             ON CONFLICT (person, project) DO UPDATE SET
+                 role = excluded.role, groups = excluded.groups, own_flags = excluded.own_flags",
+        )
+        .bind(id)
+        .bind(project)
+        .bind(role)
+        .bind(groups)
+        .bind(own_flags)
+        .execute(&mut *transaction)
+        .await
+        .map_err(database)?;
+    }
     teams::sync_person(&mut transaction, id, &identity.groups)
         .await
         .map_err(database)?;
@@ -157,11 +195,23 @@ pub async fn open_session(
     Ok(token)
 }
 
-/// The person whose session `token` is, while it has not expired. `now` is Unix
-/// milliseconds. Expired sessions are deleted as they are met.
+/// The person whose session `token` is, as they stand in the default project. See
+/// [`session_in`].
 pub async fn session(
     connection: &mut SqliteConnection,
     token: &str,
+    now: i64,
+) -> Result<Option<Caller>, Error> {
+    session_in(connection, token, DEFAULT_PROJECT, now).await
+}
+
+/// The person whose session `token` is, while it has not expired, with the role and limits
+/// they have in `project`. An install admin has the admin role there whatever it is. `now`
+/// is Unix milliseconds. Expired sessions are deleted as they are met.
+pub async fn session_in(
+    connection: &mut SqliteConnection,
+    token: &str,
+    project: &str,
     now: i64,
 ) -> Result<Option<Caller>, Error> {
     sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
@@ -169,23 +219,41 @@ pub async fn session(
         .execute(&mut *connection)
         .await
         .map_err(database)?;
-    /// ID, name, role, groups and own flags.
-    type Row = (i64, String, Option<String>, Option<String>, bool);
+    /// ID, name, install admin, role, groups and own flags.
+    type Row = (
+        i64,
+        String,
+        bool,
+        Option<String>,
+        Option<String>,
+        Option<bool>,
+    );
     let row: Option<Row> = sqlx::query_as(
-        "SELECT people.id, people.name, people.role, people.groups, people.own_flags
-         FROM sessions JOIN people ON people.id = sessions.person
-         WHERE sessions.fingerprint = ?",
+        "SELECT p.id, p.name, p.install_admin, a.role, a.groups, a.own_flags
+         FROM sessions s JOIN people p ON p.id = s.person
+         LEFT JOIN person_access a ON a.person = p.id AND a.project = ?2
+             AND ?2 IN (SELECT name FROM projects)
+         WHERE s.fingerprint = ?1",
     )
     .bind(fingerprint(token))
+    .bind(project)
     .fetch_optional(&mut *connection)
     .await
     .map_err(database)?;
-    let Some((id, name, role, groups, own_flags)) = row else {
+    let Some((id, name, install_admin, role, groups, own_flags)) = row else {
         return Ok(None);
     };
-    let role = role.map(Role::from);
+    let (role, groups, own_flags) = if install_admin {
+        (Some(Role::Admin), None, false)
+    } else {
+        (
+            role.map(Role::from),
+            groups.map(|text| keys::parse_groups(&text)),
+            own_flags.unwrap_or(false),
+        )
+    };
     let permissions = match &role {
-        Some(role) => roles::permissions_of(connection, role)
+        Some(role) => roles::permissions_of(connection, project, role)
             .await
             .map_err(database)?,
         None => None,
@@ -196,9 +264,11 @@ pub async fn session(
         kind: Kind::Operator,
         role,
         permissions,
-        groups: groups.map(|text| keys::parse_groups(&text)),
+        groups,
         own_flags,
         holder: Holder::Person,
+        project: project.to_owned(),
+        install_admin,
     }))
 }
 
@@ -260,8 +330,9 @@ pub async fn take_sign_in(
         .map_err(database)
 }
 
-/// Every person, ordered by ID.
-pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Listed>, Error> {
+/// Every person, ordered by ID, with the role and limits each has in `project`. An install
+/// admin has the admin role there, with no limits.
+pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Vec<Listed>, Error> {
     type Row = (
         i64,
         String,
@@ -273,76 +344,126 @@ pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Listed>, Erro
         String,
         i64,
         i64,
+        bool,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, issuer, subject, name, role, groups, own_flags, access_from,
-                first_sign_in, last_sign_in
-         FROM people ORDER BY id",
+        "SELECT p.id, p.issuer, p.subject, p.name, a.role, a.groups, coalesce(a.own_flags, 0),
+                coalesce(a.access_from, iif(?1 = ?2, p.access_from, 'provider')),
+                p.first_sign_in, p.last_sign_in, p.install_admin
+         FROM people p LEFT JOIN person_access a ON a.person = p.id AND a.project = ?1
+         ORDER BY p.id",
     )
+    .bind(project)
+    .bind(DEFAULT_PROJECT)
     .fetch_all(connection)
     .await
     .map_err(database)?;
     Ok(rows
         .into_iter()
         .map(
-            |(id, issuer, subject, name, role, groups, own_flags, from, first, last)| Listed {
-                id,
-                issuer,
-                subject,
-                name,
-                role: role.map(Role::from),
-                groups: groups.map(|text| keys::parse_groups(&text)),
-                own_flags,
-                access_from: if from == "provider" {
-                    "provider"
+            |(id, issuer, subject, name, role, groups, own_flags, from, first, last, install)| {
+                let (role, groups, own_flags) = if install {
+                    (Some(Role::Admin.as_str().to_owned()), None, false)
                 } else {
-                    "iof"
-                },
-                first_sign_in: first,
-                last_sign_in: last,
+                    (role, groups, own_flags)
+                };
+                Listed {
+                    id,
+                    issuer,
+                    subject,
+                    name,
+                    role: role.map(Role::from),
+                    groups: groups.map(|text| keys::parse_groups(&text)),
+                    own_flags,
+                    access_from: if from == "provider" {
+                        "provider"
+                    } else {
+                        "iof"
+                    },
+                    first_sign_in: first,
+                    last_sign_in: last,
+                    install_admin: install,
+                }
             },
         )
         .collect())
 }
 
-/// The groups the person with this ID reaches (`None` for every device), and whether they
-/// change only their own flags.
+/// The groups the person with this ID reaches in `project` (`None` for every device), and
+/// whether they change only their own flags there.
 pub async fn reach(
     connection: &mut SqliteConnection,
+    project: &str,
     id: i64,
 ) -> Result<(Option<Vec<String>>, bool), Error> {
-    let row: Option<(Option<String>, bool)> =
-        sqlx::query_as("SELECT groups, own_flags FROM people WHERE id = ?")
-            .bind(id)
-            .fetch_optional(connection)
-            .await
-            .map_err(database)?;
+    let row: Option<(Option<String>, bool)> = sqlx::query_as(
+        "SELECT a.groups, coalesce(a.own_flags, 0)
+         FROM people p LEFT JOIN person_access a ON a.person = p.id AND a.project = ?1
+         WHERE p.id = ?2",
+    )
+    .bind(project)
+    .bind(id)
+    .fetch_optional(connection)
+    .await
+    .map_err(database)?;
     let (groups, own_flags) = row.ok_or(Error::NotFound(id))?;
     Ok((groups.map(|text| keys::parse_groups(&text)), own_flags))
 }
 
-/// Sets the person's role and limits in IoF, so sign-in leaves them alone from now on.
+/// Sets the person's role and limits in `project`, so sign-in leaves them alone there from
+/// now on.
 pub async fn set_access(
     connection: &mut SqliteConnection,
+    project: &str,
     id: i64,
     access: &Access,
 ) -> Result<(), Error> {
-    reach(connection, id).await?;
-    keys::known(connection, &access.role)
+    reach(connection, project, id).await?;
+    let install_admin: bool = sqlx::query_scalar("SELECT install_admin FROM people WHERE id = ?")
+        .bind(id)
+        .fetch_one(&mut *connection)
+        .await
+        .map_err(database)?;
+    if install_admin {
+        return Err(Error::InstallAdmin(id));
+    }
+    keys::known(connection, project, &access.role)
         .await
         .map_err(Error::Access)?;
-    let groups = keys::stored_groups(connection, access.groups.as_deref())
+    let groups = keys::stored_groups(connection, project, access.groups.as_deref())
         .await
         .map_err(Error::Access)?;
     sqlx::query(
-        "UPDATE people SET role = ?, groups = ?, own_flags = ?, access_from = 'iof' WHERE id = ?",
+        "INSERT INTO person_access (person, project, role, groups, own_flags, access_from)
+         VALUES (?, ?, ?, ?, ?, 'iof')
+         ON CONFLICT (person, project) DO UPDATE SET role = excluded.role,
+             groups = excluded.groups, own_flags = excluded.own_flags, access_from = 'iof'",
     )
+    .bind(id)
+    .bind(project)
     .bind(access.role.as_str())
     .bind(groups)
     .bind(access.own_flags)
-    .bind(id)
     .execute(connection)
     .await
     .map_err(database)?;
+    Ok(())
+}
+
+/// Makes the person an install admin, or no longer one (IOF-239).
+pub async fn set_install_admin(
+    connection: &mut SqliteConnection,
+    id: i64,
+    install_admin: bool,
+) -> Result<(), Error> {
+    let found = sqlx::query("UPDATE people SET install_admin = ? WHERE id = ?")
+        .bind(install_admin)
+        .bind(id)
+        .execute(connection)
+        .await
+        .map_err(database)?;
+    if found.rows_affected() == 0 {
+        return Err(Error::NotFound(id));
+    }
     Ok(())
 }

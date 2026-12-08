@@ -22,6 +22,7 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 - **Operator tools:** a kill switch, a change log, an API, the `iof` command-line tool and a web UI.
 - **Access control:** roles, limits to device groups or owned flags, teams, and single sign-on (OIDC) for the web UI.
 - **Your existing connection.** Devices keep talking to their device server, and a connector there passes IoF's messages through. The reference connector is for LwM2M (Eclipse Leshan), and the server depends on no device protocol.
+- **Projects:** one server serves several independent products, each with its own flags, devices, access and signing key.
 - **Self-hosted** and open source: one server program and one data file.
 
 ### What it doesn't do
@@ -121,10 +122,11 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 - [Requirements](requirements/iof/v2.2.md): what IoF must do.
 - Designs, which say how:
   - [Protocol](design/protocol/v1.2.md): the messages and the connector interface.
-  - [Server](design/server/v1.2.md): how flags are resolved, signed and delivered.
+  - [Server](design/server/v1.3.md): how flags are resolved, signed and delivered.
   - [Agent](design/agent/v1.4.md): the device side, including crash detection and storage.
-  - [Roles](design/roles/v1.1.md): permissions, limits, flag owners and teams.
+  - [Roles](design/roles/v1.2.md): permissions, limits, flag owners and teams.
   - [Web UI](design/ui/v1.md): the pages under `/ui` and OIDC sign-in.
+  - [Projects](design/projects/v1.md): one install for several independent products.
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.
   - [Rust bindings](design/rust/v1.1.md): how Rust firmware uses the C agent core.
   - [BLE](design/ble/v1.1.md): reaching devices with no IP through a gateway.

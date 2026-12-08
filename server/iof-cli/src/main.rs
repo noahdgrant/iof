@@ -34,9 +34,12 @@ fn run(cli: &Cli) -> Result<(), Error> {
         .ok()
         .filter(|key| !key.is_empty())
         .ok_or_else(|| Error::CannotRun("no operator key: set IOF_KEY".to_owned()))?;
-    let client = Client::new(server, &key, FIRST_WAIT, TIMEOUT)?.on_retry(|error, attempt| {
+    let mut client = Client::new(server, &key, FIRST_WAIT, TIMEOUT)?.on_retry(|error, attempt| {
         eprintln!("iof: {error}; retrying ({attempt} of {ATTEMPTS})");
     });
+    if let Some(project) = cli.project.as_deref().filter(|project| !project.is_empty()) {
+        client = client.in_project(project)?;
+    }
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()

@@ -481,7 +481,7 @@ async fn a_set_replacing_a_stored_set_is_dropped_when_another_replaced_it_first(
     let (signer, mut held) = held_signer(dir.path()).await;
     let api = Arc::new(api_with(dir, signer).await);
     settle(&api, &mut held).await;
-    api.run("INSERT INTO settings VALUES ('a', 'all', '', 'on')")
+    api.run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('a', 'all', '', 'on')")
         .await;
     let earlier = tokio::spawn({
         let api = api.clone();
@@ -510,14 +510,15 @@ async fn a_set_decided_after_a_kill_replaces_one_decided_before_it() {
     let (signer, mut held) = held_signer(dir.path()).await;
     let api = Arc::new(api_with(dir, signer).await);
     settle(&api, &mut held).await;
-    api.run("INSERT INTO settings VALUES ('a', 'all', '', 'on')")
+    api.run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('a', 'all', '', 'on')")
         .await;
     let before = tokio::spawn({
         let api = api.clone();
         async move { api.check_in_from("d", "{}").await }
     });
     let before_signature = held.recv().await.unwrap();
-    api.run("INSERT INTO kills VALUES ('a', 'alice', 2)").await;
+    api.run("INSERT INTO kills (flag, killed_by, killed_at) VALUES ('a', 'alice', 2)")
+        .await;
     let after = tokio::spawn({
         let api = api.clone();
         async move { api.check_in_from("d", "{}").await }

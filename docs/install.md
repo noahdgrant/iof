@@ -117,13 +117,13 @@ sudo chmod 640 /etc/iof/iof.toml
 | `max_body_bytes` | The largest request the server accepts; larger ones get 413. A check-in carries one report in base64, a third larger than the report, so set it above that for the largest report your firmware sends. The firmware developer knows how large that can be. |
 | `request_timeout_seconds` | How long the server waits for a request, from the TLS handshake to its answer; slower ones get 408. Allow for the slowest network between a connector and the server, and for the signer. |
 | `rate_limit_requests`, `rate_limit_window_seconds` | Each peer address (an IPv6 /64 counts as one) may make this many requests in each window; the rest get 429. A connector is one peer for all its devices, so allow the most check-ins one connector makes in a window, with room to spare. A connector tries a refused check-in again later. |
-| `[signer]` | `kind = "file"` with the key's `path` and its `key_id`, as above. Or `kind = "service"` with `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, for a signing service you run; the [server design](../design/server/v1.2.md) gives the service's two calls. |
+| `[signer]` | `kind = "file"` with the key's `path` and its `key_id`, as above. Or `kind = "service"` with `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, for a signing service you run; the [server design](../design/server/v1.3.md) gives the service's two calls. |
 | `restore_on_lift` | Optional. When a kill is lifted, IoF deletes the flag's settings, so it stays off until an operator sets it again. `true` keeps them instead. |
-| `[oidc]` | Optional. Sign-in to the web UI at `/ui` through your OIDC identity provider; without it, sign-in is off and keys still work. Register IoF with the provider as a confidential client whose redirect URL is this server's `/ui/callback`, then set `issuer` (https), `client_id`, `client_secret_file` (a file only its owner can read, holding the client secret), `redirect_url` and `session_seconds`, how long a sign-in lasts. To give people their role from the provider's groups, set `groups_claim` to the ID token claim that lists them and add `[[oidc.map]]` entries with `provider_group`, `role` (a built-in or custom role) and, to limit it, `groups` or `own_flags = true`; the first entry that matches wins. Otherwise an admin sets each person's role with `iof person set`. The [web UI design](../design/ui/v1.md) has the details. |
+| `[oidc]` | Optional. Sign-in to the web UI at `/ui` through your OIDC identity provider; without it, sign-in is off and keys still work. Register IoF with the provider as a confidential client whose redirect URL is this server's `/ui/callback`, then set `issuer` (https), `client_id`, `client_secret_file` (a file only its owner can read, holding the client secret), `redirect_url` and `session_seconds`, how long a sign-in lasts. To give people their role from the provider's groups, set `groups_claim` to the ID token claim that lists them and add `[[oidc.map]]` entries with `provider_group`, `role` (a built-in or custom role) and, to limit it, `groups` or `own_flags = true`, and `project` for a [project](#projects) other than `default`; in each project, the first entry that matches wins. Otherwise an admin sets each person's role with `iof person set`. The [web UI design](../design/ui/v1.md) has the details. |
 
 ## 6. Create the first operator key
 
-`iof-server init` creates the database and the first operator key, with the admin role for every device, and prints the key once. IoF keeps only its fingerprint, so store the key in your password manager now. The name, here `alice`, is yours: the change log names you by it.
+`iof-server init` creates the database and the first operator key, an install admin: it has the admin role for every device in every [project](#projects), and creates projects. `init` prints the key once. IoF keeps only its fingerprint, so store the key in your password manager now. The name, here `alice`, is yours: the change log names you by it.
 
 ```sh
 IOF_KEY="$(sudo -u iof iof-server init /etc/iof/iof.toml alice)"
@@ -131,7 +131,7 @@ export IOF_KEY
 echo "$IOF_KEY"
 ```
 
-`init` refuses to make a second admin key while one for every device is live. Make more, one per person, with `iof key new <name> <role>`: `viewer` reads, `operator` changes flags and their settings, `admin` has every permission, and `iof role new` makes others. Add `--group <group>` to limit a key to that group's devices, and `--own-flags` to limit it to changing the flags it owns. The [roles design](../design/roles/v1.1.md) says what each permission and limit allows.
+`init` refuses to make a second admin key while one for every device is live. Make more, one per person, with `iof key new <name> <role>`: `viewer` reads, `operator` changes flags and their settings, `admin` has every permission, and `iof role new` makes others. Add `--group <group>` to limit a key to that group's devices, and `--own-flags` to limit it to changing the flags it owns. The [roles design](../design/roles/v1.2.md) says what each permission and limit allows.
 
 ## 7. Start the server
 
@@ -189,6 +189,29 @@ iof key new leshan connector
 
 Give the `key` it prints to whoever runs the connector: the [Leshan connector](../connectors/leshan/README.md), or one written with the [connector guide](connector.md). `iof key revoke <id> --yes` stops a key working.
 
+## Projects
+
+One server can serve several independent products, each in a project of its own: its flags, devices, groups, settings, keys, roles and change log, which nothing done in another project reaches. An install has the project `default`, and with one product there is nothing to do. An install admin makes another:
+
+```sh
+iof project new sensor
+iof --project sensor flag list
+```
+
+`--project`, or `IOF_PROJECT`, says which project `iof` works in; without it, `iof` works in the project of your key. A connector key belongs to the project it was made in, and that decides the project of each device it checks in, so make one for each project's connector with `iof --project sensor key new <name> connector`.
+
+A new project builds no flag sets until the configuration names its signing key, which must not be the key of another project. Make a key as in step 3, build its public half into that product's firmware, add this to the configuration and restart the server:
+
+<!-- guide-test: skip, scripts/test-linux-sample.sh runs a project with a key of its own -->
+```toml
+[projects.sensor.signer]
+kind = "file"
+path = "/etc/iof/sensor-signing-key.pem"
+key_id = 1
+```
+
+The [projects design](../design/projects/v1.md) says what belongs to a project and what belongs to the install.
+
 ## Back up and upgrade
 
 Back up while the server runs, then copy the backup off the machine with a copy of the signing key. `iof-server backup` refuses a file that already holds data, so each backup goes to a new file, named for the day with a random end:
@@ -200,7 +223,7 @@ sudo -u iof iof-server backup /etc/iof/iof.toml "$(sudo -u iof mktemp "/var/lib/
 
 To restore, stop the server and run `sudo -u iof iof-server restore /etc/iof/iof.toml <backup>`. It brings back the state at the time of the backup and loses every later change, kills included.
 
-To upgrade, back up, stop the server, install the new binaries as in step 1, and start it. It applies the new release's migrations as it starts. They only go forward, so going back to the old release means restoring the backup.
+To upgrade, back up, stop the server, install the new binaries as in step 1, and start it. It applies the new release's migrations as it starts. They only go forward, so going back to the old release means restoring the backup. Upgrading from a release without projects puts everything in the project `default`.
 
 ## Run it in a container
 

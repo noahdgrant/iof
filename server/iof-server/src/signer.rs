@@ -4,6 +4,7 @@
 mod file;
 mod service;
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Read;
 use std::os::unix::fs::PermissionsExt;
@@ -11,6 +12,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use crate::config::SignerConfig;
+use crate::keys::DEFAULT_PROJECT;
 use file::FileSigner;
 pub use service::ServiceSigner;
 
@@ -87,6 +89,42 @@ impl Signer {
             Self::File(signer) => signer.sign(key_id, bytes),
             Self::Service(signer) => signer.sign(key_id, bytes).await,
         }
+    }
+}
+
+/// Each project's signer. No two projects share a key, so a key of one can't sign a set a
+/// device of another accepts (IOF-190).
+pub struct Signers(BTreeMap<String, Signer>);
+
+impl Signers {
+    /// `default` signs the default project's sets.
+    pub fn new(default: Signer) -> Self {
+        Self(BTreeMap::from([(DEFAULT_PROJECT.to_owned(), default)]))
+    }
+
+    /// Gives `project` its signer, refusing a key file or a signing service URL another
+    /// project already has. What a signing service signs with is its own: IoF can tell two
+    /// projects apart only by the URL, so each project needs a service, or a path of one,
+    /// that holds its own key.
+    pub fn add(&mut self, project: &str, signer: Signer) -> Result<(), String> {
+        let shared = self.0.iter().find(|(_, other)| match (&signer, *other) {
+            (Signer::File(new), Signer::File(held)) => new.same_key(held),
+            (Signer::Service(new), Signer::Service(held)) => new.url() == held.url(),
+            _ => false,
+        });
+        if let Some((other, _)) = shared {
+            return Err(format!(
+                "the projects \"{other}\" and \"{project}\" have the same signing key: each \
+                 project needs its own"
+            ));
+        }
+        self.0.insert(project.to_owned(), signer);
+        Ok(())
+    }
+
+    /// The signer of `project`, or `None` when none is configured for it.
+    pub fn of(&self, project: &str) -> Option<&Signer> {
+        self.0.get(project)
     }
 }
 
