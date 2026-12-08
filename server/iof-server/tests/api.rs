@@ -533,19 +533,33 @@ async fn settings_at_each_level_reach_the_device_in_order_of_precedence() {
 }
 
 #[tokio::test]
-async fn a_setting_other_than_on_off_or_unset_is_refused() {
+async fn a_setting_other_than_on_off_unset_or_a_percentage_is_refused() {
     let api = Api::new().await;
     api.create_flag("new-radio").await;
 
-    let (status, _) = api
-        .call(
-            Method::PUT,
-            "/v1/flags/new-radio/settings/all",
-            Some(json!({"value": "50%"})),
-        )
-        .await;
+    for value in [
+        json!("maybe"),
+        json!("101%"),
+        json!("-1%"),
+        json!("5.5%"),
+        json!("050%"),
+        json!("50"),
+        json!(50),
+    ] {
+        let (status, answer) = api
+            .call(
+                Method::PUT,
+                "/v1/flags/new-radio/settings/all",
+                Some(json!({"value": value})),
+            )
+            .await;
 
-    assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{value}: {answer}");
+    }
+    let listed = api
+        .expect(Method::GET, "/v1/flags", None, StatusCode::OK)
+        .await;
+    assert_eq!(listed["flags"][0]["settings"]["all_devices"], Value::Null);
 }
 
 #[tokio::test]
@@ -2593,7 +2607,7 @@ fn misfits(document: &Value, schema: &Value, value: &Value, at: &str, errors: &m
 async fn each_read_answers_as_the_document_describes() {
     let (api, tokens, _) = roles_fixture().await;
     api.set("/v1/flags/new-radio/settings/all", "on").await;
-    api.set("/v1/flags/new-radio/settings/groups/lab", "off")
+    api.set("/v1/flags/new-radio/settings/groups/lab", "25%")
         .await;
     api.set("/v1/flags/new-radio/settings/devices/d1", "on")
         .await;
@@ -3796,4 +3810,391 @@ async fn a_person_mapped_to_a_role_that_does_not_exist_is_refused() {
         flags["flags"][0]["owners"],
         json!([{"kind": "person", "id": sam, "name": "Sam"}])
     );
+}
+
+// Percentage rollout: IOF-57, IOF-180 to IOF-185. See design/percentage/v1.md.
+
+const ALL: &str = "/v1/flags/new_ui/settings/all";
+const LAB: &str = "/v1/flags/new_ui/settings/groups/lab";
+
+/// The flag `new_ui` and the devices `d1` to `d10`, which all declare it, with `d1`, `d6`
+/// and `d10` in the group `lab`. Their buckets of `new_ui` are 29, 13, 26, 28, 6, 66, 30,
+/// 2, 14 and 73 (see tests/resolve.rs).
+async fn fleet() -> Api {
+    let api = Api::new().await;
+    api.create_flag("new_ui").await;
+    for n in 1..=10 {
+        api.device(&format!("d{n}"), "1.0.0", "A", &["new_ui"], Vec::new())
+            .await;
+    }
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "lab"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/groups/lab/devices",
+        Some(json!({"devices": ["d1", "d6", "d10"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api
+}
+
+/// The devices IoF wants to run `new_ui`, in ID order.
+async fn on_devices(api: &Api) -> Vec<String> {
+    let listed = api
+        .expect(Method::GET, "/v1/devices", None, StatusCode::OK)
+        .await;
+    listed["devices"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|device| device["flags"][0]["resolution"] == "on")
+        .map(|device| device["id"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+/// The one flag of the flag list, as `token` sees it.
+async fn listed_flag(api: &Api, token: &str) -> Value {
+    let (status, listed) = api
+        .call_as(Some(token), Method::GET, "/v1/flags", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    listed["flags"][0].clone()
+}
+
+/// IOF-57, IOF-181, IOF-182: set, raise and lower, for all devices.
+#[tokio::test]
+async fn a_percentage_for_all_devices_is_set_raised_and_lowered() {
+    let api = fleet().await;
+
+    api.set(ALL, "14%").await;
+    assert_eq!(on_devices(&api).await, ["d2", "d5", "d8"]);
+
+    api.set(ALL, "30%").await;
+    assert_eq!(
+        on_devices(&api).await,
+        ["d1", "d2", "d3", "d4", "d5", "d8", "d9"]
+    );
+    let flag = listed_flag(&api, &api.alice).await;
+    assert_eq!(flag["settings"]["all_devices"], "30%");
+    assert_eq!(
+        flag["rollouts"],
+        json!({"all_devices": {"in": 7, "devices": 10}, "groups": {}})
+    );
+
+    api.set(ALL, "7%").await;
+    assert_eq!(on_devices(&api).await, ["d5", "d8"]);
+
+    api.set(ALL, "100%").await;
+    assert_eq!(on_devices(&api).await.len(), 10);
+    api.set(ALL, "0%").await;
+    assert!(on_devices(&api).await.is_empty());
+}
+
+/// IOF-57, IOF-9 to IOF-11: for each device of its target a percentage comes to on or
+/// off, and that counts as the target's setting.
+#[tokio::test]
+async fn a_percentage_counts_as_its_targets_setting_at_each_level() {
+    let api = fleet().await;
+
+    // The group's 30% takes d1 and leaves d6 and d10 off, over all devices' on.
+    api.set(ALL, "on").await;
+    api.set(LAB, "30%").await;
+    let d6 = api.flag_on_device("d6", "new_ui").await;
+    assert_eq!(
+        (&d6["resolution"], &d6["level"]),
+        (&json!("off"), &json!("group"))
+    );
+    let d1 = api.flag_on_device("d1", "new_ui").await;
+    assert_eq!(
+        (&d1["resolution"], &d1["level"]),
+        (&json!("on"), &json!("group"))
+    );
+
+    // A device's own setting overrides the percentage.
+    api.set("/v1/flags/new_ui/settings/devices/d6", "on").await;
+    assert_eq!(api.flag_on_device("d6", "new_ui").await["resolution"], "on");
+
+    // Groups that disagree give off: one is on, the other's percentage leaves d10 out.
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "beta"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/groups/beta/devices",
+        Some(json!({"devices": ["d10"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api.set("/v1/flags/new_ui/settings/groups/beta", "on").await;
+    assert_eq!(
+        api.flag_on_device("d10", "new_ui").await["resolution"],
+        "off"
+    );
+    api.set(LAB, "74%").await;
+    assert_eq!(
+        api.flag_on_device("d10", "new_ui").await["resolution"],
+        "on"
+    );
+
+    // All devices' percentage applies to a device no group or device setting covers.
+    api.set(ALL, "14%").await;
+    let d5 = api.flag_on_device("d5", "new_ui").await;
+    assert_eq!(
+        (&d5["resolution"], &d5["level"]),
+        (&json!("on"), &json!("all_devices"))
+    );
+    assert_eq!(
+        api.flag_on_device("d7", "new_ui").await["resolution"],
+        "off"
+    );
+}
+
+/// A group's count is of its members, one that has not checked in included.
+#[tokio::test]
+async fn the_flag_list_counts_how_many_devices_a_percentage_takes_in() {
+    let api = fleet().await;
+    api.expect(
+        Method::PUT,
+        "/v1/groups/lab/devices",
+        Some(json!({"devices": ["d1", "d6", "d10", "d5", "never-seen"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api.set(LAB, "0%").await;
+    assert_eq!(
+        listed_flag(&api, &api.alice).await["rollouts"],
+        json!({"all_devices": null, "groups": {"lab": {"in": 0, "devices": 5}}})
+    );
+    api.set(LAB, "100%").await;
+    assert_eq!(
+        listed_flag(&api, &api.alice).await["rollouts"]["groups"]["lab"],
+        json!({"in": 5, "devices": 5})
+    );
+    // On and off are no percentage, so there is nothing to count.
+    api.set(LAB, "on").await;
+    assert_eq!(listed_flag(&api, &api.alice).await.get("rollouts"), None);
+}
+
+/// A percentage set before any device checked in counts none of none.
+#[tokio::test]
+async fn a_percentage_on_a_target_with_no_device_counts_none() {
+    let api = Api::new().await;
+    api.create_flag("new_ui").await;
+    api.set(ALL, "50%").await;
+
+    assert_eq!(
+        listed_flag(&api, &api.alice).await["rollouts"],
+        json!({"all_devices": {"in": 0, "devices": 0}, "groups": {}})
+    );
+}
+
+/// A count says how many devices there are, so a caller counts only those it reads.
+#[tokio::test]
+async fn a_caller_counts_only_the_devices_it_reads() {
+    let api = fleet().await;
+    api.set(ALL, "30%").await;
+    api.set(LAB, "30%").await;
+    api.role("setter", &["flags.set"]).await;
+    let mut tokens = Vec::new();
+    for key in [
+        json!({"name": "lab-viewer", "kind": "operator", "role": "viewer", "groups": ["lab"]}),
+        json!({"name": "blind", "kind": "operator", "role": "setter"}),
+    ] {
+        let created = api
+            .expect(Method::POST, "/v1/keys", Some(key), StatusCode::CREATED)
+            .await;
+        tokens.push(created["key"].as_str().unwrap().to_owned());
+    }
+
+    // Of lab's d1, d6 and d10, 30% takes in d1 alone.
+    assert_eq!(
+        listed_flag(&api, &tokens[0]).await["rollouts"],
+        json!({
+            "all_devices": {"in": 1, "devices": 3},
+            "groups": {"lab": {"in": 1, "devices": 3}},
+        })
+    );
+    let blind = listed_flag(&api, &tokens[1]).await;
+    assert_eq!(blind["settings"]["all_devices"], "30%");
+    assert_eq!(blind.get("rollouts"), None);
+}
+
+/// A percentage is for all devices or a group (IOF-57).
+#[tokio::test]
+async fn a_percentage_for_one_device_is_refused() {
+    let api = fleet().await;
+
+    let (status, answer) = api
+        .call(
+            Method::PUT,
+            "/v1/flags/new_ui/settings/devices/d1",
+            Some(json!({"value": "50%"})),
+        )
+        .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        answer["error"],
+        "a percentage is for all devices or a group, not for one device"
+    );
+    assert_eq!(
+        listed_flag(&api, &api.alice).await["settings"]["devices"],
+        json!({})
+    );
+}
+
+/// IOF-184: the permission and limits of setting the flag for that target.
+#[tokio::test]
+async fn a_percentage_needs_what_setting_the_flag_for_its_target_needs() {
+    let api = fleet().await;
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "beta"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.role("setter", &["flags.set"]).await;
+    api.role("everyone", &["flags.set-all"]).await;
+    let allowed = StatusCode::NO_CONTENT;
+    let refused = StatusCode::FORBIDDEN;
+    // The key's access, whether it owns new_ui, then the answers for the group lab, the
+    // group beta and all devices.
+    let cases = [
+        (
+            "a",
+            json!({"role": "setter"}),
+            false,
+            [allowed, allowed, refused],
+        ),
+        (
+            "b",
+            json!({"role": "everyone"}),
+            false,
+            [refused, refused, allowed],
+        ),
+        (
+            "c",
+            json!({"role": "viewer"}),
+            false,
+            [refused, refused, refused],
+        ),
+        (
+            "d",
+            json!({"role": "operator", "groups": ["lab"]}),
+            false,
+            [allowed, refused, refused],
+        ),
+        (
+            "e",
+            json!({"role": "operator", "own_flags": true}),
+            false,
+            [refused, refused, refused],
+        ),
+        (
+            "f",
+            json!({"role": "operator", "own_flags": true}),
+            true,
+            [allowed, allowed, allowed],
+        ),
+        // Both limits: each one refuses what the other allows (IOF-174).
+        (
+            "g",
+            json!({"role": "operator", "groups": ["lab"], "own_flags": true}),
+            true,
+            [allowed, refused, refused],
+        ),
+        (
+            "h",
+            json!({"role": "operator", "groups": ["lab"], "own_flags": true}),
+            false,
+            [refused, refused, refused],
+        ),
+    ];
+    for (name, access, owns, expected) in cases {
+        let (id, token) = api.key(name, access).await;
+        if owns {
+            api.expect(
+                Method::PUT,
+                &format!("/v1/flags/new_ui/owners/key/{id}"),
+                None,
+                StatusCode::NO_CONTENT,
+            )
+            .await;
+        }
+        for (path, status) in [LAB, "/v1/flags/new_ui/settings/groups/beta", ALL]
+            .into_iter()
+            .zip(expected)
+        {
+            let (got, answer) = api
+                .call_as(
+                    Some(&token),
+                    Method::PUT,
+                    path,
+                    Some(json!({"value": "10%"})),
+                )
+                .await;
+            assert_eq!(got, status, "{name} {path}: {answer}");
+        }
+    }
+}
+
+/// IOF-185: each change to a percentage is logged with who made it and when.
+#[tokio::test]
+async fn each_change_to_a_percentage_is_logged() {
+    let api = fleet().await;
+    for (path, value) in [
+        (ALL, "10%"),
+        (ALL, "50%"),
+        (LAB, "20%"),
+        (ALL, "5%"),
+        (ALL, "unset"),
+    ] {
+        api.clock.fetch_add(1000, Ordering::SeqCst);
+        api.set(path, value).await;
+        let entry = api.last_logged().await;
+        let scope = if path == ALL {
+            json!({"flag": "new_ui", "scope": "all", "value": value})
+        } else {
+            json!({"flag": "new_ui", "scope": "group", "group": "lab", "value": value})
+        };
+        assert_eq!(entry["action"], "set_setting");
+        assert_eq!(entry["detail"], scope);
+        assert_eq!(entry["by"], "alice");
+        assert_eq!(entry["at"], api.clock.load(Ordering::SeqCst));
+    }
+}
+
+/// A percentage is a setting, so a lift clears it as it clears on and off (IOF-71), and
+/// keeps it when the operator keeps settings on lift (IOF-72).
+#[tokio::test]
+async fn a_lift_treats_a_percentage_as_any_setting() {
+    for (restore, expected) in [(false, Value::Null), (true, json!("100%"))] {
+        let api = Api::with_restore_on_lift(restore).await;
+        api.create_flag("new_ui").await;
+        api.set(ALL, "100%").await;
+        for method in [Method::PUT, Method::DELETE] {
+            api.expect(
+                method,
+                "/v1/flags/new_ui/kill",
+                None,
+                StatusCode::NO_CONTENT,
+            )
+            .await;
+        }
+        assert_eq!(
+            listed_flag(&api, &api.alice).await["settings"]["all_devices"],
+            expected
+        );
+    }
 }

@@ -195,7 +195,7 @@ iof flag new new-greeting
 iof flag set new-greeting on
 ```
 
-The device gets the change at its [next check-in](../../design/server/v1.3.md#what-happens-at-a-check-in). A sleeping device gets it when it wakes. Then see what the device says:
+The device gets the change at its [next check-in](../../design/server/v1.4.md#what-happens-at-a-check-in). A sleeping device gets it when it wakes. Then see what the device says:
 
 ```sh
 iof device list
@@ -204,7 +204,7 @@ iof device show <the ID iof device list printed>
 
 Once the firmware has confirmed it, `new-greeting` shows `"state": "confirmed"` and `"pending": false`.
 
-`iof flag set` also takes `--device` or `--group`. `iof flag kill new-greeting` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, kills and reverts combine](../../design/server/v1.3.md#resolving-a-devices-flags).
+`iof flag set` also takes `--device` or `--group`. `iof flag kill new-greeting` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, kills and reverts combine](../../design/server/v1.4.md#resolving-a-devices-flags).
 
 ## What it costs in flash and RAM
 
@@ -236,7 +236,7 @@ The repository's checks build the LwM2M sample for `native_sim`, from its `west.
 ## What it doesn't do
 
 - **Reach a device before its next check-in.** A kill waits too.
-- **Carry values.** A flag is on or off ([IOF-65](../../requirements/iof/v2.1.md#wont-have)), and there is no rollout by percentage ([IOF-57](../../requirements/iof/v2.1.md#wont-have)).
+- **Carry values.** A flag is on or off ([IOF-65](../../requirements/iof/v2.1.md#wont-have)).
 - **Update firmware.** IoF turns on behaviour that is already in it ([IOF-69](../../requirements/iof/v2.1.md#wont-have)).
 
 Not on LwM2M? The guide also covers [BLE](../../docs/zephyr.md#6-or-connect-it-over-ble) and [MQTT](../../docs/zephyr.md#7-or-connect-it-over-mqtt). Both transports are newer than v0.1.0, so that tag has neither.

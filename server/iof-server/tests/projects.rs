@@ -312,6 +312,49 @@ async fn two_projects_flags_of_one_name_never_change_each_others_sets() {
     assert_eq!(flags["flags"][0]["settings"]["all_devices"], "on");
 }
 
+/// A rollout's counts are a read, so they hold only their own project's devices (IOF-187).
+#[tokio::test]
+async fn a_percentage_counts_only_its_own_projects_devices() {
+    let install = Install::new().await;
+    // The same flag and group names in both. The default project has two devices, one in
+    // its group; lab has five, three in its group.
+    for (project, devices, members) in [
+        ("default", &["d1", "d2"][..], &["d1"][..]),
+        (
+            "lab",
+            &["d1", "d2", "d3", "d4", "d5"][..],
+            &["d1", "d2", "d3"][..],
+        ),
+    ] {
+        let flag = Some(json!({"name": "new_ui"}));
+        install.ok(project, Method::POST, "/v1/flags", flag).await;
+        let group = Some(json!({"name": "staging"}));
+        install.ok(project, Method::POST, "/v1/groups", group).await;
+        for device in devices {
+            install.report(project, device, Vec::new()).await;
+        }
+        let members = Some(json!({"devices": members}));
+        let path = "/v1/groups/staging/devices";
+        install.ok(project, Method::PUT, path, members).await;
+        for path in [ALL, "/v1/flags/new_ui/settings/groups/staging"] {
+            let all_in = Some(json!({"value": "100%"}));
+            install.ok(project, Method::PUT, path, all_in).await;
+        }
+    }
+
+    for (project, all, staging) in [("default", 2, 1), ("lab", 5, 3)] {
+        let flags = install.ok(project, Method::GET, "/v1/flags", None).await;
+        assert_eq!(
+            flags["flags"][0]["rollouts"],
+            json!({
+                "all_devices": {"in": all, "devices": all},
+                "groups": {"staging": {"in": staging, "devices": staging}},
+            }),
+            "{project}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn groups_and_device_settings_of_one_project_reach_none_of_the_other() {
     let install = Install::new().await;

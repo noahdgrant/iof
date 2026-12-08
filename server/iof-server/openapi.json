@@ -402,7 +402,8 @@
               }
             }
           }
-        }
+        },
+        "description": "A percentage takes in the devices a hash of the device ID and the flag's name picks, so raising it keeps every device already in. It needs the permission and limits that on there needs."
       }
     },
     "/v1/flags/{name}/settings/groups/{group}": {
@@ -486,7 +487,8 @@
               }
             }
           }
-        }
+        },
+        "description": "A percentage takes in the devices a hash of the device ID and the flag's name picks, so raising it keeps every device already in. It needs the permission and limits that on there needs."
       }
     },
     "/v1/flags/{name}/settings/devices/{device}": {
@@ -521,7 +523,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/Setting"
+                "$ref": "#/components/schemas/DeviceSetting"
               }
             }
           }
@@ -3114,11 +3116,9 @@
         ],
         "properties": {
           "value": {
-            "enum": [
-              "on",
-              "off",
-              "unset"
-            ]
+            "type": "string",
+            "pattern": "^(on|off|unset|(100|[1-9]?[0-9])%)$",
+            "description": "on, off, unset, or a percentage such as 25%: on for that share of the target's devices"
           }
         },
         "additionalProperties": false
@@ -3646,10 +3646,7 @@
                 "description": "The setting for all devices, or null when it is unset",
                 "oneOf": [
                   {
-                    "enum": [
-                      "on",
-                      "off"
-                    ]
+                    "$ref": "#/components/schemas/TargetSetting"
                   },
                   {
                     "type": "null"
@@ -3660,10 +3657,7 @@
                 "type": "object",
                 "description": "Each group's setting, by group name",
                 "additionalProperties": {
-                  "enum": [
-                    "on",
-                    "off"
-                  ]
+                  "$ref": "#/components/schemas/TargetSetting"
                 }
               },
               "devices": {
@@ -3674,6 +3668,32 @@
                     "on",
                     "off"
                   ]
+                }
+              }
+            }
+          },
+          "rollouts": {
+            "type": "object",
+            "description": "For each target set to a percentage, how many of its devices are in. Left out when the flag has no percentage the caller may count: it needs the permission devices.read",
+            "required": [
+              "all_devices",
+              "groups"
+            ],
+            "properties": {
+              "all_devices": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Rollout"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "groups": {
+                "type": "object",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/Rollout"
                 }
               }
             }
@@ -3942,6 +3962,45 @@
             "description": "0 for the default project"
           }
         }
+      },
+      "DeviceSetting": {
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "value": {
+            "enum": [
+              "on",
+              "off",
+              "unset"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TargetSetting": {
+        "type": "string",
+        "pattern": "^(on|off|(100|[1-9]?[0-9])%)$",
+        "description": "on, off or a percentage such as 25%"
+      },
+      "Rollout": {
+        "type": "object",
+        "required": [
+          "in",
+          "devices"
+        ],
+        "properties": {
+          "in": {
+            "type": "integer",
+            "description": "How many of the target's devices the percentage takes in"
+          },
+          "devices": {
+            "type": "integer",
+            "description": "How many devices the target has: for all devices, those that have checked in and that the caller reaches; for a group, its members"
+          }
+        },
+        "additionalProperties": false
       }
     },
     "parameters": {

@@ -282,6 +282,71 @@ fn flag_set_sets_all_devices_a_group_or_a_device() {
     );
 }
 
+/// IOF-57, IOF-181, IOF-182: set, raise and lower a percentage, and see who is in.
+#[test]
+fn flag_set_sets_a_percentage_and_flag_list_shows_how_many_devices_are_in() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "new_ui"]);
+    server.ok(&["group", "new", "beta"]);
+    // Their buckets of new_ui are 29 and 66.
+    server.device("d1");
+    server.device("d6");
+    server.ok(&["group", "set", "beta", "d6"]);
+    let counted = |value: &str| {
+        assert_eq!(server.ok(&["flag", "set", "new_ui", value]), Value::Null);
+        server.ok(&["flag", "list"])["flags"][0]["rollouts"]["all_devices"].clone()
+    };
+
+    assert_eq!(counted("30%"), json!({"in": 1, "devices": 2}));
+    assert_eq!(counted("67%"), json!({"in": 2, "devices": 2}));
+    assert_eq!(counted("29%"), json!({"in": 0, "devices": 2}));
+    server.ok(&["flag", "set", "new_ui", "100%", "--group", "beta"]);
+    let flag = server.ok(&["flag", "list"])["flags"][0].clone();
+    assert_eq!(flag["settings"]["groups"], json!({"beta": "100%"}));
+    assert_eq!(
+        flag["rollouts"]["groups"],
+        json!({"beta": {"in": 1, "devices": 1}})
+    );
+    assert_eq!(
+        server.last(),
+        (
+            "set_setting".to_owned(),
+            json!({"flag": "new_ui", "scope": "group", "group": "beta", "value": "100%"})
+        )
+    );
+}
+
+#[test]
+fn flag_set_refuses_a_percentage_for_one_device() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "new_ui"]);
+
+    let output = server.iof(&["flag", "set", "new_ui", "5%", "--device", "d1"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("a percentage is for all devices or a group, not for one device"),
+        "{stderr}"
+    );
+}
+
+#[test]
+fn flag_set_refuses_a_value_that_is_no_setting() {
+    let server = Server::start();
+
+    for value in ["maybe", "101%", "-1%", "5.5%", "50", "%", "+5%"] {
+        let output = server.iof(&["flag", "set", "new_ui", "--", value]);
+
+        assert_eq!(output.status.code(), Some(2), "{value}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            stderr.contains("on, off, unset or a percentage from 0% to 100%"),
+            "{value}: {stderr}"
+        );
+    }
+}
+
 #[test]
 fn flag_set_refuses_a_group_and_a_device_together() {
     let server = Server::start();

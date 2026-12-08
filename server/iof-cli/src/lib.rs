@@ -1,11 +1,11 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
 //! the operator API, and makes each call through the `iof-client` crate, so the command,
-//! the crate and the API can't drift: see "Operator API" in `design/server/v1.3.md` and
+//! the crate and the API can't drift: see "Operator API" in `design/server/v1.4.md` and
 //! `design/rust/v1.md`. What a command prints is the route's answer, described by the
 //! server's OpenAPI document (`iof api show`).
 
 use clap::{Parser, Subcommand, ValueEnum};
-use iof_client::{Access, Client, FirmwareLimit, Limits, Party, Scope, TeamLink};
+use iof_client::{Access, Client, FirmwareLimit, Limits, Party, Scope, Setting, TeamLink};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -126,10 +126,14 @@ pub enum FlagVerb {
         #[arg(long = "hardware", value_name = "REVISION")]
         hardware: Vec<String>,
     },
-    /// Set the flag on, off or unset, for all devices, a group or one device
-    #[command(after_help = "Example:\n  iof flag set dark-mode on --group beta")]
+    /// Set the flag on, off, unset or to a percentage, for all devices, a group or one device
+    #[command(after_help = "Example:\n  iof flag set dark-mode on --group beta\n  \
+                            iof flag set dark-mode 25%")]
     Set {
         name: String,
+        /// on, off, unset, or a percentage such as 25%: on for that share of all devices
+        /// or of the group, and off for the rest. Raising it keeps the devices already in
+        #[arg(value_parser = setting)]
         value: Setting,
         /// Set it for this group instead of all devices
         #[arg(long, conflicts_with = "device")]
@@ -193,11 +197,21 @@ impl OwnerKind {
     }
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-pub enum Setting {
-    On,
-    Off,
-    Unset,
+/// `on`, `off`, `unset` or a percentage from `0%` to `100%`.
+fn setting(text: &str) -> Result<Setting, String> {
+    let percentage = || {
+        let digits = text.strip_suffix('%')?;
+        let all_digits = digits.bytes().all(|byte| byte.is_ascii_digit());
+        let share: u8 = digits.parse().ok()?;
+        (all_digits && share <= 100).then_some(Setting::Percentage(share))
+    };
+    match text {
+        "on" => Ok(Setting::On),
+        "off" => Ok(Setting::Off),
+        "unset" => Ok(Setting::Unset),
+        _ => percentage()
+            .ok_or_else(|| "give on, off, unset or a percentage from 0% to 100%".to_owned()),
+    }
 }
 
 #[derive(Subcommand)]
@@ -540,17 +554,12 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
                 group,
                 device,
             } => {
-                let value = match value {
-                    Setting::On => iof_client::Setting::On,
-                    Setting::Off => iof_client::Setting::Off,
-                    Setting::Unset => iof_client::Setting::Unset,
-                };
                 let scope = match (group, device) {
                     (Some(group), _) => Scope::Group(group),
                     (None, Some(device)) => Scope::Device(device),
                     (None, None) => Scope::AllDevices,
                 };
-                client.set_flag(name, scope, value).await?;
+                client.set_flag(name, scope, *value).await?;
                 Ok(None)
             }
             FlagVerb::Kill { name } => {

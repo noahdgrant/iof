@@ -17,6 +17,7 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 
 - **On/off flags** for new behaviour, off until you turn them on.
 - **Targeting** of all devices, named groups or single devices, with limits by firmware version and hardware revision.
+- **Percentage rollout:** a flag on for a share of all devices or of a group, raised or lowered as you go.
 - **Signed flag sets**, one per device, that the device verifies before it changes anything.
 - **Revert on the device.** A new flag is on trial until the firmware confirms it worked. A crash, a failure the firmware reports, or too long without server contact turns it off, with no help from the server. The firmware developer sets how long is too long, or "never".
 - **Operator tools:** a kill switch, a change log, an API, the `iof` command-line tool and a web UI.
@@ -29,7 +30,7 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 
 - **Reach a device before its next check-in.** A change, a kill included, waits until then.
 - **Carry values.** A flag is on or off, so there are no strings, numbers or A/B experiments.
-- **Roll out by percentage**, or halt a rollout from health data by itself.
+- **Halt a rollout** from health data by itself.
 - **Update firmware.** It turns on behaviour the firmware already has.
 - **Run as a hosted service**, or claim compliance with any regulated industry's standards.
 - **Include a connector for AWS IoT or Azure IoT Hub.**
@@ -122,11 +123,12 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 - [Requirements](requirements/iof/v2.2.md): what IoF must do.
 - Designs, which say how:
   - [Protocol](design/protocol/v1.2.md): the messages and the connector interface.
-  - [Server](design/server/v1.3.md): how flags are resolved, signed and delivered.
+  - [Server](design/server/v1.4.md): how flags are resolved, signed and delivered.
   - [Agent](design/agent/v1.4.md): the device side, including crash detection and storage.
   - [Roles](design/roles/v1.2.md): permissions, limits, flag owners and teams.
   - [Web UI](design/ui/v1.md): the pages under `/ui` and OIDC sign-in.
   - [Projects](design/projects/v1.md): one install for several independent products.
+  - [Percentage rollout](design/percentage/v1.md): which devices a percentage takes in.
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.
   - [Rust bindings](design/rust/v1.1.md): how Rust firmware uses the C agent core.
   - [BLE](design/ble/v1.1.md): reaching devices with no IP through a gateway.

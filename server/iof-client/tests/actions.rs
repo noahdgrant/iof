@@ -11,7 +11,7 @@ use iof_client::{
     Access, ChangeLog, Client, CreatedKey, Device, DeviceFlag, Devices, Entry, Error,
     FirmwareLimit, Flag, FlagDetail, Flags, Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits,
     ListedLimits, Member, Owner, Party, PartyKind, People, Person, Project, Refusal, Retried, Role,
-    RoleDetail, Roles, Scope, Setting, Settings, Team, TeamLink, Teams,
+    RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, Team, TeamLink, Teams,
 };
 use iof_server::roles;
 use iof_server::{api, database, keys};
@@ -328,6 +328,68 @@ async fn set_flag_sets_all_devices_a_group_or_a_device() {
         log(
             "set_setting",
             json!({"flag": "dark-mode", "scope": "device", "device": "sensor-17", "value": "unset"})
+        )
+    );
+}
+
+/// IOF-57: a percentage is set as any setting is, and the flag list counts who is in.
+#[tokio::test]
+async fn set_flag_sets_a_percentage_and_flags_counts_the_devices_in() {
+    let server = Server::start().await;
+    let client = &server.client;
+    client.create_flag("new_ui", "").await.unwrap();
+    client.create_group("beta").await.unwrap();
+    // Their buckets of new_ui are 29 and 66, so 30% takes in d1 alone.
+    server.device("d1").await;
+    server.device("d6").await;
+    client
+        .set_group_devices("beta", &["d6".to_owned()])
+        .await
+        .unwrap();
+
+    client
+        .set_flag("new_ui", Scope::AllDevices, Setting::Percentage(30))
+        .await
+        .unwrap();
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_setting",
+            json!({"flag": "new_ui", "scope": "all", "value": "30%"})
+        )
+    );
+    client
+        .set_flag("new_ui", Scope::Group("beta"), Setting::Percentage(100))
+        .await
+        .unwrap();
+    let flag = client.flags().await.unwrap().flags.remove(0);
+    assert_eq!(flag.settings.all_devices.as_deref(), Some("30%"));
+    assert_eq!(
+        flag.rollouts,
+        Some(Rollouts {
+            all_devices: Some(Rollout {
+                taken: 1,
+                devices: 2
+            }),
+            groups: [(
+                "beta".to_owned(),
+                Rollout {
+                    taken: 1,
+                    devices: 1
+                }
+            )]
+            .into(),
+        })
+    );
+
+    let refused = client
+        .set_flag("new_ui", Scope::Device("d1"), Setting::Percentage(5))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused,
+        Error::BadRequest(
+            "a percentage is for all devices or a group, not for one device".to_owned()
         )
     );
 }
@@ -755,6 +817,7 @@ async fn flags_and_groups_list_what_the_server_holds() {
                     groups: [("pumps".to_owned(), "on".to_owned())].into(),
                     devices: Default::default(),
                 },
+                rollouts: None,
                 owners: vec![Owner {
                     kind: "key".to_owned(),
                     id: 1,

@@ -1,5 +1,7 @@
 //! Works out one flag on one device. See "Resolving a device's flags" in
-//! `design/server/v1.md`.
+//! `design/server/v1.4.md`.
+
+use sha2::{Digest, Sha256};
 
 /// An operator's setting for a flag at one level. An unset setting is `None` where it is used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -17,6 +19,35 @@ pub enum Level {
 }
 
 pub use iof_protocol::flag_set::{Limit, Version};
+
+/// The percentage a setting's text gives, such as 25 for `25%`: a whole number from 0 to
+/// 100 with no sign, space or leading zero, so one percentage is written one way.
+pub fn percentage(text: &str) -> Option<u8> {
+    let share: u8 = text.strip_suffix('%')?.parse().ok()?;
+    (share <= 100 && format!("{share}%") == text).then_some(share)
+}
+
+/// Whether `share` percent of `flag` takes in the device `device` (IOF-180). The bucket is
+/// the first eight bytes of SHA-256 over the flag name's length, the name and the device
+/// ID, modulo 100, and the device is in when it is below `share`. So raising a percentage
+/// keeps every device already in (IOF-181). Changing this moves devices of rollouts under
+/// way: see `design/percentage/v1.md`.
+pub fn takes_in(flag: &str, device: &str, share: u8) -> bool {
+    let mut hash = Sha256::new();
+    hash.update((flag.len() as u32).to_be_bytes());
+    hash.update(flag);
+    hash.update(device);
+    let digest = hash.finalize();
+    let first: [u8; 8] = digest[..8].try_into().expect("a digest has 32 bytes");
+    u64::from_be_bytes(first) % 100 < u64::from(share)
+}
+
+/// What a stored setting of `flag`, `on`, `off` or a percentage, comes to on one device
+/// (IOF-57). Anything else is off, the safe state.
+pub fn setting_for(value: &str, flag: &str, device: &str) -> Setting {
+    let on = value == "on" || percentage(value).is_some_and(|share| takes_in(flag, device, share));
+    if on { Setting::On } else { Setting::Off }
+}
 
 /// Whether the firmware version `firmware` matches `limit` (IOF-98, IOF-99).
 fn matches(limit: &Limit, firmware: &str) -> bool {

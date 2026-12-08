@@ -2729,3 +2729,172 @@ async fn owning_a_flag_in_one_project_owns_no_flag_of_that_name_in_another() {
     assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
     assert!(ui.killed("default").await);
 }
+
+// Percentage rollout: IOF-57, IOF-181, IOF-182, IOF-184, IOF-230. The buckets of
+// `new-radio` are 5 for d1 and 17 for d2 (the hash is in design/percentage/v1.md).
+
+/// Reviews a change to `new-radio`, and confirms it when `confirm` is set.
+async fn change_radio(ui: &Ui, cookie: &str, fields: &str, confirm: bool) -> Page {
+    let csrf = ui.csrf(cookie).await;
+    let confirmed = if confirm { "&confirmed=yes" } else { "" };
+    ui.browse(
+        Method::POST,
+        "/ui/flags/new-radio/change",
+        &[cookie],
+        Some(&format!("csrf={csrf}&{fields}{confirmed}")),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_percentage_is_set_raised_and_lowered_and_shows_how_many_devices_are_in() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+    let form = ui.get("/ui/flags", &[&cookie]).await;
+    contains(&form, "<option value=\"percentage\">a percentage</option>");
+    contains(&form, "name=\"percentage\"");
+
+    for (share, taken) in [(6, 1), (30, 2), (5, 0)] {
+        let fields = format!("change=percentage&percentage={share}&scope=all&target=");
+        let review = change_radio(&ui, &cookie, &fields, false).await;
+        contains(
+            &review,
+            &format!("Set new-radio to {share}% for all devices."),
+        );
+        contains(
+            &review,
+            &format!(
+                "It reaches 2 devices: every device that has checked in. \
+                 In at {share}%: {taken} of them."
+            ),
+        );
+        contains(&review, &format!("name=\"percentage\" value=\"{share}\""));
+
+        let done = change_radio(&ui, &cookie, &fields, true).await;
+
+        assert_eq!(done.location.as_deref(), Some("/ui/flags"), "{}", done.body);
+        let page = ui.get("/ui/flags", &[&cookie]).await;
+        contains(
+            &page,
+            &format!("{share}% <small>({taken} of 2 devices in)</small>"),
+        );
+    }
+    let log = ui.log().await;
+    let last = log.last().unwrap();
+    assert_eq!(
+        (&last["by"], &last["action"], &last["detail"]),
+        (
+            &json!("Ann"),
+            &json!("set_setting"),
+            &json!({"flag": "new-radio", "scope": "all", "value": "5%"})
+        )
+    );
+}
+
+#[tokio::test]
+async fn a_group_is_set_to_a_percentage() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+    // A percent sign typed in the box is taken as read.
+    let fields = "change=percentage&percentage=+6%25&scope=group&target=lab";
+
+    let review = change_radio(&ui, &cookie, fields, false).await;
+    contains(&review, "Set new-radio to 6% for the group lab.");
+    contains(
+        &review,
+        "It reaches 1 device: those in the group. In at 6%: 1 of them.",
+    );
+    change_radio(&ui, &cookie, fields, true).await;
+
+    assert_eq!(
+        ui.flag("new-radio").await["settings"]["groups"],
+        json!({"lab": "6%"})
+    );
+    let page = ui.get("/ui/flags", &[&cookie]).await;
+    contains(&page, "lab: 6% <small>(1 of 1 device in)</small>");
+}
+
+#[tokio::test]
+async fn a_percentage_that_cannot_be_set_is_refused() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+
+    for (fields, why) in [
+        (
+            "change=percentage&percentage=&scope=all",
+            "give a percentage, a whole number from 0 to 100",
+        ),
+        (
+            "change=percentage&percentage=101&scope=all",
+            "give a percentage, a whole number from 0 to 100",
+        ),
+        (
+            "change=percentage&percentage=2.5&scope=all",
+            "give a percentage, a whole number from 0 to 100",
+        ),
+        (
+            "change=percentage&percentage=5&scope=device&target=d1",
+            "a percentage is for all devices or a group, not for one device",
+        ),
+    ] {
+        let page = change_radio(&ui, &cookie, fields, true).await;
+        assert_eq!(page.status, StatusCode::BAD_REQUEST, "{fields}");
+        contains(&page, why);
+    }
+
+    // IOF-184: a person limited to groups can't set the percentage of all devices.
+    let (_, viewer) = ui.signed_in("Val", "lab-team").await;
+    let page = ui.get("/ui/flags", &[&viewer]).await;
+    assert!(!page.body.contains("value=\"percentage\""), "{}", page.body);
+    let (_, reader) = ui.signed_in("Vic", "iof-viewers").await;
+    let page = ui.get("/ui/flags", &[&reader]).await;
+    assert!(!page.body.contains("value=\"percentage\""), "{}", page.body);
+    assert_eq!(
+        ui.flag("new-radio").await["settings"]["all_devices"],
+        Value::Null
+    );
+}
+
+#[tokio::test]
+async fn a_percentage_by_a_role_that_cannot_read_devices_is_confirmed_without_a_count() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.api(
+        Method::POST,
+        "/v1/roles",
+        Some(json!({"name": "killer", "permissions": ["flags.set-all"]})),
+    )
+    .await;
+    let (_, cookie) = ui.signed_in("Kim", "killers").await;
+    let page = ui.get("/ui/flags", &[&cookie]).await;
+    let csrf = {
+        let at = page.body.find("name=\"csrf\" value=\"").unwrap() + 19;
+        page.body[at..at + 64].to_owned()
+    };
+    let fields = format!("csrf={csrf}&change=percentage&percentage=30&scope=all");
+
+    let review = ui
+        .browse(
+            Method::POST,
+            "/ui/flags/new-radio/change",
+            &[&cookie],
+            Some(&fields),
+        )
+        .await;
+    contains(&review, "It reaches every device that has checked in.");
+    assert!(!review.body.contains("In at"), "{}", review.body);
+    ui.browse(
+        Method::POST,
+        "/ui/flags/new-radio/change",
+        &[&cookie],
+        Some(&format!("{fields}&confirmed=yes")),
+    )
+    .await;
+
+    let page = ui.get("/ui/flags", &[&cookie]).await;
+    contains(&page, "30%");
+    assert!(!page.body.contains("devices in)"), "{}", page.body);
+}

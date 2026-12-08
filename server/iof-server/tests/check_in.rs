@@ -686,3 +686,69 @@ async fn a_report_naming_another_device_is_invalid_and_records_nothing() {
             .unwrap();
     assert_eq!(device, None);
 }
+
+// Percentage rollout: IOF-57, IOF-180 to IOF-183. The bucket of `d` is 82 for the flag
+// `a` and 4 for the flag `b` (the hash is in design/percentage/v1.md).
+
+/// IOF-183: the set a percentage that takes the device in gives is the set `on` gives, so
+/// a device and the protocol see no difference. IOF-182: lowering the percentage past the
+/// device leaves the flag out of its next set, which turns it off.
+#[tokio::test]
+async fn a_device_gets_on_or_off_from_a_percentage_and_nothing_else() {
+    let mut setup = setup().await;
+    let held = settled(&mut setup).await;
+
+    // 83% still takes d in, so its content is as under `on` and nothing is signed.
+    setup
+        .run("UPDATE settings SET value = '83%' WHERE flag = 'a'")
+        .await;
+    assert_eq!(setup.check_in(None, T + 10).await, None);
+
+    setup
+        .run("UPDATE settings SET value = '82%' WHERE flag = 'a'")
+        .await;
+    let lowered = setup.check_in(None, T + 20).await.unwrap();
+    assert_eq!(payload(&lowered), encode(&set(T + 20)));
+    assert!(held < T + 20);
+
+    setup
+        .run("UPDATE settings SET value = '100%' WHERE flag = 'a'")
+        .await;
+    let raised = setup.check_in(None, T + 30).await.unwrap();
+    assert_eq!(
+        payload(&raised),
+        encode(&FlagSet {
+            flags: vec![on("a")],
+            ..set(T + 30)
+        })
+    );
+}
+
+/// IOF-180: the same devices are in after the server restarts.
+#[tokio::test]
+async fn a_percentage_takes_the_same_device_in_after_a_restart() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run(
+            "UPDATE settings SET value = '82%' WHERE flag = 'a';
+             INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'all', '', '5%');",
+        )
+        .await;
+    let before = setup.check_in(None, T + 10).await.unwrap();
+
+    setup.database.close().await;
+    setup.database = database::pool(&setup._dir.path().join("iof.db"))
+        .await
+        .unwrap();
+
+    // The content is unchanged, so the stored set is offered again and not rebuilt.
+    assert_eq!(setup.check_in(None, T + 20).await, Some(before.clone()));
+    assert_eq!(
+        payload(&before),
+        encode(&FlagSet {
+            flags: vec![on("b")],
+            ..set(T + 10)
+        })
+    );
+}
