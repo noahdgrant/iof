@@ -1,0 +1,22 @@
+# What the ESP Component Registry shows for noahdgrant/iof. A release bumps the version and
+# uploads the package scripts/pack-esp-idf-component.sh makes (docs/release.md).
+version: "0.1.0" # x-release-please-version
+description: "IoF (Internet of Flags): signed on/off feature flags for IoT devices, with revert on the device"
+url: "https://github.com/noahdgrant/iof"
+repository: "https://github.com/noahdgrant/iof.git"
+documentation: "https://github.com/noahdgrant/iof/blob/main/design/esp-idf/v1.1.md"
+issues: "https://github.com/noahdgrant/iof/issues"
+license: "Apache-2.0"
+targets:
+  - esp32
+  - esp32c2
+  - esp32c3
+  - esp32c5
+  - esp32c6
+  - esp32c61
+  - esp32h2
+  - esp32p4
+  - esp32s2
+  - esp32s3
+dependencies:
+  idf: ">=5.3"

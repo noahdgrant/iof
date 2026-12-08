@@ -17,8 +17,9 @@ name: Release
 # against this server (IOF-110). It adds the agent's flash and RAM, from
 # scripts/footprint.sh, to the release notes (IOF-100). Then, when release-please made the
 # release or a run by hand asks to publish it, it publishes iof-protocol, iof-server,
-# iof-client, iof-cli and iof-conformance to crates.io at the release's version, and the
-# Leshan connector to Maven Central, and then the release; a release for a tag pushed by
+# iof-client, iof-cli and iof-conformance to crates.io at the release's version, the
+# Leshan connector to Maven Central and the ESP-IDF component to the ESP Component
+# Registry, and then the release; a release for a tag pushed by
 # hand is left a draft or public as it is.
 
 on:
@@ -297,13 +298,40 @@ jobs:
           TAG: ${{ needs.release-please.outputs.tag }}
         run: scripts/publish-maven.sh "${TAG#v}"
 
+  # The ESP-IDF component, on the same terms: the registry may yank a version but its
+  # number is never used again. With no IDF_COMPONENT_API_TOKEN secret it uploads nothing,
+  # with a notice, and the release still goes out (scripts/publish-esp-idf-component.sh).
+  esp-component:
+    name: ESP Component Registry
+    needs: [release-please, image, notes]
+    if: needs.release-please.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # The ESP-IDF job's image in check.yml, whose compote that job packs with.
+    container:
+      image: espressif/idf@sha256:4317595a911886e04cbc6d731315d5fc2918e510b6733fc7d03381ab2d270082
+      options: --entrypoint /bin/bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Upload the ESP-IDF component
+        env:
+          IDF_COMPONENT_API_TOKEN: ${{ secrets.IDF_COMPONENT_API_TOKEN }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          . /opt/esp/idf/export.sh >/dev/null
+          scripts/publish-esp-idf-component.sh "${TAG#v}"
+
   # release-please makes a draft, so its release is public only once the earlier
   # connectors pass, the binaries, the image and the footprint are in and the packages
-  # are on crates.io and Maven Central. A release for a tag pushed by hand is left a draft or public as it
+  # are on crates.io, Maven Central and the ESP Component Registry. A release for a tag pushed by hand is left a draft or public as it
   # is.
   publish:
     name: Publish
-    needs: [release-please, crates, maven]
+    needs: [release-please, crates, maven, esp-component]
     if: needs.release-please.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -2,3 +2,5 @@
 /dist/
 # What Python writes when the connectors under connectors/ run.
 __pycache__/
+# What ESP-IDF's component manager writes in each project built here.
+dependencies.lock
