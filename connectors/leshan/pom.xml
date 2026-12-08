@@ -108,6 +108,11 @@
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-surefire-plugin</artifactId>
         <version>3.2.5</version>
+        <configuration>
+          <!-- Surefire talks to the test JVM over its stdout, where HotSpot logs its
+               warnings by default: send them to stderr, and use no shared perf-data file. -->
+          <argLine>-XX:-UsePerfData -Xlog:disable -Xlog:all=warning:stderr</argLine>
+        </configuration>
       </plugin>
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
