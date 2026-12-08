@@ -6,3 +6,4 @@
 ^docs/assets/
 ^scripts/(build-site\.(py|sh)|check-site-links\.py|fetch-pinned\.py|test-(build-site|fetch-pinned|site-check)\.sh)$
 ^site/
+^site/.*\.md$

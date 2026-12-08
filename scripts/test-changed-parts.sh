@@ -2,9 +2,11 @@
 # Tests scripts/changed-parts.sh, which tells CI which parts of the checks a change
 # request runs: in a repository made for each case, a change to the files of one part
 # runs that part alone, a change to a file the parts share runs the parts that read it,
-# and a change to how the checks are chosen, to a workflow or to a file no part lists
+# a change to a list of patterns runs only the parts it concerns and docs, which checks the
+# lists, and a change to how the checks run, to a workflow or to a file no part lists
 # runs every part, as a push does. The parts are those declared under scripts/checks/. A case
-# names only the parts in `known`, so a part added later, whatever it reads, changes no case.
+# made with case_ names only the parts in `known`, so a part added later, whatever it reads,
+# changes no case; one that says a change runs these parts and no other names them all.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 script="$PWD/scripts/changed-parts.sh"
@@ -56,6 +58,52 @@ case_() {
   local got
   got="$(parts "$name" "$@")"
   expect "$name" "$(only_known "$want")" "$(only_known "$got")"
+}
+
+# only <name> <want, every part it runs> <changed file>...
+only() {
+  local name=$1 want=$2
+  shift 2
+  expect "$name" "$want" "$(parts "$name" "$@")"
+}
+
+# commit <repository>
+commit() {
+  git -C "$1" add -A
+  git -C "$1" -c user.name=t -c user.email=t@t commit -q --allow-empty -m change
+}
+
+# edit <name> <want, every part it runs> <file>...: what a line added to each of those files,
+# as this repository has them, runs.
+edit() {
+  local name=$1 want=$2 repo="$work/$1" file at
+  shift 2
+  git clone -q "$work/origin" "$repo"
+  for file; do
+    mkdir -p "$repo/$(dirname "$file")"
+    [ ! -f "$file" ] || cp "$file" "$repo/$file"
+  done
+  commit "$repo"
+  at="$(git -C "$repo" rev-parse HEAD)"
+  for file; do echo '# changed' >>"$repo/$file"; done
+  commit "$repo"
+  expect "$name" "$want" "$(cd "$repo" && "$script" "$at")"
+}
+
+# declaration <name> <want, every part it runs> <before> <after> [--worktree]: what a change
+# to a sample's check-paths runs, from one content to the other, `-` for no file. The sample
+# has a host-test project. With --worktree the change is not committed.
+declaration() {
+  local repo="$work/$1" list=samples/new/app/check-paths at
+  git clone -q "$work/origin" "$repo"
+  mkdir -p "$repo/samples/new/app/test"
+  [ "$3" = - ] || printf '%s' "$3" >"$repo/$list"
+  echo 'project(app)' >"$repo/samples/new/app/test/CMakeLists.txt"
+  commit "$repo"
+  at="$(git -C "$repo" rev-parse HEAD)"
+  if [ "$4" = - ]; then rm "$repo/$list"; else printf '%s' "$4" >"$repo/$list"; fi
+  [ "${5:-}" = --worktree ] || commit "$repo"
+  expect "$1" "$2" "$(cd "$repo" && "$script" ${5:+"$5"} "$at")"
 }
 
 # worktree <name> <want> <committed file> <changed file> <untracked file>: with --worktree,
@@ -112,14 +160,40 @@ case_ protocol $'protocol\ncore\nrust-agent\nzephyr\nesp-idf\nserver\nconformanc
 case_ connector-tests $'conformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone' connectors/conformance/tests/suite.rs
 case_ check-script "$every" scripts/check.sh research/notes.md
 case_ shared-path-list "$every" scripts/checks/shared-paths.txt
-case_ part-declaration "$every" scripts/checks/server/paths
+case_ part-run "$every" scripts/checks/server/run
+case_ part-library "$every" scripts/checks/lib.sh
 case_ workflow "$every" .github/workflows/fuzz.yml
 # A sample's own check-paths names the parts that read it.
 case_ sample-source $'core\nzephyr' samples/threadx/serial/src/serial_link.c
 case_ sample-linked-file $'docs\ncore\nzephyr' samples/freertos/serial/src/verify_p256.c
 case_ sample-test-of-another-part '' samples/linux/serial/test/link_test.c
 case_ sample-of-no-test $'docs\nzephyr' samples/zephyr/lwm2m/west.yml
-case_ sample-declaration "$every" samples/baremetal/serial/check-paths
+# A list of patterns runs the part or the parts it concerns, and docs, which checks the lists.
+edit docs-list 'docs' scripts/checks/docs/paths
+edit part-list $'docs\nfuzz' scripts/checks/fuzz/paths
+edit sample-list 'docs' samples/zephyr/lwm2m/check-paths
+edit post-with-lists $'docs\nsite' site/blog/zephyr-feature-flags.md \
+  samples/zephyr/lwm2m/check-paths scripts/checks/docs/paths
+# A sample's check-paths runs the parts it names, both before and after the change.
+declaration list-renames-a-part $'docs\ncore\nzephyr' 'core .' 'zephyr .'
+declaration list-added $'docs\nzephyr' - $'# What reads it.\nzephyr .'
+declaration list-uncommitted $'docs\ncore\nzephyr' 'core .' 'zephyr .' --worktree
+# The core part refuses a host-test project with no check-paths.
+declaration list-removed $'docs\ncore\nzephyr' 'zephyr .' -
+# A Markdown file runs only the parts with a pattern that names it, not those that read the
+# rest of its directory.
+only post $'docs\nsite' site/blog/new.md
+only unread-readmes 'docs' agent/examples/serial/README.md agent/rust/README.md \
+  connectors/leshan/README.md connectors/python-example/README.md gateways/zephyr/README.md \
+  samples/baremetal/serial/README.md
+only packaged-rust-readme $'docs\nrust-agent' agent/rust/iof-agent/README.md \
+  agent/rust/iof-agent-sys/README.md
+only packaged-esp-idf-readme $'docs\nesp-idf' agent/ports/esp-idf/iof/README.md
+only packaged-client-readme $'docs\nserver' server/iof-client/README.md
+only packaged-suite-readme $'docs\nconformance' connectors/conformance/README.md
+only protocol-design $'docs\nsite\ncore' design/protocol/v9.md
+only server-design $'docs\nsite\nserver' design/server/v9.md
+only integrator-skill $'docs\nserver\nconformance' skills/iof-integrator/SKILL.md
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml

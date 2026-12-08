@@ -103,7 +103,7 @@ every="$(scripts/changed-parts.sh "")"
 selects "any file of the sample" core "$sample/src/other.c"
 selects "a file one of its patterns names" $'docs\ncore' "$sample/src/main.c"
 selects "its patterns stop at its directory" "$every" samples/scratch/other/src/main.c
-selects "its check-paths" "$every" "$sample/check-paths"
+selects "its check-paths" $'docs\ncore' "$sample/check-paths"
 git reset -q --hard "$base"
 if [ "$(scripts/changed-parts.sh "$added")" != "$every" ]; then
   echo "FAIL removing a sample runs every part"
