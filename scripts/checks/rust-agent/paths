@@ -6,6 +6,7 @@
 ^agent/rust/iof-agent(-sys)?/README\.md$
 ^agent/zcbor\.cmake$
 ^protocol/vectors/
+^scripts/(fetch-arm-toolchain\.sh|fetch-pinned\.py)$
 ^scripts/publish-dry-run\.sh$
 ^scripts/test-rust-agent-package\.sh$
 ^server/deny\.toml$

@@ -22,13 +22,13 @@ trap 'docker rm -f "$recorder" >/dev/null 2>&1 || true
 
 scripts/quickstart-tape.py docs/quickstart.md "$work"
 
-docker build -q -t "$image" - >/dev/null <<'EOF'
+docker build -q -t "$image" -f - scripts >/dev/null <<'EOF'
 FROM docker:29-cli@sha256:69ef79e95fbdeeabd2f67a8876030ec5c2742b2a7c7f1c066634d09d05c2c08c AS docker
 FROM ghcr.io/charmbracelet/vhs:v0.10.0@sha256:e88ed3faa06183a197fd44ded83e706098d9e4038b72da94bcdb9cb9b67e3527
+COPY --chmod=755 apt-install.sh /usr/local/bin/
 # The base's package sources say "stable", which is now a later Debian than the base.
 RUN sed -i '/^Suites:/s/stable/bookworm/g' /etc/apt/sources.list.d/debian.sources \
-    && apt-get update \
-    && apt-get install -y --no-install-recommends tmux \
+    && apt-install.sh tmux \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/
 COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/

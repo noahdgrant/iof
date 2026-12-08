@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Tests scripts/check-ci-installs.py on a repository made for each case: an apt command
+# anywhere but scripts/apt-install.sh fails it, and so does a workflow step that installs
+# with no timeout of its own below its job's.
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+script="$PWD/scripts/check-ci-installs.py"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+status=0
+
+# workflow <job timeout line> <step lines>
+workflow() {
+  printf 'name: W\non: push\njobs:\n  one:\n    runs-on: ubuntu-24.04\n%s\n    steps:\n      - uses: a/b@c\n%s\n' "$1" "$2"
+}
+# check <case> <exit code> <text said> <file> <content>
+check() {
+  local repo="$work/$1" code=0 out
+  git init -q "$repo"
+  mkdir -p "$repo/$(dirname "$4")"
+  printf '%s\n' "$5" >"$repo/$4"
+  out="$(python3 "$script" "$repo" 2>&1)" || code=$?
+  if [ "$code" != "$2" ] || ! grep -qF -- "$3" <<<"$out"; then
+    echo "test-check-ci-installs: $1: want exit $2 saying '$3', got $code:" >&2
+    echo "$out" >&2
+    status=1
+  fi
+}
+
+check workflow-apt-get 1 '.github/workflows/w.yml:9:' .github/workflows/w.yml \
+  "$(workflow '    timeout-minutes: 20' '        run: sudo apt-get update')"
+check options-copied 1 'scripts/a.sh:1:' scripts/a.sh 'apt-get -o Acquire::Retries=3 install -y x'
+check dockerfile 1 'Dockerfile:2:' Dockerfile $'FROM x\nRUN apt-get update'
+check apt 1 'samples/a/b/run.sh:1:' samples/a/b/run.sh 'sudo apt install -y x'
+check part-run 1 'scripts/checks/a/run:1:' scripts/checks/a/run 'aptitude install x'
+check comment 0 'every' scripts/a.sh '# apt-get is run by scripts/apt-install.sh'
+check the-script 0 'every' scripts/apt-install.sh 'apt-get update'
+check document 0 'every' docs/a.md 'sudo apt install openocd'
+check apt-lists 0 'every' Dockerfile 'RUN apt-install.sh x && rm -rf /var/lib/apt/lists/*'
+
+step='        timeout-minutes: 12
+        run: scripts/apt-install.sh x'
+check bounded 0 'every' .github/workflows/w.yml "$(workflow '    timeout-minutes: 20' "      - name: I
+$step")"
+check unbounded 1 "step 'I' installs with no timeout-minutes" .github/workflows/w.yml \
+  "$(workflow '    timeout-minutes: 20' '      - name: I
+        run: scripts/apt-install.sh x')"
+check toolchain-unbounded 1 'no timeout-minutes' .github/workflows/w.yml \
+  "$(workflow '    timeout-minutes: 20' '      - name: T
+        run: |
+          scripts/fetch-arm-toolchain.sh a b')"
+check not-below-job 1 "step 'I' has 12 minutes, not fewer than its job's 12" .github/workflows/w.yml \
+  "$(workflow '    timeout-minutes: 12' "      - name: I
+$step")"
+check job-unbounded 1 'its job has no timeout-minutes' .github/workflows/w.yml \
+  "$(workflow '    name: One' "      - name: I
+$step")"
+# A cache keyed on an installer's contents installs nothing.
+check cache-key 0 'every' .github/workflows/w.yml \
+  "$(workflow '    timeout-minutes: 20' "      - uses: actions/cache@c
+        with:
+          key: \${{ hashFiles('scripts/fetch-arm-toolchain.sh') }}")"
+# A step's limit is its own, not the next step's.
+check next-steps-limit 1 "step 'I'" .github/workflows/w.yml \
+  "$(workflow '    timeout-minutes: 20' '      - name: I
+        run: scripts/apt-install.sh x
+      - name: J
+        timeout-minutes: 1
+        run: true')"
+
+[ "$status" != 0 ] || echo "check-ci-installs: every case passes"
+exit "$status"

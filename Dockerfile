@@ -34,8 +34,8 @@ COPY --from=build /out/bin/ /
 # programs from the stage above, the Linux sample as a simulated device and the serial
 # example connector. For trying IoF only.
 FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS quickstart
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
+COPY --chmod=755 scripts/apt-install.sh /usr/local/bin/
+RUN apt-install.sh \
       ca-certificates cmake gcc libc6-dev libssl-dev make openssl python3 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system quickstart
