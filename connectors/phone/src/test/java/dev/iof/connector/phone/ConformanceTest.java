@@ -7,6 +7,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * The phone's gateway passes the conformance suite against an unchanged {@code iof-server} (IOF-82),
@@ -30,7 +31,7 @@ class ConformanceTest {
     }
 
     @Test
-    void passesTheConformanceSuite() throws Exception {
+    void passesTheConformanceSuite(@TempDir Path logs) throws Exception {
         String server = System.getenv("IOF_CONFORMANCE_SERVER_PROGRAM");
         if (server == null) {
             server = build("../../server", "iof-server");
@@ -45,6 +46,15 @@ class ConformanceTest {
                         "15000",
                         "--",
                         Paths.get(System.getProperty("java.home"), "bin", "java").toString(),
+                        // The suite reads the replies from stdout, where HotSpot logs its warnings
+                        // by default, so they go to stderr. Without the perf-data file there is
+                        // also no warning that another JVM has it locked.
+                        "-XX:-UsePerfData",
+                        "-Xlog:disable",
+                        "-Xlog:all=warning:stderr",
+                        // Makes the JVM warn as it starts, so the suite fails if a warning can
+                        // reach the stream it reads the replies from.
+                        "-Xloggc:" + logs.resolve("gc.log"),
                         "-cp",
                         System.getProperty("java.class.path"),
                         Adapter.class.getName())
