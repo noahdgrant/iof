@@ -58,15 +58,7 @@ greets() { [ "$(grep '^greeting: ' "$1" 2>/dev/null | tail -n 1)" = "$2" ]; }
 # iof_shows <off|confirmed>: whether IoF holds a report of the device that runs the flag
 # in that state, with no set refused and nothing pending.
 iof_shows() {
-  "$iof" device show linux-1 >"$out/device.json" 2>/dev/null &&
-    python3 -I - "$out/device.json" "$1" <<'PY'
-import json, sys
-device = json.load(open(sys.argv[1]))
-flag = next((f for f in device["flags"] if f["name"] == "new-greeting"), {})
-ok = (device["held_set"] is not None and device["refusal"] is None
-      and flag.get("state") == sys.argv[2] and not flag.get("pending"))
-sys.exit(0 if ok else 1)
-PY
+  "$iof" device show linux-1 2>/dev/null | report_holds new-greeting "$1"
 }
 # stop_recorded <state-dir>: whether the platform's run record says the program stopped on
 # purpose. The record's text follows a 12 byte header.

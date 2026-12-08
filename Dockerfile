@@ -11,6 +11,8 @@
 # the files' owner. The other commands run the same way:
 #   docker run ... iof-server init /etc/iof/iof.toml alice
 #
+# The stage `quickstart` is what docs/quickstart.md runs.
+#
 # The stage `binaries` holds the static iof-server and iof for this platform, which
 # scripts/release-build.sh packs for a release.
 
@@ -28,6 +30,34 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM scratch AS binaries
 COPY --from=build /out/bin/ /
 
+# The quickstart (docs/quickstart.md), which samples/quickstart/compose.yaml builds: both
+# programs from the stage above, the Linux sample as a simulated device and the serial
+# example connector. For trying IoF only.
+FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS quickstart
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+      ca-certificates cmake gcc libc6-dev libssl-dev make openssl python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && useradd --system quickstart
+COPY --from=build /out/bin/iof-server /usr/local/bin/iof-server
+COPY --from=build /out/bin/iof /usr/local/libexec/iof
+WORKDIR /src
+COPY agent/zcbor.cmake agent/
+COPY agent/core/ agent/core/
+COPY agent/ports/posix/ agent/ports/posix/
+COPY agent/examples/serial/ agent/examples/serial/
+COPY connectors/python-example/ connectors/python-example/
+COPY connectors/serial-example/ connectors/serial-example/
+COPY samples/linux/serial/ samples/linux/serial/
+# Built here so that a start only compiles the new public key in.
+RUN cmake -S samples/linux/serial -B /opt/sample && cmake --build /opt/sample \
+    && chown -R quickstart /opt/sample samples/linux/serial/src
+COPY --chmod=755 samples/quickstart/start.sh samples/quickstart/iof /usr/local/bin/
+USER quickstart
+CMD ["start.sh"]
+
+# The server image, the last stage, so a build that names no target makes it.
+#
 # Distroless static, non-root variant: CA certificates for the signing service's HTTPS, and
 # user 65532, no shell.
 FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab

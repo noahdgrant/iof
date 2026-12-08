@@ -1,0 +1,13 @@
+# The guide, what runs it, and what the quickstart's image is built from.
+^Dockerfile$
+^\.dockerignore$
+^agent/(core|ports/posix|examples/serial)/
+^agent/zcbor\.cmake$
+^connectors/(python|serial)-example/
+^docs/quickstart\.md$
+^protocol/
+^samples/linux/serial/
+^samples/quickstart/
+^scripts/(test-quickstart|end-to-end-lib)\.sh$
+^scripts/guide-blocks\.py$
+^server/

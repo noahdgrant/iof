@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# The quickstart, docs/quickstart.md, followed as its reader would: its image is built from
+# this checkout, and a flag changes the simulated device's greeting. It needs Docker with
+# Compose. CI runs it in the Image job in .github/workflows/check.yml, and the Check job
+# does not run this part. Anywhere else in CI, no Docker fails.
+set -euo pipefail
+if docker info >/dev/null 2>&1; then
+  scripts/test-quickstart.sh
+elif [ -n "${CI:-}" ]; then
+  echo "Docker is not running, so CI would not check the quickstart (see scripts/checks/quickstart/run)" >&2
+  exit 1
+else
+  echo "Quickstart not checked: Docker is not running"
+fi

@@ -1,4 +1,13 @@
-# The image builds from server/ alone.
+# The server image builds from server/ alone; the quickstart stage also needs the Linux
+# sample, the parts of the agent it is built from and the serial example connector.
 *
+!agent/zcbor.cmake
+!agent/core/
+!agent/ports/posix/
+!agent/examples/serial/
+!connectors/python-example/
+!connectors/serial-example/
+!samples/linux/serial/
+!samples/quickstart/
 !server/
 server/target/
