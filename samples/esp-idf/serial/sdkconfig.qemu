@@ -1,0 +1,4 @@
+# Added on QEMU only (scripts/test-esp-idf-sample.sh), for the reasons
+# agent/ports/esp-idf/test_app/sdkconfig.qemu gives; a board runs without it.
+CONFIG_FREERTOS_UNICORE=y
+CONFIG_ESP_INT_WDT=n

@@ -1,0 +1,22 @@
+menu "IoF sample"
+
+config SAMPLE_LED_GPIO
+	int "The LED's GPIO, or -1 for a board with none"
+	range -1 33
+
+config SAMPLE_LINK_UART
+	int "The UART that carries the link to the serial connector"
+	range 0 2
+	help
+	  UART0 is the board's USB serial port on most boards, and also ESP-IDF's
+	  console, so a link on it needs ESP_CONSOLE_NONE.
+
+config SAMPLE_LINK_TX_GPIO
+	int "The link's TX GPIO, or -1 to keep the UART's own"
+	range -1 33
+
+config SAMPLE_LINK_RX_GPIO
+	int "The link's RX GPIO, or -1 to keep the UART's own"
+	range -1 39
+
+endmenu

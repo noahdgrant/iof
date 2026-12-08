@@ -1,0 +1,7 @@
+# Added after sdkconfig.defaults to read what the firmware prints, on a board with no LED:
+# the console stays on UART0, the board's USB serial port, and the link moves to UART2,
+# GPIO 17 (TX) and 16 (RX), for a 3.3 V USB serial adapter (README.md).
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_SAMPLE_LINK_UART=2
+CONFIG_SAMPLE_LINK_TX_GPIO=17
+CONFIG_SAMPLE_LINK_RX_GPIO=16

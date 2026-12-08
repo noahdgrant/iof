@@ -29,7 +29,7 @@ The main loop transport does the same, from `iof_serial_poll()` in place of thre
 
 ## On FreeRTOS
 
-[`samples/freertos/serial`](../../../samples/freertos/serial/README.md) is such an application, on the STM32L476 Discovery kit. The header says what it sets and calls. It behaves as the Zephyr transport does, with two differences: the FreeRTOS port's task, not the link's, gives each set to the core and calls `iof_core_tick()` every `IOF_FREERTOS_TICK_S` seconds, and `iof_serial_report_send()` asks the link task to send the report and returns at once.
+[`samples/freertos/serial`](../../../samples/freertos/serial/README.md) is such an application, on the STM32L476 Discovery kit, and [`samples/esp-idf/serial`](../../../samples/esp-idf/serial/README.md) is one on the ESP32. The header says what it sets and calls. It behaves as the Zephyr transport does, with two differences: the FreeRTOS port's task, not the link's, gives each set to the core and calls `iof_core_tick()` every `IOF_FREERTOS_TICK_S` seconds, and `iof_serial_report_send()` asks the link task to send the report and returns at once.
 
 ## Zephyr on the STM32L476 Discovery kit
 
