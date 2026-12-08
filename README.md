@@ -5,25 +5,34 @@
   </picture>
 </h1>
 
-IoF (Internet of Flags): feature flags for IoT devices.
+IoF (Internet of Flags) is feature flags for IoT devices: you ship new firmware behaviour switched off, then turn it on for the devices you choose, and off again, with no firmware update. It is made for devices that sleep, connect over metered links, run many firmware versions at once, and can't be fixed by hand when a change goes wrong.
 
-IoF lets you turn new firmware behaviour on and off on devices you can't easily reach. It was designed for devices that sleep, connect over metered links, run firmware of many versions at once, and can't be fixed by hand when a change goes wrong.
+## Try it
 
-**Try it with no hardware:** the [quickstart](docs/quickstart.md) turns a flag on and shows a simulated device change, with only Docker and this repository.
-
-The requirements and four designs are in this repository, and the work is tracked in [issues](https://github.com/noahdgrant/iof/issues) under the MVP milestone.
+The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated device change what it does. It needs no hardware, only Docker with Compose and this repository.
 
 ## What it does
 
-- **On/off flags** that enable new behaviour, off by default.
-- **Targeting** all devices, named groups or single devices, with limits by firmware version and hardware revision.
-- **Signed flag sets**, one per device, that a device verifies before it changes anything.
-- **Revert on the device.** A new flag is on trial until the firmware confirms it worked. A crash or a long loss of contact turns it off again, with no help from the server.
-- **A kill switch**, a change log, and an API and command-line tool for operators.
-- **Your existing connection.** Devices keep talking to the device server they already use. A small connector passes IoF's messages through it. LwM2M comes first, and nothing in IoF depends on the protocol.
-- **Self-hosted.** One server program and one data file.
+- **On/off flags** for new behaviour, off until you turn them on.
+- **Targeting** of all devices, named groups or single devices, with limits by firmware version and hardware revision.
+- **Signed flag sets**, one per device, that the device verifies before it changes anything.
+- **Revert on the device.** A new flag is on trial until the firmware confirms it worked. A crash, a failure the firmware reports, or too long without server contact turns it off, with no help from the server. The firmware developer sets how long is too long, or "never".
+- **Operator tools:** a kill switch, a change log, an API, the `iof` command-line tool and a web UI.
+- **Access control:** roles, limits to device groups or owned flags, teams, and single sign-on (OIDC) for the web UI.
+- **Your existing connection.** Devices keep talking to their device server, and a connector there passes IoF's messages through. The reference connector is for LwM2M (Eclipse Leshan), and the server depends on no device protocol.
+- **Self-hosted** and open source: one server program and one data file.
 
-## How it fits together
+### What it doesn't do
+
+- **Reach a device before its next check-in.** A change, a kill included, waits until then.
+- **Carry values.** A flag is on or off, so there are no strings, numbers or A/B experiments.
+- **Roll out by percentage**, or halt a rollout from health data by itself.
+- **Update firmware.** It turns on behaviour the firmware already has.
+- **Run as a hosted service**, or claim compliance with any regulated industry's standards.
+- **Include a connector for AWS IoT or Azure IoT Hub.**
+- **Do everything in the web UI.** It shows flags, groups, devices and the change log, changes a flag's settings and kill, and manages roles, teams and access. For the rest, such as creating a flag or a group, use `iof` or the API.
+
+## How the parts fit together
 
 ```mermaid
 flowchart LR
@@ -31,6 +40,33 @@ flowchart LR
     S <--> C[Connector in your device server]
     C <--> D[Device: IoF agent]
 ```
+
+## Where to start
+
+**Operator:** the [install guide](docs/install.md) runs IoF on your own machine and makes your first key.
+
+**Firmware developer:** start with your platform. The samples that need a board use the STM32L476 Discovery kit, except ESP-IDF's, which uses an ESP32.
+
+<!-- sorted:start -->
+
+| Platform | Start here |
+|---|---|
+| Bare metal, with no operating system | [Guide](docs/bare-metal.md) and [sample](samples/baremetal/serial/README.md) |
+| ESP-IDF | [Sample](samples/esp-idf/serial/README.md) |
+| FreeRTOS | [Sample](samples/freertos/serial/README.md) |
+| Linux | [Sample](samples/linux/serial/README.md), which needs no hardware |
+| NuttX | [Sample](samples/nuttx/serial/README.md) |
+| Rust | [Guide](agent/rust/README.md) and [Embassy example](agent/rust/examples/stm32l476-disco/README.md) |
+| ThreadX | [Sample](samples/threadx/serial/README.md) |
+| Zephyr | [Guide](docs/zephyr.md) |
+
+<!-- sorted:end -->
+
+**Integrator:** the [connector guide](docs/connector.md) connects your device server to IoF, and the [conformance suite](connectors/conformance/README.md) tests the result.
+
+If your devices speak a protocol of your own, the [custom protocol guide](docs/custom-protocol.md) covers both the device and the device server. [Agent skills](skills/README.md) teach a coding agent the work of each of these three.
+
+## What is in this repository
 
 <!-- sorted:start -->
 
@@ -63,32 +99,21 @@ flowchart LR
 
 <!-- sorted:end -->
 
-Agents for more platforms, more transports, roles and a web interface are planned for after the MVP ([requirements v2.1](requirements/iof/v2.1.md)).
+## Designs and project documents
 
-## Read more
-
-- [Install guide](docs/install.md): run IoF on your own machine.
-- [Connector guide](docs/connector.md): connect your device server to IoF.
-- [FreeRTOS sample](samples/freertos/serial/README.md): turn on a board's LED with `iof`.
-- [ESP-IDF sample](samples/esp-idf/serial/README.md): the same on an ESP32.
-- [Embassy example](agent/rust/examples/stm32l476-disco/README.md): the same from Rust firmware.
-- [Agent skills](skills/README.md): teach a coding agent to operate IoF, add the agent to firmware or write a connector.
-- [Custom protocol guide](docs/custom-protocol.md): carry IoF over a protocol of your own, with a worked example over a serial link.
-- [Release guide](docs/release.md): how a release is made, with release-please.
-- [Hardware tests guide](docs/hardware-tests.md): set up the board and its Raspberry Pi, and run the board test.
-- [Requirements v2.1](requirements/iof/v2.1.md): what IoF must do, the MVP and what follows it.
-- [Protocol design](design/protocol/v1.2.md): the messages and the connector interface.
-- [Agent design](design/agent/v1.4.md): the device side, including crash detection and storage.
-- [ESP-IDF design](design/esp-idf/v1.md): the agent on ESP-IDF, with NVS and the reset reason, tested on QEMU.
-- [Rust bindings design](design/rust/v1.1.md): how a Rust firmware uses the C agent core.
-- [Rust agent guide](agent/rust/README.md): use the agent in a Rust firmware.
-- [Server design](design/server/v1.2.md): how flags are resolved, signed and delivered.
-- [Rust design](design/rust/v1.md): the client crate for the operator API, which `iof` uses.
-- [BLE design](design/ble/v1.1.md): carrying flag sets and reports to devices with no IP through a gateway.
-- [Roles design](design/roles/v1.1.md): roles made of permissions, limits to device groups and owned flags, flag owners and teams.
-- [Web UI design](design/ui/v1.md): the pages `iof-server` serves under `/ui`, OIDC sign-in, and changing flags with confirmation.
-- [Connector conformance suite](connectors/conformance/README.md): how to test a connector, and the adapter it ships for the tests.
+- [Requirements](requirements/iof/v2.1.md): what IoF must do.
+- Designs, which say how:
+  - [Protocol](design/protocol/v1.2.md): the messages and the connector interface.
+  - [Server](design/server/v1.2.md): how flags are resolved, signed and delivered.
+  - [Agent](design/agent/v1.4.md): the device side, including crash detection and storage.
+  - [Roles](design/roles/v1.1.md): permissions, limits, flag owners and teams.
+  - [Web UI](design/ui/v1.md): the pages under `/ui` and OIDC sign-in.
+  - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.
+  - [Rust bindings](design/rust/v1.1.md): how Rust firmware uses the C agent core.
+  - [BLE](design/ble/v1.1.md): reaching devices with no IP through a gateway.
 - [Research](research/) and the [roadmap](research/2026-11-18-iot-feature-flags-roadmap.md): the survey of existing flag systems and the reasoning behind this one.
+- [Release guide](docs/release.md): how a release is made.
+- [Hardware tests guide](docs/hardware-tests.md): set up the test board and run the board tests.
 
 ## Licence
 
