@@ -2,6 +2,18 @@
 
 Two `no_std` crates let a Rust firmware use the C agent core, as [the Rust bindings design](../../design/rust/v1.1.md) describes: `iof-agent-sys` builds the core with your target's C compiler and declares its functions, and `iof-agent` is the safe API you use. The [Embassy example](examples/stm32l476-disco/README.md) runs it on the STM32L476 Discovery kit and checks in with IoF over a serial link, with the transport in [`serial-link`](serial-link/src/lib.rs).
 
+Add the safe API from [crates.io](https://crates.io/crates/iof-agent), which brings `iof-agent-sys` with it.
+
+```sh
+cargo add iof-agent
+```
+
+The serial transport is an example and is not on crates.io. A firmware that uses it takes both crates from git instead, since one build can't hold a git `iof-agent` and a crates.io one:
+
+```sh
+cargo add --git https://github.com/noahdgrant/iof iof-agent iof-serial-link
+```
+
 ## 1. Name your flags and settings
 
 The core takes its flags and settings when it is compiled. Set them in your firmware's `.cargo/config.toml`; IoF chooses none of them, and the build stops when one is missing:

@@ -5,5 +5,7 @@
 ^agent/rust/
 ^agent/zcbor\.cmake$
 ^protocol/vectors/
+^scripts/publish-dry-run\.sh$
+^scripts/test-rust-agent-package\.sh$
 ^server/deny\.toml$
 ^server/rust-toolchain\.toml$

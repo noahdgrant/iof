@@ -29,11 +29,24 @@ struct Flag {
 fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
-    let core = manifest.join("../../core");
+    // A link to agent/core, so that the published package holds the sources. Git without
+    // symlinks writes the link as a plain file, so such a checkout reads agent/core.
+    let mut core = manifest.join("core");
+    if !core.join("sources.cmake").exists() {
+        core = manifest.join("../../core");
+    }
 
+    // docs.rs builds the documentation with no firmware, so with no flags or settings.
+    // rustdoc links nothing: write a placeholder flag's constants and compile no C.
+    println!("cargo:rerun-if-env-changed=DOCS_RS");
     println!("cargo:rerun-if-env-changed=IOF_FLAGS");
     let flags = match setting("IOF_FLAGS") {
         Some(list) => parse_flags(&list).unwrap_or_else(|error| fail(&error)),
+        None if env::var_os("DOCS_RS").is_some() => {
+            let flags = parse_flags("example-flag:live").unwrap();
+            fs::write(out.join("flags.rs"), rust_flags(&flags)).unwrap();
+            return;
+        }
         None => fail(
             "set IOF_FLAGS to the firmware's flags, such as \
              \"new-filter:live,new-modem:restart\" (design/rust/v1.1.md)",

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # The Rust bindings to the agent core, its own Cargo workspace on the server's toolchain:
 # their tests, which need libclang for bindgen, check the bindings against the core's
-# headers and run the agent on a platform written in Rust (design/rust/v1.1.md). Then the
+# headers and run the agent on a platform written in Rust (design/rust/v1.1.md). The
+# published crates would pass `cargo publish --dry-run`, and a firmware builds from what
+# they would upload (scripts/test-rust-agent-package.sh). Then the
 # Embassy example and its crash test firmware, built for their board with
 # arm-none-eabi-gcc, as a firmware builds the core. CI checks them in its own job, the
 # Rust agent job in .github/workflows/check.yml, and the Check job does not run this
@@ -13,7 +15,9 @@ set -euo pipefail
   cargo clippy --workspace --all-targets --locked -- -D warnings
   cargo test --workspace --locked
   cargo deny --locked --config ../../server/deny.toml check licenses
+  ../../scripts/publish-dry-run.sh .
 )
+scripts/test-rust-agent-package.sh
 if command -v arm-none-eabi-gcc >/dev/null; then
   # The example's firmware accepts flag sets from the key its build is given: here the
   # public half of IoF's test key, from its hex file less the comment lines.

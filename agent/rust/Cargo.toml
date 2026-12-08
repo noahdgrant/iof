@@ -11,3 +11,4 @@ exclude = ["examples"]
 [workspace.package]
 edition = "2024"
 license = "Apache-2.0"
+repository = "https://github.com/noahdgrant/iof"
