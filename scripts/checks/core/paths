@@ -1,12 +1,9 @@
+# The agent core and what it is tested against. A sample names this part in its own
+# check-paths file (scripts/checks/lib.sh).
 ^agent/
-^protocol/
 ^design/protocol/
-# The sample's signature check, which this part builds and tests on Linux.
-^samples/baremetal/
-# The FreeRTOS sample's signature check, which this part builds and tests on Linux.
-^samples/freertos/
-# The ThreadX sample's signature check and serial link are tested with the core.
-^samples/threadx/
+^protocol/
 ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
-^scripts/test-nuttx\.sh$
 ^scripts/(test-)?check-sorted-lists\.sh$
+^scripts/test-check-samples\.sh$
+^scripts/test-nuttx\.sh$

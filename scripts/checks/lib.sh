@@ -10,6 +10,16 @@
 #   run          what it runs: a bash script, run from the repository's root. A part with
 #                none is another workflow's, which check.sh does not have.
 #   job          only when a CI job of its own runs it instead of the Check job: its name
+#
+# A sample declares which parts read it in a file of its own,
+# samples/<platform>/<name>/check-paths, so that adding a sample edits no part: one part and
+# one extended regular expression a line, matched against a changed file's path from the
+# sample's directory; # starts a comment line. `core .` also has the core part build and
+# test the sample's host-test project, test/CMakeLists.txt, whose tests are named sample_*.
+# A sample with such a project must have the file, even when another part runs the project.
+#
+# A paths or check-paths file holds its comments at the top, then its lines in byte order
+# (scripts/check-sorted-lists.sh --paths).
 
 # parts_in <checks directory>: every part declared there, one per line, in order. Returns 2,
 # saying why, when a directory does not declare its part.

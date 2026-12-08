@@ -11,6 +11,7 @@ scripts/test-check-docs.sh
 # The lists every unit adds to stay sorted; the core part checks the agent build's.
 scripts/test-check-sorted-lists.sh
 scripts/check-sorted-lists.sh README.md docs/hardware-tests.md
+scripts/check-sorted-lists.sh --paths scripts/checks/*/paths samples/*/*/check-paths
 # The agent skills are in the Agent Skills format, and the firmware developer's names
 # only the agent's real calls and settings (IOF-167). The server and conformance parts
 # run the other skills' evals.

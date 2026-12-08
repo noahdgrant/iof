@@ -109,6 +109,12 @@ case_ check-script "$every" scripts/check.sh research/notes.md
 case_ shared-path-list "$every" scripts/checks/shared-paths.txt
 case_ part-declaration "$every" scripts/checks/server/paths
 case_ workflow "$every" .github/workflows/fuzz.yml
+# A sample's own check-paths names the parts that read it.
+case_ sample-source $'core\nzephyr' samples/threadx/serial/src/serial_link.c
+case_ sample-linked-file $'docs\ncore\nzephyr' samples/freertos/serial/src/verify_p256.c
+case_ sample-test-of-another-part '' samples/linux/serial/test/link_test.c
+case_ sample-of-no-test $'docs\nzephyr' samples/zephyr/lwm2m/west.yml
+case_ sample-declaration "$every" samples/baremetal/serial/check-paths
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml

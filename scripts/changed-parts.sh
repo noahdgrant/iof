@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Prints the parts of the checks a change request runs, one per line, in their order: each
 # part declared under scripts/checks/ with a pattern in its paths file that matches a file
-# changed between the base commit and HEAD. A file an `all` pattern of
+# changed between the base commit and HEAD, or a pattern for it in a sample's check-paths
+# file (scripts/checks/lib.sh). A file an `all` pattern of
 # scripts/checks/shared-paths.txt matches, or one no pattern matches, runs every part, and
 # so does an empty or missing base commit, as on a push.
 # It fetches the base commit from origin when the clone lacks it, as a shallow one does.
@@ -12,8 +13,8 @@
 #
 #   scripts/changed-parts.sh [--worktree] [base commit]
 #
-# Exits 0 when it prints the parts, 2 when it cannot read the changes or a part is badly
-# declared.
+# Exits 0 when it prints the parts, 2 when it cannot read the changes, or a part or a
+# sample's check-paths is badly declared.
 set -euo pipefail
 checks="$(dirname "$0")/checks"
 # shellcheck source=scripts/checks/lib.sh
@@ -26,19 +27,38 @@ fi
 base="${1:-}"
 
 declared="$(parts_in "$checks")"
-parts=() patterns=() owners=()
+# A pattern matches what follows its prefix in a file's path, which must start with it.
+parts=() patterns=() owners=() prefixes=()
 for part in $declared; do
   parts+=("$part")
   while read -r pattern || [ -n "$pattern" ]; do
     [ -z "$pattern" ] || [[ "$pattern" == '#'* ]] && continue
-    owners+=("$part") patterns+=("$pattern")
+    owners+=("$part") patterns+=("$pattern") prefixes+=("")
   done <"$checks/$part/paths"
 done
 # The patterns of no part: `all` runs every part, `none` runs none.
 while read -r owner pattern || [ -n "$owner" ]; do
   [ -z "$owner" ] || [[ "$owner" == '#'* ]] && continue
-  owners+=("$owner") patterns+=("$pattern")
+  owners+=("$owner") patterns+=("$pattern") prefixes+=("")
 done <"$checks/shared-paths.txt"
+# Each sample's own patterns, which reach only its own directory.
+root="$checks/../.."
+for list in "$root"/samples/*/*/check-paths; do
+  [ -f "$list" ] || continue
+  sample=${list#"$root/"}
+  while read -r owner pattern || [ -n "$owner" ]; do
+    [ -z "$owner" ] || [[ "$owner" == '#'* ]] && continue
+    if [[ " ${parts[*]} " != *" $owner "* ]]; then
+      echo "$sample: no part '$owner'" >&2
+      exit 2
+    fi
+    if [ -z "$pattern" ]; then
+      echo "$sample: '$owner' has no pattern" >&2
+      exit 2
+    fi
+    owners+=("$owner") patterns+=("$pattern") prefixes+=("${sample%check-paths}")
+  done <"$list"
+done
 
 every() { printf '%s\n' "${parts[@]}"; exit 0; }
 [ -n "$base" ] || every
@@ -57,7 +77,8 @@ while IFS= read -r file; do
   [ -n "$file" ] || continue
   listed=false
   for i in "${!patterns[@]}"; do
-    if [[ "$file" =~ ${patterns[$i]} ]]; then
+    rest=${file#"${prefixes[$i]}"}
+    if [[ "$file" == "${prefixes[$i]}"* && "$rest" =~ ${patterns[$i]} ]]; then
       [ "${owners[$i]}" != all ] || every
       listed=true
       [ "${owners[$i]}" = none ] || run[${owners[$i]}]=1
