@@ -1,0 +1,29 @@
+# Contributing to IoF
+
+Ask questions in [Discussions](https://github.com/noahdgrant/iof/discussions), and report bugs and ask for features in [issues](https://github.com/noahdgrant/iof/issues/new/choose). Report a vulnerability privately, as the [security policy](SECURITY.md) says.
+
+## Build and test
+
+`scripts/check.sh` builds and tests the repository:
+
+```sh
+scripts/check.sh --list    # each part, with what it checks and needs
+scripts/check.sh docs      # only the parts named
+scripts/check.sh           # every part
+```
+
+Without a tool it needs, a part may skip some of its checks or it may fail. The **Checks** entry in [AGENTS.md](AGENTS.md) says how `IOF_CHECK_SKIP` leaves a part to CI. [How to run](docs/agents/how-to-run.md) says which tools the checks need and how to try a change.
+
+## Send a change
+
+Open an issue first: a pull request closes one. Give the pull request a [Conventional Commits](https://www.conventionalcommits.org) title, `type(scope): subject`.
+
+The rules for the code and the repository are in [AGENTS.md](AGENTS.md) and the [coding standards](.nightshift/coding-standards.md). They apply to people as much as to coding agents.
+
+## Requirements and designs
+
+What IoF must do is in [`requirements/`](requirements/iof/v2.1.md), and how it does it in [`design/`](design/). An approved version is frozen: to change one, write its next version and a line in the `changelog.md` beside it, as [AGENTS.md](AGENTS.md) says.
+
+## Words to use
+
+Use the terms defined in the [requirements](requirements/iof/v1.md#summary), such as flag set, report, operator and connector, in code, docs and issues.
