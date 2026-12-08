@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Builds and tests the Linux sample (samples/linux/serial; IOF-146, IOF-151): its serial
+# link's tests, then the program itself, with no hardware, over a pseudo terminal to the
+# serial example connector and iof-server.
+#
+# End to end, an operator turns the flag new-greeting on and then off: the program's
+# greeting changes each time, and IoF shows the flag confirmed, then off, with nothing
+# pending. Stopped by SIGTERM and started again with no connector, the program still runs
+# the flag on. Then the program's other ways to run: on a port it is given, which it keeps
+# running without once the port is gone; with a state directory it can't use, where every
+# flag reads off; with a clean stop it can't record; and with arguments or a port it can't
+# run with.
+#
+# Needs cargo, cmake, a C compiler, OpenSSL 3's headers and python3. The first build
+# downloads zcbor. Usage: scripts/test-linux-sample.sh
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+# How long one step may take to pass, in seconds.
+step_limit=60
+out="$(mktemp -d)"
+pids=()
+stop_all() {
+  for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
+  for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
+  pids=()
+}
+trap 'stop_all; rm -rf "$out"' EXIT
+fail() {
+  echo "test-linux-sample: $1" >&2
+  for log in "$out"/*.log "$out"/run/*.log; do
+    [ -f "$log" ] || continue
+    echo "--- ${log##*/}" >&2
+    tail -n 20 "$log" >&2
+  done
+  exit 1
+}
+# shellcheck source=scripts/end-to-end-lib.sh
+. scripts/end-to-end-lib.sh
+
+cmake -S samples/linux/serial/test -B "$out/test" >"$out/test.log" 2>&1 &&
+  cmake --build "$out/test" >>"$out/test.log" 2>&1 || fail "the link's test did not build"
+(cd "$out/test" && ctest --output-on-failure --no-tests=error -R '^sample_linux_')
+
+# The sample, with the repository's key, the public half of the key start_server signs with.
+cmake -S samples/linux/serial -B "$out/build" \
+  -DFETCHCONTENT_SOURCE_DIR_ZCBOR="$out/test/_deps/zcbor-src" >"$out/build.log" 2>&1 &&
+  cmake --build "$out/build" >>"$out/build.log" 2>&1 || fail "the sample did not build"
+sample="$out/build/iof-linux-sample"
+(cd server && cargo build --locked --quiet --bins)
+iof_server=server/target/debug/iof-server
+iof=server/target/debug/iof
+
+old="greeting: hello"
+new="greeting: hello, this is the new greeting"
+# greets <log> <line>: whether the program's last greeting is that line.
+greets() { [ "$(grep '^greeting: ' "$1" 2>/dev/null | tail -n 1)" = "$2" ]; }
+# iof_shows <off|confirmed>: whether IoF holds a report of the device that runs the flag
+# in that state, with no set refused and nothing pending.
+iof_shows() {
+  "$iof" device show linux-1 >"$out/device.json" 2>/dev/null &&
+    python3 -I - "$out/device.json" "$1" <<'PY'
+import json, sys
+device = json.load(open(sys.argv[1]))
+flag = next((f for f in device["flags"] if f["name"] == "new-greeting"), {})
+ok = (device["held_set"] is not None and device["refusal"] is None
+      and flag.get("state") == sys.argv[2] and not flag.get("pending"))
+sys.exit(0 if ok else 1)
+PY
+}
+# stop_recorded <state-dir>: whether the platform's run record says the program stopped on
+# purpose. The record's text follows a 12 byte header.
+stop_recorded() { [[ "$(tail -c +13 "$1/run.rec" | tr -d '\0')" == "clean "* ]]; }
+step() { # step <what> <command...>
+  local what=$1
+  shift
+  until_by "$((SECONDS + step_limit))" "$@" || fail "$what, not within ${step_limit}s"
+}
+# stop <pid> <want exit code>: sends SIGTERM and takes the exit code.
+stop() {
+  local code=0
+  kill -TERM "$1"
+  wait "$1" || code=$?
+  [ "$code" = "$2" ] || fail "the program exited $code on SIGTERM, not $2"
+}
+
+run="$out/run"
+mkdir "$run"
+start_server "$run"
+"$iof" flag new new-greeting >/dev/null
+# A link a run that was killed left behind is replaced.
+ln -s /nowhere "$run/tty"
+start_sample() {
+  "$sample" --pty linux-1 "$run/state" "$run/retained" "$run/tty" >"$run/$1.log" 2>&1 &
+  sample_pid=$!
+  pids+=("$sample_pid")
+  wait_for "$run/$1.log" 'the link is ready' "$sample_pid"
+}
+start_sample sample
+IOF_CONNECTOR_KEY="$connector_key" python3 connectors/serial-example/serial_connector.py \
+  --port "$run/tty" --baud 115200 --iof-url "$IOF_SERVER" --retry-ms 100 \
+  --retry-max-ms 1000 --timeout-ms 5000 --max-payload-bytes 512 >"$run/connector.log" 2>&1 &
+pids+=($!)
+
+step "IoF did not show the device's first report" iof_shows off
+greets "$run/sample.log" "$old" || fail "the program did not start on the old greeting"
+"$iof" flag set new-greeting on >/dev/null
+step "the greeting did not change with the flag on" greets "$run/sample.log" "$new"
+step "IoF did not show the flag confirmed" iof_shows confirmed
+"$iof" flag set new-greeting off >/dev/null
+step "the greeting did not change back with the flag off" greets "$run/sample.log" "$old"
+step "IoF did not show the flag off" iof_shows off
+"$iof" flag set new-greeting on >/dev/null
+step "the greeting did not change with the flag on again" greets "$run/sample.log" "$new"
+step "IoF did not show the flag confirmed again" iof_shows confirmed
+echo "PASS end to end: the flag changes the greeting, and IoF shows its report"
+
+stop "$sample_pid" 0
+[ ! -L "$run/tty" ] || fail "the program left its link behind"
+stop_recorded "$run/state" || fail "SIGTERM was not recorded as a clean stop"
+stop_all
+start_sample restarted
+step "the flag did not stay on across a restart" greets "$run/restarted.log" "$new"
+stop "$sample_pid" 0
+echo "PASS restart: stopped by SIGTERM, the program starts again with the flag on"
+
+# A port the program is given: a pseudo terminal this reads the first frame of, then closes.
+python3 -I - "$sample" "$out" <<'PY' || fail "the program did not run on a port it was given"
+import atexit, os, pty, select, signal, subprocess, sys, time
+
+sample, out = sys.argv[1], sys.argv[2]
+sys.path.append(os.path.join(os.getcwd(), "connectors", "serial-example"))
+sys.path.append(os.path.join(os.getcwd(), "connectors", "python-example"))
+import serial_connector as sc
+
+master, slave = pty.openpty()
+log = os.path.join(out, "port.log")
+with open(log, "wb") as stdout:
+    program = subprocess.Popen(
+        [sample, "port-1", out + "/port-state", out + "/port-retained", os.ttyname(slave)],
+        stdout=stdout, stderr=stdout)
+# However this ends, the program does not outlive it.
+atexit.register(program.kill)
+
+def wait_until(what, done):
+    deadline = time.monotonic() + 60
+    while not done():
+        if time.monotonic() > deadline or program.poll() is not None:
+            sys.exit(what)
+        time.sleep(0.05)
+
+decoder, frames = sc.Decoder(512), []
+def hello():
+    if select.select([master], [], [], 0)[0]:
+        frames.extend(decoder.feed(os.read(master, 4096)))
+    return bool(frames)
+wait_until("no frame came", hello)
+if (frames[0][0], frames[0][2]) != (sc.HELLO, b"port-1"):
+    sys.exit(f"the first frame was {frames[0]!r}, not HELLO")
+# The program has the port open by now, so closing this end takes the port from it.
+os.close(slave)
+os.close(master)
+text = lambda: open(log).read()
+wait_until("the program did not say the link is gone", lambda: "the link is gone" in text())
+seen = text().count("greeting: ")
+wait_until("the program stopped greeting", lambda: text().count("greeting: ") > seen)
+program.send_signal(signal.SIGINT)
+if program.wait(timeout=60) != 0:
+    sys.exit(f"the program exited {program.returncode} on SIGINT")
+PY
+echo "PASS port: HELLO on a given port, and the program runs on once the port is gone"
+
+# A state directory that is a file: no agent, so every flag reads off.
+: >"$out/not-a-directory"
+"$sample" --pty linux-1 "$out/not-a-directory" "$out/retained" "$out/tty" >"$out/off.log" 2>&1 &
+pids+=($!)
+step "the program did not greet with no agent" greets "$out/off.log" "$old"
+grep -q 'every flag reads off' "$out/off.log" || fail "the program did not say the agent is off"
+stop "${pids[-1]}" 0
+# A device ID the link can't send: the agent starts and the link does not.
+"$sample" --pty "$(printf 'x%.0s' {1..600})" "$out/long-state" "$out/long-retained" \
+  "$out/tty" >"$out/long.log" 2>&1 &
+pids+=($!)
+step "the program did not greet with no link" greets "$out/long.log" "$old"
+grep -q 'the link did not start' "$out/long.log" || fail "the program did not say the link failed"
+stop "${pids[-1]}" 0
+# Records the agent can't read, each a directory here: the platform opens and the agent
+# does not start.
+# The records are those the end-to-end run left, but for run.rec, the platform's own.
+for record in "$run"/state/r0*.rec; do rm "$record" && mkdir "$record"; done
+"$sample" --pty linux-1 "$run/state" "$run/retained" "$out/tty" >"$out/store.log" 2>&1 &
+pids+=($!)
+step "the program did not greet with a store it can't read" greets "$out/store.log" "$old"
+grep -q 'the agent did not start' "$out/store.log" || fail "the program did not say the agent failed"
+stop "${pids[-1]}" 0
+# It handled no earlier crash, so it must not record a clean stop over one.
+! stop_recorded "$run/state" || fail "a run whose agent did not start recorded a clean stop"
+echo "PASS no agent, no link: the program greets the old way"
+
+# A state directory that is gone by the time the program stops.
+"$sample" --pty linux-1 "$out/gone-state" "$out/gone-retained" "$out/tty" >"$out/gone.log" 2>&1 &
+pids+=($!)
+step "the program did not greet" greets "$out/gone.log" "$old"
+rm -rf "$out/gone-state"
+stop "${pids[-1]}" 1
+grep -q 'the clean stop was not recorded' "$out/gone.log" || fail "the program did not say why"
+echo "PASS stop: a clean stop that can't be recorded exits 1"
+
+# refuses <what> <text of the message> <argument...>: exit 2, saying why.
+refuses() {
+  local what=$1 text=$2 code=0
+  shift 2
+  "$sample" "$@" >"$out/refuses.log" 2>&1 || code=$?
+  [ "$code" = 2 ] && grep -qF -- "$text" "$out/refuses.log" ||
+    fail "$what: exit $code, not 2 saying '$text'"
+}
+refuses "no arguments" "usage:"
+refuses "an argument too many" "usage:" a b c d e
+refuses "an unknown flag" "usage:" --ptty a b c d
+refuses "a port that is not there" "cannot open" d "$out/s" "$out/r" "$out/no-such-port"
+refuses "a port that is not a terminal" "cannot open" d "$out/s" "$out/r" "$out/not-a-directory"
+refuses "a link path that is a file" "cannot open" --pty d "$out/s" "$out/r" "$out/not-a-directory"
+[ -f "$out/not-a-directory" ] || fail "the program removed a file that was not a link"
+"$sample" --help >"$out/help.log" || fail "--help did not exit 0"
+grep -q '^usage:' "$out/help.log" || fail "--help did not print the usage"
+echo "PASS arguments: what the program can't run with, it refuses"

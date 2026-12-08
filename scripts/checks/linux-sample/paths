@@ -1,0 +1,11 @@
+^samples/linux/
+# What the sample is built from.
+^agent/(core|ports/posix|examples/serial)/
+^agent/(CMakeLists\.txt|zcbor\.cmake)$
+# The link's test uses the core's test port.
+^agent/ports/linux/
+^protocol/
+# What it runs against.
+^server/
+^connectors/(python|serial)-example/
+^scripts/(test-linux-sample|end-to-end-lib)\.sh$

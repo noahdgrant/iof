@@ -8,6 +8,7 @@
 ^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
 ^agent/examples/serial/(include/iof/serial_frame|zephyr/serial|baremetal/serial)\.h$
 ^samples/baremetal/serial/(CMakeLists\.txt|mbedtls\.cmake|src/(main\.c|app_flags\.h))$
+^samples/linux/serial/(CMakeLists\.txt|src/(main\.c|app_flags\.h|serial_link\.h))$
 ^samples/zephyr/lwm2m/west\.yml$
 ^samples/freertos/serial/(CMakeLists\.txt|src/(app_flags\.h|main\.c|verify_p256\.c))$
 ^agent/examples/serial/freertos/serial\.h$

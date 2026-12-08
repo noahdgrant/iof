@@ -46,6 +46,7 @@ flowchart LR
 | FreeRTOS layer for the chip struct ([design](design/platforms/v1.md)) | C | `agent/ports/freertos` |
 | FreeRTOS sample that checks in with IoF and lights an LED from a flag ([guide](samples/freertos/serial/README.md)) | C | `samples/freertos/serial` |
 | IoF server and `iof` command-line tool | Rust | `server` |
+| Linux sample: a program whose greeting changes with a flag, over the serial link ([guide](samples/linux/serial/README.md)) | C | `samples/linux/serial` |
 | POSIX platform layer for Linux and NuttX ([design](design/posix/v1.md)) | C | `agent/ports/posix` |
 | Phone gateway library for Android apps, with an example app ([guide](connectors/phone/README.md)) | Java | `connectors/phone` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |

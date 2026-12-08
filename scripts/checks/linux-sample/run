@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The Linux sample (samples/linux/serial; IOF-146, IOF-151): it builds, its serial link
+# passes its tests, and the program runs end to end with iof-server and the serial example
+# connector, with no hardware.
+set -euo pipefail
+scripts/test-linux-sample.sh
