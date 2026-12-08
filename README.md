@@ -102,7 +102,7 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 
 ## Designs and project documents
 
-- [Requirements](requirements/iof/v2.1.md): what IoF must do.
+- [Requirements](requirements/iof/v2.2.md): what IoF must do.
 - Designs, which say how:
   - [Protocol](design/protocol/v1.2.md): the messages and the connector interface.
   - [Server](design/server/v1.2.md): how flags are resolved, signed and delivered.
