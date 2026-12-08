@@ -148,7 +148,7 @@ mkdir -p "$work/origin/docs" && echo changed >"$work/origin/docs/x.md"
 git -C "$work/origin" add -A
 git -C "$work/origin" -c user.name=t -c user.email=t@t commit -q -m change
 git clone -q --depth=1 "file://$work/origin" "$work/shallow"
-expect shallow-clone 'docs' "$(cd "$work/shallow" && "$script" "$base" 2>/dev/null)"
+expect shallow-clone 'docs' "$(only_known "$(cd "$work/shallow" && "$script" "$base" 2>/dev/null)")"
 
 # A base commit that origin does not have: it cannot tell, so it fails rather than run
 # nothing.

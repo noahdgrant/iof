@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# The website (site/README.md): built into site/public, which .github/workflows/site.yml
+# deploys, and built again with the drafts, so a post is known good before it is published.
+# CI runs it in the Site job of that workflow, and the Check job does not run this part.
+# Without the network to download its tools, a machine skips the build; CI fails.
+set -euo pipefail
+scripts/test-site-check.sh
+scripts/test-fetch-pinned.sh
+code=0
+scripts/build-site.sh || code=$?
+if [ "$code" = 3 ] && [ -z "${CI:-}" ]; then
+  echo "Website not checked: its tools could not be downloaded, or there is no Zola for this machine"
+  exit 0
+fi
+[ "$code" = 0 ] || exit "$code"
+drafts="$(mktemp -d)"
+trap 'rm -rf "$drafts"' EXIT
+scripts/build-site.sh --drafts --out "$drafts"
+scripts/test-build-site.sh

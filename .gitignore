@@ -4,3 +4,5 @@
 __pycache__/
 # What ESP-IDF's component manager writes in each project built here.
 dependencies.lock
+# The website scripts/build-site.sh builds.
+/site/public/
