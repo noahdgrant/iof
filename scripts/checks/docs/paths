@@ -13,6 +13,7 @@
 ^\.release-please-manifest\.json$
 ^agent/(core|zephyr)/include/
 ^agent/core/include/iof/(core|key|flags|iof|platform)\.h$
+^agent/core/src/iof\.c$
 ^agent/examples/serial/(include/iof/serial_frame|zephyr/serial|baremetal/serial)\.h$
 ^agent/examples/serial/freertos/serial\.h$
 ^agent/ports/(chip/include/iof/chip|freertos/include/iof/freertos|threadx/include/iof/threadx|baremetal/include/iof/baremetal|esp-idf/iof/include/iof/esp_idf)\.h$

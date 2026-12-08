@@ -1,3 +1,4 @@
 # The parts of the checks that read this sample (scripts/checks/lib.sh).
 core .
+docs ^src/serial_link\.h$
 nuttx-sample .
