@@ -1,5 +1,6 @@
 # The server image builds from server/ alone; the quickstart stage also needs the Linux
-# sample, the parts of the agent it is built from and the serial example connector.
+# sample, the parts of the agent it is built from, the serial example connector and the
+# script it installs packages with.
 *
 !agent/zcbor.cmake
 !agent/core/
@@ -9,5 +10,6 @@
 !connectors/serial-example/
 !samples/linux/serial/
 !samples/quickstart/
+!scripts/apt-install.sh
 !server/
 server/target/

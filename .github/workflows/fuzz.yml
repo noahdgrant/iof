@@ -50,7 +50,8 @@ jobs:
       # are in libclang-rt-18-dev, which clang-18 only recommends.
       - name: Install libFuzzer
         if: contains(format(' {0} ', steps.changed.outputs.parts), ' fuzz ')
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libclang-rt-18-dev
+        timeout-minutes: 12
+        run: scripts/apt-install.sh libclang-rt-18-dev
       - name: Fuzz
         if: contains(format(' {0} ', steps.changed.outputs.parts), ' fuzz ')
         env:

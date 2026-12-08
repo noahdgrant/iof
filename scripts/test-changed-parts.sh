@@ -137,6 +137,9 @@ case_ server $'server\nconformance\nearlier-connectors\nmqtt-example\nble-gatewa
   server/iof-server/src/main.rs
 case_ fuzz-target $'core\nzephyr\nend-to-end\nfuzz' agent/fuzz/flag_set_fuzz.c
 case_ fuzz-script 'fuzz' scripts/fuzz.sh
+# Jobs of many parts install with it, so a change to it must run in each of them.
+case_ apt-install "$every" scripts/apt-install.sh
+case_ arm-toolchain $'rust-agent\nnuttx-sample' scripts/fetch-arm-toolchain.sh
 case_ rust-agent $'core\nrust-agent\nzephyr\nend-to-end' agent/rust/iof-agent/src/lib.rs
 case_ agent-core $'docs\ncore\nrust-agent\nnuttx-sample\nzephyr\nesp-idf\nend-to-end\nfuzz' agent/core/src/iof.c
 # The ESP-IDF component builds the chip layer and the FreeRTOS transport as they are.

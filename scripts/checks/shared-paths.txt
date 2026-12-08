@@ -11,6 +11,8 @@ all ^\.nightshift/check$
 all ^scripts/check\.sh$
 all ^scripts/checks/
 all ^scripts/(test-)?changed-parts\.sh$
+# Jobs of many parts, in containers and not, install with it.
+all ^scripts/apt-install\.sh$
 
 # Files no part reads: the agent's settings and hooks, and nightshift's configuration.
 none ^\.claude/

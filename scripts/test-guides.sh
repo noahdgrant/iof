@@ -21,11 +21,11 @@ trap 'rm -rf "$work" "dist/$name.tar.gz" "dist/$name.tar.gz.sha256"' EXIT
 fail() { echo "test-guides: $1" >&2; exit 1; }
 
 # The clean machine.
-docker build -q -t "$image" - >/dev/null <<'EOF'
+docker build -q -t "$image" -f - scripts >/dev/null <<'EOF'
 FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates curl openssl sudo \
-    && rm -rf /var/lib/apt/lists/*
+COPY --chmod=755 apt-install.sh /usr/local/bin/
+RUN apt-install.sh ca-certificates curl openssl sudo \
+    && rm -rf /var/lib/apt/lists/* /usr/local/bin/apt-install.sh
 EOF
 
 # The stand-ins, in the directory the reader works in.

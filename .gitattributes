@@ -1,3 +1,4 @@
 # The quickstart's image runs these as they are checked out, and Linux cannot start a script
-# with CRLF line endings.
+# with CRLF line endings. scripts/test-quickstart.sh checks every script the image runs.
 samples/quickstart/** text eol=lf
+scripts/apt-install.sh text eol=lf

@@ -4,3 +4,4 @@
 ^agent/ports/(nuttx|posix)/
 ^agent/zcbor\.cmake$
 ^scripts/(build-nuttx-sample|nuttx-lib)\.sh$
+^scripts/(fetch-arm-toolchain\.sh|fetch-pinned\.py)$

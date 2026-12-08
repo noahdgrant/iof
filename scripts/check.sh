@@ -63,6 +63,8 @@ if [ "$(cat .nightshift/check)" != "scripts/check.sh --changed" ]; then
 fi
 # Which parts CI runs for a change request (scripts/changed-parts.sh).
 scripts/test-changed-parts.sh
+# On every run, as an apt command can come in with any part's files.
+scripts/check-ci-installs.py
 
 if [ $# -eq 0 ]; then set -- "${parts[@]}"; fi
 for part in "$@"; do

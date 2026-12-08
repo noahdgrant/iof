@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# How CI installs, so that a stalled mirror fails a step quickly instead of holding a job
+# until it is cancelled. The check itself is scripts/check-ci-installs.py, which
+# scripts/check.sh runs whatever the parts; here are its test and the installers'.
+set -euo pipefail
+scripts/test-apt-install.sh
+scripts/test-check-ci-installs.sh
+scripts/test-fetch-arm-toolchain.sh

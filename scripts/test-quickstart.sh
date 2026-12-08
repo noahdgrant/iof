@@ -16,8 +16,9 @@ compose=(docker compose -f samples/quickstart/compose.yaml)
 work="$(mktemp -d)"
 trap '"${compose[@]}" down >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
-git -c core.autocrlf=true checkout-index --prefix="$work/crlf/" -- \
-  samples/quickstart/start.sh samples/quickstart/iof
+# What the Dockerfile copies in as a program: every source of a COPY --chmod=755.
+read -ra programs <<<"$(sed -n 's/^COPY --chmod=755 \(.*\) [^ ]*$/\1/p' Dockerfile | tr '\n' ' ')"
+git -c core.autocrlf=true checkout-index --prefix="$work/crlf/" -- "${programs[@]}"
 if grep -rl $'\r' "$work/crlf"; then
   echo "test-quickstart: Git writes CRLF into a script the image runs (see .gitattributes)" >&2
   exit 1
