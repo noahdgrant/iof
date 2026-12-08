@@ -50,7 +50,7 @@ flowchart LR
 | POSIX platform layer for Linux and NuttX ([design](design/posix/v1.md)) | C | `agent/ports/posix` |
 | Phone gateway library for Android apps, with an example app ([guide](connectors/phone/README.md)) | Java | `connectors/phone` |
 | Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
-| Rust bindings to the agent core, with an Embassy example | Rust | `agent/rust` |
+| Rust bindings to the agent core, with a serial transport and an Embassy example ([guide](agent/rust/examples/stm32l476-disco/README.md)) | Rust | `agent/rust` |
 | Sample firmware with no operating system, which lights an LED from a flag ([guide](samples/baremetal/serial/README.md)) | C | `samples/baremetal/serial` |
 | ThreadX layer for the chip struct ([design](design/platforms/v1.md)) | C | `agent/ports/threadx` |
 | ThreadX sample: an LED on a flag on the STM32L476 Discovery kit ([guide](samples/threadx/serial/README.md)) | C | `samples/threadx/serial` |
@@ -66,6 +66,7 @@ Agents for more platforms, more transports, roles and a web interface are planne
 - [Install guide](docs/install.md): run IoF on your own machine.
 - [Connector guide](docs/connector.md): connect your device server to IoF.
 - [FreeRTOS sample](samples/freertos/serial/README.md): turn on a board's LED with `iof`.
+- [Embassy example](agent/rust/examples/stm32l476-disco/README.md): the same from Rust firmware.
 - [Agent skills](skills/README.md): teach a coding agent to operate IoF, add the agent to firmware or write a connector.
 - [Custom protocol guide](docs/custom-protocol.md): carry IoF over a protocol of your own, with a worked example over a serial link.
 - [Release guide](docs/release.md): how a release is made, with release-please.

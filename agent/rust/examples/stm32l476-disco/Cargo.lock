@@ -737,7 +737,9 @@ dependencies = [
  "embassy-stm32",
  "embassy-sync",
  "embassy-time",
+ "embedded-io-async 0.7.0",
  "iof-agent",
+ "iof-serial-link",
  "p256",
  "sequential-storage",
  "sha2",
@@ -749,6 +751,14 @@ name = "iof-agent-sys"
 version = "0.1.0"
 dependencies = [
  "cc",
+]
+
+[[package]]
+name = "iof-serial-link"
+version = "0.1.0"
+dependencies = [
+ "cc",
+ "iof-agent",
 ]
 
 [[package]]
