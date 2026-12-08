@@ -89,6 +89,7 @@ fn creates_the_database_with_every_table_in_the_design() {
             "device_sets",
             "devices",
             "flag_limits",
+            "flag_owners",
             "flags",
             "group_devices",
             "groups",
@@ -96,9 +97,12 @@ fn creates_the_database_with_every_table_in_the_design() {
             "meta",
             "people",
             "retries",
+            "roles",
             "sessions",
             "settings",
             "sign_ins",
+            "team_members",
+            "teams",
         ]
     );
 }
@@ -112,7 +116,7 @@ fn running_it_again_changes_nothing() {
     let again = migrate(&config);
 
     assert_eq!(again.status.code(), Some(0), "stderr: {}", stderr(&again));
-    assert_eq!(tables(&workspace.database()).len(), 16);
+    assert_eq!(tables(&workspace.database()).len(), 20);
 }
 
 #[test]

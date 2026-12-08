@@ -10,7 +10,8 @@ use sqlx::SqlitePool;
 use iof_client::{
     Access, ChangeLog, Client, CreatedKey, Device, DeviceFlag, Devices, Entry, Error,
     FirmwareLimit, Flag, FlagDetail, Flags, Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits,
-    ListedLimits, People, Person, Refusal, Retried, Role, Scope, Setting, Settings,
+    ListedLimits, Member, Owner, Party, PartyKind, People, Person, Refusal, Retried, Role,
+    RoleDetail, Roles, Scope, Setting, Settings, Team, TeamLink, Teams,
 };
 use iof_server::roles;
 use iof_server::{api, database, keys};
@@ -19,6 +20,7 @@ use iof_server::{api, database, keys};
 const ADMIN: roles::Access = roles::Access {
     role: roles::Role::Admin,
     groups: None,
+    own_flags: false,
 };
 
 /// The time every server in these tests reads, in Unix milliseconds.
@@ -52,7 +54,7 @@ impl Server {
         .unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let router = api::router(pool.clone(), false, Arc::new(|| NOW));
+        let router = api::router(pool.clone(), false, Arc::new(|| NOW), Vec::new());
         tokio::spawn(async move { axum::serve(listener, router).await });
         let client = client(&url, &key);
         Self {
@@ -633,6 +635,7 @@ async fn create_key_answers_a_key_that_works_until_it_is_revoked() {
             Some(&Access {
                 role: Role::Viewer,
                 groups: None,
+                own_flags: false,
             }),
         )
         .await
@@ -669,6 +672,7 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
             Some(&Access {
                 role: Role::Admin,
                 groups: None,
+                own_flags: false,
             }),
         )
         .await
@@ -677,6 +681,7 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
     let limited = Access {
         role: Role::Operator,
         groups: Some(vec!["pumps".to_owned()]),
+        own_flags: true,
     };
     assert_eq!(server.client.set_key_access(bob.id, &limited).await, Ok(()));
     let Keys { keys } = server.client.keys().await.unwrap();
@@ -689,6 +694,7 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
             kind: "operator".to_owned(),
             role: Some("operator".to_owned()),
             groups: Some(vec!["pumps".to_owned()]),
+            own_flags: true,
             created_by: "alice".to_owned(),
             created_at: NOW,
             revoked_at: None,
@@ -698,14 +704,15 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
         server.last().await,
         log(
             "set_key_access",
-            json!({"id": bob.id, "role": "operator", "groups": ["pumps"]})
+            json!({"id": bob.id, "role": "operator", "groups": ["pumps"], "own_flags": true})
         )
     );
     let error = client(&server.url, &bob.key).keys().await.unwrap_err();
     assert_eq!(
         error,
         Error::Forbidden(
-            "this needs the admin role, and the key \"bob\" has the operator role".to_owned()
+            "this needs the permission keys.manage, and the key \"bob\" has the role \"operator\""
+                .to_owned()
         )
     );
 }
@@ -747,6 +754,12 @@ async fn flags_and_groups_list_what_the_server_holds() {
                     groups: [("pumps".to_owned(), "on".to_owned())].into(),
                     devices: Default::default(),
                 },
+                owners: vec![Owner {
+                    kind: "key".to_owned(),
+                    id: 1,
+                    name: "alice".to_owned(),
+                }],
+                owned: true,
             }],
         })
     );
@@ -770,6 +783,7 @@ async fn people_lists_them_and_set_person_access_changes_one() {
     let access = Access {
         role: Role::Operator,
         groups: None,
+        own_flags: false,
     };
     assert_eq!(server.client.set_person_access(ann, &access).await, Ok(()));
 
@@ -783,6 +797,7 @@ async fn people_lists_them_and_set_person_access_changes_one() {
                 name: "Ann".to_owned(),
                 role: Some("operator".to_owned()),
                 groups: None,
+                own_flags: false,
                 access_from: "iof".to_owned(),
                 first_sign_in: NOW,
                 last_sign_in: NOW,
@@ -793,7 +808,7 @@ async fn people_lists_them_and_set_person_access_changes_one() {
         server.last().await,
         log(
             "set_person_access",
-            json!({"id": ann, "role": "operator", "groups": null})
+            json!({"id": ann, "role": "operator", "groups": null, "own_flags": false})
         )
     );
 }
@@ -897,4 +912,151 @@ async fn a_server_url_that_is_not_http_is_refused() {
             "the server URL \"ftp://example.net\" is not an http or https URL".to_owned()
         ))
     );
+}
+
+#[tokio::test]
+async fn roles_are_made_changed_listed_and_removed() {
+    let server = Server::start().await;
+    let permissions = ["flags.set".to_owned(), "devices.read".to_owned()];
+    let made = server
+        .client
+        .create_role("rollout", &permissions)
+        .await
+        .unwrap();
+    assert_eq!(
+        made,
+        RoleDetail {
+            name: "rollout".to_owned(),
+            built_in: false,
+            permissions: vec!["devices.read".to_owned(), "flags.set".to_owned()],
+        }
+    );
+    assert_eq!(
+        server
+            .client
+            .set_role("rollout", &["flags.retry".to_owned()])
+            .await,
+        Ok(())
+    );
+    let Roles { roles } = server.client.roles().await.unwrap();
+    assert_eq!(
+        roles[3],
+        RoleDetail {
+            name: "rollout".to_owned(),
+            built_in: false,
+            permissions: vec!["flags.retry".to_owned()],
+        }
+    );
+    let bob = Access {
+        role: "rollout".into(),
+        groups: None,
+        own_flags: false,
+    };
+    let key = server
+        .client
+        .create_key("bob", KeyKind::Operator, Some(&bob))
+        .await
+        .unwrap();
+    assert_eq!(key.role.as_deref(), Some("rollout"));
+    let error = server.client.remove_role("rollout").await.unwrap_err();
+    assert!(matches!(error, Error::Conflict(_)), "{error:?}");
+
+    server.client.revoke_key(key.id).await.unwrap();
+
+    assert_eq!(server.client.remove_role("rollout").await, Ok(()));
+    assert_eq!(
+        server.last().await,
+        log("delete_role", json!({"name": "rollout"}))
+    );
+}
+
+#[tokio::test]
+async fn add_owner_and_remove_owner_change_a_flags_owners() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    let team = server.client.create_team("radio", None).await.unwrap();
+    let owner = Party {
+        kind: PartyKind::Team,
+        id: team.id,
+    };
+
+    assert_eq!(server.client.add_owner("dark-mode", owner).await, Ok(()));
+    let alice = Party {
+        kind: PartyKind::Key,
+        id: 1,
+    };
+    assert_eq!(server.client.remove_owner("dark-mode", alice).await, Ok(()));
+
+    let Flags { flags } = server.client.flags().await.unwrap();
+    assert_eq!(
+        flags[0].owners,
+        [Owner {
+            kind: "team".to_owned(),
+            id: team.id,
+            name: "radio".to_owned(),
+        }]
+    );
+    assert!(!flags[0].owned);
+}
+
+#[tokio::test]
+async fn teams_are_made_renamed_given_members_listed_and_removed() {
+    let server = Server::start().await;
+    let ann = server.person("Ann").await;
+    let made = server
+        .client
+        .create_team("radio", Some("radio-devs"))
+        .await
+        .unwrap();
+    assert_eq!(
+        made,
+        Team {
+            id: made.id,
+            name: "radio".to_owned(),
+            provider_group: Some("radio-devs".to_owned()),
+            members: vec![],
+        }
+    );
+    assert_eq!(
+        server
+            .client
+            .update_team(made.id, "modem", TeamLink::Unlink)
+            .await,
+        Ok(())
+    );
+    let members = [
+        Party {
+            kind: PartyKind::Key,
+            id: 1,
+        },
+        Party {
+            kind: PartyKind::Person,
+            id: ann,
+        },
+    ];
+    assert_eq!(
+        server.client.set_team_members(made.id, &members).await,
+        Ok(())
+    );
+    let member = |kind: &str, id, name: &str| Member {
+        kind: kind.to_owned(),
+        id,
+        name: name.to_owned(),
+        by_hand: true,
+        from_provider: false,
+    };
+    assert_eq!(
+        server.client.teams().await,
+        Ok(Teams {
+            teams: vec![Team {
+                id: made.id,
+                name: "modem".to_owned(),
+                provider_group: None,
+                members: vec![member("key", 1, "alice"), member("person", ann, "Ann")],
+            }],
+        })
+    );
+
+    assert_eq!(server.client.remove_team(made.id).await, Ok(()));
+    assert_eq!(server.client.teams().await, Ok(Teams { teams: vec![] }));
 }

@@ -101,6 +101,12 @@ impl Ui {
                 mapping("iof-ops", Role::Operator, None),
                 mapping("lab-team", Role::Viewer, Some(&["lab"])),
                 mapping("iof-viewers", Role::Viewer, None),
+                mapping("iof-admins", Role::Admin, None),
+                Mapping {
+                    own_flags: true,
+                    ..mapping("devs", Role::Operator, None)
+                },
+                mapping("killers", Role::Custom("killer".to_owned()), None),
             ],
         }
     }
@@ -185,6 +191,7 @@ impl Ui {
             self.pool.clone(),
             false,
             Arc::new(move || clock.load(Ordering::SeqCst)),
+            Vec::new(),
         );
         let request = Request::builder()
             .method(method.clone())
@@ -310,6 +317,7 @@ fn mapping(provider_group: &str, role: Role, groups: Option<&[&str]>) -> Mapping
         provider_group: provider_group.to_owned(),
         role,
         groups: groups.map(|groups| groups.iter().map(|group| (*group).to_owned()).collect()),
+        own_flags: false,
     }
 }
 
@@ -562,7 +570,7 @@ async fn a_person_with_no_role_is_told_what_they_need() {
     assert_eq!(page.status, StatusCode::FORBIDDEN);
     assert!(
         page.body.contains(
-            "this needs the viewer role, and the person &quot;Nobody&quot; has no role: an admin gives it one"
+            "this needs a role, and the person &quot;Nobody&quot; has no role: an admin gives it one"
         ),
         "{}",
         page.body
@@ -941,7 +949,8 @@ async fn the_api_refuses_a_change_the_persons_role_does_not_allow() {
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
     assert!(
         refused.body.contains(
-            "this needs the operator role, and the person &quot;Vic&quot; has the viewer role"
+            "this needs the permission flags.kill, and the person &quot;Vic&quot; has the role \
+             &quot;viewer&quot;"
         ),
         "{}",
         refused.body
@@ -978,4 +987,321 @@ async fn a_name_with_markup_or_a_slash_is_escaped_and_reaches_its_own_flag() {
     );
     assert_eq!(done.location.as_deref(), Some("/ui/flags"), "{}", done.body);
     assert_eq!(ui.flag("a/<b>").await["killed"]["by"], "Ann");
+}
+
+// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.1.md.
+
+impl Ui {
+    /// Posts `fields` to `/ui/change` as the person with `cookie`.
+    async fn post_change(&self, cookie: &str, fields: &str) -> Page {
+        let csrf = self.csrf(cookie).await;
+        self.browse(
+            Method::POST,
+            "/ui/change",
+            &[cookie],
+            Some(&format!("csrf={csrf}&{fields}")),
+        )
+        .await
+    }
+
+    /// Reviews the change, which says `words`, then confirms it and returns where the
+    /// browser is sent.
+    async fn confirm(&self, cookie: &str, fields: &str, words: &str) -> String {
+        let review = self.post_change(cookie, fields).await;
+        assert_eq!(review.status, StatusCode::OK, "{}", review.body);
+        assert!(
+            review.body.contains(words),
+            "{words} not in {}",
+            review.body
+        );
+        let done = self
+            .post_change(cookie, &format!("{fields}&confirmed=yes"))
+            .await;
+        done.location.unwrap_or_else(|| panic!("{}", done.body))
+    }
+}
+
+fn contains(page: &Page, shown: &str) {
+    assert!(page.body.contains(shown), "{shown} not in {}", page.body);
+}
+
+#[tokio::test]
+async fn a_person_limited_to_their_own_flags_is_offered_changes_only_on_those() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (dev, cookie) = ui.signed_in("Dee", "devs").await;
+    ui.api(
+        Method::PUT,
+        &format!("/v1/flags/new-radio/owners/person/{dev}"),
+        None,
+    )
+    .await;
+
+    let page = ui.get("/ui/flags", &[&cookie]).await;
+
+    contains(&page, "(operator, own flags only)</span><form");
+    contains(&page, "person Dee <small>(1)</small>");
+    contains(&page, "action=\"/ui/flags/new-radio/change\"");
+    assert!(
+        !page.body.contains("action=\"/ui/flags/dark-mode/change\""),
+        "{}",
+        page.body
+    );
+}
+
+#[tokio::test]
+async fn owners_are_added_and_removed_from_the_flags_page_once_confirmed() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.api(Method::POST, "/v1/teams", Some(json!({"name": "radio"})))
+        .await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+
+    let added = ui
+        .confirm(
+            &cookie,
+            "action=owner-add&flag=new-radio&kind=team&id=1",
+            "Make the team 1 an owner of the flag new-radio.",
+        )
+        .await;
+    let page = ui.get("/ui/flags", &[&cookie]).await;
+    contains(&page, "team radio <small>(1)</small>");
+    let removed = ui
+        .confirm(
+            &cookie,
+            "action=owner-remove&flag=new-radio&kind=team&id=1",
+            "Take the team 1 off the owners of the flag new-radio.",
+        )
+        .await;
+
+    assert_eq!(
+        (added.as_str(), removed.as_str()),
+        ("/ui/flags", "/ui/flags")
+    );
+    assert_eq!(
+        ui.flag("new-radio").await["owners"],
+        json!([{"kind": "key", "id": 1, "name": "alice"}])
+    );
+}
+
+#[tokio::test]
+async fn the_roles_page_makes_edits_and_deletes_custom_roles() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let back = ui
+        .confirm(
+            &cookie,
+            "action=role-new&name=rollout&permission=flags.set&permission=flags.kill",
+            "Make the role rollout with flags.set, flags.kill.",
+        )
+        .await;
+    assert_eq!(back, "/ui/roles");
+    let page = ui.get("/ui/roles", &[&cookie]).await;
+    contains(&page, "<td>rollout</td><td>flags.set, flags.kill</td>");
+    contains(&page, "value=\"flags.kill\" checked");
+    ui.confirm(
+        &cookie,
+        "action=role-set&name=rollout",
+        "Give the role rollout exactly no permissions",
+    )
+    .await;
+    let edited = ui.api(Method::GET, "/v1/roles", None).await;
+    assert_eq!(edited["roles"][3]["permissions"], json!([]));
+    ui.confirm(
+        &cookie,
+        "action=role-remove&name=rollout",
+        "Delete the role rollout.",
+    )
+    .await;
+
+    let left = ui.api(Method::GET, "/v1/roles", None).await;
+    assert_eq!(left["roles"].as_array().unwrap().len(), 3);
+    // A role an `[[oidc.map]]` entry names can't be deleted from the UI either.
+    ui.api(
+        Method::POST,
+        "/v1/roles",
+        Some(json!({"name": "killer", "permissions": []})),
+    )
+    .await;
+    let refused = ui
+        .post_change(&cookie, "action=role-remove&name=killer&confirmed=yes")
+        .await;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    contains(&refused, "and 1 OIDC mapping entry");
+    let (_, viewer) = ui.signed_in("Vic", "iof-viewers").await;
+    let read = ui.get("/ui/roles", &[&viewer]).await;
+    assert!(!read.body.contains("/ui/change\""), "{}", read.body);
+}
+
+#[tokio::test]
+async fn the_teams_page_makes_links_fills_and_deletes_teams() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    ui.confirm(
+        &cookie,
+        "action=team-new&name=radio&provider_group=",
+        "Make the team radio.",
+    )
+    .await;
+    ui.confirm(
+        &cookie,
+        "action=team-edit&id=1&name=modem&provider_group=modem-devs",
+        "Name the team 1 modem, linked to the provider group modem-devs.",
+    )
+    .await;
+    ui.confirm(
+        &cookie,
+        "action=team-members&id=1&members=key%3A1+person%3A1",
+        "Set the members added by hand to the team 1: key:1 person:1.",
+    )
+    .await;
+    let page = ui.get("/ui/teams", &[&cookie]).await;
+    for shown in [
+        "<td>1</td><td>modem</td><td>modem-devs</td>",
+        "key alice <small>(1)</small><br>person Ada <small>(1)</small>",
+        "value=\"key:1 person:1\"",
+    ] {
+        contains(&page, shown);
+    }
+    ui.confirm(
+        &cookie,
+        "action=team-edit&id=1&name=modem&provider_group=",
+        "linked to no provider group",
+    )
+    .await;
+    ui.confirm(
+        &cookie,
+        "action=team-members&id=1&members=",
+        "to the team 1: nobody.",
+    )
+    .await;
+    ui.confirm(&cookie, "action=team-remove&id=1", "Delete the team 1.")
+        .await;
+
+    assert_eq!(
+        ui.api(Method::GET, "/v1/teams", None).await,
+        json!({"teams": []})
+    );
+}
+
+#[tokio::test]
+async fn the_access_page_sets_a_keys_and_a_persons_role_and_limits() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.api(
+        Method::POST,
+        "/v1/keys",
+        Some(json!({"name": "bob", "kind": "operator", "role": "viewer", "groups": ["lab"]})),
+    )
+    .await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let page = ui.get("/ui/access", &[&cookie]).await;
+    for shown in [
+        "viewer, for the groups lab and every flag",
+        "<option value=\"viewer\" selected>viewer</option>",
+        "\nlab</textarea>",
+        "admin, for every device and every flag",
+    ] {
+        contains(&page, shown);
+    }
+    let back = ui
+        .confirm(
+            &cookie,
+            "action=access&kind=key&id=2&role=operator&groups=lab%0D%0A&own_flags=yes",
+            "Give the key 2 the role operator, for the groups lab and only the flags it owns.",
+        )
+        .await;
+    assert_eq!(back, "/ui/access");
+    ui.confirm(
+        &cookie,
+        "action=access&kind=person&id=1&role=admin&groups=",
+        "Give the person 1 the role admin, for every device and every flag.",
+    )
+    .await;
+
+    let keys = ui.api(Method::GET, "/v1/keys", None).await;
+    assert_eq!(
+        (
+            &keys["keys"][1]["role"],
+            &keys["keys"][1]["groups"],
+            &keys["keys"][1]["own_flags"]
+        ),
+        (&json!("operator"), &json!(["lab"]), &json!(true))
+    );
+    let people = ui.api(Method::GET, "/v1/people", None).await;
+    assert_eq!(people["people"][0]["access_from"], "iof");
+    let page = ui.get("/ui/access", &[&cookie]).await;
+    contains(&page, "operator, for the groups lab and its own flags");
+    contains(&page, "value=\"yes\" checked");
+    let (_, viewer) = ui.signed_in("Vic", "iof-viewers").await;
+    let refused = ui.get("/ui/access", &[&viewer]).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    contains(&refused, "this needs the permission people.manage");
+}
+
+#[tokio::test]
+async fn a_kill_by_a_role_that_cannot_count_devices_is_still_confirmed() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.api(
+        Method::POST,
+        "/v1/roles",
+        Some(json!({"name": "killer", "permissions": ["flags.kill", "flags.set"]})),
+    )
+    .await;
+    let (_, cookie) = ui.signed_in("Kim", "killers").await;
+    let csrf = ui.csrf(&cookie).await;
+    let mut reaches = Vec::new();
+    for form in ["change=kill", "change=on&scope=group&target=lab"] {
+        let review = ui
+            .browse(
+                Method::POST,
+                "/ui/flags/new-radio/change",
+                &[&cookie],
+                Some(&format!("csrf={csrf}&{form}")),
+            )
+            .await;
+        reaches.push(review);
+    }
+
+    contains(&reaches[0], "It reaches every device that has checked in.");
+    contains(&reaches[1], "It reaches the devices in the group.");
+}
+
+#[tokio::test]
+async fn a_malformed_or_forged_change_is_refused() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    for (fields, why) in [
+        ("action=paint", "this form asks for no change IoF knows"),
+        ("action=team-remove&id=x", "&quot;x&quot; is not an ID"),
+        (
+            "action=team-members&id=1&members=alice",
+            "&quot;alice&quot; is not key:ID or person:ID",
+        ),
+        ("action=access&kind=robot&id=1", "choose a key or a person"),
+    ] {
+        let page = ui.post_change(&cookie, fields).await;
+        assert_eq!(page.status, StatusCode::BAD_REQUEST, "{fields}");
+        contains(&page, why);
+    }
+
+    let forged = ui
+        .browse(
+            Method::POST,
+            "/ui/change",
+            &[&cookie],
+            Some("csrf=0&action=team-new&name=x&confirmed=yes"),
+        )
+        .await;
+    assert_eq!(forged.status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        ui.api(Method::GET, "/v1/teams", None).await,
+        json!({"teams": []})
+    );
 }

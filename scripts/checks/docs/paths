@@ -31,5 +31,5 @@
 ^release-please-config\.json$
 (^|/)Cargo\.(toml|lock)$
 (^|/)pom\.xml$
-^server/iof-server/src/(roles|ui|oidc|people)\.rs$
+^server/iof-server/src/(roles|teams|ui|oidc|people)\.rs$
 ^scripts/(test-)?check-sorted-lists\.sh$

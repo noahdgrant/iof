@@ -4,9 +4,9 @@
 //!
 //! Every route needs a live operator key as a bearer token. A missing, unknown or revoked
 //! key gets 401 and a connector key gets 403 (IOF-120). The web UI calls the same routes in
-//! this process as the person signed in (`router_as`), with no key. Each route then checks the key's
-//! role and groups, as "Each route" in `design/roles/v1.md` says, and refuses with 403 and
-//! what it needed (IOF-162). Each change runs in one transaction with its entry in the
+//! this process as the person signed in (`router_as`), with no key. Each route then checks the
+//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.1.md`
+//! says, and refuses with 403 and what it needed (IOF-162). Each change runs in one transaction with its entry in the
 //! change log, which names the key and the time (IOF-42). Errors are
 //! `{"error": "<sentence>"}`.
 
@@ -28,7 +28,10 @@ use crate::keys::{self, Caller, Kind};
 use crate::people;
 use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text};
 use crate::resolve::{self, Level, Resolution, Version};
-use crate::roles::{self, Access, Role};
+use crate::roles::{self, Access, Permission, Role};
+use crate::teams;
+
+mod ownership;
 
 /// The published OpenAPI document of this API.
 pub const OPENAPI: &str = include_str!("../openapi.json");
@@ -50,14 +53,22 @@ struct Api {
     pool: SqlitePool,
     restore_on_lift: bool,
     clock: Clock,
+    mapped_roles: Arc<[Role]>,
 }
 
-/// The operator API's routes, each behind the operator key check.
-pub fn router(pool: SqlitePool, restore_on_lift: bool, clock: Clock) -> Router {
+/// The operator API's routes, each behind the operator key check. `mapped_roles` is the
+/// role of each `[[oidc.map]]` entry, since a role an entry names can't be deleted.
+pub fn router(
+    pool: SqlitePool,
+    restore_on_lift: bool,
+    clock: Clock,
+    mapped_roles: Vec<Role>,
+) -> Router {
     let api = Api {
         pool,
         restore_on_lift,
         clock,
+        mapped_roles: mapped_roles.into(),
     };
     routes()
         .route_layer(middleware::from_fn_with_state(api.clone(), operator))
@@ -65,13 +76,20 @@ pub fn router(pool: SqlitePool, restore_on_lift: bool, clock: Clock) -> Router {
 }
 
 /// The operator API's routes called as `caller`, who has already been checked: the web
-/// UI's person with a live session. Each route checks the caller's role and groups as it
-/// does a key's, so the UI can do nothing the API can't.
-pub fn router_as(pool: SqlitePool, restore_on_lift: bool, clock: Clock, caller: Caller) -> Router {
+/// UI's person with a live session. Each route checks the caller's access as it does a
+/// key's, so the UI can do nothing the API can't.
+pub fn router_as(
+    pool: SqlitePool,
+    restore_on_lift: bool,
+    clock: Clock,
+    mapped_roles: Vec<Role>,
+    caller: Caller,
+) -> Router {
     let api = Api {
         pool,
         restore_on_lift,
         clock,
+        mapped_roles: mapped_roles.into(),
     };
     routes().layer(Extension(caller)).with_state(api)
 }
@@ -101,6 +119,7 @@ fn routes() -> Router<Api> {
         .route("/v1/people", get(list_people))
         .route("/v1/people/{id}/access", put(set_person_access))
         .route("/v1/change-log", get(change_log))
+        .merge(ownership::routes())
 }
 
 /// What a route answers when it cannot do what was asked.
@@ -274,21 +293,40 @@ fn unique(error: sqlx::Error, message: String) -> Error {
 }
 
 async fn openapi(Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::role(&caller, Role::Viewer))?;
+    allowed(roles::any(&caller))?;
     Ok(([(header::CONTENT_TYPE, "application/json")], OPENAPI).into_response())
 }
 
-/// Refuses a caller below `role` or limited to groups.
-fn unlimited(caller: &Caller, role: Role) -> Result<(), Error> {
-    allowed(roles::role(caller, role))?;
+/// Refuses a caller without `permission` or limited to groups.
+fn unlimited(caller: &Caller, permission: Permission) -> Result<(), Error> {
+    allowed(roles::permission(caller, permission))?;
     allowed(roles::unlimited(caller))
 }
 
-/// Refuses a caller below `role` or that does not reach `device`.
-async fn reaching(api: &Api, caller: &Caller, role: Role, device: &str) -> Result<(), Error> {
-    allowed(roles::role(caller, role))?;
+/// Refuses a caller without `permission` or that does not reach `device`.
+async fn reaching(
+    api: &Api,
+    caller: &Caller,
+    permission: Permission,
+    device: &str,
+) -> Result<(), Error> {
+    allowed(roles::permission(caller, permission))?;
     let mut connection = api.pool.acquire().await?;
     allowed(roles::device(&mut connection, caller, device).await?)
+}
+
+/// Refuses a missing flag, and a caller limited to its own flags that does not own this
+/// one. Every route that changes a flag calls it.
+async fn may_change(
+    transaction: &mut Transaction<'static, Sqlite>,
+    caller: &Caller,
+    flag: &str,
+) -> Result<(), Error> {
+    flag_exists(transaction, flag).await?;
+    if caller.own_flags && !teams::owns(transaction, caller, flag).await? {
+        return Err(Error::Forbidden(roles::ownership(caller, flag)));
+    }
+    Ok(())
 }
 
 // Flags: IOF-1, IOF-94, IOF-119.
@@ -306,7 +344,7 @@ async fn create_flag(
     Extension(caller): Extension<Caller>,
     Body(flag): Body<NewFlag>,
 ) -> Answer {
-    allowed(roles::role(&caller, Role::Operator))?;
+    allowed(roles::permission(&caller, Permission::FlagsCreate))?;
     named("flag", &flag.name)?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
@@ -322,6 +360,17 @@ async fn create_flag(
                 format!("a flag named \"{}\" already exists", flag.name),
             )
         })?;
+    // The creator owns the flag, so a caller limited to its own flags can roll it out.
+    let creator = teams::Party {
+        kind: match caller.holder {
+            keys::Holder::Key => teams::Kind::Key,
+            keys::Holder::Person => teams::Kind::Person,
+        },
+        id: caller.id,
+    };
+    teams::add_owner(&mut transaction, &flag.name, creator)
+        .await
+        .map_err(ownership::team_error)?;
     let created = json!({"name": flag.name, "description": flag.description, "created_at": now});
     api.log(&mut transaction, &caller, "create_flag", created.clone())
         .await?;
@@ -336,9 +385,9 @@ async fn delete_flag(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    unlimited(&caller, Role::Operator)?;
+    unlimited(&caller, Permission::FlagsDelete)?;
     let mut transaction = api.begin().await?;
-    flag_exists(&mut transaction, &name).await?;
+    may_change(&mut transaction, &caller, &name).await?;
     sqlx::query("DELETE FROM flags WHERE name = ?")
         .bind(&name)
         .execute(&mut *transaction)
@@ -354,12 +403,13 @@ async fn delete_flag(
     no_content()
 }
 
-/// Every flag, ordered by name, with its kill, limits and settings. A caller limited to
-/// groups sees the group settings of its own groups and the device settings of the
-/// devices it reaches; the all-devices setting and the limits apply to every device, so
-/// every caller sees them.
+/// Every flag, ordered by name, with its owners, kill, limits and settings. Every role
+/// reads every flag. A caller limited to groups sees the group settings of its own groups
+/// and the device settings of the devices it reaches; the all-devices setting and the
+/// limits apply to every device. Device settings name devices, so they need
+/// `devices.read`.
 async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::role(&caller, Role::Viewer))?;
+    allowed(roles::any(&caller))?;
     let mut connection = api.pool.acquire().await?;
     let flags: Vec<(String, String, i64)> =
         sqlx::query_as("SELECT name, description, created_at FROM flags ORDER BY name")
@@ -382,13 +432,18 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
     for (flag, scope, scope_id, value) in settings {
         let sees = match scope.as_str() {
             "group" => roles::group(&caller, &scope_id).is_ok(),
-            "device" => roles::reaches(&mut connection, &caller, &scope_id).await?,
+            "device" => {
+                roles::has(&caller, Permission::DevicesRead)
+                    && roles::reaches(&mut connection, &caller, &scope_id).await?
+            }
             _ => true,
         };
         if sees {
             visible.push((flag, scope, scope_id, value));
         }
     }
+    let owners = teams::owners(&mut connection).await?;
+    let owned = teams::owned(&mut connection, &caller).await?;
     let listed: Vec<Value> = flags
         .into_iter()
         .map(|(name, description, created_at)| {
@@ -429,7 +484,14 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
                 .iter()
                 .find(|(flag, scope, ..)| flag == &name && scope == "all")
                 .map(|(.., value)| value);
+            let owners: Vec<&teams::Owner> = owners
+                .iter()
+                .filter(|(flag, _)| flag == &name)
+                .map(|(_, owner)| owner)
+                .collect();
             json!({
+                "owners": owners,
+                "owned": owned.contains(&name),
                 "name": name,
                 "description": description,
                 "created_at": created_at,
@@ -514,7 +576,7 @@ async fn set_limits(
     Body(limits): Body<Limits>,
 ) -> Answer {
     let Path(name) = name?;
-    unlimited(&caller, Role::Operator)?;
+    unlimited(&caller, Permission::FlagsLimits)?;
     let firmware = limits
         .firmware
         .iter()
@@ -526,7 +588,7 @@ async fn set_limits(
         ));
     }
     let mut transaction = api.begin().await?;
-    flag_exists(&mut transaction, &name).await?;
+    may_change(&mut transaction, &caller, &name).await?;
     sqlx::query("DELETE FROM flag_limits WHERE flag = ?")
         .bind(&name)
         .execute(&mut *transaction)
@@ -582,14 +644,14 @@ async fn set(
 ) -> Answer {
     match scope {
         "group" => {
-            allowed(roles::role(caller, Role::Operator))?;
+            allowed(roles::permission(caller, Permission::FlagsSet))?;
             allowed(roles::group(caller, scope_id))?;
         }
-        "device" => reaching(api, caller, Role::Operator, scope_id).await?,
-        _ => unlimited(caller, Role::Operator)?,
+        "device" => reaching(api, caller, Permission::FlagsSet, scope_id).await?,
+        _ => unlimited(caller, Permission::FlagsSetAll)?,
     }
     let mut transaction = api.begin().await?;
-    flag_exists(&mut transaction, flag).await?;
+    may_change(&mut transaction, caller, flag).await?;
     if scope == "group" {
         group_exists(&mut transaction, scope_id).await?;
     }
@@ -672,9 +734,9 @@ async fn kill(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    unlimited(&caller, Role::Operator)?;
+    unlimited(&caller, Permission::FlagsKill)?;
     let mut transaction = api.begin().await?;
-    flag_exists(&mut transaction, &name).await?;
+    may_change(&mut transaction, &caller, &name).await?;
     sqlx::query(
         "INSERT INTO kills (flag, killed_by, killed_at) VALUES (?, ?, ?)
          ON CONFLICT (flag) DO NOTHING",
@@ -699,9 +761,9 @@ async fn lift(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    unlimited(&caller, Role::Operator)?;
+    unlimited(&caller, Permission::FlagsKill)?;
     let mut transaction = api.begin().await?;
-    flag_exists(&mut transaction, &name).await?;
+    may_change(&mut transaction, &caller, &name).await?;
     let lifted = sqlx::query("DELETE FROM kills WHERE flag = ?")
         .bind(&name)
         .execute(&mut *transaction)
@@ -747,12 +809,12 @@ async fn retry(
 ) -> Answer {
     let Path(name) = name?;
     match &asked.device {
-        Some(device) => reaching(&api, &caller, Role::Operator, device).await?,
-        None => allowed(roles::role(&caller, Role::Operator))?,
+        Some(device) => reaching(&api, &caller, Permission::FlagsRetry, device).await?,
+        None => allowed(roles::permission(&caller, Permission::FlagsRetry))?,
     }
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
-    flag_exists(&mut transaction, &name).await?;
+    may_change(&mut transaction, &caller, &name).await?;
     let retried = reports::retry(
         &mut transaction,
         &name,
@@ -782,7 +844,7 @@ async fn create_group(
     Extension(caller): Extension<Caller>,
     Body(group): Body<NewGroup>,
 ) -> Answer {
-    unlimited(&caller, Role::Operator)?;
+    unlimited(&caller, Permission::GroupsManage)?;
     named("group", &group.name)?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
@@ -807,7 +869,7 @@ async fn create_group(
 /// Every group, ordered by name, with its devices. A caller limited to groups sees only
 /// its own.
 async fn list_groups(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::role(&caller, Role::Viewer))?;
+    allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let mut connection = api.pool.acquire().await?;
     let groups: Vec<(String, i64)> =
         sqlx::query_as("SELECT name, created_at FROM groups ORDER BY name")
@@ -846,7 +908,7 @@ async fn set_group_devices(
     Body(members): Body<Members>,
 ) -> Answer {
     let Path(group) = group?;
-    unlimited(&caller, Role::Operator)?;
+    unlimited(&caller, Permission::GroupsManage)?;
     if members.devices.iter().any(|device| device.is_empty()) {
         return Err(Error::BadRequest("a device ID cannot be empty".to_owned()));
     }
@@ -951,7 +1013,7 @@ async fn read_device(connection: &mut sqlx::SqliteConnection, id: &str) -> Resul
 
 /// Lists every device the caller reaches.
 async fn list_devices(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::role(&caller, Role::Viewer))?;
+    allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let mut connection = api.pool.acquire().await?;
     let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM devices ORDER BY id")
         .fetch_all(&mut *connection)
@@ -973,7 +1035,7 @@ async fn show_device(
     id: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
-    reaching(&api, &caller, Role::Viewer, &id).await?;
+    reaching(&api, &caller, Permission::DevicesRead, &id).await?;
     let mut connection = api.pool.acquire().await?;
     let device = read_device(&mut connection, &id).await?;
     Ok(Json(view(&mut connection, &device).await?).into_response())
@@ -987,7 +1049,7 @@ async fn remove_device(
     id: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
-    reaching(&api, &caller, Role::Operator, &id).await?;
+    reaching(&api, &caller, Permission::DevicesRemove, &id).await?;
     let mut transaction = api.begin().await?;
     let mut removed = 0;
     for statement in [
@@ -1022,7 +1084,7 @@ async fn request_report(
     id: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(id) = id?;
-    reaching(&api, &caller, Role::Operator, &id).await?;
+    reaching(&api, &caller, Permission::DevicesRequestReport, &id).await?;
     let mut transaction = api.begin().await?;
     let asked = sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE id = ?")
         .bind(&id)
@@ -1053,6 +1115,8 @@ struct NewKey {
     role: Option<Role>,
     #[serde(default)]
     groups: Option<Vec<String>>,
+    #[serde(default)]
+    own_flags: bool,
 }
 
 #[derive(Deserialize)]
@@ -1061,6 +1125,18 @@ struct NewAccess {
     role: Role,
     #[serde(default)]
     groups: Option<Vec<String>>,
+    #[serde(default)]
+    own_flags: bool,
+}
+
+impl From<NewAccess> for Access {
+    fn from(access: NewAccess) -> Self {
+        Self {
+            role: access.role,
+            groups: access.groups,
+            own_flags: access.own_flags,
+        }
+    }
 }
 
 /// The API's answer to a refused key change.
@@ -1071,29 +1147,45 @@ fn key_error(error: keys::Error) -> Error {
         | keys::Error::ConnectorAccess
         | keys::Error::NoGroups => Error::BadRequest(error.to_string()),
         keys::Error::NameInUse(_) => Error::Conflict(error.to_string()),
-        keys::Error::NotFound(_) | keys::Error::UnknownGroup(_) => {
+        keys::Error::NotFound(_) | keys::Error::UnknownGroup(_) | keys::Error::UnknownRole(_) => {
             Error::NotFound(error.to_string())
         }
         other => Error::Internal(other.to_string()),
     }
 }
 
-/// Refuses a caller that is not an admin, or that would manage the key with this ID while
-/// it reaches beyond the caller's groups.
+/// Refuses a caller without `keys.manage`, or that would manage the key with this ID
+/// while it reaches beyond the caller's limits.
 async fn manages(api: &Api, caller: &Caller, id: i64) -> Result<(), Error> {
-    allowed(roles::role(caller, Role::Admin))?;
+    allowed(roles::permission(caller, Permission::KeysManage))?;
     let mut connection = api.pool.acquire().await?;
-    let (_, groups) = keys::reach(&mut connection, id).await.map_err(key_error)?;
+    let (_, groups, own_flags) = keys::reach(&mut connection, id).await.map_err(key_error)?;
     allowed(roles::key_within(
         caller,
         &format!("the key {id}"),
         groups.as_deref(),
+        own_flags,
     ))
 }
 
-/// Refuses an admin limited to groups that would give a key more than its own.
-fn gives(caller: &Caller, groups: Option<&[String]>) -> Result<(), Error> {
-    allowed(roles::key_within(caller, "the new access", groups))
+/// Refuses a caller that would give access beyond its own: limits wider than its own, or a
+/// role with a permission it does not hold (IOF-175).
+async fn gives(api: &Api, caller: &Caller, access: &Access) -> Result<(), Error> {
+    allowed(roles::key_within(
+        caller,
+        "the new access",
+        access.groups.as_deref(),
+        access.own_flags,
+    ))?;
+    let mut connection = api.pool.acquire().await?;
+    let permissions = roles::permissions_of(&mut connection, &access.role)
+        .await?
+        .ok_or_else(|| key_error(keys::Error::UnknownRole(access.role.as_str().to_owned())))?;
+    allowed(roles::holds(
+        caller,
+        &permissions,
+        &format!("to give the role \"{}\"", access.role.as_str()),
+    ))
 }
 
 /// Creates a key and returns it, the only time anyone sees it.
@@ -1102,13 +1194,22 @@ async fn create_key(
     Extension(caller): Extension<Caller>,
     Body(key): Body<NewKey>,
 ) -> Answer {
-    allowed(roles::role(&caller, Role::Admin))?;
-    gives(&caller, key.groups.as_deref())?;
+    allowed(roles::permission(&caller, Permission::KeysManage))?;
     let access = key.role.map(|role| Access {
         role,
         groups: key.groups.clone(),
+        own_flags: key.own_flags,
     });
-    if access.is_none() && key.groups.is_some() {
+    match &access {
+        Some(access) => gives(&api, &caller, access).await?,
+        None => allowed(roles::key_within(
+            &caller,
+            "the new access",
+            key.groups.as_deref(),
+            key.own_flags,
+        ))?,
+    }
+    if access.is_none() && (key.groups.is_some() || key.own_flags) {
         return Err(key_error(match key.kind {
             Kind::Operator => keys::Error::RoleNeeded,
             Kind::Connector => keys::Error::ConnectorAccess,
@@ -1137,6 +1238,7 @@ async fn create_key(
         "kind": created.kind,
         "role": created.role,
         "groups": created.groups,
+        "own_flags": created.own_flags,
     });
     api.log(&mut transaction, &caller, "create_key", answer.clone())
         .await?;
@@ -1145,21 +1247,21 @@ async fn create_key(
     Ok((StatusCode::CREATED, Json(answer)).into_response())
 }
 
-/// Lists every key the caller manages: all of them, or for an admin limited to groups,
-/// those within its groups.
+/// Lists every key the caller manages: all of them, or for a limited caller, those within
+/// its limits.
 async fn list_keys(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::role(&caller, Role::Admin))?;
+    allowed(roles::permission(&caller, Permission::KeysManage))?;
     let mut connection = api.pool.acquire().await?;
     let listed: Vec<keys::Listed> = keys::list(&mut connection)
         .await
         .map_err(key_error)?
         .into_iter()
-        .filter(|key| roles::within(&caller, key.groups.as_deref()))
+        .filter(|key| roles::within(&caller, key.groups.as_deref(), key.own_flags))
         .collect();
     Ok(Json(json!({"keys": listed})).into_response())
 }
 
-/// Replaces an operator key's role and groups.
+/// Replaces an operator key's role and limits.
 async fn set_key_access(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -1168,11 +1270,8 @@ async fn set_key_access(
 ) -> Answer {
     let Path(id) = id?;
     manages(&api, &caller, id).await?;
-    gives(&caller, access.groups.as_deref())?;
-    let access = Access {
-        role: access.role,
-        groups: access.groups,
-    };
+    let access = Access::from(access);
+    gives(&api, &caller, &access).await?;
     let mut transaction = api.begin().await?;
     keys::set_access(&mut transaction, id, &access)
         .await
@@ -1183,15 +1282,17 @@ async fn set_key_access(
         .into_iter()
         .find(|listed| listed.id == id)
         .expect("the key was just changed");
-    let detail = json!({"id": id, "role": set.role, "groups": set.groups});
+    let detail = json!({
+        "id": id, "role": set.role, "groups": set.groups, "own_flags": set.own_flags,
+    });
     api.log(&mut transaction, &caller, "set_key_access", detail)
         .await?;
     transaction.commit().await?;
     no_content()
 }
 
-/// Revokes a key. Any key may revoke itself; an admin revokes the keys it manages. A
-/// person's ID is not a key's, so a person has no key of its own to revoke.
+/// Revokes a key. Any key may revoke itself, with no permission; `keys.manage` revokes the
+/// keys the caller manages. A person's ID is not a key's, so a person has no key of its own to revoke.
 async fn revoke_key(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -1222,21 +1323,21 @@ fn person_error(error: people::Error) -> Error {
     }
 }
 
-/// Lists every person the caller manages: all of them, or for an admin limited to
-/// groups, those within its groups.
+/// Lists every person the caller manages: all of them, or for a limited caller, those
+/// within its limits.
 async fn list_people(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::role(&caller, Role::Admin))?;
+    allowed(roles::permission(&caller, Permission::PeopleManage))?;
     let mut connection = api.pool.acquire().await?;
     let listed: Vec<people::Listed> = people::list(&mut connection)
         .await
         .map_err(person_error)?
         .into_iter()
-        .filter(|person| roles::within(&caller, person.groups.as_deref()))
+        .filter(|person| roles::within(&caller, person.groups.as_deref(), person.own_flags))
         .collect();
     Ok(Json(json!({"people": listed})).into_response())
 }
 
-/// Sets a person's role and groups in IoF, so sign-in no longer takes them from the
+/// Sets a person's role and limits in IoF, so sign-in no longer takes them from the
 /// identity provider.
 async fn set_person_access(
     State(api): State<Api>,
@@ -1245,23 +1346,21 @@ async fn set_person_access(
     Body(access): Body<NewAccess>,
 ) -> Answer {
     let Path(id) = id?;
-    allowed(roles::role(&caller, Role::Admin))?;
+    allowed(roles::permission(&caller, Permission::PeopleManage))?;
     {
         let mut connection = api.pool.acquire().await?;
-        let groups = people::reach(&mut connection, id)
+        let (groups, own_flags) = people::reach(&mut connection, id)
             .await
             .map_err(person_error)?;
         allowed(roles::key_within(
             &caller,
             &format!("the person {id}"),
             groups.as_deref(),
+            own_flags,
         ))?;
     }
-    gives(&caller, access.groups.as_deref())?;
-    let access = Access {
-        role: access.role,
-        groups: access.groups,
-    };
+    let access = Access::from(access);
+    gives(&api, &caller, &access).await?;
     let mut transaction = api.begin().await?;
     people::set_access(&mut transaction, id, &access)
         .await
@@ -1272,7 +1371,9 @@ async fn set_person_access(
         .into_iter()
         .find(|listed| listed.id == id)
         .expect("the person was just changed");
-    let detail = json!({"id": id, "role": set.role, "groups": set.groups});
+    let detail = json!({
+        "id": id, "role": set.role, "groups": set.groups, "own_flags": set.own_flags,
+    });
     api.log(&mut transaction, &caller, "set_person_access", detail)
         .await?;
     transaction.commit().await?;
@@ -1284,7 +1385,7 @@ async fn set_person_access(
 /// Reads the whole log. A caller limited to groups is refused: entries name devices and
 /// groups it does not reach.
 async fn change_log(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    unlimited(&caller, Role::Viewer)?;
+    unlimited(&caller, Permission::ChangeLogRead)?;
     let mut connection = api.pool.acquire().await?;
     /// ID, time, who by name, kind and ID, action and detail.
     type Row = (i64, i64, String, String, Option<i64>, String, String);

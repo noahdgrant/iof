@@ -13,7 +13,8 @@ use sqlx::{Connection, SqliteConnection};
 use crate::config::Mapping;
 use crate::keys::{self, Caller, Holder, Kind};
 use crate::oidc::Identity;
-use crate::roles::{Access, Role};
+use crate::roles::{self, Access, Role};
+use crate::teams;
 
 /// A person as an admin lists them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -24,7 +25,8 @@ pub struct Listed {
     pub name: String,
     pub role: Option<Role>,
     pub groups: Option<Vec<String>>,
-    /// `provider` when each sign-in sets the role and groups from the identity provider's
+    pub own_flags: bool,
+    /// `provider` when each sign-in sets the role and limits from the identity provider's
     /// groups, `iof` when an admin sets them.
     pub access_from: &'static str,
     pub first_sign_in: i64,
@@ -65,10 +67,11 @@ fn mapped<'a>(map: &'a [Mapping], identity: &Identity) -> Option<&'a Mapping> {
         .find(|entry| identity.groups.contains(&entry.provider_group))
 }
 
-/// The role and groups as the people table stores them.
-fn stored(access: Option<&Mapping>) -> (Option<&'static str>, Option<String>) {
+/// The role, groups and flag limit as the people table stores them. The configuration
+/// can name a role that does not exist; it is stored, and grants nothing until it does.
+fn stored(access: Option<&Mapping>) -> (Option<String>, Option<String>, bool) {
     match access {
-        None => (None, None),
+        None => (None, None, false),
         Some(entry) => {
             let groups = entry.groups.as_ref().map(|groups| {
                 let mut groups = groups.clone();
@@ -76,7 +79,11 @@ fn stored(access: Option<&Mapping>) -> (Option<&'static str>, Option<String>) {
                 groups.dedup();
                 serde_json::to_string(&groups).expect("names are JSON")
             });
-            (Some(entry.role.as_str()), groups)
+            (
+                Some(entry.role.as_str().to_owned()),
+                groups,
+                entry.own_flags,
+            )
         }
     }
 }
@@ -84,7 +91,8 @@ fn stored(access: Option<&Mapping>) -> (Option<&'static str>, Option<String>) {
 /// Records a sign-in and returns the person's ID. A new person takes their access from
 /// the provider when `map` has entries, and otherwise starts with no role until an admin
 /// gives them one. A person whose access comes from the provider gets it again from
-/// `map` at each sign-in. `now` is Unix milliseconds.
+/// `map` at each sign-in. Teams linked to a provider group take the person in or let them
+/// go. `now` is Unix milliseconds.
 pub async fn sign_in(
     connection: &mut SqliteConnection,
     issuer: &str,
@@ -92,17 +100,22 @@ pub async fn sign_in(
     map: &[Mapping],
     now: i64,
 ) -> Result<i64, Error> {
-    let (role, groups) = stored(mapped(map, identity));
+    let (role, groups, own_flags) = stored(mapped(map, identity));
     let from = if map.is_empty() { "iof" } else { "provider" };
-    sqlx::query_scalar(
-        "INSERT INTO people (issuer, subject, name, role, groups, access_from, first_sign_in, last_sign_in)
+    let mut transaction = connection.begin().await.map_err(database)?;
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO people (issuer, subject, name, role, groups, own_flags, access_from,
+                             first_sign_in, last_sign_in)
          VALUES (?1, ?2, ?3, CASE WHEN ?6 = 'provider' THEN ?4 END,
-                 CASE WHEN ?6 = 'provider' THEN ?5 END, ?6, ?7, ?7)
+                 CASE WHEN ?6 = 'provider' THEN ?5 END,
+                 CASE WHEN ?6 = 'provider' THEN ?8 ELSE 0 END, ?6, ?7, ?7)
          ON CONFLICT (issuer, subject) DO UPDATE SET
              name = excluded.name,
              last_sign_in = excluded.last_sign_in,
              role = CASE WHEN people.access_from = 'provider' THEN ?4 ELSE people.role END,
-             groups = CASE WHEN people.access_from = 'provider' THEN ?5 ELSE people.groups END
+             groups = CASE WHEN people.access_from = 'provider' THEN ?5 ELSE people.groups END,
+             own_flags = CASE WHEN people.access_from = 'provider' THEN ?8
+                              ELSE people.own_flags END
          RETURNING id",
     )
     .bind(issuer)
@@ -112,9 +125,15 @@ pub async fn sign_in(
     .bind(groups)
     .bind(from)
     .bind(now)
-    .fetch_one(connection)
+    .bind(own_flags)
+    .fetch_one(&mut *transaction)
     .await
-    .map_err(database)
+    .map_err(database)?;
+    teams::sync_person(&mut transaction, id, &identity.groups)
+        .await
+        .map_err(database)?;
+    transaction.commit().await.map_err(database)?;
+    Ok(id)
 }
 
 /// Opens a session for the person until `expires_at`, in Unix milliseconds, and returns
@@ -150,23 +169,35 @@ pub async fn session(
         .execute(&mut *connection)
         .await
         .map_err(database)?;
-    /// ID, name, role and groups.
-    type Row = (i64, String, Option<String>, Option<String>);
+    /// ID, name, role, groups and own flags.
+    type Row = (i64, String, Option<String>, Option<String>, bool);
     let row: Option<Row> = sqlx::query_as(
-        "SELECT people.id, people.name, people.role, people.groups
+        "SELECT people.id, people.name, people.role, people.groups, people.own_flags
          FROM sessions JOIN people ON people.id = sessions.person
          WHERE sessions.fingerprint = ?",
     )
     .bind(fingerprint(token))
-    .fetch_optional(connection)
+    .fetch_optional(&mut *connection)
     .await
     .map_err(database)?;
-    Ok(row.map(|(id, name, role, groups)| Caller {
+    let Some((id, name, role, groups, own_flags)) = row else {
+        return Ok(None);
+    };
+    let role = role.map(Role::from);
+    let permissions = match &role {
+        Some(role) => roles::permissions_of(connection, role)
+            .await
+            .map_err(database)?,
+        None => None,
+    };
+    Ok(Some(Caller {
         id,
         name,
         kind: Kind::Operator,
-        role: role.as_deref().and_then(Role::parse),
+        role,
+        permissions,
         groups: groups.map(|text| keys::parse_groups(&text)),
+        own_flags,
         holder: Holder::Person,
     }))
 }
@@ -238,12 +269,14 @@ pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Listed>, Erro
         String,
         Option<String>,
         Option<String>,
+        bool,
         String,
         i64,
         i64,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, issuer, subject, name, role, groups, access_from, first_sign_in, last_sign_in
+        "SELECT id, issuer, subject, name, role, groups, own_flags, access_from,
+                first_sign_in, last_sign_in
          FROM people ORDER BY id",
     )
     .fetch_all(connection)
@@ -252,13 +285,14 @@ pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Listed>, Erro
     Ok(rows
         .into_iter()
         .map(
-            |(id, issuer, subject, name, role, groups, from, first, last)| Listed {
+            |(id, issuer, subject, name, role, groups, own_flags, from, first, last)| Listed {
                 id,
                 issuer,
                 subject,
                 name,
-                role: role.as_deref().and_then(Role::parse),
+                role: role.map(Role::from),
                 groups: groups.map(|text| keys::parse_groups(&text)),
+                own_flags,
                 access_from: if from == "provider" {
                     "provider"
                 } else {
@@ -271,36 +305,44 @@ pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Listed>, Erro
         .collect())
 }
 
-/// The groups the person with this ID reaches (`None` for every device).
+/// The groups the person with this ID reaches (`None` for every device), and whether they
+/// change only their own flags.
 pub async fn reach(
     connection: &mut SqliteConnection,
     id: i64,
-) -> Result<Option<Vec<String>>, Error> {
-    let row: Option<(Option<String>,)> = sqlx::query_as("SELECT groups FROM people WHERE id = ?")
-        .bind(id)
-        .fetch_optional(connection)
-        .await
-        .map_err(database)?;
-    let (groups,) = row.ok_or(Error::NotFound(id))?;
-    Ok(groups.map(|text| keys::parse_groups(&text)))
+) -> Result<(Option<Vec<String>>, bool), Error> {
+    let row: Option<(Option<String>, bool)> =
+        sqlx::query_as("SELECT groups, own_flags FROM people WHERE id = ?")
+            .bind(id)
+            .fetch_optional(connection)
+            .await
+            .map_err(database)?;
+    let (groups, own_flags) = row.ok_or(Error::NotFound(id))?;
+    Ok((groups.map(|text| keys::parse_groups(&text)), own_flags))
 }
 
-/// Sets the person's role and groups in IoF, so sign-in leaves them alone from now on.
+/// Sets the person's role and limits in IoF, so sign-in leaves them alone from now on.
 pub async fn set_access(
     connection: &mut SqliteConnection,
     id: i64,
     access: &Access,
 ) -> Result<(), Error> {
     reach(connection, id).await?;
+    keys::known(connection, &access.role)
+        .await
+        .map_err(Error::Access)?;
     let groups = keys::stored_groups(connection, access.groups.as_deref())
         .await
         .map_err(Error::Access)?;
-    sqlx::query("UPDATE people SET role = ?, groups = ?, access_from = 'iof' WHERE id = ?")
-        .bind(access.role.as_str())
-        .bind(groups)
-        .bind(id)
-        .execute(connection)
-        .await
-        .map_err(database)?;
+    sqlx::query(
+        "UPDATE people SET role = ?, groups = ?, own_flags = ?, access_from = 'iof' WHERE id = ?",
+    )
+    .bind(access.role.as_str())
+    .bind(groups)
+    .bind(access.own_flags)
+    .bind(id)
+    .execute(connection)
+    .await
+    .map_err(database)?;
     Ok(())
 }

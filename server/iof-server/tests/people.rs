@@ -9,6 +9,7 @@ use iof_server::keys::{Caller, Holder, Kind};
 use iof_server::oidc::Identity;
 use iof_server::people;
 use iof_server::roles::{Access, Role};
+use iof_server::teams::{self, Party};
 
 const ISSUER: &str = "https://id.example";
 
@@ -34,11 +35,13 @@ fn map() -> Vec<Mapping> {
             provider_group: "iof-admins".to_owned(),
             role: Role::Admin,
             groups: None,
+            own_flags: false,
         },
         Mapping {
             provider_group: "lab-team".to_owned(),
             role: Role::Operator,
             groups: Some(vec!["lab".to_owned(), "beta".to_owned(), "lab".to_owned()]),
+            own_flags: false,
         },
     ]
 }
@@ -50,7 +53,7 @@ async fn access(
     let listed = people::list(connection).await.unwrap();
     assert_eq!(listed.len(), 1);
     (
-        listed[0].role,
+        listed[0].role.clone(),
         listed[0].groups.clone(),
         listed[0].access_from,
     )
@@ -195,7 +198,9 @@ async fn a_session_is_the_person_until_it_expires_or_is_closed() {
             name: "Ann".to_owned(),
             kind: Kind::Operator,
             role: Some(Role::Admin),
+            permissions: Role::Admin.built_in_permissions(),
             groups: None,
+            own_flags: false,
             holder: Holder::Person,
         })
     );
@@ -247,4 +252,93 @@ async fn starting_a_sign_in_deletes_the_expired_ones() {
         .await
         .unwrap();
     assert_eq!(rows, 1);
+}
+
+// Teams linked to a provider group: IOF-179.
+
+/// Whether each member of the team 1 is there by hand and from the provider.
+async fn members(connection: &mut SqliteConnection) -> Vec<(i64, bool, bool)> {
+    teams::list(connection).await.unwrap()[0]
+        .members
+        .iter()
+        .map(|member| (member.id, member.by_hand, member.from_provider))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_linked_person_joins_and_leaves_the_team_at_each_sign_in() {
+    let (_dir, mut connection) = migrated().await;
+    teams::create(&mut connection, "radio", Some("radio-devs"), 1)
+        .await
+        .unwrap();
+    let sign_in = |groups: &'static [&'static str]| ann(groups);
+
+    people::sign_in(&mut connection, ISSUER, &sign_in(&["radio-devs"]), &[], 1)
+        .await
+        .unwrap();
+    let joined = members(&mut connection).await;
+    people::sign_in(&mut connection, ISSUER, &sign_in(&["sales"]), &[], 2)
+        .await
+        .unwrap();
+    let left = members(&mut connection).await;
+
+    assert_eq!(joined, [(1, false, true)]);
+    assert_eq!(left, []);
+}
+
+#[tokio::test]
+async fn a_member_added_by_hand_stays_whatever_the_provider_says() {
+    let (_dir, mut connection) = migrated().await;
+    teams::create(&mut connection, "radio", Some("radio-devs"), 1)
+        .await
+        .unwrap();
+    let id = people::sign_in(&mut connection, ISSUER, &ann(&["radio-devs"]), &[], 1)
+        .await
+        .unwrap();
+    let person = Party {
+        kind: teams::Kind::Person,
+        id,
+    };
+
+    teams::set_members(&mut connection, 1, &[person])
+        .await
+        .unwrap();
+    let both = members(&mut connection).await;
+    people::sign_in(&mut connection, ISSUER, &ann(&[]), &[], 2)
+        .await
+        .unwrap();
+    let by_hand = members(&mut connection).await;
+    people::sign_in(&mut connection, ISSUER, &ann(&["radio-devs"]), &[], 3)
+        .await
+        .unwrap();
+    // Setting no members by hand leaves the one the provider gives.
+    teams::set_members(&mut connection, 1, &[]).await.unwrap();
+    let provided = members(&mut connection).await;
+
+    assert_eq!(both, [(1, true, true)]);
+    assert_eq!(by_hand, [(1, true, false)]);
+    assert_eq!(provided, [(1, false, true)]);
+}
+
+#[tokio::test]
+async fn changing_a_teams_link_lets_go_the_members_the_old_group_gave() {
+    let (_dir, mut connection) = migrated().await;
+    teams::create(&mut connection, "radio", Some("radio-devs"), 1)
+        .await
+        .unwrap();
+    people::sign_in(&mut connection, ISSUER, &ann(&["radio-devs"]), &[], 1)
+        .await
+        .unwrap();
+
+    teams::update(&mut connection, 1, "modem", teams::Link::Keep)
+        .await
+        .unwrap();
+    let renamed = members(&mut connection).await;
+    teams::update(&mut connection, 1, "modem", teams::Link::To("modem-devs"))
+        .await
+        .unwrap();
+    let relinked = members(&mut connection).await;
+
+    assert_eq!(renamed, [(1, false, true)]);
+    assert_eq!(relinked, []);
 }

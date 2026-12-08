@@ -22,6 +22,7 @@ use iof_server::roles::{Access, Role};
 const ADMIN: Access = Access {
     role: Role::Admin,
     groups: None,
+    own_flags: false,
 };
 use iof_server::server::{App, routes};
 use iof_server::signer::{Credential, ServiceSigner, Signer};

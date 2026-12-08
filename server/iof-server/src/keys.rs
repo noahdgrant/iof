@@ -3,12 +3,13 @@
 //! A key is a random token whose prefix names its kind. It is returned once, when it is
 //! created, and only its SHA-256 fingerprint is stored. A request presents the token and
 //! the kind of key the action needs; anything else is refused. An operator key has a role
-//! and may be limited to groups (`design/roles/v1.md`); a connector key has neither.
+//! and may be limited to groups and to the flags it owns (`design/roles/v1.1.md`); a
+//! connector key has none of the three.
 
 use sha2::{Digest, Sha256};
 use sqlx::SqliteConnection;
 
-use crate::roles::{Access, Role};
+use crate::roles::{self, Access, Permission, Role};
 
 /// Who a key belongs to, and so what it may do.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
@@ -64,8 +65,13 @@ pub struct Caller {
     /// `None` for a connector key, for an operator key made before roles, and for a person
     /// no one has given a role.
     pub role: Option<Role>,
+    /// What the role lets the caller do, as it is now. `None` when the caller has no role,
+    /// or one no role is named by, such as an `[[oidc.map]]` entry's.
+    pub permissions: Option<Vec<Permission>>,
     /// The groups the caller is limited to, or `None` for every device.
     pub groups: Option<Vec<String>>,
+    /// The caller changes only the flags it owns.
+    pub own_flags: bool,
     pub holder: Holder,
 }
 
@@ -89,6 +95,7 @@ pub struct Listed {
     pub kind: &'static str,
     pub role: Option<Role>,
     pub groups: Option<Vec<String>>,
+    pub own_flags: bool,
     pub created_by: String,
     pub created_at: i64,
     pub revoked_at: Option<i64>,
@@ -106,12 +113,14 @@ pub enum Error {
     EmptyName,
     /// An operator key is made without a role.
     RoleNeeded,
-    /// A connector key is given a role or groups, or its access is changed.
+    /// A connector key is given a role or limits, or its access is changed.
     ConnectorAccess,
     /// A key is limited to an empty list of groups.
     NoGroups,
     /// No group has this name.
     UnknownGroup(String),
+    /// No role has this name.
+    UnknownRole(String),
     /// No key has this ID.
     NotFound(i64),
     Database(String),
@@ -125,15 +134,16 @@ impl std::fmt::Display for Error {
             Error::NameInUse(name) => write!(f, "a key named \"{name}\" already exists"),
             Error::EmptyName => f.write_str("a key needs a name"),
             Error::RoleNeeded => {
-                f.write_str("an operator key needs a role: viewer, operator or admin")
+                f.write_str("an operator key needs a role: viewer, operator, admin or a custom one")
             }
             Error::ConnectorAccess => f.write_str(
-                "a connector key has no role and no groups: it reaches only the check-in call",
+                "a connector key has no role and no limits: it reaches only the check-in call",
             ),
             Error::NoGroups => f.write_str(
                 "a key limited to groups needs at least one; leave groups out for every device",
             ),
             Error::UnknownGroup(name) => write!(f, "no group is named \"{name}\""),
+            Error::UnknownRole(name) => write!(f, "no role is named \"{name}\""),
             Error::NotFound(id) => write!(f, "no key has the ID {id}"),
             Error::Database(message) => write!(f, "database error: {message}"),
         }
@@ -162,14 +172,15 @@ pub async fn create(
     if name.trim().is_empty() {
         return Err(Error::EmptyName);
     }
-    let (role, groups) = stored(connection, kind, access).await?;
+    let (role, groups, own_flags) = stored(connection, kind, access).await?;
     let mut secret = [0u8; 32];
     getrandom::fill(&mut secret)
         .map_err(|error| Error::Database(format!("cannot read random bytes: {error}")))?;
     let token = format!("{}{}", kind.prefix(), hex::encode(secret));
     let id = sqlx::query_scalar(
-        "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, role, groups) \
-         VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
+        "INSERT INTO api_keys \
+         (name, kind, fingerprint, created_by, created_at, role, groups, own_flags) \
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
     )
     .bind(name)
     .bind(kind.as_str())
@@ -178,6 +189,7 @@ pub async fn create(
     .bind(now)
     .bind(role)
     .bind(groups)
+    .bind(own_flags)
     .fetch_one(connection)
     .await
     .map_err(|error| match error.as_database_error() {
@@ -194,26 +206,35 @@ pub async fn authenticate(
     token: &str,
     needs: Kind,
 ) -> Result<Caller, Error> {
-    /// ID, name, kind, role and groups.
-    type Row = (i64, String, String, Option<String>, Option<String>);
+    /// ID, name, kind, role, groups and own flags.
+    type Row = (i64, String, String, Option<String>, Option<String>, bool);
     let row: Option<Row> = sqlx::query_as(
-        "SELECT id, name, kind, role, groups FROM api_keys \
+        "SELECT id, name, kind, role, groups, own_flags FROM api_keys \
          WHERE fingerprint = ? AND revoked_at IS NULL",
     )
     .bind(fingerprint(token))
-    .fetch_optional(connection)
+    .fetch_optional(&mut *connection)
     .await
     .map_err(database)?;
-    let (id, name, kind, role, groups) = row.ok_or(Error::Refused)?;
+    let (id, name, kind, role, groups, own_flags) = row.ok_or(Error::Refused)?;
     if kind != needs.as_str() {
         return Err(Error::WrongKind);
     }
+    let role = role.map(Role::from);
+    let permissions = match &role {
+        Some(role) => roles::permissions_of(connection, role)
+            .await
+            .map_err(database)?,
+        None => None,
+    };
     Ok(Caller {
         id,
         name,
         kind: needs,
-        role: role.as_deref().and_then(Role::parse),
+        role,
+        permissions,
         groups: groups.map(|text| parse_groups(&text)),
+        own_flags,
         holder: Holder::Key,
     })
 }
@@ -222,21 +243,35 @@ pub(crate) fn parse_groups(text: &str) -> Vec<String> {
     serde_json::from_str(text).expect("the schema holds only JSON arrays of names")
 }
 
-/// Checks `access` against the key's kind and the groups IoF has, and returns the role and
-/// groups as the keys table stores them.
+/// Checks `access` against the key's kind and the roles and groups IoF has, and returns
+/// the role, groups and flag limit as the keys table stores them.
 async fn stored(
     connection: &mut SqliteConnection,
     kind: Kind,
     access: Option<&Access>,
-) -> Result<(Option<&'static str>, Option<String>), Error> {
+) -> Result<(Option<String>, Option<String>, bool), Error> {
     let access = match (kind, access) {
-        (Kind::Connector, None) => return Ok((None, None)),
+        (Kind::Connector, None) => return Ok((None, None, false)),
         (Kind::Connector, Some(_)) => return Err(Error::ConnectorAccess),
         (Kind::Operator, None) => return Err(Error::RoleNeeded),
         (Kind::Operator, Some(access)) => access,
     };
+    known(connection, &access.role).await?;
     let groups = stored_groups(connection, access.groups.as_deref()).await?;
-    Ok((Some(access.role.as_str()), groups))
+    Ok((
+        Some(access.role.as_str().to_owned()),
+        groups,
+        access.own_flags,
+    ))
+}
+
+/// Refuses a role no role is named by.
+pub(crate) async fn known(connection: &mut SqliteConnection, role: &Role) -> Result<(), Error> {
+    roles::permissions_of(connection, role)
+        .await
+        .map_err(database)?
+        .map(|_| ())
+        .ok_or_else(|| Error::UnknownRole(role.as_str().to_owned()))
 }
 
 /// Checks that each of `groups` exists and returns them as a table stores them: a JSON
@@ -277,12 +312,13 @@ pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Listed>, Erro
         String,
         Option<String>,
         Option<String>,
+        bool,
         String,
         i64,
         Option<i64>,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, name, kind, role, groups, created_by, created_at, revoked_at \
+        "SELECT id, name, kind, role, groups, own_flags, created_by, created_at, revoked_at \
          FROM api_keys ORDER BY id",
     )
     .fetch_all(connection)
@@ -291,56 +327,61 @@ pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Listed>, Erro
     Ok(rows
         .into_iter()
         .map(
-            |(id, name, kind, role, groups, created_by, created_at, revoked_at)| Listed {
-                id,
-                name,
-                kind: if kind == "connector" {
-                    Kind::Connector.as_str()
-                } else {
-                    Kind::Operator.as_str()
-                },
-                role: role.as_deref().and_then(Role::parse),
-                groups: groups.map(|text| parse_groups(&text)),
-                created_by,
-                created_at,
-                revoked_at,
+            |(id, name, kind, role, groups, own_flags, created_by, created_at, revoked_at)| {
+                Listed {
+                    id,
+                    name,
+                    kind: if kind == "connector" {
+                        Kind::Connector.as_str()
+                    } else {
+                        Kind::Operator.as_str()
+                    },
+                    role: role.map(Role::from),
+                    groups: groups.map(|text| parse_groups(&text)),
+                    own_flags,
+                    created_by,
+                    created_at,
+                    revoked_at,
+                }
             },
         )
         .collect())
 }
 
-/// The kind of the key with this ID, and the groups it reaches (`None` for every device).
+/// The kind of the key with this ID, the groups it reaches (`None` for every device), and
+/// whether it changes only its own flags.
 pub async fn reach(
     connection: &mut SqliteConnection,
     id: i64,
-) -> Result<(Kind, Option<Vec<String>>), Error> {
-    let row: Option<(String, Option<String>)> =
-        sqlx::query_as("SELECT kind, groups FROM api_keys WHERE id = ?")
+) -> Result<(Kind, Option<Vec<String>>, bool), Error> {
+    let row: Option<(String, Option<String>, bool)> =
+        sqlx::query_as("SELECT kind, groups, own_flags FROM api_keys WHERE id = ?")
             .bind(id)
             .fetch_optional(connection)
             .await
             .map_err(database)?;
-    let (kind, groups) = row.ok_or(Error::NotFound(id))?;
+    let (kind, groups, own_flags) = row.ok_or(Error::NotFound(id))?;
     let kind = if kind == "connector" {
         Kind::Connector
     } else {
         Kind::Operator
     };
-    Ok((kind, groups.map(|text| parse_groups(&text))))
+    Ok((kind, groups.map(|text| parse_groups(&text)), own_flags))
 }
 
-/// Replaces the role and groups of the operator key with this ID. A connector key is
+/// Replaces the role and limits of the operator key with this ID. A connector key is
 /// refused, since it has no role.
 pub async fn set_access(
     connection: &mut SqliteConnection,
     id: i64,
     access: &Access,
 ) -> Result<(), Error> {
-    let (kind, _) = reach(connection, id).await?;
-    let (role, groups) = stored(connection, kind, Some(access)).await?;
-    sqlx::query("UPDATE api_keys SET role = ?, groups = ? WHERE id = ?")
+    let (kind, ..) = reach(connection, id).await?;
+    let (role, groups, own_flags) = stored(connection, kind, Some(access)).await?;
+    sqlx::query("UPDATE api_keys SET role = ?, groups = ?, own_flags = ? WHERE id = ?")
         .bind(role)
         .bind(groups)
+        .bind(own_flags)
         .bind(id)
         .execute(connection)
         .await
@@ -362,9 +403,9 @@ pub async fn revoke(connection: &mut SqliteConnection, id: i64, now: i64) -> Res
     found.map(|_| ()).ok_or(Error::NotFound(id))
 }
 
-/// Creates the first admin key, named `name`, for every device, and returns its token. It
-/// refuses while a live admin key for every device exists, so it works again once none is
-/// left, such as after the last one is revoked or limited.
+/// Creates the first admin key, named `name`, for every device and flag, and returns its
+/// token. It refuses while a live admin key for every device and flag exists, so it works
+/// again once none is left, such as after the last one is revoked or limited.
 pub async fn create_first_admin(
     connection: &mut SqliteConnection,
     name: &str,
@@ -378,7 +419,7 @@ pub async fn create_first_admin(
         .map_err(|error| error.to_string())?;
     let live: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM api_keys \
-         WHERE role = 'admin' AND groups IS NULL AND revoked_at IS NULL",
+         WHERE role = 'admin' AND groups IS NULL AND own_flags = 0 AND revoked_at IS NULL",
     )
     .fetch_one(&mut *transaction)
     .await

@@ -57,7 +57,7 @@ flowchart LR
 
 <!-- sorted:end -->
 
-Agents for more platforms, more transports, roles and a web interface are planned for after the MVP ([requirements v2](requirements/iof/v2.md)).
+Agents for more platforms, more transports, roles and a web interface are planned for after the MVP ([requirements v2.1](requirements/iof/v2.1.md)).
 
 ## Read more
 
@@ -67,7 +67,7 @@ Agents for more platforms, more transports, roles and a web interface are planne
 - [Custom protocol guide](docs/custom-protocol.md): carry IoF over a protocol of your own, with a worked example over a serial link.
 - [Release guide](docs/release.md): how a release is made, with release-please.
 - [Hardware tests guide](docs/hardware-tests.md): set up the board and its Raspberry Pi, and run the board test.
-- [Requirements v2](requirements/iof/v2.md): what IoF must do, the MVP and what follows it.
+- [Requirements v2.1](requirements/iof/v2.1.md): what IoF must do, the MVP and what follows it.
 - [Protocol design](design/protocol/v1.2.md): the messages and the connector interface.
 - [Agent design](design/agent/v1.4.md): the device side, including crash detection and storage.
 - [ESP-IDF design](design/esp-idf/v1.md): the agent on ESP-IDF, with NVS and the reset reason, tested on QEMU.
@@ -76,7 +76,7 @@ Agents for more platforms, more transports, roles and a web interface are planne
 - [Server design](design/server/v1.2.md): how flags are resolved, signed and delivered.
 - [Rust design](design/rust/v1.md): the client crate for the operator API, which `iof` uses.
 - [BLE design](design/ble/v1.1.md): carrying flag sets and reports to devices with no IP through a gateway.
-- [Roles design](design/roles/v1.md): viewer, operator and admin, limited to device groups or not, and sign-in for people.
+- [Roles design](design/roles/v1.1.md): roles made of permissions, limits to device groups and owned flags, flag owners and teams.
 - [Web UI design](design/ui/v1.md): the pages `iof-server` serves under `/ui`, OIDC sign-in, and changing flags with confirmation.
 - [Connector conformance suite](connectors/conformance/README.md): how to test a connector, and the adapter it ships for the tests.
 - [Research](research/) and the [roadmap](research/2026-11-18-iot-feature-flags-roadmap.md): the survey of existing flag systems and the reasoning behind this one.

@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Flags, groups, settings, kills, devices, keys and the change log. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in), and each operation needs a role (viewer, operator or admin) and, for a key limited to groups, devices in those groups: see design/roles/v1.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the role or group the request needed."
+    "description": "Flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners and the change log. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). Each operation needs a permission of the caller's role, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles/v1.1.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group or ownership the request needed."
   },
   "security": [
     {
@@ -41,7 +41,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -109,7 +109,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -122,7 +122,7 @@
       },
       "get": {
         "operationId": "listFlags",
-        "summary": "Every flag with its kill, limits and settings",
+        "summary": "Every flag with its owners, kill, limits and settings",
         "description": "A caller limited to groups sees the group settings of its own groups and the device settings of the devices it reaches.",
         "responses": {
           "200": {
@@ -157,7 +157,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -209,7 +209,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -282,7 +282,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -354,7 +354,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -435,7 +435,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -516,7 +516,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -569,7 +569,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -630,7 +630,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -726,7 +726,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -804,7 +804,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -852,7 +852,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -937,7 +937,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -986,7 +986,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1045,7 +1045,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1096,7 +1096,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1148,7 +1148,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1196,6 +1196,10 @@
                     },
                     "minItems": 1,
                     "description": "Limit an operator key to these groups. Leave out for every device"
+                  },
+                  "own_flags": {
+                    "type": "boolean",
+                    "description": "Limit an operator key to the flags it owns. Leave out for every flag"
                   }
                 },
                 "additionalProperties": false
@@ -1245,7 +1249,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1255,7 +1259,7 @@
             }
           },
           "404": {
-            "description": "No group has a name in groups",
+            "description": "No role or group has the name given",
             "content": {
               "application/json": {
                 "schema": {
@@ -1302,7 +1306,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1364,7 +1368,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1413,7 +1417,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1428,7 +1432,7 @@
     "/v1/keys/{id}/access": {
       "put": {
         "operationId": "setKeyAccess",
-        "summary": "Replace an operator key's role and groups",
+        "summary": "Replace an operator key's role and limits",
         "parameters": [
           {
             "name": "id",
@@ -1460,6 +1464,10 @@
                     },
                     "minItems": 1,
                     "description": "Limit the key to these groups. Leave out for every device"
+                  },
+                  "own_flags": {
+                    "type": "boolean",
+                    "description": "Limit it to the flags it owns. Leave out for every flag"
                   }
                 },
                 "additionalProperties": false
@@ -1482,7 +1490,7 @@
             }
           },
           "404": {
-            "description": "No key has that ID, or no group has a name in groups",
+            "description": "No key has that ID, or no role or group has the name given",
             "content": {
               "application/json": {
                 "schema": {
@@ -1502,7 +1510,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1551,7 +1559,7 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1566,7 +1574,7 @@
     "/v1/people/{id}/access": {
       "put": {
         "operationId": "setPersonAccess",
-        "summary": "Set a person's role and groups in IoF, so sign-in no longer takes them from the identity provider",
+        "summary": "Set a person's role and limits in IoF, so sign-in no longer takes them from the identity provider",
         "parameters": [
           {
             "name": "id",
@@ -1598,6 +1606,10 @@
                     },
                     "minItems": 1,
                     "description": "Limit the key to these groups. Leave out for every device"
+                  },
+                  "own_flags": {
+                    "type": "boolean",
+                    "description": "Limit it to the flags it owns. Leave out for every flag"
                   }
                 },
                 "additionalProperties": false
@@ -1620,7 +1632,7 @@
             }
           },
           "404": {
-            "description": "No person has that ID, or no group has a name in groups",
+            "description": "No person has that ID, or no role or group has the name given",
             "content": {
               "application/json": {
                 "schema": {
@@ -1640,7 +1652,854 @@
             }
           },
           "403": {
-            "description": "The key's role or groups do not allow this, or it is a connector key",
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/roles": {
+      "get": {
+        "operationId": "listRoles",
+        "summary": "Every role: the built-in ones, then the custom ones",
+        "responses": {
+          "200": {
+            "description": "The roles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "roles"
+                  ],
+                  "properties": {
+                    "roles": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/RoleDetail"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createRole",
+        "summary": "Make a custom role",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "permissions"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "permissions": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Permission"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A role has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/roles/{name}": {
+      "put": {
+        "operationId": "setRole",
+        "summary": "Replace a custom role's permissions",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The role's name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "permissions"
+                ],
+                "properties": {
+                  "permissions": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Permission"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No role has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The role is built in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteRole",
+        "summary": "Delete a custom role that no key, person or OIDC mapping entry uses",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The role's name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No role has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The role is built in or in use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/flags/{name}/owners/{kind}/{id}": {
+      "put": {
+        "operationId": "addFlagOwner",
+        "summary": "Make a key, person or team an owner of the flag",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "description": "What the owner is",
+            "schema": {
+              "enum": [
+                "key",
+                "person",
+                "team"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The owner's ID",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "A path parameter is malformed, or the key is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag, key, person or team has that name or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removeFlagOwner",
+        "summary": "Take an owner off the flag",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "description": "What the owner is",
+            "schema": {
+              "enum": [
+                "key",
+                "person",
+                "team"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The owner's ID",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag has that name, or it has no such owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/teams": {
+      "get": {
+        "operationId": "listTeams",
+        "summary": "Every team with its members",
+        "responses": {
+          "200": {
+            "description": "The teams, ordered by ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "teams"
+                  ],
+                  "properties": {
+                    "teams": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Team"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createTeam",
+        "summary": "Make a team",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "provider_group": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Leave out for a team linked to no provider group"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Team"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A team has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/teams/{id}": {
+      "put": {
+        "operationId": "updateTeam",
+        "summary": "Rename a team, and keep, set or remove its link to a provider group",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The team's ID",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "provider_group": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "Leave out to keep the link; null links the team to no provider group"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No team has that ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A team has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteTeam",
+        "summary": "Delete a team no flag has as its only owner",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The team's ID",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No team has that ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A flag has no other owner",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/teams/{id}/members": {
+      "put": {
+        "operationId": "setTeamMembers",
+        "summary": "Replace the members added by hand",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The team's ID",
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "members"
+                ],
+                "properties": {
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/Party"
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body is malformed, or a member is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No team, key or person has that ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
             "content": {
               "application/json": {
                 "schema": {
@@ -1991,6 +2850,7 @@
           "kind",
           "role",
           "groups",
+          "own_flags",
           "key"
         ],
         "properties": {
@@ -2019,6 +2879,10 @@
           },
           "groups": {
             "$ref": "#/components/schemas/Groups"
+          },
+          "own_flags": {
+            "type": "boolean",
+            "description": "Changes only the flags it owns"
           },
           "key": {
             "type": "string"
@@ -2080,7 +2944,16 @@
               "create_key",
               "revoke_key",
               "set_key_access",
-              "set_person_access"
+              "set_person_access",
+              "create_role",
+              "set_role",
+              "delete_role",
+              "add_owner",
+              "remove_owner",
+              "create_team",
+              "update_team",
+              "delete_team",
+              "set_team_members"
             ]
           },
           "detail": {
@@ -2089,11 +2962,8 @@
         }
       },
       "Role": {
-        "enum": [
-          "viewer",
-          "operator",
-          "admin"
-        ]
+        "type": "string",
+        "description": "A role's name: viewer, operator, admin or a custom role"
       },
       "Groups": {
         "description": "The groups a key is limited to, sorted, or null for every device",
@@ -2118,6 +2988,7 @@
           "kind",
           "role",
           "groups",
+          "own_flags",
           "created_by",
           "created_at",
           "revoked_at"
@@ -2149,6 +3020,10 @@
           "groups": {
             "$ref": "#/components/schemas/Groups"
           },
+          "own_flags": {
+            "type": "boolean",
+            "description": "Changes only the flags it owns"
+          },
           "created_by": {
             "type": "string"
           },
@@ -2175,7 +3050,9 @@
           "created_at",
           "killed",
           "limits",
-          "settings"
+          "settings",
+          "owners",
+          "owned"
         ],
         "properties": {
           "name": {
@@ -2247,7 +3124,7 @@
               },
               "devices": {
                 "type": "object",
-                "description": "Each device's setting, by device ID",
+                "description": "Each device's setting, by device ID. Empty without the permission devices.read",
                 "additionalProperties": {
                   "enum": [
                     "on",
@@ -2256,6 +3133,16 @@
                 }
               }
             }
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Owner"
+            }
+          },
+          "owned": {
+            "type": "boolean",
+            "description": "The caller owns the flag, itself or through a team"
           }
         }
       },
@@ -2291,6 +3178,7 @@
           "name",
           "role",
           "groups",
+          "own_flags",
           "access_from",
           "first_sign_in",
           "last_sign_in"
@@ -2323,18 +3211,171 @@
           "groups": {
             "$ref": "#/components/schemas/Groups"
           },
+          "own_flags": {
+            "type": "boolean",
+            "description": "Changes only the flags it owns"
+          },
           "access_from": {
             "enum": [
               "iof",
               "provider"
             ],
-            "description": "provider: each sign-in sets the role and groups from the identity provider's groups. iof: an admin sets them"
+            "description": "provider: each sign-in sets the role and limits from the identity provider's groups. iof: an admin sets them"
           },
           "first_sign_in": {
             "$ref": "#/components/schemas/Time"
           },
           "last_sign_in": {
             "$ref": "#/components/schemas/Time"
+          }
+        }
+      },
+      "Permission": {
+        "enum": [
+          "devices.read",
+          "change-log.read",
+          "flags.create",
+          "flags.delete",
+          "flags.limits",
+          "flags.set",
+          "flags.set-all",
+          "flags.kill",
+          "flags.retry",
+          "flags.owners",
+          "groups.manage",
+          "devices.remove",
+          "devices.request-report",
+          "keys.manage",
+          "people.manage",
+          "roles.manage",
+          "teams.manage",
+          "settings.manage"
+        ]
+      },
+      "RoleDetail": {
+        "type": "object",
+        "required": [
+          "name",
+          "built_in",
+          "permissions"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "built_in": {
+            "type": "boolean",
+            "description": "A built-in role can't be edited or deleted"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Permission"
+            }
+          }
+        }
+      },
+      "Party": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "key",
+              "person"
+            ]
+          },
+          "id": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Owner": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "name"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "key",
+              "person",
+              "team"
+            ]
+          },
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Member": {
+        "type": "object",
+        "required": [
+          "kind",
+          "id",
+          "name",
+          "by_hand",
+          "from_provider"
+        ],
+        "properties": {
+          "kind": {
+            "enum": [
+              "key",
+              "person"
+            ]
+          },
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "by_hand": {
+            "type": "boolean",
+            "description": "Added through the API"
+          },
+          "from_provider": {
+            "type": "boolean",
+            "description": "Signed in while in the team's provider group"
+          }
+        }
+      },
+      "Team": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "provider_group",
+          "members"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "provider_group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The identity provider's group whose people join as they sign in"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Member"
+            }
           }
         }
       }

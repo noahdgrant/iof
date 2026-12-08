@@ -61,7 +61,8 @@ pub struct Oidc {
 }
 
 /// One `[[oidc.map]]` entry: a person in the provider's group `provider_group` gets `role`,
-/// limited to `groups` when it is given.
+/// built in or custom, limited to `groups` when it is given and to the flags they own when
+/// `own_flags` is true.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Mapping {
@@ -69,6 +70,8 @@ pub struct Mapping {
     pub role: Role,
     #[serde(default)]
     pub groups: Option<Vec<String>>,
+    #[serde(default)]
+    pub own_flags: bool,
 }
 
 /// The `[signer]` table: a key file or a signing service.

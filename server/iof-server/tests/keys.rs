@@ -11,6 +11,7 @@ use iof_server::roles::{Access, Role};
 const ADMIN: Access = Access {
     role: Role::Admin,
     groups: None,
+    own_flags: false,
 };
 
 /// An `api_keys` row: name, kind, fingerprint, created by, created at, revoked at.
@@ -48,7 +49,9 @@ async fn a_key_names_its_kind_and_authenticates_its_holder() {
             name: "alice".to_string(),
             kind: Kind::Operator,
             role: Some(Role::Admin),
+            permissions: Role::Admin.built_in_permissions(),
             groups: None,
+            own_flags: false,
             holder: Holder::Key,
         })
     );
@@ -83,7 +86,9 @@ async fn a_key_limited_to_groups_holds_them_sorted_once_each() {
             name: "bob".to_string(),
             kind: Kind::Operator,
             role: Some(Role::Viewer),
+            permissions: Role::Viewer.built_in_permissions(),
             groups: Some(vec!["beta".to_string(), "lab".to_string()]),
+            own_flags: false,
             holder: Holder::Key,
         })
     );
@@ -554,4 +559,29 @@ async fn two_keys_are_never_the_same() {
     .unwrap();
 
     assert_ne!(first, second);
+}
+
+#[tokio::test]
+async fn init_makes_an_admin_again_when_the_only_one_is_limited_to_its_flags() {
+    let (_dir, mut connection) = migrated().await;
+    let limited = Access {
+        own_flags: true,
+        ..Access::unlimited(Role::Admin)
+    };
+    keys::create(
+        &mut connection,
+        "lead",
+        Kind::Operator,
+        Some(&limited),
+        "test",
+        1,
+    )
+    .await
+    .unwrap();
+
+    let first = keys::create_first_admin(&mut connection, "admin", 2).await;
+    let second = keys::create_first_admin(&mut connection, "again", 3).await;
+
+    assert!(first.is_ok(), "{first:?}");
+    assert!(second.is_err());
 }

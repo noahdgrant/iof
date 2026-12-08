@@ -31,6 +31,7 @@ use tower_http::timeout::TimeoutLayer;
 
 use crate::config::{Config, RateLimit, Transport};
 use crate::keys::{self, Kind};
+use crate::roles::Role;
 use crate::sets::{self, CheckInError};
 use crate::signer::Signer;
 
@@ -42,11 +43,22 @@ use crate::signer::Signer;
 pub struct App {
     database: SqlitePool,
     signer: Signer,
+    mapped_roles: Vec<Role>,
 }
 
 impl App {
     pub fn new(database: SqlitePool, signer: Signer) -> Self {
-        Self { database, signer }
+        Self {
+            database,
+            signer,
+            mapped_roles: Vec::new(),
+        }
+    }
+
+    /// The role of each `[[oidc.map]]` entry, which the operator API won't delete.
+    pub fn mapped_roles(mut self, roles: Vec<Role>) -> Self {
+        self.mapped_roles = roles;
+        self
     }
 }
 
@@ -58,6 +70,7 @@ pub fn routes(app: Arc<App>, restore_on_lift: bool) -> Router {
         app.database.clone(),
         restore_on_lift,
         Arc::new(crate::api::system_time),
+        app.mapped_roles.clone(),
     );
     Router::new()
         .route(
@@ -304,7 +317,13 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         Arc::new(crate::api::system_time),
         sign_in,
     );
-    let app = Arc::new(App::new(pool, signer));
+    let mapped_roles = config
+        .oidc
+        .iter()
+        .flat_map(|oidc| &oidc.map)
+        .map(|entry| entry.role.clone())
+        .collect();
+    let app = Arc::new(App::new(pool, signer).mapped_roles(mapped_roles));
     let listener = TcpListener::bind(config.listen)
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
     listener

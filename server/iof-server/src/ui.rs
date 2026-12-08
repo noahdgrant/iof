@@ -4,8 +4,9 @@
 //! People sign in with OIDC (IOF-163); see `oidc` and `people`. Every page reads, and every
 //! change is made, by calling the operator API's own routes in this process as the person
 //! signed in (`api::router_as`), so the UI can do nothing the API can't and the API checks
-//! the person's role and groups as it checks a key's. A change is shown for confirmation
-//! first, with the number of devices it reaches, and made only when it is confirmed.
+//! the person's access as it checks a key's. A change is shown for confirmation first, a
+//! flag's with the number of devices it reaches, and made only when it is confirmed. The
+//! pages for roles, teams, owners and access are in `access`: `design/roles/v1.1.md`.
 //!
 //! Forms carry a token derived from the session, and the session cookie is `SameSite=Lax`,
 //! so another site cannot make a change in a signed-in person's name.
@@ -30,8 +31,10 @@ use crate::config::Oidc;
 use crate::keys::Caller;
 use crate::oidc::Provider;
 use crate::people;
-use crate::roles::Role;
+use crate::roles::{self, Permission, Role};
 use crate::signer::Credential;
+
+mod access;
 
 /// The cookie that holds a person's session token.
 const SESSION: &str = "iof_session";
@@ -107,6 +110,7 @@ pub fn router(
         .route("/ui/groups", get(groups_page))
         .route("/ui/devices", get(devices_page))
         .route("/ui/change-log", get(change_log_page))
+        .merge(access::routes())
         .with_state(ui)
 }
 
@@ -190,7 +194,16 @@ fn secured(mut response: Response) -> Response {
 fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str) -> Response {
     let navigation = match signed_in {
         Some(session) => {
-            let role = session.caller.role.map_or("no role", |role| role.as_str());
+            let role = session
+                .caller
+                .role
+                .as_ref()
+                .map_or("no role".to_owned(), |role| escape(role.as_str()));
+            let own = if session.caller.own_flags {
+                ", own flags only"
+            } else {
+                ""
+            };
             let limited = session
                 .caller
                 .groups
@@ -199,8 +212,10 @@ fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str
                 .unwrap_or_default();
             format!(
                 "<nav><a href=\"/ui/flags\">Flags</a> <a href=\"/ui/groups\">Groups</a> \
-                 <a href=\"/ui/devices\">Devices</a> <a href=\"/ui/change-log\">Change log</a>\
-                 <span class=\"who\">{} ({role}{limited})</span>\
+                 <a href=\"/ui/devices\">Devices</a> <a href=\"/ui/change-log\">Change log</a> \
+                 <a href=\"/ui/teams\">Teams</a> <a href=\"/ui/roles\">Roles</a> \
+                 <a href=\"/ui/access\">Access</a>\
+                 <span class=\"who\">{} ({role}{limited}{own})</span>\
                  <form method=\"post\" action=\"/ui/sign-out\">{}<button>Sign out</button></form></nav>",
                 escape(&session.caller.name),
                 session.csrf_field(),
@@ -322,10 +337,17 @@ impl Ui {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, (StatusCode, String)> {
+        let mapped_roles: Vec<Role> = self
+            .sign_in
+            .iter()
+            .flat_map(|sign_in| &sign_in.oidc.map)
+            .map(|entry| entry.role.clone())
+            .collect();
         let router = api::router_as(
             self.pool.clone(),
             self.restore_on_lift,
             self.clock.clone(),
+            mapped_roles,
             session.caller.clone(),
         );
         let request = Request::builder().method(method).uri(path);
@@ -624,10 +646,13 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
         Ok(listed) => listed,
         Err(response) => return response,
     };
-    let changes = session
-        .caller
-        .role
-        .is_some_and(|role| role >= Role::Operator);
+    let caller = &session.caller;
+    // The forms offered follow the person's access; the API checks each change again.
+    let everywhere = caller.groups.is_none();
+    let sets = roles::has(caller, Permission::FlagsSet)
+        || everywhere && roles::has(caller, Permission::FlagsSetAll);
+    let kills = everywhere && roles::has(caller, Permission::FlagsKill);
+    let owners = everywhere && roles::has(caller, Permission::FlagsOwners);
     let mut rows = String::new();
     for flag in items(&listed["flags"]) {
         let name = flag["name"].as_str().unwrap_or_default();
@@ -639,33 +664,37 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
             ),
             None => "no".to_owned(),
         };
-        let form = if changes {
-            let action = format!("/ui/flags/{}/change", segment(name));
-            let kill = if flag["killed"].is_object() {
-                ("lift", "Lift the kill")
-            } else {
-                ("kill", "Kill")
-            };
-            format!(
-                "<form method=\"post\" action=\"{action}\">{csrf}\
+        let changes = !caller.own_flags || flag["owned"] == true;
+        let action = format!("/ui/flags/{}/change", segment(name));
+        let mut form = String::new();
+        if changes && sets {
+            form.push_str(&format!(
+                "<form method=\"post\" action=\"{action}\">{}\
                  <select name=\"change\" aria-label=\"Setting\"><option value=\"on\">on</option>\
                  <option value=\"off\">off</option><option value=\"unset\">unset</option></select> for \
                  <select name=\"scope\" aria-label=\"Level\"><option value=\"all\">all devices</option>\
                  <option value=\"group\">the group</option><option value=\"device\">the device</option></select> \
                  <input name=\"target\" placeholder=\"group or device\" aria-label=\"Group or device\"> \
-                 <button>Review</button></form>\
-                 <form method=\"post\" action=\"{action}\">{csrf}\
-                 <input type=\"hidden\" name=\"change\" value=\"{}\"><button>{}</button></form>",
-                kill.0,
-                kill.1,
-                csrf = session.csrf_field(),
-            )
-        } else {
-            String::new()
-        };
+                 <button>Review</button></form>",
+                session.csrf_field(),
+            ));
+        }
+        if changes && kills {
+            let (value, label) = if flag["killed"].is_object() {
+                ("lift", "Lift the kill")
+            } else {
+                ("kill", "Kill")
+            };
+            form.push_str(&format!(
+                "<form method=\"post\" action=\"{action}\">{}\
+                 <input type=\"hidden\" name=\"change\" value=\"{value}\"><button>{label}</button></form>",
+                session.csrf_field(),
+            ));
+        }
+        let owned_by = access::owners(&session, name, &flag["owners"], changes && owners);
         rows.push_str(&format!(
             "<tr><td><strong>{}</strong><br><small>{}</small></td><td>{killed}</td>\
-             <td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{form}</td></tr>",
+             <td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{owned_by}</td><td>{form}</td></tr>",
             escape(name),
             escape(flag["description"].as_str().unwrap_or_default()),
             setting(&flag["settings"]["all_devices"]),
@@ -679,7 +708,7 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap) -> Response {
     } else {
         format!(
             "<table><thead><tr><th>Flag</th><th>Killed</th><th>All devices</th><th>Groups</th>\
-             <th>Devices</th><th>Limits</th><th></th></tr></thead><tbody>{rows}</tbody></table>"
+             <th>Devices</th><th>Limits</th><th>Owners</th><th></th></tr></thead><tbody>{rows}</tbody></table>"
         )
     };
     page(StatusCode::OK, "Flags", Some(&session), &body)
@@ -970,8 +999,12 @@ async fn change(
             Err((status, message)) => problem(status, Some(&session), &message),
         };
     }
+    // A role without devices.read may change a flag it can't count the devices of.
+    let counts = roles::has(&session.caller, Permission::DevicesRead);
     let reach = match &planned.reach {
         Reach::Device => "It reaches 1 device.".to_owned(),
+        Reach::AllDevices if !counts => "It reaches every device that has checked in.".to_owned(),
+        Reach::Group(_) if !counts => "It reaches the devices in the group.".to_owned(),
         Reach::AllDevices => match ui.read(&session, "/v1/devices").await {
             Ok(listed) => {
                 let count = items(&listed["devices"]).count();
