@@ -1,0 +1,1 @@
+The web UI's pages in a real browser, with screenshots; it needs cargo, Python 3 with venv, and the network to install Playwright and Chromium once

@@ -6,3 +6,5 @@ __pycache__/
 dependencies.lock
 # The website scripts/build-site.sh builds.
 /site/public/
+# The screenshots the web UI's browser tests take.
+/tests/ui/screenshots/

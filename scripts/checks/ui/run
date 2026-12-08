@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# The web UI in a real browser (tests/ui): Chromium drives the pages of an iof-server built
+# here, and every state the tests reach is saved as a screenshot under tests/ui/screenshots.
+# CI runs it in the Web UI job in .github/workflows/check.yml, and the Check job does not
+# run this part.
+#
+# Playwright and the tests' other packages are installed from tests/ui/requirements.txt into
+# a virtual environment of their own, kept under IOF_UI_TOOLS (~/.cache/iof-ui) for each
+# version of that file. Playwright's version pins the Chromium it downloads. In CI it also
+# installs the system libraries Chromium needs, which needs root.
+set -euo pipefail
+requirements=tests/ui/requirements.txt
+venv="${IOF_UI_TOOLS:-$HOME/.cache/iof-ui}/$(sha256sum "$requirements" | cut -c1-16)"
+# The mark is written last, so an install cut short is made again.
+if [ ! -f "$venv/installed" ]; then
+  # The first python3 on PATH may be one without venv, such as another tool's environment.
+  python=""
+  for candidate in $(type -ap python3); do
+    if "$candidate" -c 'import venv, ensurepip' 2>/dev/null; then python="$candidate"; break; fi
+  done
+  if [ -z "$python" ]; then
+    echo "scripts/checks/ui/run: no python3 on PATH has venv and ensurepip (python3-venv on Debian and Ubuntu)" >&2
+    exit 1
+  fi
+  "$python" -m venv --clear "$venv"
+  "$venv/bin/pip" install --quiet --require-hashes -r "$requirements"
+  touch "$venv/installed"
+fi
+deps=()
+[ -z "${CI:-}" ] || deps=(--with-deps)
+"$venv/bin/playwright" install "${deps[@]}" --only-shell chromium
+(cd server && cargo build --locked -p iof-server)
+target="${CARGO_TARGET_DIR:-$PWD/server/target}"
+rm -rf tests/ui/screenshots
+IOF_SERVER="$(realpath "$target")/debug/iof-server" "$venv/bin/python" -B -m pytest -c tests/ui/pytest.ini tests/ui
+echo "Web UI: screenshots are in tests/ui/screenshots"

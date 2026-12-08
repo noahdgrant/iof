@@ -1,0 +1,11 @@
+# What the web UI's browser tests import. requirements.txt pins these and what they depend
+# on; write it again after a change here with:
+#   uv pip compile --universal --generate-hashes --python-version 3.12 \
+#     tests/ui/requirements.in -o tests/ui/requirements.txt
+# cbor2 and cryptography are at the versions scripts/requirements.txt pins.
+-c ../../scripts/requirements.txt
+cbor2
+cryptography
+playwright==1.65.3
+pytest==9.1.1
+pytest-playwright==0.10.0

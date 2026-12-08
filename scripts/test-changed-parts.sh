@@ -15,7 +15,7 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 # shellcheck source=scripts/checks/lib.sh
 every="$(. scripts/checks/lib.sh && parts_in scripts/checks)"
-known=" docs protocol core rust-agent nuttx-sample zephyr esp-idf server conformance earlier-connectors python-example mqtt-example ble-gateway phone image leshan end-to-end fuzz "
+known=" docs protocol core rust-agent nuttx-sample zephyr esp-idf server conformance earlier-connectors python-example mqtt-example ble-gateway phone image leshan end-to-end fuzz ui "
 
 # only_known <parts>: those of them that are in `known`.
 only_known() {
@@ -199,6 +199,12 @@ only server-design $'docs\nsite\nserver' design/server/v9.md
 only integrator-skill $'docs\nserver\nconformance' skills/iof-integrator/SKILL.md
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.
+# The web UI's browser tests run for its pages and their own files, and for no other change.
+case_ ui-page $'docs\nserver\nui\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone\nimage\nend-to-end' \
+  server/iof-server/src/ui.rs
+case_ ui-module $'server\nui\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone\nimage\nend-to-end' \
+  server/iof-server/src/ui/style.css
+only ui-tests 'ui' tests/ui/conftest.py tests/ui/requirements.txt
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml
 case_ none-with-part 'protocol' .claude/hooks/x.sh scripts/test-check-schema.sh
 case_ unlisted-file "$every" connectors/leshan/pom.xml some/new/file
