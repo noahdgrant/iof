@@ -3,7 +3,7 @@
 # its own check-paths file (scripts/checks/lib.sh). The agent skills, and the agent's
 # interface the firmware developer's skill names. The end-to-end test's drop loop, in
 # scripts/end-to-end-lib.sh. The release workflow's tag, and the release version every
-# manifest carries.
+# manifest carries. The README's recording and what makes it.
 (^|/)Cargo\.(toml|lock)$
 (^|/)pom\.xml$
 \.md$
@@ -19,11 +19,13 @@
 ^agent/rust/examples/stm32l476-disco/(\.cargo/config\.toml|memory\.x|src/(main|platform)\.rs)$
 ^agent/rust/serial-link/src/lib\.rs$
 ^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
+^docs/assets/quickstart\.gif$
 ^release-please-config\.json$
 ^scripts/(check|test-check)-docs\.(py|sh)$
 ^scripts/(check|test-check)-release-version\.(py|sh)$
 ^scripts/(check|test-check)-skills\.(py|sh)$
 ^scripts/(doc-links\.py|test-doc-links\.sh)$
+^scripts/(quickstart-tape\.py|(record-quickstart|test-quickstart-tape)\.sh)$
 ^scripts/(test-)?check-sorted-lists\.sh$
 ^scripts/(test-)?guide-blocks\.(py|sh)$
 ^scripts/(test-)?publish-(crates|maven)\.sh$
