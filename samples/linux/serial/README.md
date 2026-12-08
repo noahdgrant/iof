@@ -1,0 +1,141 @@
+# A Linux program that changes its greeting from a flag
+
+A program for a Linux device that you can copy: it starts the IoF agent on the [POSIX platform layer](../../../agent/ports/posix), checks in over a serial link through the [serial example connector](../../../connectors/serial-example/README.md), and greets the new way while the flag `new-greeting` is on (IOF-146, IOF-151). It needs no hardware: the serial link is a pseudo terminal on your own computer.
+
+```mermaid
+flowchart LR
+    O[iof] --> S[iof-server]
+    S <--> C[serial_connector.py]
+    C <-->|serial link| D[This program]
+```
+
+| File | What it is |
+|---|---|
+| [`src/main.c`](src/main.c) | The one loop, the link's port, the platform's settings and the greeting |
+| [`src/app_flags.h`](src/app_flags.h) | The program's flag list |
+| `src/operator_key.inc` | The public key the program accepts flag sets from |
+| [`src/serial_link.h`](src/serial_link.h), `src/serial_link.c` | The transport: the [serial framing](../../../agent/examples/serial/README.md) polled from the loop |
+| [`CMakeLists.txt`](CMakeLists.txt) | The build, and the agent's sizes and limits |
+
+## What you need
+
+A Linux computer with this repository, `cmake`, a C compiler, OpenSSL 3 with its headers (`libssl-dev` on Debian and Ubuntu), `openssl`, `python3`, and Rust through `rustup`. The first build downloads the libraries it needs.
+
+Run every command from the repository's root, in one terminal unless a step says otherwise.
+
+## 1. Start IoF
+
+Build the server and the `iof` tool:
+
+```sh
+(cd server && cargo build --release --locked --bins)
+export PATH="$PWD/server/target/release:$PATH"
+```
+
+Make a signing key and a configuration in a new folder. This server is for trying the example on one computer, over plain HTTP; the [install guide](../../../docs/install.md) sets up a real one. If something else listens on port 8080, use another port everywhere below.
+
+```sh
+mkdir -m 700 ~/iof-try
+(umask 077 && openssl ecparam -name prime256v1 -genkey -noout -out ~/iof-try/signing-key.pem)
+cat >~/iof-try/iof.toml <<END
+listen = "127.0.0.1:8080"
+database = "$HOME/iof-try/iof.db"
+insecure_http = true
+max_body_bytes = 65536
+request_timeout_seconds = 30
+rate_limit_requests = 600
+rate_limit_window_seconds = 60
+
+[signer]
+kind = "file"
+path = "$HOME/iof-try/signing-key.pem"
+key_id = 1
+END
+export IOF_SERVER=http://127.0.0.1:8080
+export IOF_KEY="$(iof-server init ~/iof-try/iof.toml alice)"
+iof-server serve ~/iof-try/iof.toml 2>~/iof-try/server.log &
+```
+
+## 2. Give the program your public key
+
+This replaces `src/operator_key.inc`, which holds the public half of IoF's published test key. A program that keeps that one accepts flag sets anyone can sign.
+
+```sh
+openssl ec -in ~/iof-try/signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 65 |
+  od -An -v -tx1 | sed 's/\([0-9a-f][0-9a-f]\)/0x\1,/g' >samples/linux/serial/src/operator_key.inc
+```
+
+## 3. Build and run the program
+
+```sh
+cmake -S samples/linux/serial -B build-linux-serial
+cmake --build build-linux-serial
+```
+
+Run it **in a second terminal**, from the repository's root, so you can watch what it prints:
+
+```sh
+build-linux-serial/iof-linux-sample --pty linux-1 ~/iof-try/state \
+  /dev/shm/iof-linux-1-$(id -u) ~/iof-try/tty
+```
+
+The arguments are the device ID, the folder the agent keeps its flags in, the file for what must outlive the process but not a restart of the computer, and the serial port. `--pty` makes a pseudo terminal and links `~/iof-try/tty` to it. It prints `greeting: hello` every two seconds. `--help` says more.
+
+## 4. Start the connector
+
+Back in the first terminal, once the program runs. Give the connector a key of its own:
+
+```sh
+export IOF_CONNECTOR_KEY="$(iof key new serial connector |
+  python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
+connectors/serial-example/serial_connector.py --port ~/iof-try/tty --baud 115200 \
+  --iof-url "$IOF_SERVER" --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 \
+  --max-payload-bytes 512 2>~/iof-try/connector.log &
+```
+
+## 5. Turn the flag on
+
+Create the flag with the name the program declares, then look for the device. It appears once it has checked in:
+
+```sh
+iof flag new new-greeting
+iof device list
+```
+
+Turn the flag on:
+
+```sh
+iof flag set new-greeting on
+```
+
+Within a few seconds the program prints `greeting: hello, this is the new greeting`. It confirms the flag once that line is written out, and the report says so:
+
+```sh
+iof device show linux-1
+```
+
+In its `flags`, `new-greeting` has `"state": "confirmed"` and `"pending": false`. Run it again if the report had not arrived yet.
+
+Turn it off with `iof flag set new-greeting off`, and the old greeting returns.
+
+When you are done, press Ctrl-C in the second terminal, which ends the connector too, then `kill %1` in the first stops the server. Put the repository's key back with `git checkout samples/linux/serial/src/operator_key.inc`, and remove `~/iof-try`, `/dev/shm/iof-linux-1-$(id -u)` and `build-linux-serial` before you start over.
+
+## When the greeting does not change
+
+| What you see | Look at |
+|---|---|
+| `iof device list` shows no device | `~/iof-try/connector.log`. The connector ends when the program does, so start it again after each start of the program |
+| The device shows a refusal for its signature | The program was built with another public key: do steps 2 and 3 again |
+| The device shows a refusal for an old set | `~/iof-try/state` holds a set from an earlier server: remove the folder |
+| The program says every flag reads off | The state folder or the retained file can't be made or read |
+| `new-greeting` has `"state": "reverted"` | The program ended uncleanly while the flag was on trial. `iof flag retry new-greeting --device linux-1` tries it again |
+
+## When you copy it
+
+- Keep your own public key, and keep the signing key off the device.
+- Put the state folder on storage that survives a power cut, and the retained file on a RAM file system that only your program writes, such as a folder of its own under `/run`. Run one copy of the program on each state folder.
+- Stop it with SIGINT or SIGTERM, as a service manager does. A run that ends any other way counts as a crash at the next start, which reverts the flags on trial that were read.
+- `src/main.c` says what a restart of the computer counts as when nothing names its cause. Choose for your board, and see the [POSIX design](../../../design/posix/v1.2.md). The program feeds no watchdog; add one for your board.
+- The sizes, the limit on time without server contact and the check-in period are this example's choices, in [`CMakeLists.txt`](CMakeLists.txt) and `src/main.c`. Choose yours.
+- On a real serial port, drop `--pty` and give the port, such as `/dev/ttyS1`. The program does not open a port again once it is gone.
+- The serial link has no device authentication and no encryption, as the [serial example connector](../../../connectors/serial-example/README.md) says.

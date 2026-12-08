@@ -50,6 +50,7 @@ Follow the [connector guide](connector.md): the one call a connector makes, what
 | FreeRTOS firmware for the STM32L476 Discovery kit | [`samples/freertos/serial`](../samples/freertos/serial/README.md) | C |
 | Connector for devices on serial ports, and its adapter | [`connectors/serial-example`](../connectors/serial-example/README.md) | Python |
 | The same transport for a main loop with no operating system, in a firmware that lights an LED from a flag | [`samples/baremetal/serial`](../samples/baremetal/serial/README.md) | C |
+| The same protocol in a Linux program, whose greeting changes with a flag, run with no hardware | [`samples/linux/serial`](../samples/linux/serial/README.md) | C |
 | End-to-end test on `native_sim` | `tests/end-to-end/serial-device`, run by `scripts/test-end-to-end-serial.sh` | C, shell |
 
 Its choices, for the questions in step 1:

@@ -1,0 +1,1 @@
+The Linux sample builds, its serial link passes its tests, and it runs end to end with iof-server and the serial connector; needs cargo, cmake, OpenSSL 3 and python3
