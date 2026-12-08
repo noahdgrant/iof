@@ -3,7 +3,8 @@
 # templates: the home page follows the README, the guides are docs/*.md, a draft post is
 # nowhere in the built site, nothing is loaded from another site, and a broken internal
 # link fails the build. It also builds this repository, to show that no post it marks as a
-# draft is published. It needs the pinned tools that script downloads.
+# draft is published, and that each one builds, links and all, with --drafts. It needs the
+# pinned tools that script downloads.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 here="$PWD"
@@ -194,15 +195,19 @@ refused no-introduction "README.md: no introduction" 'sed -i "/^IoF is the fixtu
 refused guide-without-title "docs/install.md: does not start with a # title" 'sed -i 1d docs/install.md'
 
 # This repository's own drafts. No post is named, so publishing one changes nothing here.
+# Only the --drafts build renders them, so only it checks their rendered links.
 r="$work/repository"
 "$here/scripts/build-site.sh" --out "$r/out" >"$work/log" 2>&1 ||
   { cat "$work/log" >&2; fail "this repository does not build"; }
+"$here/scripts/build-site.sh" --drafts --out "$r/drafts" >"$work/log" 2>&1 ||
+  { cat "$work/log" >&2; fail "this repository does not build with its drafts"; }
 for post in "$here"/site/blog/*.md; do
   grep -qx 'draft = true' "$post" || continue
   name="$(basename "$post" .md)"
   title="$(sed -n 's/^title = "\(.*\)"$/\1/p' "$post")"
   [ -n "$title" ] || fail "$name: no title to look for"
   [ ! -e "$r/out/blog/$name" ] || fail "the draft $name has a page"
+  [ -f "$r/drafts/blog/$name/index.html" ] || fail "the draft $name has no page with --drafts"
   found="$(grep -rlF -e "$title" -e "blog/$name/" "$r/out" --exclude=mermaid.min.js || true)"
   [ -z "$found" ] || fail "the draft $name shows in: $found"
 done
