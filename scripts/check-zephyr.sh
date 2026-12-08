@@ -3,7 +3,7 @@
 # the tests there, and the fatal error test on the emulated Cortex-M board mps2/an385 and
 # on native_sim, then builds the end-to-end device for the board of the hardware tests on
 # LwM2M 1.0 and 1.1, its crash test application in both forms, the FreeRTOS example for
-# that chip, the bare metal and ThreadX samples for it, and the signature timing
+# that chip, the bare metal, ThreadX and FreeRTOS samples for it, and the signature timing
 # application for that board with Zephyr's default
 # mbedTLS and with p256-m, the Zephyr gateway's radio on native_sim and the nRF52840 DK,
 # and the sample application, which takes IoF from its west.yml, on native_sim, and checks
@@ -199,6 +199,41 @@ else
   echo "FAIL build_threadx_sample_stm32l476"
   failures=$((failures + 1))
 fi
+
+# The FreeRTOS sample (samples/freertos/serial) for the same chip, with the public half of
+# IoF's test key. It has no default key: a build without one, or with a file that is not an
+# uncompressed point, fails.
+toolchain="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake"
+python3 -I -c 'import sys
+lines = [line for line in open(sys.argv[1]) if not line.startswith("#")]
+open(sys.argv[2], "wb").write(bytes.fromhex("".join("".join(lines).split())))' \
+  protocol/vectors/keys/key-1-public.hex "$out/operator-key.bin"
+head -c 64 "$out/operator-key.bin" >"$out/short-key.bin"
+sample_cmake=(cmake -GNinja -S samples/freertos/serial -DCMAKE_TOOLCHAIN_FILE="$toolchain"
+  -DIOF_ARM_PREFIX="$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi-")
+dir="$out/sample-freertos-serial"
+if { "${sample_cmake[@]}" -B "$dir" -DIOF_OPERATOR_KEY="$out/operator-key.bin" &&
+  cmake --build "$dir"; } >"$dir.log" 2>&1; then
+  echo "PASS build_sample_freertos_serial"
+else
+  cat "$dir.log"
+  echo "FAIL build_sample_freertos_serial"
+  failures=$((failures + 1))
+fi
+for wrong in "no_key||Set IOF_OPERATOR_KEY" "short_key|$out/short-key.bin|is not an uncompressed P-256 point"; do
+  IFS='|' read -r name file message <<<"$wrong"
+  dir="$out/sample-freertos-$name"
+  if "${sample_cmake[@]}" -B "$dir" -DIOF_OPERATOR_KEY="$file" >"$dir.log" 2>&1; then
+    echo "FAIL build_sample_freertos_$name: built, but should fail"
+    failures=$((failures + 1))
+  elif ! tr -s ' \n' ' ' <"$dir.log" | grep -qF "$message"; then
+    cat "$dir.log"
+    echo "FAIL build_sample_freertos_$name: failed without the message"
+    failures=$((failures + 1))
+  else
+    echo "PASS build_sample_freertos_$name"
+  fi
+done
 
 # The signature timing application (tests/signing-time) for the same board, with each
 # mbedTLS configuration scripts/measure-board-signing.sh measures, so a change that

@@ -67,3 +67,30 @@ add_executable(store_test examples/stm32l476/test/store_test.c
 target_include_directories(store_test PRIVATE examples/stm32l476/src)
 target_link_libraries(store_test PRIVATE iof_core iof_test_support)
 add_test(NAME stm32l476_store COMMAND store_test)
+
+# The serial example's FreeRTOS transport (agent/examples/serial), with the test as the
+# other end of the link. The wrap counts its server contacts.
+set(iof_serial ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/serial)
+set(iof_serial_settings IOF_SERIAL_TASK_STACK_WORDS=8192 IOF_SERIAL_RX_QUEUE_BYTES=2048)
+add_executable(freertos_link_test ${iof_serial}/test/freertos_link_test.c
+  ${iof_serial}/freertos/serial.c)
+target_include_directories(freertos_link_test PRIVATE ${iof_serial}/freertos ../../core/src)
+target_compile_definitions(freertos_link_test PRIVATE ${iof_serial_settings})
+target_compile_options(freertos_link_test PRIVATE -Wno-unused-function)
+target_link_libraries(freertos_link_test PRIVATE iof_freertos iof_serial_frame iof_linux
+  iof_test_support -Wl,--wrap=iof_core_contact)
+add_test(NAME freertos_serial_link COMMAND freertos_link_test)
+set_tests_properties(freertos_serial_link PROPERTIES TIMEOUT 120)
+
+# The link's own settings have no default either.
+foreach(setting IOF_SERIAL_TASK_STACK_WORDS IOF_SERIAL_RX_QUEUE_BYTES)
+  set(settings ${iof_serial_settings})
+  list(FILTER settings EXCLUDE REGEX "^${setting}=")
+  list(TRANSFORM settings PREPEND -D)
+  string(TOLOWER ${setting} name)
+  add_test(NAME build_freertos_without_${name} COMMAND ${iof_freertos_syntax}
+    ${iof_freertos_all} ${settings} -I${iof_serial}/freertos -I${iof_serial}/include
+    ${iof_serial}/freertos/serial.c)
+  set_tests_properties(build_freertos_without_${name} PROPERTIES
+    PASS_REGULAR_EXPRESSION "#error \"Define ${setting},")
+endforeach()
