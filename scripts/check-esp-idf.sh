@@ -6,6 +6,8 @@
 #   starting it again on the same flash;
 # - agent/ports/esp-idf/core_test_app, the core's own tests, one build each.
 # Each prints TEST PASSED or TEST FAILED.
+# It also packs the component for the ESP Component Registry and builds test_app against
+# that package alone, so a file the package lacks fails here and not after a release.
 # Before them, builds that must fail, one per setting the component refuses (IOF-31,
 # IOF-106, IOF-130), a build that never reverts for lost contact, and builds for chips
 # unlike the ESP32: RISC-V, with RTC memory (ESP32-C3) and without (ESP32-C2).
@@ -159,6 +161,38 @@ for chip_section in esp32c2:.noinit esp32c3:.rtc_noinit; do
   done
   echo "PASS the build for $chip"
 done
+
+# test_app as a firmware that took noahdgrant/iof from the registry: a copy outside the
+# repository, with the unpacked package as its dependency. The component manager names a
+# registry component's folder noahdgrant__iof, and a folder's name is the component's.
+scripts/pack-esp-idf-component.sh "$work/dist" >"$work/build.log" 2>&1 || {
+  cat "$work/build.log" >&2
+  echo "scripts/check-esp-idf.sh: the component did not pack" >&2
+  exit 1
+}
+package="$work/noahdgrant__iof"
+mkdir "$package"
+tar -xzf "$work"/dist/iof_*.tgz -C "$package"
+mkdir "$work/package_app"
+cp -r "$apps/test_app/main" "$apps/test_app/CMakeLists.txt" "$apps/test_app/sdkconfig.defaults" \
+  "$work/package_app"
+sed -i '/EXTRA_COMPONENT_DIRS/d' "$work/package_app/CMakeLists.txt"
+# REQUIRES takes the short name; reading a property of the component needs the full one.
+sed -i 's/idf_component_get_property(iof_lib iof /idf_component_get_property(iof_lib noahdgrant__iof /' \
+  "$work/package_app/main/CMakeLists.txt"
+printf 'dependencies:\n  noahdgrant/iof:\n    version: "*"\n    override_path: "%s"\n' "$package" \
+  >"$work/package_app/main/idf_component.yml"
+idf.py -C "$work/package_app" -B "$work/package_build" -D "SDKCONFIG=$work/package.sdkconfig" \
+  -D IDF_TARGET=esp32 build >"$work/build.log" 2>&1 || {
+  cut -c1-300 "$work/build.log" >&2
+  echo "scripts/check-esp-idf.sh: test_app did not build against the packed component" >&2
+  exit 1
+}
+if grep -qF "$PWD/agent/" "$work/package_build/compile_commands.json"; then
+  echo "scripts/check-esp-idf.sh: the build against the packed component used the checkout" >&2
+  exit 1
+fi
+echo "PASS the build against the packed component"
 
 build test_app
 boot "CUT THE POWER" test_app

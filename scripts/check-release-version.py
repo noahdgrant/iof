@@ -8,6 +8,9 @@ carries it in each of these places, and each must equal it:
                  any kind (dependencies, dev-dependencies, build-dependencies)
     Cargo.lock   the version of each package of the repository (one with no source)
     pom.xml      the project version
+    idf_component.yml
+                 an ESP-IDF component's version, on a line release-please finds by
+                 its comment, # x-release-please-version
 
 Each file with such a place must be in the extra-files of release-please-config.json,
 and a Cargo.toml path dependency or a Cargo.lock package must be named in one of that
@@ -22,11 +25,13 @@ Usage: check-release-version.py [<repository>]    (default: this repository)
 import json
 import os
 import pathlib
+import re
 import sys
 import tomllib
 import xml.etree.ElementTree as ElementTree
 
-SKIPPED = {'.git', 'target', 'node_modules', 'spikes', 'build'}
+SKIPPED = {'.git', 'target', 'node_modules', 'spikes', 'build', 'managed_components'}
+MARKER = '# x-release-please-version'
 # Each table of dependencies, and what a problem calls one of its entries.
 DEPENDENCY_TABLES = {
     'dependencies': 'dependency',
@@ -60,6 +65,16 @@ def pom_xml(path):
             yield 'project', None, (child.text or '').strip()
 
 
+def idf_component(path):
+    """(what, name, version) for the version of an idf_component.yml, the one at the
+    start of a line: an indented one is a dependency's."""
+    for line in path.read_text().splitlines():
+        found = re.match(r"""version:\s*["']?([^"'\s#]+)""", line)
+        if found:
+            marked = line.rstrip().endswith(MARKER)
+            yield 'component' if marked else 'unmarked component', None, found[1]
+
+
 def bumped(jsonpath, what, name):
     """Whether a jsonpath of release-please-config.json names this place's version."""
     if what == 'package':
@@ -73,6 +88,8 @@ def places(path):
         return list(cargo_toml(tomllib.loads(path.read_text())))
     if path.name == 'Cargo.lock':
         return list(cargo_lock(tomllib.loads(path.read_text())))
+    if path.name == 'idf_component.yml':
+        return list(idf_component(path))
     return list(pom_xml(path))
 
 
@@ -80,7 +97,7 @@ def manifests(root):
     for directory, subdirectories, files in os.walk(root):
         subdirectories[:] = sorted(d for d in subdirectories if d not in SKIPPED)
         for name in sorted(files):
-            if name in ('Cargo.toml', 'Cargo.lock', 'pom.xml'):
+            if name in ('Cargo.toml', 'Cargo.lock', 'pom.xml', 'idf_component.yml'):
                 yield pathlib.Path(directory, name)
 
 
@@ -107,6 +124,9 @@ def main():
             problems.append(f'{relative}: not in the extra-files of release-please-config.json')
             continue
         for what, name, carried in found:
+            if what == 'unmarked component':
+                problems.append(f'{relative}: its version line lacks {MARKER}')
+                what = 'component'
             label = what if name is None else f'{what} {name}'
             if carried != version:
                 problems.append(f'{relative}: {label} is {carried}, not {version}')

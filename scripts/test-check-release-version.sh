@@ -15,12 +15,15 @@ extra_files='
   { "type": "toml", "path": "app/Cargo.toml", "jsonpath": "$.dependencies['"'lib'"'].version" },
   { "type": "toml", "path": "lib/Cargo.toml", "jsonpath": "$.package.version" },
   { "type": "toml", "path": "Cargo.lock", "jsonpath": "$.package[?(@.name.value == '"'app'"' || @.name.value == '"'lib'"')].version" },
-  { "type": "pom", "path": "java/pom.xml" }'
+  { "type": "pom", "path": "java/pom.xml" },
+  { "type": "generic", "path": "component/idf_component.yml" }'
 
 # repo: writes a repository whose every version is 1.2.0 into $work/repo.
 repo() {
   rm -rf "$work/repo"
-  mkdir -p "$work/repo/app" "$work/repo/lib" "$work/repo/java"
+  mkdir -p "$work/repo/app" "$work/repo/lib" "$work/repo/java" "$work/repo/component"
+  printf 'version: "1.2.0" # x-release-please-version\ndependencies:\n  idf:\n    version: ">=5.3"\n' \
+    >"$work/repo/component/idf_component.yml"
   printf '{ ".": "1.2.0" }\n' >"$work/repo/.release-please-manifest.json"
   printf '{ "release-type": "simple", "packages": { ".": { "extra-files": [%s\n] } } }\n' \
     "$extra_files" >"$work/repo/release-please-config.json"
@@ -48,7 +51,7 @@ check() {
 }
 
 repo
-check 'every version agrees' pass 'release version 1.2.0: 4 files agree'
+check 'every version agrees' pass 'release version 1.2.0: 5 files agree'
 
 repo
 sed -i 's/^version = "1.2.0"/version = "1.1.0"/' "$work/repo/lib/Cargo.toml"
@@ -100,6 +103,28 @@ check 'a path dependency with no version' pass ''
 repo
 rm "$work/repo/lib/Cargo.toml"
 check 'a listed file is missing' fail 'lib/Cargo.toml: in the extra-files but missing'
+
+repo
+sed -i 's/^version: "1.2.0"/version: "1.1.0"/' "$work/repo/component/idf_component.yml"
+check 'an ESP-IDF component version differs' fail 'component/idf_component.yml: component is 1.1.0, not 1.2.0'
+
+# release-please finds the version to bump in such a file by this comment alone.
+repo
+sed -i 's/ # x-release-please-version//' "$work/repo/component/idf_component.yml"
+check 'an ESP-IDF component version with no marker' fail 'component/idf_component.yml: its version line lacks # x-release-please-version'
+
+repo
+mkdir "$work/repo/other"
+printf 'version: 1.2.0\n' >"$work/repo/other/idf_component.yml"
+check 'an idf_component.yml release-please does not bump' fail 'other/idf_component.yml: not in the extra-files'
+
+# A firmware's manifest names what it depends on and has no version of its own, and what
+# the component manager downloads is another project's.
+repo
+mkdir -p "$work/repo/firmware/managed_components/x"
+printf 'dependencies:\n  idf:\n    version: ">=5.3"\n' >"$work/repo/firmware/idf_component.yml"
+printf 'version: 9.0.0\n' >"$work/repo/firmware/managed_components/x/idf_component.yml"
+check 'a manifest with no version, and downloaded components' pass '5 files agree'
 
 repo
 mkdir -p "$work/repo/spikes/s" "$work/repo/app/target/x"

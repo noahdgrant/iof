@@ -1,13 +1,13 @@
 # Make a release
 
-IoF has one version for the whole repository: the server, the `iof` command (package `iof-cli`), the Rust client for the operator API (`iof-client`), the conformance suite, the Leshan connector and the MQTT example connector all carry it, and a release tag `vX.Y.Z` names it. [release-please](https://github.com/googleapis/release-please) writes the version and the changelog. A person decides when to release by merging a change request.
+IoF has one version for the whole repository: the server, the `iof` command (package `iof-cli`), the Rust client for the operator API (`iof-client`), the conformance suite, the Leshan connector, the MQTT example connector and the ESP-IDF component all carry it, and a release tag `vX.Y.Z` names it. [release-please](https://github.com/googleapis/release-please) writes the version and the changelog. A person decides when to release by merging a change request.
 
 ## How a release is made
 
 1. Merge change requests into `main` as usual. Their squashed titles are Conventional Commits, and release-please reads them.
 2. On each push to `main`, the `Release` workflow (`.github/workflows/release.yml`) opens or updates one change request, titled like `chore(main): release X.Y.Z`, on a branch named `release-please--branches--main`. It holds the next version in every manifest and the new section of `CHANGELOG.md`. Before 1.0, a `feat` or a breaking change (`!` or a `BREAKING CHANGE` footer) raises the minor version, and a fix or another listed change the patch version.
 3. Review it. Its build and test jobs are skipped, and pass: it changes only versions and the changelog, and the merge runs every check on `main` and the release steps. Do not edit it: release-please rewrites it on each push. To release a version of your choice, put a `Release-As: X.Y.Z` footer on a commit to `main`.
-4. Merge it. The same workflow run makes a draft release with the changelog as its notes and the tag `vX.Y.Z`, then runs the release steps for that tag: every earlier release's connector tests against this server, the binaries, the server image and the agent's flash and RAM in the release notes. When they all pass, it publishes the Rust packages to crates.io and the Leshan connector to Maven Central, and then the release.
+4. Merge it. The same workflow run makes a draft release with the changelog as its notes and the tag `vX.Y.Z`, then runs the release steps for that tag: every earlier release's connector tests against this server, the binaries, the server image and the agent's flash and RAM in the release notes. When they all pass, it publishes the Rust packages to crates.io, the Leshan connector to Maven Central and the ESP-IDF component to the ESP Component Registry, and then the release.
 
 If a release step fails, the release stays a draft with its tag. When the failure passes on its own, such as a runner or a network fault, re-run the failed jobs of that workflow run. When that is no longer possible, run the `Release` workflow by hand (Actions, Run workflow) with the tag: it runs the release steps for that tag again and publishes the release, unless you clear `publish`. When the tagged tree itself fails, fix it on `main`, release the next version, and delete the draft.
 
@@ -33,13 +33,19 @@ To set them up, sign in to the [Central Portal](https://central.sonatype.com) wi
 - `MAVEN_GPG_PRIVATE_KEY`: the exported private key.
 - `MAVEN_GPG_PASSPHRASE`: its passphrase.
 
+## What goes to the ESP Component Registry
+
+The `ESP Component Registry` job uploads the ESP-IDF component as [`noahdgrant/iof`](https://components.espressif.com/components/noahdgrant/iof) at the release's version, at the same point as the `Crates` job and only when the release is to be published. `scripts/pack-esp-idf-component.sh` packs the component with the sources it builds from elsewhere under `agent/`, and `scripts/check-esp-idf.sh` builds an app against that package, so a missing file fails the checks. A version the registry already has passes, so a repeated run is safe.
+
+It needs the `IDF_COMPONENT_API_TOKEN` secret. To get it, sign in to the [ESP Component Registry](https://components.espressif.com) with the GitHub account that owns the repository, which gives the namespace `noahdgrant`, make an API token with write access under Tokens in your account menu, and set it as a repository secret of that name (Settings, Secrets and variables, Actions). Without it, the job uploads nothing, leaves a notice in the run's summary and passes, and the release goes out; to upload once the secret exists, run the `Release` workflow by hand with that release's tag and `publish` ticked. When a token expires, the job fails and the release stays a draft; renew the token and re-run that job.
+
 ## What the changelog lists
 
 Features, fixes, performance changes, reverts, refactors and documentation, each under a heading of its own. Changes of type `test`, `ci`, `build`, `style` and `chore` are left out. `release-please-config.json` sets the list.
 
 ## Where the version is written
 
-`.release-please-manifest.json` holds the current version. The `extra-files` of `release-please-config.json` name every place a release writes it: the `Cargo.toml` and `Cargo.lock` entries of each Rust package, including the version of each dependency on another IoF package, and the Leshan connector's `pom.xml`. `scripts/check-release-version.py`, run by `scripts/check.sh`, fails when a manifest carries another version or is missing from that list, so a new package must be added there.
+`.release-please-manifest.json` holds the current version. The `extra-files` of `release-please-config.json` name every place a release writes it: the `Cargo.toml` and `Cargo.lock` entries of each Rust package, including the version of each dependency on another IoF package, the Leshan connector's `pom.xml` and the ESP-IDF component's `idf_component.yml`. `scripts/check-release-version.py`, run by `scripts/check.sh`, fails when a manifest carries another version or is missing from that list, so a new package must be added there.
 
 ## The token
 
@@ -51,7 +57,7 @@ The packages are published to crates.io with the `CARGO_REGISTRY_TOKEN` secret, 
 
 ## A release by hand
 
-Pushing a `v*` tag still releases as before: its own run of the `Release` workflow makes the release, if none exists, and runs the same steps. A release that exists for the tag stays a draft or public as it is. Its packages are not published to crates.io; run the `Release` workflow by hand with the tag and `publish` ticked to publish them and the release. release-please then takes that release as the latest. Set the manifests and `.release-please-manifest.json` to the tag's version first, or `scripts/check-release-version.py` and the next release change request will disagree with it.
+Pushing a `v*` tag still releases as before: its own run of the `Release` workflow makes the release, if none exists, and runs the same steps. A release that exists for the tag stays a draft or public as it is. Its packages are not published to crates.io, Maven Central or the ESP Component Registry; run the `Release` workflow by hand with the tag and `publish` ticked to publish them and the release. release-please then takes that release as the latest. Set the manifests and `.release-please-manifest.json` to the tag's version first, or `scripts/check-release-version.py` and the next release change request will disagree with it.
 
 ## Re-record the README's recording
 

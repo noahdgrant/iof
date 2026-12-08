@@ -3,8 +3,10 @@
 # its own check-paths file (scripts/checks/lib.sh). The agent skills, and the agent's
 # interface the firmware developer's skill names. The end-to-end test's drop loop, in
 # scripts/end-to-end-lib.sh. The release workflow's tag, and the release version every
-# manifest carries. The README's recording and what makes it.
+# manifest carries. The README's recording and what makes it. The script the ESP-IDF
+# component's publish test packs with.
 (^|/)Cargo\.(toml|lock)$
+(^|/)idf_component\.yml$
 (^|/)pom\.xml$
 \.md$
 ^LICENSE$
@@ -28,11 +30,12 @@
 ^scripts/(quickstart-tape\.py|(record-quickstart|test-quickstart-tape)\.sh)$
 ^scripts/(test-)?check-sorted-lists\.sh$
 ^scripts/(test-)?guide-blocks\.(py|sh)$
-^scripts/(test-)?publish-(crates|maven)\.sh$
+^scripts/(test-)?publish-(crates|esp-idf-component|maven)\.sh$
 ^scripts/(test-)?release-notes-footprint\.sh$
 ^scripts/(test-)?release-tag\.sh$
 ^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-freertos|test-board-embassy|test-board-threadx|test-board-linux|test-board-nuttx|test-board-nuttx-sample|board-sample-lib|build-nuttx-sample|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 ^scripts/check-earlier-connectors\.sh$
+^scripts/pack-esp-idf-component\.sh$
 ^scripts/test-end-to-end-drops\.sh$
 ^server/iof-server/src/(roles|teams|ui|oidc|people)\.rs$
 ^skills/

@@ -94,6 +94,8 @@ case_ agent-core $'core\nrust-agent\nnuttx-sample\nzephyr\nesp-idf\nend-to-end\n
 # The ESP-IDF component builds the chip layer and the FreeRTOS transport as they are.
 case_ esp-idf-layer $'core\nzephyr\nesp-idf\nend-to-end' agent/ports/esp-idf/iof/src/esp_idf_port.c
 case_ esp-idf-chip $'core\nzephyr\nesp-idf\nend-to-end' agent/ports/chip/src/chip.c
+# The publish test, in docs, packs the component with the real script.
+case_ pack-esp-idf-component $'docs\nesp-idf' scripts/pack-esp-idf-component.sh
 case_ nuttx-sample $'core\nnuttx-sample' samples/nuttx/serial/src/main.c
 # The NuttX builds share how they fetch and configure NuttX.
 case_ nuttx-lib $'core\nnuttx-sample' scripts/nuttx-lib.sh

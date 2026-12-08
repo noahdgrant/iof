@@ -1,8 +1,12 @@
 # The agent core as the ESP-IDF component "iof", with the ESP-IDF platform layer and the
-# FreeRTOS transport (design: esp-idf v1). ESP-IDF names a component after its folder. The
-# core, the chip layer and the transport are built from their own folders, unchanged, so
-# the component is used from a checkout of the repository (see iof/esp_idf.h).
-set(iof_agent ${CMAKE_CURRENT_LIST_DIR}/../../..)
+# FreeRTOS transport (design: esp-idf v1.1). ESP-IDF names a component after its folder. The
+# core, the chip layer and the transport are built from their own folders, unchanged: in
+# the package of the ESP Component Registry from the copy in its agent/ folder
+# (scripts/pack-esp-idf-component.sh), and in a checkout of the repository from agent/.
+set(iof_agent ${CMAKE_CURRENT_LIST_DIR}/agent)
+if(NOT EXISTS ${iof_agent}/core/sources.cmake)
+  set(iof_agent ${CMAKE_CURRENT_LIST_DIR}/../../..)
+endif()
 include(${iof_agent}/core/sources.cmake)
 
 # These settings have no default, because the right value depends on the product.
@@ -17,11 +21,11 @@ endif()
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
   foreach(setting ${iof_settings})
     if(NOT "${CONFIG_${setting}}" MATCHES "^[1-9][0-9]*$")
-      message(FATAL_ERROR "Set CONFIG_${setting} to a whole number above 0: IoF has no default for it (see agent/ports/esp-idf/iof/Kconfig)")
+      message(FATAL_ERROR "Set CONFIG_${setting} to a whole number above 0: IoF has no default for it (see the iof component's Kconfig)")
     endif()
   endforeach()
   if(NOT CONFIG_IOF_FLAGS_HEADER)
-    message(FATAL_ERROR "Set CONFIG_IOF_FLAGS_HEADER to the firmware's flag header: IoF has no default for it (see agent/ports/esp-idf/iof/Kconfig)")
+    message(FATAL_ERROR "Set CONFIG_IOF_FLAGS_HEADER to the firmware's flag header: IoF has no default for it (see the iof component's Kconfig)")
   endif()
   math(EXPR iof_retained_remainder "${CONFIG_IOF_RETAINED_SIZE} % 4")
   if(NOT iof_retained_remainder EQUAL 0)

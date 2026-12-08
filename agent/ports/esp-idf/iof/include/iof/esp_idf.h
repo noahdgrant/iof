@@ -3,16 +3,19 @@
  * with FreeRTOS's lock and the high-resolution timer into the core's platform interface.
  * The transport is the FreeRTOS layer's (iof/freertos.h), built into the same component.
  *
- * The firmware developer, from a checkout of the repository:
- * - adds the component in the project's CMakeLists.txt, before project():
+ * The firmware developer:
+ * - adds the component from the ESP Component Registry,
+ *     idf.py add-dependency noahdgrant/iof
+ *   or from a checkout of the repository, in the project's CMakeLists.txt before project():
  *     list(APPEND EXTRA_COMPONENT_DIRS <checkout>/agent/ports/esp-idf/iof)
  *   and names "iof" in REQUIRES or PRIV_REQUIRES of each component that uses the agent;
- * - sets the build settings of agent/ports/esp-idf/iof/Kconfig;
+ * - sets the build settings of the component's Kconfig;
  * - puts the folder of the flag header on the component's public include path, because
  *   every file that includes iof/iof.h includes that header. In one component's
  *   CMakeLists.txt, after idf_component_register:
  *     idf_component_get_property(iof_lib iof COMPONENT_LIB)
  *     target_include_directories(${iof_lib} PUBLIC ${CMAKE_CURRENT_LIST_DIR})
+ *   For the component from the registry, the first line names noahdgrant__iof, not iof;
  * - calls nvs_flash_init before iof_esp_idf_chip: the layer opens its own namespace in
  *   the default NVS partition and never erases the partition, which holds the
  *   application's data too;

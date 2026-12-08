@@ -34,6 +34,8 @@ scripts/test-check-release-version.sh
 scripts/test-publish-crates.sh
 # How it publishes the Leshan connector to Maven Central.
 scripts/test-publish-maven.sh
+# How it uploads the ESP-IDF component to the ESP Component Registry (IOF-61).
+scripts/test-publish-esp-idf-component.sh
 # Which datagrams the end-to-end test must drop and which it may skip. It needs no Zephyr,
 # so it is here and not in the end-to-end part, which does.
 scripts/test-end-to-end-drops.sh
