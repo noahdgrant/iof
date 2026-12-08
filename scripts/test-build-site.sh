@@ -22,7 +22,7 @@ fail() {
 # fixture <name>: a repository in $work/<name>, which $r then names.
 fixture() {
   r="$work/$1"
-  mkdir -p "$r/docs" "$r/agent" "$r/site/blog"
+  mkdir -p "$r/docs" "$r/agent" "$r/design/thing" "$r/site/blog"
   cp -r "$here/site/config.toml" "$here/site/templates" "$here/site/static" "$r/site/"
   cp -r "$here/docs/assets" "$r/docs/"
   cat >"$r/README.md" <<'MD'
@@ -71,6 +71,9 @@ echo "[not a link](nowhere.md) {{ and }} {# this #}"
 MD
   printf '# Install IoF\n\n## 2. Make a key\n\nWords.\n' >"$r/docs/install.md"
   echo '#pragma once' >"$r/agent/iof.h"
+  printf '# Thing\n\n| Status | Approved |\n' >"$r/design/thing/v1.md"
+  printf '# Thing\n\n| Status | Draft |\n' >"$r/design/thing/v2.md"
+  echo '# Changes' >"$r/design/thing/changelog.md"
   cat >"$r/site/blog/published.md" <<'MD'
 +++
 title = "A published post"
@@ -78,7 +81,8 @@ date = 2026-01-02
 description = "Out in the world."
 +++
 
-Read the [quickstart](../../docs/quickstart.md).
+Read the [quickstart](../../docs/quickstart.md), the [design](../../design/thing/v1.md)
+and its [changes](../../design/thing/changelog.md).
 MD
   cat >"$r/site/blog/unfinished.md" <<'MD'
 +++
@@ -129,6 +133,7 @@ has guides/quickstart/index.html '[not a link](nowhere.md) {{ and }} {# this #}'
 lacks guides/install/index.html mermaid.min.js
 has blog/index.html "A published post"
 has blog/published/index.html "href=\"$base/guides/quickstart/\""
+has blog/published/index.html "href=\"$repo/blob/main/design/thing/v1.md\""
 # The draft is nowhere: no page, no title, no body and not the picture only it shows.
 [ ! -e "$r/out/blog/unfinished" ] || fail "the draft has a page"
 [ ! -e "$r/out/files/docs/zebra.png" ] || fail "the draft's picture is published"
@@ -174,6 +179,13 @@ refused not-a-site-folder "is not empty and holds no site" 'mkdir out && echo mi
 refused titled-link "gone.md" 'echo "[x](gone.md \"t\")" >>docs/install.md'
 refused link-to-draft "site/blog/published.md: links the draft site/blog/unfinished.md" \
   'echo "[x](unfinished.md)" >>site/blog/published.md'
+refused unapproved-design "site/blog/published.md: links design/thing/v2.md, which is not Approved" \
+  'echo "[x](../../design/thing/v2.md#thing)" >>site/blog/published.md'
+# A draft is checked too, so it is right before anyone publishes it.
+refused unapproved-design-in-draft "site/blog/unfinished.md: links design/thing/v2.md, which is not Approved" \
+  'echo "[x](../../design/thing/v2.md)" >>site/blog/unfinished.md'
+refused design-without-status "site/blog/published.md: links design/thing/v1.md, which is not Approved" \
+  'echo "# Thing" >design/thing/v1.md'
 refused broken-draft "site/blog/unfinished.md: link to gone.md does not resolve" \
   'echo "[x](gone.md)" >>site/blog/unfinished.md'
 refused third-party-script "loads https://example.com/t.js from another site" \

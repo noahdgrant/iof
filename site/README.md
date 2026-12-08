@@ -30,7 +30,7 @@ draft = true
 
 While it says `draft = true`, the built site has no trace of it. Read it with `--drafts` as above. **To publish it, remove the `draft` line** and set the date, in a change request. The repository is public, so a draft can be read on GitHub.
 
-Link other documents of the repository by their relative path, such as `../../docs/quickstart.md`.
+Link other documents of the repository by their relative path, such as `../../docs/quickstart.md`. The build refuses a post that links a version of a design whose Status is not Approved.
 
 ## Turn on GitHub Pages
 

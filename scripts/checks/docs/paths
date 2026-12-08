@@ -17,7 +17,7 @@
 ^agent/examples/serial/freertos/serial\.h$
 ^agent/ports/(chip/include/iof/chip|freertos/include/iof/freertos|threadx/include/iof/threadx|baremetal/include/iof/baremetal|esp-idf/iof/include/iof/esp_idf)\.h$
 ^agent/ports/freertos/examples/stm32l476/src/chip_stm32l476\.c$
-^agent/ports/posix/include/iof/posix_port\.h$
+^agent/ports/posix/include/iof/(mqtt|posix_port)\.h$
 ^agent/rust/examples/stm32l476-disco/(\.cargo/config\.toml|memory\.x|src/(main|platform)\.rs)$
 ^agent/rust/serial-link/src/lib\.rs$
 ^agent/zephyr/(Kconfig|src/ble\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
