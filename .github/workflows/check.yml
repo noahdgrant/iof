@@ -358,3 +358,7 @@ jobs:
       - name: Check the server image, the release archive and the guides
         if: contains(format(' {0} ', steps.changed.outputs.parts), ' image ')
         run: scripts/check.sh image
+      # After the image, whose Rust build it reuses.
+      - name: Check the quickstart
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' quickstart ')
+        run: scripts/check.sh quickstart

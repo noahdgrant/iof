@@ -133,6 +133,22 @@ back-up
 ```
 '
 
+check "then runs a command after the next block only" pass \
+'echo "--- a.md:2"
+turn-it-on
+echo "--- a.md:2: then"
+expect_on '\''new greeting'\''
+echo "--- a.md:5"
+echo runs' \
+'<!-- guide-test: then expect_on '\''new greeting'\'' -->
+```sh
+turn-it-on
+```
+```sh
+echo runs
+```
+'
+
 check "a block that is not closed fails" fail "a.md:1: the block is not closed" \
 '```sh
 echo one
@@ -155,4 +171,4 @@ if [ "$failures" -gt 0 ]; then
   echo "test-guide-blocks: $failures case(s) failed" >&2
   exit 1
 fi
-echo "guide blocks: runs sh blocks in order; skip, background and again apply to the next block only"
+echo "guide blocks: runs sh blocks in order; skip, background, again and then apply to the next block only"

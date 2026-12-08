@@ -10,6 +10,8 @@ changes how that block runs:
     <!-- guide-test: background -->    the block runs in the background, and the script
                                        goes on once it prints "iof-server: serving"
     <!-- guide-test: again -->         the block runs twice, for a step a reader repeats
+    <!-- guide-test: then <command> --> the block runs, then the command, which checks
+                                       what the guide says the reader sees
 
 Any other line, a plain ``` block included, cancels a marker. It fails when a block is
 not closed or a guide holds no ```sh block.
@@ -19,7 +21,7 @@ Usage: guide-blocks.py <guide>...
 import re
 import sys
 
-MARKER = re.compile(r'<!-- guide-test: (skip, .+|background|again) -->')
+MARKER = re.compile(r'<!-- guide-test: (skip, .+|background|again|then .+) -->')
 
 
 def blocks(guide, marker, block, start):
@@ -29,6 +31,9 @@ def blocks(guide, marker, block, start):
         return [f'echo "--- {where}"', *block]
     if marker.startswith('skip'):
         return [f'echo "--- {where}: not run ({marker})"']
+    if marker.startswith('then '):
+        return [f'echo "--- {where}"', *block, f'echo "--- {where}: then"',
+                marker.removeprefix('then ')]
     if marker == 'again':
         return [f'echo "--- {where}"', *block, f'echo "--- {where}: again"', *block]
     return [

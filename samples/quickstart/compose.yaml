@@ -1,0 +1,15 @@
+# The quickstart (docs/quickstart.md): IoF and a simulated device in one container, built
+# from this checkout. For trying IoF only. It publishes no port.
+name: iof-quickstart
+services:
+  quickstart:
+    build:
+      context: ../..
+      target: quickstart
+    # Passes the stop signal on to start.sh, and so to the programs it runs.
+    init: true
+    # `up --wait` returns once the device has checked in.
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/iof/ready"]
+      interval: 1s
+      retries: 60

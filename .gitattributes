@@ -1,0 +1,3 @@
+# The quickstart's image runs these as they are checked out, and Linux cannot start a script
+# with CRLF line endings.
+samples/quickstart/** text eol=lf
