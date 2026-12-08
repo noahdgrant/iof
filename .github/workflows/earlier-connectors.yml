@@ -1,11 +1,11 @@
 name: Earlier connectors
 
 # Every release's connector tests against this server (IOF-110), with
-# scripts/check-earlier-connectors.sh. check.yml calls it on every change request and
-# push, and release.yml before it releases. A change request runs it only when it changes
-# what can break an earlier connector (scripts/checks/earlier-connectors/paths);
-# a push or a release runs it always. Docker runs the MQTT
-# example connector's broker.
+# scripts/check-earlier-connectors.sh. check.yml calls it on a push, and on a change request
+# that changes what can break an earlier connector
+# (scripts/checks/earlier-connectors/paths); release.yml calls it before it releases. It
+# runs every step whenever it is called, and so needs no script of this commit's from the
+# tag it checks out, which may be older. Docker runs the MQTT example connector's broker.
 
 on:
   workflow_call:
@@ -30,31 +30,15 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
-      # The parts of the checks this change request runs, from the files it changes
-      # (scripts/changed-parts.sh). A called workflow sees its caller's event. Only a
-      # change request picks parts: a push or a release runs every step, and so needs no
-      # script from the tag it checks out, which may predate scripts/changed-parts.sh.
-      # A skipped step still reports.
-      - name: Changed parts
-        if: github.event_name == 'pull_request'
-        id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          parts="$(scripts/changed-parts.sh "$BASE")"
-          echo "Parts to check: ${parts//$'\n'/ }"
-          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       # A release's conformance tests check the reports they build with the cddl tool.
       - name: Cache cddl
-        if: (github.event_name != 'pull_request' || contains(format(' {0} ', steps.changed.outputs.parts), ' earlier-connectors '))
         id: cddl-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cargo/bin/cddl
           key: cddl-0.10.7-${{ runner.os }}
       - name: Install cddl
-        if: (github.event_name != 'pull_request' || contains(format(' {0} ', steps.changed.outputs.parts), ' earlier-connectors ')) && steps.cddl-cache.outputs.cache-hit != 'true'
+        if: steps.cddl-cache.outputs.cache-hit != 'true'
         run: cargo install cddl --version 0.10.7 --locked
       - name: Run each release's connector tests
-        if: (github.event_name != 'pull_request' || contains(format(' {0} ', steps.changed.outputs.parts), ' earlier-connectors '))
         run: scripts/check-earlier-connectors.sh

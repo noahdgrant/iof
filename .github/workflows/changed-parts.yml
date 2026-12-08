@@ -1,0 +1,43 @@
+name: Changed parts
+
+# The first job of every workflow that runs checks: which parts of the checks a change
+# request's files concern, or every part on a push (scripts/changed-parts.sh). The caller's
+# other jobs need it and are skipped when it names nothing of theirs, so they take no runner
+# and pull no image.
+
+on:
+  workflow_call:
+    outputs:
+      parts:
+        description: Every part to run, separated by spaces
+        value: ${{ jobs.changed.outputs.parts }}
+      check:
+        description: The parts the Check job runs
+        value: ${{ jobs.changed.outputs.check }}
+      jobs:
+        description: The other jobs that have a part to run
+        value: ${{ jobs.changed.outputs.jobs }}
+
+permissions:
+  contents: read
+
+jobs:
+  changed:
+    name: Changed parts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.changed.outputs.parts }}
+      check: ${{ steps.changed.outputs.check }}
+      jobs: ${{ steps.changed.outputs.jobs }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Changed parts
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        run: |
+          outputs="$(scripts/changed-parts.sh --outputs "$BASE")"
+          echo "$outputs"
+          echo "$outputs" >>"$GITHUB_OUTPUT"

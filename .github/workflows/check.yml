@@ -4,11 +4,13 @@ name: Check
 # scripts/check.sh --list describes. The Check job runs every part that names no job of its
 # own (scripts/checks/<part>/job), and each other job runs its part, at the same time.
 #
-# On a change request each job runs only the parts of the checks whose files changed
-# (scripts/changed-parts.sh). A change to how the checks run or are chosen, or to a
-# workflow, runs every part, and so does a push to main; a change to one part's or sample's
-# list of files does not. A job whose parts are skipped still reports, and passes, so every
-# job can be required.
+# The first job, Changed parts, works out which parts of the checks the change request's
+# files concern (changed-parts.yml). Each other job needs it, and one with none of its parts
+# to run is skipped before it takes a runner or pulls its image. A change to how the checks
+# run or are chosen, or to a workflow, runs every part, and so does a push to main; a change
+# to one part's or sample's list of files does not. The Check job is required on main and
+# always runs: a skipped job counts as passing, so it, not a skipped job, is what fails when
+# the parts could not be worked out.
 #
 # Release-please's release change request (branch release-please--branches--*) runs
 # no job: it changes only versions and the changelog, the push to main that made it
@@ -49,83 +51,79 @@ defaults:
     shell: bash
 
 jobs:
+  changed:
+    name: Changed parts
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    uses: ./.github/workflows/changed-parts.yml
+
   check:
     name: Check
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    needs: changed
+    # Not skipped when the first job fails, which the first step below turns into a failure.
+    if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     runs-on: ubuntu-24.04
     # A full run takes most of ten minutes on main, so twenty leaves room as it grows.
     timeout-minutes: 20
     steps:
+      - name: The changed parts are known
+        if: needs.changed.result != 'success'
+        run: |
+          echo "::error::The Changed parts job did not succeed, so nothing was checked."
+          exit 1
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       # On every change: a file that only another job's parts read, such as the Dockerfile,
       # can run apt too.
       - name: Check how CI installs
         run: scripts/check-ci-installs.py
-      # The parts of scripts/check.sh this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. A part that names a job of its own
-      # is left to that job. With no part left, the steps below are skipped and the job still
-      # reports, so it can be required.
-      - name: Changed parts
-        id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          parts="$(scripts/changed-parts.sh "$BASE")"
-          check=""
-          for part in $parts; do
-            [ -f "scripts/checks/$part/job" ] || check="$check $part"
-          done
-          echo "Parts to check:${check:- none}"
-          echo "check=${check# }" >>"$GITHUB_OUTPUT"
       # check-schema.sh validates the protocol vectors with the cddl tool.
       - name: Cache cddl
-        if: steps.changed.outputs.check != ''
+        if: needs.changed.outputs.check != ''
         id: cddl-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cargo/bin/cddl
           key: cddl-0.10.7-${{ runner.os }}
       - name: Install cddl
-        if: steps.changed.outputs.check != '' && steps.cddl-cache.outputs.cache-hit != 'true'
+        if: needs.changed.outputs.check != '' && steps.cddl-cache.outputs.cache-hit != 'true'
         run: cargo install cddl --version 0.10.7 --locked
       # The BLE gateway's BlueZ radio, a feature scripts/check.sh builds, links libdbus.
       - name: Install libdbus
-        if: steps.changed.outputs.check != ''
+        if: needs.changed.outputs.check != ''
         timeout-minutes: 12
         run: scripts/apt-install.sh libdbus-1-dev pkg-config
       # scripts/check.sh checks the dependencies' licences with cargo-deny.
       - name: Cache cargo-deny
-        if: steps.changed.outputs.check != ''
+        if: needs.changed.outputs.check != ''
         id: cargo-deny-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cargo/bin/cargo-deny
           key: cargo-deny-0.20.2-${{ runner.os }}
       - name: Install cargo-deny
-        if: steps.changed.outputs.check != '' && steps.cargo-deny-cache.outputs.cache-hit != 'true'
+        if: needs.changed.outputs.check != '' && steps.cargo-deny-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-deny --version 0.20.2 --locked
       # signed-vectors.py and test-check-schema.sh need the packages pinned in
       # scripts/requirements.txt.
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        if: steps.changed.outputs.check != ''
+        if: needs.changed.outputs.check != ''
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: scripts/requirements.txt
       - name: Install Python packages
-        if: steps.changed.outputs.check != ''
+        if: needs.changed.outputs.check != ''
         run: python3 -m pip install -r scripts/requirements.txt
       # scripts/check.sh builds and tests the Leshan connector and the phone gateway with Maven
       # on this JDK.
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        if: steps.changed.outputs.check != ''
+        if: needs.changed.outputs.check != ''
         with:
           distribution: temurin
           java-version-file: connectors/leshan/.java-version
       # Maven's cache, as the top of this file says. Not setup-java's `cache: maven`, which
       # saves only what the job happened to download.
       - name: Restore Maven and its repository
-        if: contains(format(' {0} ', steps.changed.outputs.check), ' leshan ') || contains(format(' {0} ', steps.changed.outputs.check), ' phone ')
+        if: contains(format(' {0} ', needs.changed.outputs.check), ' leshan ') || contains(format(' {0} ', needs.changed.outputs.check), ' phone ')
         id: maven-cache
         uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
@@ -135,10 +133,10 @@ jobs:
           key: maven-check-${{ runner.os }}-${{ hashFiles('connectors/leshan/pom.xml', 'connectors/phone/pom.xml', 'connectors/leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
           restore-keys: maven-check-${{ runner.os }}-
       - name: Download what the Maven builds use
-        if: (contains(format(' {0} ', steps.changed.outputs.check), ' leshan ') || contains(format(' {0} ', steps.changed.outputs.check), ' phone ')) && steps.maven-cache.outputs.cache-hit != 'true'
+        if: (contains(format(' {0} ', needs.changed.outputs.check), ' leshan ') || contains(format(' {0} ', needs.changed.outputs.check), ' phone ')) && steps.maven-cache.outputs.cache-hit != 'true'
         run: scripts/prefetch-maven.sh
       - name: Save Maven and its repository
-        if: (contains(format(' {0} ', steps.changed.outputs.check), ' leshan ') || contains(format(' {0} ', steps.changed.outputs.check), ' phone ')) && steps.maven-cache.outputs.cache-hit != 'true'
+        if: (contains(format(' {0} ', needs.changed.outputs.check), ' leshan ') || contains(format(' {0} ', needs.changed.outputs.check), ' phone ')) && steps.maven-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: |
@@ -146,10 +144,10 @@ jobs:
             ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
       - name: Check
-        if: steps.changed.outputs.check != ''
+        if: needs.changed.outputs.check != ''
         env:
           IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE: the Earlier connectors job
-          PARTS: ${{ steps.changed.outputs.check }}
+          PARTS: ${{ needs.changed.outputs.check }}
           MAVEN_ARGS: --offline
         run: |
           read -ra parts <<<"$PARTS"
@@ -159,89 +157,62 @@ jobs:
   # with arm-none-eabi-gcc, as a firmware does (the rust-agent part of scripts/check.sh).
   rust-agent:
     name: Rust agent
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' rust-agent ')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # The parts of the checks this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
-      # reports, so the job can be required.
-      - name: Changed parts
-        id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          parts="$(scripts/changed-parts.sh "$BASE")"
-          echo "Parts to check: ${parts//$'\n'/ }"
-          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       # The example's C compiler, and libclang for the bindings test's bindgen.
       - name: Cache the Arm GNU Toolchain
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' rust-agent ')
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cache/iof-arm
           key: arm-gnu-toolchain-${{ runner.os }}-${{ hashFiles('scripts/fetch-arm-toolchain.sh') }}
       - name: Install the Arm GNU Toolchain
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' rust-agent ')
         timeout-minutes: 8
         run: scripts/fetch-arm-toolchain.sh ~/.cache/iof-arm "$RUNNER_TEMP/arm-gnu-toolchain" >>"$GITHUB_PATH"
       - name: Install libclang
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' rust-agent ')
         timeout-minutes: 12
         run: scripts/apt-install.sh libclang1-18
       - name: Cache cargo-deny
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' rust-agent ')
         id: cargo-deny-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cargo/bin/cargo-deny
           key: cargo-deny-0.20.2-${{ runner.os }}
       - name: Install cargo-deny
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' rust-agent ') && steps.cargo-deny-cache.outputs.cache-hit != 'true'
+        if: steps.cargo-deny-cache.outputs.cache-hit != 'true'
         run: cargo install cargo-deny --version 0.20.2 --locked
       - name: Check the Rust agent
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' rust-agent ')
         run: scripts/check.sh rust-agent
 
   # The NuttX sample's firmware, built for its board as its README builds it (the
   # nuttx-sample part of scripts/check.sh).
   nuttx-sample:
     name: NuttX sample
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' nuttx-sample ')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # The parts of the checks this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
-      # reports, so the job can be required.
-      - name: Changed parts
-        id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          parts="$(scripts/changed-parts.sh "$BASE")"
-          echo "Parts to check: ${parts//$'\n'/ }"
-          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       # The firmware's compiler. Ninja, CMake and make come with the runner's image.
       - name: Cache the Arm GNU Toolchain
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' nuttx-sample ')
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cache/iof-arm
           key: arm-gnu-toolchain-${{ runner.os }}-${{ hashFiles('scripts/fetch-arm-toolchain.sh') }}
       - name: Install the Arm GNU Toolchain
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' nuttx-sample ')
         timeout-minutes: 8
         run: scripts/fetch-arm-toolchain.sh ~/.cache/iof-arm "$RUNNER_TEMP/arm-gnu-toolchain" >>"$GITHUB_PATH"
       - name: Build the NuttX sample
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' nuttx-sample ')
         run: scripts/check.sh nuttx-sample
 
   zephyr:
     name: Zephyr
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' zephyr ')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     # Zephyr's CI image v0.28.6, the one Zephyr 4.3 tests on: the Zephyr SDK, twister's
@@ -254,24 +225,11 @@ jobs:
       # The checkout belongs to the runner's user, not the image's.
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      # The parts of the checks this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
-      # reports, so the job can be required.
-      - name: Changed parts
-        id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          parts="$(scripts/changed-parts.sh "$BASE")"
-          echo "Parts to check: ${parts//$'\n'/ }"
-          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       - name: Zephyr workspace
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' zephyr ')
         run: scripts/zephyr-workspace.sh "$RUNNER_TEMP/zephyr-ws"
       # The image registers the SDK under /root, but Actions sets HOME to /github/home,
       # so CMake is told where the SDK that Zephyr names in SDK_VERSION is.
       - name: Check the Zephyr package
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' zephyr ')
         run: |
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
@@ -282,7 +240,8 @@ jobs:
   # Espressif's image v5.4.2, by digest.
   esp-idf:
     name: ESP-IDF
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' esp-idf ')
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     container:
@@ -292,45 +251,34 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      # The parts of the checks this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
-      # reports, so the job can be required.
-      - name: Changed parts
-        id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          parts="$(scripts/changed-parts.sh "$BASE")"
-          echo "Parts to check: ${parts//$'\n'/ }"
-          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       # The libraries Espressif's QEMU needs, which the image does not carry.
       - name: Install QEMU's libraries
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf ') || contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf-sample ')
         timeout-minutes: 12
         run: scripts/apt-install.sh libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
       - name: Check the ESP-IDF layer
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf ')
+        if: contains(format(' {0} ', needs.changed.outputs.parts), ' esp-idf ')
         run: |
           export IDF_PATH=/opt/esp/idf
           scripts/check.sh esp-idf
       # The sample runs against iof-server, built here: rustup 1.28.2, checked against its
       # checksum, installs the toolchain server/rust-toolchain.toml pins.
       - name: Install rustup
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf-sample ')
+        if: contains(format(' {0} ', needs.changed.outputs.parts), ' esp-idf-sample ')
         run: |
           wget -q -O "$RUNNER_TEMP/rustup-init" https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
           echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  $RUNNER_TEMP/rustup-init" | sha256sum -c
           chmod +x "$RUNNER_TEMP/rustup-init"
           "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
       - name: Check the ESP-IDF sample
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' esp-idf-sample ')
+        if: contains(format(' {0} ', needs.changed.outputs.parts), ' esp-idf-sample ')
         run: |
           export IDF_PATH=/opt/esp/idf
           scripts/check.sh esp-idf-sample
 
   end-to-end:
     name: End to end
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' end-to-end ')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     # The Zephyr job's image, for native_sim; the JDK and Rust are added below.
@@ -341,23 +289,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-      # The parts of the checks this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
-      # reports, so the job can be required.
-      - name: Changed parts
-        id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          parts="$(scripts/changed-parts.sh "$BASE")"
-          echo "Parts to check: ${parts//$'\n'/ }"
-          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       - name: Zephyr workspace
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         run: scripts/zephyr-workspace.sh "$RUNNER_TEMP/zephyr-ws"
       # The test builds the Leshan connector with Maven on this JDK.
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         with:
           distribution: temurin
           java-version-file: connectors/leshan/.java-version
@@ -365,10 +300,8 @@ jobs:
       # not $HOME (/github/home), so Maven is told to keep its repository under $HOME, where
       # the cache looks.
       - name: Keep Maven's repository under HOME
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         run: echo "MAVEN_ARGS=-Dmaven.repo.local=$HOME/.m2/repository" >>"$GITHUB_ENV"
       - name: Restore Maven and its repository
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         id: maven-cache
         uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
@@ -378,10 +311,10 @@ jobs:
           key: maven-end-to-end-${{ runner.os }}-${{ hashFiles('connectors/leshan/pom.xml', 'connectors/phone/pom.xml', 'connectors/leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
           restore-keys: maven-end-to-end-${{ runner.os }}-
       - name: Download what the Maven builds use
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ') && steps.maven-cache.outputs.cache-hit != 'true'
+        if: steps.maven-cache.outputs.cache-hit != 'true'
         run: scripts/prefetch-maven.sh
       - name: Save Maven and its repository
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ') && steps.maven-cache.outputs.cache-hit != 'true'
+        if: steps.maven-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: |
@@ -391,7 +324,6 @@ jobs:
       # rustup 1.28.2, checked against its checksum. It installs the toolchain
       # server/rust-toolchain.toml pins when the test first runs cargo.
       - name: Install rustup
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         run: |
           wget -q -O "$RUNNER_TEMP/rustup-init" https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
           echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  $RUNNER_TEMP/rustup-init" | sha256sum -c
@@ -400,11 +332,9 @@ jobs:
       # The MQTT end-to-end test's broker. The job runs in a container, which has no
       # Docker, so Mosquitto comes from the image's Ubuntu 24.04 packages, pinned.
       - name: Install Mosquitto
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         timeout-minutes: 12
         run: scripts/apt-install.sh mosquitto=2.0.18-1build3
       - name: Run the end-to-end tests
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' end-to-end ')
         run: |
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
           export ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
@@ -416,33 +346,21 @@ jobs:
   # pass or fail, and the job's summary links to it.
   ui:
     name: Web UI
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' ui ')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # The parts of the checks this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
-      # reports, so the job can be required.
-      - name: Changed parts
-        id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          parts="$(scripts/changed-parts.sh "$BASE")"
-          echo "Parts to check: ${parts//$'\n'/ }"
-          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' ui ')
         with:
           python-version: '3.12'
           cache: pip
           cache-dependency-path: tests/ui/requirements.txt
       - name: Check the web UI
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' ui ')
         run: scripts/check.sh ui
       - name: Keep the screenshots
-        if: always() && contains(format(' {0} ', steps.changed.outputs.parts), ' ui ')
+        if: always()
         id: screenshots
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -462,33 +380,24 @@ jobs:
   # or the connector tests (scripts/checks/earlier-connectors/paths).
   earlier-connectors:
     name: Earlier connectors
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.parts), ' earlier-connectors ')
     uses: ./.github/workflows/earlier-connectors.yml
 
   image:
     name: Image
-    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' image ')
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # The parts of the checks this change request runs, from the files it changes
-      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
-      # reports, so the job can be required.
-      - name: Changed parts
-        id: changed
-        env:
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          parts="$(scripts/changed-parts.sh "$BASE")"
-          echo "Parts to check: ${parts//$'\n'/ }"
-          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
       - name: Check the server image, the release archive and the guides
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' image ')
+        if: contains(format(' {0} ', needs.changed.outputs.parts), ' image ')
         timeout-minutes: 25
         run: scripts/check.sh image
       # After the image, whose Rust build it reuses.
       - name: Check the quickstart
-        if: contains(format(' {0} ', steps.changed.outputs.parts), ' quickstart ')
+        if: contains(format(' {0} ', needs.changed.outputs.parts), ' quickstart ')
         timeout-minutes: 15
         run: scripts/check.sh quickstart
