@@ -157,6 +157,33 @@ jobs:
         if: contains(format(' {0} ', steps.changed.outputs.parts), ' rust-agent ')
         run: scripts/check.sh rust-agent
 
+  # The NuttX sample's firmware, built for its board as its README builds it (the
+  # nuttx-sample part of scripts/check.sh).
+  nuttx-sample:
+    name: NuttX sample
+    if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # The parts of the checks this change request runs, from the files it changes
+      # (scripts/changed-parts.sh); a push runs every part. A skipped step still
+      # reports, so the job can be required.
+      - name: Changed parts
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          parts="$(scripts/changed-parts.sh "$BASE")"
+          echo "Parts to check: ${parts//$'\n'/ }"
+          echo "parts=${parts//$'\n'/ }" >>"$GITHUB_OUTPUT"
+      - name: Install arm-none-eabi-gcc and Ninja
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' nuttx-sample ')
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi ninja-build
+      - name: Build the NuttX sample
+        if: contains(format(' {0} ', steps.changed.outputs.parts), ' nuttx-sample ')
+        run: scripts/check.sh nuttx-sample
+
   zephyr:
     name: Zephyr
     if: ${{ !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}

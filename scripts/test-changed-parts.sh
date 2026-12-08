@@ -13,7 +13,7 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 # shellcheck source=scripts/checks/lib.sh
 every="$(. scripts/checks/lib.sh && parts_in scripts/checks)"
-known=" docs protocol core rust-agent zephyr esp-idf server conformance earlier-connectors python-example mqtt-example ble-gateway phone image leshan end-to-end fuzz "
+known=" docs protocol core rust-agent nuttx-sample zephyr esp-idf server conformance earlier-connectors python-example mqtt-example ble-gateway phone image leshan end-to-end fuzz "
 
 # only_known <parts>: those of them that are in `known`.
 only_known() {
@@ -90,10 +90,13 @@ case_ server $'server\nconformance\nearlier-connectors\nmqtt-example\nble-gatewa
 case_ fuzz-target $'core\nzephyr\nend-to-end\nfuzz' agent/fuzz/flag_set_fuzz.c
 case_ fuzz-script 'fuzz' scripts/fuzz.sh
 case_ rust-agent $'core\nrust-agent\nzephyr\nend-to-end' agent/rust/iof-agent/src/lib.rs
-case_ agent-core $'core\nrust-agent\nzephyr\nesp-idf\nend-to-end\nfuzz' agent/core/src/iof.c
+case_ agent-core $'core\nrust-agent\nnuttx-sample\nzephyr\nesp-idf\nend-to-end\nfuzz' agent/core/src/iof.c
 # The ESP-IDF component builds the chip layer and the FreeRTOS transport as they are.
 case_ esp-idf-layer $'core\nzephyr\nesp-idf\nend-to-end' agent/ports/esp-idf/iof/src/esp_idf_port.c
 case_ esp-idf-chip $'core\nzephyr\nesp-idf\nend-to-end' agent/ports/chip/src/chip.c
+case_ nuttx-sample $'core\nnuttx-sample' samples/nuttx/serial/src/main.c
+# The NuttX builds share how they fetch and configure NuttX.
+case_ nuttx-lib $'core\nnuttx-sample' scripts/nuttx-lib.sh
 case_ doc-links 'docs' scripts/doc-links.py
 # scripts/check-zephyr.sh builds the end-to-end device for the board of the hardware tests.
 case_ end-to-end-device $'zephyr\nend-to-end' tests/end-to-end/device/prj.conf

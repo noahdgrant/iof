@@ -19,16 +19,12 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <nuttx/fs/fs.h>
-#include <nuttx/mtd/mtd.h>
 #include <nuttx/sched.h>
 #include <nuttx/timers/watchdog.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/boardctl.h>
 #include <sys/ioctl.h>
-#include <sys/mount.h>
-#include <sys/stat.h>
 #include <unistd.h>
 
 #include "board.h"
@@ -39,12 +35,6 @@
 /* The architecture's own, which NuttX declares in a header outside the include path. */
 void stm32_iwdginitialize(const char *devpath, uint32_t lsifreq);
 
-/* The store: the flash's last 64 KB (0x080f0000), the partition the Zephyr tests use too,
- * which a mass erase clears. */
-#define STORE_BLOCKS 32
-#define STORE_MOUNT "/mnt/iof"
-#define STATE_DIR STORE_MOUNT "/agent"
-#define MARKER "/tmp/iof-boot"
 #define WATCHDOG_MS 3000
 
 static struct iof_board_cause boot_cause;
@@ -99,28 +89,6 @@ static int feeder(int argc, char *argv[])
         sleep(1); /* the watchdog resets the board */
 }
 
-static void mount_storage(void)
-{
-    mkdir("/tmp", 0777);
-    if (mount(NULL, "/tmp", "tmpfs", 0, NULL) < 0)
-        fatal("mount tmpfs");
-    struct mtd_dev_s *mtd = progmem_initialize();
-    struct mtd_geometry_s geo;
-    if (mtd == NULL || MTD_IOCTL(mtd, MTDIOC_GEOMETRY, (unsigned long)&geo) < 0)
-        fatal("progmem");
-    printf("nuttx: flash %lu blocks of %lu\n", (unsigned long)geo.neraseblocks,
-           (unsigned long)geo.erasesize);
-    struct mtd_dev_s *part = mtd_partition(mtd, geo.neraseblocks - STORE_BLOCKS, STORE_BLOCKS);
-    if (part == NULL || register_mtddriver("/dev/iofstore", part, 0755, NULL) < 0)
-        fatal("partition");
-    mkdir("/mnt", 0777);
-    mkdir(STORE_MOUNT, 0777);
-    if (mount("/dev/iofstore", STORE_MOUNT, "littlefs", 0, "autoformat") < 0)
-        fatal("mount littlefs");
-    if (mkdir(STATE_DIR, 0700) < 0 && errno != EEXIST)
-        fatal("mkdir state");
-}
-
 /* Delivers set 10 for device "d", which lists new-filter. A set the agent already holds,
  * or one it refused for a flag it reverted, changes nothing. */
 static void deliver_set(void)
@@ -139,12 +107,12 @@ static int agent_task(int argc, char *argv[])
 {
     (void)argc, (void)argv;
     struct iof_posix_config c = {
-        .state_dir = STATE_DIR,
+        .state_dir = IOF_BOARD_STATE_DIR,
         .record_max = 512,
         .retained_len = IOF_RETAINED_BYTES(IOF_FLAG_COUNT),
         .unknown_reboot = IOF_POSIX_UNKNOWN_IS_CRASH,
         .reset_cause = board_cause,
-        .boot_marker_path = MARKER,
+        .boot_marker_path = IOF_BOARD_BOOT_MARKER,
         .retained_memory = iof_board_retained_memory(IOF_RETAINED_BYTES(IOF_FLAG_COUNT)),
     };
     port = iof_posix_open(&c);
@@ -178,7 +146,9 @@ int iof_board_test_main(int argc, char *argv[])
     stm32_iwdginitialize("/dev/watchdog0", 32000);
     if (task_create("iofdog", 110, 2048, feeder, NULL) < 0)
         fatal("task_create feeder");
-    mount_storage();
+    const char *failed = iof_board_mount_storage();
+    if (failed != NULL)
+        fatal(failed);
     start_agent();
 
     char line[32];

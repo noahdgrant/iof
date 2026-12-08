@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# The NuttX sample (samples/nuttx/serial), built for the STM32L476 Discovery kit as its
+# README builds it (IOF-146, IOF-152); the core part tests its serial link on Linux. CI
+# builds it in its own job, the NuttX sample job in .github/workflows/check.yml, and the
+# Check job does not run this part. Anywhere else in CI, no arm-none-eabi-gcc fails.
+set -euo pipefail
+if command -v arm-none-eabi-gcc >/dev/null; then
+  work="$(mktemp -d)"
+  trap 'rm -rf "$work"' EXIT
+  scripts/build-nuttx-sample.sh "$work"
+elif [ -n "${CI:-}" ]; then
+  echo "arm-none-eabi-gcc is not installed, so CI would not build the NuttX sample (see scripts/checks/nuttx-sample/run)" >&2
+  exit 1
+else
+  echo "NuttX sample not built: arm-none-eabi-gcc is not installed"
+fi
