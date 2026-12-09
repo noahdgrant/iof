@@ -85,6 +85,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "iof-plugin-rollout-schedules"
+version = "0.1.0"
+dependencies = [
+ "iof-plugin",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"

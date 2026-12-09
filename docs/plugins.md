@@ -75,6 +75,39 @@ This one counts the events it receives, and after a kill asks each device of the
 
 `iof plugin disable watch` stops it, and `iof plugin remove watch --yes` removes it with its storage. The change log of the install, `iof install-log show`, records each of these.
 
+## Rollout schedules
+
+IoF ships one plugin, `rollout-schedules`. It gives a flag's [percentage rollout](../design/percentage/v1.md) ordered steps, each a percentage and a wait. It sets the first step when you start the schedule. It sets each next step once the step's wait is over and the share of its devices you named have confirmed the flag. A schedule can also pause when more devices than a limit you set have reverted the flag. The [design](../design/rollout-schedules/v1.md) has the whole behaviour.
+
+It is off until an install admin installs, grants and enables it, under the name `rollout-schedules`; until then nothing about schedules appears in the web UI, the API or `iof`. Each release has the component, `iof-plugin-rollout-schedules-<version>.wasm`, and its checksum as release assets. To build it yourself:
+
+```sh
+cd server/plugins
+cargo build --release --target wasm32-wasip2 -p iof-plugin-rollout-schedules
+```
+
+Install it with limits you choose, then grant it a role that may set the flags it will change, the events it listens for, some storage and the clock:
+
+```sh
+iof plugin install rollout-schedules iof-plugin-rollout-schedules.wasm <memory-bytes> <call-ms>
+iof plugin grant rollout-schedules --in-project default --role operator \
+    --event flag.setting_set --event flag.limits_set --event flag.killed \
+    --event flag.kill_lifted --event flag.deleted --storage-bytes <bytes> --clock
+iof plugin enable rollout-schedules
+```
+
+Anyone who may set the flag can then run a schedule, with the role and limits they have:
+
+```sh
+iof schedule start new-radio --step 10:3600 --step 50:3600 --step 100:0 --confirmed 90
+iof schedule list
+iof schedule pause new-radio
+iof schedule resume new-radio
+iof schedule stop new-radio
+```
+
+A step is `PERCENT:WAIT_SECONDS`. `--confirmed` is the percentage of a step's devices that must have confirmed before the next step; it has no default. `--revert-limit` pauses the schedule when more than that many devices have reverted the flag; without it a schedule never pauses on reverts. `--group` schedules the percentage for a group. `iof schedule list` says each schedule's step and why it waits. The web UI has the same under Schedules. A kill, a change to the flag by anyone else, or a refused step stops or pauses the schedule, and it never turns a step back that a rollback has undone.
+
 ## Write your own
 
 The interface is [`plugin.wit`](../server/iof-plugin/wit/plugin.wit), the package `iof:plugin`. A plugin in any language that builds to a component can implement it.
@@ -115,6 +148,8 @@ impl Plugin for Mine {
 
 iof_plugin::export!(Mine);
 ```
+
+A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each with a name, a description and what it needs, `Access::Reading` (the caller holds `devices.read`) or `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`). Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. Operators call one with `iof plugin act <name> <action> '<json>'` or `POST /v1/plugins/{name}/actions/{action}`. The server checks the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
 
 Things to know:
 

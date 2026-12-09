@@ -8,18 +8,19 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{DefaultBodyLimit, Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::routing::{get, put};
+use axum::routing::{get, post, put};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::{Sqlite, Transaction};
 
-use super::{Answer, Api, Body, Error, allowed, no_content};
+use super::hooks::{Needs, Reach};
+use super::{Answer, Api, Body, Error, allowed, group_exists, may_change, no_content};
 use crate::keys::Caller;
-use crate::plugins::{self, Actor, Grant, Limits};
-use crate::roles;
+use crate::plugins::{self, Access, Actor, Grant, Limits, State as PluginState};
+use crate::roles::{self, Permission};
 
 pub(super) fn routes() -> Router<Api> {
     Router::new()
@@ -34,6 +35,7 @@ pub(super) fn routes() -> Router<Api> {
         .route("/v1/plugins/{name}/grant", put(set_grant))
         .route("/v1/plugins/{name}/limits", put(set_limits))
         .route("/v1/plugins/{name}/settings", put(set_settings))
+        .route("/v1/plugins/{name}/actions/{action}", post(act))
 }
 
 fn plugin_error(error: plugins::Error) -> Error {
@@ -236,4 +238,90 @@ async fn set_settings(
     .map_err(plugin_error)?;
     transaction.commit().await?;
     no_content()
+}
+
+/// Calls an action of a plugin for an operator of the project, who needs what the action
+/// says it needs (IOF-236). Unlike the routes above it is not for install admins alone, and
+/// it reads the project header.
+async fn act(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String)>, PathRejection>,
+    Body(body): Body<Value>,
+) -> Answer {
+    let Path((name, action)) = path?;
+    let mut transaction = api.begin().await?;
+    let plugin = plugins::show(&mut transaction, &name)
+        .await
+        .map_err(plugin_error)?;
+    let on_here = plugin.enabled && plugin.grant.projects.contains(&caller.project);
+    let described = plugin
+        .actions
+        .iter()
+        .find(|described| described.name == action);
+    let Some(described) = on_here.then_some(described).flatten() else {
+        return Err(Error::NotFound(format!(
+            "no plugin \"{name}\" that is on in this project has the action \"{action}\""
+        )));
+    };
+    if plugin.state == PluginState::Failed {
+        return Err(Error::Conflict(format!(
+            "the plugin \"{name}\" has failed: {}",
+            plugin
+                .failure
+                .as_ref()
+                .map_or("", |failure| failure.reason.as_str())
+        )));
+    }
+    let target = match described.needs {
+        Access::Reading => {
+            allowed(roles::permission(&caller, Permission::DevicesRead))?;
+            None
+        }
+        Access::SettingAFlag => {
+            let flag = body
+                .get("flag")
+                .and_then(Value::as_str)
+                .ok_or_else(|| Error::BadRequest("this action needs a \"flag\"".to_owned()))?;
+            let group = match body.get("group") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(group)) => Some(group.as_str()),
+                Some(_) => {
+                    return Err(Error::BadRequest("\"group\" is a group's name".to_owned()));
+                }
+            };
+            let needs = match group {
+                Some(group) => Needs::of_flag(Permission::FlagsSet, Reach::Group(group), flag),
+                None => Needs::of_flag(Permission::FlagsSetAll, Reach::Unlimited, flag),
+            };
+            needs.access(&mut transaction, &caller).await?;
+            may_change(&mut transaction, &caller, flag).await?;
+            if let Some(group) = group {
+                group_exists(&mut transaction, &caller.project, group).await?;
+            }
+            Some(json!({"plugin": name, "action": action, "flag": flag, "group": group}))
+        }
+    };
+    drop(transaction);
+    let request = json!({
+        "action": action,
+        "project": caller.project,
+        "by": caller.name,
+        "by_kind": caller.holder.as_str(),
+        "groups": caller.groups,
+        "body": body,
+    });
+    let answer = api
+        .plugins
+        .act(plugin.id, request.to_string())
+        .await
+        .map_err(Error::Conflict)?;
+    let answer = answer.map_err(Error::BadRequest)?;
+    if let Some(detail) = target {
+        let mut transaction = api.begin().await?;
+        api.log(&mut transaction, &caller, "plugin_action", detail)
+            .await?;
+        transaction.commit().await?;
+    }
+    Ok(Json(answer).into_response())
 }

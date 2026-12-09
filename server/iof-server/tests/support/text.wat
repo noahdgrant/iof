@@ -1,6 +1,7 @@
 ;; A plugin written by hand in WebAssembly text, from wit/plugin.wit alone: the second
 ;; language the interface is proven with (IOF-196). It has nothing of the Rust crate. It
-;; imports nothing, shows the status line `wat: ran` and denies every change.
+;; imports nothing, shows the status line `wat: ran`, denies every change and answers every
+;; action with `{}`.
 (component
   (core module $plugin
     (memory (export "memory") 2)
@@ -19,12 +20,15 @@
     (data (i32.const 64) "wat")
     (data (i32.const 72) "ran")
     (data (i32.const 80) "denied by the text plugin")
-    ;; description: the summary at 16, 36 bytes, and no settings.
-    (data (i32.const 128) "\10\00\00\00\24\00\00\00\00\00\00\00\00\00\00\00")
+    ;; description: the summary at 16, 36 bytes, and no settings or actions.
+    (data (i32.const 128) "\10\00\00\00\24\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00\00")
     ;; ok.
     (data (i32.const 160) "\00\00\00\00\00\00\00\00\00\00\00\00")
     ;; ok(deny(the 25 bytes at 80)).
     (data (i32.const 192) "\00\00\00\00\01\00\00\00\50\00\00\00\19\00\00\00")
+    ;; ok("{}"), the answer to an action, with its text at 256.
+    (data (i32.const 256) "{}")
+    (data (i32.const 272) "\00\00\00\00\00\01\00\00\02\00\00\00")
     ;; one status line, at 240.
     (data (i32.const 224) "\f0\00\00\00\01\00\00\00")
     (data (i32.const 240) "\40\00\00\00\03\00\00\00\48\00\00\00\03\00\00\00")
@@ -34,6 +38,7 @@
     (func (export "on-event") (param i32 i32) (result i32) (i32.const 160))
     (func (export "on-timer") (param i32 i32) (result i32) (i32.const 160))
     (func (export "decide") (param i32 i32) (result i32) (i32.const 192))
+    (func (export "act") (param i32 i32) (result i32) (i32.const 272))
     (func (export "status") (result i32) (i32.const 224)))
 
   (core instance $core (instantiate $plugin))
@@ -45,7 +50,14 @@
   (type $setting-type
     (record (field "name" string) (field "description" string) (field "kind" $setting-kind)))
   (export $setting "setting" (type $setting-type))
-  (type $description-type (record (field "summary" string) (field "settings" (list $setting))))
+  (type $access-type (enum "reading" "setting-a-flag"))
+  (export $access "access" (type $access-type))
+  (type $action-type
+    (record (field "name" string) (field "description" string) (field "needs" $access)))
+  (export $action "action" (type $action-type))
+  (type $description-type
+    (record (field "summary" string) (field "settings" (list $setting))
+      (field "actions" (list $action))))
   (export $description "description" (type $description-type))
   (type $status-line-type (record (field "label" string) (field "value" string)))
   (export $status-line "status-line" (type $status-line-type))
@@ -62,5 +74,7 @@
     (canon lift (core func $core "on-timer") (memory $memory) (realloc $realloc)))
   (func (export "decide") (param "question" string) (result (result $decision (error string)))
     (canon lift (core func $core "decide") (memory $memory) (realloc $realloc)))
+  (func (export "act") (param "request" string) (result (result string (error string)))
+    (canon lift (core func $core "act") (memory $memory) (realloc $realloc)))
   (func (export "status") (result (list $status-line))
     (canon lift (core func $core "status") (memory $memory))))

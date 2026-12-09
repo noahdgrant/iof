@@ -13,7 +13,7 @@ use iof_client::{
     PluginHook, Scope, Setting, TeamLink,
 };
 use serde::Serialize;
-use serde_json::Value;
+use serde_json::{Value, json};
 
 mod mcp;
 
@@ -95,6 +95,10 @@ pub enum Noun {
     /// Install, grant, turn on and off and remove plugins, as an install admin
     #[command(subcommand)]
     Plugin(PluginVerb),
+    /// Give a percentage rollout steps, and pause, resume and stop them (needs the rollout
+    /// schedules plugin on)
+    #[command(subcommand)]
+    Schedule(ScheduleVerb),
     /// Read the project's change log
     #[command(subcommand, name = "change-log")]
     ChangeLog(ChangeLogVerb),
@@ -647,6 +651,90 @@ pub enum PluginVerb {
         #[arg(value_parser = pair)]
         settings: Vec<(String, String)>,
     },
+    /// Ask a plugin that is on in the project for one of its actions, as any operator the
+    /// action's access lets in
+    #[command(
+        after_help = "Example:\n  iof plugin act rollout-schedules list\n  iof plugin act watch \
+                      change '{\"flag\":\"dark-mode\"}'\n\n`iof plugin show` lists a plugin's actions."
+    )]
+    Act {
+        name: String,
+        action: String,
+        /// The action's JSON, such as {"flag":"dark-mode"}
+        #[arg(value_parser = json_object, default_value = "{}")]
+        body: Value,
+    },
+}
+
+/// A JSON object, as a plugin action's body.
+fn json_object(text: &str) -> Result<Value, String> {
+    match serde_json::from_str::<Value>(text) {
+        Ok(value) if value.is_object() => Ok(value),
+        Ok(_) => Err("the body is a JSON object".to_owned()),
+        Err(error) => Err(format!("\"{text}\" is not JSON: {error}")),
+    }
+}
+
+#[derive(Subcommand)]
+pub enum ScheduleVerb {
+    /// List the project's schedules with each one's step and why it waits
+    #[command(after_help = "Example:\n  iof schedule list")]
+    List,
+    /// Give a flag's percentage rollout steps: it takes the first now, and each next one
+    /// after its wait, once enough of the step's devices have confirmed the flag
+    #[command(
+        after_help = "Example:\n  iof schedule start dark-mode --step 5:3600 --step 25:3600 \
+                      --step 100:0 --confirmed 90 --revert-limit 2\n\nA step is PERCENT:WAIT_SECONDS. \
+                      The schedule pauses when more devices than the revert limit reverted the flag, \
+                      and with no limit it never pauses on reverts. `--group` makes it the group's."
+    )]
+    Start {
+        flag: String,
+        /// A step as PERCENT:WAIT_SECONDS; give once for each, in order
+        #[arg(long = "step", value_name = "PERCENT:WAIT_SECONDS", value_parser = step)]
+        steps: Vec<(u8, u64)>,
+        /// The share of a step's devices that must have confirmed the flag, of 100
+        #[arg(long, value_name = "PERCENT")]
+        confirmed: Option<u8>,
+        /// Pause when more devices than this have reverted the flag
+        #[arg(long)]
+        revert_limit: Option<u64>,
+        /// The group the rollout is for; without it, all devices
+        #[arg(long)]
+        group: Option<String>,
+    },
+    /// Pause a schedule, which then takes no step until it is resumed
+    #[command(after_help = "Example:\n  iof schedule pause dark-mode")]
+    Pause {
+        flag: String,
+        #[arg(long)]
+        group: Option<String>,
+    },
+    /// Resume a paused schedule from the flag as it is now, waiting its step's time again
+    #[command(after_help = "Example:\n  iof schedule resume dark-mode")]
+    Resume {
+        flag: String,
+        #[arg(long)]
+        group: Option<String>,
+    },
+    /// Stop a schedule for good, leaving the flag's setting as it is
+    #[command(after_help = "Example:\n  iof schedule stop dark-mode")]
+    Stop {
+        flag: String,
+        #[arg(long)]
+        group: Option<String>,
+    },
+}
+
+/// `PERCENT:WAIT_SECONDS`, the percent with or without its `%`.
+fn step(text: &str) -> Result<(u8, u64), String> {
+    let wrong = || format!("\"{text}\" is not PERCENT:WAIT_SECONDS, such as 25:3600");
+    let (percent, wait) = text.split_once(':').ok_or_else(wrong)?;
+    let percent: u8 = percent.trim_end_matches('%').parse().map_err(|_| wrong())?;
+    if percent > 100 {
+        return Err(format!("\"{text}\": a percent is 0 to 100"));
+    }
+    Ok((percent, wait.parse().map_err(|_| wrong())?))
 }
 
 #[derive(Args)]
@@ -836,6 +924,51 @@ fn range(text: &str) -> Result<FirmwareLimit, Error> {
 }
 
 /// The route's answer as JSON, or `None` for a route that answers with no body.
+/// The commands of the rollout schedules plugin, each an action of it.
+async fn schedule(client: &Client, verb: &ScheduleVerb) -> Result<Option<Value>, Error> {
+    let (action, body) = match verb {
+        ScheduleVerb::List => ("list", json!({})),
+        ScheduleVerb::Start {
+            flag,
+            steps,
+            confirmed,
+            revert_limit,
+            group,
+        } => {
+            // No share is assumed: a wrong default would let a rollout run unwatched.
+            let confirmed = confirmed.ok_or_else(|| {
+                Error::CannotRun(
+                    "--confirmed is the share of a step's devices that must confirm".to_owned(),
+                )
+            })?;
+            let steps: Vec<Value> = steps
+                .iter()
+                .map(|(percent, wait)| json!({"percent": percent, "wait_seconds": wait}))
+                .collect();
+            let mut body = json!({"flag": flag, "steps": steps, "confirmed_percent": confirmed});
+            if let Some(limit) = revert_limit {
+                body["revert_limit"] = json!(limit);
+            }
+            if let Some(group) = group {
+                body["group"] = json!(group);
+            }
+            ("start", body)
+        }
+        ScheduleVerb::Pause { flag, group } => ("pause", of_flag(flag, group)),
+        ScheduleVerb::Resume { flag, group } => ("resume", of_flag(flag, group)),
+        ScheduleVerb::Stop { flag, group } => ("stop", of_flag(flag, group)),
+    };
+    printed(
+        client
+            .plugin_action(iof_client::ROLLOUT_SCHEDULES, action, &body)
+            .await?,
+    )
+}
+
+fn of_flag(flag: &str, group: &Option<String>) -> Value {
+    json!({"flag": flag, "group": group})
+}
+
 fn printed(answer: impl Serialize) -> Result<Option<Value>, Error> {
     serde_json::to_value(answer)
         .map(Some)
@@ -1198,7 +1331,11 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.set_plugin_settings(name, &settings).await?;
                 Ok(None)
             }
+            PluginVerb::Act { name, action, body } => {
+                printed(client.plugin_action(name, action, body).await?)
+            }
         },
+        Noun::Schedule(verb) => schedule(client, verb).await,
         Noun::ChangeLog(ChangeLogVerb::Show) => printed(client.change_log().await?),
         Noun::Project(verb) => match verb {
             ProjectVerb::List => printed(client.projects().await?),

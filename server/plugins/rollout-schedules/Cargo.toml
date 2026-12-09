@@ -1,0 +1,14 @@
+[package]
+name = "iof-plugin-rollout-schedules"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+iof-plugin = { path = "../../iof-plugin" }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"

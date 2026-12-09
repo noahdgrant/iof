@@ -4820,6 +4820,107 @@
           }
         }
       }
+    },
+    "/v1/plugins/{name}/actions/{action}": {
+      "post": {
+        "operationId": "actPlugin",
+        "summary": "Ask a plugin that is on in the project to do one of its actions",
+        "description": "Unlike the other plugin routes, this is for operators of the project, held to what the action needs: an action that needs reading needs devices.read, and one that needs setting a flag needs the permission and the reach of setting that flag, for the group the body's `group` names or for all devices, and a flag the caller may change. The body is the action's own JSON, and so is the answer. The plugin's own changes are made with its role and limits, go through the project's decision hooks, and are in the change log under its name.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "path",
+            "required": true,
+            "description": "The action's name, as the plugin describes it",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "What the action takes. An action that needs setting a flag takes `flag`, and `group` when it is for a group"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The plugin's answer",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed, or the plugin refused, and the error says why",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No plugin that is on in this project has that action, or the flag or group does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The plugin has failed, or failed on this call",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5281,7 +5382,8 @@
               "set_flag_fields",
               "set_group_match",
               "add_plugin_hook",
-              "remove_plugin_hook"
+              "remove_plugin_hook",
+              "plugin_action"
             ]
           },
           "detail": {
@@ -6269,7 +6371,8 @@
           "settings_schema",
           "settings",
           "status",
-          "installed_at"
+          "installed_at",
+          "actions"
         ],
         "properties": {
           "id": {
@@ -6379,6 +6482,32 @@
           },
           "installed_at": {
             "$ref": "#/components/schemas/Time"
+          },
+          "actions": {
+            "type": "array",
+            "description": "What operators can ask the plugin to do",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "description",
+                "needs"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "needs": {
+                  "enum": [
+                    "reading",
+                    "setting_a_flag"
+                  ]
+                }
+              }
+            }
           }
         }
       }

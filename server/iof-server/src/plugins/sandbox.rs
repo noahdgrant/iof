@@ -229,6 +229,7 @@ pub(super) enum Export {
     Event(String),
     Timer(String),
     Decide(String),
+    Act(String),
 }
 
 /// What a call that did not fail gave.
@@ -237,6 +238,8 @@ pub(super) enum Output {
     /// `start`, `on-event` or `on-timer` ran, and this is what `status` then said.
     Ran(Vec<StatusLine>),
     Decided(Decision),
+    /// `act` answered, or refused, and this is what `status` then said.
+    Acted(Result<String, String>, Vec<StatusLine>),
 }
 
 /// Calls `export` in a new instance of `compiled`, and returns what it gave, or why the
@@ -354,6 +357,11 @@ async fn invoke(
         Export::Decide(question) => {
             let decided = plugin.call_decide(&mut *store, &question).await?;
             return Ok(decided.map(Output::Decided));
+        }
+        Export::Act(request) => {
+            let answer = plugin.call_act(&mut *store, &request).await?;
+            let status = plugin.call_status(&mut *store).await?;
+            return Ok(Ok(Output::Acted(answer, status)));
         }
         Export::Start => plugin.call_start(&mut *store).await?,
         Export::Event(event) => plugin.call_on_event(&mut *store, &event).await?,

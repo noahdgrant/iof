@@ -1,9 +1,10 @@
-# The plugins built from this repository, to WebAssembly components: the example the plugin
-# guide shows, and the one the server's tests misbehave with. A workspace of their own, since
-# they build for wasm32-wasip2 and not for the host.
+# The plugins built from this repository, to WebAssembly components: rollout schedules, which
+# ship with the server; the example the plugin guide shows; and the one the server's tests
+# misbehave with. A workspace of their own, since they build for wasm32-wasip2 and not for
+# the host.
 [workspace]
 resolver = "3"
-members = ["example", "probe"]
+members = ["example", "probe", "rollout-schedules"]
 
 [workspace.package]
 edition = "2024"

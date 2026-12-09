@@ -698,6 +698,9 @@ pub struct Plugin {
     pub grant: PluginGrant,
     /// The settings it takes.
     pub settings_schema: Vec<PluginSetting>,
+    /// What operators can ask it to do, through [`Client::plugin_action`].
+    #[serde(default)]
+    pub actions: Vec<PluginAction>,
     /// The settings it was given.
     pub settings: BTreeMap<String, String>,
     pub status: Vec<PluginStatusLine>,
@@ -708,6 +711,20 @@ pub struct Plugin {
 pub struct PluginFailure {
     pub reason: String,
     pub at: i64,
+}
+
+/// The name the rollout schedules plugin, which ships with the server, is installed under,
+/// for the calls and commands that look for it.
+pub const ROLLOUT_SCHEDULES: &str = "rollout-schedules";
+
+/// One thing a plugin does when an operator asks.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginAction {
+    pub name: String,
+    pub description: String,
+    /// `reading`, or `setting_a_flag` for an action whose body names a `flag` and perhaps a
+    /// `group`.
+    pub needs: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1347,6 +1364,24 @@ impl Client {
         let body = json!({"settings": settings});
         self.done(Method::PUT, &["plugins", name, "settings"], Some(body))
             .await
+    }
+
+    /// Asks the plugin `plugin`, which is on in the client's project, to do `action`, as
+    /// the caller, who needs what the action needs. `body` is the action's own JSON, and so
+    /// is the answer. Unlike the calls about plugins above it is not for install admins
+    /// alone.
+    pub async fn plugin_action(
+        &self,
+        plugin: &str,
+        action: &str,
+        body: &Value,
+    ) -> Result<Value, Error> {
+        self.answer(
+            Method::POST,
+            &["plugins", plugin, "actions", action],
+            Some(body.clone()),
+        )
+        .await
     }
 
     /// Reads every change, oldest first.

@@ -1469,7 +1469,8 @@ impl UiAction {
 fn of_the_install(route: &str) -> bool {
     route == "POST /v1/projects"
         || route.ends_with("/install-admin")
-        || route.contains("/v1/plugins")
+        // A plugin's action is a project's, which its operators call.
+        || (route.contains("/v1/plugins") && !route.contains("/actions/"))
 }
 
 /// Every API route that changes something, with its UI action, or why it has none.
@@ -1489,6 +1490,17 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
     const DARK: &str = "/ui/flags/dark-mode/change";
     const PLUGIN: &str = "/ui/plugins/watch";
     vec![
+        (
+            "POST /v1/plugins/{name}/actions/{action}",
+            to(
+                "/ui/schedules",
+                CHANGE,
+                &[("action", "schedule-pause")],
+                &[],
+                "plugin_action",
+                json!({"plugin": "rollout-schedules", "action": "pause", "flag": "new-radio"}),
+            ),
+        ),
         (
             "POST /v1/plugins",
             Err("its form sends the file as multipart/form-data: see \
@@ -2059,7 +2071,9 @@ impl Ui {
     /// Registers the hook that `route` changes or removes. Only for those routes, or it
     /// would be asked about the other routes' changes.
     async fn hook_for(&self, route: &str) {
-        if route.contains("/v1/plugins/") {
+        if route.contains("/actions/") {
+            self.schedules().await;
+        } else if route.contains("/v1/plugins/") {
             self.plugin("watch").await;
         }
         if route.contains("/v1/decision-hooks/") {
@@ -2073,6 +2087,56 @@ impl Ui {
 
     /// Installs the example plugin as `name`, as an install admin's key would.
     async fn plugin(&self, name: &str) {
+        self.install_plugin(name, "example").await;
+    }
+
+    /// Installs the rollout schedules plugin, grants it the default project and turns it
+    /// on, and starts a schedule of `new-radio`.
+    async fn schedules(&self) {
+        self.schedules_on().await;
+        let steps = json!([{"percent": 10, "wait_seconds": 3600}]);
+        let body = json!({"flag": "new-radio", "steps": steps, "confirmed_percent": 90});
+        self.api(
+            Method::POST,
+            "/v1/plugins/rollout-schedules/actions/start",
+            Some(body),
+        )
+        .await;
+    }
+
+    /// Installs the rollout schedules plugin, grants it the default project and turns it on.
+    async fn schedules_on(&self) {
+        self.install_plugin("rollout-schedules", "rollout_schedules")
+            .await;
+        let (_, root) = {
+            let mut connection = self.pool.acquire().await.unwrap();
+            keys::create_install_admin(&mut connection, "granter", "test", START)
+                .await
+                .unwrap()
+        };
+        let router = api::router(self.pool.clone(), false, Arc::new(|| START), Vec::new());
+        let grant = json!({
+            "projects": ["default"], "role": "operator", "storage_bytes": 1_048_576,
+            "clock": true, "events": ["flag.setting_set", "flag.limits_set", "flag.killed"],
+        });
+        for (path, body) in [
+            ("/v1/plugins/rollout-schedules/grant", grant),
+            (
+                "/v1/plugins/rollout-schedules/enabled",
+                json!({"enabled": true}),
+            ),
+        ] {
+            let request = Request::put(path)
+                .header(header::AUTHORIZATION, format!("Bearer {root}"))
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))
+                .unwrap();
+            let response = router.clone().oneshot(request).await.unwrap();
+            assert!(response.status().is_success(), "{path}");
+        }
+    }
+
+    async fn install_plugin(&self, name: &str, built: &str) {
         let mut connection = self.pool.acquire().await.unwrap();
         let (_, installer) =
             keys::create_install_admin(&mut connection, "installer", "test", START)
@@ -2081,7 +2145,7 @@ impl Ui {
         drop(connection);
         let body = json!({
             "name": name,
-            "component": BASE64.encode(support::component("example")),
+            "component": BASE64.encode(support::component(built)),
             "memory_bytes": 33_554_432,
             "call_timeout_ms": 60_000,
         });
@@ -3844,4 +3908,198 @@ async fn the_plugin_pages_are_for_install_admins() {
         contains(&refused, "this needs an install admin");
         assert!(!refused.body.contains("href=\"/ui/plugins\""), "{path}");
     }
+}
+
+// Rollout schedules: IOF-210, IOF-213, IOF-230, IOF-236.
+
+#[tokio::test]
+async fn nothing_of_schedules_is_offered_until_the_plugin_is_on_in_the_project() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let flags = ui.get("/ui/flags", &[&cookie]).await;
+    let page = ui.get("/ui/schedules", &[&cookie]).await;
+
+    assert!(!flags.body.contains("/ui/schedules"), "{}", flags.body);
+    assert_eq!(page.status, StatusCode::NOT_FOUND);
+    ui.schedules_on().await;
+    let flags = ui.get("/ui/flags", &[&cookie]).await;
+    contains(&flags, "href=\"/ui/schedules\"");
+}
+
+#[tokio::test]
+async fn a_schedule_is_started_paused_resumed_and_stopped_from_its_page() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.schedules_on().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    let empty = ui.get("/ui/schedules", &[&cookie]).await;
+    contains(&empty, "No schedules yet.");
+
+    let start = "action=schedule-start&flag=new-radio&group=&steps=10+60%0A50%25%3A3600\
+                 &confirmed_percent=90&revert_limit=2";
+    let to = ui
+        .confirm(
+            &cookie,
+            start,
+            "Give the flag new-radio for all devices a schedule of 2 steps.",
+        )
+        .await;
+    assert_eq!(to, "/ui/schedules");
+    let started = ui.get("/ui/schedules", &[&cookie]).await;
+    contains(
+        &started,
+        "<td>new-radio for all devices</td><td>running</td>",
+    );
+    contains(&started, "step 1 of 2, at 10%");
+    contains(&started, "10% then 60 s; 50% then 3600 s");
+    contains(&started, "90%, revert limit 2");
+    let flags = ui.api(Method::GET, "/v1/flags", None).await;
+    let radio = flags["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|flag| flag["name"] == "new-radio")
+        .unwrap()
+        .clone();
+    assert_eq!(radio["settings"]["all_devices"], "10%");
+
+    let each = [
+        (
+            "pause",
+            "Pause the schedule of the flag new-radio for all devices.",
+            "paused by Ada",
+        ),
+        (
+            "resume",
+            "Resume the schedule of the flag new-radio for all devices",
+            "resumed by Ada",
+        ),
+        (
+            "stop",
+            "Stop the schedule of the flag new-radio for all devices for good.",
+            "stopped by Ada",
+        ),
+    ];
+    for (verb, words, shown) in each {
+        let fields = format!("action=schedule-{verb}&flag=new-radio&group=");
+        ui.confirm(&cookie, &fields, words).await;
+        let page = ui.get("/ui/schedules", &[&cookie]).await;
+        if verb != "resume" {
+            contains(&page, shown);
+        }
+    }
+    let stopped = ui.get("/ui/schedules", &[&cookie]).await;
+    contains(&stopped, "<td>stopped</td>");
+    assert!(
+        !stopped.body.contains("value=\"schedule-pause\""),
+        "{}",
+        stopped.body
+    );
+    let log = ui.log().await;
+    let acted: Vec<&str> = log
+        .iter()
+        .filter(|entry| entry["action"] == "plugin_action")
+        .map(|entry| entry["detail"]["action"].as_str().unwrap())
+        .collect();
+    assert_eq!(acted, ["start", "pause", "resume", "stop"]);
+}
+
+#[tokio::test]
+async fn a_schedule_form_that_leaves_out_what_has_no_default_is_refused() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.schedules_on().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    for (fields, why) in [
+        (
+            "flag=new-radio&steps=10+60&confirmed_percent=",
+            "give the share",
+        ),
+        (
+            "flag=new-radio&steps=10+60&confirmed_percent=101",
+            "give the share",
+        ),
+        (
+            "flag=new-radio&steps=ten&confirmed_percent=90",
+            "is not a percent",
+        ),
+        (
+            "flag=new-radio&steps=101+5&confirmed_percent=90",
+            "0 to 100",
+        ),
+        (
+            "flag=new-radio&steps=10+60&confirmed_percent=90&revert_limit=x",
+            "revert limit",
+        ),
+        ("flag=&steps=10+60&confirmed_percent=90", "name the flag"),
+    ] {
+        let page = ui
+            .post_change(&cookie, &format!("action=schedule-start&{fields}"))
+            .await;
+        assert_eq!(page.status, StatusCode::BAD_REQUEST, "{fields}");
+        contains(&page, why);
+    }
+    let none = ui.get("/ui/schedules", &[&cookie]).await;
+    contains(&none, "No schedules yet.");
+}
+
+#[tokio::test]
+async fn a_person_who_may_not_set_flags_sees_the_schedules_and_no_form() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.schedules().await;
+    let (_, viewer) = ui.signed_in("Vic", "iof-viewers").await;
+
+    let page = ui.get("/ui/schedules", &[&viewer]).await;
+
+    assert_eq!(page.status, StatusCode::OK);
+    contains(&page, "<td>new-radio for all devices</td><td>running</td>");
+    for form in forms(&page.body) {
+        assert_eq!(form.action, "/ui/sign-out");
+    }
+}
+
+#[tokio::test]
+async fn a_change_by_a_person_in_the_web_ui_pauses_a_schedule_until_a_resume() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.schedules().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    let plugins = || {
+        let options = iof_server::plugins::Options::default();
+        iof_server::plugins::Plugins::new(ui.pool.clone(), Arc::new(|| START), options)
+    };
+    plugins().run_due().await;
+    let listed = |answer: &Value| answer["schedules"][0].clone();
+    let before = ui
+        .api(
+            Method::POST,
+            "/v1/plugins/rollout-schedules/actions/list",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(listed(&before)["state"], "running", "{before}");
+
+    let done = change_radio(&ui, &cookie, "change=off&scope=all&target=", true).await;
+    assert_eq!(done.location.as_deref(), Some("/ui/flags"), "{}", done.body);
+    plugins().run_due().await;
+
+    let after = ui
+        .api(
+            Method::POST,
+            "/v1/plugins/rollout-schedules/actions/list",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(listed(&after)["state"], "paused", "{after}");
+    assert!(
+        listed(&after)["reason"]
+            .as_str()
+            .unwrap()
+            .contains("Ada changed the flag"),
+        "{after}"
+    );
 }

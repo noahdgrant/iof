@@ -4,6 +4,7 @@
 ^docs/mcp\.md$
 ^protocol/
 ^scripts/(test-)?publish-dry-run\.sh$
+^scripts/(test-)?release-plugins\.sh$
 ^scripts/test-check-licences\.sh$
 ^server/
 ^server/iof-client/README\.md$

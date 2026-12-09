@@ -1,0 +1,1040 @@
+//! Rollout schedules, the plugin shipped with the server (IOF-209 to IOF-215, IOF-235,
+//! IOF-236). See `design/rollout-schedules/v1.md`. The plugin is the component of
+//! `server/plugins/rollout-schedules`, run by a server whose clock each test sets. Devices
+//! report through `reports::apply`, as a connector's check-in would.
+
+use std::sync::atomic::{AtomicU64, Ordering};
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
+
+use iof_protocol::report::{Declared, FlagState, Full, Report, RevertReason, State};
+use iof_server::reports;
+
+// The support is shared with the tests of plugins, which use all of it.
+#[allow(dead_code)]
+#[path = "support/plugins.rs"]
+mod support;
+use support::{Install, MEMORY, NOW, TIMEOUT, component};
+
+const FLAG: &str = "new_ui";
+const DEVICES: [&str; 8] = ["d1", "d2", "d3", "d4", "d5", "d6", "d7", "d8"];
+
+/// The plugin's role has what the schedules change, and the events it needs.
+fn grant() -> Value {
+    json!({
+        "projects": ["default"],
+        "role": "operator",
+        "events": [
+            "flag.setting_set", "flag.limits_set", "flag.killed", "flag.kill_lifted",
+            "flag.deleted",
+        ],
+        "storage_bytes": 1 << 20,
+        "clock": true,
+    })
+}
+
+struct Rollout {
+    install: Install,
+    /// An operator of the default project, for every device and flag.
+    operator: String,
+}
+
+/// A server with the flag `new_ui`, eight devices that have checked in and declare it, and
+/// the plugin installed and on, under the name the `iof` tool and the web UI look for.
+async fn rollout_with(grant: Value) -> Rollout {
+    let install = Install::new().await;
+    install.flag(FLAG).await;
+    for device in DEVICES {
+        report(&install, device, vec![]).await;
+    }
+    let component = component("rollout_schedules");
+    install
+        .install("rollout-schedules", &component, MEMORY, TIMEOUT)
+        .await;
+    install.grant("rollout-schedules", grant).await;
+    install.enable("rollout-schedules", true).await;
+    install.plugins.run_due().await;
+    let operator = key(&install, "oli", "operator", None).await;
+    Rollout { install, operator }
+}
+
+async fn rollout() -> Rollout {
+    rollout_with(grant()).await
+}
+
+async fn key(install: &Install, name: &str, role: &str, groups: Option<&[&str]>) -> String {
+    let mut body = json!({"name": name, "kind": "operator", "role": role});
+    if let Some(groups) = groups {
+        body["groups"] = json!(groups);
+    }
+    let made = install.ok(Method::POST, "/v1/keys", Some(body)).await;
+    made["key"].as_str().unwrap().to_owned()
+}
+
+static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+
+/// A device's report: a full one that declares the flag, with these states of it.
+async fn report(install: &Install, device: &str, states: Vec<State>) {
+    let report = Report {
+        version: (1, 0),
+        device_id: device.to_owned(),
+        sequence: SEQUENCE.fetch_add(1, Ordering::SeqCst),
+        held_set: None,
+        full: Some(Full {
+            firmware_version: "1.0.0".to_owned(),
+            hardware_revision: "B".to_owned(),
+            declared: vec![Declared {
+                name: FLAG.to_owned(),
+                restart: false,
+            }],
+        }),
+        states,
+        refusal: None,
+        key_ids: None,
+    };
+    let mut connection = install.pool.acquire().await.unwrap();
+    reports::apply(&mut connection, "default", device, Some(&report), NOW)
+        .await
+        .unwrap();
+}
+
+fn state(state: FlagState) -> State {
+    State {
+        name: FLAG.to_owned(),
+        state,
+        waiting_for_restart: false,
+        revert_reason: (state == FlagState::Reverted).then_some(RevertReason::Failure),
+        revert_number: (state == FlagState::Reverted).then_some(1),
+    }
+}
+
+impl Rollout {
+    async fn act(&self, token: &str, action: &str, body: Value) -> (StatusCode, Value) {
+        let path = format!("/v1/plugins/rollout-schedules/actions/{action}");
+        self.install
+            .call(token, "default", Method::POST, &path, Some(body))
+            .await
+    }
+
+    /// Does an action as the operator, which must be answered.
+    async fn ok(&self, action: &str, body: Value) -> Value {
+        let (status, answer) = self.act(&self.operator, action, body).await;
+        assert_eq!(status, StatusCode::OK, "{action}: {answer}");
+        answer
+    }
+
+    /// Starts a schedule for every device with these steps, as (percent, wait in seconds).
+    async fn start(&self, steps: &[(u64, u64)], confirmed_percent: u64, limit: Option<u64>) {
+        let steps: Vec<Value> = steps
+            .iter()
+            .map(|(percent, wait)| json!({"percent": percent, "wait_seconds": wait}))
+            .collect();
+        let mut body =
+            json!({"flag": FLAG, "steps": steps, "confirmed_percent": confirmed_percent});
+        if let Some(limit) = limit {
+            body["revert_limit"] = json!(limit);
+        }
+        self.ok("start", body).await;
+    }
+
+    async fn on_flag(&self, action: &str) -> Value {
+        self.ok(action, json!({"flag": FLAG})).await
+    }
+
+    /// The one schedule there is.
+    async fn schedule(&self) -> Value {
+        let listed = self.ok("list", json!({})).await;
+        let schedules = listed["schedules"].as_array().unwrap();
+        assert_eq!(schedules.len(), 1, "{listed}");
+        schedules[0].clone()
+    }
+
+    async fn state(&self) -> String {
+        self.schedule().await["state"].as_str().unwrap().to_owned()
+    }
+
+    /// Lets time pass, and the plugin do what is due.
+    async fn pass(&self, milliseconds: i64) {
+        self.install.advance(milliseconds);
+        self.install.plugins.run_due().await;
+    }
+
+    /// The setting of the flag for every device.
+    async fn setting(&self) -> Value {
+        let flags = self.install.ok(Method::GET, "/v1/flags", None).await;
+        flags["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|flag| flag["name"] == FLAG)
+            .unwrap()["settings"]["all_devices"]
+            .clone()
+    }
+
+    /// The devices the flag is on for, by the percentage.
+    async fn taken_in(&self) -> Vec<String> {
+        let devices = self.install.ok(Method::GET, "/v1/devices", None).await;
+        devices["devices"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|device| {
+                device["flags"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|flag| flag["name"] == FLAG && flag["resolution"] == "on")
+            })
+            .map(|device| device["id"].as_str().unwrap().to_owned())
+            .collect()
+    }
+
+    async fn report_all(&self, devices: &[String], reported: FlagState) {
+        for device in devices {
+            report(&self.install, device, vec![state(reported)]).await;
+        }
+    }
+}
+
+const MINUTE: i64 = 60_000;
+/// More than the time between two looks at a schedule that waits.
+const LOOK: i64 = 30_000;
+
+// Steps: IOF-210, IOF-211, IOF-215.
+
+#[tokio::test]
+async fn a_schedule_takes_each_step_after_its_wait_and_once_the_share_has_confirmed() {
+    let r = rollout().await;
+    r.start(&[(50, 60), (100, 0)], 100, None).await;
+    assert_eq!(r.setting().await, "50%");
+    let taken = r.taken_in().await;
+    assert!(
+        !taken.is_empty() && taken.len() < DEVICES.len(),
+        "{taken:?}"
+    );
+
+    // Everyone confirmed, but the wait is not over: nothing moves.
+    r.report_all(&taken, FlagState::Confirmed).await;
+    r.pass(59_000).await;
+    assert_eq!(r.setting().await, "50%");
+    assert_eq!(r.schedule().await["step"], 1);
+
+    // The wait is over, and the second step is an ordinary change: 100% for all.
+    r.pass(1_000).await;
+    assert_eq!(r.setting().await, "100%");
+    assert_eq!(r.schedule().await["step"], 2);
+    assert_eq!(r.taken_in().await.len(), DEVICES.len());
+
+    // Its devices have not all confirmed yet.
+    r.pass(LOOK).await;
+    let waiting = r.schedule().await;
+    assert_eq!(waiting["state"], "running");
+    assert!(
+        waiting["waiting"]
+            .as_str()
+            .unwrap()
+            .contains("100% of the step's 8 devices"),
+        "{waiting}"
+    );
+    r.report_all(&r.taken_in().await, FlagState::Confirmed)
+        .await;
+    r.pass(LOOK).await;
+    let done = r.schedule().await;
+    assert_eq!(done["state"], "done");
+    assert_eq!(done["reason"], "every step is done");
+    assert_eq!(r.setting().await, "100%");
+}
+
+#[tokio::test]
+async fn the_wait_alone_moves_nothing_and_neither_does_a_share_that_is_not_there() {
+    let r = rollout().await;
+    r.start(&[(50, 60), (100, 0)], 75, None).await;
+    let taken = r.taken_in().await;
+    // The wait is long over, and none of the devices has confirmed.
+    for _ in 0..10 {
+        r.pass(MINUTE).await;
+    }
+    assert_eq!(r.setting().await, "50%");
+    let waiting = r.schedule().await;
+    assert_eq!(waiting["state"], "running");
+    assert!(
+        waiting["waiting"].as_str().unwrap().starts_with(&format!(
+            "waiting for 75% of the step's {} devices",
+            taken.len()
+        )),
+        "{waiting}"
+    );
+
+    // A share short of 75% moves nothing, and the share does.
+    let needed = (taken.len() * 75).div_ceil(100);
+    r.report_all(&taken[..needed - 1], FlagState::Confirmed)
+        .await;
+    r.pass(LOOK).await;
+    assert_eq!(r.setting().await, "50%");
+    r.report_all(&taken[..needed], FlagState::Confirmed).await;
+    r.pass(LOOK).await;
+    assert_eq!(r.setting().await, "100%");
+}
+
+#[tokio::test]
+async fn a_step_is_a_change_of_the_plugin_in_the_change_log_and_the_start_is_the_operators() {
+    let r = rollout().await;
+    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    r.pass(LOOK).await;
+    assert_eq!(r.setting().await, "100%");
+
+    let log = r.install.log("/v1/change-log").await;
+    let made: Vec<_> = log
+        .iter()
+        .filter(|(_, _, action, _)| matches!(action.as_str(), "set_setting" | "plugin_action"))
+        .map(|(by, kind, action, detail)| {
+            (
+                by.as_str(),
+                kind.as_str(),
+                action.as_str(),
+                detail["value"].as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        made,
+        [
+            ("rollout-schedules", "plugin", "set_setting", Some("50%")),
+            ("oli", "key", "plugin_action", None),
+            ("rollout-schedules", "plugin", "set_setting", Some("100%")),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_group_gets_its_own_schedule_beside_the_one_for_all_devices() {
+    let r = rollout().await;
+    r.install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+    r.install
+        .ok(
+            Method::PUT,
+            "/v1/groups/beta/devices",
+            Some(json!({"devices": ["d1", "d2"]})),
+        )
+        .await;
+    r.start(&[(100, 0)], 100, None).await;
+    let group = json!({"flag": FLAG, "group": "beta",
+                       "steps": [{"percent": 100, "wait_seconds": 0}], "confirmed_percent": 100});
+    r.ok("start", group).await;
+
+    let listed = r.ok("list", json!({})).await;
+    assert_eq!(listed["schedules"].as_array().unwrap().len(), 2);
+    let flags = r.install.ok(Method::GET, "/v1/flags", None).await;
+    let settings = &flags["flags"][0]["settings"];
+    assert_eq!(settings["all_devices"], "100%");
+    assert_eq!(settings["groups"]["beta"], "100%");
+}
+
+#[tokio::test]
+async fn two_schedules_on_one_flag_each_take_their_steps_and_never_pause_each_other() {
+    let r = rollout().await;
+    r.install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+    r.install
+        .ok(
+            Method::PUT,
+            "/v1/groups/beta/devices",
+            Some(json!({"devices": ["d1", "d2"]})),
+        )
+        .await;
+    let steps = |percents: &[u64]| -> Vec<Value> {
+        percents
+            .iter()
+            .map(|percent| json!({"percent": percent, "wait_seconds": 0}))
+            .collect()
+    };
+    let all = json!({"flag": FLAG, "steps": steps(&[10, 20, 30]), "confirmed_percent": 0});
+    let group = json!({"flag": FLAG, "group": "beta", "steps": steps(&[40, 60, 80]),
+                       "confirmed_percent": 0});
+    r.ok("start", all).await;
+    r.ok("start", group).await;
+
+    for _ in 0..3 {
+        r.pass(LOOK).await;
+    }
+
+    let listed = r.ok("list", json!({})).await;
+    for schedule in listed["schedules"].as_array().unwrap() {
+        assert_eq!(schedule["state"], "done", "{listed}");
+        assert_eq!(schedule["step"], 3, "{listed}");
+    }
+    let flags = r.install.ok(Method::GET, "/v1/flags", None).await;
+    let settings = &flags["flags"][0]["settings"];
+    assert_eq!(settings["all_devices"], "30%");
+    assert_eq!(settings["groups"]["beta"], "80%");
+}
+
+#[tokio::test]
+async fn a_change_made_while_two_schedules_run_still_pauses_both() {
+    let r = rollout().await;
+    r.install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+    let steps = json!([{"percent": 10, "wait_seconds": 0}, {"percent": 20, "wait_seconds": 0}]);
+    r.ok(
+        "start",
+        json!({"flag": FLAG, "steps": steps, "confirmed_percent": 0}),
+    )
+    .await;
+    r.ok(
+        "start",
+        json!({"flag": FLAG, "group": "beta", "steps": steps, "confirmed_percent": 0}),
+    )
+    .await;
+    // The plugin is not told of this change, so only the check of the flag can find it.
+    let mut no_events = grant();
+    no_events["events"] = json!([]);
+    r.install.grant("rollout-schedules", no_events).await;
+    put(
+        &r,
+        &r.install.root.clone(),
+        &format!("/v1/flags/{FLAG}/settings/devices/d1"),
+        json!({"value": "on"}),
+    )
+    .await;
+
+    r.pass(LOOK).await;
+
+    let listed = r.ok("list", json!({})).await;
+    for schedule in listed["schedules"].as_array().unwrap() {
+        assert_eq!(schedule["state"], "paused", "{listed}");
+    }
+}
+
+#[tokio::test]
+async fn a_key_limited_to_groups_lists_only_the_schedules_of_its_groups() {
+    let r = rollout().await;
+    for group in ["beta", "gamma"] {
+        r.install
+            .ok(Method::POST, "/v1/groups", Some(json!({"name": group})))
+            .await;
+    }
+    let steps = json!([{"percent": 10, "wait_seconds": 0}]);
+    r.ok(
+        "start",
+        json!({"flag": FLAG, "steps": steps, "confirmed_percent": 0}),
+    )
+    .await;
+    for group in ["beta", "gamma"] {
+        r.ok(
+            "start",
+            json!({"flag": FLAG, "group": group, "steps": steps, "confirmed_percent": 0}),
+        )
+        .await;
+    }
+    let beta = key(&r.install, "bea", "operator", Some(&["beta"])).await;
+
+    let (status, limited) = r.act(&beta, "list", json!({})).await;
+    let (_, everything) = r.act(&r.operator, "list", json!({})).await;
+
+    assert_eq!(status, StatusCode::OK);
+    let groups: Vec<&Value> = limited["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|schedule| &schedule["group"])
+        .collect();
+    assert_eq!(groups, [&json!("beta")], "{limited}");
+    assert_eq!(everything["schedules"].as_array().unwrap().len(), 3);
+}
+
+// Pausing on reverts: IOF-212.
+
+#[tokio::test]
+async fn a_schedule_pauses_when_reverts_pass_its_limit_and_not_before() {
+    let r = rollout().await;
+    r.start(&[(50, 0), (100, 0)], 100, Some(1)).await;
+    let taken = r.taken_in().await;
+    assert!(taken.len() >= 3, "{taken:?}");
+
+    // At the limit: not past it.
+    r.report_all(&taken[..1], FlagState::Reverted).await;
+    r.pass(LOOK).await;
+    assert_eq!(r.state().await, "running");
+    r.report_all(&taken[1..2], FlagState::Reverted).await;
+    r.pass(LOOK).await;
+
+    let paused = r.schedule().await;
+    assert_eq!(paused["state"], "paused");
+    assert!(
+        paused["reason"]
+            .as_str()
+            .unwrap()
+            .contains("reverted the flag, past the limit of 1"),
+        "{paused}"
+    );
+    assert_eq!(r.setting().await, "50%");
+    // A paused schedule takes no step, however long it waits and whoever confirms.
+    r.report_all(&taken[2..], FlagState::Confirmed).await;
+    r.pass(10 * MINUTE).await;
+    assert_eq!(r.setting().await, "50%");
+}
+
+#[tokio::test]
+async fn a_schedule_with_no_limit_never_pauses_itself_on_reverts() {
+    let r = rollout().await;
+    r.start(&[(50, 0), (100, 0)], 100, None).await;
+    let taken = r.taken_in().await;
+
+    r.report_all(&taken, FlagState::Reverted).await;
+    for _ in 0..5 {
+        r.pass(MINUTE).await;
+    }
+
+    let waiting = r.schedule().await;
+    assert_eq!(waiting["state"], "running", "{waiting}");
+    assert_eq!(r.setting().await, "50%");
+}
+
+// Pause, resume and stop: IOF-213.
+
+#[tokio::test]
+async fn an_operator_pauses_resumes_and_stops_a_schedule() {
+    let r = rollout().await;
+    r.start(&[(50, 0), (100, 0)], 0, None).await;
+
+    let paused = r.on_flag("pause").await;
+    assert_eq!(paused["state"], "paused");
+    assert_eq!(paused["reason"], "paused by oli");
+    r.pass(10 * MINUTE).await;
+    assert_eq!(r.setting().await, "50%");
+
+    let resumed = r.on_flag("resume").await;
+    assert_eq!(resumed["state"], "running");
+    r.pass(LOOK).await;
+    assert_eq!(r.setting().await, "100%");
+
+    // Stopped for good: a stopped schedule can't be resumed or paused, only replaced.
+    let stopped = r.on_flag("stop").await;
+    assert_eq!(stopped["state"], "stopped");
+    assert_eq!(stopped["reason"], "stopped by oli");
+    for action in ["pause", "resume", "stop"] {
+        let (status, answer) = r.act(&r.operator, action, json!({"flag": FLAG})).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{action}: {answer}");
+        assert!(
+            answer["error"]
+                .as_str()
+                .unwrap()
+                .contains("the schedule is over")
+        );
+    }
+    r.start(&[(10, 0)], 0, None).await;
+    r.pass(10 * MINUTE).await;
+    assert_eq!(r.setting().await, "10%");
+}
+
+#[tokio::test]
+async fn a_schedule_that_does_not_exist_or_runs_already_is_refused() {
+    let r = rollout().await;
+    let (status, answer) = r.act(&r.operator, "pause", json!({"flag": FLAG})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("there is no schedule")
+    );
+
+    r.start(&[(10, 60)], 100, None).await;
+    let body = json!({"flag": FLAG, "steps": [{"percent": 20, "wait_seconds": 1}],
+                      "confirmed_percent": 1});
+    let (status, answer) = r.act(&r.operator, "start", body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("already has a schedule")
+    );
+    assert_eq!(r.setting().await, "10%");
+}
+
+#[tokio::test]
+async fn a_schedule_is_refused_what_is_not_a_schedule() {
+    let r = rollout().await;
+    let step = |percent: u64| json!({"percent": percent, "wait_seconds": 1});
+    for (body, why) in [
+        (
+            json!({"flag": FLAG, "steps": [], "confirmed_percent": 1}),
+            "at least one step",
+        ),
+        (
+            json!({"flag": FLAG, "steps": [step(101)], "confirmed_percent": 1}),
+            "0 to 100",
+        ),
+        (
+            json!({"flag": FLAG, "steps": [step(5)], "confirmed_percent": 101}),
+            "0 to 100",
+        ),
+        // Nothing has a default: the share is asked for.
+        (
+            json!({"flag": FLAG, "steps": [step(5)]}),
+            "confirmed_percent",
+        ),
+        (
+            json!({"flag": FLAG, "steps": [step(5)], "confirmed_percent": 1, "more": 1}),
+            "more",
+        ),
+    ] {
+        let (status, answer) = r.act(&r.operator, "start", body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert!(answer["error"].as_str().unwrap().contains(why), "{answer}");
+    }
+    assert_eq!(r.setting().await, Value::Null);
+}
+
+// A kill: IOF-214.
+
+#[tokio::test]
+async fn a_kill_stops_a_schedule_for_good() {
+    let r = rollout().await;
+    r.start(&[(50, 0), (100, 0)], 0, None).await;
+
+    r.install
+        .ok(Method::PUT, &format!("/v1/flags/{FLAG}/kill"), None)
+        .await;
+    r.install.plugins.run_due().await;
+    let stopped = r.schedule().await;
+    assert_eq!(stopped["state"], "stopped");
+    assert!(
+        stopped["reason"]
+            .as_str()
+            .unwrap()
+            .contains("killed by root"),
+        "{stopped}"
+    );
+
+    // Lifting the kill does not start it again, and no later step runs.
+    r.install
+        .ok(Method::DELETE, &format!("/v1/flags/{FLAG}/kill"), None)
+        .await;
+    r.pass(10 * MINUTE).await;
+    assert_eq!(r.state().await, "stopped");
+    assert_eq!(r.setting().await, Value::Null);
+    let (status, _) = r.act(&r.operator, "resume", json!({"flag": FLAG})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
+async fn a_kill_while_the_plugin_was_off_is_found_when_it_is_on_again() {
+    let r = rollout().await;
+    r.start(&[(50, 0), (100, 0)], 0, None).await;
+
+    r.install.enable("rollout-schedules", false).await;
+    r.install
+        .ok(Method::PUT, &format!("/v1/flags/{FLAG}/kill"), None)
+        .await;
+    r.install.enable("rollout-schedules", true).await;
+    r.pass(LOOK).await;
+
+    assert_eq!(r.state().await, "stopped");
+    assert_eq!(r.setting().await, "50%");
+}
+
+#[tokio::test]
+async fn deleting_the_flag_stops_its_schedule() {
+    let r = rollout().await;
+    r.start(&[(50, 60)], 0, None).await;
+
+    r.install
+        .ok(Method::DELETE, &format!("/v1/flags/{FLAG}"), None)
+        .await;
+    r.install.plugins.run_due().await;
+
+    assert_eq!(r.state().await, "stopped");
+}
+
+// A change the schedule did not make: IOF-235.
+
+async fn put(r: &Rollout, token: &str, path: &str, body: Value) {
+    let (status, answer) = r
+        .install
+        .call(token, "default", Method::PUT, path, Some(body))
+        .await;
+    assert!(status.is_success(), "{path}: {status} {answer}");
+}
+
+#[tokio::test]
+async fn any_change_to_the_flag_the_schedule_did_not_make_pauses_it_until_a_resume() {
+    let r = rollout().await;
+    r.install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+    let other = key(&r.install, "otto", "admin", None).await;
+    let root = r.install.root.clone();
+    let settings = format!("/v1/flags/{FLAG}/settings");
+    let cases: Vec<(&str, String, String, Value)> = vec![
+        (
+            "rolling it back",
+            root.clone(),
+            format!("{settings}/all"),
+            json!({"value": "off"}),
+        ),
+        (
+            "lowering the percentage",
+            root.clone(),
+            format!("{settings}/all"),
+            json!({"value": "5%"}),
+        ),
+        (
+            "a group's setting",
+            other.clone(),
+            format!("{settings}/groups/beta"),
+            json!({"value": "on"}),
+        ),
+        (
+            "a device's setting",
+            other.clone(),
+            format!("{settings}/devices/d1"),
+            json!({"value": "on"}),
+        ),
+        (
+            "the limits",
+            root.clone(),
+            format!("/v1/flags/{FLAG}/limits"),
+            json!({"firmware": [{"exact": "1.0.0"}], "hardware": []}),
+        ),
+    ];
+
+    for (what, token, path, body) in cases {
+        r.start(&[(50, 0), (100, 0)], 0, None).await;
+        put(&r, &token, &path, body).await;
+        r.install.plugins.run_due().await;
+        let paused = r.schedule().await;
+        assert_eq!(paused["state"], "paused", "{what}: {paused}");
+        // No later step runs until an explicit resume.
+        let held = r.setting().await;
+        r.pass(10 * MINUTE).await;
+        assert_eq!(r.setting().await, held, "{what}");
+        assert_eq!(r.state().await, "paused", "{what}");
+        r.on_flag("stop").await;
+    }
+}
+
+#[tokio::test]
+async fn a_schedule_never_undoes_a_rollback_and_a_resume_sets_nothing() {
+    let r = rollout().await;
+    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    put(
+        &r,
+        &r.install.root.clone(),
+        &format!("/v1/flags/{FLAG}/settings/all"),
+        json!({"value": "off"}),
+    )
+    .await;
+    r.install.plugins.run_due().await;
+    assert_eq!(r.state().await, "paused");
+    assert_eq!(r.setting().await, "off");
+
+    let resumed = r.on_flag("resume").await;
+
+    assert_eq!(resumed["state"], "running");
+    assert_eq!(r.setting().await, "off");
+    // The next step is the schedule's own, once the resumed schedule has waited its time.
+    r.pass(LOOK).await;
+    assert_eq!(r.setting().await, "100%");
+}
+
+#[tokio::test]
+async fn a_change_by_another_plugin_pauses_a_schedule_too() {
+    let r = rollout().await;
+    let probe = json!({
+        "projects": ["default"], "role": "admin", "clock": true, "storage_bytes": 65536,
+    });
+    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    let command =
+        format!("call default PUT /v1/flags/{FLAG}/settings/devices/d1 {{\"value\":\"off\"}}");
+    r.install
+        .probe("other", probe, json!({"on_start": command}))
+        .await;
+
+    r.install.plugins.run_due().await;
+    r.install.plugins.run_due().await;
+
+    let paused = r.schedule().await;
+    assert_eq!(paused["state"], "paused", "{paused}");
+    assert!(
+        paused["reason"]
+            .as_str()
+            .unwrap()
+            .contains("other changed the flag")
+    );
+}
+
+#[tokio::test]
+async fn a_change_is_found_without_the_events_too() {
+    let mut no_events = grant();
+    no_events["events"] = json!([]);
+    let r = rollout_with(no_events).await;
+    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    put(
+        &r,
+        &r.install.root.clone(),
+        &format!("/v1/flags/{FLAG}/settings/all"),
+        json!({"value": "5%"}),
+    )
+    .await;
+
+    r.pass(LOOK).await;
+
+    assert_eq!(r.state().await, "paused");
+    assert_eq!(r.setting().await, "5%");
+}
+
+// A restart, and a plugin that is off: IOF-208, IOF-209.
+
+#[tokio::test]
+async fn a_schedule_goes_on_after_the_server_restarts() {
+    let r = rollout().await;
+    r.start(&[(50, 60), (100, 0)], 100, None).await;
+    let taken = r.taken_in().await;
+    r.report_all(&taken, FlagState::Confirmed).await;
+    r.pass(30_000).await;
+
+    let again = Rollout {
+        install: r.install.restarted().await,
+        operator: r.operator.clone(),
+    };
+    assert_eq!(again.schedule().await["step"], 1);
+    again.pass(30_000).await;
+
+    assert_eq!(again.setting().await, "100%");
+    assert_eq!(again.schedule().await["step"], 2);
+}
+
+#[tokio::test]
+async fn a_schedule_waits_while_the_plugin_is_off_and_goes_on_when_it_is_on() {
+    let r = rollout().await;
+    r.start(&[(50, 60), (100, 0)], 0, None).await;
+
+    r.install.enable("rollout-schedules", false).await;
+    r.pass(10 * MINUTE).await;
+    assert_eq!(r.setting().await, "50%");
+    // With the plugin off nothing of it answers.
+    let (status, _) = r.act(&r.operator, "list", json!({})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    r.install.enable("rollout-schedules", true).await;
+    r.install.plugins.run_due().await;
+    assert_eq!(r.setting().await, "100%");
+}
+
+#[tokio::test]
+async fn nothing_of_schedules_is_there_until_the_plugin_is_installed_and_on() {
+    let install = Install::new().await;
+    let operator = key(&install, "oli", "operator", None).await;
+    let path = "/v1/plugins/rollout-schedules/actions/list";
+
+    let (status, _) = install
+        .call(&operator, "default", Method::POST, path, Some(json!({})))
+        .await;
+
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let listed = install.ok(Method::GET, "/v1/plugins", None).await;
+    assert_eq!(listed["plugins"], json!([]));
+}
+
+// Hooks and permissions: IOF-215, IOF-236.
+
+async fn hook_that(install: &Install, answer: Value) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+        .mount(&server)
+        .await;
+    let body = json!({"url": server.uri(), "timeout_ms": 5000, "on_no_answer": "deny"});
+    install
+        .ok(Method::POST, "/v1/decision-hooks", Some(body))
+        .await;
+    server
+}
+
+#[tokio::test]
+async fn a_step_that_a_decision_hook_denies_does_not_take_effect_and_pauses_the_schedule() {
+    let r = rollout().await;
+    let hook = hook_that(&r.install, json!({"allow": true})).await;
+    r.start(&[(10, 0), (50, 0)], 0, None).await;
+    assert_eq!(r.setting().await, "10%");
+
+    hook.reset().await;
+    Mock::given(matchers::method("POST"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_body_json(json!({"allow": false, "reason": "release freeze"})),
+        )
+        .mount(&hook)
+        .await;
+    r.pass(LOOK).await;
+
+    assert_eq!(r.setting().await, "10%");
+    let paused = r.schedule().await;
+    assert_eq!(paused["state"], "paused");
+    let reason = paused["reason"].as_str().unwrap();
+    assert!(
+        reason.contains("the step to 50% was refused") && reason.contains("release freeze"),
+        "{reason}"
+    );
+}
+
+#[tokio::test]
+async fn a_first_step_that_a_decision_hook_denies_starts_no_schedule() {
+    let r = rollout().await;
+    hook_that(
+        &r.install,
+        json!({"allow": false, "reason": "release freeze"}),
+    )
+    .await;
+
+    let body = json!({"flag": FLAG, "steps": [{"percent": 10, "wait_seconds": 0}],
+                      "confirmed_percent": 0});
+    let (status, answer) = r.act(&r.operator, "start", body).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert!(
+        answer["error"].as_str().unwrap().contains("release freeze"),
+        "{answer}"
+    );
+    assert_eq!(r.ok("list", json!({})).await, json!({"schedules": []}));
+    assert_eq!(r.setting().await, Value::Null);
+}
+
+#[tokio::test]
+async fn managing_a_schedule_needs_what_setting_the_flag_needs_with_the_same_limits() {
+    let r = rollout().await;
+    r.install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+    let viewer = key(&r.install, "eve", "viewer", None).await;
+    let beta = key(&r.install, "bea", "operator", Some(&["beta"])).await;
+    let own = r
+        .install
+        .ok(
+            Method::POST,
+            "/v1/keys",
+            Some(
+                json!({"name": "owen", "kind": "operator", "role": "operator", "own_flags": true}),
+            ),
+        )
+        .await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let all = json!({"flag": FLAG, "steps": [{"percent": 10, "wait_seconds": 0}],
+                     "confirmed_percent": 0});
+    let group = json!({"flag": FLAG, "group": "beta", "steps": [{"percent": 10, "wait_seconds": 0}],
+                       "confirmed_percent": 0});
+
+    // A viewer reads the schedules and manages none, and a connector does neither.
+    for action in ["start", "pause", "resume", "stop"] {
+        let (status, answer) = r.act(&viewer, action, all.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{action}: {answer}");
+    }
+    let (status, _) = r.act(&viewer, "list", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = r.act(&r.install.connector, "list", json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // A key limited to a group has the group's schedule and not the one for all devices.
+    let (status, answer) = r.act(&beta, "start", all.clone()).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("not limited to groups")
+    );
+    let (status, answer) = r.act(&beta, "start", group.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let (status, _) = r
+        .act(&beta, "pause", json!({"flag": FLAG, "group": "beta"}))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    // A key limited to its own flags has none here.
+    let (status, answer) = r.act(&own, "start", all).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(answer["error"].as_str().unwrap().contains(FLAG));
+    assert_eq!(r.setting().await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_plugin_without_the_role_for_a_step_pauses_instead_of_changing_anything() {
+    let mut viewer = grant();
+    viewer["role"] = json!("viewer");
+    let r = rollout_with(viewer).await;
+
+    let body = json!({"flag": FLAG, "steps": [{"percent": 10, "wait_seconds": 0}],
+                      "confirmed_percent": 0});
+    let (status, answer) = r.act(&r.operator, "start", body).await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(
+        answer["error"].as_str().unwrap().contains("flags.set-all"),
+        "{answer}"
+    );
+    assert_eq!(r.setting().await, Value::Null);
+}
+
+// Settings and status, and events.
+
+#[tokio::test]
+async fn each_schedules_step_and_why_it_waits_are_in_the_plugins_status() {
+    let r = rollout().await;
+    r.start(&[(50, 3600), (100, 0)], 90, None).await;
+    r.pass(LOOK).await;
+
+    let shown = r.install.show("rollout-schedules").await;
+    assert_eq!(shown["state"], "running");
+    let status = shown["status"].as_array().unwrap();
+    assert_eq!(
+        status[0],
+        json!({"label": "schedules", "value": "1 running, 0 paused, 0 stopped, 0 done"})
+    );
+    assert_eq!(status[1]["label"], "default: new_ui for all devices");
+    let value = status[1]["value"].as_str().unwrap();
+    assert!(
+        value.starts_with("running, step 1 of 2 (50%), waiting out the step's wait of 3600 s"),
+        "{value}"
+    );
+}
+
+#[tokio::test]
+async fn a_schedule_tells_of_its_steps_pauses_and_stops_as_events() {
+    let r = rollout().await;
+    let listener = json!({"projects": ["default"], "events": ["plugin"], "storage_bytes": 65536});
+    r.install.probe("listener", listener, json!({})).await;
+    r.start(&[(50, 0), (100, 0)], 0, None).await;
+    r.pass(LOOK).await;
+    r.on_flag("pause").await;
+    r.on_flag("resume").await;
+    r.on_flag("stop").await;
+    r.install.plugins.run_due().await;
+
+    let heard = r.install.status("listener", "events").await.unwrap();
+    let types: Vec<&str> = heard
+        .lines()
+        .map(|line| line.split(' ').next().unwrap())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "plugin.rollout-schedules.started",
+            "plugin.rollout-schedules.step",
+            "plugin.rollout-schedules.paused",
+            "plugin.rollout-schedules.resumed",
+            "plugin.rollout-schedules.stopped",
+        ]
+    );
+    assert!(
+        heard.lines().nth(1).unwrap().contains("\"percent\":100"),
+        "{heard}"
+    );
+}

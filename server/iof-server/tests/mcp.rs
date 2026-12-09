@@ -20,6 +20,9 @@ use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
 use iof_server::{api, database, keys};
 
+#[path = "support/component.rs"]
+mod support;
+
 type Client = RunningService<RoleClient, ()>;
 
 struct Server {
@@ -626,10 +629,112 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     )
     .await;
     run("removePlugin", json!({"name": "p"})).await;
+    // A plugin that makes no change of its own, asked for an action that is a change.
+    let mut probe = json!({"memory_bytes": 33_554_432, "call_timeout_ms": 60_000});
+    probe["name"] = json!("q");
+    probe["component"] = json!(base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        support::component("probe"),
+    ));
+    run("installPlugin", json!({"body": probe})).await;
+    run(
+        "setPluginGrant",
+        json!({"name": "q", "body": {"projects": ["default"]}}),
+    )
+    .await;
+    run(
+        "setPluginEnabled",
+        json!({"name": "q", "body": {"enabled": true}}),
+    )
+    .await;
+    run("createFlag", json!({"body": {"name": "g2"}})).await;
+    run(
+        "actPlugin",
+        json!({"name": "q", "action": "change", "body": {"flag": "g2"}}),
+    )
+    .await;
     run("createProject", json!({"body": {"name": "sensor"}})).await;
     run("listProjects", json!({})).await;
     run("changeLog", json!({})).await;
     run("installChangeLog", json!({})).await;
 
     assert_eq!(called, operations());
+}
+
+#[tokio::test]
+async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
+    let server = Server::start().await;
+    let mut connection = server.pool.acquire().await.unwrap();
+    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
+        .await
+        .unwrap();
+    drop(connection);
+    let client = server.connect(&root, None).await;
+    let component = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        support::component("rollout_schedules"),
+    );
+    let installed = json!({
+        "name": "rollout-schedules", "component": component,
+        "memory_bytes": 33_554_432, "call_timeout_ms": 60_000,
+    });
+    done(&client, "installPlugin", json!({"body": installed})).await;
+    let grant = json!({
+        "projects": ["default"], "role": "operator", "clock": true, "storage_bytes": 1_048_576,
+        "events": ["flag.setting_set", "flag.limits_set", "flag.killed", "flag.kill_lifted"],
+    });
+    let name = "rollout-schedules";
+    done(
+        &client,
+        "setPluginGrant",
+        json!({"name": name, "body": grant}),
+    )
+    .await;
+    done(
+        &client,
+        "setPluginEnabled",
+        json!({"name": name, "body": {"enabled": true}}),
+    )
+    .await;
+    done(&client, "createFlag", json!({"body": {"name": "radio"}})).await;
+    let clock: iof_server::api::Clock = Arc::new(|| {
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_millis() as i64
+    });
+    let plugins = iof_server::plugins::Plugins::new(
+        server.pool.clone(),
+        clock,
+        iof_server::plugins::Options::default(),
+    );
+    plugins.run_due().await;
+    let steps = json!([{"percent": 10, "wait_seconds": 3600}, {"percent": 50, "wait_seconds": 0}]);
+    let start = json!({"flag": "radio", "steps": steps, "confirmed_percent": 100});
+    let act =
+        |action: &'static str, body: Value| json!({"name": name, "action": action, "body": body});
+    done(&client, "actPlugin", act("start", start)).await;
+    let state = async || {
+        let listed = done(&client, "actPlugin", act("list", json!({}))).await;
+        listed["schedules"][0].clone()
+    };
+    assert_eq!(state().await["state"], "running");
+
+    done(
+        &client,
+        "setAllDevices",
+        json!({"name": "radio", "body": {"value": "off"}}),
+    )
+    .await;
+    plugins.run_due().await;
+
+    let paused = state().await;
+    assert_eq!(paused["state"], "paused", "{paused}");
+    assert!(
+        paused["reason"]
+            .as_str()
+            .unwrap()
+            .contains("root changed the flag"),
+        "{paused}"
+    );
 }

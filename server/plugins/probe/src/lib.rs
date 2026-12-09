@@ -7,7 +7,8 @@
 use std::cell::RefCell;
 
 use iof_plugin::{
-    Decision, Description, Event, Plugin, Setting, SettingKind, StatusLine, host, line, setting,
+    Access, Action, Decision, Description, Event, Plugin, Request, Setting, SettingKind,
+    StatusLine, host, line, setting,
 };
 
 struct Probe;
@@ -158,7 +159,41 @@ impl Plugin for Probe {
                 text("count", SettingKind::Number),
                 text("flag", SettingKind::Boolean),
             ],
+            actions: vec![
+                Action {
+                    name: "look".to_owned(),
+                    description: "Says who asked and what, for an operator who reads".to_owned(),
+                    needs: Access::Reading,
+                },
+                Action {
+                    name: "change".to_owned(),
+                    description: "Says who asked and what, for one who may set the flag".to_owned(),
+                    needs: Access::SettingAFlag,
+                },
+            ],
         }
+    }
+
+    /// Echoes the request, unless the body has `refuse`, which it refuses with, `crash`, or
+    /// `not_json`, which it answers with text that is not JSON.
+    fn act(request: Request) -> Result<String, String> {
+        if let Some(why) = request.body.get("refuse").and_then(|why| why.as_str()) {
+            return Err(why.to_owned());
+        }
+        if request.body.get("crash").is_some() {
+            panic!("asked to crash");
+        }
+        if request.body.get("not_json").is_some() {
+            return Ok("this is not JSON".to_owned());
+        }
+        Ok(serde_json::json!({
+            "action": request.action,
+            "project": request.project,
+            "by": request.by,
+            "by_kind": request.by_kind,
+            "body": request.body,
+        })
+        .to_string())
     }
 
     fn start() -> Result<(), String> {

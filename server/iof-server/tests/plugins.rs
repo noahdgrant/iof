@@ -1316,3 +1316,238 @@ async fn a_plugin_that_fails_on_a_timer_is_shown_failed() {
     let reason = shown["failure"]["reason"].as_str().unwrap();
     assert!(reason.contains("late"), "{reason}");
 }
+
+// Actions: what an operator asks of a plugin, held to what the action needs (IOF-236).
+
+/// A key of the default project with this role, limited to `groups` if given.
+async fn key(install: &Install, name: &str, role: &str, groups: Option<&[&str]>) -> String {
+    let mut body = json!({"name": name, "kind": "operator", "role": role});
+    if let Some(groups) = groups {
+        body["groups"] = json!(groups);
+    }
+    let made = install.ok(Method::POST, "/v1/keys", Some(body)).await;
+    made["key"].as_str().unwrap().to_owned()
+}
+
+async fn act(
+    install: &Install,
+    token: &str,
+    project: &str,
+    action: &str,
+    body: Value,
+) -> (StatusCode, Value) {
+    let path = format!("/v1/plugins/watch/actions/{action}");
+    install
+        .call(token, project, Method::POST, &path, Some(body))
+        .await
+}
+
+/// The probe as `watch`, granted the default project and on.
+async fn watching(install: &Install) {
+    install.probe("watch", granted("viewer"), json!({})).await;
+    install.flag("radio").await;
+    install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+}
+
+#[tokio::test]
+async fn an_action_is_described_and_answered_for_an_operator_the_project_lets_in() {
+    let install = Install::new().await;
+    watching(&install).await;
+    let viewer = key(&install, "eve", "viewer", None).await;
+
+    let shown = install.show("watch").await;
+    assert_eq!(
+        shown["actions"],
+        json!([
+            {"name": "look", "description": "Says who asked and what, for an operator who reads",
+             "needs": "reading"},
+            {"name": "change",
+             "description": "Says who asked and what, for one who may set the flag",
+             "needs": "setting_a_flag"},
+        ])
+    );
+    let (status, answer) = act(&install, &viewer, "default", "look", json!({"n": 1})).await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        answer,
+        json!({"action": "look", "project": "default", "by": "eve", "by_kind": "key",
+               "body": {"n": 1}})
+    );
+}
+
+#[tokio::test]
+async fn an_action_is_refused_to_a_caller_without_what_it_needs() {
+    let install = Install::new().await;
+    watching(&install).await;
+    let viewer = key(&install, "eve", "viewer", None).await;
+    let beta = key(&install, "bea", "operator", Some(&["beta"])).await;
+    let operator = key(&install, "oli", "operator", None).await;
+    let change = |flag: &str, group: Option<&str>| json!({"flag": flag, "group": group});
+
+    // A viewer reads and sets nothing.
+    let (status, answer) = act(
+        &install,
+        &viewer,
+        "default",
+        "change",
+        change("radio", None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(answer["error"].as_str().unwrap().contains("flags.set"));
+    // Reaching all devices needs no limit to groups, and a group needs to be one of the key's.
+    let (status, answer) = act(&install, &beta, "default", "change", change("radio", None)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    let (status, _) = act(
+        &install,
+        &beta,
+        "default",
+        "change",
+        change("radio", Some("beta")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    // A connector's key has no role.
+    let (status, _) = act(&install, &install.connector, "default", "look", json!({})).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // Nothing missing: a flag, a group, or the flag's name.
+    for (body, expected) in [
+        (change("nope", None), StatusCode::NOT_FOUND),
+        (change("radio", Some("nope")), StatusCode::NOT_FOUND),
+        (json!({}), StatusCode::BAD_REQUEST),
+        (
+            json!({"flag": "radio", "group": 3}),
+            StatusCode::BAD_REQUEST,
+        ),
+    ] {
+        let (status, answer) = act(&install, &operator, "default", "change", body).await;
+        assert_eq!(status, expected, "{answer}");
+    }
+    // Only the action that sets a flag is in the change log, under the operator's name.
+    let (status, _) = act(
+        &install,
+        &operator,
+        "default",
+        "change",
+        change("radio", None),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let log = install.log("/v1/change-log").await;
+    let acted: Vec<_> = log
+        .iter()
+        .filter(|(_, _, action, _)| action == "plugin_action")
+        .map(|(by, kind, _, detail)| (by.as_str(), kind.as_str(), detail.clone()))
+        .collect();
+    assert_eq!(
+        acted,
+        [
+            (
+                "bea",
+                "key",
+                json!({"plugin": "watch", "action": "change", "flag": "radio",
+                                  "group": "beta"})
+            ),
+            (
+                "oli",
+                "key",
+                json!({"plugin": "watch", "action": "change", "flag": "radio",
+                                  "group": null})
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn an_action_is_not_there_for_a_plugin_that_is_off_or_not_in_the_project() {
+    let install = Install::new().await;
+    watching(&install).await;
+    let operator = key(&install, "oli", "operator", None).await;
+
+    let (status, _) = act(&install, &operator, "default", "nope", json!({})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    // The project header names a project the plugin is not granted.
+    let (status, _) = act(&install, &install.root, "lab", "look", json!({})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    install.enable("watch", false).await;
+    let (status, _) = act(&install, &operator, "default", "look", json!({})).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = install
+        .call(
+            &operator,
+            "default",
+            Method::POST,
+            "/v1/plugins/none/actions/look",
+            Some(json!({})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_plugin_that_refuses_an_action_goes_on_and_one_that_crashes_is_stopped() {
+    let install = Install::new().await;
+    watching(&install).await;
+    install.plugins.run_due().await;
+    let operator = key(&install, "oli", "operator", None).await;
+
+    let (status, answer) = act(
+        &install,
+        &operator,
+        "default",
+        "look",
+        json!({"refuse": "no"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(answer["error"], "no");
+    assert_eq!(install.show("watch").await["state"], "running");
+
+    let (status, answer) = act(&install, &operator, "default", "look", json!({"crash": 1})).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    let shown = install.show("watch").await;
+    assert_eq!(shown["state"], "failed");
+    assert!(
+        shown["failure"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("asked to crash")
+    );
+    // Stopped, so it answers no more, and check-ins go on.
+    let (status, answer) = act(&install, &operator, "default", "look", json!({})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(answer["error"].as_str().unwrap().contains("has failed"));
+    install.check_in().await;
+}
+
+#[tokio::test]
+async fn an_answer_that_is_not_json_stops_the_plugin() {
+    let install = Install::new().await;
+    watching(&install).await;
+    install.plugins.run_due().await;
+    let operator = key(&install, "oli", "operator", None).await;
+
+    let (status, answer) = act(
+        &install,
+        &operator,
+        "default",
+        "look",
+        json!({"not_json": 1}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    let shown = install.show("watch").await;
+    assert_eq!(shown["state"], "failed");
+    assert!(
+        shown["failure"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("not JSON")
+    );
+    let (status, answer) = act(&install, &operator, "default", "look", json!({})).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert!(answer["error"].as_str().unwrap().contains("has failed"));
+}

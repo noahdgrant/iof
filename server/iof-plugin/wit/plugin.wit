@@ -1,10 +1,10 @@
-// The IoF plugin interface, version 0.1.0 (IOF-196). A plugin is a WebAssembly component
+// The IoF plugin interface, version 0.2.0 (IOF-196). A plugin is a WebAssembly component
 // of the world `plugin`. See docs/plugins.md and design/plugins/v1.md.
 //
 // The server makes a new instance for each call it makes, so nothing a plugin keeps in
 // memory lasts to the next: what must last goes in its storage.
 
-package iof:plugin@0.1.0;
+package iof:plugin@0.2.0;
 
 /// What the server offers a plugin. Each function is held to the plugin's grant, and one
 /// the grant does not cover answers `not-granted`.
@@ -86,9 +86,27 @@ world plugin {
         kind: setting-kind,
     }
 
+    /// What an operator must be allowed to do to call an action.
+    enum access {
+        /// Read devices in the project.
+        reading,
+        /// Set the flag the request's `flag` names, for the group its `group` names or for
+        /// every device without one: the access the routes that set a flag need.
+        setting-a-flag,
+    }
+
+    /// One thing the plugin does when an operator asks, through `POST
+    /// /v1/plugins/{name}/actions/{action}` in a project it is granted.
+    record action {
+        name: string,
+        description: string,
+        needs: access,
+    }
+
     record description {
         summary: string,
         settings: list<setting>,
+        actions: list<action>,
     }
 
     /// One line of what the plugin says about itself, such as `last event`.
@@ -119,6 +137,14 @@ world plugin {
     /// Asked of a plugin granted as a decision hook, before a change that can turn a flag
     /// on takes effect. `question` is the JSON a decision hook is sent. It may only read.
     export decide: func(question: string) -> result<decision, string>;
+
+    /// An operator asks for one of the plugin's actions. `request` is the JSON
+    /// `{"action", "project", "by", "by_kind", "groups", "body"}`, where `groups` is the list of
+    /// device groups the operator is limited to, or null, and `body` is the operator's
+    /// JSON, and the answer is the JSON the operator gets. The server has already held the
+    /// operator to the action's `needs`. An error is a refusal the operator is told of, and
+    /// does not stop the plugin.
+    export act: func(request: string) -> result<string, string>;
 
     /// What to show of the plugin. Asked after `start`, `on-event` and `on-timer`.
     export status: func() -> list<status-line>;

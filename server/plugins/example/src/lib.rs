@@ -82,6 +82,7 @@ impl Plugin for Example {
                     kind: SettingKind::Boolean,
                 },
             ],
+            actions: Vec::new(),
         }
     }
 

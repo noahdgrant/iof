@@ -18,4 +18,6 @@ iof_plugin::export!(Mine);
 
 Build it with `cargo build --release --target wasm32-wasip2` as a `cdylib`.
 
+A plugin may offer actions that operators call: list them in `Description::actions` and implement `Plugin::act`. The plugin guide says how.
+
 The interface itself is `wit/plugin.wit`, which a plugin in any language that builds to a WebAssembly component can use.

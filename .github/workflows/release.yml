@@ -178,6 +178,27 @@ jobs:
           docker build -t "$image" .
           docker push "$image"
 
+  # The plugins that ship with the server, which are not architecture-specific.
+  plugins:
+    name: Plugins
+    needs: [release-please, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+      - name: Build and attach the plugins
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: |
+          file="$(scripts/release-plugins.sh "${TAG#v}")"
+          gh release upload "$TAG" -R "$REPO" --clobber "$file" "$file.sha256"
+
   image:
     name: Image
     needs: [release-please, build]
@@ -331,7 +352,7 @@ jobs:
   # is.
   publish:
     name: Publish
-    needs: [release-please, crates, maven, esp-component]
+    needs: [release-please, plugins, crates, maven, esp-component]
     if: needs.release-please.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 5

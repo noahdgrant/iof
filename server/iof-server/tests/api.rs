@@ -1314,7 +1314,8 @@ fn documented() -> Vec<(Method, String)> {
             .replace("{device}", "d1")
             .replace("{id}", "1")
             .replace("{kind}", "key")
-            .replace("{on}", "device");
+            .replace("{on}", "device")
+            .replace("{action}", "start");
         for method in item.as_object().unwrap().keys() {
             operations.push((
                 method.to_uppercase().parse::<Method>().unwrap(),
@@ -1379,6 +1380,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "POST /v1/plugins",
             "DELETE /v1/plugins/new-radio",
             "GET /v1/plugins/new-radio",
+            "POST /v1/plugins/new-radio/actions/start",
             "PUT /v1/plugins/new-radio/enabled",
             "PUT /v1/plugins/new-radio/grant",
             "PUT /v1/plugins/new-radio/limits",
@@ -1609,6 +1611,13 @@ fn role_table() -> Vec<(
             "/v1/plugins/{name}",
             "/v1/plugins/p",
             None,
+            "",
+        ),
+        (
+            Method::POST,
+            "/v1/plugins/{name}/actions/{action}",
+            "/v1/plugins/p/actions/start",
+            Some(json!({})),
             "",
         ),
         (
@@ -2028,7 +2037,11 @@ async fn the_role_table_has_a_row_for_every_documented_route() {
 async fn each_route_allows_only_the_roles_and_groups_the_design_names() {
     let (fixture, tokens, target) = roles_fixture().await;
     let mut outcomes = Vec::new();
-    for (method, _, path, body, allows) in role_table() {
+    for (method, route, path, body, allows) in role_table() {
+        // What an action needs is what the plugin says it needs: tests/plugins.rs.
+        if route.contains("/actions/") {
+            continue;
+        }
         for (letter, caller) in CALLERS {
             // Each call gets its own copy, so an allowed change can't spoil the next call.
             let api = fixture.copy().await;
@@ -3053,6 +3066,9 @@ async fn a_custom_role_gets_exactly_its_permissions() {
         base.role("one", &[permission]).await;
         let (_, token) = base.key("one", json!({"role": "one"})).await;
         for (method, route, path, mut body, _) in role_table() {
+            if route.contains("/actions/") {
+                continue;
+            }
             // The keys and people the table hands out get the empty role, so that only
             // the route's own permission is in question.
             if let Some(role) = body.as_mut().and_then(|body| body.get_mut("role")) {
