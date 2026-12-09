@@ -4,6 +4,8 @@
 ^agent/(core|ports/posix|examples/serial)/
 ^agent/zcbor\.cmake$
 ^connectors/(python|serial)-example/
+^docs/assets/(logo-light|logo-dark)\.svg$
+^docs/assets/favicon\.ico$
 ^docs/quickstart\.md$
 ^protocol/
 ^samples/linux/serial/

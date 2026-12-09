@@ -20,6 +20,8 @@
 # against musl and the binaries are static.
 FROM rust:1.95.0-alpine3.22@sha256:064dfc925d68d1a63f4fd2871bd7dc6e6ea56692989a487185855d62885d90aa AS build
 WORKDIR /src/server
+# The web UI embeds the logo and favicon through the crate's assets link to docs/assets.
+COPY docs/assets/ /src/docs/assets/
 COPY server/ ./
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/server/target \

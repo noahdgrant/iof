@@ -615,7 +615,7 @@ async fn every_page_carries_the_headers_that_keep_it_safe() {
         assert_eq!(page.status, StatusCode::OK, "{path}");
         assert_eq!(
             page.headers[header::CONTENT_SECURITY_POLICY],
-            "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+            "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
             "{path}"
         );
         assert_eq!(page.headers[header::CACHE_CONTROL], "no-store", "{path}");
@@ -640,6 +640,26 @@ async fn the_stylesheet_is_served_from_the_binary() {
         "text/css; charset=utf-8"
     );
     assert!(style.body.contains("--primary"));
+}
+
+#[tokio::test]
+async fn the_logo_is_served_from_the_binary_in_both_themes() {
+    let ui = Ui::without_sign_in().await;
+
+    for (path, io_colour) in [
+        ("/ui/logo-light.svg", "#1c1d20"),
+        ("/ui/logo-dark.svg", "#d6d9de"),
+    ] {
+        let logo = ui.get(path, &[]).await;
+
+        assert_eq!(logo.status, StatusCode::OK, "{path}");
+        assert_eq!(
+            logo.headers[header::CONTENT_TYPE],
+            "image/svg+xml",
+            "{path}"
+        );
+        assert!(logo.body.contains(io_colour), "{path}");
+    }
 }
 
 #[tokio::test]

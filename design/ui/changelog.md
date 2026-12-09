@@ -4,6 +4,7 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-09 | 1.9 | The IoF logo in the top bar, following the theme switch, and the favicon, served from `docs/assets`; the colour tokens are the logo's, with a green primary. Draft, since version 1.8, which it builds on, is not yet approved. | Noah Grant |
 | 2026-12-09 | 1.8 | A restyle: a navigation shell, colour tokens with a dark theme the person chooses, and badges for states. Draft, since version 1.7, which it builds on, is not yet approved. | Noah Grant |
 | 2026-12-09 | 1.7 | A page for rollout schedules, offered only where the plugin is on, with forms to start, pause, resume and stop a schedule. Draft, since version 1.6, which it builds on, is not yet approved. | Noah Grant |
 | 2026-12-08 | 1.6 | Pages for plugins. Draft, since version 1.5, which it builds on, is not yet approved. | Noah Grant |
