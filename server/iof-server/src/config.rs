@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::keys::DEFAULT_PROJECT;
-use crate::plugins::Configured;
+use crate::plugins::{Configured, Maximum};
 use crate::projects;
 use crate::roles::Role;
 
@@ -51,6 +51,9 @@ pub struct Config {
     pub decision_hooks_allow_http: bool,
     /// The plugins each `[[plugins]]` entry installs, or brings up to it, at each start.
     pub plugins: Vec<Configured>,
+    /// The most memory and call time any plugin may be held to, from the
+    /// `[plugin_maximum]` table. IoF sets none.
+    pub plugin_maximum: Maximum,
 }
 
 /// The `[webhooks]` table. See "Turning it on" in `design/webhooks/v1.md`. The operator
@@ -75,6 +78,14 @@ pub struct Webhooks {
 struct DecisionHooksTable {
     #[serde(default)]
     allow_http: bool,
+}
+
+/// The `[plugin_maximum]` table as written.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct PluginMaximumTable {
+    memory_bytes: Option<NonZeroU64>,
+    call_timeout_ms: Option<NonZeroU64>,
 }
 
 /// The `[webhooks]` table as written.
@@ -198,6 +209,8 @@ struct File {
     decision_hooks: DecisionHooksTable,
     #[serde(default)]
     plugins: Vec<Configured>,
+    #[serde(default)]
+    plugin_maximum: PluginMaximumTable,
 }
 
 impl Config {
@@ -244,10 +257,16 @@ impl Config {
             }
         }
         let mut names = std::collections::BTreeSet::new();
-        if let Some(twice) = file.plugins.iter().find(|entry| !names.insert(&entry.name)) {
+        // An entry with no name is installed under the name its plugin declares, which is
+        // known when the file is read.
+        if let Some(twice) = file
+            .plugins
+            .iter()
+            .filter_map(|entry| entry.name.as_ref())
+            .find(|name| !names.insert(*name))
+        {
             return Err(format!(
-                "{path} has two [[plugins]] entries named \"{}\"",
-                twice.name
+                "{path} has two [[plugins]] entries named \"{twice}\""
             ));
         }
         Ok(Self {
@@ -277,6 +296,10 @@ impl Config {
             }),
             decision_hooks_allow_http: file.decision_hooks.allow_http,
             plugins: file.plugins,
+            plugin_maximum: Maximum {
+                memory_bytes: file.plugin_maximum.memory_bytes.map(NonZeroU64::get),
+                call_timeout_ms: file.plugin_maximum.call_timeout_ms.map(NonZeroU64::get),
+            },
         })
     }
 }

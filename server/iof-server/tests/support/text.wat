@@ -1,7 +1,7 @@
 ;; A plugin written by hand in WebAssembly text, from wit/plugin.wit alone: the second
 ;; language the interface is proven with (IOF-196). It has nothing of the Rust crate. It
-;; imports nothing, shows the status line `wat: ran`, denies every change and answers every
-;; action with `{}`.
+;; declares its needs in a custom section of its own, imports nothing, shows the status
+;; line `wat: ran`, denies every change and answers every action with `{}`.
 (component
   (core module $plugin
     (memory (export "memory") 2)
@@ -77,4 +77,6 @@
   (func (export "act") (param "request" string) (result (result string (error string)))
     (canon lift (core func $core "act") (memory $memory) (realloc $realloc)))
   (func (export "status") (result (list $status-line))
-    (canon lift (core func $core "status") (memory $memory))))
+    (canon lift (core func $core "status") (memory $memory)))
+  ;; What it needs, as the section "iof:plugin-needs" holds it.
+  (@custom "iof:plugin-needs" "{\"name\":\"example\",\"memory_bytes\":1048576,\"call_timeout_ms\":1000}"))

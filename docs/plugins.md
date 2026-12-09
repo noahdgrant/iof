@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin adds to what an IoF server does. It is a [WebAssembly component](https://component-model.bytecodealliance.org/) the server runs in a sandbox. This guide says what a plugin may do, then builds, installs and grants the example in [`server/plugins/example`](../server/plugins/example). The [plugins design](../design/plugins/v1.md) has the whole behaviour.
+A plugin adds to what an IoF server does. It is a [WebAssembly component](https://component-model.bytecodealliance.org/) the server runs in a sandbox. This guide says what a plugin may do, then builds, installs and grants the example in [`server/plugins/example`](../server/plugins/example). The [plugins design](../design/plugins/v1.2.md) has the whole behaviour.
 
 ## What a plugin may do
 
@@ -18,7 +18,7 @@ Only what an install admin grants it. A new plugin is off and has nothing.
 
 It has no files, environment variables or sockets of the machine. What it changes goes through the same checks and decision hooks as anyone's change, and the change log names it.
 
-You also set two limits, neither of which has a default: the memory a call may hold, and how long a call may run. A plugin that passes one, crashes or returns an error is **stopped and shown as failed**. Check-ins go on. It stays stopped until you turn it on again, or change its grant, limits or settings. While a plugin that is a decision hook has failed, the `allow` or `deny` you chose applies to every change it would have been asked about.
+The plugin itself says how much memory and how much time a call needs, and you install it with no numbers. You may give others, and set a maximum for the whole install. A plugin that passes a limit, crashes or returns an error is **stopped and shown as failed**, and says which limit and by how much. Check-ins go on. It stays stopped until you turn it on again, or change its grant, limits or settings. While a plugin that is a decision hook has failed, the `allow` or `deny` you chose applies to every change it would have been asked about.
 
 The server makes a new instance for each call, so a plugin keeps nothing in memory from one call to the next.
 
@@ -39,10 +39,26 @@ The component is `target/wasm32-wasip2/release/iof_plugin_example.wasm`.
 You need an install admin key or sign-in.
 
 ```sh
-iof plugin install watch target/wasm32-wasip2/release/iof_plugin_example.wasm 33554432 2000
+iof plugin install target/wasm32-wasip2/release/iof_plugin_example.wasm
 ```
 
-The two numbers are the memory limit in bytes and the time limit of a call in milliseconds. Choose them for your plugin: here, 32 MiB and 2 seconds. `iof plugin limit` changes them.
+The plugin declares its name, so it is installed as `example` here, and the memory a call holds and the time a call runs, and the server holds it to them. The answer shows them under `declared`, and the web UI's Plugins page says "asks for 64 MiB and 500 ms per call". A component that declares no name or no needs is refused, with how to declare.
+
+To install it under another name, such as a second copy with other grants or settings, give `--as watch`. A name already installed is refused, with the plugin there and this suggestion.
+
+To hold a plugin to other limits, give `--memory` in bytes or `--call-timeout` in milliseconds. `iof plugin limit watch --memory 33554432` changes them later, and a limit it leaves out goes back to what the plugin declares.
+
+### A maximum for every plugin
+
+IoF sets no maximum. To set one, add a table to the server's configuration file:
+
+```toml
+[plugin_maximum]
+memory_bytes = 134217728
+call_timeout_ms = 2000
+```
+
+Either key may be left out. A plugin whose declared need, or whose limit you give, is over a maximum is refused when you install it or change its limits, and the answer names the limit and both values. A plugin installed before you lowered the maximum keeps its limits until you change them. The install's change log records a change of the maximum.
 
 The file travels in the request, a third larger than it is on disk, so the server's `max_body_bytes` must be above that. The web UI's Plugins page installs from a file too, under the same limit.
 
@@ -50,14 +66,11 @@ You can install from the server's configuration file instead, which no request l
 
 ```toml
 [[plugins]]
-name = "watch"
 file = "/etc/iof/plugins/watch.wasm"
-memory_bytes = 33554432
-call_timeout_ms = 2000
 enabled = true
 ```
 
-At each start the server installs it, or takes up a new file or new limits. Leave `enabled` out to turn it on and off yourself; a new plugin is then off. Removing the entry leaves the plugin installed.
+At each start the server installs it under the name the plugin declares, or under `name` when you add one, or takes up a new file or new limits. Add `memory_bytes` or `call_timeout_ms` to hold it to limits other than what it declares; leave them out and it returns to what it declares. Leave `enabled` out to turn it on and off yourself; a new plugin is then off. Removing the entry leaves the plugin installed.
 
 ## 3. Grant, set and turn on
 
@@ -86,10 +99,10 @@ cd server/plugins
 cargo build --release --target wasm32-wasip2 -p iof-plugin-rollout-schedules
 ```
 
-Install it with limits you choose, then grant it a role that may set the flags it will change, the events it listens for, some storage and the clock:
+Install it, then grant it a role that may set the flags it will change, the events it listens for, some storage and the clock:
 
 ```sh
-iof plugin install rollout-schedules iof-plugin-rollout-schedules.wasm <memory-bytes> <call-ms>
+iof plugin install iof-plugin-rollout-schedules.wasm
 iof plugin grant rollout-schedules --in-project default --role operator \
     --event flag.setting_set --event flag.limits_set --event flag.killed \
     --event flag.kill_lifted --event flag.deleted --storage-bytes <bytes> --clock
@@ -122,6 +135,8 @@ crate-type = ["cdylib"]
 iof-plugin = "0.1"
 ```
 
+`export!` names your type and declares the plugin's name, which is what it is installed under, and what a call of it needs: the most memory it holds, in bytes, and the longest it runs, in milliseconds, which does not count what the server's operations take. The name is a string literal and both limits are number literals. Declare what your plugin needs when it works hard, not a guess with room to spare: it is stopped when it passes either. `iof plugin show` says what its calls have used, as `used`, so you can tune them.
+
 ```rust,ignore
 use iof_plugin::{Description, Event, Plugin, StatusLine, host, line};
 
@@ -146,10 +161,12 @@ impl Plugin for Mine {
     }
 }
 
-iof_plugin::export!(Mine);
+iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_ms = 500);
 ```
 
 A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each with a name, a description and what it needs, `Access::Reading` (the caller holds `devices.read`) or `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`). Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. Operators call one with `iof plugin act <name> <action> '<json>'` or `POST /v1/plugins/{name}/actions/{action}`. The server checks the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
+
+A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
 
 Things to know:
 
@@ -157,5 +174,5 @@ Things to know:
 - Returning an error from `start`, `on_event`, `on_timer` or `decide` stops your plugin. Return one only for what you can't go on from.
 - An event may be sent again after the server restarts, with the same `id`.
 - Your plugin is not told of the events it caused. `host::emit` sends events of your own, which webhooks and other plugins receive as `plugin.<your name>.<event>`.
-- `decide` may only read.
+- `decide` may only read, and a plugin that is a decision hook declares a call time under the server's `request_timeout_seconds`.
 - Neither settings nor status is hidden from install admins. Put no secret in your status.

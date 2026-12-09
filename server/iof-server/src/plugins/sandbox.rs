@@ -105,17 +105,21 @@ impl Meter {
         self.spent.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// How much of the budget is left, which is none once it is used up.
-    fn left(&self) -> Duration {
+    /// The component's own time so far.
+    fn used(&self) -> Duration {
         let spent = self.spent();
         let operating = spent
             .operating_since
             .map_or(Duration::ZERO, |since| since.elapsed());
-        let used = spent
+        spent
             .started
             .elapsed()
-            .saturating_sub(spent.excused + operating);
-        self.budget.saturating_sub(used)
+            .saturating_sub(spent.excused + operating)
+    }
+
+    /// How much of the budget is left, which is none once it is used up.
+    fn left(&self) -> Duration {
+        self.budget.saturating_sub(self.used())
     }
 
     pub(super) fn operation_starts(&self) {
@@ -145,7 +149,8 @@ impl Meter {
 struct Limiter {
     most: u64,
     held: u64,
-    passed: bool,
+    /// The most it was asked to hold when it refused to grow, or 0 if it never refused.
+    refused_at: u64,
 }
 
 impl Limiter {
@@ -154,7 +159,7 @@ impl Limiter {
             .held
             .saturating_add(u64::try_from(by).unwrap_or(u64::MAX));
         if held > self.most {
-            self.passed = true;
+            self.refused_at = self.refused_at.max(held);
             return false;
         }
         self.held = held;
@@ -242,6 +247,15 @@ pub(super) enum Output {
     Acted(Result<String, String>, Vec<StatusLine>),
 }
 
+/// What one call used, whether or not it went well.
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct Usage {
+    /// The most memory its linear memories and tables held.
+    pub peak_memory_bytes: u64,
+    /// Its own time, in milliseconds, rounded up: a call that ran at all took 1.
+    pub call_ms: u64,
+}
+
 /// Calls `export` in a new instance of `compiled`, and returns what it gave, or why the
 /// plugin has failed: it trapped, answered with an error, ran past its time or past its
 /// memory. It runs on a thread of its own, so a component that never returns holds up no
@@ -251,11 +265,11 @@ pub(super) async fn call(
     limits: Limits,
     context: Context,
     export: Export,
-) -> Result<Output, String> {
+) -> (Result<Output, String>, Usage) {
     let runtime = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || runtime.block_on(run(compiled, limits, context, export)))
         .await
-        .map_err(|error| format!("the call stopped: {error}"))?
+        .unwrap_or_else(|error| (Err(format!("the call stopped: {error}")), Usage::default()))
 }
 
 async fn run(
@@ -263,8 +277,11 @@ async fn run(
     limits: Limits,
     mut context: Context,
     export: Export,
-) -> Result<Output, String> {
-    let engine = ENGINE.as_ref().map_err(Clone::clone)?;
+) -> (Result<Output, String>, Usage) {
+    let engine = match ENGINE.as_ref() {
+        Ok(engine) => engine,
+        Err(why) => return (Err(why.clone()), Usage::default()),
+    };
     let stderr = MemoryOutputPipe::new(STDERR_BYTES);
     let mut wasi = WasiCtx::builder();
     wasi.stderr(stderr.clone())
@@ -284,7 +301,7 @@ async fn run(
         limiter: Limiter {
             most: limits.memory_bytes,
             held: 0,
-            passed: false,
+            refused_at: 0,
         },
         context,
     };
@@ -305,20 +322,29 @@ async fn run(
         called = invoke(engine, &compiled, &mut store, export) => Some(called),
         () = meter.expired() => None,
     };
+    let used = meter.used();
+    let usage = Usage {
+        peak_memory_bytes: store.data().limiter.held,
+        call_ms: u64::try_from(used.as_micros().div_ceil(1000)).unwrap_or(u64::MAX),
+    };
     // The limits are said first: a component that passed one usually then traps.
-    if store.data().limiter.passed {
-        return Err(format!(
-            "it passed its memory limit of {} bytes",
-            limits.memory_bytes
-        ));
+    let refused_at = store.data().limiter.refused_at;
+    if refused_at > 0 {
+        let why = format!(
+            "it passed its memory limit of {} bytes by {} bytes",
+            limits.memory_bytes,
+            refused_at.saturating_sub(limits.memory_bytes)
+        );
+        return (Err(why), usage);
     }
     let late = || {
         format!(
-            "it ran past its time limit of {} ms",
-            limits.call_timeout.as_millis()
+            "it ran past its time limit of {} ms by {} ms",
+            limits.call_timeout.as_millis(),
+            used.saturating_sub(limits.call_timeout).as_millis()
         )
     };
-    match called {
+    let result = match called {
         None => Err(late()),
         Some(Ok(output)) => output,
         Some(Err(_)) if meter.left().is_zero() => Err(late()),
@@ -332,7 +358,8 @@ async fn run(
                 format!("it trapped: {cause}: {said}")
             })
         }
-    }
+    };
+    (result, usage)
 }
 
 /// The outer error is a trap or an instance that could not be made; the inner one is the

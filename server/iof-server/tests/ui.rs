@@ -3964,20 +3964,43 @@ async fn a_plugin_is_installed_from_its_file_after_a_review() {
     let empty = ui.upload(&cookie, &good, b"").await;
     assert_eq!(empty.status, StatusCode::BAD_REQUEST);
     contains(&empty, "choose the plugin&#39;s file");
-    let without_a_limit: Vec<(&str, &str)> = good
+    let not_a_number: Vec<(&str, &str)> = good
+        .iter()
+        .map(|&(name, value)| {
+            (
+                name,
+                if name == "memory_bytes" {
+                    "lots"
+                } else {
+                    value
+                },
+            )
+        })
+        .collect();
+    let refused = ui.upload(&cookie, &not_a_number, &example).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    contains(
+        &refused,
+        "give the memory limit in whole bytes, or leave it empty",
+    );
+    // With no limit given, it is held to what the plugin declares.
+    let no_limits: Vec<(&str, &str)> = good
         .iter()
         .copied()
-        .filter(|(name, _)| *name != "memory_bytes")
+        .filter(|(name, _)| !name.ends_with("_bytes") && !name.ends_with("_ms"))
         .collect();
-    let refused = ui.upload(&cookie, &without_a_limit, &example).await;
-    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
-    contains(&refused, "give the memory limit in whole bytes");
+    let declared = ui.upload(&cookie, &no_limits, &example).await;
+    assert_eq!(declared.status, StatusCode::OK, "{}", declared.body);
+    contains(
+        &declared,
+        "Install the plugin under the name watch, held to the memory it declares and the time it declares",
+    );
 
     let review = ui.upload(&cookie, &good, &example).await;
     assert_eq!(review.status, StatusCode::OK, "{}", review.body);
     contains(
         &review,
-        "Install the plugin watch, with 33554432 bytes of memory",
+        "Install the plugin under the name watch, held to 33554432 bytes of memory and 60000 ms for each call",
     );
     let listed = ui.get("/ui/plugins", &[&cookie]).await;
     contains(&listed, "No plugins yet.");

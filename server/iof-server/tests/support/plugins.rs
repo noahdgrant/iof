@@ -224,6 +224,12 @@ impl Install {
         self.ok(Method::POST, "/v1/plugins", Some(body)).await;
     }
 
+    /// Installs a plugin with no numbers: it is held to what it declares.
+    pub async fn install_declared(&self, name: &str, component: &[u8]) -> Value {
+        let body = json!({"name": name, "component": BASE64.encode(component)});
+        self.ok(Method::POST, "/v1/plugins", Some(body)).await
+    }
+
     pub async fn grant(&self, name: &str, grant: Value) {
         self.ok(
             Method::PUT,

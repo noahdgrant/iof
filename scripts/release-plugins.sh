@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds the plugins that ship with the server, as WebAssembly components, and packs them
 # for a release: dist/iof-plugin-rollout-schedules-<version>.wasm, and a .sha256 file
-# beside it. An operator installs the file with `iof plugin install rollout-schedules`
+# beside it. An operator installs the file with `iof plugin install`
 # (docs/plugins.md). Needs Rust through rustup, which gets the target the toolchain file
 # of server/ names.
 #

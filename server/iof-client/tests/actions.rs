@@ -1501,7 +1501,12 @@ async fn plugins_are_installed_granted_set_listed_and_removed_through_the_client
     assert_eq!(refused.status(), Some(403));
 
     let made = admin
-        .install_plugin("watch", &component("example"), 33_554_432, 60_000)
+        .install_plugin(
+            Some("watch"),
+            &component("example"),
+            Some(33_554_432),
+            Some(60_000),
+        )
         .await
         .unwrap();
     assert_eq!((made.state.as_str(), made.enabled), ("off", false));
@@ -1516,7 +1521,7 @@ async fn plugins_are_installed_granted_set_listed_and_removed_through_the_client
     };
     admin.set_plugin_grant("watch", &grant).await.unwrap();
     admin
-        .set_plugin_limits("watch", 16_777_216, 500)
+        .set_plugin_limits("watch", Some(16_777_216), Some(500))
         .await
         .unwrap();
     let settings = BTreeMap::from([("group".to_owned(), "beta".to_owned())]);

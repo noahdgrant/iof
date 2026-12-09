@@ -4,6 +4,7 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-09 | 1.10 | The plugin host takes a plugin's memory and time from what the plugin declares, so `[[plugins]]` entries need no numbers, and adds the `[plugin_maximum]` table. Approved by Noah Grant's decision of 2026-12-09. Version 1.9 is superseded. | Noah Grant |
 | 2026-12-08 | 1.9 | The plugin host: sandboxed WebAssembly plugins, the `[[plugins]]` entries and four tables. Approved by Noah Grant's decisions of 2026-12-08. Version 1.8 is superseded. | Noah Grant |
 | 2026-12-08 | 1.8 | Custom fields on devices and flags, and groups defined by them, with the custom fields design. Approved by Noah Grant's decisions of 2026-12-08. Version 1.7 is superseded. | Noah Grant |
 | 2026-12-08 | 1.7 | The MCP server at `/mcp`. Approved by Noah Grant's decisions of 2026-12-08. Version 1.6 is superseded. | Noah Grant |

@@ -9,7 +9,7 @@ A new behaviour can break the device that runs it. It can crash it in a loop, ha
 
 So in IoF (Internet of Flags) the device makes that call itself. A flag that has just turned on is **on trial**. The firmware ends the trial by confirming the flag. Until it does, the device can revert it, with no help from the server.
 
-This post follows one flag through its life. The [agent design](../../design/agent/v1.4.md) and the [protocol design](../../design/protocol/v1.2.md) are the sources for what the device does, and the [server design](../../design/server/v1.9.md) for what the server does.
+This post follows one flag through its life. The [agent design](../../design/agent/v1.4.md) and the [protocol design](../../design/protocol/v1.2.md) are the sources for what the device does, and the [server design](../../design/server/v1.10.md) for what the server does.
 
 ```mermaid
 stateDiagram-v2
