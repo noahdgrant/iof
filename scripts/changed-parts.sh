@@ -5,7 +5,7 @@
 # file (scripts/checks/lib.sh, which also says what a Markdown file runs). A changed list of
 # patterns runs no pattern's parts: a part's paths file runs that part, a sample's check-paths
 # the parts it names before and after the change, and either runs docs, which checks the
-# lists. A file an `all` pattern of scripts/checks/shared-paths.txt matches, or one no
+# lists. A part's how-to-run.md runs docs alone, which checks its links. A file an `all` pattern of scripts/checks/shared-paths.txt matches, or one no
 # pattern matches, runs every part, and so does an empty or missing base commit, as on a push.
 # It fetches the base commit from origin when the clone lacks it, as a shallow one does.
 # The parts are scripts/check.sh's and those of other workflows; CI runs only those it prints. With
@@ -105,6 +105,10 @@ while IFS= read -r file; do
   [ -n "$file" ] || continue
   if [[ "$file" =~ ^scripts/checks/([^/]+)/paths$ ]]; then
     run[${BASH_REMATCH[1]}]=1 run[docs]=1
+    continue
+  fi
+  if [[ "$file" =~ ^scripts/checks/[^/]+/how-to-run\.md$ ]]; then
+    run[docs]=1
     continue
   fi
   if [[ "$file" =~ ^samples/[^/]+/[^/]+/check-paths$ ]]; then

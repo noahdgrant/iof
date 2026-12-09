@@ -7,6 +7,9 @@
 #   order        a number: parts run, and are listed, from the lowest up, equal ones by name
 #   paths        the files it reads: one extended regular expression a line, matched against
 #                a changed file's path from the repository's root; # starts a comment line
+#   how-to-run.md
+#                what it needs on the machine (tools, versions, environment variables) and
+#                how to run it alone; docs/agents/how-to-run.md says what holds for every part
 #   run          what it runs: a bash script, run from the repository's root. A part with
 #                none is another workflow's, which check.sh does not have.
 #   job          only when a CI job of its own runs it instead of the Check job: that job's
@@ -33,7 +36,7 @@ parts_in() {
   for dir in "$1"/*/; do
     dir=${dir%/}
     name=${dir##*/}
-    for file in description order paths; do
+    for file in description how-to-run.md order paths; do
       if [ ! -f "$dir/$file" ]; then
         echo "scripts/checks/$name: no $file file" >&2
         return 2
@@ -41,6 +44,10 @@ parts_in() {
     done
     if [ "$(grep -c '' "$dir/description")" != 1 ] || ! grep -q . "$dir/description"; then
       echo "scripts/checks/$name: description must be one line" >&2
+      return 2
+    fi
+    if ! grep -q '[^[:space:]]' "$dir/how-to-run.md"; then
+      echo "scripts/checks/$name: how-to-run.md is empty" >&2
       return 2
     fi
     order="$(cat "$dir/order")"
