@@ -1,4 +1,9 @@
-/* Declaring the firmware's flags (design: agent v1, firmware interface).
+/* Declaring the firmware's flags (design: agent v1.6, firmware interface).
+ *
+ * The usual way is a file for each flag, in a folder the build reads, so adding a flag
+ * edits no shared list (core/iof_flags.cmake). That build writes the header below and
+ * names it as IOF_FLAGS_HEADER, and uses this X-macro itself. A firmware that prefers
+ * to list its flags writes the header by hand:
  *
  * The firmware writes one header that lists its flags and expands IOF_DEFINE_FLAGS,
  * and names that header to the build as IOF_FLAGS_HEADER:

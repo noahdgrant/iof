@@ -77,11 +77,23 @@ The agent tells a crash from a power loss by the reset cause, through `hwinfo`: 
 
 The firmware's interface is in [`agent/core/include/iof`](../agent/core/include/iof) and the Zephyr package's in [`agent/zephyr/include/iof`](../agent/zephyr/include/iof).
 
-**Declare the flags** in one header, by the names the operator gives them in IoF, as [`iof/flags.h`](../agent/core/include/iof/flags.h) shows, and name it to the build:
+**Declare the flags** as files, one for each, in a folder of your application, such as `flags/`. A file's name is the name the operator gives the flag in IoF, and its extension is the kind, `live` or `restart`; the file may be empty or say what the flag is for:
 
-```cmake
-zephyr_compile_definitions("IOF_FLAGS_HEADER=\"app_flags.h\"")
 ```
+flags/
+  new-filter.live
+  new-modem.restart
+```
+
+Name the folder in `prj.conf`, relative to the application:
+
+```
+CONFIG_IOF_FLAGS_DIR="flags"
+```
+
+The build writes the header from the folder, so two branches that each add a flag add two files and never conflict. A flag's C name is its name in upper case with each character a C name can't hold turned into `_`: `new-filter` is `IOF_FLAG_NEW_FILTER`. The build fails, naming the files, when a name is not a letter followed by letters, digits, `.`, `_` and `-`, when an extension is not a kind, or when two names make one C name, such as `a-b` and `a_b`. [`agent/core/iof_flags.cmake`](../agent/core/iof_flags.cmake) says the rest.
+
+A firmware that prefers one hand-written header can still write one, as [`iof/flags.h`](../agent/core/include/iof/flags.h) shows, and name it with `zephyr_compile_definitions("IOF_FLAGS_HEADER=\"app_flags.h\"")` instead of setting `CONFIG_IOF_FLAGS_DIR`.
 
 A live flag changes while the firmware runs. A restart flag changes at the next start, and a firmware with one must define `iof_app_restart_pending`, which the agent calls when a change waits for a restart, or the build fails to link. The agent never restarts the device itself.
 

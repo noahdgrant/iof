@@ -38,13 +38,14 @@ include(${chip}/vendor.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/mbedtls.cmake)
 include(${iof_root}/agent/zcbor.cmake)
 include(${iof_root}/agent/core/sources.cmake)
+include(${iof_root}/agent/core/iof_flags.cmake)
 FetchContent_MakeAvailable(freertos_kernel)
 set(kernel ${freertos_kernel_SOURCE_DIR})
 
 # The firmware names its flags and sets the agent's sizes and times; IoF supplies none of
 # them. The connector's --max-payload-bytes covers IOF_FREERTOS_REPORT_SIZE.
 set(iof_settings
-  "IOF_FLAGS_HEADER=\"app_flags.h\"" IOF_CONTACT_LIMIT_S=3600 IOF_CONTACT_SAVE_S=600
+  IOF_CONTACT_LIMIT_S=3600 IOF_CONTACT_SAVE_S=600
   IOF_SET_SLOT_SIZE=1024 IOF_SET_PIECE_SIZE=256 IOF_RECEIVE_BUFFER_SIZE=1024
   IOF_FREERTOS_TASK_STACK_WORDS=2048 IOF_FREERTOS_TICK_S=1 IOF_FREERTOS_REPORT_SIZE=512
   IOF_SERIAL_TASK_STACK_WORDS=1024 IOF_SERIAL_RX_QUEUE_BYTES=256)
@@ -74,6 +75,8 @@ target_include_directories(sample PRIVATE
   ${iof_root}/agent/ports/chip/src ${iof_root}/agent/ports/freertos/include
   ${serial}/include ${serial}/freertos)
 target_compile_definitions(sample PRIVATE ${iof_settings})
+# The flags are the files of flags/.
+iof_declare_flags(sample ${CMAKE_CURRENT_LIST_DIR}/flags)
 target_compile_options(sample PRIVATE -Wall -Wextra -Werror -Os -g -ffunction-sections
   -fdata-sections)
 # The linker script keeps the image to the first flash bank: the agent's store is in the

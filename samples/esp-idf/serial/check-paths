@@ -1,3 +1,3 @@
 # The parts of the checks that read this sample (scripts/checks/lib.sh).
-docs ^(CMakeLists\.txt|main/(app_flags\.h|main\.c)|sdkconfig\.(console|defaults))$
+docs ^(CMakeLists\.txt|flags/[^/]+|main/main\.c|sdkconfig\.(console|defaults))$
 esp-idf-sample .

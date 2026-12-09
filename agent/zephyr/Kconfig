@@ -16,6 +16,16 @@ menuconfig IOF
 
 if IOF
 
+config IOF_FLAGS_DIR
+	string "Folder of the firmware's flag files"
+	help
+	  A folder with one file for each flag: the file's name is the flag's name
+	  and its extension is the kind, live or restart, as agent/core/iof_flags.cmake
+	  says. The build writes the flag header from them and names it as
+	  IOF_FLAGS_HEADER. A relative folder is relative to the application's
+	  folder. Leave it empty when the application names a header of its own.
+	  There is no default.
+
 config IOF_RETAINED_SIZE
 	int "Bytes of memory kept across a restart"
 	help

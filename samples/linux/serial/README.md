@@ -12,7 +12,7 @@ flowchart LR
 | File | What it is |
 |---|---|
 | [`src/main.c`](src/main.c) | The one loop, the link's port, the platform's settings and the greeting |
-| [`src/app_flags.h`](src/app_flags.h) | The program's flag list |
+| [`flags/`](flags) | The program's flags, one file each |
 | `src/operator_key.inc` | The public key the program accepts flag sets from |
 | [`src/serial_link.h`](src/serial_link.h), `src/serial_link.c` | The transport: the [serial framing](../../../agent/examples/serial/README.md) polled from the loop |
 | [`CMakeLists.txt`](CMakeLists.txt) | The build, and the agent's sizes and limits |

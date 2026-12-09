@@ -20,13 +20,13 @@ set(chip ${iof_root}/agent/ports/freertos/examples/stm32l476)
 include(${chip}/vendor.cmake)
 include(${iof_root}/agent/zcbor.cmake)
 include(${iof_root}/agent/core/sources.cmake)
+include(${iof_root}/agent/core/iof_flags.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/mbedtls.cmake)
 target_compile_options(sample_verify PRIVATE -Os)
 
 # The firmware names its flags and sets the agent's sizes and its limit on time without
 # server contact; IoF supplies none of them.
 set(iof_settings
-  "IOF_FLAGS_HEADER=\"app_flags.h\""
   IOF_CONTACT_LIMIT_S=3600 IOF_CONTACT_SAVE_S=600
   IOF_SET_SLOT_SIZE=1024 IOF_SET_PIECE_SIZE=256 IOF_RECEIVE_BUFFER_SIZE=1024
   IOF_BAREMETAL_TICK_S=1 IOF_SERIAL_REPORT_SIZE=512)
@@ -52,6 +52,8 @@ target_include_directories(app PRIVATE
   ${iof_root}/agent/ports/baremetal/include ${iof_root}/agent/ports/chip/src
   ${iof_root}/agent/examples/serial/include ${iof_root}/agent/examples/serial/baremetal)
 target_compile_definitions(app PRIVATE ${iof_settings})
+# The flags are the files of flags/.
+iof_declare_flags(app ${CMAKE_CURRENT_LIST_DIR}/flags)
 target_compile_options(app PRIVATE -Wall -Wextra -Werror -Os -g -ffunction-sections
   -fdata-sections)
 target_link_libraries(app PRIVATE sample_verify vendor zcbor

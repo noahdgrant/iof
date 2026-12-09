@@ -133,7 +133,9 @@ for setting in IOF_RETAINED_SIZE IOF_STORE_RECORD_MAX IOF_RECEIVE_BUFFER_SIZE \
   must_fail "Set CONFIG_$setting to a whole number above 0" "CONFIG_$setting"
 done
 must_fail "Set CONFIG_IOF_CONTACT_LIMIT_S to a whole number above 0" CONFIG_IOF_CONTACT_LIMIT_S=0
-must_fail "Set CONFIG_IOF_FLAGS_HEADER to the firmware's flag header" CONFIG_IOF_FLAGS_HEADER
+must_fail "Set CONFIG_IOF_FLAGS_DIR to the folder of the firmware's flag files" CONFIG_IOF_FLAGS_HEADER
+must_fail "Set only one of CONFIG_IOF_FLAGS_DIR and CONFIG_IOF_FLAGS_HEADER" \
+  'CONFIG_IOF_FLAGS_DIR="flags"'
 must_fail "Set CONFIG_IOF_RETAINED_SIZE to a multiple of 4" CONFIG_IOF_RETAINED_SIZE=66
 must_fail "IOF_CONTACT_SAVE_S must be shorter than IOF_CONTACT_LIMIT_S" \
   CONFIG_IOF_CONTACT_SAVE_S=3600

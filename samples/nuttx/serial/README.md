@@ -7,7 +7,7 @@ The board reaches IoF through the [serial example connector](../../../connectors
 | File | What it is |
 |---|---|
 | `src/main.c` | The application, and the system's first program: starts the agent and the link, runs the LED, confirms the flag, feeds the watchdog |
-| `src/app_flags.h` | Its one flag |
+| `flags/` | Its one flag, a file |
 | `src/serial_link.[ch]` | The link to the connector over a serial device, on the [serial framing](../../../agent/examples/serial/README.md). It uses only POSIX, and `test/link_test.c` tests it on Linux |
 | `src/operator_key.inc` | The public key flag sets must be signed with |
 | `CMakeLists.txt`, `Kconfig` | The application as NuttX builds it, with the agent's settings |
@@ -131,7 +131,7 @@ On the rig of the [hardware tests](../../../docs/hardware-tests.md), `scripts/te
 
 ## Make it your own
 
-- **Flags:** declare yours in `src/app_flags.h`, and confirm each only once its behaviour has proved itself.
+- **Flags:** declare yours as files in `flags/`, and confirm each only once its behaviour has proved itself.
 - **Settings:** `CMakeLists.txt` sets the flag set and report sizes and the limit on time without server contact, which is 3600 s here (IOF-32). `src/main.c` sets the check-in period, the watchdog's period and the serial device.
 - **Reports:** the link sends each as soon as it waits. To send them on a policy of your own (IOF-101), change `send_due` in `src/serial_link.c`.
 - **Shutting down:** a firmware that restarts itself on purpose calls `iof_posix_shutdown` first, so that the next start takes it for no crash (IOF-154).

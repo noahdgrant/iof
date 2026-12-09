@@ -1,2 +1,2 @@
 # The parts of the checks that read this sample (scripts/checks/lib.sh).
-docs ^(CMakeLists\.txt|src/(main\.c|app_flags\.h|serial_link\.[ch]))$
+docs ^(CMakeLists\.txt|flags/[^/]+|src/(main\.c|serial_link\.[ch]))$

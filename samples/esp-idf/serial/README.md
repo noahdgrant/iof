@@ -140,7 +140,7 @@ Where step 5 speaks of the LED, the console prints `status-led: on` and `status-
 
 | Where | What |
 |---|---|
-| [`main/app_flags.h`](main/app_flags.h) | Your flags |
+| [`flags/`](flags) | Your flags, one file each |
 | [`main/main.c`](main/main.c) | The behaviour behind each flag, and when it is confirmed; the device ID, firmware version, hardware revision and key ID; the check-in period, ACK timeout, report retry and link rate |
 | [`sdkconfig.defaults`](sdkconfig.defaults) | The agent's sizes, the limit on time without server contact (IoF has no default for them), the LED, the link's UART and the watchdog |
 | `EXTRA_COMPONENT_DIRS` in [`CMakeLists.txt`](CMakeLists.txt) | The path to your checkout of IoF, once the sample is outside it |

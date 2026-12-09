@@ -24,8 +24,11 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
       message(FATAL_ERROR "Set CONFIG_${setting} to a whole number above 0: IoF has no default for it (see the iof component's Kconfig)")
     endif()
   endforeach()
-  if(NOT CONFIG_IOF_FLAGS_HEADER)
-    message(FATAL_ERROR "Set CONFIG_IOF_FLAGS_HEADER to the firmware's flag header: IoF has no default for it (see the iof component's Kconfig)")
+  if(NOT CONFIG_IOF_FLAGS_HEADER AND NOT CONFIG_IOF_FLAGS_DIR)
+    message(FATAL_ERROR "Set CONFIG_IOF_FLAGS_DIR to the folder of the firmware's flag files, or CONFIG_IOF_FLAGS_HEADER to its flag header: IoF has no default for either (see the iof component's Kconfig)")
+  endif()
+  if(CONFIG_IOF_FLAGS_HEADER AND CONFIG_IOF_FLAGS_DIR)
+    message(FATAL_ERROR "Set only one of CONFIG_IOF_FLAGS_DIR and CONFIG_IOF_FLAGS_HEADER")
   endif()
   math(EXPR iof_retained_remainder "${CONFIG_IOF_RETAINED_SIZE} % 4")
   if(NOT iof_retained_remainder EQUAL 0)
@@ -50,7 +53,6 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
   include(${iof_agent}/zcbor.cmake)
   target_link_libraries(${COMPONENT_LIB} PRIVATE zcbor)
   target_compile_definitions(${COMPONENT_LIB} PUBLIC
-    "IOF_FLAGS_HEADER=\"${CONFIG_IOF_FLAGS_HEADER}\""
     IOF_RECEIVE_BUFFER_SIZE=${CONFIG_IOF_RECEIVE_BUFFER_SIZE}
     IOF_SET_SLOT_SIZE=${CONFIG_IOF_SET_SLOT_SIZE}
     IOF_SET_PIECE_SIZE=${CONFIG_IOF_SET_PIECE_SIZE}
@@ -59,6 +61,17 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     IOF_FREERTOS_TASK_STACK_WORDS=${CONFIG_IOF_TRANSPORT_TASK_STACK}
     IOF_FREERTOS_TICK_S=${CONFIG_IOF_TRANSPORT_TICK_S}
     IOF_FREERTOS_REPORT_SIZE=${CONFIG_IOF_REPORT_SIZE})
+  # The firmware's flags: its own header, or the header written from its flag files
+  # (design: agent v1.6).
+  if(CONFIG_IOF_FLAGS_DIR)
+    include(${iof_agent}/core/iof_flags.cmake)
+    get_filename_component(iof_flags_folder "${CONFIG_IOF_FLAGS_DIR}" ABSOLUTE
+      BASE_DIR "${PROJECT_DIR}")
+    iof_declare_flags(${COMPONENT_LIB} "${iof_flags_folder}")
+  else()
+    target_compile_definitions(${COMPONENT_LIB} PUBLIC
+      "IOF_FLAGS_HEADER=\"${CONFIG_IOF_FLAGS_HEADER}\"")
+  endif()
   if(CONFIG_IOF_CONTACT_LIMIT_NEVER)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC IOF_CONTACT_LIMIT_NEVER)
   else()

@@ -1,0 +1,83 @@
+# Tests iof_flags.cmake: the header it writes from a folder of flag files, and each
+# refusal (design: agent v1.6). Run with cmake -P, given GENERATOR (iof_flags.cmake) and
+# WORK (a scratch folder).
+
+# generate(<case> <file>...): a folder of those empty files; sets output and failed.
+function(generate case)
+  set(folder ${WORK}/${case})
+  file(REMOVE_RECURSE ${folder})
+  file(MAKE_DIRECTORY ${folder})
+  foreach(file IN LISTS ARGN)
+    if(file MATCHES "/$")
+      file(MAKE_DIRECTORY ${folder}/${file})
+    else()
+      file(WRITE ${folder}/${file} "")
+    endif()
+  endforeach()
+  execute_process(
+    COMMAND ${CMAKE_COMMAND} -DIOF_FLAGS_FOLDER=${folder}
+      -DIOF_FLAGS_HEADER_OUT=${WORK}/${case}.h -P ${GENERATOR}
+    RESULT_VARIABLE status ERROR_VARIABLE error)
+  set(failed ${status} PARENT_SCOPE)
+  set(output "${error}" PARENT_SCOPE)
+  set(header ${WORK}/${case}.h PARENT_SCOPE)
+endfunction()
+
+function(expect_header case expected)
+  generate(${case} ${ARGN})
+  if(NOT failed EQUAL 0)
+    message(FATAL_ERROR "${case}: the generator failed: ${output}")
+  endif()
+  file(READ ${header} text)
+  string(REGEX REPLACE "^/\\*[^\n]*\\*/\n" "" text "${text}")
+  if(NOT text STREQUAL expected)
+    message(FATAL_ERROR "${case}: wrote\n${text}\nexpected\n${expected}")
+  endif()
+endfunction()
+
+function(expect_refusal case pattern)
+  generate(${case} ${ARGN})
+  if(failed EQUAL 0)
+    message(FATAL_ERROR "${case}: the generator accepted the folder")
+  endif()
+  if(NOT output MATCHES "${pattern}")
+    message(FATAL_ERROR "${case}: the refusal\n${output}\ndoes not match ${pattern}")
+  endif()
+endfunction()
+
+# Sorted by flag name whatever the order of the files, kinds from the extensions, and a
+# C name from each name (the dot of a name is its last dot's left side).
+expect_header(sorted [[#include "iof/flags.h"
+
+#define IOF_GENERATED_FLAGS(X) \
+    X(A_B, "a.b", IOF_LIVE) \
+    X(NEW_FILTER, "new-filter", IOF_LIVE) \
+    X(NEW_MODEM, "new-modem", IOF_RESTART)
+
+IOF_DEFINE_FLAGS(IOF_GENERATED_FLAGS)
+]] new-modem.restart new-filter.live a.b.live)
+
+expect_refusal(same_identifier "a-b\\.live and a_b\\.live both make IOF_FLAG_A_B"
+  a-b.live a_b.live)
+expect_refusal(same_name_two_kinds "a\\.live and a\\.restart both make IOF_FLAG_A"
+  a.live a.restart)
+expect_refusal(case_makes_same_identifier "Ab\\.live and ab\\.live both make IOF_FLAG_AB"
+  Ab.live ab.live)
+expect_refusal(starts_with_digit "9lives\\.live: '9lives' is not a valid flag name"
+  9lives.live ok.live)
+expect_refusal(empty_name "\\.live: '' is not a valid flag name" .live ok.live)
+expect_refusal(bad_character "new filter\\.live: 'new filter' is not a valid flag name"
+  "new filter.live")
+expect_refusal(not_a_kind "notes\\.txt: 'txt' is not a kind" ok.live notes.txt)
+expect_refusal(no_extension "readme: '' is not a kind" ok.live readme)
+expect_refusal(folder_in_folder "sub\\.live: 'sub' is not a valid flag name|sub: '' is not a kind"
+  ok.live sub/)
+expect_refusal(no_flags "the folder holds no flag file")
+
+# Every file at fault is named, not only the first.
+generate(all_named 9a.live b.txt c-d.live c_d.live)
+foreach(file 9a.live b.txt c_d.live)
+  if(NOT output MATCHES "${file}")
+    message(FATAL_ERROR "the refusal does not name ${file}: ${output}")
+  endif()
+endforeach()

@@ -10,9 +10,12 @@
  *     list(APPEND EXTRA_COMPONENT_DIRS <checkout>/agent/ports/esp-idf/iof)
  *   and names "iof" in REQUIRES or PRIV_REQUIRES of each component that uses the agent;
  * - sets the build settings of the component's Kconfig;
- * - puts the folder of the flag header on the component's public include path, because
- *   every file that includes iof/iof.h includes that header. In one component's
- *   CMakeLists.txt, after idf_component_register:
+ * - declares its flags: either one file for each flag in a folder, named by
+ *   CONFIG_IOF_FLAGS_DIR relative to the project (core/iof_flags.cmake says how the files
+ *   are named), or a header of its own, named by CONFIG_IOF_FLAGS_HEADER. For a header,
+ *   put its folder on the component's public include path, because every file that
+ *   includes iof/iof.h includes it. In one component's CMakeLists.txt, after
+ *   idf_component_register:
  *     idf_component_get_property(iof_lib iof COMPONENT_LIB)
  *     target_include_directories(${iof_lib} PUBLIC ${CMAKE_CURRENT_LIST_DIR})
  *   For the component from the registry, the first line names noahdgrant__iof, not iof;

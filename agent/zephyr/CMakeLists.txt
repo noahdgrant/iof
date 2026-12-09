@@ -14,6 +14,16 @@ if(CONFIG_IOF)
   if(CONFIG_IOF_MQTT)
     zephyr_library_sources(src/mqtt.c)
   endif()
+  # The flags, declared as files, become the header IOF_FLAGS_HEADER names (design: agent v1.6).
+  if(CONFIG_IOF_FLAGS_DIR)
+    include(${CMAKE_CURRENT_LIST_DIR}/../core/iof_flags.cmake)
+    get_filename_component(iof_flags_folder "${CONFIG_IOF_FLAGS_DIR}" ABSOLUTE
+      BASE_DIR "${APPLICATION_SOURCE_DIR}")
+    iof_flags_generate("${iof_flags_folder}" ${CMAKE_CURRENT_BINARY_DIR}/iof_flags/iof_flags.h)
+    zephyr_include_directories(${CMAKE_CURRENT_BINARY_DIR}/iof_flags)
+    zephyr_compile_definitions("IOF_FLAGS_HEADER=\"iof_flags.h\"")
+  endif()
+
   # PSA Crypto's headers, which only reach a library that links mbedTLS.
   zephyr_library_link_libraries(mbedTLS)
 

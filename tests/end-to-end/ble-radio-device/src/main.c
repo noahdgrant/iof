@@ -54,8 +54,8 @@ static void flag_changed(struct k_work *work)
 {
 	ARG_UNUSED(work);
 	/* The firmware ran with the flag on, and it works. */
-	if (iof_flag_is_on(IOF_FLAG_E2E)) {
-		iof_flag_confirm(IOF_FLAG_E2E);
+	if (iof_flag_is_on(IOF_FLAG_E2E_FLAG)) {
+		iof_flag_confirm(IOF_FLAG_E2E_FLAG);
 	}
 }
 static K_WORK_DEFINE(confirm_work, flag_changed);
@@ -100,7 +100,7 @@ int main(void)
 		uint8_t peek[512];
 		size_t len;
 		uint32_t sequence;
-		bool on = iof_flag_is_on(IOF_FLAG_E2E);
+		bool on = iof_flag_is_on(IOF_FLAG_E2E_FLAG);
 		bool pending = iof_core_report_take(peek, sizeof(peek), &len, &sequence) !=
 			       IOF_ERR_NO_REPORT;
 
