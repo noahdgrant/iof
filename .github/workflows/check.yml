@@ -63,8 +63,9 @@ jobs:
     # Not skipped when the first job fails, which the first step below turns into a failure.
     if: ${{ !cancelled() && !(github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository && startsWith(github.event.pull_request.head.ref, 'release-please--branches--')) }}
     runs-on: ubuntu-24.04
-    # A full run takes most of ten minutes on main, so twenty leaves room as it grows.
-    timeout-minutes: 20
+    # A full run takes most of twenty minutes on main, and a change that adds a large
+    # dependency builds it from cold, so forty leaves room.
+    timeout-minutes: 40
     steps:
       - name: The changed parts are known
         if: needs.changed.result != 'success'
