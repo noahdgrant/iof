@@ -230,7 +230,7 @@ dependencies = [
 
 [[package]]
 name = "iof-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "iof-agent-sys",
  "p256",
@@ -238,7 +238,7 @@ dependencies = [
 
 [[package]]
 name = "iof-agent-sys"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bindgen",
  "cc",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "iof-serial-link"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bindgen",
  "cc",

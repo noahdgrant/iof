@@ -1,6 +1,6 @@
 [package]
 name = "iof-agent"
-version = "0.1.0"
+version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 description = "The IoF agent for Rust firmware: a safe API over the C agent core"
@@ -12,7 +12,7 @@ categories = ["embedded", "no-std"]
 include = ["/README.md", "/src/"]
 
 [dependencies]
-iof-agent-sys = { path = "../iof-agent-sys", version = "0.1.0" }
+iof-agent-sys = { path = "../iof-agent-sys", version = "0.2.0" }
 
 [dev-dependencies]
 # The test platform checks the shared vectors' real signatures, as the example does.

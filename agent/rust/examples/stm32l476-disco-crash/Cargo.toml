@@ -1,6 +1,6 @@
 [package]
 name = "iof-agent-example-stm32l476-disco-crash"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "The crash and power-cut test firmware of the hardware tests, in Rust on Embassy, for the STM32L476 Discovery kit"
@@ -10,7 +10,7 @@ publish = false
 [workspace]
 
 [dependencies]
-iof-agent = { path = "../../iof-agent", version = "0.1.0" }
+iof-agent = { path = "../../iof-agent", version = "0.2.0" }
 cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7.5"
 critical-section = "1.2.0"

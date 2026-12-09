@@ -1,5 +1,75 @@
 # Changelog
 
+## [0.2.0](https://github.com/noahdgrant/iof/compare/v0.1.0...v0.2.0) (2026-12-09)
+
+
+### Features
+
+* **agent:** add a POSIX platform layer for Linux and NuttX ([#150](https://github.com/noahdgrant/iof/issues/150)) ([7d54a46](https://github.com/noahdgrant/iof/commit/7d54a4657313124599df61d7e443bb33ace294f2))
+* **agent:** add an MQTT transport to the Zephyr package ([#170](https://github.com/noahdgrant/iof/issues/170)) ([a3037f0](https://github.com/noahdgrant/iof/commit/a3037f0bd0fa59dace6ddd3f8fb69e1ad300b5b1))
+* **agent:** declare each flag in a file of its own, named once, so adding flags never conflicts ([#278](https://github.com/noahdgrant/iof/issues/278)) ([533e304](https://github.com/noahdgrant/iof/commit/533e304125c09269a574a4e3a9b9ce5bd94b599e))
+* **agent:** run the agent on FreeRTOS from one struct per chip ([#154](https://github.com/noahdgrant/iof/issues/154)) ([51dc1bc](https://github.com/noahdgrant/iof/commit/51dc1bc8f44c93b83c12991c886d39ba89ce7f82))
+* **agent:** run the agent on ThreadX from the same struct per chip ([#156](https://github.com/noahdgrant/iof/issues/156)) ([ed991b7](https://github.com/noahdgrant/iof/commit/ed991b7830e8bb6ee2b6dadc5495194af0f95675))
+* **agent:** run the agent under ESP-IDF as a component on NVS and the reset reason ([#160](https://github.com/noahdgrant/iof/issues/160)) ([13a24a2](https://github.com/noahdgrant/iof/commit/13a24a25c64f9e33afcd3a6e59f5aa57771910a0))
+* **agent:** run the agent with no operating system from a main loop ([#158](https://github.com/noahdgrant/iof/issues/158)) ([6466d49](https://github.com/noahdgrant/iof/commit/6466d494cf555beb633ca15e579daf424cb9c310))
+* **agent:** run the POSIX platform layer on NuttX, with mbedTLS, a boot marker and board tests ([#155](https://github.com/noahdgrant/iof/issues/155)) ([947ee9c](https://github.com/noahdgrant/iof/commit/947ee9cf6c41e0ab3c2394ebd76db959da9a6b49))
+* **agent:** Rust bindings to the C agent core, with an Embassy example ([#151](https://github.com/noahdgrant/iof/issues/151)) ([5e8a3bb](https://github.com/noahdgrant/iof/commit/5e8a3bb89014768866fe542d836591fbb4ee0e7e))
+* **ble:** add a phone gateway library for Android apps ([#169](https://github.com/noahdgrant/iof/issues/169)) ([b973519](https://github.com/noahdgrant/iof/commit/b973519e998ee04ea68b0b962a7393a2a5f2c2f1))
+* **ble:** carry flag sets and reports over BLE through a gateway ([#146](https://github.com/noahdgrant/iof/issues/146)) ([09a3ea9](https://github.com/noahdgrant/iof/commit/09a3ea9a655e957099d3f784d2689a0239e2f234))
+* **examples:** add a FreeRTOS sample that lights an LED from an IoF flag ([#179](https://github.com/noahdgrant/iof/issues/179)) ([0062f69](https://github.com/noahdgrant/iof/commit/0062f69f79a3cd6473722d8fad29d4f966067954))
+* **examples:** carry IoF over a serial link, with a guide for protocols of your own ([#159](https://github.com/noahdgrant/iof/issues/159)) ([6088ddb](https://github.com/noahdgrant/iof/commit/6088ddbdd624d118337c4c437a44b65240aee592))
+* **examples:** run a ThreadX sample that lights an LED from a flag over the serial link ([#178](https://github.com/noahdgrant/iof/issues/178)) ([0f84692](https://github.com/noahdgrant/iof/commit/0f84692ab0ad15dae1c3cfb5df249a2a2e1fb45a))
+* **leshan:** publish the connector to Maven Central with each release ([#144](https://github.com/noahdgrant/iof/issues/144)) ([9450331](https://github.com/noahdgrant/iof/commit/9450331cbfa94b0a7999c42b2acefa75c91ddab3))
+* **plugins:** a plugin declares its name and the memory and time it needs, so installing one takes neither ([#294](https://github.com/noahdgrant/iof/issues/294)) ([1d0bde3](https://github.com/noahdgrant/iof/commit/1d0bde3ee97514bd5f62dfdd4aa792cc2cd6ce7f))
+* **plugins:** rollout schedules, a plugin shipped with the server ([#269](https://github.com/noahdgrant/iof/issues/269)) ([bcdd238](https://github.com/noahdgrant/iof/commit/bcdd23801c9a13b12c01e174a266a12e9a58f940))
+* **roles:** make roles sets of permissions, with flag owners and teams ([#181](https://github.com/noahdgrant/iof/issues/181)) ([3d42b4a](https://github.com/noahdgrant/iof/commit/3d42b4ae58297f85455959a17b0ef8af9d0d55f6))
+* **rust:** give the Embassy example a serial link to IoF ([#184](https://github.com/noahdgrant/iof/issues/184)) ([8017c1c](https://github.com/noahdgrant/iof/commit/8017c1c13e845123f0750e4c56b37405fe8b5d53))
+* **samples:** change a Linux program's greeting from a flag over the serial link ([#183](https://github.com/noahdgrant/iof/issues/183)) ([2059c12](https://github.com/noahdgrant/iof/commit/2059c1277289422d874c6185b7d009b7522d2e0b))
+* **samples:** light an LED from an IoF flag on ESP-IDF ([#195](https://github.com/noahdgrant/iof/issues/195)) ([50fe5b8](https://github.com/noahdgrant/iof/commit/50fe5b8b282f4e3e8f79191a515f6ec5debc108d))
+* **samples:** turn an LED on from a flag on bare metal over the serial link ([#176](https://github.com/noahdgrant/iof/issues/176)) ([48c2bfd](https://github.com/noahdgrant/iof/commit/48c2bfdd863283319e7378afd6cfbf158680b9e8))
+* **samples:** turn an LED on from a flag on NuttX over the serial link ([#193](https://github.com/noahdgrant/iof/issues/193)) ([a4575df](https://github.com/noahdgrant/iof/commit/a4575df4cf34647571fc35be6b75ddf9002f9607))
+* **server:** an MCP server so AI agents can read and operate IoF ([#262](https://github.com/noahdgrant/iof/issues/262)) ([c279b47](https://github.com/noahdgrant/iof/commit/c279b475ebe649fd773ecbc80a3c829f532af7eb))
+* **server:** custom fields on devices and flags, and targeting by them ([#258](https://github.com/noahdgrant/iof/issues/258)) ([f718ca2](https://github.com/noahdgrant/iof/commit/f718ca256f4fc894aaeee15d7498fa2faf813016))
+* **server:** decision hooks that allow or deny a change before it takes effect ([#261](https://github.com/noahdgrant/iof/issues/261)) ([7e8ec57](https://github.com/noahdgrant/iof/commit/7e8ec5799c84955ee0139811807252e8d68d4778))
+* **server:** give keys a role and limit them to device groups ([#136](https://github.com/noahdgrant/iof/issues/136)) ([581f70d](https://github.com/noahdgrant/iof/commit/581f70db56dcfe151e98d5b0053b4bd31445c514))
+* **server:** projects, so one install serves independent products ([#245](https://github.com/noahdgrant/iof/issues/245)) ([142e145](https://github.com/noahdgrant/iof/commit/142e145f24bb17754427b0f20e2d471d66a0495b))
+* **server:** run plugins in a WebAssembly sandbox ([#265](https://github.com/noahdgrant/iof/issues/265)) ([ce2d072](https://github.com/noahdgrant/iof/commit/ce2d0727fd718c0ee15cc94d85e06c7cd965cc10))
+* **server:** serve a web UI with OIDC sign-in and confirmed flag changes ([#141](https://github.com/noahdgrant/iof/issues/141)) ([79f1508](https://github.com/noahdgrant/iof/commit/79f15088c5ce96c8d8191c296aa4a2e1e4fb0d88))
+* **server:** turn a flag on for a percentage of a target ([#249](https://github.com/noahdgrant/iof/issues/249)) ([49783dc](https://github.com/noahdgrant/iof/commit/49783dc1c0986a043116fc0b0b4e01453f3eebab))
+* **server:** webhooks that tell other systems what IoF did ([#252](https://github.com/noahdgrant/iof/issues/252)) ([178a9fa](https://github.com/noahdgrant/iof/commit/178a9fa28d723fcfa1f6a3daa4f58003623eb65d))
+* **skills:** add agent skills for operators, firmware developers and integrators ([#142](https://github.com/noahdgrant/iof/issues/142)) ([b73cd1a](https://github.com/noahdgrant/iof/commit/b73cd1a661a183ab4eb9f43b04969363c826742d))
+* **ui:** let people do every API action through the web UI ([#234](https://github.com/noahdgrant/iof/issues/234)) ([738c9cb](https://github.com/noahdgrant/iof/commit/738c9cba2b9db511cf029bec794d83eb92728584))
+* **ui:** restyle the web UI with a navigation shell, colour tokens, dark mode and status badges ([#292](https://github.com/noahdgrant/iof/issues/292)) ([79304b2](https://github.com/noahdgrant/iof/commit/79304b210c713410e0c21d89501f3832c3d41059))
+* **ui:** use the IoF logo and its colours in the web UI ([#295](https://github.com/noahdgrant/iof/issues/295)) ([21312d8](https://github.com/noahdgrant/iof/commit/21312d824e003c3861d3491ca592536e7c2c7be7))
+
+
+### Bug Fixes
+
+* **connectors:** keep JVM warnings off stdout that carries a protocol ([#207](https://github.com/noahdgrant/iof/issues/207)) ([2999a66](https://github.com/noahdgrant/iof/commit/2999a66545635595d34a8fb14b393e6d327ad8cb))
+* **connectors:** stop a serial test's reader before its descriptors are reused ([#214](https://github.com/noahdgrant/iof/issues/214)) ([617f21f](https://github.com/noahdgrant/iof/commit/617f21fe6fc31cf1f122c6ff82aab39038e54d4b))
+* **server:** build the publish dry run from current source, not an earlier run's unpacked copy ([#149](https://github.com/noahdgrant/iof/issues/149)) ([1732d0f](https://github.com/noahdgrant/iof/commit/1732d0ff79e72fb83c6cb0a9e95b235893c8a333))
+* **zephyr:** tick the agent core so lost contact reverts flags ([#171](https://github.com/noahdgrant/iof/issues/171)) ([aac7c0a](https://github.com/noahdgrant/iof/commit/aac7c0a1d9a8110e100603139a2ce596ce721c31))
+
+
+### Documentation
+
+* add a project website on GitHub Pages with the guides and a blog ([#213](https://github.com/noahdgrant/iof/issues/213)) ([4705dac](https://github.com/noahdgrant/iof/commit/4705dacb46e2cfd8b2b323457c387dcbf6785354))
+* add a quickstart that changes a simulated device with a flag ([#194](https://github.com/noahdgrant/iof/issues/194)) ([0f85023](https://github.com/noahdgrant/iof/commit/0f85023cf75beaf25c856814f9bdfdedaea1a69e))
+* add a README table of the protocols a device can use to reach IoF ([#239](https://github.com/noahdgrant/iof/issues/239)) ([fcda96d](https://github.com/noahdgrant/iof/commit/fcda96db6be30b53aacf589c1c23c97532dba62c))
+* add SECURITY.md, CONTRIBUTING.md and issue forms ([#196](https://github.com/noahdgrant/iof/issues/196)) ([5cc8385](https://github.com/noahdgrant/iof/commit/5cc8385dd5774f46cc230e0d64652fbd5c1b5b91))
+* **blog:** add a draft post on feature flags in an ESP-IDF application ([#217](https://github.com/noahdgrant/iof/issues/217)) ([a8ed77c](https://github.com/noahdgrant/iof/commit/a8ed77cf765194eab5f6f50e42840bf7779a60ae))
+* **blog:** draft a post on carrying IoF over your own device server ([#218](https://github.com/noahdgrant/iof/issues/218)) ([594585a](https://github.com/noahdgrant/iof/commit/594585a8a68871539f865ecc80bf8178370a39d8))
+* **blog:** draft a post on feature flags in a Zephyr application ([#228](https://github.com/noahdgrant/iof/issues/228)) ([41cad04](https://github.com/noahdgrant/iof/commit/41cad0415d4a8194268f01a660843491e8df4de5))
+* **blog:** draft a post on feature flags in Rust firmware on Embassy ([#240](https://github.com/noahdgrant/iof/issues/240)) ([91f0c72](https://github.com/noahdgrant/iof/commit/91f0c72a82609007e4e8abc02ec7a435144ebb99))
+* **blog:** draft a post on how a device turns a bad flag off ([#215](https://github.com/noahdgrant/iof/issues/215)) ([c94c60d](https://github.com/noahdgrant/iof/commit/c94c60d99292eb13d82df2b573486d42980b2c2e))
+* **blog:** draft a post on signed flag sets and who holds the key ([#216](https://github.com/noahdgrant/iof/issues/216)) ([09773a2](https://github.com/noahdgrant/iof/commit/09773a2384580749e12847b7bce7e94feddedc57))
+* **blog:** draft a post on what reading a flag costs in a hot path ([#232](https://github.com/noahdgrant/iof/issues/232)) ([bcfd5da](https://github.com/noahdgrant/iof/commit/bcfd5dae76199d594524b64dfcbf037d93d03f36))
+* **checks:** say how to run every part, and fail a part that has no instructions ([#263](https://github.com/noahdgrant/iof/issues/263)) ([d40291b](https://github.com/noahdgrant/iof/commit/d40291b452de08ece32597d53f0aea93e40ca7c5))
+* **requirements:** approve v2.2, percentage rollout, projects and extension points ([#235](https://github.com/noahdgrant/iof/issues/235)) ([7d4398e](https://github.com/noahdgrant/iof/commit/7d4398ee19ebf986a4fa341df40b76cbf9358fa9))
+* rewrite the README for people who have never heard of IoF ([#197](https://github.com/noahdgrant/iof/issues/197)) ([31cd58f](https://github.com/noahdgrant/iof/commit/31cd58f56e14a79deb9900ae9400696e8f04e728))
+* show a recording of the quickstart in the README ([#198](https://github.com/noahdgrant/iof/issues/198)) ([3abbcef](https://github.com/noahdgrant/iof/commit/3abbcef9a6bb419b044abdfbfdfcc6a4c33e5bdb))
+* tidy the README, mark the research historical, and approve the designs awaiting approval ([#297](https://github.com/noahdgrant/iof/issues/297)) ([d21ce90](https://github.com/noahdgrant/iof/commit/d21ce904bfd79f41b8928fe0f15f27d5ba789839))
+
 ## [0.1.0](https://github.com/noahdgrant/iof/compare/v0.1.0...v0.1.0) (2026-12-06)
 
 

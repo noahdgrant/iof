@@ -61,7 +61,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -70,7 +70,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin-example"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "iof-plugin",
  "serde_json",
@@ -78,7 +78,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin-probe"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "iof-plugin",
  "serde_json",
@@ -86,7 +86,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin-rollout-schedules"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "iof-plugin",
  "serde",
