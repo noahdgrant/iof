@@ -1,5 +1,6 @@
 ^Dockerfile$
 ^LICENSE$
+^NOTICE$
 ^\.dockerignore$
 ^docs/(install|connector)\.md$
 ^docs/assets/(logo-light|logo-dark)\.svg$

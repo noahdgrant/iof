@@ -39,5 +39,5 @@ git ls-files -z "$component" agent/zcbor.cmake agent/core/sources.cmake agent/co
     mkdir -p "${target%/*}"
     cp "$file" "$target"
   done
-cp LICENSE "$stage/LICENSE"
+cp LICENSE NOTICE "$stage/"
 compote component pack --project-dir "$stage" --name iof --dest-dir "$destination"
