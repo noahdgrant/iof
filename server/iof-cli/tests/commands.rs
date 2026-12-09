@@ -1582,3 +1582,143 @@ fn plugin_commands_say_why_they_do_not_run() {
     assert_eq!(refused.status.code(), Some(1));
     assert!(stderr(&refused).contains("this needs an install admin"));
 }
+
+// Rollout schedules, the plugin shipped with the server (IOF-210, IOF-213, IOF-236).
+
+#[test]
+fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_on() {
+    let server = Server::start();
+    let admin = server.install_admin();
+    let root = |args: &[&str]| server.as_key(&admin, None, args);
+    server.ok(&["flag", "new", "new_ui"]);
+
+    // Nothing of schedules is there until the plugin is installed and on.
+    let missing = server.iof(&["schedule", "list"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(
+        stderr(&missing).contains("no plugin"),
+        "{}",
+        stderr(&missing)
+    );
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("schedules.wasm");
+    std::fs::write(&file, component("rollout_schedules")).unwrap();
+    let file = file.to_str().unwrap();
+    answer(root(&[
+        "plugin",
+        "install",
+        "rollout-schedules",
+        file,
+        "33554432",
+        "60000",
+    ]));
+    answer(root(&[
+        "plugin",
+        "grant",
+        "rollout-schedules",
+        "--in-project",
+        "default",
+        "--role",
+        "operator",
+        "--storage-bytes",
+        "1048576",
+        "--clock",
+    ]));
+    answer(root(&["plugin", "enable", "rollout-schedules"]));
+    let shown = answer(root(&["plugin", "show", "rollout-schedules"]));
+    let actions: Vec<&str> = shown["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|action| action["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(actions, ["start", "pause", "resume", "stop", "list"]);
+
+    let started = answer(server.iof(&[
+        "schedule",
+        "start",
+        "new_ui",
+        "--step",
+        "5:60",
+        "--step",
+        "25%:3600",
+        "--step",
+        "100:0",
+        "--confirmed",
+        "90",
+        "--revert-limit",
+        "2",
+    ]));
+    assert_eq!(
+        (
+            &started["state"],
+            &started["step"],
+            &started["percent"],
+            &started["revert_limit"]
+        ),
+        (&json!("running"), &json!(1), &json!(5), &json!(2))
+    );
+    assert_eq!(
+        started["steps"][1],
+        json!({"percent": 25, "wait_seconds": 3600})
+    );
+    let flags = answer(server.iof(&["flag", "list"]));
+    assert_eq!(flags["flags"][0]["settings"]["all_devices"], "5%");
+
+    let listed = answer(server.iof(&["schedule", "list"]));
+    assert_eq!(listed["schedules"][0]["flag"], "new_ui");
+    let paused = answer(server.iof(&["schedule", "pause", "new_ui"]));
+    assert_eq!(paused["state"], "paused");
+    let resumed = answer(server.iof(&["schedule", "resume", "new_ui"]));
+    assert_eq!(resumed["state"], "running");
+    let stopped = answer(server.iof(&["schedule", "stop", "new_ui"]));
+    assert_eq!(stopped["reason"], "stopped by alice");
+    let over = server.iof(&["schedule", "pause", "new_ui"]);
+    assert_eq!(over.status.code(), Some(1));
+    assert!(
+        stderr(&over).contains("the schedule is over"),
+        "{}",
+        stderr(&over)
+    );
+}
+
+#[test]
+fn a_schedule_command_says_what_it_is_missing() {
+    let server = Server::start();
+    let share = server.iof(&["schedule", "start", "new_ui", "--step", "5:60"]);
+    assert_eq!(share.status.code(), Some(2));
+    assert!(stderr(&share).contains("--confirmed"), "{}", stderr(&share));
+    for step in ["5", "x:60", "101:60", "5:-1"] {
+        let wrong = server.iof(&[
+            "schedule",
+            "start",
+            "new_ui",
+            "--step",
+            step,
+            "--confirmed",
+            "1",
+        ]);
+        assert_eq!(wrong.status.code(), Some(2), "{step}");
+        assert!(
+            stderr(&wrong).contains("PERCENT") || stderr(&wrong).contains("0 to 100"),
+            "{step}: {}",
+            stderr(&wrong)
+        );
+    }
+    let not_json = server.iof(&["plugin", "act", "p", "a", "[1]"]);
+    assert_eq!(not_json.status.code(), Some(2));
+    assert!(
+        stderr(&not_json).contains("JSON object"),
+        "{}",
+        stderr(&not_json)
+    );
+}
+
+#[test]
+fn the_name_the_tool_looks_for_is_the_one_the_server_documents() {
+    assert_eq!(
+        iof_client::ROLLOUT_SCHEDULES,
+        iof_server::plugins::ROLLOUT_SCHEDULES
+    );
+}

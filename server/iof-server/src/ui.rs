@@ -52,6 +52,7 @@ mod forms;
 mod hooks;
 mod install;
 mod plugins;
+mod schedules;
 mod webhooks;
 
 /// The cookie that holds a person's session token.
@@ -188,6 +189,7 @@ pub fn router(
         .route("/ui/devices/{id}", get(fleet::device_page))
         .route("/ui/change-log", get(change_log_page))
         .route("/ui/fields", get(fields::fields_page))
+        .route("/ui/schedules", get(schedules::schedules_page))
         .merge(access::routes())
         .route("/ui/projects", get(install::projects_page))
         // A plugin's file is far larger than any other form, so only the server's own
@@ -302,17 +304,19 @@ fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str
                 .map(|groups| format!(", limited to {}", escape(&groups.join(", "))))
                 .unwrap_or_default();
             let links: String = [
-                ("/ui/flags", "Flags"),
-                ("/ui/groups", "Groups"),
-                ("/ui/devices", "Devices"),
-                ("/ui/fields", "Fields"),
-                ("/ui/change-log", "Change log"),
-                ("/ui/teams", "Teams"),
-                ("/ui/roles", "Roles"),
-                ("/ui/access", "Access"),
+                ("/ui/flags", "Flags", true),
+                ("/ui/schedules", "Schedules", session.schedules),
+                ("/ui/groups", "Groups", true),
+                ("/ui/devices", "Devices", true),
+                ("/ui/fields", "Fields", true),
+                ("/ui/change-log", "Change log", true),
+                ("/ui/teams", "Teams", true),
+                ("/ui/roles", "Roles", true),
+                ("/ui/access", "Access", true),
             ]
             .iter()
-            .map(|(path, label)| format!("<a href=\"{}\">{label}</a> ", session.href(path)))
+            .filter(|(_, _, shown)| *shown)
+            .map(|(path, label, _)| format!("<a href=\"{}\">{label}</a> ", session.href(path)))
             .collect();
             let admin = roles::admin(&session.caller)
                 .and_then(|()| roles::unlimited(&session.caller))
@@ -413,6 +417,8 @@ struct Session {
     caller: Caller,
     token: String,
     projects: Vec<String>,
+    /// The rollout schedules plugin is on in the project, so its page is offered.
+    schedules: bool,
 }
 
 impl Session {
@@ -480,10 +486,15 @@ impl Ui {
             projects::of_person(&mut connection, caller.id).await
         }
         .map_err(|error| internal(&error))?;
+        let schedules =
+            crate::plugins::is_on_in(&mut connection, crate::plugins::ROLLOUT_SCHEDULES, project)
+                .await
+                .map_err(|error| internal(&error))?;
         let session = Session {
             projects: listed.into_iter().map(|project| project.name).collect(),
             caller,
             token: token.to_owned(),
+            schedules,
         };
         // Only an install admin is told that a project does not exist; anyone else is
         // refused as for one they have no role in.

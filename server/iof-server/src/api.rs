@@ -288,9 +288,13 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
         .unwrap_or("")
         .to_owned();
     let path = request.uri().path();
+    // A plugin's action is the one route under /v1/plugins that works in a project.
+    let of_a_project = path
+        .strip_prefix("/v1/plugins/")
+        .is_some_and(|rest| rest.contains("/actions/"));
     let of_the_install = path == "/v1/projects"
         || path == "/v1/plugins"
-        || path.starts_with("/v1/plugins/")
+        || (path.starts_with("/v1/plugins/") && !of_a_project)
         || path.starts_with("/v1/install/");
     let project = match request.headers().get(PROJECT_HEADER) {
         Some(value) if !of_the_install => match value.to_str() {

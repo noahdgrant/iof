@@ -21,7 +21,7 @@ pub mod bindings {
 }
 
 pub use bindings::iof::plugin::host;
-pub use bindings::{Decision, Description, Setting, SettingKind, StatusLine};
+pub use bindings::{Access, Action, Decision, Description, Setting, SettingKind, StatusLine};
 
 /// An event the server sends a plugin, and a question it asks a decision hook.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -35,6 +35,23 @@ pub struct Event {
     pub created_at: i64,
     pub project: String,
     pub data: Value,
+}
+
+/// An operator's request for one of a plugin's actions.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Request {
+    /// The name of the action, as the plugin described it.
+    pub action: String,
+    pub project: String,
+    /// Who asked, and whether a person or a key.
+    pub by: String,
+    pub by_kind: String,
+    /// The device groups the operator is limited to, or `None` when it is not limited.
+    /// An action that shows what the project holds shows only what these reach.
+    #[serde(default)]
+    pub groups: Option<Vec<String>>,
+    /// The operator's JSON.
+    pub body: Value,
 }
 
 /// What a plugin does. Only `describe` has to be written. An error from `start`,
@@ -65,6 +82,14 @@ pub trait Plugin {
         Err("this plugin does not decide".to_owned())
     }
 
+    /// An operator asks for one of the actions the plugin described, and the server has
+    /// held them to its `needs`. The JSON returned is their answer. An error is a refusal
+    /// they are told of, and does not stop the plugin.
+    fn act(request: Request) -> Result<String, String> {
+        let _ = request;
+        Err("this plugin has no actions".to_owned())
+    }
+
     fn status() -> Vec<StatusLine> {
         Vec::new()
     }
@@ -93,6 +118,12 @@ impl<T: Plugin> bindings::Guest for T {
 
     fn decide(question: String) -> Result<Decision, String> {
         <T as Plugin>::decide(event(&question)?)
+    }
+
+    fn act(request: String) -> Result<String, String> {
+        let request = serde_json::from_str(&request)
+            .map_err(|error| format!("the server sent no request: {error}"))?;
+        <T as Plugin>::act(request)
     }
 
     fn status() -> Vec<StatusLine> {

@@ -94,6 +94,39 @@ fn named(values: &[&str]) -> String {
     }
 }
 
+/// The steps of a schedule as typed, one a line: a percent and the seconds to wait, such as
+/// `25 3600`. A `%` or a `:` between them is allowed.
+fn schedule_steps(text: &str) -> Result<Vec<Value>, String> {
+    let wrong =
+        |line: &str| format!("\"{line}\" is not a percent and a wait in seconds, such as 25 3600");
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let cleaned = line.replace(['%', ':'], " ");
+            let mut words = cleaned.split_whitespace();
+            let (Some(percent), Some(wait), None) = (words.next(), words.next(), words.next())
+            else {
+                return Err(wrong(line));
+            };
+            let percent: u8 = percent.parse().map_err(|_| wrong(line))?;
+            if percent > 100 {
+                return Err(format!("\"{line}\": a percent is 0 to 100"));
+            }
+            let wait: u64 = wait.parse().map_err(|_| wrong(line))?;
+            Ok(json!({"percent": percent, "wait_seconds": wait}))
+        })
+        .collect()
+}
+
+/// The group a schedule form names, if it names one.
+fn schedule_target(flag: &str, group: Option<&str>) -> String {
+    match group {
+        Some(group) => format!("the flag {flag} for the group {group}"),
+        None => format!("the flag {flag} for all devices"),
+    }
+}
+
 /// A plugin's two limits as typed. Neither has a default.
 fn plugin_limits(memory: &str, timeout: &str) -> Result<(u64, u64), String> {
     let whole =
@@ -102,6 +135,14 @@ fn plugin_limits(memory: &str, timeout: &str) -> Result<(u64, u64), String> {
         whole(memory, "memory limit in whole bytes")?,
         whole(timeout, "time limit of a call in whole milliseconds")?,
     ))
+}
+
+/// The route of an action of the rollout schedules plugin.
+pub(super) fn schedule_path(action: &str) -> String {
+    format!(
+        "/v1/plugins/{}/actions/{action}",
+        crate::plugins::ROLLOUT_SCHEDULES
+    )
 }
 
 fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
@@ -576,6 +617,78 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
                      is gone."
                 ),
                 "/ui/decision-hooks",
+            )
+        }
+        "schedule-start" => {
+            let flag = required("flag")?;
+            let steps = schedule_steps(one("steps"))?;
+            // No share is assumed: a form that leaves it out is refused.
+            let confirmed: u8 = one("confirmed_percent")
+                .trim()
+                .parse()
+                .ok()
+                .filter(|share| *share <= 100)
+                .ok_or_else(|| {
+                    "give the share of a step's devices that must confirm, 0 to 100".to_owned()
+                })?;
+            let mut body = json!({"flag": flag, "steps": steps, "confirmed_percent": confirmed});
+            let mut words = format!(
+                "Give {} a schedule of {} steps. It sets the first now, and takes each next one \
+                 after its wait, once {confirmed}% of the step's devices have confirmed the flag.",
+                schedule_target(flag, optional("group")),
+                steps.len()
+            );
+            if let Some(group) = optional("group") {
+                body["group"] = json!(group);
+            }
+            if let Some(limit) = optional("revert_limit") {
+                let limit: u64 = limit
+                    .parse()
+                    .map_err(|_| "give the revert limit in whole devices".to_owned())?;
+                body["revert_limit"] = json!(limit);
+                words.push_str(&format!(
+                    " It pauses when more than {limit} of them have reverted it."
+                ));
+            } else {
+                words.push_str(" With no revert limit it never pauses itself on reverts.");
+            }
+            planned(
+                Method::POST,
+                schedule_path("start"),
+                Some(body),
+                words,
+                "/ui/schedules",
+            )
+        }
+        action @ ("schedule-pause" | "schedule-resume" | "schedule-stop") => {
+            let flag = required("flag")?;
+            let target = schedule_target(flag, optional("group"));
+            let (verb, words) = match action {
+                "schedule-pause" => (
+                    "pause",
+                    format!("Pause the schedule of {target}. It takes no step until resumed."),
+                ),
+                "schedule-resume" => (
+                    "resume",
+                    format!(
+                        "Resume the schedule of {target} from the flag as it is now. It sets \
+                         nothing, and waits its step's time again."
+                    ),
+                ),
+                _ => (
+                    "stop",
+                    format!(
+                        "Stop the schedule of {target} for good. The flag's setting stays as it is."
+                    ),
+                ),
+            };
+            let body = json!({"flag": flag, "group": optional("group")});
+            planned(
+                Method::POST,
+                schedule_path(verb),
+                Some(body),
+                words,
+                "/ui/schedules",
             )
         }
         "plugin-install" => {

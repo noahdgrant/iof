@@ -24,7 +24,7 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 - **[MCP server](docs/mcp.md):** AI agents read and operate IoF with an API key's role and limits.
 - **[Webhooks](docs/webhooks.md):** signed calls that tell your other systems of flag changes, kills and device reports.
 - **[Decision hooks](docs/decision-hooks.md):** your own services allow or deny a change that would turn a flag on, before it takes effect.
-- **[Plugins](docs/plugins.md):** add to the server with WebAssembly components it runs in a sandbox, with only what you grant them, written in any language that builds to one.
+- **[Plugins](docs/plugins.md):** add to the server with WebAssembly components it runs in a sandbox, with only what you grant them, written in any language that builds to one. One ships with the server, off until you turn it on: [rollout schedules](docs/plugins.md#rollout-schedules), which raise a percentage in steps.
 - **Access control:** roles, limits to device groups or owned flags, teams, and single sign-on (OIDC) for the web UI.
 - **Your existing connection.** Devices keep talking to their device server, and a connector there passes IoF's messages through. The reference connector is for LwM2M (Eclipse Leshan), and the server depends on no device protocol.
 - **Projects:** one server serves several independent products, each with its own flags, devices, access and signing key.
@@ -133,9 +133,10 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
   - [Web UI](design/ui/v1.md): the pages under `/ui` and OIDC sign-in.
   - [Projects](design/projects/v1.md): one install for several independent products.
   - [Percentage rollout](design/percentage/v1.md): which devices a percentage takes in.
+  - [Rollout schedules](design/rollout-schedules/v1.md): a plugin that raises a percentage in steps.
   - [Webhooks](design/webhooks/v1.md): telling other systems what IoF did.
   - [Decision hooks](design/decision-hooks/v1.1.md): asking other systems before a change takes effect.
-  - [Plugins](design/plugins/v1.md): the sandbox, the interface, grants and limits.
+  - [Plugins](design/plugins/v1.1.md): the sandbox, the interface, grants and limits.
   - [MCP server](design/mcp/v1.md): the operator API as tools for AI agents.
   - [Custom fields](design/fields/v1.md): labels on devices and flags, and groups defined by them.
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.

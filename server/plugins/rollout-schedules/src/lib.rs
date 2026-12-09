@@ -1,0 +1,800 @@
+//! Rollout schedules (IOF-209 to IOF-215, IOF-235, IOF-236): the first plugin shipped with
+//! `iof-server`. A schedule moves a percentage rollout through ordered steps, each a
+//! percentage and a wait. See `design/rollout-schedules/v1.md`.
+//!
+//! The server makes a new instance for each call, so everything a schedule is lives in the
+//! plugin's storage, one key for each schedule, and a call reads it first. The server runs
+//! one call of a plugin at a time, so no call reads what another is writing.
+
+use std::collections::{HashMap, HashSet};
+
+use iof_plugin::{Access, Action, Description, Event, Plugin, Request, StatusLine, host, line};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+mod reader;
+use reader::Reader;
+
+/// The one timer: when it is due, the schedules that are running are looked at.
+const TIMER: &str = "tick";
+
+/// How long to wait before looking again at a schedule whose step has waited its time,
+/// and the longest to go without looking at one that is waiting, so that reverts are seen.
+const RECHECK_MS: i64 = 30_000;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct Step {
+    percent: u8,
+    wait_seconds: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum State {
+    Running,
+    Paused,
+    /// By an operator, or by a kill or the deletion of the flag. Never runs again.
+    Stopped,
+    /// Every step has run, waited and been confirmed.
+    Done,
+}
+
+impl State {
+    fn live(self) -> bool {
+        matches!(self, State::Running | State::Paused)
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Schedule {
+    project: String,
+    flag: String,
+    /// The group the percentage is for, or `None` for all devices.
+    group: Option<String>,
+    steps: Vec<Step>,
+    /// The share of a step's devices that must have confirmed the flag, of 100.
+    confirmed_percent: u8,
+    /// Pause when more devices than this have reverted the flag.
+    revert_limit: Option<u64>,
+    /// The step now applied, counting from 0.
+    step: usize,
+    state: State,
+    /// When the current step was applied, or the schedule was resumed. Unix milliseconds.
+    since: i64,
+    /// Why it is paused, stopped or done.
+    reason: String,
+    /// Why a running schedule is waiting, as of the last time it was looked at.
+    note: String,
+    started_by: String,
+    /// The setting this schedule last made, such as `25%`.
+    applied: String,
+    /// Of the flag's settings, limits and kill as the schedule left them. A flag that is not
+    /// as left was changed by someone else.
+    fingerprint: u64,
+}
+
+impl Schedule {
+    fn target(&self) -> String {
+        match &self.group {
+            Some(group) => format!("{} for group {group}", self.flag),
+            None => format!("{} for all devices", self.flag),
+        }
+    }
+
+    fn step_text(&self) -> String {
+        format!(
+            "step {} of {} ({}%)",
+            self.step + 1,
+            self.steps.len(),
+            self.steps[self.step].percent
+        )
+    }
+
+    fn shown(&self) -> Value {
+        json!({
+            "project": self.project,
+            "flag": self.flag,
+            "group": self.group,
+            "state": self.state,
+            "step": self.step + 1,
+            "steps": self.steps,
+            "percent": self.steps[self.step].percent,
+            "confirmed_percent": self.confirmed_percent,
+            "revert_limit": self.revert_limit,
+            "since": self.since,
+            "reason": self.reason,
+            "waiting": if self.state == State::Running { &self.note } else { "" },
+            "started_by": self.started_by,
+        })
+    }
+}
+
+/// An event of the plugin's own, for webhooks and other plugins.
+struct Told {
+    project: String,
+    event: &'static str,
+    data: Value,
+}
+
+fn told(schedule: &Schedule, event: &'static str, by: &str) -> Told {
+    Told {
+        project: schedule.project.clone(),
+        event,
+        data: json!({
+            "flag": schedule.flag,
+            "group": schedule.group,
+            "step": schedule.step + 1,
+            "steps": schedule.steps.len(),
+            "percent": schedule.steps[schedule.step].percent,
+            "reason": schedule.reason,
+            "by": by,
+        }),
+    }
+}
+
+/// Tells the events. A failure to tell is logged: the change they tell of is made.
+fn tell(events: Vec<Told>) {
+    for Told {
+        project,
+        event,
+        data,
+    } in events
+    {
+        if let Err(error) = host::emit(&project, event, &data.to_string()) {
+            host::log(&format!("cannot tell of {event}: {error:?}"));
+        }
+    }
+}
+
+// Storage.
+
+fn key(project: &str, flag: &str, group: Option<&str>) -> String {
+    json!([project, flag, group]).to_string()
+}
+
+fn stored(key: &str) -> Result<Option<Schedule>, String> {
+    let Some(bytes) = host::storage_get(key).map_err(|e| format!("cannot read storage: {e:?}"))?
+    else {
+        return Ok(None);
+    };
+    serde_json::from_slice(&bytes)
+        .map(Some)
+        .map_err(|error| format!("a stored schedule is unreadable: {error}"))
+}
+
+fn save(schedule: &Schedule) -> Result<(), String> {
+    let key = key(&schedule.project, &schedule.flag, schedule.group.as_deref());
+    let bytes = serde_json::to_vec(schedule).map_err(|error| error.to_string())?;
+    host::storage_set(&key, &bytes).map_err(|e| format!("cannot keep the schedule: {e:?}"))
+}
+
+fn all() -> Result<Vec<Schedule>, String> {
+    let keys = host::storage_keys().map_err(|e| format!("cannot read storage: {e:?}"))?;
+    let mut schedules = Vec::new();
+    for name in keys {
+        schedules.extend(stored(&name)?);
+    }
+    schedules.sort_by(|a, b| (&a.project, &a.flag, &a.group).cmp(&(&b.project, &b.flag, &b.group)));
+    Ok(schedules)
+}
+
+fn now() -> Result<i64, String> {
+    host::now()
+        .map(|now| i64::try_from(now).unwrap_or(i64::MAX))
+        .map_err(|e| format!("cannot read the clock: {e:?}"))
+}
+
+/// Sets the timer for the soonest time a running schedule needs looking at, or cancels it
+/// when none is running.
+fn rearm(schedules: &[Schedule], now: i64) -> Result<(), String> {
+    let soonest = schedules
+        .iter()
+        .filter(|schedule| schedule.state == State::Running)
+        .map(|schedule| {
+            let wait = i64::try_from(schedule.steps[schedule.step].wait_seconds)
+                .unwrap_or(i64::MAX)
+                .saturating_mul(1000);
+            let ends = schedule.since.saturating_add(wait);
+            if now < ends {
+                ends.min(now.saturating_add(RECHECK_MS))
+            } else {
+                now.saturating_add(RECHECK_MS)
+            }
+        })
+        .min();
+    let set = match soonest {
+        Some(due) => host::set_timer(TIMER, u64::try_from(due - now).unwrap_or(0)),
+        None => host::cancel_timer(TIMER),
+    };
+    set.map_err(|error| format!("cannot set the timer: {error:?}"))
+}
+
+// Moving a schedule.
+
+fn pause(schedule: &mut Schedule, reason: String, events: &mut Vec<Told>) {
+    schedule.state = State::Paused;
+    schedule.reason = reason;
+    schedule.note = String::new();
+    events.push(told(schedule, "paused", "rollout-schedules"));
+}
+
+fn stop(schedule: &mut Schedule, reason: String, by: &str, events: &mut Vec<Told>) {
+    schedule.state = State::Stopped;
+    schedule.reason = reason;
+    schedule.note = String::new();
+    events.push(told(schedule, "stopped", by));
+}
+
+/// The text of an API refusal.
+fn why(status: u16, body: &Value) -> String {
+    let said = body["error"].as_str().unwrap_or("no reason given");
+    format!("{status}: {said}")
+}
+
+/// Makes `percent` the setting of the target, as an operator's call to the API does, with
+/// the plugin's role: the change is checked, put to decision hooks and logged as the plugin's.
+fn apply(project: &str, flag: &str, group: Option<&str>, percent: u8) -> Result<(), String> {
+    let path = match group {
+        Some(group) => format!(
+            "/v1/flags/{}/settings/groups/{}",
+            reader::segment(flag),
+            reader::segment(group)
+        ),
+        None => format!("/v1/flags/{}/settings/all", reader::segment(flag)),
+    };
+    let value = json!({"value": format!("{percent}%")});
+    let (status, body) = reader::call(project, "PUT", &path, Some(&value))?;
+    if (200..300).contains(&status) {
+        Ok(())
+    } else {
+        Err(why(status, &body))
+    }
+}
+
+/// What the devices of a step show.
+struct Devices {
+    /// Devices the flag is on for, or that reverted it.
+    count: u64,
+    confirmed: u64,
+    reverted: u64,
+}
+
+fn devices(reader: &mut Reader, schedule: &Schedule) -> Result<Devices, String> {
+    let members: Option<HashSet<String>> = match &schedule.group {
+        Some(group) => Some(reader.group(&schedule.project, group)?),
+        None => None,
+    };
+    let mut seen = Devices {
+        count: 0,
+        confirmed: 0,
+        reverted: 0,
+    };
+    for device in reader.devices(&schedule.project)? {
+        let id = device["id"].as_str().unwrap_or_default();
+        if members
+            .as_ref()
+            .is_some_and(|members| !members.contains(id))
+        {
+            continue;
+        }
+        let Some(flag) = device["flags"]
+            .as_array()
+            .and_then(|flags| flags.iter().find(|flag| flag["name"] == schedule.flag))
+        else {
+            continue;
+        };
+        let reverted = flag["resolution"] == "reverted" || flag["state"] == "reverted";
+        // A device set on by its own setting is not the rollout's.
+        let in_rollout = flag["resolution"] == "on" && flag["level"] != "device";
+        if reverted {
+            seen.reverted += 1;
+        }
+        if reverted || in_rollout {
+            seen.count += 1;
+            if flag["state"] == "confirmed" {
+                seen.confirmed += 1;
+            }
+        }
+    }
+    Ok(seen)
+}
+
+/// Looks at a running schedule, and moves it on, pauses it or stops it as it should.
+fn look(
+    schedule: &mut Schedule,
+    now: i64,
+    reader: &mut Reader,
+    events: &mut Vec<Told>,
+) -> Result<Option<(u64, u64)>, String> {
+    let Some(flag) = reader.flag(&schedule.project, &schedule.flag)? else {
+        let reason = "the flag was deleted".to_owned();
+        stop(schedule, reason, "rollout-schedules", events);
+        return Ok(None);
+    };
+    if !flag["killed"].is_null() {
+        let reason = "the flag was killed".to_owned();
+        stop(schedule, reason, "rollout-schedules", events);
+        return Ok(None);
+    }
+    if reader::fingerprint(&flag) != schedule.fingerprint {
+        let reason = "the flag was changed by something other than the schedule".to_owned();
+        pause(schedule, reason, events);
+        return Ok(None);
+    }
+    let step = schedule.steps[schedule.step].clone();
+    let seen = devices(reader, schedule)?;
+    if let Some(limit) = schedule.revert_limit
+        && seen.reverted > limit
+    {
+        let reason = format!(
+            "{} of the step's {} devices reverted the flag, past the limit of {limit}",
+            seen.reverted, seen.count
+        );
+        pause(schedule, reason, events);
+        return Ok(None);
+    }
+    let ends = schedule.since.saturating_add(
+        i64::try_from(step.wait_seconds)
+            .unwrap_or(i64::MAX)
+            .saturating_mul(1000),
+    );
+    if now < ends {
+        schedule.note = format!(
+            "waiting out the step's wait of {} s, {} s left",
+            step.wait_seconds,
+            (ends - now + 999) / 1000
+        );
+        return Ok(None);
+    }
+    if seen.count > 0 && seen.confirmed * 100 < u64::from(schedule.confirmed_percent) * seen.count {
+        schedule.note = format!(
+            "waiting for {}% of the step's {} devices to confirm the flag, and {} have",
+            schedule.confirmed_percent, seen.count, seen.confirmed
+        );
+        return Ok(None);
+    }
+    if schedule.step + 1 >= schedule.steps.len() {
+        schedule.state = State::Done;
+        schedule.reason = "every step is done".to_owned();
+        schedule.note = String::new();
+        events.push(told(schedule, "done", "rollout-schedules"));
+        return Ok(None);
+    }
+    let next = schedule.steps[schedule.step + 1].percent;
+    let mut stepped = None;
+    match apply(
+        &schedule.project,
+        &schedule.flag,
+        schedule.group.as_deref(),
+        next,
+    ) {
+        Ok(()) => {
+            schedule.step += 1;
+            schedule.since = now;
+            schedule.applied = format!("{next}%");
+            schedule.note = String::new();
+            reader.forget_flags();
+            if let Some(flag) = reader.flag(&schedule.project, &schedule.flag)? {
+                let before = schedule.fingerprint;
+                schedule.fingerprint = reader::fingerprint(&flag);
+                stepped = Some((before, schedule.fingerprint));
+            }
+            events.push(told(schedule, "step", "rollout-schedules"));
+        }
+        Err(refused) => {
+            let reason = format!("the step to {next}% was refused: {refused}");
+            pause(schedule, reason, events);
+        }
+    }
+    Ok(stepped)
+}
+
+/// Tells the other running schedules of a flag that a change to it was a schedule's own, so
+/// they don't take it for someone else's. Only a schedule that was in step with the flag
+/// before the change follows it: one that was already out of step stays so, and pauses.
+fn follow(schedules: &mut [Schedule], mine: usize, before: u64, after: u64) -> Result<(), String> {
+    let (project, flag) = (
+        schedules[mine].project.clone(),
+        schedules[mine].flag.clone(),
+    );
+    for (at, other) in schedules.iter_mut().enumerate() {
+        if at != mine
+            && other.project == project
+            && other.flag == flag
+            && other.state == State::Running
+            && other.fingerprint == before
+        {
+            other.fingerprint = after;
+            save(other)?;
+        }
+    }
+    Ok(())
+}
+
+/// Looks at every schedule that is running, keeps them and re-arms the timer.
+fn look_at_all(now: i64) -> Result<(), String> {
+    let mut reader = Reader::default();
+    let mut events = Vec::new();
+    let mut schedules = all()?;
+    for at in 0..schedules.len() {
+        if schedules[at].state != State::Running {
+            continue;
+        }
+        // A flag that can't be read now is looked at again next time.
+        match look(&mut schedules[at], now, &mut reader, &mut events) {
+            Ok(Some((before, after))) => {
+                save(&schedules[at])?;
+                follow(&mut schedules, at, before, after)?;
+            }
+            Ok(None) => save(&schedules[at])?,
+            Err(trouble) => {
+                schedules[at].note = format!("cannot look at the flag: {trouble}");
+                save(&schedules[at])?;
+            }
+        }
+    }
+    rearm(&schedules, now)?;
+    tell(events);
+    Ok(())
+}
+
+// What operators ask.
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Target {
+    flag: String,
+    #[serde(default)]
+    group: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Start {
+    flag: String,
+    #[serde(default)]
+    group: Option<String>,
+    steps: Vec<Step>,
+    confirmed_percent: u8,
+    #[serde(default)]
+    revert_limit: Option<u64>,
+}
+
+fn body<T: for<'a> Deserialize<'a>>(request: &Request) -> Result<T, String> {
+    serde_json::from_value(request.body.clone()).map_err(|error| error.to_string())
+}
+
+fn existing(request: &Request, target: &Target) -> Result<Schedule, String> {
+    stored(&key(
+        &request.project,
+        &target.flag,
+        target.group.as_deref(),
+    ))?
+    .ok_or_else(|| {
+        format!(
+            "there is no schedule for {}",
+            match &target.group {
+                Some(group) => format!("{} for group {group}", target.flag),
+                None => format!("{} for all devices", target.flag),
+            }
+        )
+    })
+}
+
+fn start(request: &Request) -> Result<Value, String> {
+    let asked: Start = body(request)?;
+    if asked.steps.is_empty() {
+        return Err("a schedule needs at least one step".to_owned());
+    }
+    if let Some(wrong) = asked.steps.iter().find(|step| step.percent > 100) {
+        return Err(format!(
+            "a step's percent is 0 to 100, not {}",
+            wrong.percent
+        ));
+    }
+    if asked.confirmed_percent > 100 {
+        return Err("confirmed_percent is 0 to 100".to_owned());
+    }
+    if let Some(held) = stored(&key(&request.project, &asked.flag, asked.group.as_deref()))?
+        && held.state.live()
+    {
+        return Err(format!(
+            "{} already has a schedule, which is {}: stop it first",
+            held.target(),
+            serde_json::to_value(held.state)
+                .unwrap_or_default()
+                .as_str()
+                .unwrap_or_default()
+        ));
+    }
+    let mut reader = Reader::default();
+    let Some(flag) = reader.flag(&request.project, &asked.flag)? else {
+        return Err(format!("no flag is named \"{}\"", asked.flag));
+    };
+    if !flag["killed"].is_null() {
+        return Err("the flag is killed".to_owned());
+    }
+    let first = asked.steps[0].percent;
+    let before = reader::fingerprint(&flag);
+    apply(&request.project, &asked.flag, asked.group.as_deref(), first)
+        .map_err(|refused| format!("the first step, {first}%, was refused: {refused}"))?;
+    reader.forget_flags();
+    let after = reader
+        .flag(&request.project, &asked.flag)?
+        .ok_or_else(|| "the flag was deleted while the schedule began".to_owned())?;
+    let now = now()?;
+    let schedule = Schedule {
+        project: request.project.clone(),
+        flag: asked.flag,
+        group: asked.group,
+        steps: asked.steps,
+        confirmed_percent: asked.confirmed_percent,
+        revert_limit: asked.revert_limit,
+        step: 0,
+        state: State::Running,
+        since: now,
+        reason: String::new(),
+        note: "the first step is applied".to_owned(),
+        started_by: request.by.clone(),
+        applied: format!("{first}%"),
+        fingerprint: reader::fingerprint(&after),
+    };
+    save(&schedule)?;
+    let mut schedules = all()?;
+    if let Some(at) = schedules.iter().position(|held| {
+        (&held.project, &held.flag, &held.group)
+            == (&schedule.project, &schedule.flag, &schedule.group)
+    }) {
+        follow(&mut schedules, at, before, schedule.fingerprint)?;
+    }
+    rearm(&schedules, now)?;
+    tell(vec![told(&schedule, "started", &request.by)]);
+    Ok(schedule.shown())
+}
+
+fn pause_by(request: &Request) -> Result<Value, String> {
+    let mut schedule = existing(request, &body(request)?)?;
+    match schedule.state {
+        State::Running => {
+            let mut events = Vec::new();
+            let reason = format!("paused by {}", request.by);
+            pause(&mut schedule, reason, &mut events);
+            if let Some(event) = events.first_mut() {
+                event.data["by"] = json!(request.by);
+            }
+            save(&schedule)?;
+            rearm(&all()?, now()?)?;
+            tell(events);
+        }
+        State::Paused => {}
+        State::Stopped | State::Done => {
+            return Err(format!("the schedule is over: {}", schedule.reason));
+        }
+    }
+    Ok(schedule.shown())
+}
+
+fn resume(request: &Request) -> Result<Value, String> {
+    let mut schedule = existing(request, &body(request)?)?;
+    match schedule.state {
+        State::Paused => {}
+        State::Running => return Ok(schedule.shown()),
+        State::Stopped | State::Done => {
+            return Err(format!("the schedule is over: {}", schedule.reason));
+        }
+    }
+    let mut reader = Reader::default();
+    let Some(flag) = reader.flag(&schedule.project, &schedule.flag)? else {
+        return Err("the flag was deleted".to_owned());
+    };
+    if !flag["killed"].is_null() {
+        return Err("the flag is killed".to_owned());
+    }
+    // Resuming accepts the flag as it is now, and waits the step's time again from now. It
+    // sets nothing, so a change someone made, a rollback included, stays.
+    let now = now()?;
+    schedule.fingerprint = reader::fingerprint(&flag);
+    schedule.state = State::Running;
+    schedule.reason = String::new();
+    schedule.since = now;
+    schedule.note = format!("resumed by {}", request.by);
+    save(&schedule)?;
+    rearm(&all()?, now)?;
+    tell(vec![told(&schedule, "resumed", &request.by)]);
+    Ok(schedule.shown())
+}
+
+fn stop_by(request: &Request) -> Result<Value, String> {
+    let mut schedule = existing(request, &body(request)?)?;
+    if !schedule.state.live() {
+        return Err(format!("the schedule is over: {}", schedule.reason));
+    }
+    let mut events = Vec::new();
+    let reason = format!("stopped by {}", request.by);
+    stop(&mut schedule, reason, &request.by, &mut events);
+    save(&schedule)?;
+    rearm(&all()?, now()?)?;
+    tell(events);
+    Ok(schedule.shown())
+}
+
+fn list(request: &Request) -> Result<Value, String> {
+    let schedules: Vec<Value> = all()?
+        .iter()
+        .filter(|schedule| schedule.project == request.project)
+        // A caller limited to groups sees the schedules of those groups, and not the one
+        // for all devices (IOF-161).
+        .filter(|schedule| match (&request.groups, &schedule.group) {
+            (None, _) => true,
+            (Some(groups), Some(group)) => groups.contains(group),
+            (Some(_), None) => false,
+        })
+        .map(Schedule::shown)
+        .collect();
+    Ok(json!({"schedules": schedules}))
+}
+
+/// What an event of a flag does to the flag's schedules (IOF-214, IOF-235). The schedule
+/// is not told of its own changes, so anything it hears of is someone else's.
+fn heard(event: &Event) -> Result<(), String> {
+    let Some(flag) = event.data["flag"].as_str() else {
+        return Ok(());
+    };
+    let by = event.data["by"].as_str().unwrap_or("someone");
+    let mut events = Vec::new();
+    let mut schedules = all()?;
+    for schedule in &mut schedules {
+        if schedule.project != event.project || schedule.flag != flag || !schedule.state.live() {
+            continue;
+        }
+        match event.event_type.as_str() {
+            "flag.killed" => {
+                let reason = format!("the flag was killed by {by}");
+                stop(schedule, reason, by, &mut events);
+            }
+            "flag.deleted" => {
+                let reason = format!("the flag was deleted by {by}");
+                stop(schedule, reason, by, &mut events);
+            }
+            "flag.setting_set" | "flag.limits_set" | "flag.kill_lifted"
+                if schedule.state == State::Running =>
+            {
+                let reason = format!("{by} changed the flag ({})", event.event_type);
+                pause(schedule, reason, &mut events);
+                if let Some(event) = events.last_mut() {
+                    event.data["by"] = json!(by);
+                }
+            }
+            _ => continue,
+        }
+        save(schedule)?;
+    }
+    rearm(&schedules, now()?)?;
+    tell(events);
+    Ok(())
+}
+
+struct Schedules;
+
+impl Plugin for Schedules {
+    fn describe() -> Description {
+        let action = |name: &str, description: &str, needs| Action {
+            name: name.to_owned(),
+            description: description.to_owned(),
+            needs,
+        };
+        Description {
+            summary: "Moves a percentage rollout through steps, each a percentage and a wait, \
+                      and pauses it when devices revert"
+                .to_owned(),
+            settings: Vec::new(),
+            actions: vec![
+                action(
+                    "start",
+                    "Gives a flag's percentage rollout a schedule: flag, optional group, steps \
+                     (percent, wait_seconds), confirmed_percent and an optional revert_limit",
+                    Access::SettingAFlag,
+                ),
+                action(
+                    "pause",
+                    "Pauses a schedule: flag, optional group",
+                    Access::SettingAFlag,
+                ),
+                action(
+                    "resume",
+                    "Resumes a paused schedule from the flag as it is now: flag, optional group",
+                    Access::SettingAFlag,
+                ),
+                action(
+                    "stop",
+                    "Stops a schedule for good: flag, optional group",
+                    Access::SettingAFlag,
+                ),
+                action(
+                    "list",
+                    "Lists the project's schedules, with each one's step and why it waits",
+                    Access::Reading,
+                ),
+            ],
+        }
+    }
+
+    /// Arms the timer again: turning the plugin off, or changing its grant, drops it.
+    fn start() -> Result<(), String> {
+        let now = now()?;
+        rearm(&all()?, now)?;
+        look_at_all(now)
+    }
+
+    fn on_event(event: Event) -> Result<(), String> {
+        heard(&event)
+    }
+
+    fn on_timer(_name: String) -> Result<(), String> {
+        look_at_all(now()?)
+    }
+
+    fn act(request: Request) -> Result<String, String> {
+        let answer = match request.action.as_str() {
+            "start" => start(&request)?,
+            "pause" => pause_by(&request)?,
+            "resume" => resume(&request)?,
+            "stop" => stop_by(&request)?,
+            "list" => list(&request)?,
+            other => return Err(format!("there is no action \"{other}\"")),
+        };
+        Ok(answer.to_string())
+    }
+
+    fn status() -> Vec<StatusLine> {
+        let Ok(schedules) = all() else {
+            return vec![line("schedules", "unreadable")];
+        };
+        if schedules.is_empty() {
+            return vec![line("schedules", "none")];
+        }
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for schedule in &schedules {
+            let name = match schedule.state {
+                State::Running => "running",
+                State::Paused => "paused",
+                State::Stopped => "stopped",
+                State::Done => "done",
+            };
+            *counts.entry(name).or_default() += 1;
+        }
+        let mut status = vec![line(
+            "schedules",
+            format!(
+                "{} running, {} paused, {} stopped, {} done",
+                counts.get("running").unwrap_or(&0),
+                counts.get("paused").unwrap_or(&0),
+                counts.get("stopped").unwrap_or(&0),
+                counts.get("done").unwrap_or(&0),
+            ),
+        )];
+        for schedule in &schedules {
+            let what = format!("{}: {}", schedule.project, schedule.target());
+            let value = match schedule.state {
+                State::Running => format!(
+                    "running, {}, {}",
+                    schedule.step_text(),
+                    if schedule.note.is_empty() {
+                        "looking"
+                    } else {
+                        &schedule.note
+                    }
+                ),
+                State::Paused => format!("paused at {}: {}", schedule.step_text(), schedule.reason),
+                State::Stopped => {
+                    format!("stopped at {}: {}", schedule.step_text(), schedule.reason)
+                }
+                State::Done => format!("done: {}", schedule.reason),
+            };
+            status.push(line(&what, value));
+        }
+        status
+    }
+}
+
+iof_plugin::export!(Schedules);

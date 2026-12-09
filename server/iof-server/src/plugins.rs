@@ -27,6 +27,10 @@ use crate::webhooks::{self, Registration};
 mod host;
 mod sandbox;
 
+/// The name the rollout schedules plugin is installed under, which `iof` and the web UI look
+/// for. See `docs/plugins.md`.
+pub const ROLLOUT_SCHEDULES: &str = "rollout-schedules";
+
 /// How long the running dispatcher waits before it looks for work again.
 const TICK: Duration = Duration::from_secs(1);
 
@@ -97,10 +101,28 @@ pub struct SettingField {
     pub kind: SettingKind,
 }
 
+/// What an operator must be allowed to do to call an action.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Access {
+    Reading,
+    SettingAFlag,
+}
+
+/// One action a plugin describes, which operators call.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActionField {
+    pub name: String,
+    pub description: String,
+    pub needs: Access,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Description {
     pub summary: String,
     pub settings: Vec<SettingField>,
+    #[serde(default)]
+    pub actions: Vec<ActionField>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -140,6 +162,8 @@ pub struct Installed {
     pub grant: Grant,
     /// The settings it describes, and those it was given.
     pub settings_schema: Vec<SettingField>,
+    /// The actions it describes, which operators call.
+    pub actions: Vec<ActionField>,
     pub settings: BTreeMap<String, String>,
     pub status: Vec<StatusLine>,
     pub installed_at: i64,
@@ -237,6 +261,7 @@ impl Row {
         serde_json::from_str(&self.description).unwrap_or(Description {
             summary: String::new(),
             settings: Vec::new(),
+            actions: Vec::new(),
         })
     }
 
@@ -272,6 +297,7 @@ impl Row {
             sha256: self.sha256,
             summary: description.summary,
             settings_schema: description.settings,
+            actions: description.actions,
             enabled: self.enabled,
             memory_bytes: limits.memory_bytes,
             call_timeout_ms: limits.call_timeout_ms,
@@ -341,6 +367,25 @@ pub(crate) async fn caller(
         project: project.to_owned(),
         install_admin: false,
     }))
+}
+
+/// Whether the plugin `name` is installed, on, and granted `project`: whether anything of it
+/// is to be shown there. A plugin that has failed is on, and says so when asked.
+pub(crate) async fn is_on_in(
+    connection: &mut SqliteConnection,
+    name: &str,
+    project: &str,
+) -> Result<bool, sqlx::Error> {
+    let found: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM plugins
+         WHERE name = ? AND enabled = 1
+           AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = ?)",
+    )
+    .bind(name)
+    .bind(project)
+    .fetch_optional(connection)
+    .await?;
+    Ok(found.is_some())
 }
 
 /// Queues `body`, an event of `project`, for each plugin that is on and receives it, but
@@ -910,6 +955,9 @@ struct Inner {
     options: Options,
     /// Each component compiled so far, by its fingerprint.
     compiled: Mutex<HashMap<String, sandbox::Compiled>>,
+    /// One for each plugin, held while its `start`, events, timers and actions run, so
+    /// that none of them reads what another is writing.
+    turns: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 async fn compile(component: Vec<u8>) -> Result<(sandbox::Compiled, Vec<u8>), String> {
@@ -925,6 +973,7 @@ impl Plugins {
             clock,
             options,
             compiled: Mutex::default(),
+            turns: Mutex::default(),
         }))
     }
 
@@ -946,6 +995,13 @@ impl Plugins {
             .compiled
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// The lock of one plugin's turn.
+    fn turn(&self, id: i64) -> Arc<tokio::sync::Mutex<()>> {
+        // Each use is one call on the map, so a panic leaves it whole.
+        let mut turns = self.0.turns.lock().unwrap_or_else(PoisonError::into_inner);
+        turns.entry(id).or_default().clone()
     }
 
     /// Compiles a component and asks it what it is, with nothing granted and under
@@ -986,6 +1042,27 @@ impl Plugins {
                 })
             })
             .collect::<Result<_, _>>()?;
+        let mut named = HashSet::new();
+        let actions = described
+            .actions
+            .into_iter()
+            .map(|action| {
+                if !projects::valid_name(&action.name) || !named.insert(action.name.clone()) {
+                    return Err(Error::Component(format!(
+                        "it describes the action {:?}, which is not a name of its own",
+                        shown(&action.name, 100)
+                    )));
+                }
+                Ok(ActionField {
+                    name: action.name,
+                    description: shown(&action.description, LONGEST),
+                    needs: match action.needs {
+                        sandbox::Access::Reading => Access::Reading,
+                        sandbox::Access::SettingAFlag => Access::SettingAFlag,
+                    },
+                })
+            })
+            .collect::<Result<_, _>>()?;
         let sha256 = fingerprint(&component);
         self.compiled().insert(sha256.clone(), compiled);
         Ok(Inspected {
@@ -994,6 +1071,7 @@ impl Plugins {
             description: Description {
                 summary: shown(&described.summary, LONGEST),
                 settings,
+                actions,
             },
         })
     }
@@ -1134,6 +1212,81 @@ impl Plugins {
         }
     }
 
+    /// Keeps what a plugin says of itself after a call. Returns whether it was kept.
+    async fn keep_status(&self, row: &Row, status: Vec<sandbox::StatusLine>) -> bool {
+        let status: Vec<StatusLine> = status
+            .into_iter()
+            .take(MOST_STATUS_LINES)
+            .map(|line| StatusLine {
+                label: shown(&line.label, 100),
+                value: shown(&line.value, LONGEST),
+            })
+            .collect();
+        let kept = sqlx::query(
+            "UPDATE plugins SET status = ?, started = 1 WHERE id = ? AND generation = ?",
+        )
+        .bind(json!(status).to_string())
+        .bind(row.id)
+        .bind(row.generation)
+        .execute(self.pool())
+        .await;
+        if let Err(error) = &kept {
+            eprintln!(
+                "iof-server: plugin {}: cannot keep its status: {error}",
+                row.name
+            );
+        }
+        kept.is_ok()
+    }
+
+    /// Runs an action of the plugin `id` for an operator, whose access the caller has
+    /// checked. `Ok` is the plugin's answer or its refusal; `Err` says the plugin could not
+    /// answer, which includes a plugin that has failed and one that this call has stopped.
+    pub(crate) async fn act(
+        &self,
+        id: i64,
+        request: String,
+    ) -> Result<Result<Value, String>, String> {
+        let turn = self.turn(id);
+        let _turn = turn.lock().await;
+        let row = match self.pool().acquire().await {
+            Ok(mut connection) => by_id(&mut connection, id).await,
+            Err(error) => Err(error),
+        };
+        let row = match row {
+            Ok(Some(row)) if row.enabled && row.failure.is_none() => row,
+            Ok(Some(row)) if row.enabled => {
+                return Err(format!(
+                    "the plugin has failed: {}",
+                    row.failure.unwrap_or_default()
+                ));
+            }
+            Ok(_) => return Err("the plugin is off".to_owned()),
+            Err(error) => return Err(format!("cannot read the plugin: {error}")),
+        };
+        match self.call(&row, sandbox::Export::Act(request)).await {
+            Ok(sandbox::Output::Acted(answer, status)) => {
+                self.keep_status(&row, status).await;
+                match answer {
+                    Ok(answer) => match serde_json::from_str(&answer) {
+                        Ok(answer) => Ok(Ok(answer)),
+                        Err(error) => {
+                            let why = format!("its answer is not JSON: {error}");
+                            self.fail(&row, &why).await;
+                            Err(format!("the plugin has failed: {why}"))
+                        }
+                    },
+                    Err(refusal) => Ok(Err(shown(&refusal, LONGEST))),
+                }
+            }
+            Ok(_) => Err("it gave no answer".to_owned()),
+            Err(why) => {
+                self.fail(&row, &why).await;
+                Err(format!("the plugin has failed: {why}"))
+            }
+        }
+    }
+
     /// Runs `start`, `on-event` or `on-timer` of the plugin, if it is on and has not
     /// failed, and keeps what it then says of itself. Returns whether it ran well.
     async fn step(&self, id: i64, export: sandbox::Export) -> bool {
@@ -1150,31 +1303,7 @@ impl Plugins {
             }
         };
         match self.call(&row, export).await {
-            Ok(sandbox::Output::Ran(status)) => {
-                let status: Vec<StatusLine> = status
-                    .into_iter()
-                    .take(MOST_STATUS_LINES)
-                    .map(|line| StatusLine {
-                        label: shown(&line.label, 100),
-                        value: shown(&line.value, LONGEST),
-                    })
-                    .collect();
-                let kept = sqlx::query(
-                    "UPDATE plugins SET status = ?, started = 1 WHERE id = ? AND generation = ?",
-                )
-                .bind(json!(status).to_string())
-                .bind(row.id)
-                .bind(row.generation)
-                .execute(self.pool())
-                .await;
-                if let Err(error) = &kept {
-                    eprintln!(
-                        "iof-server: plugin {}: cannot keep its status: {error}",
-                        row.name
-                    );
-                }
-                kept.is_ok()
-            }
+            Ok(sandbox::Output::Ran(status)) => self.keep_status(&row, status).await,
             Ok(_) => false,
             Err(why) => {
                 self.fail(&row, &why).await;
@@ -1203,6 +1332,8 @@ impl Plugins {
     /// Does what one plugin has to do now, one call at a time: `start`, then each queued
     /// event in order, then each due timer. What a call queues waits for the next time.
     async fn work(&self, id: i64) {
+        let turn = self.turn(id);
+        let _turn = turn.lock().await;
         let queued: Result<Queued, sqlx::Error> = async {
             let mut connection = self.pool().acquire().await?;
             let started: bool = sqlx::query_scalar("SELECT started FROM plugins WHERE id = ?")

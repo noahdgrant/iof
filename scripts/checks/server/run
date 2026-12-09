@@ -22,6 +22,8 @@ set -euo pipefail
   # The script first removes the unpacked and built copies an earlier run left of the
   # workspace crates, which share one version between releases.
   ../scripts/publish-dry-run.sh .
+  # The release's plugin file, which the release workflow attaches (scripts/release-plugins.sh).
+  ../scripts/test-release-plugins.sh
 )
 scripts/test-publish-dry-run.sh
 scripts/test-check-licences.sh

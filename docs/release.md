@@ -13,6 +13,10 @@ If a release step fails, the release stays a draft with its tag. When the failur
 
 The change request is opened in a job of its own, `Release change request`, which no release step waits for. If it fails, such as when `RELEASE_PLEASE_TOKEN` has expired, the release still goes out; renew the token and re-run that job.
 
+## What goes to the release as plugins
+
+The `Plugins` job builds the rollout schedules plugin for WebAssembly and attaches `iof-plugin-rollout-schedules-<version>.wasm` and its `.sha256` to the release, which an install admin installs as the [plugin guide](plugins.md#rollout-schedules) says. `scripts/release-plugins.sh` builds and packs them into `dist/`, and `scripts/test-release-plugins.sh`, run by the server's checks, tests that script. The publishing steps wait for this job.
+
 ## What goes to crates.io
 
 The `Crates` job publishes nine Rust packages at the release's version, each after the packages it depends on: `iof-protocol`, `iof-mcp`, `iof-plugin`, `iof-server`, `iof-client`, `iof-cli`, `iof-conformance`, `iof-agent-sys` and `iof-agent`. An operator then gets the `iof` command with `cargo install iof-cli`, an operator's own Rust tools the API's client with `cargo add iof-client`, and an integrator the conformance suite with `cargo install iof-conformance`, and a Rust firmware developer the agent with `cargo add iof-agent`, and a plugin author the interface's Rust crate with `cargo add iof-plugin`. The package of the `iof` command is `iof-cli` because the crate name `iof` belongs to another project on crates.io.
