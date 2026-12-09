@@ -89,7 +89,7 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 
 ## Designs and project documents
 
-- [Requirements](requirements/iof/v2.4.md): what IoF must do.
+- [Requirements](requirements/iof/v2.5.md): what IoF must do.
 - Designs, which say how:
   - [Protocol](design/protocol/v1.2.md): the messages and the connector interface.
   - [Server](design/server/v1.10.md): how flags are resolved, signed and delivered.
@@ -102,6 +102,7 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
   - [Webhooks](design/webhooks/v1.md): telling other systems what IoF did.
   - [Decision hooks](design/decision-hooks/v1.1.md): asking other systems before a change takes effect.
   - [Plugins](design/plugins/v1.2.md): the sandbox, the interface, grants and limits.
+  - [Plugin sources](design/plugin-sources/v1.md): installing signed plugins from a URL, a repository or an index.
   - [MCP server](design/mcp/v1.md): the operator API as tools for AI agents.
   - [Custom fields](design/fields/v1.md): labels on devices and flags, and groups defined by them.
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.
