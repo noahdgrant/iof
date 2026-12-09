@@ -10,6 +10,7 @@
 (^|/)pom\.xml$
 \.md$
 ^LICENSE$
+^NOTICE$
 ^\.release-please-manifest\.json$
 ^agent/(core|zephyr)/include/
 ^agent/core/include/iof/(core|key|flags|iof|platform)\.h$

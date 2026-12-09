@@ -1,7 +1,8 @@
 # The component builds the core, the chip layer and the FreeRTOS transport unchanged, and
 # its tests run the core's own, on the Linux port, against the shared vectors. Its package
-# for the ESP Component Registry holds the licence too.
+# for the ESP Component Registry holds the licence and the notice too.
 ^LICENSE$
+^NOTICE$
 ^agent/(core|zcbor\.cmake)
 ^agent/ports/(chip|freertos/(include|src)|linux|posix/include|esp-idf)/
 ^agent/ports/esp-idf/iof/README\.md$

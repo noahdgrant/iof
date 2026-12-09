@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests scripts/release-build.sh, which the release workflow runs on a version tag: it
 # needs a version, and it leaves an archive whose .sha256 verifies, holding exactly
-# iof-server, iof and LICENSE, with both binaries static and runnable. Needs Docker.
+# iof-server, iof, LICENSE and NOTICE, with both binaries static and runnable. Needs Docker.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 fail() { echo "test-release-build: $1" >&2; exit 1; }
@@ -21,12 +21,13 @@ archive="$(scripts/release-build.sh "$version")"
 (cd dist && sha256sum -c --quiet "$name.tar.gz.sha256") || fail "the .sha256 does not verify"
 
 contents="$(tar -tzf "$archive" | sort)"
-expected="$(printf '%s\n' "$name/" "$name/LICENSE" "$name/iof" "$name/iof-server")"
+expected="$(printf '%s\n' "$name/" "$name/LICENSE" "$name/NOTICE" "$name/iof" "$name/iof-server")"
 [ "$contents" = "$expected" ] || fail "the archive holds:
 $contents"
 
 tar -C "$work" -xzf "$archive"
 cmp -s LICENSE "$work/$name/LICENSE" || fail "LICENSE in the archive is not the repository's"
+cmp -s NOTICE "$work/$name/NOTICE" || fail "NOTICE in the archive is not the repository's"
 # The binaries print the version in their crate's Cargo.toml.
 crate_version="$(sed -n 's/^version = "\(.*\)"$/\1/p' server/iof-server/Cargo.toml)"
 for bin in iof-server iof; do

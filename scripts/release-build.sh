@@ -17,7 +17,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
 docker build -q --target binaries --output "type=local,dest=$work/$name" . >/dev/null
-cp LICENSE "$work/$name/"
+cp LICENSE NOTICE "$work/$name/"
 mkdir -p dist
 tar -C "$work" -czf "dist/$name.tar.gz" "$name"
 (cd dist && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256")
