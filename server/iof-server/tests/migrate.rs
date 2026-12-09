@@ -85,6 +85,7 @@ fn creates_the_database_with_every_table_in_the_design() {
         [
             "api_keys",
             "change_log",
+            "decision_hooks",
             "device_flags",
             "device_sets",
             "devices",
@@ -121,7 +122,7 @@ fn running_it_again_changes_nothing() {
     let again = migrate(&config);
 
     assert_eq!(again.status.code(), Some(0), "stderr: {}", stderr(&again));
-    assert_eq!(tables(&workspace.database()).len(), 25);
+    assert_eq!(tables(&workspace.database()).len(), 26);
 }
 
 #[test]

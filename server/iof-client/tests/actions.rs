@@ -8,10 +8,11 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
 use iof_client::{
-    Access, ChangeLog, Client, CreatedKey, Delivery, Device, DeviceFlag, Devices, Entry, Error,
-    FirmwareLimit, Flag, FlagDetail, Flags, Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits,
-    ListedLimits, Member, Owner, Party, PartyKind, People, Person, Project, Refusal, Retried, Role,
-    RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, Team, TeamLink, Teams, Webhook,
+    Access, ChangeLog, Client, CreatedKey, DecisionHook, Delivery, Device, DeviceFlag, Devices,
+    Entry, Error, FirmwareLimit, Flag, FlagDetail, Flags, Group, GroupDetail, Groups, Key, KeyKind,
+    Keys, Limits, ListedLimits, Member, OnNoAnswer, Owner, Party, PartyKind, People, Person,
+    Project, Refusal, Retried, Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting,
+    Settings, Team, TeamLink, Teams, Webhook,
 };
 use iof_server::roles;
 use iof_server::{api, database, keys};
@@ -1292,4 +1293,38 @@ async fn webhooks_are_registered_changed_listed_and_removed_through_the_client()
             made.id
         )))
     );
+}
+
+#[tokio::test]
+async fn decision_hooks_are_registered_changed_listed_and_removed_through_the_client() {
+    let server = Server::start().await;
+    let client = &server.client;
+
+    let made = client
+        .create_decision_hook("https://decide.example/a", 2000, OnNoAnswer::Deny)
+        .await
+        .unwrap();
+    client
+        .set_decision_hook(made.id, "https://decide.example/b", 500, OnNoAnswer::Allow)
+        .await
+        .unwrap();
+    let listed = client.decision_hooks().await.unwrap();
+    client.remove_decision_hook(made.id).await.unwrap();
+
+    assert!(made.secret.starts_with("whsec_"));
+    assert_eq!(
+        (made.timeout_ms, made.on_no_answer),
+        (2000, OnNoAnswer::Deny)
+    );
+    assert_eq!(
+        listed.hooks,
+        [DecisionHook {
+            id: made.id,
+            url: "https://decide.example/b".to_owned(),
+            timeout_ms: 500,
+            on_no_answer: OnNoAnswer::Allow,
+            created_at: made.created_at,
+        }]
+    );
+    assert_eq!(client.decision_hooks().await.unwrap().hooks, []);
 }

@@ -44,6 +44,10 @@ pub struct Config {
     pub oidc: Option<Oidc>,
     /// How webhooks are delivered. Without it, webhooks are off.
     pub webhooks: Option<Webhooks>,
+    /// Whether a decision hook may be `http`, from the `[decision_hooks]` table. `false`
+    /// when left out, the safe one. Decision hooks can't be turned off: one registered is
+    /// always asked.
+    pub decision_hooks_allow_http: bool,
 }
 
 /// The `[webhooks]` table. See "Turning it on" in `design/webhooks/v1.md`. The operator
@@ -60,6 +64,14 @@ pub struct Webhooks {
     pub keep: Duration,
     /// Whether an endpoint may be `http`.
     pub allow_http: bool,
+}
+
+/// The `[decision_hooks]` table as written.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct DecisionHooksTable {
+    #[serde(default)]
+    allow_http: bool,
 }
 
 /// The `[webhooks]` table as written.
@@ -179,6 +191,8 @@ struct File {
     projects: BTreeMap<String, ProjectTable>,
     oidc: Option<Oidc>,
     webhooks: Option<WebhooksTable>,
+    #[serde(default)]
+    decision_hooks: DecisionHooksTable,
 }
 
 impl Config {
@@ -249,6 +263,7 @@ impl Config {
                 keep: Duration::from_secs(table.keep_seconds.get()),
                 allow_http: table.allow_http,
             }),
+            decision_hooks_allow_http: file.decision_hooks.allow_http,
         })
     }
 }

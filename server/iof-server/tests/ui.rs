@@ -131,7 +131,14 @@ impl Ui {
                 Duration::ZERO,
             )
             .unwrap();
-            let sign_in = SignIn::new(client, self.oidc());
+            // A hook a test runs is local, so http, and asked again without a wait.
+            let sign_in = SignIn::new(client, self.oidc()).decision_hooks(
+                iof_server::decision_hooks::Settings {
+                    allow_http: true,
+                    first_wait: Duration::ZERO,
+                    ..Default::default()
+                },
+            );
             Arc::new(if self.webhooks_off {
                 sign_in.webhooks(None)
             } else {
@@ -998,7 +1005,7 @@ async fn a_name_with_markup_or_a_slash_is_escaped_and_reaches_its_own_flag() {
     assert_eq!(ui.flag("a/<b>").await["killed"]["by"], "Ann");
 }
 
-// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.3.md.
+// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.4.md.
 
 impl Ui {
     /// Posts `fields` to `/ui/change` as the person with `cookie`.
@@ -1833,6 +1840,51 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
                 json!({"id": 1}),
             ),
         ),
+        (
+            "POST /v1/decision-hooks",
+            to(
+                "/ui/decision-hooks",
+                CHANGE,
+                &[("action", "hook-new")],
+                &[
+                    ("url", "https://decide.example/new"),
+                    ("timeout_ms", "2000"),
+                    ("on_no_answer", "deny"),
+                ],
+                "create_decision_hook",
+                json!({
+                    "url": "https://decide.example",
+                    "timeout_ms": 2000,
+                    "on_no_answer": "deny",
+                }),
+            ),
+        ),
+        (
+            "PUT /v1/decision-hooks/{id}",
+            to(
+                "/ui/decision-hooks",
+                CHANGE,
+                &[("action", "hook-set"), ("id", "1")],
+                &[
+                    ("url", "https://decide.example/b"),
+                    ("timeout_ms", "500"),
+                    ("on_no_answer", "allow"),
+                ],
+                "set_decision_hook",
+                json!({"id": 1, "timeout_ms": 500, "on_no_answer": "allow"}),
+            ),
+        ),
+        (
+            "DELETE /v1/decision-hooks/{id}",
+            to(
+                "/ui/decision-hooks",
+                CHANGE,
+                &[("action", "hook-remove"), ("id", "1")],
+                &[],
+                "delete_decision_hook",
+                json!({"id": 1}),
+            ),
+        ),
     ]
 }
 
@@ -1861,6 +1913,18 @@ impl Ui {
             .await;
         ui.webhook("https://hooks.example/a").await;
         ui
+    }
+
+    /// Registers the hook that `route` changes or removes. Only for those routes, or it
+    /// would be asked about the other routes' changes.
+    async fn hook_for(&self, route: &str) {
+        if route.contains("/v1/decision-hooks/") {
+            let hook = json!({
+                "url": "https://decide.example/a", "timeout_ms": 5000, "on_no_answer": "deny",
+            });
+            self.api(Method::POST, "/v1/decision-hooks", Some(hook))
+                .await;
+        }
     }
 
     /// Registers a webhook for new flags.
@@ -2010,6 +2074,7 @@ async fn each_ui_action_is_reviewed_then_confirmed_and_logged_as_the_persons() {
     for (route, action) in ui_actions() {
         let Ok(action) = action else { continue };
         let ui = Ui::everything().await;
+        ui.hook_for(route).await;
         let (ada, cookie) = ui.signed_in("Ada", "iof-admins").await;
         if of_the_install(route) {
             ui.install_admin(ada).await;
@@ -2060,6 +2125,7 @@ async fn each_ui_action_is_refused_for_a_role_without_the_permission() {
     for (route, action) in ui_actions() {
         let Ok(action) = action else { continue };
         let ui = Ui::everything().await;
+        ui.hook_for(route).await;
         let (ada, admin) = ui.signed_in("Ada", "iof-admins").await;
         if of_the_install(route) {
             ui.install_admin(ada).await;
@@ -2085,7 +2151,7 @@ async fn each_ui_action_is_refused_for_a_role_without_the_permission() {
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "{route}");
         let needed = if of_the_install(route) {
             "this needs an install admin"
-        } else if route.contains("/v1/webhooks") {
+        } else if route.contains("/v1/webhooks") || route.contains("/v1/decision-hooks") {
             "this needs the admin role"
         } else {
             "this needs the permission"
@@ -3073,4 +3139,187 @@ async fn with_webhooks_off_the_page_says_so_and_offers_only_removal() {
     contains(&page, "value=\"webhook-remove\"");
     assert!(!page.body.contains("webhook-new"), "{}", page.body);
     assert!(!page.body.contains("webhook-set"), "{}", page.body);
+}
+
+/// Registers a hook that denies every change, saying "<release> freeze".
+async fn denying_hook(ui: &Ui) -> wiremock::MockServer {
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .respond_with(
+            wiremock::ResponseTemplate::new(200)
+                .set_body_json(json!({"allow": false, "reason": "<release> freeze"})),
+        )
+        .mount(&server)
+        .await;
+    register_hook(ui, &server.uri(), 5000).await;
+    server
+}
+
+/// Registers a hook of the default project whose rule is to deny.
+async fn register_hook(ui: &Ui, url: &str, timeout_ms: u64) {
+    let mut connection = ui.pool.acquire().await.unwrap();
+    iof_server::decision_hooks::create(
+        &mut connection,
+        "default",
+        &iof_server::decision_hooks::Registration {
+            url: url.to_owned(),
+            timeout_ms,
+            on_no_answer: iof_server::decision_hooks::Rule::Deny,
+        },
+        iof_server::decision_hooks::Settings {
+            allow_http: true,
+            ..Default::default()
+        },
+        START,
+    )
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn a_change_a_hook_denies_shows_the_reason_where_it_was_confirmed() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    ui.api(Method::POST, "/v1/flags", Some(json!({"name": "new-led"})))
+        .await;
+    let _server = denying_hook(&ui).await;
+    let csrf = ui.csrf(&cookie).await;
+
+    let denied = ui
+        .browse(
+            Method::POST,
+            "/ui/flags/new-led/change",
+            &[&cookie],
+            Some(&format!("csrf={csrf}&change=on&scope=all&confirmed=yes")),
+        )
+        .await;
+    let log = ui.get("/ui/change-log", &[&cookie]).await;
+
+    assert_eq!(denied.status, StatusCode::FORBIDDEN, "{}", denied.body);
+    contains(&denied, "denied the change: &lt;release&gt; freeze");
+    contains(&log, "deny_change");
+    contains(&log, "&lt;release&gt; freeze");
+}
+
+#[tokio::test]
+async fn a_new_hooks_secret_is_shown_once_and_the_form_chooses_no_timeout_or_rule() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let empty = ui.get("/ui/decision-hooks", &[&cookie]).await;
+    let missing = ui
+        .post_change(
+            &cookie,
+            "action=hook-new&url=https%3A%2F%2Fd.example&timeout_ms=&on_no_answer=",
+        )
+        .await;
+    let made = ui
+        .post_change(
+            &cookie,
+            "action=hook-new&url=https%3A%2F%2Fd.example&timeout_ms=250&on_no_answer=deny\
+             &confirmed=yes",
+        )
+        .await;
+    let listed = ui.get("/ui/decision-hooks", &[&cookie]).await;
+
+    contains(&empty, "No decision hooks yet.");
+    contains(&empty, "<option value=\"\" selected>");
+    let ruleless = ui
+        .post_change(
+            &cookie,
+            "action=hook-new&url=https%3A%2F%2Fd.example&timeout_ms=250&on_no_answer=\
+             &confirmed=yes",
+        )
+        .await;
+    assert_eq!(
+        ruleless.status,
+        StatusCode::BAD_REQUEST,
+        "{}",
+        ruleless.body
+    );
+    contains(&ruleless, "choose what to do when the hook does not answer");
+    assert_eq!(missing.status, StatusCode::BAD_REQUEST, "{}", missing.body);
+    contains(&missing, "give the timeout in whole milliseconds");
+    contains(&made, "<code>whsec_");
+    contains(&listed, "https://d.example");
+    contains(&listed, "250 ms");
+    assert!(!listed.body.contains("whsec_"), "{}", listed.body);
+}
+
+#[tokio::test]
+async fn only_an_admin_for_every_device_is_shown_decision_hooks() {
+    let ui = Ui::new().await;
+    let _server = denying_hook(&ui).await;
+    let (_, admin) = ui.signed_in("Ada", "iof-admins").await;
+    let (_, operator) = ui.signed_in("Ola", "iof-ops").await;
+
+    let shown = ui.get("/ui/flags", &[&admin]).await;
+    let hidden = ui.get("/ui/flags", &[&operator]).await;
+    let listed = ui.get("/ui/decision-hooks", &[&operator]).await;
+
+    contains(&shown, "href=\"/ui/decision-hooks\"");
+    assert!(!hidden.body.contains("decision-hooks"), "{}", hidden.body);
+    assert_eq!(listed.status, StatusCode::FORBIDDEN);
+    contains(&listed, "this needs the admin role");
+}
+
+/// A person's change is checked against their session again once the hook has answered.
+#[tokio::test]
+async fn a_change_that_waited_for_a_hook_needs_the_session_to_still_be_live() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    for signed_out in [false, true] {
+        let ui = Arc::new(Ui::new().await);
+        let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+        ui.api(Method::POST, "/v1/flags", Some(json!({"name": "new-led"})))
+            .await;
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let (reached, was_reached) = tokio::sync::oneshot::channel();
+        let (release, released) = tokio::sync::oneshot::channel::<()>();
+        tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let mut read = [0u8; 4096];
+            let _ = stream.read(&mut read).await.unwrap();
+            reached.send(()).unwrap();
+            released.await.unwrap();
+            let answer = "HTTP/1.1 200 OK\r\ncontent-length: 14\r\nconnection: close\r\n\r\n\
+                          {\"allow\":true}";
+            stream.write_all(answer.as_bytes()).await.unwrap();
+        });
+        register_hook(&ui, &url, 600_000).await;
+        let csrf = ui.csrf(&cookie).await;
+        let waiting = tokio::spawn({
+            let (ui, cookie) = (ui.clone(), cookie.clone());
+            async move {
+                let form = format!("csrf={csrf}&change=on&scope=all&confirmed=yes");
+                let page = "/ui/flags/new-led/change";
+                ui.browse(Method::POST, page, &[&cookie], Some(&form)).await
+            }
+        });
+        was_reached.await.unwrap();
+
+        if signed_out {
+            let mut connection = ui.pool.acquire().await.unwrap();
+            let token = cookie.strip_prefix("iof_session=").unwrap();
+            people::close_session(&mut connection, token).await.unwrap();
+        }
+        release.send(()).unwrap();
+        let answered = waiting.await.unwrap();
+
+        let flags = ui.api(Method::GET, "/v1/flags", None).await;
+        let setting = &flags["flags"][0]["settings"]["all_devices"];
+        if signed_out {
+            assert_eq!(
+                answered.status,
+                StatusCode::UNAUTHORIZED,
+                "{}",
+                answered.body
+            );
+            contains(&answered, "the session has ended; sign in again");
+            assert_eq!(setting, &Value::Null);
+        } else {
+            assert_eq!(answered.status, StatusCode::SEE_OTHER, "{}", answered.body);
+            assert_eq!(setting, "on");
+        }
+    }
 }

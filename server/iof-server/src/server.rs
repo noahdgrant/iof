@@ -30,6 +30,7 @@ use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 
 use crate::config::{Config, RateLimit, Transport};
+use crate::decision_hooks;
 use crate::keys::{self, Caller, Kind};
 use crate::roles::Role;
 use crate::sets::{self, CheckInError};
@@ -47,6 +48,7 @@ pub struct App {
     signers: Signers,
     mapped_roles: Vec<(String, Role)>,
     webhooks: Option<Registration>,
+    decision_hooks: decision_hooks::Settings,
 }
 
 impl App {
@@ -57,6 +59,7 @@ impl App {
             signers: Signers::new(signer),
             mapped_roles: Vec::new(),
             webhooks: Some(Registration { allow_http: false }),
+            decision_hooks: decision_hooks::Settings::default(),
         }
     }
 
@@ -64,6 +67,13 @@ impl App {
     /// call they are on, for https endpoints.
     pub fn webhooks(mut self, registration: Option<Registration>) -> Self {
         self.webhooks = registration;
+        self
+    }
+
+    /// What may be registered as a decision hook, and how one is asked. Without this
+    /// call a hook is `https`.
+    pub fn decision_hooks(mut self, settings: decision_hooks::Settings) -> Self {
+        self.decision_hooks = settings;
         self
     }
 
@@ -91,6 +101,7 @@ pub fn routes(app: Arc<App>, restore_on_lift: bool) -> Router {
         Arc::new(crate::api::system_time),
         app.mapped_roles.clone(),
         app.webhooks,
+        app.decision_hooks,
     );
     Router::new()
         .route(
@@ -347,15 +358,21 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     let registration = config.webhooks.map(|webhooks| Registration {
         allow_http: webhooks.allow_http,
     });
+    let hooks = decision_hooks::Settings {
+        allow_http: config.decision_hooks_allow_http,
+        request_timeout: Some(config.request_timeout),
+        ..decision_hooks::Settings::default()
+    };
     let sign_in = config
         .oidc
         .as_ref()
         .map(|oidc| {
             crate::ui::SignIn::open(oidc, config.request_timeout)
-                .map(|sign_in| Arc::new(sign_in.webhooks(registration)))
+                .map(|sign_in| Arc::new(sign_in.webhooks(registration).decision_hooks(hooks)))
         })
         .transpose()?;
     let pool = crate::database::pool(&config.database).await?;
+    warn_of_slow_hooks(&pool, config.request_timeout).await?;
     let ui = crate::ui::router(
         pool.clone(),
         config.restore_on_lift,
@@ -380,7 +397,8 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     };
     let mut app = App::new(pool, signer)
         .mapped_roles(mapped_roles)
-        .webhooks(registration);
+        .webhooks(registration)
+        .decision_hooks(hooks);
     for (project, signer) in project_signers {
         app = app.project_signer(project, signer)?;
     }
@@ -430,6 +448,25 @@ async fn warn_of_unsent_webhooks(pool: &SqlitePool) -> Result<(), String> {
         eprintln!(
             "iof-server: {registered} webhook endpoints are registered and the configuration \
              has no [webhooks] table: their events are queued and not sent"
+        );
+    }
+    Ok(())
+}
+
+/// Says so when a decision hook's timeout is no longer under the request timeout, since a
+/// change that waits that long is given up before the hook's rule can apply.
+async fn warn_of_slow_hooks(pool: &SqlitePool, timeout: std::time::Duration) -> Result<(), String> {
+    let limit = i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX);
+    let slow: i64 = sqlx::query_scalar("SELECT count(*) FROM decision_hooks WHERE timeout_ms >= ?")
+        .bind(limit)
+        .fetch_one(pool)
+        .await
+        .map_err(|error| format!("cannot read the decision hooks: {error}"))?;
+    if slow > 0 {
+        eprintln!(
+            "iof-server: {slow} decision hooks have a timeout that is not under \
+             request_timeout_seconds: a change they are silent about fails, whatever their \
+             rule says"
         );
     }
     Ok(())
@@ -491,6 +528,7 @@ mod tests {
             restore_on_lift: false,
             oidc: None,
             webhooks: None,
+            decision_hooks_allow_http: false,
         }
     }
 

@@ -1296,3 +1296,75 @@ fn delivery_list_shows_what_was_delivered_and_what_failed() {
     );
     assert_eq!(shown(&failed), (json!("failed"), json!(1), json!(404)));
 }
+
+#[test]
+fn decision_hook_commands_register_change_list_and_remove_a_hook() {
+    let server = Server::start();
+
+    let made = server.ok(&[
+        "decision-hook",
+        "new",
+        "https://decide.example/a",
+        "2000",
+        "deny",
+    ]);
+    server.ok(&[
+        "decision-hook",
+        "set",
+        "1",
+        "https://decide.example/b",
+        "500",
+        "allow",
+    ]);
+
+    assert!(made["secret"].as_str().unwrap().starts_with("whsec_"));
+    assert_eq!(
+        server.ok(&["decision-hook", "list"]),
+        json!({"hooks": [{
+            "id": 1,
+            "url": "https://decide.example/b",
+            "timeout_ms": 500,
+            "on_no_answer": "allow",
+            "created_at": NOW,
+        }]})
+    );
+    let kept = server.iof(&["decision-hook", "remove", "1"]);
+    assert_eq!(kept.status.code(), Some(2));
+    assert_eq!(
+        stderr(&kept),
+        "iof: this removes decision hook 1, so no change is put to it again; run it again \
+         with --yes to do it\n"
+    );
+    assert_eq!(
+        server.ok(&["decision-hook", "remove", "1", "--yes"]),
+        Value::Null
+    );
+    assert_eq!(server.ok(&["decision-hook", "list"]), json!({"hooks": []}));
+}
+
+#[test]
+fn a_change_a_hook_does_not_let_through_exits_1_with_its_reason() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    // Nothing listens on port 1.
+    server.ok(&[
+        "decision-hook",
+        "new",
+        "https://127.0.0.1:1/decide",
+        "5000",
+        "deny",
+    ]);
+
+    let refused = server.iof(&["flag", "set", "dark-mode", "on"]);
+    server.ok(&["flag", "set", "dark-mode", "off"]);
+    server.ok(&["flag", "kill", "dark-mode"]);
+
+    assert_eq!(refused.status.code(), Some(1));
+    let said = stderr(&refused);
+    assert!(
+        said.contains(
+            "the decision hook 1 (https://127.0.0.1:1) gave no decision (cannot reach it"
+        ),
+        "{said}"
+    );
+}

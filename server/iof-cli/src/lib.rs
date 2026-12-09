@@ -1,11 +1,13 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
 //! the operator API, and makes each call through the `iof-client` crate, so the command,
-//! the crate and the API can't drift: see "Operator API" in `design/server/v1.5.md` and
+//! the crate and the API can't drift: see "Operator API" in `design/server/v1.6.md` and
 //! `design/rust/v1.md`. What a command prints is the route's answer, described by the
 //! server's OpenAPI document (`iof api show`).
 
 use clap::{Parser, Subcommand, ValueEnum};
-use iof_client::{Access, Client, FirmwareLimit, Limits, Party, Scope, Setting, TeamLink};
+use iof_client::{
+    Access, Client, FirmwareLimit, Limits, OnNoAnswer, Party, Scope, Setting, TeamLink,
+};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -78,6 +80,9 @@ pub enum Noun {
     /// See what was sent to a webhook, and what failed
     #[command(subcommand)]
     Delivery(DeliveryVerb),
+    /// Register, change and remove the services asked before a change takes effect
+    #[command(subcommand, name = "decision-hook")]
+    DecisionHook(DecisionHookVerb),
     /// Read the project's change log
     #[command(subcommand, name = "change-log")]
     ChangeLog(ChangeLogVerb),
@@ -436,6 +441,62 @@ pub enum DeliveryVerb {
 }
 
 #[derive(Subcommand)]
+pub enum DecisionHookVerb {
+    /// List every decision hook with its timeout and its rule
+    #[command(after_help = "Example:\n  iof decision-hook list")]
+    List,
+    /// Register an https service that allows or denies each change that can turn a flag on.
+    /// Its secret is printed once and never again
+    #[command(
+        after_help = "Example:\n  iof decision-hook new https://decide.example.net/iof 2000 deny"
+    )]
+    New {
+        url: String,
+        /// How long a change waits for the answer, in milliseconds
+        timeout_ms: u64,
+        /// What happens to a change when the service gives no answer
+        on_no_answer: NoAnswer,
+    },
+    /// Replace a hook's URL, timeout and rule, keeping its secret
+    #[command(
+        after_help = "Example:\n  iof decision-hook set 1 https://decide.example.net/iof 2000 allow"
+    )]
+    Set {
+        id: i64,
+        url: String,
+        /// How long a change waits for the answer, in milliseconds
+        timeout_ms: u64,
+        /// What happens to a change when the service gives no answer
+        on_no_answer: NoAnswer,
+    },
+    /// Remove a hook with its secret. No change is put to it again
+    #[command(after_help = "Example:\n  iof decision-hook remove 1 --yes")]
+    Remove {
+        id: i64,
+        /// Confirm the removal
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum NoAnswer {
+    /// The change takes effect
+    Allow,
+    /// The change is refused
+    Deny,
+}
+
+impl From<NoAnswer> for OnNoAnswer {
+    fn from(rule: NoAnswer) -> Self {
+        match rule {
+            NoAnswer::Allow => OnNoAnswer::Allow,
+            NoAnswer::Deny => OnNoAnswer::Deny,
+        }
+    }
+}
+
+#[derive(Subcommand)]
 pub enum ChangeLogVerb {
     /// Show every change, oldest first
     #[command(after_help = "Example:\n  iof change-log show")]
@@ -784,6 +845,37 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
         Noun::Delivery(DeliveryVerb::List { webhook }) => {
             printed(client.webhook_deliveries(*webhook).await?)
         }
+        Noun::DecisionHook(verb) => match verb {
+            DecisionHookVerb::List => printed(client.decision_hooks().await?),
+            DecisionHookVerb::New {
+                url,
+                timeout_ms,
+                on_no_answer,
+            } => printed(
+                client
+                    .create_decision_hook(url, *timeout_ms, (*on_no_answer).into())
+                    .await?,
+            ),
+            DecisionHookVerb::Set {
+                id,
+                url,
+                timeout_ms,
+                on_no_answer,
+            } => {
+                client
+                    .set_decision_hook(*id, url, *timeout_ms, (*on_no_answer).into())
+                    .await?;
+                Ok(None)
+            }
+            DecisionHookVerb::Remove { id, yes } => {
+                confirmed(
+                    *yes,
+                    format!("removes decision hook {id}, so no change is put to it again"),
+                )?;
+                client.remove_decision_hook(*id).await?;
+                Ok(None)
+            }
+        },
         Noun::ChangeLog(ChangeLogVerb::Show) => printed(client.change_log().await?),
         Noun::Project(verb) => match verb {
             ProjectVerb::List => printed(client.projects().await?),

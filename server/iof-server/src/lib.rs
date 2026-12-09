@@ -4,6 +4,7 @@
 pub mod api;
 pub mod config;
 pub mod database;
+pub mod decision_hooks;
 pub mod keys;
 pub mod oidc;
 pub mod people;

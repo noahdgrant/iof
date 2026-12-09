@@ -1,5 +1,5 @@
 //! The web UI for operators (IOF-59, IOF-166): HTML pages rendered by the server, with one
-//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.3.md`.
+//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.4.md`.
 //!
 //! People sign in with OIDC (IOF-163); see `oidc` and `people`. Every page reads, and every
 //! change is made, by calling the operator API's own routes in this process as the person
@@ -7,8 +7,8 @@
 //! the person's access as it checks a key's. A change is shown for confirmation first, one
 //! to a flag with the number of devices it reaches, and made only when it is confirmed.
 //! The pages for the groups and devices are in `fleet`, those for roles, teams, owners and
-//! access in `access`, those for webhooks in `webhooks`, and the forms and what they post in
-//! `forms`.
+//! access in `access`, those for webhooks in `webhooks`, that for decision hooks in `hooks`,
+//! and the forms and what they post in `forms`.
 //!
 //! Forms carry a token derived from the session, and the session cookie is `SameSite=Lax`,
 //! so another site cannot make a change in a signed-in person's name.
@@ -34,6 +34,7 @@ use tower::ServiceExt;
 
 use crate::api::{self, Clock};
 use crate::config::Oidc;
+use crate::decision_hooks;
 use crate::keys::{Caller, DEFAULT_PROJECT};
 use crate::oidc::Provider;
 use crate::people;
@@ -46,6 +47,7 @@ use crate::webhooks::Registration;
 mod access;
 mod fleet;
 mod forms;
+mod hooks;
 mod install;
 mod webhooks;
 
@@ -65,6 +67,7 @@ pub struct SignIn {
     provider: Provider,
     oidc: Oidc,
     webhooks: Option<Registration>,
+    decision_hooks: decision_hooks::Settings,
 }
 
 impl SignIn {
@@ -90,7 +93,15 @@ impl SignIn {
             provider,
             oidc,
             webhooks: Some(Registration { allow_http: false }),
+            decision_hooks: decision_hooks::Settings::default(),
         }
+    }
+
+    /// What may be registered as a decision hook through the pages, and how one is asked.
+    /// Without this call a hook is `https`.
+    pub fn decision_hooks(mut self, settings: decision_hooks::Settings) -> Self {
+        self.decision_hooks = settings;
+        self
     }
 
     /// What may be registered as a webhook through the pages; `None` when webhooks are
@@ -140,6 +151,7 @@ pub fn router(
         .route("/ui/projects", get(install::projects_page))
         .route("/ui/webhooks", get(webhooks::webhooks_page))
         .route("/ui/webhooks/{id}", get(webhooks::deliveries_page))
+        .route("/ui/decision-hooks", get(hooks::hooks_page))
         .with_state(ui)
 }
 
@@ -254,8 +266,13 @@ fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str
             let admin = roles::admin(&session.caller)
                 .and_then(|()| roles::unlimited(&session.caller))
                 .is_ok();
-            let webhooks = if admin {
-                format!("<a href=\"{}\">Webhooks</a> ", session.href("/ui/webhooks"))
+            // What only a project's admins manage.
+            let admins = if admin {
+                format!(
+                    "<a href=\"{}\">Webhooks</a> <a href=\"{}\">Decision hooks</a> ",
+                    session.href("/ui/webhooks"),
+                    session.href("/ui/decision-hooks")
+                )
             } else {
                 String::new()
             };
@@ -265,7 +282,7 @@ fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str
                 ""
             };
             format!(
-                "<nav>{links}{webhooks}{install}{}\
+                "<nav>{links}{admins}{install}{}\
                  <span class=\"who\">{} ({role}{limited}{own})</span>\
                  <form method=\"post\" action=\"{}\">{}<button>Sign out</button></form></nav>",
                 session.switcher(),
@@ -459,8 +476,14 @@ impl Ui {
             self.restore_on_lift,
             self.clock.clone(),
             mapped_roles,
-            session.caller.clone(),
-            self.sign_in.as_ref().and_then(|sign_in| sign_in.webhooks),
+            (session.caller.clone(), Some(&session.token)),
+            (
+                self.sign_in.as_ref().and_then(|sign_in| sign_in.webhooks),
+                self.sign_in
+                    .as_ref()
+                    .map(|sign_in| sign_in.decision_hooks)
+                    .unwrap_or_default(),
+            ),
         );
         let request = Request::builder().method(method).uri(path);
         let request = match body {

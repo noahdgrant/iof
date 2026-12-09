@@ -50,7 +50,7 @@ const BASE: &str = "
 async fn every_table_has_the_columns_in_the_design() {
     let (_dir, mut connection) = migrated().await;
 
-    let expected: [(&str, &[&str]); 15] = [
+    let expected: [(&str, &[&str]); 16] = [
         ("flags", &["name", "description", "created_at", "project"]),
         (
             "flag_limits",
@@ -148,6 +148,18 @@ async fn every_table_has_the_columns_in_the_design() {
             ],
         ),
         ("meta", &["id", "last_set_number"]),
+        (
+            "decision_hooks",
+            &[
+                "id",
+                "project",
+                "url",
+                "secret",
+                "timeout_ms",
+                "on_no_answer",
+                "created_at",
+            ],
+        ),
         (
             "webhooks",
             &[

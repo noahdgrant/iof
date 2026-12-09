@@ -63,6 +63,7 @@ fn a_certificate_and_key_serve_https() {
             restore_on_lift: false,
             oidc: None,
             webhooks: None,
+            decision_hooks_allow_http: false,
         }
     );
 }
@@ -525,4 +526,20 @@ fn no_value_of_the_webhooks_table_but_allow_http_has_a_default_or_may_be_zero() 
         );
         assert!(zero.contains("nonzero"), "{zero}");
     }
+}
+
+#[test]
+fn a_decision_hook_may_be_http_only_where_the_configuration_says() {
+    let load = |table: &str| load_signer(&format!("{table}{SIGNER}"));
+
+    assert!(!load("").unwrap().decision_hooks_allow_http);
+    assert!(
+        !load("[decision_hooks]\n")
+            .unwrap()
+            .decision_hooks_allow_http
+    );
+    let allowed = load("[decision_hooks]\nallow_http = true\n").unwrap();
+    assert!(allowed.decision_hooks_allow_http);
+    let unknown = load("[decision_hooks]\ntimeout_ms = 5\n").unwrap_err();
+    assert!(unknown.contains("unknown field"), "{unknown}");
 }
