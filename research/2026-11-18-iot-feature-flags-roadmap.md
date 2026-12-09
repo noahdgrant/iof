@@ -1,5 +1,7 @@
 # IoF (Internet of Flags): roadmap
 
+> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof/) and [designs](../design/) say what IoF does now.
+
 Date: 2026-11-18. Revised: 2026-12-01 with the answers in section 2. Status: draft for discussion.
 
 Built on two research files (same folder):

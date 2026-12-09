@@ -1,5 +1,7 @@
 # IoT feature flags: follow-up research (Zephyr settings, LwM2M, Eclipse Hono and Ditto)
 
+> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof/) and [designs](../design/) say what IoF does now.
+
 Research date: 2026-11-18. Follows up on `2026-11-18-iot-feature-flags.md` (survey found no IoT-designed feature flag product; device platforms offer only config/OTA mechanisms). This note covers the three items that survey did not review.
 
 Method: primary sources only (official docs, specs, source repos, first-party APIs). Where I could read raw files (spec PDFs via `pdftotext`, GitHub raw files, shallow clones of the Zephyr, Wakaama, Hono and Ditto repos) I did, rather than rely on a page summariser. Every claim carries a source. Statements that are my own inference are labelled **[Reasoning]**. Anything I could not trace to a primary source is in section 7 and marked **[UNVERIFIED]** in the text. No secondary sources were used for any finding below.
