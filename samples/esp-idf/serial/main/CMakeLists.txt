@@ -6,10 +6,6 @@ idf_component_register(
 # idf.py reads this file once only to learn what the component requires, when there is no
 # library yet to set anything on.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
-  # Every file that includes iof/iof.h includes the flag header, CONFIG_IOF_FLAGS_HEADER.
-  idf_component_get_property(iof_lib iof COMPONENT_LIB)
-  target_include_directories(${iof_lib} PUBLIC ${CMAKE_CURRENT_LIST_DIR})
-
   # The serial example's transport and framing, from the same checkout as the component.
   idf_component_get_property(iof_dir iof COMPONENT_DIR)
   set(serial ${iof_dir}/../../../examples/serial)

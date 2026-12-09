@@ -40,16 +40,22 @@ fn main() {
     // rustdoc links nothing: write a placeholder flag's constants and compile no C.
     println!("cargo:rerun-if-env-changed=DOCS_RS");
     println!("cargo:rerun-if-env-changed=IOF_FLAGS");
-    let flags = match setting("IOF_FLAGS") {
-        Some(list) => parse_flags(&list).unwrap_or_else(|error| fail(&error)),
-        None if env::var_os("DOCS_RS").is_some() => {
+    println!("cargo:rerun-if-env-changed=IOF_FLAGS_DIR");
+    let flags = match (setting("IOF_FLAGS_DIR"), setting("IOF_FLAGS")) {
+        (Some(_), Some(_)) => fail("set only one of IOF_FLAGS_DIR and IOF_FLAGS"),
+        (Some(dir), None) => {
+            println!("cargo:rerun-if-changed={dir}");
+            read_flag_dir(Path::new(&dir)).unwrap_or_else(|error| fail(&error))
+        }
+        (None, Some(list)) => parse_flags(&list).unwrap_or_else(|error| fail(&error)),
+        (None, None) if env::var_os("DOCS_RS").is_some() => {
             let flags = parse_flags("example-flag:live").unwrap();
             fs::write(out.join("flags.rs"), rust_flags(&flags)).unwrap();
             return;
         }
-        None => fail(
-            "set IOF_FLAGS to the firmware's flags, such as \
-             \"new-filter:live,new-modem:restart\" (design/rust/v1.1.md)",
+        (None, None) => fail(
+            "set IOF_FLAGS_DIR to the folder of the firmware's flag files, or IOF_FLAGS to \
+             its flags, such as \"new-filter:live,new-modem:restart\" (design/rust/v1.1.md)",
         ),
     };
     fs::write(out.join("iof_rust_flags.h"), c_header(&flags)).unwrap();
@@ -126,6 +132,80 @@ fn retained_bytes(flags: usize) -> usize {
     4 * (3 + flags)
 }
 
+/// The C name of a flag: its name in upper case, each character a C name can't hold
+/// turned into `_` (design/agent/v1.6.md).
+fn flag_id(name: &str) -> String {
+    name.chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
+        .collect()
+}
+
+/// The flags in the folder `IOF_FLAGS_DIR` names, one file each: its name is the flag's
+/// name and its extension the kind, `live` or `restart`. The list is sorted by name, as
+/// agent/core/iof_flags.cmake sorts it, and every file at fault is named.
+fn read_flag_dir(dir: &Path) -> Result<Vec<Flag>, String> {
+    let entries = fs::read_dir(dir)
+        .map_err(|error| format!("IOF_FLAGS_DIR: cannot read '{}': {error}", dir.display()))?;
+    let mut files: Vec<String> = entries
+        .map(|entry| entry.map(|entry| entry.file_name().to_string_lossy().into_owned()))
+        .collect::<Result<_, _>>()
+        .map_err(|error| format!("IOF_FLAGS_DIR: cannot read '{}': {error}", dir.display()))?;
+    files.sort();
+    let mut problems: Vec<String> = Vec::new();
+    let mut flags: Vec<Flag> = Vec::new();
+    let mut files_of: std::collections::HashMap<String, String> = Default::default();
+    for file in &files {
+        let (name, kind) = file.rsplit_once('.').unwrap_or((file, ""));
+        let valid = name.starts_with(|c: char| c.is_ascii_alphabetic())
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        if !valid {
+            problems.push(format!(
+                "{file}: '{name}' is not a valid flag name: use a letter, then letters, \
+                 digits, '.', '_' and '-'"
+            ));
+        }
+        if kind != "live" && kind != "restart" {
+            problems.push(format!(
+                "{file}: '{kind}' is not a kind: end the name with .live or .restart"
+            ));
+        }
+        if !valid || (kind != "live" && kind != "restart") {
+            continue;
+        }
+        let id = flag_id(name);
+        if let Some(other) = files_of.get(&id) {
+            problems.push(format!("{other} and {file} both make IOF_FLAG_{id}"));
+            continue;
+        }
+        files_of.insert(id.clone(), file.clone());
+        flags.push(Flag {
+            id,
+            name: name.to_string(),
+            restart: kind == "restart",
+        });
+    }
+    if files.is_empty() {
+        problems.push("the folder holds no flag file".to_string());
+    }
+    if !problems.is_empty() {
+        return Err(format!(
+            "IOF_FLAGS_DIR: flags in {}:\n  {}",
+            dir.display(),
+            problems.join("\n  ")
+        ));
+    }
+    flags.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(flags)
+}
+
 /// The flags in `IOF_FLAGS`: `name:live` or `name:restart`, separated by commas.
 fn parse_flags(list: &str) -> Result<Vec<Flag>, String> {
     let mut flags: Vec<Flag> = Vec::new();
@@ -146,13 +226,7 @@ fn parse_flags(list: &str) -> Result<Vec<Flag>, String> {
                 ));
             }
         };
-        let id: String = name
-            .chars()
-            .map(|c| match c {
-                '-' | '.' => '_',
-                c => c.to_ascii_uppercase(),
-            })
-            .collect();
+        let id = flag_id(name);
         let identifier = id.starts_with(|c: char| c.is_ascii_uppercase())
             && id
                 .chars()
@@ -177,7 +251,7 @@ fn parse_flags(list: &str) -> Result<Vec<Flag>, String> {
 
 fn c_header(flags: &[Flag]) -> String {
     let mut header = String::from(
-        "/* Written by iof-agent-sys's build script from IOF_FLAGS. */\n\
+        "/* Written by iof-agent-sys's build script from the firmware's flags. */\n\
          #include \"iof/flags.h\"\n\
          #define IOF_RUST_FLAGS(X) \\\n",
     );
@@ -194,7 +268,8 @@ fn c_header(flags: &[Flag]) -> String {
 }
 
 fn rust_flags(flags: &[Flag]) -> String {
-    let mut rust = String::from("// Written by iof-agent-sys's build script from IOF_FLAGS.\n");
+    let mut rust =
+        String::from("// Written by iof-agent-sys's build script from the firmware's flags.\n");
     let mut list = String::new();
     for (index, flag) in flags.iter().enumerate() {
         writeln!(rust, "pub const IOF_FLAG_{}: iof_flag = {index};", flag.id).unwrap();

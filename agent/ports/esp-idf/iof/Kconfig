@@ -4,6 +4,15 @@ menu "IoF agent"
 # of its range, or 0, which would be a default. CMakeLists.txt refuses 0 instead, so a
 # firmware that leaves one unset fails to build (design: esp-idf v1).
 
+config IOF_FLAGS_DIR
+	string "Folder of the firmware's flag files"
+	help
+	  A folder with one file for each flag: the file's name is the flag's name
+	  and its extension is the kind, live or restart, as core/iof_flags.cmake
+	  says. The build writes the flag header from them. A relative folder is
+	  relative to the project's folder. Set this or IOF_FLAGS_HEADER, not both.
+	  There is no default.
+
 config IOF_FLAGS_HEADER
 	string "The firmware's flag header"
 	help

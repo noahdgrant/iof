@@ -12,7 +12,7 @@ flowchart LR
 | File | What it is |
 |---|---|
 | [`src/main.c`](src/main.c) | The one main loop, the pins, the clock and the watchdog |
-| [`src/app_flags.h`](src/app_flags.h) | The firmware's flag list |
+| [`flags/`](flags) | The firmware's flags, one file each |
 | `src/operator_key.inc` | The public key the firmware accepts flag sets from |
 | `src/verify.c` | The signature check, with SHA-256 and p256-m from Mbed TLS ([`mbedtls.cmake`](mbedtls.cmake)) |
 | [`agent/examples/serial/baremetal`](../../../agent/examples/serial/README.md) | The transport the main loop polls |

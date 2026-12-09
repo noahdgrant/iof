@@ -3,6 +3,8 @@
 //! test builds this crate as a firmware would, with cargo, in a target directory of its
 //! own.
 
+use std::fs;
+use std::path::PathBuf;
 use std::process::Command;
 
 /// Builds iof-agent-sys with the test firmware's settings, changed as `env` says. An
@@ -43,7 +45,7 @@ fn no_flag_list_fails() {
     fails_with(
         "no_flags",
         &[("IOF_FLAGS", "")],
-        "iof-agent-sys: set IOF_FLAGS",
+        "iof-agent-sys: set IOF_FLAGS_DIR to the folder of the firmware's flag files",
     );
 }
 
@@ -104,4 +106,99 @@ fn never_needs_no_contact_limit() {
         ],
     );
     assert!(built, "{output}");
+}
+
+/// A folder of empty flag files, made fresh, and its path for `IOF_FLAGS_DIR`.
+fn flag_dir(name: &str, files: &[&str]) -> String {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}-flags"));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    for file in files {
+        fs::write(dir.join(file), "").unwrap();
+    }
+    dir.to_str().unwrap().to_string()
+}
+
+/// The Rust constants the build script wrote for the build in `name`.
+fn written_flags(name: &str) -> String {
+    let builds = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
+        .join(name)
+        .join("debug/build");
+    for entry in fs::read_dir(builds).unwrap() {
+        let flags = entry.unwrap().path().join("out/flags.rs");
+        if let Ok(text) = fs::read_to_string(flags) {
+            return text;
+        }
+    }
+    panic!("no flags.rs written by the build in {name}");
+}
+
+#[test]
+fn flag_files_make_the_flags_sorted_by_name() {
+    let dir = flag_dir(
+        "dir_given",
+        &["new-modem.restart", "new-filter.live", "a.b.live"],
+    );
+    let (built, output) = build("dir_given", &[("IOF_FLAGS", ""), ("IOF_FLAGS_DIR", &dir)]);
+    assert!(built, "{output}");
+    let written = written_flags("dir_given");
+    assert!(
+        written.contains("pub const IOF_FLAG_A_B: iof_flag = 0;"),
+        "{written}"
+    );
+    assert!(
+        written.contains("pub const IOF_FLAG_NEW_FILTER: iof_flag = 1;"),
+        "{written}"
+    );
+    assert!(
+        written.contains("pub const IOF_FLAG_NEW_MODEM: iof_flag = 2;"),
+        "{written}"
+    );
+}
+
+#[test]
+fn flag_files_and_a_flag_list_together_fail() {
+    let dir = flag_dir("dir_and_list", &["new-filter.live"]);
+    fails_with(
+        "dir_and_list",
+        &[("IOF_FLAGS", "new-filter:live"), ("IOF_FLAGS_DIR", &dir)],
+        "set only one of IOF_FLAGS_DIR and IOF_FLAGS",
+    );
+}
+
+fn dir_fails_with(name: &str, files: &[&str], message: &str) {
+    let dir = flag_dir(name, files);
+    fails_with(name, &[("IOF_FLAGS", ""), ("IOF_FLAGS_DIR", &dir)], message);
+}
+
+#[test]
+fn flag_files_that_make_one_identifier_fail() {
+    dir_fails_with(
+        "dir_twice",
+        &["a-b.live", "a_b.live"],
+        "a-b.live and a_b.live both make IOF_FLAG_A_B",
+    );
+}
+
+#[test]
+fn a_flag_file_with_an_invalid_name_fails() {
+    dir_fails_with(
+        "dir_name",
+        &["9lives.live", "ok.live"],
+        "9lives.live: '9lives' is not a valid flag name",
+    );
+}
+
+#[test]
+fn a_flag_file_with_an_extension_that_is_not_a_kind_fails() {
+    dir_fails_with(
+        "dir_kind",
+        &["notes.txt", "ok.live"],
+        "notes.txt: 'txt' is not a kind",
+    );
+}
+
+#[test]
+fn an_empty_flag_folder_fails() {
+    dir_fails_with("dir_empty", &[], "the folder holds no flag file");
 }

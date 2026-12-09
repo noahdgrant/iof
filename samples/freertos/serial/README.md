@@ -111,7 +111,7 @@ Stop the connector and the server with `kill %2 %1`.
 
 | Where | What |
 |---|---|
-| [`src/app_flags.h`](src/app_flags.h) | Your flags |
+| [`flags/`](flags) | Your flags, one file each |
 | [`src/main.c`](src/main.c) | The behaviour behind each flag, and when it is confirmed; the device ID, firmware version, hardware revision and key ID; the check-in period, ACK timeout, watchdog period and report retry |
 | `iof_settings` in [`CMakeLists.txt`](CMakeLists.txt) | The agent's sizes, the stacks and the limit on time without server contact. IoF has no default for them |
 | [`src/verify_p256.c`](src/verify_p256.c) | The signature check, in software here. A chip with an accelerator uses it |

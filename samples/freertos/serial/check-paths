@@ -1,3 +1,3 @@
 # The parts of the checks that read this sample (scripts/checks/lib.sh).
 core .
-docs ^(CMakeLists\.txt|src/(app_flags\.h|main\.c|verify_p256\.c))$
+docs ^(CMakeLists\.txt|flags/[^/]+|src/(main\.c|verify_p256\.c))$

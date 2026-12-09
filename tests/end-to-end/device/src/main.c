@@ -108,8 +108,8 @@ static void flag_changed(struct k_work *work)
 {
 	ARG_UNUSED(work);
 	/* The firmware ran with the flag on, and it works. */
-	if (iof_flag_is_on(IOF_FLAG_E2E)) {
-		iof_flag_confirm(IOF_FLAG_E2E);
+	if (iof_flag_is_on(IOF_FLAG_E2E_FLAG)) {
+		iof_flag_confirm(IOF_FLAG_E2E_FLAG);
 	}
 }
 static K_WORK_DEFINE(confirm_work, flag_changed);
@@ -191,7 +191,7 @@ int main(void)
 	 * half second until it is delivered. Only this loop sends, so the agent's pending
 	 * report is never taken behind the transport's back. */
 	while (true) {
-		bool on = iof_flag_is_on(IOF_FLAG_E2E);
+		bool on = iof_flag_is_on(IOF_FLAG_E2E_FLAG);
 		bool pending = iof_lwm2m_report_send() != IOF_ERR_NO_REPORT;
 
 		if (first || on != was_on || pending != was_pending) {

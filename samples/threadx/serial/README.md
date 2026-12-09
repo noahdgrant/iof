@@ -7,7 +7,7 @@ The board reaches IoF through the [serial example connector](../../../connectors
 | File | What it is |
 |---|---|
 | `src/main.c` | The application: starts the agent and the link, runs the LED, confirms the flag, feeds the watchdog |
-| `src/app_flags.h` | Its one flag |
+| `flags/` | Its one flag, a file |
 | `src/serial_link.[ch]` | The link to the connector on a ThreadX thread, on the ThreadX port's transport and the [serial framing](../../../agent/examples/serial/README.md). It knows no chip |
 | `src/verify.[ch]` | The signature check, with SHA-256 and p256-m from Mbed TLS |
 | `src/operator_key.inc` | The public key flag sets must be signed with |
@@ -133,7 +133,7 @@ On the rig of the [hardware tests](../../../docs/hardware-tests.md), `scripts/te
 
 ## Make it your own
 
-- **Flags:** declare yours in `src/app_flags.h`, and confirm each only once its behaviour has proved itself.
+- **Flags:** declare yours as files in `flags/`, and confirm each only once its behaviour has proved itself.
 - **Settings:** `CMakeLists.txt` sets the flag set and report sizes and the limit on time without server contact, which is 3600 s here (IOF-32). `src/main.c` sets the check-in period, the watchdog's period and the thread priorities.
 - **Another chip:** fill in a [chip struct](../../../agent/ports/chip/include/iof/chip.h) for it, with its own UART, clock and LED in `src/main.c`. `src/serial_link.c` stays as it is.
 - **A real fleet:** the serial link has no device authentication and no encryption.

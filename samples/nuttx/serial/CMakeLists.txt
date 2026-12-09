@@ -8,11 +8,15 @@ if(CONFIG_IOF_SAMPLE_SERIAL)
   get_filename_component(iof_root ${sample}/../../.. REALPATH)
   set(board ${iof_root}/agent/ports/nuttx/stm32l476vg-disco)
   include(${iof_root}/agent/ports/nuttx/sources.cmake)
+  # The flags are the files of flags/, written as a header both libraries include.
+  include(${iof_root}/agent/core/iof_flags.cmake)
+  set(iof_flags_dir ${CMAKE_CURRENT_BINARY_DIR}/iof_flags)
+  iof_flags_generate(${sample}/flags ${iof_flags_dir}/iof_flags.h)
 
   # The firmware names its flags and sets the agent's sizes and its limit on time without
   # server contact; IoF supplies none of them. IOF_POSIX_MBEDTLS has mbedTLS check
   # signatures.
-  set(iof_settings IOF_POSIX_MBEDTLS "IOF_FLAGS_HEADER=\"app_flags.h\""
+  set(iof_settings IOF_POSIX_MBEDTLS "IOF_FLAGS_HEADER=\"iof_flags.h\""
     IOF_CONTACT_LIMIT_S=3600 IOF_CONTACT_SAVE_S=600
     IOF_SET_SLOT_SIZE=1024 IOF_SET_PIECE_SIZE=256 IOF_RECEIVE_BUFFER_SIZE=1024
     IOF_SERIAL_REPORT_SIZE=512)
@@ -21,7 +25,7 @@ if(CONFIG_IOF_SAMPLE_SERIAL)
   target_sources(iof_sample_agent PRIVATE ${IOF_NUTTX_SOURCES}
     ${iof_root}/agent/examples/serial/src/serial_frame.c)
   target_include_directories(iof_sample_agent PRIVATE ${IOF_NUTTX_INCLUDES}
-    ${iof_root}/agent/examples/serial/include ${sample}/src)
+    ${iof_root}/agent/examples/serial/include ${sample}/src ${iof_flags_dir})
   target_compile_definitions(iof_sample_agent PRIVATE ${iof_settings})
   target_link_libraries(iof_sample_agent PUBLIC mbedtls)
 
@@ -29,7 +33,7 @@ if(CONFIG_IOF_SAMPLE_SERIAL)
     NAME iof_sample
     SRCS src/main.c src/serial_link.c ${board}/board.c
     INCLUDE_DIRECTORIES ${IOF_NUTTX_INCLUDES} ${iof_root}/agent/examples/serial/include
-                        ${sample}/src ${board}
+                        ${sample}/src ${iof_flags_dir} ${board}
     DEFINITIONS ${iof_settings}
     DEPENDS iof_sample_agent)
 endif()

@@ -4,8 +4,6 @@ list(APPEND ZEPHYR_EXTRA_MODULES ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
 find_package(Zephyr REQUIRED HINTS $ENV{ZEPHYR_BASE})
 project(iof_end_to_end_serial_device)
 
-# The firmware names its flag list to the agent (see iof/flags.h).
-zephyr_compile_definitions("IOF_FLAGS_HEADER=\"app_flags.h\"")
 zephyr_include_directories(src)
 
 # The public half of protocol/vectors/keys/key-1-private.pem, which the test's IoF

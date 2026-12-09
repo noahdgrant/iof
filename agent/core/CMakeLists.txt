@@ -158,6 +158,25 @@ iof_build_test(slot_too_many_pieces "#error \"A slot of IOF_SET_SLOT_SIZE bytes 
 
 iof_build_test(declared_flag "" -fsyntax-only ${iof_test_flags} -DFLAG=IOF_FLAG_NEW_FILTER
   ${iof_firmware}/reads_flag.c)
+# Flags declared as files (design: agent v1.6): the header the generator writes from a
+# folder builds, a restart flag in it is a restart flag, and each refusal is tested.
+include(iof_flags.cmake)
+set(iof_flag_files_out ${CMAKE_CURRENT_BINARY_DIR}/flag-files)
+iof_flags_generate(${iof_firmware}/flag-files ${iof_flag_files_out}/iof_flags.h)
+iof_build_test(flag_files "" -fsyntax-only "-DIOF_FLAGS_HEADER=\"iof_flags.h\""
+  -I${iof_flag_files_out} -DFLAG=IOF_FLAG_NEW_MODEM ${iof_firmware}/reads_flag.c)
+iof_build_test(flag_files_undeclared
+  "undeclared[^\n]*IOF_FLAG_NEW_FILTRE|IOF_FLAG_NEW_FILTRE[^\n]*undeclared"
+  -fsyntax-only "-DIOF_FLAGS_HEADER=\"iof_flags.h\"" -I${iof_flag_files_out}
+  -DFLAG=IOF_FLAG_NEW_FILTRE ${iof_firmware}/reads_flag.c)
+add_test(NAME flags_files COMMAND ${CMAKE_COMMAND}
+  -DGENERATOR=${CMAKE_CURRENT_SOURCE_DIR}/iof_flags.cmake
+  -DWORK=${CMAKE_CURRENT_BINARY_DIR}/flags-files-test
+  -P ${CMAKE_CURRENT_SOURCE_DIR}/test/flags_files.cmake)
+find_program(IOF_GIT git REQUIRED)
+add_test(NAME flags_merge COMMAND ${CMAKE_CURRENT_SOURCE_DIR}/test/flags_merge.sh
+  ${CMAKE_CURRENT_SOURCE_DIR}/iof_flags.cmake)
+
 iof_build_test(undeclared_flag "undeclared[^\n]*IOF_FLAG_NEW_FILTRE|IOF_FLAG_NEW_FILTRE[^\n]*undeclared"
   -fsyntax-only ${iof_test_flags} -DFLAG=IOF_FLAG_NEW_FILTRE ${iof_firmware}/reads_flag.c)
 

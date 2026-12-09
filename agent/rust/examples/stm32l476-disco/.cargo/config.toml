@@ -5,10 +5,12 @@ target = "thumbv7em-none-eabihf"
 runner = "probe-rs run --chip STM32L476VGTx"
 rustflags = ["-C", "link-arg=-Tlink.x"]
 
-# The firmware's flags and the agent core's settings (design/rust/v1.1.md, Building the
-# core). IoF chooses none of them.
+# The firmware's flags, one file each in flags/, and the agent core's settings
+# (design/rust/v1.1.md, Building the core). IoF chooses none of them.
 [env]
-IOF_FLAGS = "new-led:live"
+IOF_FLAGS_DIR = { value = "flags", relative = true }
+# The workspace above sets a list of its own for its tests; this empty value leaves it out.
+IOF_FLAGS = ""
 # Flags on trial revert after a week powered on without contact; the time is saved
 # each hour.
 IOF_CONTACT_LIMIT_S = "604800"
