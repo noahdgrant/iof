@@ -10,7 +10,7 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
 use serde_json::{Value, json};
 
-use super::{Session, Ui, escape, in_words, page, problem, see_other, segment};
+use super::{Session, Ui, escape, fields as custom, in_words, page, problem, see_other, segment};
 
 /// A form that posts `action`, with the hidden `fields`, the other `inputs` and a button.
 pub(super) fn form(
@@ -82,6 +82,15 @@ struct Planned {
     shows: Option<fn(&Session, &Value) -> Response>,
 }
 
+/// The values as a confirmation names them.
+fn named(values: &[&str]) -> String {
+    if values.is_empty() {
+        "none".to_owned()
+    } else {
+        values.join(", ")
+    }
+}
+
 fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
     let all = |name: &'static str| {
         fields
@@ -143,11 +152,7 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
         "group-devices" => {
             let group = required("group")?;
             let members = lines("devices");
-            let named = if members.is_empty() {
-                "none".to_owned()
-            } else {
-                members.join(", ")
-            };
+            let named = named(&members);
             planned(
                 Method::PUT,
                 format!("/v1/groups/{}/devices", segment(group)),
@@ -156,6 +161,76 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
                     "Set the devices of the group {group} to: {named}. The group's settings, and \
                      anyone limited to the group, then reach these devices and no others."
                 ),
+                "/ui/groups",
+            )
+        }
+        "field-new" => {
+            let (on, name) = (one("on"), one("name"));
+            planned(
+                Method::POST,
+                "/v1/fields".to_owned(),
+                Some(json!({"on": on, "name": name})),
+                format!("Define the {on} field {name}."),
+                "/ui/fields",
+            )
+        }
+        "field-remove" => {
+            let (on, name) = (required("on")?, required("name")?);
+            planned(
+                Method::DELETE,
+                format!("/v1/fields/{}/{}", segment(on), segment(name)),
+                None,
+                format!("Remove the {on} field {name}, with its value on every {on} that has one."),
+                "/ui/fields",
+            )
+        }
+        "device-fields" => {
+            let device = required("device")?;
+            let values = custom::parsed(one("fields"))?;
+            planned(
+                Method::PUT,
+                format!("/v1/devices/{}/fields", segment(device)),
+                Some(json!({"fields": values})),
+                format!(
+                    "Set the fields of the device {device} to: {}. It joins and leaves the groups \
+                     defined by fields to match.",
+                    named(&lines("fields"))
+                ),
+                "/ui/devices",
+            )
+        }
+        "flag-fields" => {
+            let flag = required("flag")?;
+            let values = custom::parsed(one("fields"))?;
+            planned(
+                Method::PUT,
+                format!("/v1/flags/{}/fields", segment(flag)),
+                Some(json!({"fields": values})),
+                format!(
+                    "Set the fields of the flag {flag} to: {}.",
+                    named(&lines("fields"))
+                ),
+                "/ui/flags",
+            )
+        }
+        "group-match" => {
+            let group = required("group")?;
+            let terms = custom::parsed(one("match"))?;
+            let words = if terms.is_empty() {
+                format!("Remove the match of the group {group}. It then has no devices.")
+            } else {
+                format!(
+                    "Define the group {group} by: {}. It holds the devices that have all of \
+                     these, and the group's settings, and anyone limited to the group, then reach \
+                     those and no others.",
+                    named(&lines("match"))
+                )
+            };
+            planned(
+                Method::PUT,
+                format!("/v1/groups/{}/match", segment(group)),
+                Some(json!({"match": terms})),
+                words,
                 "/ui/groups",
             )
         }

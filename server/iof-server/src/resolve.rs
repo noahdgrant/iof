@@ -1,5 +1,5 @@
 //! Works out one flag on one device. See "Resolving a device's flags" in
-//! `design/server/v1.7.md`.
+//! `design/server/v1.8.md`.
 
 use sha2::{Digest, Sha256};
 

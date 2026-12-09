@@ -346,7 +346,7 @@ pub async fn retry(
          SELECT device_id, flag, revert_number, ?1, ?2, ?6 FROM device_flags
          WHERE project = ?6 AND flag = ?3 AND revert_number IS NOT NULL
            AND (?4 IS NULL OR device_id = ?4)
-           AND (?5 IS NULL OR device_id IN (SELECT device_id FROM group_devices
+           AND (?5 IS NULL OR device_id IN (SELECT device_id FROM group_members
                 WHERE project = ?6 AND group_name IN (SELECT value FROM json_each(?5))))
          ON CONFLICT (project, device_id, flag) DO UPDATE SET
              revert_number = excluded.revert_number,

@@ -16,7 +16,7 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 ## What it does
 
 - **On/off flags** for new behaviour, off until you turn them on.
-- **Targeting** of all devices, named groups or single devices, with limits by firmware version and hardware revision.
+- **Targeting** of all devices, named groups or single devices, with limits by firmware version and hardware revision. A group lists its devices, or holds those whose custom fields match.
 - **Percentage rollout:** a flag on for a share of all devices or of a group, raised or lowered as you go.
 - **Signed flag sets**, one per device, that the device verifies before it changes anything.
 - **Revert on the device.** A new flag is on trial until the firmware confirms it worked. A crash, a failure the firmware reports, or too long without server contact turns it off, with no help from the server. The firmware developer sets how long is too long, or "never".
@@ -126,15 +126,16 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 - [Requirements](requirements/iof/v2.2.md): what IoF must do.
 - Designs, which say how:
   - [Protocol](design/protocol/v1.2.md): the messages and the connector interface.
-  - [Server](design/server/v1.7.md): how flags are resolved, signed and delivered.
+  - [Server](design/server/v1.8.md): how flags are resolved, signed and delivered.
   - [Agent](design/agent/v1.4.md): the device side, including crash detection and storage.
-  - [Roles](design/roles/v1.4.md): permissions, limits, flag owners and teams.
+  - [Roles](design/roles/v1.5.md): permissions, limits, flag owners and teams.
   - [Web UI](design/ui/v1.md): the pages under `/ui` and OIDC sign-in.
   - [Projects](design/projects/v1.md): one install for several independent products.
   - [Percentage rollout](design/percentage/v1.md): which devices a percentage takes in.
   - [Webhooks](design/webhooks/v1.md): telling other systems what IoF did.
   - [Decision hooks](design/decision-hooks/v1.md): asking other systems before a change takes effect.
   - [MCP server](design/mcp/v1.md): the operator API as tools for AI agents.
+  - [Custom fields](design/fields/v1.md): labels on devices and flags, and groups defined by them.
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.
   - [Rust bindings](design/rust/v1.1.md): how Rust firmware uses the C agent core.
   - [BLE](design/ble/v1.1.md): reaching devices with no IP through a gateway.

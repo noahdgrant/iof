@@ -1313,7 +1313,8 @@ fn documented() -> Vec<(Method, String)> {
             .replace("{group}", "lab")
             .replace("{device}", "d1")
             .replace("{id}", "1")
-            .replace("{kind}", "key");
+            .replace("{kind}", "key")
+            .replace("{on}", "device");
         for method in item.as_object().unwrap().keys() {
             operations.push((
                 method.to_uppercase().parse::<Method>().unwrap(),
@@ -1343,10 +1344,15 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/devices",
             "DELETE /v1/devices/1",
             "GET /v1/devices/1",
+            "PUT /v1/devices/1/fields",
             "POST /v1/devices/1/report-requests",
+            "GET /v1/fields",
+            "POST /v1/fields",
+            "DELETE /v1/fields/device/new-radio",
             "GET /v1/flags",
             "POST /v1/flags",
             "DELETE /v1/flags/new-radio",
+            "PUT /v1/flags/new-radio/fields",
             "DELETE /v1/flags/new-radio/kill",
             "PUT /v1/flags/new-radio/kill",
             "PUT /v1/flags/new-radio/limits",
@@ -1359,6 +1365,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/groups",
             "POST /v1/groups",
             "PUT /v1/groups/lab/devices",
+            "PUT /v1/groups/lab/match",
             "GET /v1/install/change-log",
             "GET /v1/keys",
             "POST /v1/keys",
@@ -1427,7 +1434,7 @@ async fn the_document_is_served_to_an_operator() {
 }
 
 // Roles and group scope: IOF-233, IOF-120, IOF-158 to IOF-162. See "Each route" in
-// design/roles/v1.4.md.
+// design/roles/v1.5.md.
 
 /// The callers the role table calls each route with, and the letter that stands for each:
 /// viewer, operator and admin for every device, the same limited to the group "lab", and
@@ -1445,7 +1452,7 @@ const CALLERS: [(char, &str); 7] = [
 /// A flag "new-radio" reverted on the devices "d1", in the group "lab", and "d2", in the
 /// group "beta"; a key for each caller in `CALLERS`; a person 1, "Pat", a viewer limited
 /// to "lab"; a key "target", a viewer limited to "lab"; a custom role "spare" with no
-/// permissions; and a team 1, "radio". Returns the tokens by caller letter, and the
+/// permissions; a team 1, "radio"; and a device field "spare". Returns the tokens by caller letter, and the
 /// target's ID.
 async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) {
     let api = Api::new().await;
@@ -1519,6 +1526,13 @@ async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) 
         Method::POST,
         "/v1/webhooks",
         Some(json!({"url": "https://hooks.example.net", "events": ["flag.killed"]})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::POST,
+        "/v1/fields",
+        Some(json!({"on": "device", "name": "spare"})),
         StatusCode::CREATED,
     )
     .await;
@@ -1846,6 +1860,50 @@ fn role_table() -> Vec<(
             "/v1/webhooks/1/deliveries",
             None,
             "A",
+        ),
+        // Fields: no caller limited to groups changes one or reads the definitions.
+        (Method::GET, "/v1/fields", "/v1/fields", None, "VOA"),
+        (
+            Method::POST,
+            "/v1/fields",
+            "/v1/fields",
+            Some(json!({"on": "flag", "name": "ticket"})),
+            "A",
+        ),
+        (
+            Method::DELETE,
+            "/v1/fields/{on}/{name}",
+            "/v1/fields/device/spare",
+            None,
+            "A",
+        ),
+        (
+            Method::PUT,
+            "/v1/devices/{id}/fields",
+            "/v1/devices/d1/fields",
+            Some(json!({"fields": {}})),
+            "OA",
+        ),
+        (
+            Method::PUT,
+            "/v1/devices/{id}/fields",
+            "/v1/devices/d2/fields",
+            Some(json!({"fields": {}})),
+            "OA",
+        ),
+        (
+            Method::PUT,
+            "/v1/flags/{name}/fields",
+            "/v1/flags/new-radio/fields",
+            Some(json!({"fields": {}})),
+            "OA",
+        ),
+        (
+            Method::PUT,
+            "/v1/groups/{group}/match",
+            "/v1/groups/lab/match",
+            Some(json!({"match": {}})),
+            "OA",
         ),
         (Method::GET, "/v1/keys", "/v1/keys", None, "Aa"),
         (
@@ -2721,6 +2779,32 @@ async fn each_read_answers_as_the_document_describes() {
         StatusCode::NO_CONTENT,
     )
     .await;
+    for (method, path, body) in [
+        (
+            Method::POST,
+            "/v1/fields",
+            json!({"on": "flag", "name": "ticket"}),
+        ),
+        (
+            Method::PUT,
+            "/v1/flags/new-radio/fields",
+            json!({"fields": {"ticket": "1"}}),
+        ),
+        (
+            Method::PUT,
+            "/v1/devices/d1/fields",
+            json!({"fields": {"spare": "x"}}),
+        ),
+        (Method::POST, "/v1/groups", json!({"name": "labelled"})),
+        (
+            Method::PUT,
+            "/v1/groups/labelled/match",
+            json!({"match": {"spare": "x"}}),
+        ),
+    ] {
+        let (status, answer) = api.call(method, path, Some(body)).await;
+        assert!(status.is_success(), "{path}: {answer}");
+    }
     let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
 
     let mut errors = Vec::new();
@@ -2769,7 +2853,7 @@ fn the_check_finds_an_answer_that_does_not_fit() {
     );
 }
 
-// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.4.md.
+// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.5.md.
 
 /// The permission each row of the role table needs, or `None` where any role may call it.
 fn needs(method: &Method, route: &str) -> Option<&'static str> {
@@ -2793,7 +2877,12 @@ fn needs(method: &Method, route: &str) -> Option<&'static str> {
         "/v1/flags/{name}/retries" => "flags.retry",
         "/v1/flags/{name}/owners/{kind}/{id}" => "flags.owners",
         "/v1/groups" if get => "devices.read",
-        "/v1/groups" | "/v1/groups/{group}/devices" => "groups.manage",
+        "/v1/groups" | "/v1/groups/{group}/devices" | "/v1/groups/{group}/match" => "groups.manage",
+        "/v1/devices/{id}/fields" => "groups.manage",
+        "/v1/flags/{name}/fields" => "flags.create",
+        "/v1/fields" if get => return None,
+        // No permission reaches these: they are for a project's admins (IOF-237).
+        "/v1/fields" | "/v1/fields/{on}/{name}" => "the admin role",
         "/v1/devices" => "devices.read",
         "/v1/devices/{id}" if get => "devices.read",
         "/v1/devices/{id}" => "devices.remove",
@@ -2810,7 +2899,7 @@ fn needs(method: &Method, route: &str) -> Option<&'static str> {
     })
 }
 
-/// Every permission, as design/roles/v1.4.md lists them.
+/// Every permission, as design/roles/v1.5.md lists them.
 const PERMISSIONS: [&str; 17] = [
     "devices.read",
     "change-log.read",

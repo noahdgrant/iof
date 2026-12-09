@@ -535,3 +535,52 @@ async fn a_setting_holds_a_percentage_for_all_devices_or_a_group_only() {
         assert!(refused.contains("CHECK constraint failed"), "{refused}");
     }
 }
+
+/// Custom fields (design/fields/v1.md): the database refuses a value with no definition of
+/// its kind, deleting a definition a group's match uses, and takes values with their
+/// device, flag or definition.
+#[tokio::test]
+async fn a_field_value_needs_its_definition_and_a_used_definition_stays() {
+    let (_dir, mut connection) = migrated().await;
+    run(&mut connection, BASE).await.unwrap();
+    run(
+        &mut connection,
+        "INSERT INTO field_definitions (project, target, name, created_at)
+             VALUES ('default', 'device', 'site', 1), ('default', 'device', 'tier', 1),
+                    ('default', 'flag', 'ticket', 1);
+         INSERT INTO device_fields (device_id, name, value)
+             VALUES ('d', 'site', 'oslo'), ('d', 'tier', 'beta');
+         INSERT INTO flag_fields (flag, name, value) VALUES ('f', 'ticket', '1');
+         INSERT INTO group_matches (group_name, name, value) VALUES ('g', 'site', 'oslo');",
+    )
+    .await
+    .unwrap();
+
+    for statement in [
+        "INSERT INTO device_fields (device_id, name, value) VALUES ('d', 'ticket', '1')",
+        "INSERT INTO flag_fields (flag, name, value) VALUES ('f', 'site', 'x')",
+        "INSERT INTO group_matches (group_name, name, value) VALUES ('g', 'ticket', '1')",
+        "DELETE FROM field_definitions WHERE name = 'site'",
+    ] {
+        let refused = run(&mut connection, statement).await.unwrap_err();
+        assert!(
+            refused.contains("FOREIGN KEY constraint failed"),
+            "{refused}"
+        );
+    }
+
+    run(
+        &mut connection,
+        "DELETE FROM field_definitions WHERE name = 'tier'",
+    )
+    .await
+    .unwrap();
+    assert_eq!(count(&mut connection, "device_fields").await, 1);
+    assert_eq!(count(&mut connection, "group_members").await, 1);
+    run(&mut connection, "DELETE FROM devices; DELETE FROM flags")
+        .await
+        .unwrap();
+    assert_eq!(count(&mut connection, "device_fields").await, 0);
+    assert_eq!(count(&mut connection, "flag_fields").await, 0);
+    assert_eq!(count(&mut connection, "group_members").await, 0);
+}

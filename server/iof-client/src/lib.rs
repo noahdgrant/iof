@@ -1,8 +1,9 @@
 //! A client for the operator API of an IoF server (IOF-157): flags and their owners, groups,
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
-//! roles and teams (`design/roles/v1.4.md`), webhooks (`design/webhooks/v1.md`), decision
-//! hooks (`design/decision-hooks/v1.md`), and the change log. Each method is one route of the
-//! API, as "Operator API" in `design/server/v1.7.md` lists them, and answers with that route's
+//! roles and teams (`design/roles/v1.5.md`), webhooks (`design/webhooks/v1.md`), decision
+//! hooks (`design/decision-hooks/v1.md`), custom fields and the groups they define
+//! (`design/fields/v1.md`), and the change log. Each method is one route of the API, as
+//! "Operator API" in `design/server/v1.8.md` lists them, and answers with that route's
 //! answer or the API's error as a Rust type. The `iof` command makes every call through it
 //! (IOF-44).
 //! [`Client::request`] calls a route by its path, for `iof mcp` (`design/mcp/v1.md`).
@@ -203,6 +204,41 @@ pub struct Access {
     pub own_flags: bool,
 }
 
+/// What carries a custom field. Devices' and flags' fields are defined apart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FieldTarget {
+    Device,
+    Flag,
+}
+
+impl FieldTarget {
+    fn as_str(self) -> &'static str {
+        match self {
+            FieldTarget::Device => "device",
+            FieldTarget::Flag => "flag",
+        }
+    }
+}
+
+/// Custom field values, by field name.
+pub type Fields = std::collections::BTreeMap<String, String>;
+
+/// The names of the fields defined for devices and for flags, each sorted.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldDefinitions {
+    pub device: Vec<String>,
+    pub flag: Vec<String>,
+}
+
+/// A field, as defined.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Field {
+    /// `device` or `flag`.
+    pub on: String,
+    pub name: String,
+}
+
 /// What an owner of a flag or a member of a team is. A team's members are keys and people.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -298,6 +334,9 @@ pub struct FlagDetail {
     pub owners: Vec<Owner>,
     /// The caller owns the flag, itself or through a team.
     pub owned: bool,
+    /// The flag's custom field values.
+    #[serde(default, skip_serializing_if = "Fields::is_empty")]
+    pub fields: Fields,
 }
 
 /// An owner of a flag.
@@ -416,6 +455,10 @@ pub struct GroupDetail {
     /// Unix milliseconds.
     pub created_at: i64,
     pub devices: Vec<String>,
+    /// For a group defined by fields, the values a device must have to be in it: the API's
+    /// `match`. Empty for a group that lists its devices.
+    #[serde(rename = "match", default, skip_serializing_if = "Fields::is_empty")]
+    pub terms: Fields,
 }
 
 /// Every person the caller manages, ordered by ID.
@@ -480,6 +523,9 @@ pub struct Device {
     pub flags: Vec<DeviceFlag>,
     /// Flags the firmware declares that IoF has no flag for.
     pub unknown_flags: Vec<String>,
+    /// The device's custom field values.
+    #[serde(default, skip_serializing_if = "Fields::is_empty")]
+    pub fields: Fields,
 }
 
 /// The last flag set the device refused.
@@ -863,6 +909,45 @@ impl Client {
     pub async fn set_group_devices(&self, name: &str, devices: &[String]) -> Result<(), Error> {
         let body = json!({"devices": devices});
         self.done(Method::PUT, &["groups", name, "devices"], Some(body))
+            .await
+    }
+
+    /// Replaces the match that defines the group: it holds the devices that have every
+    /// value of `terms`. With none, the match is removed and the group is empty.
+    pub async fn set_group_match(&self, name: &str, terms: &Fields) -> Result<(), Error> {
+        let body = json!({"match": terms});
+        self.done(Method::PUT, &["groups", name, "match"], Some(body))
+            .await
+    }
+
+    /// Lists the custom fields defined for devices and for flags.
+    pub async fn fields(&self) -> Result<FieldDefinitions, Error> {
+        self.answer(Method::GET, &["fields"], None).await
+    }
+
+    /// Defines a custom field, as a project's admin.
+    pub async fn create_field(&self, on: FieldTarget, name: &str) -> Result<Field, Error> {
+        let body = json!({"on": on, "name": name});
+        self.answer(Method::POST, &["fields"], Some(body)).await
+    }
+
+    /// Removes a custom field and its values, as a project's admin.
+    pub async fn remove_field(&self, on: FieldTarget, name: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["fields", on.as_str(), name], None)
+            .await
+    }
+
+    /// Replaces the device's custom field values. With none, they are removed.
+    pub async fn set_device_fields(&self, id: &str, fields: &Fields) -> Result<(), Error> {
+        let body = json!({"fields": fields});
+        self.done(Method::PUT, &["devices", id, "fields"], Some(body))
+            .await
+    }
+
+    /// Replaces the flag's custom field values. With none, they are removed.
+    pub async fn set_flag_fields(&self, name: &str, fields: &Fields) -> Result<(), Error> {
+        let body = json!({"fields": fields});
+        self.done(Method::PUT, &["flags", name, "fields"], Some(body))
             .await
     }
 

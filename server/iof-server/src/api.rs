@@ -5,7 +5,7 @@
 //! Every route needs a live operator key as a bearer token. A missing, unknown or revoked
 //! key gets 401 and a connector key gets 403 (IOF-120). The web UI calls the same routes in
 //! this process as the person signed in (`router_as`), with no key. Each route then checks the
-//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.4.md`
+//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.5.md`
 //! says, and refuses with 403 and what it needed (IOF-162). Each change runs in one transaction with its entry in the
 //! change log, which names the key and the time (IOF-42). Errors are
 //! `{"error": "<sentence>"}`.
@@ -44,6 +44,7 @@ use crate::roles::{self, Access, Permission, Role};
 use crate::teams;
 use crate::webhooks::Registration;
 
+mod fields;
 mod hooks;
 use hooks::{Needs, Proposed, Reach};
 mod install;
@@ -198,6 +199,7 @@ fn routes() -> Router<Api> {
         .route("/v1/people/{id}/access", put(set_person_access))
         .route("/v1/change-log", get(change_log))
         .merge(ownership::routes())
+        .merge(fields::routes())
         .merge(install::routes())
         .merge(webhooks::routes())
         .merge(hooks::routes())
@@ -596,6 +598,7 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
         }
     }
     let targets = Targets::read(&mut connection, &caller, &visible).await?;
+    let mut values = fields::values(&mut connection, &caller.project, fields::FLAG_VALUES).await?;
     let owners = teams::owners(&mut connection, &caller.project).await?;
     let owned = teams::owned(&mut connection, &caller).await?;
     let listed: Vec<Value> = flags
@@ -654,6 +657,7 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
                 .collect();
             let rolled_out = (all_rolled_out.is_some() || !groups_rolled_out.is_empty())
                 .then(|| json!({"all_devices": all_rolled_out, "groups": groups_rolled_out}));
+            let carried = values.remove(&name);
             let mut flag = json!({
                 "owners": owners,
                 "owned": owned.contains(&name),
@@ -666,6 +670,9 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
             });
             if let Some(rolled_out) = rolled_out {
                 flag["rollouts"] = rolled_out;
+            }
+            if let Some(carried) = carried {
+                flag["fields"] = json!(carried);
             }
             flag
         })
@@ -712,7 +719,7 @@ impl Targets {
             }
         }
         targets.members =
-            sqlx::query_as("SELECT group_name, device_id FROM group_devices WHERE project = ?")
+            sqlx::query_as("SELECT group_name, device_id FROM group_members WHERE project = ?")
                 .bind(&caller.project)
                 .fetch_all(connection)
                 .await?;
@@ -1183,11 +1190,12 @@ async fn list_groups(State(api): State<Api>, Extension(caller): Extension<Caller
             .fetch_all(&mut *connection)
             .await?;
     let members: Vec<(String, String)> = sqlx::query_as(
-        "SELECT group_name, device_id FROM group_devices WHERE project = ? ORDER BY device_id",
+        "SELECT group_name, device_id FROM group_members WHERE project = ? ORDER BY device_id",
     )
     .bind(&caller.project)
     .fetch_all(&mut *connection)
     .await?;
+    let mut matches = fields::values(&mut connection, &caller.project, fields::MATCHES).await?;
     let listed: Vec<Value> = groups
         .into_iter()
         .filter(|(name, _)| roles::group(&caller, name).is_ok())
@@ -1197,7 +1205,11 @@ async fn list_groups(State(api): State<Api>, Extension(caller): Extension<Caller
                 .filter(|(group, _)| group == &name)
                 .map(|(_, device)| device)
                 .collect();
-            json!({"name": name, "created_at": created_at, "devices": devices})
+            let mut group = json!({"name": name, "created_at": created_at, "devices": devices});
+            if let Some(terms) = matches.remove(&name) {
+                group["match"] = json!(terms);
+            }
+            group
         })
         .collect();
     Ok(Json(json!({"groups": listed})).into_response())
@@ -1223,6 +1235,7 @@ async fn set_group_devices(
     }
     let mut transaction = api.begin().await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
+    fields::lists_devices(&mut transaction, &caller.project, &group).await?;
     sqlx::query("DELETE FROM group_devices WHERE project = ? AND group_name = ?")
         .bind(&caller.project)
         .bind(&group)
@@ -1287,7 +1300,8 @@ async fn view(
         .map(|declared| declared.name.as_str())
         .filter(|name| !inputs.iter().any(|(known, _)| known == name))
         .collect();
-    Ok(json!({
+    let carried = fields::of_device(connection, project, &device.id).await?;
+    let mut shown = json!({
         "id": device.id,
         "first_check_in": device.first_check_in,
         "last_check_in": device.last_check_in,
@@ -1300,7 +1314,11 @@ async fn view(
         "refusal": device.refusal.map(|refusal| json!({"set": refusal.set, "reason": refusal_text(refusal.reason)})),
         "flags": flags,
         "unknown_flags": unknown,
-    }))
+    });
+    if !carried.is_empty() {
+        shown["fields"] = json!(carried);
+    }
+    Ok(shown)
 }
 
 /// The resolution as the API names it, and the level whose setting decided it.
@@ -1863,7 +1881,7 @@ async fn load_inputs(
         "SELECT flag, scope, value FROM settings
          WHERE project = ?2 AND (scope = 'all' OR (scope = 'device' AND scope_id = ?1)
             OR (scope = 'group' AND scope_id IN
-                (SELECT group_name FROM group_devices WHERE project = ?2 AND device_id = ?1)))",
+                (SELECT group_name FROM group_members WHERE project = ?2 AND device_id = ?1)))",
     )
     .bind(&device.id)
     .bind(project)

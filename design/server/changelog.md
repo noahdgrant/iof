@@ -4,6 +4,7 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-08 | 1.8 | Custom fields on devices and flags, and groups defined by them, with the custom fields design. Approved by Noah Grant's decisions of 2026-12-08. Version 1.7 is superseded. | Noah Grant |
 | 2026-12-08 | 1.7 | The MCP server at `/mcp`. Approved by Noah Grant's decisions of 2026-12-08. Version 1.6 is superseded. | Noah Grant |
 | 2026-12-08 | 1.6 | Decision hooks: a change that can turn a flag on is put to the project's hooks first, the `[decision_hooks]` table and one table. Approved by Noah Grant's decisions of 2026-12-08. Version 1.5 is superseded. | Noah Grant |
 | 2026-12-08 | 1.5 | Webhooks: events queued by operator changes and device reports, the `[webhooks]` table and two tables. Approved by Noah Grant's decisions of 2026-12-08. Version 1.4 is superseded. | Noah Grant |

@@ -1,5 +1,5 @@
 //! The web UI for operators (IOF-59, IOF-166): HTML pages rendered by the server, with one
-//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.4.md`.
+//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.5.md`.
 //!
 //! People sign in with OIDC (IOF-163); see `oidc` and `people`. Every page reads, and every
 //! change is made, by calling the operator API's own routes in this process as the person
@@ -45,6 +45,7 @@ use crate::signer::Credential;
 use crate::webhooks::Registration;
 
 mod access;
+mod fields;
 mod fleet;
 mod forms;
 mod hooks;
@@ -147,6 +148,7 @@ pub fn router(
         .route("/ui/devices", get(fleet::devices_page))
         .route("/ui/devices/{id}", get(fleet::device_page))
         .route("/ui/change-log", get(change_log_page))
+        .route("/ui/fields", get(fields::fields_page))
         .merge(access::routes())
         .route("/ui/projects", get(install::projects_page))
         .route("/ui/webhooks", get(webhooks::webhooks_page))
@@ -255,6 +257,7 @@ fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str
                 ("/ui/flags", "Flags"),
                 ("/ui/groups", "Groups"),
                 ("/ui/devices", "Devices"),
+                ("/ui/fields", "Fields"),
                 ("/ui/change-log", "Change log"),
                 ("/ui/teams", "Teams"),
                 ("/ui/roles", "Roles"),
@@ -885,6 +888,7 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
     let deletes = everywhere && roles::has(caller, Permission::FlagsDelete);
     let limiting = everywhere && roles::has(caller, Permission::FlagsLimits);
     let retries = roles::has(caller, Permission::FlagsRetry);
+    let describes = everywhere && roles::has(caller, Permission::FlagsCreate);
     let mut rows = String::new();
     for flag in items(&listed["flags"]) {
         let name = flag["name"].as_str().unwrap_or_default();
@@ -945,12 +949,26 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
                 posting("limits", &limit_boxes(&flag["limits"]), "Review")
             ));
         }
+        if changes && describes {
+            let values = fields::boxed("fields", &flag["fields"]);
+            form.push_str(&format!(
+                "<details><summary>Fields</summary>{}</details>",
+                forms::form(
+                    &session,
+                    "flag-fields",
+                    &[("flag", name)],
+                    &values,
+                    "Review"
+                )
+            ));
+        }
         if changes && deletes {
             form.push_str(&posting("delete", "", "Delete"));
         }
+        let carried = fields::under(&flag["fields"]);
         let owned_by = access::owners(&session, name, &flag["owners"], changes && owners);
         rows.push_str(&format!(
-            "<tr><td><strong>{}</strong><br><small>{}</small></td><td>{killed}</td>\
+            "<tr><td><strong>{}</strong><br><small>{}</small>{carried}</td><td>{killed}</td>\
              <td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{owned_by}</td><td>{form}</td></tr>",
             escape(name),
             escape(flag["description"].as_str().unwrap_or_default()),

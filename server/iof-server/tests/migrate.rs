@@ -86,13 +86,17 @@ fn creates_the_database_with_every_table_in_the_design() {
             "api_keys",
             "change_log",
             "decision_hooks",
+            "device_fields",
             "device_flags",
             "device_sets",
             "devices",
+            "field_definitions",
+            "flag_fields",
             "flag_limits",
             "flag_owners",
             "flags",
             "group_devices",
+            "group_matches",
             "groups",
             "install_log",
             "kills",
@@ -122,7 +126,7 @@ fn running_it_again_changes_nothing() {
     let again = migrate(&config);
 
     assert_eq!(again.status.code(), Some(0), "stderr: {}", stderr(&again));
-    assert_eq!(tables(&workspace.database()).len(), 26);
+    assert_eq!(tables(&workspace.database()).len(), 30);
 }
 
 #[test]

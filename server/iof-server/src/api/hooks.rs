@@ -121,7 +121,7 @@ async fn beneath_device(
     let groups: Vec<String> = sqlx::query_scalar(
         "SELECT value FROM settings
          WHERE project = ?1 AND flag = ?2 AND scope = 'group' AND scope_id IN
-             (SELECT group_name FROM group_devices WHERE project = ?1 AND device_id = ?3)",
+             (SELECT group_name FROM group_members WHERE project = ?1 AND device_id = ?3)",
     )
     .bind(project)
     .bind(flag)
@@ -168,9 +168,9 @@ pub(super) async fn setting_change(
                     sqlx::query_scalar(
                         "SELECT value FROM settings
                          WHERE project = ?1 AND flag = ?2 AND scope = 'group' AND scope_id != ?3
-                           AND scope_id IN (SELECT group_name FROM group_devices
+                           AND scope_id IN (SELECT group_name FROM group_members
                                WHERE project = ?1 AND device_id IN (SELECT device_id
-                                   FROM group_devices WHERE project = ?1 AND group_name = ?3))",
+                                   FROM group_members WHERE project = ?1 AND group_name = ?3))",
                     )
                     .bind(project)
                     .bind(flag)

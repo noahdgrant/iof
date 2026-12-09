@@ -1,6 +1,7 @@
 //! Each action of the operator API, called through the client against a real iof-server
 //! on a local port (IOF-157). Each test has its own server and database.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,10 +10,10 @@ use sqlx::SqlitePool;
 
 use iof_client::{
     Access, ChangeLog, Client, CreatedKey, DecisionHook, Delivery, Device, DeviceFlag, Devices,
-    Entry, Error, FirmwareLimit, Flag, FlagDetail, Flags, Group, GroupDetail, Groups, Key, KeyKind,
-    Keys, Limits, ListedLimits, Member, OnNoAnswer, Owner, Party, PartyKind, People, Person,
-    Project, Refusal, Retried, Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting,
-    Settings, Team, TeamLink, Teams, Webhook,
+    Entry, Error, Field, FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagDetail, Flags,
+    Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits, ListedLimits, Member, OnNoAnswer,
+    Owner, Party, PartyKind, People, Person, Project, Refusal, Retried, Role, RoleDetail, Roles,
+    Rollout, Rollouts, Scope, Setting, Settings, Team, TeamLink, Teams, Webhook,
 };
 use iof_server::roles;
 use iof_server::{api, database, keys};
@@ -500,6 +501,7 @@ async fn devices_device_request_report_and_remove_device() {
     .await
     .unwrap();
     let mut device = Device {
+        fields: BTreeMap::new(),
         id: "sensor-17".to_owned(),
         first_check_in: 1,
         last_check_in: 2,
@@ -551,6 +553,7 @@ async fn a_device_with_every_optional_field_set_is_read_whole() {
     let server = Server::start().await;
     server.populated_device().await;
     let device = Device {
+        fields: BTreeMap::new(),
         id: "pump-3".to_owned(),
         first_check_in: 1,
         last_check_in: 2,
@@ -805,6 +808,7 @@ async fn flags_and_groups_list_what_the_server_holds() {
         server.client.flags().await,
         Ok(Flags {
             flags: vec![FlagDetail {
+                fields: BTreeMap::new(),
                 name: "dark-mode".to_owned(),
                 description: "Darker".to_owned(),
                 created_at: NOW,
@@ -832,6 +836,7 @@ async fn flags_and_groups_list_what_the_server_holds() {
         server.client.groups().await,
         Ok(Groups {
             groups: vec![GroupDetail {
+                terms: BTreeMap::new(),
                 name: "pumps".to_owned(),
                 created_at: NOW,
                 devices: vec!["pump-3".to_owned()],
@@ -1418,4 +1423,61 @@ async fn request_refuses_what_cannot_be_sent() {
             "{method} {path:?}: {refused:?}"
         );
     }
+}
+
+#[tokio::test]
+async fn fields_are_defined_set_matched_and_removed() {
+    let server = Server::start().await;
+    let client = &server.client;
+    client.create_flag("dark-mode", "").await.unwrap();
+    server.device("pump-3").await;
+    client.create_group("north").await.unwrap();
+    let oslo = BTreeMap::from([("site".to_owned(), "oslo".to_owned())]);
+    let ticket = BTreeMap::from([("ticket".to_owned(), "12".to_owned())]);
+
+    assert_eq!(
+        client.create_field(FieldTarget::Device, "site").await,
+        Ok(Field {
+            on: "device".to_owned(),
+            name: "site".to_owned(),
+        })
+    );
+    client
+        .create_field(FieldTarget::Flag, "ticket")
+        .await
+        .unwrap();
+    assert_eq!(
+        client.fields().await,
+        Ok(FieldDefinitions {
+            device: vec!["site".to_owned()],
+            flag: vec!["ticket".to_owned()],
+        })
+    );
+    assert_eq!(client.set_device_fields("pump-3", &oslo).await, Ok(()));
+    assert_eq!(client.set_flag_fields("dark-mode", &ticket).await, Ok(()));
+    assert_eq!(client.set_group_match("north", &oslo).await, Ok(()));
+
+    assert_eq!(client.device("pump-3").await.unwrap().fields, oslo);
+    assert_eq!(client.flags().await.unwrap().flags[0].fields, ticket);
+    let group = client.groups().await.unwrap().groups.remove(0);
+    assert_eq!(
+        (group.terms, group.devices),
+        (oslo, vec!["pump-3".to_owned()])
+    );
+
+    assert_eq!(
+        client.set_group_match("north", &BTreeMap::new()).await,
+        Ok(())
+    );
+    assert_eq!(
+        client.remove_field(FieldTarget::Device, "site").await,
+        Ok(())
+    );
+    assert_eq!(
+        server.last().await,
+        log(
+            "delete_field",
+            json!({"on": "device", "name": "site", "values_removed": 1})
+        )
+    );
 }

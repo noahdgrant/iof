@@ -729,6 +729,51 @@ async fn hooks_are_listed_changed_and_removed_and_the_hooks_are_never_asked_abou
     );
 }
 
+/// Field values and matches decide who is in a group, so they are changes to access too
+/// (IOF-221), though they turn a flag on or off for the device that joins or leaves.
+#[tokio::test]
+async fn field_values_and_group_matches_take_effect_without_asking_a_hook() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let pool = database::pool(&install.dir.path().join("iof.db"))
+        .await
+        .unwrap();
+    iof_server::sets::check_in(&pool, None, "default", "d1", None, NOW)
+        .await
+        .unwrap();
+    let field = json!({"on": "device", "name": "site"});
+    install.ok(Method::POST, "/v1/fields", Some(field)).await;
+    install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "oslo"})))
+        .await;
+    install.set("groups/oslo", "on").await;
+    let server = denying().await;
+    install.hook(&server.uri(), 5000, "deny").await;
+    let site = |value: &str| Some(json!({"fields": {"site": value}}));
+    let members =
+        async || install.ok(Method::GET, "/v1/groups", None).await["groups"][0]["devices"].clone();
+
+    let terms = Some(json!({"match": {"site": "oslo"}}));
+    install
+        .ok(Method::PUT, "/v1/groups/oslo/match", terms)
+        .await;
+    install
+        .ok(Method::PUT, "/v1/devices/d1/fields", site("oslo"))
+        .await;
+    assert_eq!(members().await, json!(["d1"]));
+    install
+        .ok(Method::PUT, "/v1/devices/d1/fields", site("bergen"))
+        .await;
+    assert_eq!(members().await, json!([]));
+    let terms = Some(json!({"match": {"site": "bergen"}}));
+    install
+        .ok(Method::PUT, "/v1/groups/oslo/match", terms)
+        .await;
+    assert_eq!(members().await, json!(["d1"]));
+
+    assert_eq!(asked(&server).await, Vec::<Value>::new());
+}
+
 #[tokio::test]
 async fn a_registration_that_lacks_or_misstates_something_is_refused() {
     let install = Install::with(Settings {
@@ -1201,19 +1246,53 @@ async fn an_http_hook_is_not_sent_to_once_the_server_stops_allowing_http() {
 
 /// With all devices off, only a group's setting says that removing `off` turns a device on,
 /// whether the `off` is the device's own or another group's: IOF-221.
+/// Puts the checked-in device "d1" in each of `groups` by a match on its custom field.
+async fn match_groups(install: &Install, groups: &[&str]) {
+    let pool = database::pool(&install.dir.path().join("iof.db"))
+        .await
+        .unwrap();
+    iof_server::sets::check_in(&pool, None, "default", "d1", None, NOW)
+        .await
+        .unwrap();
+    let field = json!({"on": "device", "name": "site"});
+    install.ok(Method::POST, "/v1/fields", Some(field)).await;
+    let values = json!({"fields": {"site": "oslo"}});
+    install
+        .ok(Method::PUT, "/v1/devices/d1/fields", Some(values))
+        .await;
+    for group in groups {
+        let path = format!("/v1/groups/{group}/match");
+        let terms = json!({"match": {"site": "oslo"}});
+        install.ok(Method::PUT, &path, Some(terms)).await;
+    }
+}
+
 #[tokio::test]
 async fn removing_an_off_that_hides_a_group_s_on_is_asked_about() {
-    for off in ["devices/d1", "groups/alpha"] {
+    let groups = ["alpha", "beta"];
+    for (off, by_fields) in [
+        ("devices/d1", false),
+        ("groups/alpha", false),
+        ("devices/d1", true),
+        ("groups/alpha", true),
+    ] {
+        let case = format!("{off}, by fields: {by_fields}");
         let install = Install::new().await;
         install.flag("radio").await;
-        for group in ["alpha", "beta"] {
+        for group in groups {
             install
                 .ok(Method::POST, "/v1/groups", Some(json!({"name": group})))
                 .await;
-            let members = format!("/v1/groups/{group}/devices");
-            install
-                .ok(Method::PUT, &members, Some(json!({"devices": ["d1"]})))
-                .await;
+        }
+        if by_fields {
+            match_groups(&install, &groups).await;
+        } else {
+            for group in groups {
+                let members = format!("/v1/groups/{group}/devices");
+                install
+                    .ok(Method::PUT, &members, Some(json!({"devices": ["d1"]})))
+                    .await;
+            }
         }
         install.set("all", "off").await;
         install.set("groups/beta", "on").await;
@@ -1224,9 +1303,9 @@ async fn removing_an_off_that_hides_a_group_s_on_is_asked_about() {
 
         let (status, answer) = install.set(off, "unset").await;
 
-        assert_eq!(status, StatusCode::FORBIDDEN, "{off}: {answer}");
-        assert_eq!(install.radio().await, before, "{off}");
-        assert_eq!(asked(&server).await.len(), 1, "{off}");
+        assert_eq!(status, StatusCode::FORBIDDEN, "{case}: {answer}");
+        assert_eq!(install.radio().await, before, "{case}");
+        assert_eq!(asked(&server).await.len(), 1, "{case}");
     }
 }
 

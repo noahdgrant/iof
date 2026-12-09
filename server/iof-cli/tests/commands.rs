@@ -1368,3 +1368,101 @@ fn a_change_a_hook_does_not_let_through_exits_1_with_its_reason() {
         "{said}"
     );
 }
+
+#[test]
+fn field_commands_define_set_match_show_and_remove() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.device("pump-3");
+    server.ok(&["group", "new", "north"]);
+
+    assert_eq!(
+        server.ok(&["field", "new", "device", "site"]),
+        json!({"on": "device", "name": "site"})
+    );
+    server.ok(&["field", "new", "flag", "ticket"]);
+    assert_eq!(
+        server.ok(&["field", "list"]),
+        json!({"device": ["site"], "flag": ["ticket"]})
+    );
+    assert_eq!(
+        server.ok(&["device", "fields", "pump-3", "site=oslo"]),
+        Value::Null
+    );
+    // A value may hold the sign that ends the name.
+    server.ok(&["flag", "fields", "dark-mode", "ticket=a=b"]);
+    server.ok(&["group", "match", "north", "site=oslo"]);
+
+    assert_eq!(
+        server.ok(&["device", "show", "pump-3"])["fields"],
+        json!({"site": "oslo"})
+    );
+    assert_eq!(
+        server.ok(&["flag", "list"])["flags"][0]["fields"],
+        json!({"ticket": "a=b"})
+    );
+    assert_eq!(
+        server.ok(&["group", "list"])["groups"][0],
+        json!({"name": "north", "created_at": NOW, "devices": ["pump-3"],
+               "match": {"site": "oslo"}})
+    );
+
+    server.ok(&["group", "match", "north", "--yes"]);
+    server.ok(&["device", "fields", "pump-3", "--yes"]);
+    assert_eq!(
+        server.last(),
+        (
+            "set_device_fields".to_owned(),
+            json!({"device": "pump-3", "fields": {}})
+        )
+    );
+    server.ok(&["field", "remove", "flag", "ticket", "--yes"]);
+    assert_eq!(server.last().0, "delete_field");
+}
+
+#[test]
+fn a_field_command_that_does_not_fit_changes_nothing() {
+    let server = Server::start();
+    server.device("pump-3");
+    server.ok(&["field", "new", "device", "site"]);
+
+    for (args, why) in [
+        (
+            &["field", "remove", "device", "site"][..],
+            "iof: this removes the device field \"site\" and its value on every device; \
+             run it again with --yes to do it\n",
+        ),
+        // No value reads like asking what is there, so it removes nothing unconfirmed.
+        (
+            &["device", "fields", "pump-3"][..],
+            "iof: this removes every field value of device \"pump-3\"; \
+             run it again with --yes to do it\n",
+        ),
+        (
+            &["flag", "fields", "dark-mode"][..],
+            "iof: this removes every field value of flag \"dark-mode\"; \
+             run it again with --yes to do it\n",
+        ),
+        (
+            &["group", "match", "north"][..],
+            "iof: this removes the match of group \"north\", which then holds no device; \
+             run it again with --yes to do it\n",
+        ),
+        (
+            &["device", "fields", "pump-3", "site=a", "site=b"][..],
+            "iof: give the field \"site\" once\n",
+        ),
+    ] {
+        let output = server.iof(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert_eq!(stderr(&output), why);
+    }
+    let output = server.iof(&["device", "fields", "pump-3", "site"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(
+        stderr(&output).contains("give name=value"),
+        "{}",
+        stderr(&output)
+    );
+    assert_eq!(server.last().0, "create_field");
+}

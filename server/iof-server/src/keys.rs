@@ -3,7 +3,7 @@
 //! A key is a random token whose prefix names its kind. It is returned once, when it is
 //! created, and only its SHA-256 fingerprint is stored. A request presents the token and
 //! the kind of key the action needs; anything else is refused. An operator key has a role
-//! and may be limited to groups and to the flags it owns (`design/roles/v1.4.md`); a
+//! and may be limited to groups and to the flags it owns (`design/roles/v1.5.md`); a
 //! connector key has none of the three.
 
 use sha2::{Digest, Sha256};

@@ -1,6 +1,6 @@
 # Let an AI agent operate IoF over MCP
 
-IoF is an [MCP](https://modelcontextprotocol.io) server. Each action of the [operator API](../design/server/v1.7.md#operator-api) is a tool, so an AI agent can read your flags and devices and change them. The [MCP server design](../design/mcp/v1.md) says how it behaves.
+IoF is an [MCP](https://modelcontextprotocol.io) server. Each action of the [operator API](../design/server/v1.8.md#operator-api) is a tool, so an AI agent can read your flags and devices and change them. The [MCP server design](../design/mcp/v1.md) says how it behaves.
 
 ## 1. Give the agent a key of its own
 
@@ -60,4 +60,4 @@ Keep a file that holds the key out of version control.
 - Every change is real and reaches devices at their next check-in. Have your client ask you before it runs a tool that is not read-only.
 - A tool takes a `project` argument. Without it, a call acts in `IOF_PROJECT` or the `IoF-Project` header, else in the key's own project.
 - `createKey`, `createWebhook` and `createDecisionHook` answer a new secret, which then sits in the agent's conversation. Make those with `iof` or the web UI if that matters to you.
-- `/mcp` counts against the server's [rate limit and size limits](../design/server/v1.7.md#the-edge) like any request, and refuses requests from a web page.
+- `/mcp` counts against the server's [rate limit and size limits](../design/server/v1.8.md#the-edge) like any request, and refuses requests from a web page.

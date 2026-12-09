@@ -1,6 +1,6 @@
 ---
 name: iof-operator
-description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, kill, lift, retry or remove a flag, manage groups, devices or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
+description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, kill, lift, retry or remove a flag, manage groups, devices, custom fields or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
 ---
 
 # Operate IoF with `iof`
@@ -13,7 +13,7 @@ The words used here (flag set, report, operator, device server, check-in, on tri
 
 `iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the role or group it needed; exit 2 means `iof` could not run.
 
-A key has a role and may be limited to groups and to the flags it owns (the [roles design](../../design/roles/v1.4.md)). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.
+A key has a role and may be limited to groups and to the flags it owns (the [roles design](../../design/roles/v1.5.md)). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.
 
 A project may have [decision hooks](../../docs/decision-hooks.md), which can refuse a change that would turn a flag on. When one does, tell the person its reason; do not get the same effect another way, and do not change or remove the hook.
 
@@ -47,7 +47,7 @@ iof flag set dark-mode 10% --group beta
 iof flag limit dark-mode --firmware-range 2.1.0.. --hardware B
 ```
 
-With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/v1.7.md#resolving-a-devices-flags). Suggest a small group before all devices.
+With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/v1.8.md#resolving-a-devices-flags). Suggest a small group before all devices.
 
 A percentage such as `10%` turns the flag on for that share of all devices, or of a group, and off for the rest ([percentage rollout](../../design/percentage/v1.md)). Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag list` shows how many are in, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.
 
@@ -71,6 +71,22 @@ iof device report sensor-17
 ```
 
 `iof group set` replaces the group's devices; read them first so you keep the ones that stay. A device appears at its first check-in. `iof device report` asks it for a full report at its next one.
+
+## Custom fields
+
+A device or a flag can carry [custom fields](../../design/fields/v1.md), and a group can hold the devices whose fields match instead of a list.
+
+```sh
+iof field list
+iof field new device site
+iof field new flag ticket
+iof device fields sensor-17 site=oslo
+iof flag fields dark-mode ticket=UI-12
+iof group new oslo
+iof group match oslo site=oslo
+```
+
+`iof device fields`, `iof flag fields` and `iof group match` replace every value; read what is there first (`fields` on a device or flag, `match` on a group) and give the ones that stay. With none they remove all, and need `--yes`. Changing a device's values, or a match, moves devices in and out of groups, which can turn a flag on or off, so say which before you do it. Only a project's admin runs `iof field new` and `iof field remove`.
 
 ## Why a device refused a set or reverted a flag
 
@@ -98,4 +114,4 @@ It lists every change, oldest first, with who made it and when. Read it to find 
 
 ## Removing things
 
-`iof flag remove`, `iof device remove`, `iof flag lift` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device or key.
+`iof flag remove`, `iof device remove`, `iof flag lift`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.

@@ -470,6 +470,34 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     .await;
     run("listGroups", json!({})).await;
     run(
+        "createField",
+        json!({"body": {"on": "device", "name": "site"}}),
+    )
+    .await;
+    run(
+        "createField",
+        json!({"body": {"on": "flag", "name": "ticket"}}),
+    )
+    .await;
+    run("listFields", json!({})).await;
+    run(
+        "setDeviceFields",
+        json!({"id": "pump-3", "body": {"fields": {"site": "oslo"}}}),
+    )
+    .await;
+    run(
+        "setFlagFields",
+        json!({"name": "f", "body": {"fields": {"ticket": "12"}}}),
+    )
+    .await;
+    run("createGroup", json!({"body": {"name": "matched"}})).await;
+    run(
+        "setGroupMatch",
+        json!({"group": "matched", "body": {"match": {"site": "oslo"}}}),
+    )
+    .await;
+    run("deleteField", json!({"on": "flag", "name": "ticket"})).await;
+    run(
         "setAllDevices",
         json!({"name": "f", "body": {"value": "on"}}),
     )
