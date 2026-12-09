@@ -27,7 +27,7 @@ Then list IoF, pinned to a release tag from its [releases](https://github.com/no
 ```yaml
     - name: iof
       url: https://github.com/noahdgrant/iof
-      revision: v0.1.0
+      revision: v0.2.0
       path: modules/lib/iof
 ```
 <!-- x-release-please-end -->
