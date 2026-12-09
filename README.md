@@ -34,10 +34,8 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 
 - **Reach a device before its next check-in.** A change, a kill included, waits until then.
 - **Carry values.** A flag is on or off, so there are no strings, numbers or A/B experiments.
-- **Halt a rollout** from health data by itself.
 - **Update firmware.** It turns on behaviour the firmware already has.
 - **Run as a hosted service**, or claim compliance with any regulated industry's standards.
-- **Include a connector for AWS IoT or Azure IoT Hub.**
 
 ## How the parts fit together
 
@@ -89,48 +87,15 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 
 <!-- sorted:end -->
 
-## What is in this repository
-
-<!-- sorted:start -->
-
-| Part | Language | Folder |
-|---|---|---|
-| Bare metal layer for the chip struct ([design](design/platforms/v1.md), [guide](docs/bare-metal.md)) | C | `agent/ports/baremetal` |
-| Chip struct, filled in per chip ([design](design/platforms/v1.md)) | C | `agent/ports/chip` |
-| Connector conformance suite, the tests every connector must pass | Rust | `connectors/conformance` |
-| Device agent core, portable | C | `agent/core` |
-| ESP-IDF component, on NVS, RTC memory and mbedTLS ([design](design/esp-idf/v1.md)) | C | `agent/ports/esp-idf` |
-| ESP-IDF sample that checks in with IoF and lights an LED from a flag ([guide](samples/esp-idf/serial/README.md)) | C | `samples/esp-idf/serial` |
-| Example connector for BLE: a gateway with BlueZ, or a Zephyr board as the radio | Rust | `connectors/ble-gateway` |
-| Example connector for MQTT | Rust | `connectors/mqtt-example` |
-| Example connector for a TCP line protocol | Python | `connectors/python-example` |
-| Example transport and connector for a serial link ([guide](docs/custom-protocol.md)) | C, Python | `agent/examples/serial`, `connectors/serial-example` |
-| FreeRTOS layer for the chip struct ([design](design/platforms/v1.md)) | C | `agent/ports/freertos` |
-| FreeRTOS sample that checks in with IoF and lights an LED from a flag ([guide](samples/freertos/serial/README.md)) | C | `samples/freertos/serial` |
-| IoF server and `iof` command-line tool | Rust | `server` |
-| Linux sample: a program whose greeting changes with a flag, over the serial link ([guide](samples/linux/serial/README.md)) | C | `samples/linux/serial` |
-| NuttX sample: an LED on a flag on the STM32L476 Discovery kit ([guide](samples/nuttx/serial/README.md)) | C | `samples/nuttx/serial` |
-| POSIX platform layer for Linux and NuttX ([design](design/posix/v1.md)) | C | `agent/ports/posix` |
-| Phone gateway library for Android apps, with an example app ([guide](connectors/phone/README.md)) | Java | `connectors/phone` |
-| Reference connector for Eclipse Leshan | Java | `connectors/leshan` |
-| Rust bindings to the agent core, with a serial transport and an Embassy example ([guide](agent/rust/examples/stm32l476-disco/README.md)) | Rust | `agent/rust` |
-| Sample firmware with no operating system, which lights an LED from a flag ([guide](samples/baremetal/serial/README.md)) | C | `samples/baremetal/serial` |
-| ThreadX layer for the chip struct ([design](design/platforms/v1.md)) | C | `agent/ports/threadx` |
-| ThreadX sample: an LED on a flag on the STM32L476 Discovery kit ([guide](samples/threadx/serial/README.md)) | C | `samples/threadx/serial` |
-| Zephyr gateway's radio, a BLE GATT client that relays to the gateway program | C | `gateways/zephyr` |
-| Zephyr package, added from `west.yml` ([guide](docs/zephyr.md)) | C | `agent/zephyr` |
-
-<!-- sorted:end -->
-
 ## Designs and project documents
 
 - [Requirements](requirements/iof/v2.3.md): what IoF must do.
 - Designs, which say how:
   - [Protocol](design/protocol/v1.2.md): the messages and the connector interface.
   - [Server](design/server/v1.10.md): how flags are resolved, signed and delivered.
-  - [Agent](design/agent/v1.4.md): the device side, including crash detection and storage.
+  - [Agent](design/agent/v1.6.md): the device side, including crash detection and storage.
   - [Roles](design/roles/v1.6.md): permissions, limits, flag owners and teams.
-  - [Web UI](design/ui/v1.md): the pages under `/ui` and OIDC sign-in.
+  - [Web UI](design/ui/v1.9.md): the pages under `/ui` and OIDC sign-in.
   - [Projects](design/projects/v1.md): one install for several independent products.
   - [Percentage rollout](design/percentage/v1.md): which devices a percentage takes in.
   - [Rollout schedules](design/rollout-schedules/v1.md): a plugin that raises a percentage in steps.
@@ -142,7 +107,10 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.
   - [Rust bindings](design/rust/v1.1.md): how Rust firmware uses the C agent core.
   - [BLE](design/ble/v1.1.md): reaching devices with no IP through a gateway.
-- [Research](research/) and the [roadmap](research/2026-11-18-iot-feature-flags-roadmap.md): the survey of existing flag systems and the reasoning behind this one.
+  - [MQTT](design/mqtt/v1.md): the agent's MQTT transport and its connector.
+  - [Platforms](design/platforms/v1.3.md): the chip struct and the bare metal, FreeRTOS and ThreadX layers.
+  - [POSIX](design/posix/v1.2.md): the platform layer for Linux and NuttX.
+  - [ESP-IDF](design/esp-idf/v1.1.md): the component on NVS, RTC memory and mbedTLS.
 - [Release guide](docs/release.md): how a release is made.
 - [Hardware tests guide](docs/hardware-tests.md): set up the test board and run the board tests.
 

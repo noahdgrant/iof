@@ -27,7 +27,7 @@ The core is not rewritten, so the logic that decides what a device runs after a 
 | Counts powered-on time without server contact | Uptime, and the call to `tick` |
 | Builds reports | The transport, and when a report goes |
 
-The core opens no connection and has no timer or task of its own. It also needs a lock from you, and a way to tell whether the caller is in an interrupt. The protocol design sets out [how a set is checked and applied](../../design/protocol/v1.2.md#how-it-works) and [what a transport calls](../../design/protocol/v1.2.md#agent-core-and-transport). The agent design sets out [what the platform must give the core](../../design/agent/v1.4.md#platform-interface).
+The core opens no connection and has no timer or task of its own. It also needs a lock from you, and a way to tell whether the caller is in an interrupt. The protocol design sets out [how a set is checked and applied](../../design/protocol/v1.2.md#how-it-works) and [what a transport calls](../../design/protocol/v1.2.md#agent-core-and-transport). The agent design sets out [what the platform must give the core](../../design/agent/v1.6.md#platform-interface).
 
 ## Add the crates
 
@@ -124,7 +124,7 @@ if agent.start().is_ok() {
 }
 ```
 
-If `start` fails, every flag reads off ([startup](../../design/agent/v1.4.md#startup)). The example's main loop then does this, with the watchdog and a crash button left out:
+If `start` fails, every flag reads off ([startup](../../design/agent/v1.6.md#startup)). The example's main loop then does this, with the watchdog and a crash button left out:
 
 ```rust
 loop {
@@ -139,7 +139,7 @@ loop {
 }
 ```
 
-A flag that has just turned on is **on trial**. A crash or watchdog reset reverts it if the firmware read it as on in that boot. So does `iof_agent::fail`, or too long without server contact once it has been read. The agent design covers [crashes and read marks](../../design/agent/v1.4.md#crash-detection-and-read-marks), [`fail`](../../design/agent/v1.4.md#firmware-interface) and [lost contact](../../design/agent/v1.4.md#lost-contact).
+A flag that has just turned on is **on trial**. A crash or watchdog reset reverts it if the firmware read it as on in that boot. So does `iof_agent::fail`, or too long without server contact once it has been read. The agent design covers [crashes and read marks](../../design/agent/v1.6.md#crash-detection-and-read-marks), [`fail`](../../design/agent/v1.6.md#firmware-interface) and [lost contact](../../design/agent/v1.6.md#lost-contact).
 
 Lighting an LED is an easy thing to confirm. Confirm yours only after the new code has done what could go wrong.
 

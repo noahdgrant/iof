@@ -1,6 +1,6 @@
 # Add IoF to a Zephyr application
 
-This guide is for the firmware developer who adds the IoF agent to a Zephyr application, from the line in its `west.yml` to a device that takes flag sets through the application's LwM2M client. The [agent design](../design/agent/v1.4.md) says how the agent works; this guide says what the application gives it.
+This guide is for the firmware developer who adds the IoF agent to a Zephyr application, from the line in its `west.yml` to a device that takes flag sets through the application's LwM2M client. The [agent design](../design/agent/v1.6.md) says how the agent works; this guide says what the application gives it.
 
 Two complete applications follow these steps:
 

@@ -35,7 +35,7 @@ A set that is malformed anywhere is refused too. Only a set that passes is store
 
 A device doesn't trust a number inside a set whose signature failed, so its report names no set. IoF notes the refusal against the set it is offering, and goes on offering it. So junk sent to a device can't make IoF stop offering its set. Forged reports are another matter: see the limits below. The [protocol design](../../design/protocol/v1.2.md) has the messages and the rules.
 
-At each start, the agent verifies the set it has stored again. The checking itself is your platform's P-256 verify. The Zephyr package uses PSA Crypto. If you fill in the platform struct for your own chip, the signature check is one of the things you [supply](../../design/platforms/v1.md).
+At each start, the agent verifies the set it has stored again. The checking itself is your platform's P-256 verify. The Zephyr package uses PSA Crypto. If you fill in the platform struct for your own chip, the signature check is one of the things you [supply](../../design/platforms/v1.3.md).
 
 ## The keys in firmware
 
@@ -137,9 +137,9 @@ Each design says what it defends against and who it trusts:
 
 - [Protocol security](../../design/protocol/v1.2.md#security): the signature, the keys and the path to the device.
 - [Server security](../../design/server/v1.10.md#security): the signing key and API keys.
-- [Agent security](../../design/agent/v1.4.md#security): bytes from the network, and what is kept in flash.
+- [Agent security](../../design/agent/v1.6.md#security): bytes from the network, and what is kept in flash.
 - [Roles security](../../design/roles/v1.6.md#security): what a limited key can't reach.
-- [Web UI security](../../design/ui/v1.md#security): sign-in and sessions.
+- [Web UI security](../../design/ui/v1.9.md#security): sign-in and sessions.
 
 To report a vulnerability, follow the [security policy](../../SECURITY.md).
 

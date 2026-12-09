@@ -69,11 +69,11 @@ Your flags go in one header. The name in quotes is the one the operator gives th
 IOF_DEFINE_FLAGS(APP_FLAGS)
 ```
 
-A mistyped `IOF_FLAG_...` fails the build. `IOF_LIVE` means the flag changes while the firmware runs. An `IOF_RESTART` flag waits for a restart, and your firmware must then also define `iof_app_restart_pending`. The agent never restarts the device itself ([IOF-86](../../requirements/iof/v2.1.md#must-have)). The agent design's [firmware interface](../../design/agent/v1.4.md#firmware-interface) and [`iof/flags.h`](../../agent/core/include/iof/flags.h) say how flags are declared.
+A mistyped `IOF_FLAG_...` fails the build. `IOF_LIVE` means the flag changes while the firmware runs. An `IOF_RESTART` flag waits for a restart, and your firmware must then also define `iof_app_restart_pending`. The agent never restarts the device itself ([IOF-86](../../requirements/iof/v2.1.md#must-have)). The agent design's [firmware interface](../../design/agent/v1.6.md#firmware-interface) and [`iof/flags.h`](../../agent/core/include/iof/flags.h) say how flags are declared.
 
 ## Where the flag state lives
 
-The [ESP-IDF layer](../../agent/ports/esp-idf/iof/include/iof/esp_idf.h) fills in the agent's storage, so you write no flash code ([design](../../design/esp-idf/v1.md)):
+The [ESP-IDF layer](../../agent/ports/esp-idf/iof/include/iof/esp_idf.h) fills in the agent's storage, so you write no flash code ([design](../../design/esp-idf/v1.1.md)):
 
 - Records go in the namespace `iof` of the default NVS partition, one blob each. A power cut during a write leaves the old record or the new one.
 - The partition needs room for two flag set slots and a record for every flag.
@@ -150,14 +150,14 @@ A flag that has just turned on is **on trial**. While it is, the device turns it
 - your firmware calls `iof_flag_fail`, or
 - the device passes its limit on time without server contact, having read the flag.
 
-After a crash, if the device can't tell which flags were read, it reverts every flag on trial. The agent design covers [crashes and read marks](../../design/agent/v1.4.md#crash-detection-and-read-marks) and [lost contact](../../design/agent/v1.4.md#lost-contact), and the ESP-IDF design says [which resets count as a crash](../../design/esp-idf/v1.md#the-layer).
+After a crash, if the device can't tell which flags were read, it reverts every flag on trial. The agent design covers [crashes and read marks](../../design/agent/v1.6.md#crash-detection-and-read-marks) and [lost contact](../../design/agent/v1.6.md#lost-contact), and the ESP-IDF design says [which resets count as a crash](../../design/esp-idf/v1.1.md#the-layer).
 
 Confirming ends the trial, and a later crash no longer reverts the flag ([`iof/iof.h`](../../agent/core/include/iof/iof.h); [IOF-27](../../requirements/iof/v2.1.md#must-have)). So confirm only after the new code has done the thing that could go wrong. Lighting an LED is quickly proven. A new modem sequence is not proven until the link has come back up.
 
 Two things to set up in your project:
 
 - Keep `CONFIG_ESP_SYSTEM_PANIC` on a setting that reboots, and run a watchdog that ends a hang with a reset. The sample sets the task watchdog to panic.
-- `esp_restart` does not count as a crash. If your error handling restarts on purpose because the new behaviour failed, call `iof_flag_fail` first. The ESP-IDF design explains [how a panic reaches the agent](../../design/esp-idf/v1.md#fatal-error).
+- `esp_restart` does not count as a crash. If your error handling restarts on purpose because the new behaviour failed, call `iof_flag_fail` first. The ESP-IDF design explains [how a panic reaches the agent](../../design/esp-idf/v1.1.md#fatal-error).
 
 ## Turn it on with `iof`
 
@@ -186,7 +186,7 @@ To go further than all devices, `iof flag set` takes `--device` or `--group`. `i
 
 **On QEMU for the ESP32**, in the repository's checks:
 
-- The agent on the ESP-IDF layer: its store and signature check, and flag sets delivered through the FreeRTOS transport across several boots, with a panic, a task watchdog reset, `esp_restart` and a power cut. The power cut is QEMU stopped and started again on the same flash (`scripts/check-esp-idf.sh`; [design](../../design/esp-idf/v1.md)).
+- The agent on the ESP-IDF layer: its store and signature check, and flag sets delivered through the FreeRTOS transport across several boots, with a panic, a task watchdog reset, `esp_restart` and a power cut. The power cut is QEMU stopped and started again on the same flash (`scripts/check-esp-idf.sh`; [design](../../design/esp-idf/v1.1.md)).
 - The agent core's tests, built against the component, with external RAM.
 - The sample, end to end with `iof-server` and the serial connector: the flag turns on and is confirmed, and turns off again (`scripts/test-esp-idf-sample.sh`; [sample](../../samples/esp-idf/serial/README.md)).
 
@@ -199,7 +199,7 @@ On QEMU, the layer's test and the sample are built for one core with no interrup
 ## What is not there yet
 
 - No flash or RAM figures for ESP32. The repository's measurement, [`scripts/footprint.sh`](../../scripts/footprint.sh), builds the agent with Zephyr only.
-- No Wi-Fi, MQTT, BLE or LwM2M transport for ESP-IDF. You write the link. The ESP-IDF design leaves [transports of its own](../../design/esp-idf/v1.md#non-goals) to later work.
+- No Wi-Fi, MQTT, BLE or LwM2M transport for ESP-IDF. You write the link. The ESP-IDF design leaves [transports of its own](../../design/esp-idf/v1.1.md#non-goals) to later work.
 - No firmware updates. IoF turns on behaviour that is already in the firmware ([IOF-69](../../requirements/iof/v2.1.md#wont-have)).
 - A flag is on or off. There are no other values ([IOF-65](../../requirements/iof/v2.1.md#wont-have)).
 

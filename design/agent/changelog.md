@@ -4,6 +4,8 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-09 | 1.6 | Approved by Noah Grant. | Noah Grant |
+| 2026-12-09 | 1.5 | Approved by Noah Grant. | Noah Grant |
 | 2026-12-09 | 1.6 | Each flag is a file of its own in a folder, `new-filter.live` or `new-modem.restart`, and a generator run by the build writes the flag header from the folder, sorted by name, so two branches that each add a flag never conflict. The build fails, naming the files, for an invalid name, an extension that is not a kind, two flags that make one C name and an empty folder. The core's CMake, the Zephyr package, the ESP-IDF component and the Rust bindings each take the folder, and the hand-written X-macro still builds. This answers IOF-4, IOF-85 and IOF-131. Draft, awaiting approval. | Noah Grant |
 | 2026-12-04 | 1.5 | The hardware tests run on the STM32L476 Discovery kit (`stm32l476g_disco`), which runs Ethernet over its USB to a Raspberry Pi 4, the test controller, so nothing has to be bought. This answers the open question "Which real board runs the hardware tests?", which is removed. The decision is Noah Grant's. Draft, awaiting approval. | Noah Grant |
 | 2026-12-03 | 1.4 | Approved by Noah Grant. Read marks are kept in each flag's own record, so the mode adds no limit on flags, and a start writes its boot record twice, as starting then as done, so a crash during startup on a chip that clears memory publishes every flag off. Version 1.3 is superseded. | Noah Grant |
