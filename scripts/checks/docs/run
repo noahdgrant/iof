@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Documents agree, the reader of the guides, the footprint table in the release notes, and
+# Documents agree, the reader of the guides, the tables in the release notes, and
 # the release tag and version.
 set -euo pipefail
 python3 scripts/check-docs.py
@@ -23,8 +23,9 @@ scripts/test-quickstart-tape.sh
 scripts/test-doc-links.sh
 # The reader scripts/test-guides.sh follows the guides with, which needs no Docker.
 scripts/test-guide-blocks.sh
-# How the release workflow puts the agent's flash and RAM in the release notes (IOF-100).
-scripts/test-release-notes-footprint.sh
+# How the release workflow puts the agent's flash and RAM and the flag set sizes in the
+# release notes (IOF-100, IOF-255).
+scripts/test-release-notes-section.sh
 # Which tag the release workflow releases, and whether it publishes it, for each trigger.
 scripts/test-release-tag.sh
 # Every manifest carries the release version and is one release-please bumps, so a

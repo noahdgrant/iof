@@ -7,8 +7,23 @@
 use minicbor::Encoder;
 use minicbor::data::Tag;
 
-/// The protocol version IoF writes, `[major, minor]`.
-pub const VERSION: (u64, u64) = (1, 0);
+/// The protocol version a set is written in. A device is sent sets of the major version it
+/// last reported.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Protocol {
+    /// `[1, 0]`: a set names each flag.
+    V1,
+    /// `[2, 0]`: a set carries each flag's identifier, `flag_id` of its name.
+    V2,
+}
+
+/// A flag's identifier: the 32-bit FNV-1a hash of its name's UTF-8 bytes (IOF-252). Two
+/// flags of a project may not share one (IOF-253).
+pub fn flag_id(name: &str) -> u32 {
+    name.bytes().fold(0x811c_9dc5, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    })
+}
 
 /// The external authenticated data, so no other signature by the same key passes as a
 /// flag set.
@@ -23,6 +38,7 @@ const COSE_SIGN1: u64 = 18;
 /// What a flag set lists for one device.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlagSet {
+    pub protocol: Protocol,
     pub device_id: String,
     /// The set number. Numbers only increase.
     pub number: u64,
@@ -91,20 +107,24 @@ const INFALLIBLE: &str = "encoding into a Vec cannot fail";
 /// The CBOR payload of `set`.
 pub fn encode(set: &FlagSet) -> Vec<u8> {
     let mut e = Encoder::new(Vec::new());
+    let major = match set.protocol {
+        Protocol::V1 => 1,
+        Protocol::V2 => 2,
+    };
     e.map(if set.full_report { 6 } else { 5 })
-        .and_then(|e| e.u8(0)?.array(2)?.u64(VERSION.0)?.u64(VERSION.1))
+        .and_then(|e| e.u8(0)?.array(2)?.u8(major)?.u8(0))
         .and_then(|e| e.u8(1)?.str(&set.device_id))
         .and_then(|e| e.u8(2)?.u64(set.number))
         .and_then(|e| e.u8(3)?.array(set.flags.len() as u64))
         .expect(INFALLIBLE);
     for flag in &set.flags {
-        encode_flag(&mut e, flag);
+        encode_flag(&mut e, set.protocol, flag);
     }
     e.u8(4)
         .and_then(|e| e.array(set.killed.len() as u64))
         .expect(INFALLIBLE);
     for name in &set.killed {
-        e.str(name).expect(INFALLIBLE);
+        encode_name(&mut e, set.protocol, name);
     }
     if set.full_report {
         e.u8(5).and_then(|e| e.bool(true)).expect(INFALLIBLE);
@@ -112,11 +132,19 @@ pub fn encode(set: &FlagSet) -> Vec<u8> {
     e.into_writer()
 }
 
-fn encode_flag(e: &mut Encoder<Vec<u8>>, flag: &Flag) {
+/// A flag as `protocol` carries it: its name, or its identifier.
+fn encode_name(e: &mut Encoder<Vec<u8>>, protocol: Protocol, name: &str) {
+    match protocol {
+        Protocol::V1 => e.str(name),
+        Protocol::V2 => e.u32(flag_id(name)),
+    }
+    .expect(INFALLIBLE);
+}
+
+fn encode_flag(e: &mut Encoder<Vec<u8>>, protocol: Protocol, flag: &Flag) {
     let entries = 1 + u64::from(!flag.limits.is_empty()) + u64::from(flag.retry.is_some());
-    e.map(entries)
-        .and_then(|e| e.u8(0)?.str(&flag.name))
-        .expect(INFALLIBLE);
+    e.map(entries).and_then(|e| e.u8(0)).expect(INFALLIBLE);
+    encode_name(e, protocol, &flag.name);
     // The schema wants at least one limit, so no limits is no key 1.
     if !flag.limits.is_empty() {
         e.u8(1)

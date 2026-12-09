@@ -10,8 +10,9 @@ use std::fmt;
 use minicbor::Decoder;
 use minicbor::data::Type;
 
-/// The only major protocol version this decoder reads.
-const MAJOR: u64 = 1;
+/// The major protocol versions this decoder reads, whose reports are alike: a report
+/// names its flags in each.
+const MAJORS: [u64; 2] = [1, 2];
 
 /// A decoded report.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -146,9 +147,9 @@ fn report(d: &mut Decoder) -> Result<Report, DecodeError> {
         }
     })?;
     let version = version.ok_or_else(|| missing("report", 0))?;
-    if version.0 != MAJOR {
+    if !MAJORS.contains(&version.0) {
         return Err(invalid(format!(
-            "protocol version {}.{} is not readable, only {MAJOR}.x",
+            "protocol version {}.{} is not readable, only 1.x and 2.x",
             version.0, version.1
         )));
     }

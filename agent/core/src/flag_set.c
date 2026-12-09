@@ -10,8 +10,11 @@
 #define COSE_HEADER_KID 4
 #define COSE_SIGN1_TAG 18
 #define SIGNATURE_LEN 64
-/* The protocol major version this agent reads. */
-#define SUPPORTED_MAJOR 1
+/* The protocol major versions this agent reads: 1 names each flag, 2 carries each flag's
+ * identifier. A set held across a firmware update may be of either, as may the set of a
+ * server that does not yet know what the device speaks. */
+#define NAMES_MAJOR 1
+#define IDS_MAJOR 2
 /* Lists and maps open at once at the deepest point of a flag set: the set, its
  * flags, a flag, its limits, a limit and a version. */
 #define BACKUPS 6
@@ -37,6 +40,38 @@ static size_t bstr_head(uint8_t out[9], uint64_t len)
 static bool same_text(const struct zcbor_string *s, const char *text)
 {
     return s->len == strlen(text) && memcmp(s->value, text, s->len) == 0;
+}
+
+uint32_t iof_flag_id(const char *name)
+{
+    uint32_t hash = 0x811c9dc5u;
+    for (; *name != '\0'; name++)
+        hash = (hash ^ (uint8_t)*name) * 0x01000193u;
+    return hash;
+}
+
+/* A flag as a set of major version `major` carries it: its name, or its identifier. */
+static bool decode_name(zcbor_state_t *s, uint64_t major)
+{
+    struct zcbor_string name;
+    uint32_t id;
+    return major == NAMES_MAJOR ? zcbor_tstr_decode(s, &name) : zcbor_uint32_decode(s, &id);
+}
+
+/* Decodes a flag's name or identifier and sets `same` when it is that of `name`, whose
+ * identifier is `id`. */
+static bool match_name(zcbor_state_t *s, const char *name, uint32_t id, bool *same)
+{
+    struct zcbor_string text;
+    uint32_t number;
+    if (zcbor_tstr_decode(s, &text)) {
+        *same = same_text(&text, name);
+        return true;
+    }
+    if (!zcbor_uint32_decode(s, &number))
+        return false;
+    *same = number == id;
+    return true;
 }
 
 /* Skips the rest of the map the state is in, a key and its value at a time, so that a
@@ -187,15 +222,14 @@ static bool decode_limit(zcbor_state_t *s)
            zcbor_list_end_decode(s);
 }
 
-/* flag = {0: tstr, ? 1: [+ limit], ? 2: uint, * uint => any} */
-static bool decode_flag(zcbor_state_t *s)
+/* flag = {0: tstr or flag-id, ? 1: [+ limit], ? 2: uint, * uint => any} */
+static bool decode_flag(zcbor_state_t *s, uint64_t major)
 {
     unsigned seen = 0;
     if (!zcbor_map_start_decode(s))
         return false;
     while (!zcbor_array_at_end(s)) {
         uint64_t key, revert;
-        struct zcbor_string name;
         bool ok;
         if (!zcbor_uint64_decode(s, &key))
             return false;
@@ -206,7 +240,7 @@ static bool decode_flag(zcbor_state_t *s)
         }
         switch (key) {
         case 0:
-            ok = zcbor_tstr_decode(s, &name);
+            ok = decode_name(s, major);
             break;
         case 1:
             ok = zcbor_list_start_decode(s) && !zcbor_array_at_end(s);
@@ -227,8 +261,8 @@ static bool decode_flag(zcbor_state_t *s)
 }
 
 /* The flag set in protocol/iof.cddl, with nothing after it. */
-static bool decode_payload(const struct zcbor_string *payload, struct zcbor_string *device,
-                           struct iof_set *set)
+static bool decode_payload(const struct zcbor_string *payload, uint64_t version,
+                           struct zcbor_string *device, struct iof_set *set)
 {
     ZCBOR_STATE_D(s, BACKUPS, payload->value, payload->len, 1, 0);
     unsigned seen = 0;
@@ -237,7 +271,6 @@ static bool decode_payload(const struct zcbor_string *payload, struct zcbor_stri
         return false;
     while (!zcbor_array_at_end(s)) {
         uint64_t key, major;
-        struct zcbor_string killed;
         bool ok;
         if (!zcbor_uint64_decode(s, &key))
             return false;
@@ -259,13 +292,13 @@ static bool decode_payload(const struct zcbor_string *payload, struct zcbor_stri
         case 3:
             ok = zcbor_list_start_decode(s);
             while (ok && !zcbor_array_at_end(s))
-                ok = decode_flag(s);
+                ok = decode_flag(s, version);
             ok = ok && zcbor_list_end_decode(s);
             break;
         case 4:
             ok = zcbor_list_start_decode(s);
             while (ok && !zcbor_array_at_end(s))
-                ok = zcbor_tstr_decode(s, &killed);
+                ok = decode_name(s, version);
             ok = ok && zcbor_list_end_decode(s);
             break;
         case 5:
@@ -324,12 +357,12 @@ enum iof_set_outcome iof_set_check(const struct iof_platform *platform,
     uint64_t major;
     if (!find_major(&e.payload, &major))
         return IOF_SET_REFUSED_MALFORMED;
-    if (major != SUPPORTED_MAJOR)
+    if (major != NAMES_MAJOR && major != IDS_MAJOR)
         return IOF_SET_REFUSED_VERSION;
 
     struct iof_set decoded;
     struct zcbor_string device;
-    if (!decode_payload(&e.payload, &device, &decoded))
+    if (!decode_payload(&e.payload, major, &device, &decoded))
         return IOF_SET_REFUSED_MALFORMED;
     if (device.len != strlen(rules->device_id) ||
         memcmp(device.value, rules->device_id, device.len) != 0)
@@ -416,20 +449,18 @@ static bool limit_matches(zcbor_state_t *s, const struct firmware *fw, bool *ok)
     return min && max && fw->is_triple;
 }
 
-/* One flag entry. Sets `flag` when its name is `name`. */
-static bool find_in_flag(zcbor_state_t *s, const char *name, const struct firmware *fw,
-                         struct iof_set_flag *flag)
+/* One flag entry. Sets `flag` when it is that of `name`, whose identifier is `id`. */
+static bool find_in_flag(zcbor_state_t *s, const char *name, uint32_t id,
+                         const struct firmware *fw, struct iof_set_flag *flag)
 {
     struct iof_set_flag entry = {false, false, true, false, 0};
     bool named = false, ok = zcbor_map_start_decode(s);
     while (ok && !zcbor_array_at_end(s)) {
         uint64_t key;
-        struct zcbor_string text;
         if (!zcbor_uint64_decode(s, &key))
             return false;
         if (key == 0) {
-            ok = zcbor_tstr_decode(s, &text);
-            named = ok && same_text(&text, name);
+            ok = match_name(s, name, id, &named);
         } else if (key == 1) {
             entry.in_limits = false;
             ok = zcbor_list_start_decode(s);
@@ -459,23 +490,24 @@ bool iof_set_flag_find(const struct iof_set *set, const char *name, const char *
     ZCBOR_STATE_D(s, BACKUPS, set->payload, set->payload_len, 1, 0);
     struct firmware fw = {version, false, {{0, 0, 0}}};
     fw.is_triple = parse_triple(version, &fw.triple);
+    uint32_t id = iof_flag_id(name);
     memset(flag, 0, sizeof *flag);
     bool ok = zcbor_map_start_decode(s);
     while (ok && !zcbor_array_at_end(s)) {
         uint64_t key;
-        struct zcbor_string killed;
         if (!zcbor_uint64_decode(s, &key)) {
             ok = false;
         } else if (key == 3) {
             ok = zcbor_list_start_decode(s);
             while (ok && !zcbor_array_at_end(s))
-                ok = find_in_flag(s, name, &fw, flag);
+                ok = find_in_flag(s, name, id, &fw, flag);
             ok = ok && zcbor_list_end_decode(s);
         } else if (key == 4) {
             ok = zcbor_list_start_decode(s);
             while (ok && !zcbor_array_at_end(s)) {
-                ok = zcbor_tstr_decode(s, &killed);
-                flag->killed = flag->killed || (ok && same_text(&killed, name));
+                bool killed = false;
+                ok = match_name(s, name, id, &killed);
+                flag->killed = flag->killed || killed;
             }
             ok = ok && zcbor_list_end_decode(s);
         } else {

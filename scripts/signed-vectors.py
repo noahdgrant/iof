@@ -43,7 +43,7 @@ VECTORS = pathlib.Path("protocol/vectors/signed-flag-set")
 KEYS = pathlib.Path("protocol/vectors/keys")
 EXTERNAL_AAD = b"iof-flag-set"
 ESP256 = -9
-SUPPORTED_MAJOR = 1
+SUPPORTED_MAJORS = (1, 2)
 
 
 def reasons():
@@ -122,6 +122,11 @@ CASES = [
      1, {}, "accept"),
     ("ok-second-key", "signed with key 2, held by a device that holds keys 1 and 2",
      payload({3: [{0: "fast-boot"}]}), 2, {"keys": [1, 2]}, "accept"),
+    ("ok-identifiers", "version 2.0: each flag as the identifier of its name; fast-boot, new-radio with a "
+     "range, low-power retried, old-sensor killed",
+     payload({0: [2, 0], 3: [{0: 0x397e43c2}, {0: 0xcc31f44f, 1: [[[2, 0, 0], None]]},
+                            {0: 0x2abe3bcd, 2: 7}], 4: [0x4cf4ccdf]}),
+     1, {}, "accept"),
     ("ok-large", "thirty flags, so the payload's length takes two bytes in the signed bytes",
      payload({3: [{0: f"flag-{i:02}"} for i in range(30)]}), 1, {"storage": 1024}, "accept"),
     ("refuse-signature-key", "signed with key 2, which the device does not hold",
@@ -134,8 +139,8 @@ CASES = [
      payload({2: 1764547000000}), 1, {}, "refuse 3"),
     ("refuse-too-large", "larger than the storage the firmware allotted, even without its envelope",
      payload({3: [{0: "fast-boot"}]}), 1, {"storage": 16}, "refuse 4"),
-    ("refuse-version", "protocol version 2.0, a major version the agent does not read",
-     payload({0: [2, 0]}), 1, {}, "refuse 5"),
+    ("refuse-version", "protocol version 3.0, a major version the agent does not read",
+     payload({0: [3, 0]}), 1, {}, "refuse 5"),
     ("refuse-malformed", "validly signed, but key 3 holds text where the schema wants a list of flags",
      payload({3: "fast-boot"}), 1, {}, "refuse 6"),
 ]
@@ -217,14 +222,16 @@ def failed_checks(path, cddl):
         public.verify(der, sig_structure(protected, signed), ec.ECDSA(hashes.SHA256()))
     except InvalidSignature:
         failed.add(1)
-    if not matches_schema(signed, cddl):
-        failed.add(6)
     body = strict_loads(signed)
     if not isinstance(body, dict):
         raise ValueError("payload is not a CBOR map")
     version, device, number = body.get(0), body.get(1), body.get(2)
-    if not (isinstance(version, list) and version[:1] == [SUPPORTED_MAJOR]):
+    supported = isinstance(version, list) and version[:1] in [[m] for m in SUPPORTED_MAJORS]
+    if not supported:
         failed.add(5)
+    # The schema describes only the supported versions, so it judges no other.
+    if (supported or not isinstance(version, list)) and not matches_schema(signed, cddl):
+        failed.add(6)
     if device != header["device"]:
         failed.add(2)
     if not isinstance(number, int) or number < int(header["held"]):

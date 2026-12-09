@@ -240,6 +240,18 @@ static void call_firmware(void)
         iof_app_report_ready();
 }
 
+/* Whether each declared flag has an identifier of its own, so that a set can tell them
+ * apart (IOF-253). A folder of flag files is refused at the build; a header written by
+ * hand is refused here. */
+static bool identifiers_unique(void)
+{
+    for (size_t i = 1; i < IOF_FLAG_COUNT; i++)
+        for (size_t j = 0; j < i; j++)
+            if (iof_flag_id(iof_flag_table[i].name) == iof_flag_id(iof_flag_table[j].name))
+                return false;
+    return true;
+}
+
 static bool config_valid(const struct iof_config *c)
 {
     return c != NULL && iof_platform_valid(c->platform) && c->device_id != NULL &&
@@ -347,7 +359,7 @@ int iof_init(const struct iof_config *config)
     }
     started = false;
     memset(&st, 0, sizeof st);
-    if (!config_valid(config))
+    if (!config_valid(config) || !identifiers_unique())
         return IOF_ERR_CONFIG;
     st.p = config->platform;
     st.version = config->firmware_version;
@@ -767,7 +779,7 @@ static bool put_report(struct writer *w)
     put_head(w, 5, 3 + st.rules.holds_set + full + (states > 0) + st.refused + keys);
     put_uint(w, 0);
     put_head(w, 4, 2);
-    put_uint(w, 1);
+    put_uint(w, 2); /* the protocol version this agent speaks: [2, 0] */
     put_uint(w, 0);
     put_uint(w, 1);
     put_text(w, st.rules.device_id);

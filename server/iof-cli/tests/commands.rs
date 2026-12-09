@@ -162,6 +162,22 @@ fn flag_new_prints_the_created_flag() {
     );
 }
 
+/// "costarring" and "liquid" share their 32-bit FNV-1a hash.
+#[test]
+fn flag_new_refuses_a_name_with_a_used_identifier_naming_both() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "costarring"]);
+
+    let output = server.iof(&["flag", "new", "liquid"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(
+        stderr(&output).contains(r#"the flags "costarring" and "liquid" have one identifier"#),
+        "{}",
+        stderr(&output)
+    );
+}
+
 #[test]
 fn flag_remove_with_yes_removes_the_flag() {
     let server = Server::start();

@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tower::ServiceExt;
 
-use iof_protocol::flag_set::{Flag, FlagSet, encode, to_be_signed};
+use iof_protocol::flag_set::{Flag, FlagSet, Protocol, encode, to_be_signed};
 use iof_protocol::report::{
     Declared, FlagState, Full, Refusal, RefusalReason, Report, RevertReason, State,
 };
@@ -210,6 +210,7 @@ impl Install {
         .await
         .unwrap();
         encode(&FlagSet {
+            protocol: Protocol::V1,
             device_id: device.to_owned(),
             number: number as u64,
             flags: on
@@ -266,6 +267,17 @@ fn on() -> Option<Value> {
 
 const KILL: &str = "/v1/flags/new_ui/kill";
 const ALL: &str = "/v1/flags/new_ui/settings/all";
+
+/// A set is of one project, so only its flags need identifiers apart (IOF-253): these two
+/// names share one, and each is accepted in a project of its own.
+#[tokio::test]
+async fn two_projects_may_each_hold_one_of_two_names_with_one_identifier() {
+    let install = Install::new().await;
+    for (project, name) in [("default", "costarring"), ("lab", "liquid")] {
+        let flag = Some(json!({"name": name}));
+        install.ok(project, Method::POST, "/v1/flags", flag).await;
+    }
+}
 
 #[tokio::test]
 async fn two_projects_flags_of_one_name_never_change_each_others_sets() {

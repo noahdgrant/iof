@@ -15,7 +15,8 @@ name: Release
 # Dockerfile, with the same commands a person runs: scripts/release-build.sh and
 # `docker build`. Nothing is released until every earlier release's connector tests pass
 # against this server (IOF-110). It adds the agent's flash and RAM, from
-# scripts/footprint.sh, to the release notes (IOF-100). Then, when release-please made the
+# scripts/footprint.sh, and the bytes of a flag set for a range of flag counts, from the
+# set_sizes example of iof-protocol, to the release notes (IOF-100, IOF-255). Then, when release-please made the
 # release or a run by hand asks to publish it, it publishes iof-protocol, iof-mcp,
 # iof-server, iof-client, iof-cli and iof-conformance to crates.io at the release's version, the
 # Leshan connector to Maven Central and the ESP-IDF component to the ESP Component
@@ -252,16 +253,19 @@ jobs:
     name: Notes
     needs: [release-please, footprint]
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ needs.release-please.outputs.tag }}
+      - name: Measure a flag set
+        working-directory: server
+        run: cargo run --locked --quiet -p iof-protocol --example set_sizes >"$RUNNER_TEMP/sizes.md"
       # Each command writes a file of its own, so a failed read of the notes stops the
       # step before it edits them. A section from an earlier run is replaced.
-      - name: Add the agent's flash and RAM to the release notes
+      - name: Add the agent's flash and RAM and the flag set sizes to the release notes
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -270,7 +274,8 @@ jobs:
         run: |
           gh release view "$TAG" -R "$REPO" --json body -q .body >"$RUNNER_TEMP/body.md"
           printf '%s\n' "$SECTION" >"$RUNNER_TEMP/section.md"
-          scripts/release-notes-footprint.sh "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/section.md" >"$RUNNER_TEMP/notes.md"
+          scripts/release-notes-section.sh "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/section.md" >"$RUNNER_TEMP/footprint-notes.md"
+          scripts/release-notes-section.sh "$RUNNER_TEMP/footprint-notes.md" "$RUNNER_TEMP/sizes.md" >"$RUNNER_TEMP/notes.md"
           gh release edit "$TAG" -R "$REPO" --notes-file "$RUNNER_TEMP/notes.md"
 
   # The Rust packages, once every other release step has passed: a version on crates.io

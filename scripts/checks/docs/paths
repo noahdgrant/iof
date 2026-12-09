@@ -35,7 +35,7 @@
 ^scripts/(test-)?check-sorted-lists\.sh$
 ^scripts/(test-)?guide-blocks\.(py|sh)$
 ^scripts/(test-)?publish-(crates|esp-idf-component|maven)\.sh$
-^scripts/(test-)?release-notes-footprint\.sh$
+^scripts/(test-)?release-notes-section\.sh$
 ^scripts/(test-)?release-tag\.sh$
 ^scripts/(test-board|test-board-mqtt|test-board-crashes|test-board-freertos|test-board-embassy|test-board-threadx|test-board-linux|test-board-nuttx|test-board-nuttx-sample|board-sample-lib|build-nuttx-sample|test-ble-end-to-end|test-ble-radio|end-to-end-lib|board-lib|measure-board-signing)\.sh$
 ^scripts/check-earlier-connectors\.sh$

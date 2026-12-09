@@ -23,6 +23,16 @@ function(generate case)
   set(header ${WORK}/${case}.h PARENT_SCOPE)
 endfunction()
 
+include(${GENERATOR})
+foreach(case "a;3826002220" "foobar;3214735720")
+  list(GET case 0 name)
+  list(GET case 1 expected)
+  iof_flag_hash(${name} got)
+  if(NOT got EQUAL expected)
+    message(FATAL_ERROR "the identifier of ${name} is ${got}, not ${expected}")
+  endif()
+endforeach()
+
 function(expect_header case expected)
   generate(${case} ${ARGN})
   if(NOT failed EQUAL 0)
@@ -73,6 +83,12 @@ expect_refusal(no_extension "readme: '' is not a kind" ok.live readme)
 expect_refusal(folder_in_folder "sub\\.live: 'sub' is not a valid flag name|sub: '' is not a kind"
   ok.live sub/)
 expect_refusal(no_flags "the folder holds no flag file")
+
+# Two names with one identifier, their 32-bit FNV-1a hash (IOF-253), though their C names
+# differ. The identifiers of "a" and "foobar" are the published values.
+expect_refusal(same_hash
+  "costarring\\.live and liquid\\.restart: the flags 'costarring' and 'liquid' have one identifier, 0x5e4daa9d: rename one"
+  costarring.live liquid.restart ok.live)
 
 # Every file at fault is named, not only the first.
 generate(all_named 9a.live b.txt c-d.live c_d.live)

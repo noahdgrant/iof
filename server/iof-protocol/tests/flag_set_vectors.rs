@@ -3,7 +3,7 @@
 //! byte for byte, and the vector's signature verifies over the bytes `to_be_signed` gives.
 
 use iof_protocol::flag_set::{
-    Flag, FlagSet, Limit, Version, encode, envelope, protected, to_be_signed,
+    Flag, FlagSet, Limit, Protocol, Version, encode, envelope, flag_id, protected, to_be_signed,
 };
 use iof_protocol::vectors::{open_sign1, read};
 use p256::ecdsa::signature::Verifier;
@@ -12,6 +12,7 @@ use p256::ecdsa::{Signature, VerifyingKey};
 /// The set every vector starts from: dev-1, number 1764547200000, nothing listed.
 fn base() -> FlagSet {
     FlagSet {
+        protocol: Protocol::V1,
         device_id: "dev-1".to_owned(),
         number: 1_764_547_200_000,
         flags: Vec::new(),
@@ -92,6 +93,38 @@ fn flags_with_exact_and_range_limits_a_retry_and_a_kill() {
         ..base()
     };
     check("ok-flags", &set, 1);
+}
+
+#[test]
+fn version_2_carries_each_name_as_its_identifier() {
+    let set = FlagSet {
+        protocol: Protocol::V2,
+        flags: vec![
+            flag("fast-boot"),
+            Flag {
+                limits: vec![Limit::Range {
+                    min: Some(version(2, 0, 0)),
+                    max: None,
+                }],
+                ..flag("new-radio")
+            },
+            Flag {
+                retry: Some(7),
+                ..flag("low-power")
+            },
+        ],
+        killed: vec!["old-sensor".to_owned()],
+        ..base()
+    };
+    check("ok-identifiers", &set, 1);
+}
+
+/// The published 32-bit FNV-1a values, and two names that share one.
+#[test]
+fn a_flag_s_identifier_is_the_fnv_1a_hash_of_its_name() {
+    assert_eq!(flag_id("a"), 0xe40c_292c);
+    assert_eq!(flag_id("foobar"), 0xbf9c_f968);
+    assert_eq!(flag_id("costarring"), flag_id("liquid"));
 }
 
 #[test]

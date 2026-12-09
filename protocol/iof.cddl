@@ -1,5 +1,5 @@
 ; IoF messages: the flag set and the report.
-; Design: design/protocol/v1.2.md. Requirements: IOF-36, IOF-108, IOF-109, IOF-136.
+; Design: design/protocol/v2.md. Requirements: IOF-36, IOF-108, IOF-109, IOF-136, IOF-252.
 ;
 ; The flag set is the payload of a COSE_Sign1 message (ESP256, external
 ; authenticated data "iof-flag-set"). The report is unsigned CBOR.
@@ -10,22 +10,46 @@
 ; the defined ones, because the cddl tool rejects a bounded key type here.
 ; protocol/vectors holds the cases that prove both, run by scripts/check-schema.sh.
 
-flag-set = {
-  0: [major: uint, minor: uint],   ; protocol version
+; A set names its flags at major version 1 and carries their identifiers at major
+; version 2. IoF builds each set in the major version the device last reported.
+flag-set = flag-set-1 / flag-set-2
+
+flag-set-1 = {
+  0: [major: 1, minor: uint],      ; protocol version
   1: tstr,                         ; device ID
   2: uint,                         ; set number, 64-bit
-  3: [* flag],                     ; flags targeted on
+  3: [* flag-1],                   ; flags targeted on
   4: [* tstr],                     ; names of killed flags
   ? 5: bool,                       ; send a full report
   * uint => any,
 }
 
-flag = {
+flag-set-2 = {
+  0: [major: 2, minor: uint],
+  1: tstr,
+  2: uint,
+  3: [* flag-2],
+  4: [* flag-id],                  ; identifiers of killed flags
+  ? 5: bool,
+  * uint => any,
+}
+
+flag-1 = {
   0: tstr,                         ; name
   ? 1: [+ limit],                  ; allowed firmware versions
   ? 2: uint,                       ; revert number to retry
   * uint => any,
 }
+
+flag-2 = {
+  0: flag-id,
+  ? 1: [+ limit],
+  ? 2: uint,
+  * uint => any,
+}
+
+; A flag's identifier: the 32-bit FNV-1a hash of its name's UTF-8 bytes.
+flag-id = uint .size 4
 
 limit = tstr / [min: version / null, max: version / null]   ; exact, or inclusive range
 version = [major: uint, minor: uint, patch: uint]

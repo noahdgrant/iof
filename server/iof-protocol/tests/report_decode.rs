@@ -81,7 +81,8 @@ fn a_minor_version_above_zero_is_read() {
 #[test]
 fn what_this_version_cannot_read_is_refused() {
     let cases = [
-        ("another major version", "a3 00 82 02 00 01 61 64 02 01"),
+        ("another major version", "a3 00 82 03 00 01 61 64 02 01"),
+        ("major version 0", "a3 00 82 00 00 01 61 64 02 01"),
         (
             "flag state 4",
             "a4 00 82 01 00 01 61 64 02 01 05 81 a2 00 61 61 01 04",

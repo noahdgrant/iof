@@ -1,4 +1,4 @@
-/* Checking a received flag set (design: agent v1, Security; protocol v1.2, Flag set).
+/* Checking a received flag set (design: agent v1, Security; protocol v2, Flag set).
  * Inside the core: the firmware does not call it. */
 #ifndef IOF_FLAG_SET_H
 #define IOF_FLAG_SET_H
@@ -9,6 +9,9 @@
 
 #include "iof/key.h"
 #include "iof/platform.h"
+
+/* A flag's identifier: the 32-bit FNV-1a hash of its name (IOF-252). */
+uint32_t iof_flag_id(const char *name);
 
 /* The outcome of a check. A refusal's value is its reason-* rule in protocol/iof.cddl. */
 enum iof_set_outcome {

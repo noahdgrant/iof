@@ -8,7 +8,9 @@ use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use sqlx::SqlitePool;
 
-use iof_protocol::flag_set::{Flag, FlagSet, Limit, Version, encode, protected, to_be_signed};
+use iof_protocol::flag_set::{
+    Flag, FlagSet, Limit, Protocol, Version, encode, protected, to_be_signed,
+};
 use iof_protocol::report::{
     Declared, FlagState, Full, Refusal, RefusalReason, Report, RevertReason, State,
 };
@@ -89,6 +91,7 @@ fn payload(message: &[u8]) -> Vec<u8> {
 /// A set for device `d` with number `number` and nothing listed.
 fn set(number: i64) -> FlagSet {
     FlagSet {
+        protocol: Protocol::V1,
         device_id: "d".to_owned(),
         number: number as u64,
         flags: Vec::new(),
@@ -749,6 +752,113 @@ async fn a_percentage_takes_the_same_device_in_after_a_restart() {
         encode(&FlagSet {
             flags: vec![on("b")],
             ..set(T + 10)
+        })
+    );
+}
+
+/// `full`, as an agent that reads identifiers reports it: protocol [2, 0].
+fn full_v2(sequence: u64, held: Option<u64>) -> Report {
+    Report {
+        version: (2, 0),
+        ..full(sequence, held)
+    }
+}
+
+/// A device that reports version 2 is sent identifiers, one that reports version 1 names
+/// (IOF-108, IOF-252).
+#[tokio::test]
+async fn a_set_is_written_in_the_version_the_device_last_reported() {
+    let mut setup = setup().await;
+    setup
+        .run(
+            "INSERT INTO flags (name, created_at) VALUES ('a', 1);
+             INSERT INTO settings (flag, scope, scope_id, value) VALUES ('a', 'all', '', 'on');",
+        )
+        .await;
+
+    let sent = setup.check_in(Some(&full_v2(1, None)), T).await.unwrap();
+
+    assert_eq!(
+        payload(&sent),
+        encode(&FlagSet {
+            protocol: Protocol::V2,
+            flags: vec![on("a")],
+            ..set(T)
+        })
+    );
+
+    // The firmware goes back to an agent that reads only names: the set is built again,
+    // though its content is the same.
+    let sent = setup.check_in(Some(&full(2, None)), T + 1).await.unwrap();
+
+    assert_eq!(
+        payload(&sent),
+        encode(&FlagSet {
+            flags: vec![on("a")],
+            ..set(T + 1)
+        })
+    );
+}
+
+/// The set a new device holds from before its first report names nothing, so learning
+/// that the device reads identifiers sends no message (IOF-19).
+#[tokio::test]
+async fn learning_a_device_s_version_alone_builds_no_set() {
+    let mut setup = setup().await;
+    setup.check_in(None, T).await.unwrap();
+
+    let sent = setup
+        .check_in(Some(&full_v2(1, Some(T as u64))), T + 1)
+        .await;
+
+    assert_eq!(sent, None);
+}
+
+/// A set of names that a device holds stays good after its firmware reads identifiers.
+#[tokio::test]
+async fn a_held_set_of_names_is_not_sent_again_to_a_version_2_agent() {
+    let mut setup = setup().await;
+    let held = settled(&mut setup).await;
+
+    let sent = setup
+        .check_in(Some(&full_v2(3, Some(held as u64))), T + 2)
+        .await;
+
+    assert_eq!(sent, None);
+}
+
+/// A set of names the device refused, as too large for it, is built again with
+/// identifiers, which are shorter, once its agent reads them.
+#[tokio::test]
+async fn a_refused_set_of_names_is_built_again_for_a_version_2_agent() {
+    let mut setup = setup().await;
+    setup
+        .run(
+            "INSERT INTO flags (name, created_at) VALUES ('a', 1);
+             INSERT INTO settings (flag, scope, scope_id, value) VALUES ('a', 'all', '', 'on');",
+        )
+        .await;
+    setup.check_in(Some(&full(1, None)), T).await.unwrap();
+    let refused = Report {
+        refusal: Some(Refusal {
+            set: T as u64,
+            reason: RefusalReason::TooLarge,
+        }),
+        ..full(2, None)
+    };
+    assert_eq!(setup.check_in(Some(&refused), T + 1).await, None);
+
+    let sent = setup
+        .check_in(Some(&full_v2(3, None)), T + 2)
+        .await
+        .unwrap();
+
+    assert_eq!(
+        payload(&sent),
+        encode(&FlagSet {
+            protocol: Protocol::V2,
+            flags: vec![on("a")],
+            ..set(T + 2)
         })
     );
 }

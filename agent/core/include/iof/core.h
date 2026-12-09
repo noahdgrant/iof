@@ -1,4 +1,4 @@
-/* What the transport calls in the agent core (protocol v1.2, Agent core and transport). */
+/* What the transport calls in the agent core (protocol v2, Agent core and transport). */
 #ifndef IOF_CORE_H
 #define IOF_CORE_H
 
@@ -34,7 +34,7 @@ void iof_core_contact(void);
 enum { IOF_ERR_NO_REPORT = -3, IOF_ERR_TOO_SMALL = -4 };
 
 /* Writes the pending report into `buf`, up to `cap` bytes, sets `*len` to its length
- * and `*sequence` to its sequence number (protocol v1.2, Report). It is a full report on
+ * and `*sequence` to its sequence number (protocol v2, Report). It is a full report on
  * first start, after a firmware version change and when a set asked for one, across
  * restarts until one is delivered; otherwise it carries the flags that changed, and
  * either carries the changes to flags the firmware no longer declares. A refusal

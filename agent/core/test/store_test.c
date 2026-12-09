@@ -239,7 +239,8 @@ static void test_refuses_a_set_larger_than_a_slot(void)
 }
 
 /* Each flag state, read mark and report mark survives a power cycle, and records are
- * matched by name when a firmware update reorders the list (IOF-16). */
+ * matched by name, which fixes the identifier, when a firmware update reorders the list
+ * (IOF-16, IOF-254). */
 static void test_flag_records_survive_a_reordered_list(void)
 {
     struct device d;

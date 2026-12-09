@@ -25,6 +25,7 @@ fn main() {
         _ => Vec::new(),
     };
     let set = FlagSet {
+        protocol: flag_set::Protocol::V1,
         device_id: device_id.clone(),
         number: 1_000_000,
         flags: (0..count)

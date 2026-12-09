@@ -86,6 +86,15 @@ fn two_flags_with_one_identifier_fail() {
 }
 
 #[test]
+fn two_flags_whose_names_hash_alike_fail() {
+    fails_with(
+        "hash",
+        &[("IOF_FLAGS", "costarring:live,liquid:restart")],
+        "IOF_FLAGS: the flags 'costarring' and 'liquid' have one identifier, 0x5e4daa9d: rename one",
+    );
+}
+
+#[test]
 fn a_missing_setting_fails_in_the_core() {
     fails_with(
         "no_limit",
@@ -177,6 +186,16 @@ fn flag_files_that_make_one_identifier_fail() {
         "dir_twice",
         &["a-b.live", "a_b.live"],
         "a-b.live and a_b.live both make IOF_FLAG_A_B",
+    );
+}
+
+#[test]
+fn flag_files_whose_names_hash_alike_fail() {
+    dir_fails_with(
+        "dir_hash",
+        &["costarring.live", "liquid.live"],
+        "costarring.live and liquid.live: the flags 'costarring' and 'liquid' have one \
+         identifier, 0x5e4daa9d: rename one",
     );
 }
 

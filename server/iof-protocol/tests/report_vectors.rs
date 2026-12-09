@@ -51,6 +51,15 @@ fn the_minimal_report_holds_version_device_and_sequence() {
 }
 
 #[test]
+fn a_version_2_report_is_read_as_a_version_1_report_is() {
+    let expected = Report {
+        version: (2, 0),
+        ..minimal()
+    };
+    assert_eq!(decode(&read("ok-version-2.hex")).unwrap(), expected);
+}
+
+#[test]
 fn an_unknown_key_is_skipped() {
     assert_eq!(decode(&read("ok-unknown-key.hex")).unwrap(), minimal());
 }

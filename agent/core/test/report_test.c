@@ -1,5 +1,5 @@
 /* Reports through iof_core_report_take and iof_core_report_delivered, on the Linux port
- * (protocol v1.2, Report; design: agent v1). The test firmware has a live flag,
+ * (protocol v2, Report; design: agent v1). The test firmware has a live flag,
  * new-filter, and a restart flag, new-modem; the device is "d" on hardware "r1" and
  * holds key 1. Signatures are checked by a stand-in that accepts every one unless a
  * test says otherwise. Takes the path of protocol/vectors/report. */
@@ -142,12 +142,12 @@ static bool nothing_to_take(void)
     return iof_core_report_take(got, sizeof got, &len, &seq) == IOF_ERR_NO_REPORT;
 }
 
-/* The start of a report of protocol version [1, 0] from device "d": its map head of
+/* The start of a report of protocol version [2, 0] from device "d": its map head of
  * `entries`, then the sequence number. */
 static void report_head(unsigned entries, uint32_t sequence)
 {
     want_len += cbor_head(want + want_len, 5, entries);
-    w("00 82 01 00 01 61 64 02");
+    w("00 82 02 00 01 61 64 02");
     want_len += cbor_head(want + want_len, 0, sequence);
 }
 
@@ -779,9 +779,9 @@ static void test_refusals_match_the_shared_vectors(const char *dir)
             rc = receive_too_large();
             break;
         case 5: {
-            static const uint8_t version_2[] = {0xa5, 0x00, 0x82, 0x02, 0x00, 0x01, 0x61,
+            static const uint8_t version_3[] = {0xa5, 0x00, 0x82, 0x03, 0x00, 0x01, 0x61,
                                                 0x64, 0x02, 0x08, 0x03, 0x80, 0x04, 0x80};
-            rc = receive_payload(version_2, sizeof version_2);
+            rc = receive_payload(version_3, sizeof version_3);
             break;
         }
         default: {

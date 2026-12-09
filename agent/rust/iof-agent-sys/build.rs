@@ -146,6 +146,22 @@ fn flag_id(name: &str) -> String {
         .collect()
 }
 
+/// The identifier of a flag, which a flag set carries in place of its name: the 32-bit
+/// FNV-1a hash of the name (design/protocol/v2.md).
+fn identifier_of(name: &str) -> u32 {
+    name.bytes().fold(0x811c9dc5, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x01000193)
+    })
+}
+
+/// The problem of two flags a set could not tell apart.
+fn one_identifier(first: &str, second: &str) -> String {
+    format!(
+        "the flags '{first}' and '{second}' have one identifier, {:#010x}: rename one",
+        identifier_of(first)
+    )
+}
+
 /// The flags in the folder `IOF_FLAGS_DIR` names, one file each: its name is the flag's
 /// name and its extension the kind, `live` or `restart`. The list is sorted by name, as
 /// agent/core/iof_flags.cmake sorts it, and every file at fault is named.
@@ -183,6 +199,17 @@ fn read_flag_dir(dir: &Path) -> Result<Vec<Flag>, String> {
         let id = flag_id(name);
         if let Some(other) = files_of.get(&id) {
             problems.push(format!("{other} and {file} both make IOF_FLAG_{id}"));
+            continue;
+        }
+        if let Some(other) = flags
+            .iter()
+            .find(|flag| identifier_of(&flag.name) == identifier_of(name))
+        {
+            problems.push(format!(
+                "{} and {file}: {}",
+                files_of[&other.id],
+                one_identifier(&other.name, name)
+            ));
             continue;
         }
         files_of.insert(id.clone(), file.clone());
@@ -239,6 +266,12 @@ fn parse_flags(list: &str) -> Result<Vec<Flag>, String> {
         }
         if flags.iter().any(|flag| flag.id == id) {
             return Err(format!("IOF_FLAGS: flag '{name}' is listed twice, as {id}"));
+        }
+        if let Some(other) = flags
+            .iter()
+            .find(|flag| identifier_of(&flag.name) == identifier_of(name))
+        {
+            return Err(format!("IOF_FLAGS: {}", one_identifier(&other.name, name)));
         }
         flags.push(Flag {
             id,

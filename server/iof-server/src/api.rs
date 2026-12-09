@@ -44,6 +44,7 @@ use crate::resolve::{self, Level, Resolution, Version};
 use crate::roles::{self, Access, Permission, Role};
 use crate::teams;
 use crate::webhooks::Registration;
+use iof_protocol::flag_set::flag_id;
 
 mod fields;
 mod hooks;
@@ -513,6 +514,7 @@ async fn create_flag(
     named("flag", &flag.name)?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
+    distinct_identifier(&mut transaction, &caller.project, &flag.name).await?;
     sqlx::query("INSERT INTO flags (name, description, created_at, project) VALUES (?, ?, ?, ?)")
         .bind(&flag.name)
         .bind(&flag.description)
@@ -543,6 +545,28 @@ async fn create_flag(
         .await?;
     transaction.commit().await?;
     Ok((StatusCode::CREATED, Json(created)).into_response())
+}
+
+/// Refuses a flag whose identifier another flag of the project has, as a set could not
+/// tell the two apart (IOF-253). A name already used is left to the insert to refuse.
+async fn distinct_identifier(
+    transaction: &mut Transaction<'static, Sqlite>,
+    project: &str,
+    name: &str,
+) -> Result<(), Error> {
+    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM flags WHERE project = ?")
+        .bind(project)
+        .fetch_all(&mut **transaction)
+        .await?;
+    match names
+        .iter()
+        .find(|other| *other != name && flag_id(other) == flag_id(name))
+    {
+        Some(other) => Err(Error::Conflict(format!(
+            "the flags \"{other}\" and \"{name}\" have one identifier: choose another name"
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// Deletes the flag with its settings, limits, kill and retries (the schema cascades).
