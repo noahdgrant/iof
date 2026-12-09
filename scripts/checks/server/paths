@@ -1,6 +1,8 @@
 # The server and its design. The evals of the skills that use iof are
 # server/iof-cli/tests/skills.rs, which also runs the commands of the MCP guide.
 ^design/server/.*\.md$
+^docs/assets/(logo-light|logo-dark)\.svg$
+^docs/assets/favicon\.ico$
 ^docs/mcp\.md$
 ^protocol/
 ^scripts/(test-)?publish-dry-run\.sh$

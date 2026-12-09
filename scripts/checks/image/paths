@@ -2,6 +2,8 @@
 ^LICENSE$
 ^\.dockerignore$
 ^docs/(install|connector)\.md$
+^docs/assets/(logo-light|logo-dark)\.svg$
+^docs/assets/favicon\.ico$
 ^scripts/(check-image|release-build|test-release-build|test-guides)\.sh$
 ^scripts/guide-blocks\.py$
 ^server/

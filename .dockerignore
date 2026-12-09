@@ -1,4 +1,4 @@
-# The server image builds from server/ alone; the quickstart stage also needs the Linux
+# The server image builds from server/ and the logo in docs/assets; the quickstart stage also needs the Linux
 # sample, the parts of the agent it is built from, the serial example connector and the
 # script it installs packages with.
 *
@@ -11,6 +11,7 @@
 !samples/linux/serial/
 !samples/quickstart/
 !scripts/apt-install.sh
+!docs/assets/
 !server/
 server/target/
 server/plugins/target/

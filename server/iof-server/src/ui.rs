@@ -66,6 +66,22 @@ const THEME_SECONDS: u64 = 31_536_000;
 /// The UI's one stylesheet, served at `/ui/style.css`.
 const STYLE: &str = include_str!("ui/style.css");
 
+/// The logo and the favicon, from `docs/assets` through the crate's `assets` link, so the UI
+/// shows the files the README does and `cargo package` finds them inside the crate.
+const LOGO_LIGHT: &[u8] = include_bytes!("../assets/logo-light.svg");
+const LOGO_DARK: &[u8] = include_bytes!("../assets/logo-dark.svg");
+const FAVICON: &[u8] = include_bytes!("../assets/favicon.ico");
+
+/// The logo as a link to `href`, in both themes: the stylesheet shows the one that suits the
+/// theme, whether the person chose it or their browser prefers it.
+fn logo(href: &str) -> String {
+    format!(
+        "<a class=\"brand\" href=\"{href}\">\
+         <img class=\"logo-light\" src=\"/ui/logo-light.svg\" alt=\"IoF\" width=\"88\" height=\"40\">\
+         <img class=\"logo-dark\" src=\"/ui/logo-dark.svg\" alt=\"IoF\" width=\"88\" height=\"40\"></a>"
+    )
+}
+
 /// How long the server waits before it first retries a read from the OIDC provider.
 const FIRST_RETRY_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
@@ -181,6 +197,15 @@ pub fn router(
     Router::new()
         .route("/ui", get(|| async { see_other("/ui/flags", None) }))
         .route("/ui/style.css", get(style))
+        .route(
+            "/ui/logo-light.svg",
+            get(|| asset("image/svg+xml", LOGO_LIGHT)),
+        )
+        .route(
+            "/ui/logo-dark.svg",
+            get(|| asset("image/svg+xml", LOGO_DARK)),
+        )
+        .route("/ui/favicon.ico", get(|| asset("image/x-icon", FAVICON)))
         .route("/ui/sign-in", get(sign_in_page))
         .route("/ui/sign-in/start", get(start_sign_in))
         .route("/ui/callback", get(callback))
@@ -275,7 +300,7 @@ fn secured(mut response: Response) -> Response {
     for (name, value) in [
         (
             header::CONTENT_SECURITY_POLICY,
-            "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+            "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
         ),
         (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
         (header::REFERRER_POLICY, "no-referrer"),
@@ -432,8 +457,9 @@ fn top_bar(session: &Session) -> String {
         theme_switch(session)
     };
     format!(
-        "<header class=\"topbar\"><span class=\"who\">{} ({role}{limited}{own})</span>{switch}\
+        "<header class=\"topbar\">{}<span class=\"who\">{} ({role}{limited}{own})</span>{switch}\
          <form method=\"post\" action=\"{}\">{}{}</form></header>",
+        logo(&session.href("/ui/flags")),
         escape(&session.caller.name),
         session.href("/ui/sign-out"),
         session.csrf_field(),
@@ -477,23 +503,19 @@ fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str
     let theme = signed_in.map_or(Theme::Auto, |session| session.theme);
     let shell = match signed_in {
         Some(session) => format!(
-            "<div class=\"shell\"><aside class=\"rail\">\
-             <a class=\"brand\" href=\"{}\"><span class=\"mark\"></span>IoF</a>{}{}</aside>\
+            "<div class=\"shell\"><aside class=\"rail\">{}{}</aside>\
              <div class=\"column\">{}{sheet}</div></div>",
-            session.href("/ui/flags"),
             session.switcher(),
             rail(session),
             top_bar(session),
         ),
-        None => format!(
-            "<div class=\"bare\"><a class=\"brand\" href=\"/ui/flags\">\
-             <span class=\"mark\"></span>IoF</a>{sheet}</div>"
-        ),
+        None => format!("<div class=\"bare\">{}{sheet}</div>", logo("/ui/flags")),
     };
     let html = format!(
         "<!DOCTYPE html>\n<html lang=\"en\"{}><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
-         <title>{} · IoF</title><link rel=\"stylesheet\" href=\"/ui/style.css\"></head>\
+         <title>{} · IoF</title><link rel=\"icon\" href=\"/ui/favicon.ico\">\
+         <link rel=\"stylesheet\" href=\"/ui/style.css\"></head>\
          <body>{shell}</body></html>\n",
         theme.class(),
         escape(title),
@@ -545,6 +567,10 @@ fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
         .filter_map(|pair| pair.trim().split_once('='))
         .find(|(key, _)| *key == name)
         .map(|(_, value)| value)
+}
+
+async fn asset(content_type: &'static str, bytes: &'static [u8]) -> Response {
+    secured(([(header::CONTENT_TYPE, content_type)], bytes).into_response())
 }
 
 async fn style() -> Response {

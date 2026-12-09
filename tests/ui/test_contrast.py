@@ -1,12 +1,22 @@
 """The stylesheet's text colours are legible in both themes: every text token reaches a
 contrast of 4.5:1 (WCAG AA) on each background it can sit on. The tokens are read from
 style.css itself, so a colour changed there is checked here."""
+import colorsys
 import pathlib
 import re
 
 import pytest
 
-STYLE = pathlib.Path(__file__).resolve().parents[2] / "server/iof-server/src/ui/style.css"
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+STYLE = ROOT / "server/iof-server/src/ui/style.css"
+# The colours of the logo and of the site (docs/assets/NOTICE.md, site/static/style.css), and
+# white, which both name. Each is checked below against those two files.
+PALETTE = {
+    "#24354f", "#3d5170", "#aab3bd", "#d6d9de", "#f6f4ef", "#19c37d", "#0b7048", "#1c1d20",
+    "#151618", "#ffffff",
+}
+# Good, warning and critical are the only colours that come from no palette.
+STATUS = {"good", "good-soft", "warn", "warn-soft", "crit", "crit-soft"}
 MINIMUM = 4.5
 
 BACKGROUNDS = ["canvas", "surface", "surface-muted", "surface-raised"]
@@ -77,3 +87,35 @@ def test_no_rule_sets_a_colour_of_its_own():
     outside = re.sub(r"(:root|\.dark)\s*\{[^{}]*\}", "", css)
     outside = re.sub(r"@media[^{]*\{\s*:root:not\(\.light\)\s*\{[^{}]*\}\s*\}", "", outside)
     assert re.findall(r"#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(", outside) == []
+
+
+def test_the_palette_is_the_logos_and_the_sites():
+    named = {
+        colour.lower()
+        for path in (ROOT / "docs/assets/NOTICE.md", ROOT / "site/static/style.css")
+        for colour in re.findall(r"#[0-9a-fA-F]{6}\b", path.read_text())
+    }
+    assert PALETTE <= named
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_every_token_but_the_status_colours_is_in_the_palette(theme):
+    outside = {name: colour for name, colour in THEMES[theme].items() if colour not in PALETTE and name not in STATUS}
+    assert outside == {}
+
+
+def test_primary_is_the_logos_green_in_each_theme():
+    assert THEMES["light"]["primary"] == "#0b7048"
+    assert THEMES["dark"]["primary"] == "#19c37d"
+
+
+def hue(colour):
+    red, green, blue = (int(colour[index : index + 2], 16) / 255 for index in (1, 3, 5))
+    return colorsys.rgb_to_hls(red, green, blue)[0] * 360
+
+
+@pytest.mark.parametrize("theme", THEMES)
+def test_good_is_a_different_hue_from_primary(theme):
+    """A state that is on must not be mistaken for a primary button or a link."""
+    gap = abs(hue(THEMES[theme]["good"]) - hue(THEMES[theme]["primary"]))
+    assert min(gap, 360 - gap) >= 60
