@@ -7,6 +7,13 @@ set -euo pipefail
   cargo fmt --all --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
   cargo test --workspace --locked
+  # The example plugin and the one the tests drive are a workspace of their own, built for
+  # WebAssembly. The tests above build them.
+  (
+    cd plugins
+    cargo fmt --all --check
+    cargo clippy --locked --release --target wasm32-wasip2 -- -D warnings
+  )
   # Every dependency's licence is one server/deny.toml allows (IOF-55).
   cargo deny --locked check licenses
   # Each package would publish to crates.io as scripts/publish-crates.sh publishes it,

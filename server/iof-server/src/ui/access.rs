@@ -1,9 +1,9 @@
 //! The pages for roles, teams, flag owners and the access of keys and people
-//! (IOF-171 to IOF-179). See "In the web UI" in `design/roles/v1.5.md`. Their forms post
+//! (IOF-171 to IOF-179). See "In the web UI" in `design/roles/v1.6.md`. Their forms post
 //! to `/ui/change`; see `forms`.
 
 use axum::Router;
-use axum::extract::State;
+use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::Response;
 use axum::routing::{get, post};
@@ -18,7 +18,11 @@ pub(super) fn routes() -> Router<Ui> {
         .route("/ui/roles", get(roles_page))
         .route("/ui/teams", get(teams_page))
         .route("/ui/access", get(access_page))
-        .route("/ui/change", post(forms::change))
+        // It also confirms a plugin's file, which only `max_body_bytes` bounds.
+        .route(
+            "/ui/change",
+            post(forms::change).layer(DefaultBodyLimit::disable()),
+        )
 }
 
 fn text(value: &Value) -> &str {

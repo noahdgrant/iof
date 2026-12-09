@@ -90,7 +90,7 @@ POST {url}/sign     {"key_id": 2, "bytes": "<base64>"}
                  -> {"signature": "<base64, 64 bytes>"}
 ```
 
-The signature is raw ECDSA P-256 over those bytes, with SHA-256. IoF requires an `https` URL, and refuses a credential file others can read. The [server design](../../design/server/v1.8.md) is the contract.
+The signature is raw ECDSA P-256 over those bytes, with SHA-256. IoF requires an `https` URL, and refuses a credential file others can read. The [server design](../../design/server/v1.9.md) is the contract.
 
 Know what this buys. A thief of the IoF host gets no copy of the key. But while they hold the host and the credential, they can ask your service to sign. The service sees every payload it is asked to sign, so it can log them or apply rules of its own.
 
@@ -122,7 +122,7 @@ That key sets and retries `new-filter` for the `beta` group and its devices. It 
 this needs the permission flags.kill, and the key "ci" has the role "rollout"
 ```
 
-Nobody gives out a permission they don't hold. The [roles design](../../design/roles/v1.5.md) lists every permission, and what each limit does on each route.
+Nobody gives out a permission they don't hold. The [roles design](../../design/roles/v1.6.md) lists every permission, and what each limit does on each route.
 
 ## What signing doesn't do
 
@@ -136,9 +136,9 @@ Nobody gives out a permission they don't hold. The [roles design](../../design/r
 Each design says what it defends against and who it trusts:
 
 - [Protocol security](../../design/protocol/v1.2.md#security): the signature, the keys and the path to the device.
-- [Server security](../../design/server/v1.8.md#security): the signing key and API keys.
+- [Server security](../../design/server/v1.9.md#security): the signing key and API keys.
 - [Agent security](../../design/agent/v1.4.md#security): bytes from the network, and what is kept in flash.
-- [Roles security](../../design/roles/v1.5.md#security): what a limited key can't reach.
+- [Roles security](../../design/roles/v1.6.md#security): what a limited key can't reach.
 - [Web UI security](../../design/ui/v1.md#security): sign-in and sessions.
 
 To report a vulnerability, follow the [security policy](../../SECURITY.md).

@@ -1,6 +1,6 @@
 //! Decision hooks: HTTP services a project's admins register, which IoF asks to allow or
 //! deny a change that can turn a flag on, before it takes effect (IOF-221 to IOF-224). See
-//! `design/decision-hooks/v1.md`.
+//! `design/decision-hooks/v1.1.md`.
 //!
 //! Which changes are asked about, and what a verdict does to one, is the operator API's.
 //! This holds the registrations and asks the questions.
@@ -606,19 +606,24 @@ fn decision(answer: &[u8]) -> Option<Verdict> {
     if decision.allow {
         return Some(Verdict::Allowed);
     }
-    // The reason is shown in terminals and pages, so it keeps no control character.
-    let reason: String = decision
-        .reason
-        .unwrap_or_default()
+    Some(Verdict::Denied(reason(
+        &decision.reason.unwrap_or_default(),
+    )))
+}
+
+/// A denial's reason as it is shown and kept. It is shown in terminals and pages, so it
+/// keeps no control character.
+pub(crate) fn reason(given: &str) -> String {
+    let reason: String = given
         .chars()
         .map(|c| if c.is_control() { ' ' } else { c })
         .take(LONGEST_REASON)
         .collect();
-    Some(Verdict::Denied(if reason.trim().is_empty() {
+    if reason.trim().is_empty() {
         "it gave no reason".to_owned()
     } else {
         reason.trim().to_owned()
-    }))
+    }
 }
 
 /// Why a request got no answer. The URL is left out, since it may carry a token.

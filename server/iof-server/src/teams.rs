@@ -1,4 +1,4 @@
-//! Teams and flag owners (IOF-176 to IOF-179). See `design/roles/v1.5.md`, "Flag owners"
+//! Teams and flag owners (IOF-176 to IOF-179). See `design/roles/v1.6.md`, "Flag owners"
 //! and "Teams".
 //!
 //! A flag's owners are keys, people and teams. Every member of an owner team counts as an
@@ -10,13 +10,15 @@ use sqlx::SqliteConnection;
 
 use crate::keys::{Caller, Holder};
 
-/// What an owner or a member is. A team's members are keys and people only.
+/// What an owner or a member is. A team's members are keys and people only; a plugin owns
+/// flags as a key does.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Key,
     Person,
     Team,
+    Plugin,
 }
 
 impl Kind {
@@ -25,6 +27,7 @@ impl Kind {
             Kind::Key => "key",
             Kind::Person => "person",
             Kind::Team => "team",
+            Kind::Plugin => "plugin",
         }
     }
 
@@ -32,12 +35,13 @@ impl Kind {
         match text {
             "key" => Kind::Key,
             "person" => Kind::Person,
+            "plugin" => Kind::Plugin,
             _ => Kind::Team,
         }
     }
 }
 
-/// A key, person or team by its ID.
+/// A key, person, team or plugin by its ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Party {
@@ -149,6 +153,11 @@ async fn exists(
         }
         Kind::Person => "SELECT 'person' FROM people WHERE id = ?1 AND ?2 IS NOT NULL",
         Kind::Team => "SELECT 'team' FROM teams WHERE id = ?1 AND project = ?2",
+        // A plugin acts in the projects it is granted.
+        Kind::Plugin => {
+            "SELECT 'plugin' FROM plugins WHERE id = ?1
+             AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = ?2)"
+        }
     };
     let found: Option<String> = sqlx::query_scalar(query)
         .bind(party.id)
@@ -366,7 +375,7 @@ pub async fn set_members(
     )
     .await?;
     for member in members {
-        if member.kind == Kind::Team {
+        if matches!(member.kind, Kind::Team | Kind::Plugin) {
             return Err(Error::TeamMember);
         }
         exists(connection, project, *member).await?;
@@ -448,6 +457,7 @@ pub async fn owned(
     let kind = match caller.holder {
         Holder::Key => Kind::Key,
         Holder::Person => Kind::Person,
+        Holder::Plugin => Kind::Plugin,
     };
     sqlx::query_scalar(
         "SELECT DISTINCT flag FROM flag_owners
@@ -468,11 +478,12 @@ pub async fn owners(
     project: &str,
 ) -> Result<Vec<(String, Owner)>, sqlx::Error> {
     let rows: Vec<(String, String, i64, String)> = sqlx::query_as(
-        "SELECT o.flag, o.kind, o.owner_id, coalesce(k.name, p.name, t.name, '')
+        "SELECT o.flag, o.kind, o.owner_id, coalesce(k.name, p.name, t.name, g.name, '')
          FROM flag_owners o
          LEFT JOIN api_keys k ON o.kind = 'key' AND k.id = o.owner_id
          LEFT JOIN people p ON o.kind = 'person' AND p.id = o.owner_id
          LEFT JOIN teams t ON o.kind = 'team' AND t.id = o.owner_id
+         LEFT JOIN plugins g ON o.kind = 'plugin' AND g.id = o.owner_id
          WHERE o.project = ?
          ORDER BY o.kind, o.owner_id",
     )

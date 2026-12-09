@@ -341,7 +341,21 @@ async fn states_the_design_does_not_allow_are_refused() {
         (
             "INSERT INTO change_log (at, key_name, action, detail, by_kind) \
              VALUES (1, 'k', 'a', '{}', 'robot')",
-            "by_kind IN ('key', 'person')",
+            "by_kind IN ('key', 'person', 'plugin', 'configuration')",
+        ),
+        (
+            "INSERT INTO plugins (name, component, sha256, description, memory_bytes, call_timeout_ms, installed_at) \
+             VALUES ('p', x'00', 'a', '{}', 0, 1, 1)",
+            "memory_bytes > 0",
+        ),
+        (
+            "INSERT INTO plugins (name, component, sha256, description, memory_bytes, call_timeout_ms, installed_at) \
+             VALUES ('p', x'00', 'a', '{}', 1, 0, 1)",
+            "call_timeout_ms > 0",
+        ),
+        (
+            "INSERT INTO plugin_timers (plugin, name, due_at) VALUES (9, 't', 1)",
+            "FOREIGN KEY constraint failed",
         ),
         ("INSERT INTO meta VALUES (2, 0)", "id = 1"),
         (

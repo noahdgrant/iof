@@ -1,9 +1,12 @@
 //! The forms of the pages, and the changes they post to `/ui/change` with an `action`: a
 //! new flag, and changes to groups, devices, roles, teams, flag owners, keys, the access of
-//! keys and people, webhooks and decision hooks. The first post is answered with a page that says what the change does; only the
-//! second, with `confirmed=yes`, makes the API call. A page offers a form by the person's
+//! keys and people, webhooks, decision hooks and plugins. The first post is answered with a
+//! page that says what the change does; only the second, with `confirmed=yes`, makes the
+//! API call. A page offers a form by the person's
 //! access, and the API checks the change again. A change to a flag that already exists is
 //! posted to the flag's own path, which also counts the devices it reaches.
+
+use std::collections::BTreeMap;
 
 use axum::extract::{Form, State};
 use axum::http::{HeaderMap, Method, StatusCode, Uri};
@@ -89,6 +92,16 @@ fn named(values: &[&str]) -> String {
     } else {
         values.join(", ")
     }
+}
+
+/// A plugin's two limits as typed. Neither has a default.
+fn plugin_limits(memory: &str, timeout: &str) -> Result<(u64, u64), String> {
+    let whole =
+        |text: &str, what: &str| text.trim().parse().map_err(|_| format!("give the {what}"));
+    Ok((
+        whole(memory, "memory limit in whole bytes")?,
+        whole(timeout, "time limit of a call in whole milliseconds")?,
+    ))
 }
 
 fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
@@ -565,6 +578,128 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
                 "/ui/decision-hooks",
             )
         }
+        "plugin-install" => {
+            let name = required("name")?;
+            let limits = plugin_limits(one("memory_bytes"), one("call_timeout_ms"))?;
+            planned(
+                Method::POST,
+                "/v1/plugins".to_owned(),
+                Some(json!({
+                    "name": name,
+                    "component": one("component"),
+                    "memory_bytes": limits.0,
+                    "call_timeout_ms": limits.1,
+                })),
+                format!(
+                    "Install the plugin {name}, with {} bytes of memory and {} ms for each call. \
+                     It is off and granted nothing until you turn it on and grant it.",
+                    limits.0, limits.1
+                ),
+                &format!("/ui/plugins/{}", segment(name)),
+            )
+        }
+        "plugin-limits" => {
+            let name = required("name")?;
+            let limits = plugin_limits(one("memory_bytes"), one("call_timeout_ms"))?;
+            planned(
+                Method::PUT,
+                format!("/v1/plugins/{}/limits", segment(name)),
+                Some(json!({"memory_bytes": limits.0, "call_timeout_ms": limits.1})),
+                format!(
+                    "Hold the plugin {name} to {} bytes of memory and {} ms for each call. A \
+                     failed plugin runs again.",
+                    limits.0, limits.1
+                ),
+                &format!("/ui/plugins/{}", segment(name)),
+            )
+        }
+        "plugin-enable" => {
+            let name = required("name")?;
+            let enabled = one("enabled") == "yes";
+            let words = if enabled {
+                format!("Turn on the plugin {name}. It then does what it is granted.")
+            } else {
+                format!("Turn off the plugin {name}. It stops, and is no longer a decision hook.")
+            };
+            planned(
+                Method::PUT,
+                format!("/v1/plugins/{}/enabled", segment(name)),
+                Some(json!({"enabled": enabled})),
+                words,
+                &format!("/ui/plugins/{}", segment(name)),
+            )
+        }
+        "plugin-settings" => {
+            let name = required("name")?;
+            // A setting left empty is not set. A browser ends a line with two characters.
+            let settings: BTreeMap<&str, String> = fields
+                .iter()
+                .filter_map(|(key, value)| Some((key.strip_prefix("setting:")?, value)))
+                .filter(|(_, value)| !value.is_empty())
+                .map(|(key, value)| (key, value.replace("\r\n", "\n")))
+                .collect();
+            let named = settings.keys().copied().collect::<Vec<_>>().join(", ");
+            let words = if named.is_empty() {
+                format!("Give the plugin {name} no settings.")
+            } else {
+                format!("Give the plugin {name} these settings, and no others: {named}.")
+            };
+            planned(
+                Method::PUT,
+                format!("/v1/plugins/{}/settings", segment(name)),
+                Some(json!({"settings": settings})),
+                words,
+                &format!("/ui/plugins/{}", segment(name)),
+            )
+        }
+        "plugin-grant" => {
+            let name = required("name")?;
+            let words = |name| -> Vec<&str> {
+                lines(name)
+                    .into_iter()
+                    .map(str::trim)
+                    .filter(|line| !line.is_empty())
+                    .collect()
+            };
+            let (projects, groups, hosts) = (words("projects"), words("groups"), words("hosts"));
+            let events: Vec<&str> = all("event").collect();
+            let storage = optional("storage_bytes")
+                .map(|bytes| {
+                    bytes
+                        .parse::<u64>()
+                        .map_err(|_| "give the storage in whole bytes".to_owned())
+                })
+                .transpose()?;
+            let hook = optional("hook").map(|rule| json!({"on_no_answer": rule}));
+            let body = json!({
+                "projects": projects,
+                "role": optional("role"),
+                "groups": (!groups.is_empty()).then_some(&groups),
+                "own_flags": one("own_flags") == "yes",
+                "events": events,
+                "storage_bytes": storage,
+                "clock": one("clock") == "yes",
+                "hosts": hosts,
+                "decision_hook": hook,
+            });
+            planned(
+                Method::PUT,
+                format!("/v1/plugins/{}/grant", segment(name)),
+                Some(body.clone()),
+                format!("Grant the plugin {name} exactly this, and nothing else: {body}"),
+                &format!("/ui/plugins/{}", segment(name)),
+            )
+        }
+        "plugin-remove" => {
+            let name = required("name")?;
+            planned(
+                Method::DELETE,
+                format!("/v1/plugins/{}", segment(name)),
+                None,
+                format!("Remove the plugin {name}, with its grant, settings and storage."),
+                "/ui/plugins",
+            )
+        }
         _ => Err("this form asks for no change IoF knows".to_owned()),
     }
 }
@@ -586,17 +721,13 @@ pub(super) async fn change(
             .map_or("", |(_, value)| value.as_str())
     };
     if field("csrf") != session.csrf() {
-        return problem(
-            StatusCode::FORBIDDEN,
-            Some(&session),
-            "this form did not come from this server's page; go back and try again",
-        );
+        return not_of_this_server(&session);
     }
-    let planned = match plan(&fields) {
-        Ok(planned) => planned,
-        Err(message) => return problem(StatusCode::BAD_REQUEST, Some(&session), &message),
-    };
     if field("confirmed") == "yes" {
+        let planned = match plan(&fields) {
+            Ok(planned) => planned,
+            Err(message) => return problem(StatusCode::BAD_REQUEST, Some(&session), &message),
+        };
         return match ui
             .call(&session, planned.method, &planned.path, planned.body)
             .await
@@ -608,6 +739,22 @@ pub(super) async fn change(
             Err((status, message)) => problem(status, Some(&session), &message),
         };
     }
+    confirm(&session, &fields)
+}
+
+/// The page that says what the change `fields` asks for does, and posts it again as
+/// confirmed.
+pub(super) fn confirm(session: &Session, fields: &[(String, String)]) -> Response {
+    if !fields
+        .iter()
+        .any(|(name, value)| name == "csrf" && *value == session.csrf())
+    {
+        return not_of_this_server(session);
+    }
+    let planned = match plan(fields) {
+        Ok(planned) => planned,
+        Err(message) => return problem(StatusCode::BAD_REQUEST, Some(session), &message),
+    };
     let hidden: String = fields
         .iter()
         .map(|(name, value)| {
@@ -622,12 +769,20 @@ pub(super) async fn change(
         "{}<p>{}</p><form method=\"post\" action=\"{}\">{hidden}\
          <input type=\"hidden\" name=\"confirmed\" value=\"yes\">\
          <button>Confirm</button> <a href=\"{}\">Cancel</a></form>",
-        in_words(&session),
+        in_words(session),
         escape(&planned.words),
         session.href("/ui/change"),
         session.href(&planned.back)
     );
-    page(StatusCode::OK, "Confirm the change", Some(&session), &body)
+    page(StatusCode::OK, "Confirm the change", Some(session), &body)
+}
+
+fn not_of_this_server(session: &Session) -> Response {
+    problem(
+        StatusCode::FORBIDDEN,
+        Some(session),
+        "this form did not come from this server's page; go back and try again",
+    )
 }
 
 /// The one page that shows a new key: IoF keeps only its fingerprint.

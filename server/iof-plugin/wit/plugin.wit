@@ -1,0 +1,125 @@
+// The IoF plugin interface, version 0.1.0 (IOF-196). A plugin is a WebAssembly component
+// of the world `plugin`. See docs/plugins.md and design/plugins/v1.md.
+//
+// The server makes a new instance for each call it makes, so nothing a plugin keeps in
+// memory lasts to the next: what must last goes in its storage.
+
+package iof:plugin@0.1.0;
+
+/// What the server offers a plugin. Each function is held to the plugin's grant, and one
+/// the grant does not cover answers `not-granted`.
+interface host {
+    /// The operator API's answer to a call: its status and its body.
+    record response {
+        status: u16,
+        body: string,
+    }
+
+    record http-request {
+        method: string,
+        url: string,
+        headers: list<tuple<string, string>>,
+        body: option<list<u8>>,
+    }
+
+    record http-response {
+        status: u16,
+        headers: list<tuple<string, string>>,
+        body: list<u8>,
+    }
+
+    variant error {
+        /// The grant does not allow it.
+        not-granted(string),
+        /// It was allowed and did not work.
+        failed(string),
+    }
+
+    /// Calls an operation of the operator API in `project`, with the plugin's role and
+    /// limits there. `path` starts `/v1/`, and `body` is JSON.
+    call: func(project: string, method: string, path: string, body: option<string>) -> result<response, error>;
+
+    /// The projects the plugin is granted.
+    projects: func() -> list<string>;
+
+    /// The settings an install admin gave the plugin, as name and value.
+    settings: func() -> list<tuple<string, string>>;
+
+    /// Writes a line to the server's log.
+    log: func(message: string);
+
+    /// Tells `project`'s webhooks and the plugins that receive `plugin` events of the
+    /// event `plugin.<plugin's name>.<event>`. `data` is JSON.
+    emit: func(project: string, event: string, data: string) -> result<_, error>;
+
+    /// The plugin's own storage.
+    storage-get: func(key: string) -> result<option<list<u8>>, error>;
+    storage-set: func(key: string, value: list<u8>) -> result<_, error>;
+    storage-delete: func(key: string) -> result<_, error>;
+    storage-keys: func() -> result<list<string>, error>;
+
+    /// The time in Unix milliseconds.
+    now: func() -> result<u64, error>;
+
+    /// Has `on-timer` called with `name` once `after-ms` have passed. A timer of the same
+    /// name is replaced.
+    set-timer: func(name: string, after-ms: u64) -> result<_, error>;
+    cancel-timer: func(name: string) -> result<_, error>;
+
+    /// Makes an HTTP request to a host the grant names. A redirect is not followed.
+    fetch: func(request: http-request) -> result<http-response, error>;
+}
+
+world plugin {
+    import host;
+
+    enum setting-kind {
+        text,
+        number,
+        boolean,
+    }
+
+    /// One setting an install admin can give the plugin.
+    record setting {
+        name: string,
+        description: string,
+        kind: setting-kind,
+    }
+
+    record description {
+        summary: string,
+        settings: list<setting>,
+    }
+
+    /// One line of what the plugin says about itself, such as `last event`.
+    record status-line {
+        label: string,
+        value: string,
+    }
+
+    variant decision {
+        allow,
+        /// Refuses the change, for this reason.
+        deny(string),
+    }
+
+    /// What the plugin is. Called when it is installed, with nothing granted.
+    export describe: func() -> description;
+
+    /// Called once each time the plugin is turned on, and after its grant, limits or
+    /// settings change. An error stops the plugin, as it does from the two below.
+    export start: func() -> result<_, string>;
+
+    /// One event the plugin is granted, as the JSON a webhook is sent.
+    export on-event: func(event: string) -> result<_, string>;
+
+    /// A timer the plugin set is due.
+    export on-timer: func(name: string) -> result<_, string>;
+
+    /// Asked of a plugin granted as a decision hook, before a change that can turn a flag
+    /// on takes effect. `question` is the JSON a decision hook is sent. It may only read.
+    export decide: func(question: string) -> result<decision, string>;
+
+    /// What to show of the plugin. Asked after `start`, `on-event` and `on-timer`.
+    export status: func() -> list<status-line>;
+}

@@ -5,7 +5,7 @@
 //! Every route needs a live operator key as a bearer token. A missing, unknown or revoked
 //! key gets 401 and a connector key gets 403 (IOF-120). The web UI calls the same routes in
 //! this process as the person signed in (`router_as`), with no key. Each route then checks the
-//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.5.md`
+//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.6.md`
 //! says, and refuses with 403 and what it needed (IOF-162). Each change runs in one transaction with its entry in the
 //! change log, which names the key and the time (IOF-42). Errors are
 //! `{"error": "<sentence>"}`.
@@ -16,7 +16,7 @@
 //! `design/projects/v1.md`.
 //!
 //! A change to a flag that can turn it on is first put to the project's decision hooks,
-//! which may refuse it (IOF-221). See `design/decision-hooks/v1.md`.
+//! which may refuse it (IOF-221). See `design/decision-hooks/v1.1.md`.
 //!
 //! A change to a flag also queues its webhook event in the change's own transaction, and
 //! nothing here sends it (IOF-216). See `design/webhooks/v1.md`.
@@ -38,6 +38,7 @@ use sqlx::{Sqlite, SqlitePool, Transaction};
 use crate::decision_hooks::{self, Change};
 use crate::keys::{self, Caller, Kind};
 use crate::people;
+use crate::plugins::{Options, Plugins};
 use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text};
 use crate::resolve::{self, Level, Resolution, Version};
 use crate::roles::{self, Access, Permission, Role};
@@ -49,6 +50,7 @@ mod hooks;
 use hooks::{Needs, Proposed, Reach};
 mod install;
 mod ownership;
+mod plugins;
 mod webhooks;
 
 /// The request header that names the project a call acts in.
@@ -81,6 +83,7 @@ struct Api {
     /// The session token of the person the web UI calls as, to see that it is still live
     /// after a wait. `None` for the routes a key calls.
     session: Option<Arc<str>>,
+    plugins: Plugins,
 }
 
 /// The operator API's routes, each behind the operator key check. `mapped_roles` is the
@@ -116,17 +119,21 @@ pub(crate) fn router_with(
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
     webhooks: Option<Registration>,
-    hooks: decision_hooks::Settings,
+    decision_hooks: decision_hooks::Settings,
 ) -> Router {
-    let api = Api {
-        pool,
+    let options = Options {
         restore_on_lift,
-        clock,
-        mapped_roles: mapped_roles.into(),
+        mapped_roles,
         webhooks,
-        hooks,
-        session: None,
+        decision_hooks,
     };
+    router_hosting(&Plugins::new(pool, clock, options))
+}
+
+/// As [`router`], on the database, clock and options of the plugin host `plugins`, which
+/// these routes manage and whose decision hooks they ask.
+pub fn router_hosting(plugins: &Plugins) -> Router {
+    let api = Api::of(plugins, None);
     routes()
         .route_layer(middleware::from_fn_with_state(api.clone(), operator))
         .with_state(api)
@@ -143,34 +150,25 @@ pub fn router_as(
     mapped_roles: Vec<(String, Role)>,
     caller: Caller,
 ) -> Router {
-    let webhooks = Some(Registration { allow_http: false });
-    let hooks = decision_hooks::Settings::default();
-    let settings = (webhooks, hooks);
-    let person = (caller, None);
-    router_as_with(pool, restore_on_lift, clock, mapped_roles, person, settings)
+    let options = Options {
+        restore_on_lift,
+        mapped_roles,
+        ..Options::default()
+    };
+    router_as_hosting(&Plugins::new(pool, clock, options), caller, None)
 }
 
-/// As [`router_as`], with the person's session token and what may be registered as a
-/// webhook and as a decision hook. Without the token, a change that a hook is asked about
-/// is refused, since the session can't be seen to still be live.
-pub(crate) fn router_as_with(
-    pool: SqlitePool,
-    restore_on_lift: bool,
-    clock: Clock,
-    mapped_roles: Vec<(String, Role)>,
-    (caller, session): (Caller, Option<&str>),
-    (webhooks, hooks): (Option<Registration>, decision_hooks::Settings),
+/// As [`router_as`], on a plugin host, with the person's session token. Without the token,
+/// a person's change that a hook is asked about is refused, since the session can't be seen
+/// to still be live. A plugin's own operations are served by these routes too.
+pub(crate) fn router_as_hosting(
+    plugins: &Plugins,
+    caller: Caller,
+    session: Option<&str>,
 ) -> Router {
-    let api = Api {
-        pool,
-        restore_on_lift,
-        clock,
-        mapped_roles: mapped_roles.into(),
-        webhooks,
-        hooks,
-        session: session.map(Arc::from),
-    };
-    routes().layer(Extension(caller)).with_state(api)
+    routes()
+        .layer(Extension(caller))
+        .with_state(Api::of(plugins, session))
 }
 
 fn routes() -> Router<Api> {
@@ -203,6 +201,7 @@ fn routes() -> Router<Api> {
         .merge(install::routes())
         .merge(webhooks::routes())
         .merge(hooks::routes())
+        .merge(plugins::routes())
 }
 
 /// What a route answers when it cannot do what was asked.
@@ -289,7 +288,10 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
         .unwrap_or("")
         .to_owned();
     let path = request.uri().path();
-    let of_the_install = path == "/v1/projects" || path.starts_with("/v1/install/");
+    let of_the_install = path == "/v1/projects"
+        || path == "/v1/plugins"
+        || path.starts_with("/v1/plugins/")
+        || path.starts_with("/v1/install/");
     let project = match request.headers().get(PROJECT_HEADER) {
         Some(value) if !of_the_install => match value.to_str() {
             Ok(project) => Some(project.to_owned()),
@@ -329,6 +331,20 @@ async fn operator(State(api): State<Api>, mut request: Request, next: Next) -> R
 }
 
 impl Api {
+    fn of(plugins: &Plugins, session: Option<&str>) -> Self {
+        let options = plugins.options();
+        Self {
+            pool: plugins.pool().clone(),
+            restore_on_lift: options.restore_on_lift,
+            clock: plugins.clock().clone(),
+            mapped_roles: options.mapped_roles.clone().into(),
+            webhooks: options.webhooks,
+            hooks: options.decision_hooks,
+            session: session.map(Arc::from),
+            plugins: plugins.clone(),
+        }
+    }
+
     async fn begin(&self) -> Result<Transaction<'static, Sqlite>, Error> {
         Ok(self.pool.begin().await?)
     }
@@ -511,6 +527,7 @@ async fn create_flag(
         kind: match caller.holder {
             keys::Holder::Key => teams::Kind::Key,
             keys::Holder::Person => teams::Kind::Person,
+            keys::Holder::Plugin => teams::Kind::Plugin,
         },
         id: caller.id,
     };

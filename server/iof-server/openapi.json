@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Projects, flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects/v1.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles/v1.5.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
+    "description": "Projects, flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, plugins and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects/v1.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles/v1.5.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
   },
   "security": [
     {
@@ -2285,7 +2285,8 @@
               "enum": [
                 "key",
                 "person",
-                "team"
+                "team",
+                "plugin"
               ]
             }
           },
@@ -2370,7 +2371,8 @@
               "enum": [
                 "key",
                 "person",
-                "team"
+                "team",
+                "plugin"
               ]
             }
           },
@@ -2989,7 +2991,7 @@
       "get": {
         "operationId": "installChangeLog",
         "summary": "Every change to the install, oldest first, as an install admin",
-        "description": "Projects created, install admin keys created and revoked, and who was made or stopped being an install admin. The IoF-Project header is ignored.",
+        "description": "Projects created, install admin keys created and revoked, who was made or stopped being an install admin, and plugins installed, changed and removed. The IoF-Project header is ignored.",
         "responses": {
           "200": {
             "description": "The log",
@@ -4060,7 +4062,7 @@
       "post": {
         "operationId": "createDecisionHook",
         "summary": "Register a decision hook; the answer holds its signing secret, this once",
-        "description": "IoF asks each of the project's hooks before a change that can turn a flag on takes effect: see design/decision-hooks/v1.md.",
+        "description": "IoF asks each of the project's hooks before a change that can turn a flag on takes effect: see design/decision-hooks/v1.1.md.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -4267,6 +4269,547 @@
           },
           "403": {
             "description": "The caller is not an admin of the project, is limited to groups, or holds a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins": {
+      "get": {
+        "operationId": "listPlugins",
+        "summary": "List the installed plugins, as an install admin",
+        "description": "The IoF-Project header is ignored.",
+        "responses": {
+          "200": {
+            "description": "The plugins, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "plugins"
+                  ],
+                  "properties": {
+                    "plugins": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Plugin"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "installPlugin",
+        "summary": "Install a plugin, off and granted nothing, as an install admin",
+        "description": "The body is held to the server's max_body_bytes: see docs/plugins.md. The IoF-Project header is ignored.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPlugin"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new plugin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed, a limit is 0, or the server can't run the component",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A plugin with that name is installed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/{name}": {
+      "get": {
+        "operationId": "showPlugin",
+        "summary": "Show one plugin with its grant, settings and status",
+        "description": "The IoF-Project header is ignored.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The plugin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No plugin has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "removePlugin",
+        "summary": "Remove a plugin with its storage",
+        "description": "The IoF-Project header is ignored.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No plugin has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/{name}/enabled": {
+      "put": {
+        "operationId": "setPluginEnabled",
+        "summary": "Turn a plugin on or off",
+        "description": "Turning it on, again too, forgets a failure. Turning it off drops its waiting events and timers. The IoF-Project header is ignored.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "enabled"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "enabled": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body is malformed, or a decision hook's time limit is not under the request timeout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No plugin has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/{name}/grant": {
+      "put": {
+        "operationId": "setPluginGrant",
+        "summary": "Replace what a plugin is granted",
+        "description": "The IoF-Project header is ignored.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginGrant"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body is malformed, or it grants something the install does not have",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No plugin has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/{name}/limits": {
+      "put": {
+        "operationId": "setPluginLimits",
+        "summary": "Set a plugin's memory and processing limits",
+        "description": "The IoF-Project header is ignored.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginLimits"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body is malformed, or a limit can't be used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No plugin has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/plugins/{name}/settings": {
+      "put": {
+        "operationId": "setPluginSettings",
+        "summary": "Replace a plugin's settings",
+        "description": "The IoF-Project header is ignored.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "settings"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "settings": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body is malformed, or a setting is not one the plugin describes or its value does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No plugin has that name",
             "content": {
               "application/json": {
                 "schema": {
@@ -4682,16 +5225,18 @@
           },
           "by": {
             "type": "string",
-            "description": "The name of the key or person that made the change"
+            "description": "The name of the key, person or plugin that made the change; configuration for one the server's configuration file made"
           },
           "by_kind": {
             "enum": [
               "key",
-              "person"
+              "person",
+              "plugin",
+              "configuration"
             ]
           },
           "by_id": {
-            "description": "The key's or person's ID; null in entries made before roles",
+            "description": "The key's, person's or plugin's ID, 0 for the configuration file; null in entries made before roles",
             "oneOf": [
               {
                 "type": "integer"
@@ -4734,7 +5279,9 @@
               "delete_field",
               "set_device_fields",
               "set_flag_fields",
-              "set_group_match"
+              "set_group_match",
+              "add_plugin_hook",
+              "remove_plugin_hook"
             ]
           },
           "detail": {
@@ -5122,7 +5669,8 @@
             "enum": [
               "key",
               "person",
-              "team"
+              "team",
+              "plugin"
             ]
           },
           "id": {
@@ -5553,6 +6101,284 @@
           "secret": {
             "type": "string",
             "description": "The key questions are signed with, as whsec_<base64>. Shown only here"
+          }
+        }
+      },
+      "PluginGrant": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Everything a plugin may do. What is left out is not granted.",
+        "properties": {
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The projects it acts in"
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Role"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Its role in each of them; without one it calls no operation"
+          },
+          "groups": {
+            "oneOf": [
+              {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "minItems": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The groups it is limited to; null for every device"
+          },
+          "own_flags": {
+            "type": "boolean",
+            "description": "Limited to the flags it owns"
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EventType"
+            },
+            "description": "The events it receives"
+          },
+          "storage_bytes": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The size of its storage; null for none"
+          },
+          "clock": {
+            "type": "boolean",
+            "description": "A clock and timers"
+          },
+          "hosts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The hosts it may send HTTP requests to, as host or host:port"
+          },
+          "decision_hook": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "on_no_answer"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "on_no_answer": {
+                    "enum": [
+                      "allow",
+                      "deny"
+                    ],
+                    "description": "What happens to a change while the plugin has failed. No default."
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Asked before a change in its projects that can turn a flag on"
+          }
+        }
+      },
+      "PluginLimits": {
+        "type": "object",
+        "required": [
+          "memory_bytes",
+          "call_timeout_ms"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "memory_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The most memory one call of the plugin holds. No default."
+          },
+          "call_timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The longest one call runs, not counting what its operations wait for. No default."
+          }
+        }
+      },
+      "NewPlugin": {
+        "type": "object",
+        "required": [
+          "name",
+          "component",
+          "memory_bytes",
+          "call_timeout_ms"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "component": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "description": "The WebAssembly component"
+          },
+          "memory_bytes": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The most memory one call of the plugin holds. No default."
+          },
+          "call_timeout_ms": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The longest one call runs, not counting what its operations wait for. No default."
+          }
+        }
+      },
+      "Plugin": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "sha256",
+          "summary",
+          "enabled",
+          "state",
+          "failure",
+          "memory_bytes",
+          "call_timeout_ms",
+          "grant",
+          "settings_schema",
+          "settings",
+          "status",
+          "installed_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "Of the component, in hex"
+          },
+          "summary": {
+            "type": "string",
+            "description": "As the plugin describes itself"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "state": {
+            "enum": [
+              "off",
+              "running",
+              "failed"
+            ]
+          },
+          "failure": {
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "reason",
+                  "at"
+                ],
+                "properties": {
+                  "reason": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "$ref": "#/components/schemas/Time"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "memory_bytes": {
+            "type": "integer"
+          },
+          "call_timeout_ms": {
+            "type": "integer"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/PluginGrant"
+          },
+          "settings_schema": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "description",
+                "kind"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "kind": {
+                  "enum": [
+                    "text",
+                    "number",
+                    "boolean"
+                  ]
+                }
+              }
+            }
+          },
+          "settings": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "label",
+                "value"
+              ],
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "value": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "installed_at": {
+            "$ref": "#/components/schemas/Time"
           }
         }
       }

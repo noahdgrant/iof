@@ -1,14 +1,16 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
 //! the operator API, and makes each call through the `iof-client` crate, so the command,
-//! the crate and the API can't drift: see "Operator API" in `design/server/v1.8.md` and
+//! the crate and the API can't drift: see "Operator API" in `design/server/v1.9.md` and
 //! `design/rust/v1.md`. What a command prints is the route's answer, described by the
 //! server's OpenAPI document (`iof api show`). `iof mcp` is the exception: it serves those
 //! routes to an AI agent as MCP tools (`design/mcp/v1.md`).
 
-use clap::{Parser, Subcommand, ValueEnum};
+use std::path::PathBuf;
+
+use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
-    Access, Client, FieldTarget, Fields, FirmwareLimit, Limits, OnNoAnswer, Party, Scope, Setting,
-    TeamLink,
+    Access, Client, FieldTarget, Fields, FirmwareLimit, Limits, OnNoAnswer, Party, PluginGrant,
+    PluginHook, Scope, Setting, TeamLink,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -90,6 +92,9 @@ pub enum Noun {
     /// Register, change and remove the services asked before a change takes effect
     #[command(subcommand, name = "decision-hook")]
     DecisionHook(DecisionHookVerb),
+    /// Install, grant, turn on and off and remove plugins, as an install admin
+    #[command(subcommand)]
+    Plugin(PluginVerb),
     /// Read the project's change log
     #[command(subcommand, name = "change-log")]
     ChangeLog(ChangeLogVerb),
@@ -259,6 +264,7 @@ pub enum OwnerKind {
     Key,
     Person,
     Team,
+    Plugin,
 }
 
 impl OwnerKind {
@@ -267,6 +273,7 @@ impl OwnerKind {
             OwnerKind::Key => iof_client::PartyKind::Key,
             OwnerKind::Person => iof_client::PartyKind::Person,
             OwnerKind::Team => iof_client::PartyKind::Team,
+            OwnerKind::Plugin => iof_client::PartyKind::Plugin,
         };
         Party { kind, id }
     }
@@ -579,6 +586,123 @@ impl From<NoAnswer> for OnNoAnswer {
             NoAnswer::Deny => OnNoAnswer::Deny,
         }
     }
+}
+
+#[derive(Subcommand)]
+pub enum PluginVerb {
+    /// List every installed plugin with its state, grant, settings and status
+    #[command(after_help = "Example:\n  iof plugin list")]
+    List,
+    /// Show one plugin: its state and why it failed, grant, limits, settings and status
+    #[command(after_help = "Example:\n  iof plugin show watch")]
+    Show { name: String },
+    /// Install a plugin from its WebAssembly component file, off and granted nothing
+    #[command(after_help = "Example:\n  iof plugin install watch watch.wasm 33554432 2000")]
+    Install {
+        name: String,
+        file: PathBuf,
+        /// The most memory one call of the plugin holds, in bytes
+        memory_bytes: u64,
+        /// The longest one call runs, in milliseconds
+        call_timeout_ms: u64,
+    },
+    /// Remove a plugin with its grant, settings and storage
+    #[command(after_help = "Example:\n  iof plugin remove watch --yes")]
+    Remove {
+        name: String,
+        /// Confirm the removal
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Turn a plugin on. A failed one runs again
+    #[command(after_help = "Example:\n  iof plugin enable watch")]
+    Enable { name: String },
+    /// Turn a plugin off. It stops, and is no longer a decision hook
+    #[command(after_help = "Example:\n  iof plugin disable watch")]
+    Disable { name: String },
+    /// Replace all that a plugin is granted. What no option names is not granted
+    #[command(
+        after_help = "Example:\n  iof plugin grant watch --in-project default --role operator \
+                      --event flag.killed --storage-bytes 65536"
+    )]
+    Grant {
+        name: String,
+        #[command(flatten)]
+        grant: GrantOptions,
+    },
+    /// Set a plugin's memory limit and the time limit of each of its calls
+    #[command(after_help = "Example:\n  iof plugin limit watch 33554432 2000")]
+    Limit {
+        name: String,
+        /// The most memory one call of the plugin holds, in bytes
+        memory_bytes: u64,
+        /// The longest one call runs, in milliseconds
+        call_timeout_ms: u64,
+    },
+    /// Replace a plugin's settings. One not named is not set
+    #[command(after_help = "Example:\n  iof plugin set watch group=beta freeze=false")]
+    Set {
+        name: String,
+        /// Each as NAME=VALUE, of the settings `iof plugin show` lists
+        #[arg(value_parser = pair)]
+        settings: Vec<(String, String)>,
+    },
+}
+
+#[derive(Args)]
+pub struct GrantOptions {
+    /// A project it acts in; give once for each
+    #[arg(long = "in-project", value_name = "PROJECT")]
+    pub projects: Vec<String>,
+    /// Its role in each of them; without one it calls no operation
+    #[arg(long)]
+    pub role: Option<String>,
+    /// Limit it to this group; give once for each
+    #[arg(long = "group", value_name = "GROUP")]
+    pub groups: Vec<String>,
+    /// Limit it to the flags it owns
+    #[arg(long)]
+    pub own_flags: bool,
+    /// An event it receives; give once for each
+    #[arg(long = "event", value_name = "EVENT")]
+    pub events: Vec<String>,
+    /// The size of its storage; without it, it has none
+    #[arg(long)]
+    pub storage_bytes: Option<u64>,
+    /// Give it a clock and timers
+    #[arg(long)]
+    pub clock: bool,
+    /// A host it may send HTTP requests to, as HOST or HOST:PORT; give once for each
+    #[arg(long = "host", value_name = "HOST")]
+    pub hosts: Vec<String>,
+    /// Ask it before a change that can turn a flag on, with this for when it has failed
+    #[arg(long)]
+    pub hook: Option<NoAnswer>,
+}
+
+impl From<&GrantOptions> for PluginGrant {
+    fn from(options: &GrantOptions) -> Self {
+        PluginGrant {
+            projects: options.projects.clone(),
+            role: options.role.clone(),
+            groups: (!options.groups.is_empty()).then(|| options.groups.clone()),
+            own_flags: options.own_flags,
+            events: options.events.clone(),
+            storage_bytes: options.storage_bytes,
+            clock: options.clock,
+            hosts: options.hosts.clone(),
+            decision_hook: options.hook.map(|rule| PluginHook {
+                on_no_answer: rule.into(),
+            }),
+        }
+    }
+}
+
+/// `NAME=VALUE` as a setting's name and value.
+fn pair(text: &str) -> Result<(String, String), String> {
+    text.split_once('=')
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .ok_or_else(|| format!("\"{text}\" is not NAME=VALUE"))
 }
 
 #[derive(Subcommand)]
@@ -1018,6 +1142,60 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     format!("removes decision hook {id}, so no change is put to it again"),
                 )?;
                 client.remove_decision_hook(*id).await?;
+                Ok(None)
+            }
+        },
+        Noun::Plugin(verb) => match verb {
+            PluginVerb::List => printed(client.plugins().await?),
+            PluginVerb::Show { name } => printed(client.plugin(name).await?),
+            PluginVerb::Install {
+                name,
+                file,
+                memory_bytes,
+                call_timeout_ms,
+            } => {
+                let component = std::fs::read(file).map_err(|error| {
+                    Error::CannotRun(format!("cannot read {}: {error}", file.display()))
+                })?;
+                printed(
+                    client
+                        .install_plugin(name, &component, *memory_bytes, *call_timeout_ms)
+                        .await?,
+                )
+            }
+            PluginVerb::Remove { name, yes } => {
+                confirmed(
+                    *yes,
+                    format!("removes plugin \"{name}\" with its grant, settings and storage"),
+                )?;
+                client.remove_plugin(name).await?;
+                Ok(None)
+            }
+            PluginVerb::Enable { name } => {
+                client.set_plugin_enabled(name, true).await?;
+                Ok(None)
+            }
+            PluginVerb::Disable { name } => {
+                client.set_plugin_enabled(name, false).await?;
+                Ok(None)
+            }
+            PluginVerb::Grant { name, grant } => {
+                client.set_plugin_grant(name, &grant.into()).await?;
+                Ok(None)
+            }
+            PluginVerb::Limit {
+                name,
+                memory_bytes,
+                call_timeout_ms,
+            } => {
+                client
+                    .set_plugin_limits(name, *memory_bytes, *call_timeout_ms)
+                    .await?;
+                Ok(None)
+            }
+            PluginVerb::Set { name, settings } => {
+                let settings = settings.iter().cloned().collect();
+                client.set_plugin_settings(name, &settings).await?;
                 Ok(None)
             }
         },

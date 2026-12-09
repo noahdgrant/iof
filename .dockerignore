@@ -13,3 +13,4 @@
 !scripts/apt-install.sh
 !server/
 server/target/
+server/plugins/target/

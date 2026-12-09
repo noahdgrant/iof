@@ -32,6 +32,7 @@ use tower_http::timeout::TimeoutLayer;
 use crate::config::{Config, RateLimit, Transport};
 use crate::decision_hooks;
 use crate::keys::{self, Caller, Kind};
+use crate::plugins::{Options, Plugins};
 use crate::roles::Role;
 use crate::sets::{self, CheckInError};
 use crate::signer::{Signer, Signers};
@@ -49,6 +50,7 @@ pub struct App {
     mapped_roles: Vec<(String, Role)>,
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
+    plugins: Option<Plugins>,
 }
 
 impl App {
@@ -60,6 +62,7 @@ impl App {
             mapped_roles: Vec::new(),
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
+            plugins: None,
         }
     }
 
@@ -74,6 +77,14 @@ impl App {
     /// call a hook is `https`.
     pub fn decision_hooks(mut self, settings: decision_hooks::Settings) -> Self {
         self.decision_hooks = settings;
+        self
+    }
+
+    /// The plugin host the operator API manages. Its options then stand in place of
+    /// `webhooks`, `decision_hooks` and `mapped_roles`, and of `routes`' own
+    /// `restore_on_lift`.
+    pub fn plugins(mut self, plugins: Plugins) -> Self {
+        self.plugins = Some(plugins);
         self
     }
 
@@ -95,14 +106,17 @@ impl App {
 /// API's routes and the MCP server take an operator key, so a connector key is refused on
 /// each of them (IOF-120). Lifting a kill follows `restore_on_lift`.
 pub fn routes(app: Arc<App>, restore_on_lift: bool) -> Router {
-    let operator = crate::api::router_with(
-        app.database.clone(),
-        restore_on_lift,
-        Arc::new(crate::api::system_time),
-        app.mapped_roles.clone(),
-        app.webhooks,
-        app.decision_hooks,
-    );
+    let operator = match &app.plugins {
+        Some(plugins) => crate::api::router_hosting(plugins),
+        None => crate::api::router_with(
+            app.database.clone(),
+            restore_on_lift,
+            Arc::new(crate::api::system_time),
+            app.mapped_roles.clone(),
+            app.webhooks,
+            app.decision_hooks,
+        ),
+    };
     Router::new()
         .route(
             "/connector/v1/devices/{device_id}/check-ins",
@@ -364,28 +378,41 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         request_timeout: Some(config.request_timeout),
         ..decision_hooks::Settings::default()
     };
+    let pool = crate::database::pool(&config.database).await?;
+    warn_of_slow_hooks(&pool, config.request_timeout).await?;
+    let mapped_roles: Vec<(String, Role)> = config
+        .oidc
+        .iter()
+        .flat_map(|oidc| &oidc.map)
+        .map(|entry| (entry.project().to_owned(), entry.role.clone()))
+        .collect();
+    let plugins = Plugins::new(
+        pool.clone(),
+        Arc::new(crate::api::system_time),
+        Options {
+            restore_on_lift: config.restore_on_lift,
+            mapped_roles: mapped_roles.clone(),
+            webhooks: registration,
+            decision_hooks: hooks,
+        },
+    );
+    plugins.configure(&config.plugins).await?;
     let sign_in = config
         .oidc
         .as_ref()
         .map(|oidc| {
-            crate::ui::SignIn::open(oidc, config.request_timeout)
-                .map(|sign_in| Arc::new(sign_in.webhooks(registration).decision_hooks(hooks)))
+            crate::ui::SignIn::open(oidc, config.request_timeout).map(|sign_in| {
+                let sign_in = sign_in.webhooks(registration).decision_hooks(hooks);
+                Arc::new(sign_in.plugins(plugins.clone()))
+            })
         })
         .transpose()?;
-    let pool = crate::database::pool(&config.database).await?;
-    warn_of_slow_hooks(&pool, config.request_timeout).await?;
     let ui = crate::ui::router(
         pool.clone(),
         config.restore_on_lift,
         Arc::new(crate::api::system_time),
         sign_in,
     );
-    let mapped_roles = config
-        .oidc
-        .iter()
-        .flat_map(|oidc| &oidc.map)
-        .map(|entry| (entry.project().to_owned(), entry.role.clone()))
-        .collect();
     let dispatcher = match config.webhooks {
         Some(settings) => {
             let clock = Arc::new(crate::api::system_time);
@@ -399,7 +426,8 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     let mut app = App::new(pool, signer)
         .mapped_roles(mapped_roles)
         .webhooks(registration)
-        .decision_hooks(hooks);
+        .decision_hooks(hooks)
+        .plugins(plugins.clone());
     for (project, signer) in project_signers {
         app = app.project_signer(project, signer)?;
     }
@@ -425,6 +453,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     if let Some(dispatcher) = dispatcher {
         tokio::spawn(dispatcher.run());
     }
+    tokio::spawn(plugins.run());
     let served = match tls {
         Some(tls) => {
             let acceptor = RustlsAcceptor::new(tls).handshake_timeout(config.request_timeout);
@@ -468,6 +497,21 @@ async fn warn_of_slow_hooks(pool: &SqlitePool, timeout: std::time::Duration) -> 
             "iof-server: {slow} decision hooks have a timeout that is not under \
              request_timeout_seconds: a change they are silent about fails, whatever their \
              rule says"
+        );
+    }
+    let plugins: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM plugins
+         WHERE json_extract(grants, '$.decision_hook') IS NOT NULL AND call_timeout_ms >= ?",
+    )
+    .bind(limit)
+    .fetch_one(pool)
+    .await
+    .map_err(|error| format!("cannot read the plugins: {error}"))?;
+    if plugins > 0 {
+        eprintln!(
+            "iof-server: {plugins} plugins that are decision hooks have a call_timeout_ms that \
+             is not under request_timeout_seconds: a change one of them is silent about fails, \
+             whatever its rule says"
         );
     }
     Ok(())
@@ -530,6 +574,7 @@ mod tests {
             oidc: None,
             webhooks: None,
             decision_hooks_allow_http: false,
+            plugins: Vec::new(),
         }
     }
 

@@ -4,6 +4,8 @@
 
 #[path = "support/provider.rs"]
 mod provider;
+#[path = "support/component.rs"]
+mod support;
 
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -13,6 +15,8 @@ use std::time::Duration;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use iof_protocol::report::{Declared, FlagState, Full, Report, RevertReason, State};
 use provider::{CLIENT_ID, CLIENT_SECRET, TestProvider};
 use serde_json::{Value, json};
@@ -1005,7 +1009,7 @@ async fn a_name_with_markup_or_a_slash_is_escaped_and_reaches_its_own_flag() {
     assert_eq!(ui.flag("a/<b>").await["killed"]["by"], "Ann");
 }
 
-// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.5.md.
+// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.6.md.
 
 impl Ui {
     /// Posts `fields` to `/ui/change` as the person with `cookie`.
@@ -1463,7 +1467,9 @@ impl UiAction {
 /// Whether the route changes the install and not a project, so only an install admin may
 /// call it and it is logged in the install's change log.
 fn of_the_install(route: &str) -> bool {
-    route == "POST /v1/projects" || route.ends_with("/install-admin")
+    route == "POST /v1/projects"
+        || route.ends_with("/install-admin")
+        || route.contains("/v1/plugins")
 }
 
 /// Every API route that changes something, with its UI action, or why it has none.
@@ -1481,7 +1487,76 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
     const CHANGE: &str = "/ui/change";
     const RADIO: &str = "/ui/flags/new-radio/change";
     const DARK: &str = "/ui/flags/dark-mode/change";
+    const PLUGIN: &str = "/ui/plugins/watch";
     vec![
+        (
+            "POST /v1/plugins",
+            Err("its form sends the file as multipart/form-data: see \
+                 a_plugin_is_installed_from_its_file_after_a_review"),
+        ),
+        (
+            "DELETE /v1/plugins/{name}",
+            to(
+                PLUGIN,
+                CHANGE,
+                &[("action", "plugin-remove")],
+                &[],
+                "remove_plugin",
+                json!({"name": "watch"}),
+            ),
+        ),
+        (
+            "PUT /v1/plugins/{name}/enabled",
+            to(
+                PLUGIN,
+                CHANGE,
+                &[("action", "plugin-enable"), ("enabled", "yes")],
+                &[],
+                "set_plugin_enabled",
+                json!({"name": "watch", "enabled": true}),
+            ),
+        ),
+        (
+            "PUT /v1/plugins/{name}/grant",
+            to(
+                PLUGIN,
+                CHANGE,
+                &[("action", "plugin-grant")],
+                &[
+                    ("projects", "default"),
+                    ("role", "viewer"),
+                    ("hook", "deny"),
+                ],
+                "set_plugin_grant",
+                json!({"name": "watch", "grant": {
+                    "projects": ["default"], "role": "viewer", "groups": null,
+                    "own_flags": false, "events": [], "storage_bytes": null, "clock": false,
+                    "hosts": [], "decision_hook": {"on_no_answer": "deny"},
+                }}),
+            ),
+        ),
+        (
+            "PUT /v1/plugins/{name}/limits",
+            to(
+                PLUGIN,
+                CHANGE,
+                &[("action", "plugin-limits")],
+                &[("memory_bytes", "2097152"), ("call_timeout_ms", "250")],
+                "set_plugin_limits",
+                json!({"name": "watch", "memory_bytes": 2_097_152, "call_timeout_ms": 250}),
+            ),
+        ),
+        (
+            "PUT /v1/plugins/{name}/settings",
+            to(
+                PLUGIN,
+                CHANGE,
+                &[("action", "plugin-settings")],
+                &[("setting:group", "beta"), ("setting:freeze", "true")],
+                "set_plugin_settings",
+                json!({"name": "watch", "settings": ["freeze", "group"]}),
+            ),
+        ),
         (
             "POST /v1/projects",
             to(
@@ -1984,6 +2059,9 @@ impl Ui {
     /// Registers the hook that `route` changes or removes. Only for those routes, or it
     /// would be asked about the other routes' changes.
     async fn hook_for(&self, route: &str) {
+        if route.contains("/v1/plugins/") {
+            self.plugin("watch").await;
+        }
         if route.contains("/v1/decision-hooks/") {
             let hook = json!({
                 "url": "https://decide.example/a", "timeout_ms": 5000, "on_no_answer": "deny",
@@ -1991,6 +2069,30 @@ impl Ui {
             self.api(Method::POST, "/v1/decision-hooks", Some(hook))
                 .await;
         }
+    }
+
+    /// Installs the example plugin as `name`, as an install admin's key would.
+    async fn plugin(&self, name: &str) {
+        let mut connection = self.pool.acquire().await.unwrap();
+        let (_, installer) =
+            keys::create_install_admin(&mut connection, "installer", "test", START)
+                .await
+                .unwrap();
+        drop(connection);
+        let body = json!({
+            "name": name,
+            "component": BASE64.encode(support::component("example")),
+            "memory_bytes": 33_554_432,
+            "call_timeout_ms": 60_000,
+        });
+        let request = Request::post("/v1/plugins")
+            .header(header::AUTHORIZATION, format!("Bearer {installer}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let router = api::router(self.pool.clone(), false, Arc::new(|| START), Vec::new());
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
     }
 
     /// Registers a webhook for new flags.
@@ -3433,6 +3535,50 @@ impl Ui {
     }
 }
 
+// Plugins (IOF-198, IOF-199, IOF-207, IOF-230). See design/ui/v1.6.md.
+
+impl Ui {
+    /// Posts the install form of `/ui/plugins` with these fields and this file.
+    async fn upload(&self, cookie: &str, fields: &[(&str, &str)], file: &[u8]) -> Page {
+        const BOUNDARY: &str = "an-unlikely-boundary";
+        let mut body = Vec::new();
+        for (name, value) in fields {
+            let part = format!(
+                "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"{name}\"\r\n\r\n{value}\r\n"
+            );
+            body.extend_from_slice(part.as_bytes());
+        }
+        let part = format!(
+            "--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"file\"; \
+             filename=\"plugin.wasm\"\r\n\r\n"
+        );
+        body.extend_from_slice(part.as_bytes());
+        body.extend_from_slice(file);
+        body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
+        let request = Request::post("/ui/plugins")
+            .header(header::COOKIE, cookie)
+            .header(
+                header::CONTENT_TYPE,
+                format!("multipart/form-data; boundary={BOUNDARY}"),
+            )
+            .body(Body::from(body))
+            .unwrap();
+        let response = self.router().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        Page {
+            status,
+            location: None,
+            cookies: Vec::new(),
+            headers,
+            body: String::from_utf8(bytes.to_vec()).unwrap(),
+        }
+    }
+}
+
 #[tokio::test]
 async fn each_page_shows_fields_and_matches_and_its_forms_start_with_them() {
     let ui = Ui::new().await;
@@ -3570,4 +3716,132 @@ async fn a_role_that_cannot_read_devices_still_sets_fields_and_matches_by_name()
     contains(&groups, "value=\"group-match\"");
     contains(&devices, "value=\"device-fields\"");
     assert!(!devices.body.contains("<table"), "{}", devices.body);
+}
+
+/// The fields of the confirmation a review page offers.
+fn confirmation(review: &Page) -> Vec<(String, String)> {
+    forms(&review.body)
+        .into_iter()
+        .find(|form| form.action == "/ui/change")
+        .unwrap_or_else(|| panic!("no confirmation on {}", review.body))
+        .controls
+        .into_iter()
+        .filter_map(|(name, value, _)| Some((name, value?)))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_plugin_is_installed_from_its_file_after_a_review() {
+    let ui = Ui::new().await;
+    let (ada, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    ui.install_admin(ada).await;
+    let page = ui.get("/ui/plugins", &[&cookie]).await;
+    contains(&page, "No plugins yet.");
+    contains(&page, "enctype=\"multipart/form-data\"");
+    let csrf = ui.csrf(&cookie).await;
+    let fields = |csrf: &'_ str| {
+        [
+            ("csrf", csrf.to_owned()),
+            ("name", "watch".to_owned()),
+            ("memory_bytes", "33554432".to_owned()),
+            ("call_timeout_ms", "60000".to_owned()),
+        ]
+    };
+    let borrowed =
+        |fields: &'_ [(&'static str, String)]| -> Vec<(&'static str, String)> { fields.to_vec() };
+    let good = borrowed(&fields(&csrf));
+    let good: Vec<(&str, &str)> = good.iter().map(|(n, v)| (*n, v.as_str())).collect();
+    let example = support::component("example");
+
+    let forged: Vec<(&str, &str)> = good
+        .iter()
+        .map(|&(name, value)| (name, if name == "csrf" { "no" } else { value }))
+        .collect();
+    let refused = ui.upload(&cookie, &forged, &example).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let empty = ui.upload(&cookie, &good, b"").await;
+    assert_eq!(empty.status, StatusCode::BAD_REQUEST);
+    contains(&empty, "choose the plugin&#39;s file");
+    let without_a_limit: Vec<(&str, &str)> = good
+        .iter()
+        .copied()
+        .filter(|(name, _)| *name != "memory_bytes")
+        .collect();
+    let refused = ui.upload(&cookie, &without_a_limit, &example).await;
+    assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+    contains(&refused, "give the memory limit in whole bytes");
+
+    let review = ui.upload(&cookie, &good, &example).await;
+    assert_eq!(review.status, StatusCode::OK, "{}", review.body);
+    contains(
+        &review,
+        "Install the plugin watch, with 33554432 bytes of memory",
+    );
+    let listed = ui.get("/ui/plugins", &[&cookie]).await;
+    contains(&listed, "No plugins yet.");
+
+    let done = ui.post(&cookie, "/ui/change", &confirmation(&review)).await;
+    assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    assert_eq!(done.location.as_deref(), Some("/ui/plugins/watch"));
+    let listed = ui.get("/ui/plugins", &[&cookie]).await;
+    contains(&listed, "<a href=\"/ui/plugins/watch\">watch</a>");
+    contains(&listed, "<td>off</td>");
+}
+
+#[tokio::test]
+async fn a_plugin_page_shows_its_state_status_and_settings() {
+    let ui = Ui::new().await;
+    ui.plugin("watch").await;
+    let (ada, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    ui.install_admin(ada).await;
+    let page = ui.get("/ui/plugins/watch", &[&cookie]).await;
+    contains(&page, "State: <strong>off</strong>");
+    contains(&page, "It says nothing yet.");
+    contains(&page, "<strong>freeze</strong>");
+    contains(&page, "Turn on");
+
+    for fields in [
+        "action=plugin-enable&name=watch&enabled=yes&confirmed=yes",
+        "action=plugin-settings&name=watch&setting%3Agroup=beta&setting%3Afreeze=&confirmed=yes",
+    ] {
+        let done = ui.post_change(&cookie, fields).await;
+        assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    }
+    let options = iof_server::plugins::Options::default();
+    iof_server::plugins::Plugins::new(ui.pool.clone(), Arc::new(|| START), options)
+        .run_due()
+        .await;
+
+    let page = ui.get("/ui/plugins/watch", &[&cookie]).await;
+    contains(&page, "State: <strong>running</strong>");
+    contains(&page, "<th>events</th><td><pre>0</pre></td>");
+    contains(&page, "beta</textarea>");
+    contains(&page, "Turn off");
+
+    // Why it failed is shown, with a way to run it again.
+    sqlx::query("UPDATE plugins SET failure = 'it <trapped>', failed_at = ?")
+        .bind(START)
+        .execute(&ui.pool)
+        .await
+        .unwrap();
+    let page = ui.get("/ui/plugins/watch", &[&cookie]).await;
+    contains(&page, "State: <strong>failed</strong>");
+    contains(&page, "it &lt;trapped&gt;");
+    contains(&page, "Run it again");
+
+    let missing = ui.get("/ui/plugins/nope", &[&cookie]).await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn the_plugin_pages_are_for_install_admins() {
+    let ui = Ui::new().await;
+    ui.plugin("watch").await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    for path in ["/ui/plugins", "/ui/plugins/watch"] {
+        let refused = ui.get(path, &[&cookie]).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+        contains(&refused, "this needs an install admin");
+        assert!(!refused.body.contains("href=\"/ui/plugins\""), "{path}");
+    }
 }

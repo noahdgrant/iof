@@ -1,0 +1,215 @@
+//! The plugin the server's tests drive. Its setting `on_start`, `on_event`, `on_timer` or
+//! `on_decide` holds the commands run at that call, one a line, with words split by spaces
+//! and the last taking the rest of the line. The results are the status line `ran`, and are
+//! stored under that name to be shown again. It also fails on demand: `panic`, `loop`,
+//! `memory`, `error` and `sleep`.
+
+use std::cell::RefCell;
+
+use iof_plugin::{
+    Decision, Description, Event, Plugin, Setting, SettingKind, StatusLine, host, line, setting,
+};
+
+struct Probe;
+
+thread_local! {
+    /// What this call's commands answered, which needs no storage to be shown.
+    static RAN: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+fn shown(result: Result<String, host::Error>) -> String {
+    match result {
+        Ok(value) if value.is_empty() => "ok".to_owned(),
+        Ok(value) => format!("ok {value}"),
+        Err(host::Error::NotGranted(why)) => format!("not granted: {why}"),
+        Err(host::Error::Failed(why)) => format!("failed: {why}"),
+    }
+}
+
+fn run(command: &str) -> Result<String, String> {
+    let mut words = command.splitn(2, ' ');
+    let verb = words.next().unwrap_or_default();
+    let rest = words.next().unwrap_or_default();
+    let split = |count: usize| -> Vec<&str> { rest.splitn(count, ' ').collect() };
+    Ok(match verb {
+        // call <project> <method> <path> [<body>]
+        "call" => {
+            let words = split(4);
+            let body = words.get(3).copied();
+            match host::call(words[0], words[1], words[2], body) {
+                Ok(answer) => format!("{} {}", answer.status, answer.body),
+                Err(error) => shown(Err(error)),
+            }
+        }
+        // emit <project> <event> <data>
+        "emit" => {
+            let words = split(3);
+            shown(host::emit(words[0], words[1], words[2]).map(|()| String::new()))
+        }
+        "projects" => host::projects().join(","),
+        "set" => {
+            let words = split(2);
+            shown(host::storage_set(words[0], words[1].as_bytes()).map(|()| String::new()))
+        }
+        "get" => shown(host::storage_get(rest).map(|value| {
+            value.map_or("none".to_owned(), |value| {
+                String::from_utf8_lossy(&value).into_owned()
+            })
+        })),
+        "delete" => shown(host::storage_delete(rest).map(|()| String::new())),
+        "keys" => shown(host::storage_keys().map(|keys| keys.join(","))),
+        "now" => shown(host::now().map(|now| now.to_string())),
+        "wall" => format!(
+            "{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |since| since.as_secs())
+        ),
+        // timer <name> <after-ms>
+        "timer" => {
+            let words = split(2);
+            let after = words[1].parse().map_err(|_| "not a number")?;
+            shown(host::set_timer(words[0], after).map(|()| String::new()))
+        }
+        "cancel" => shown(host::cancel_timer(rest).map(|()| String::new())),
+        // fetch <method> <url> [<body>]
+        "fetch" => {
+            let words = split(3);
+            let request = host::HttpRequest {
+                method: words[0].to_owned(),
+                url: words[1].to_owned(),
+                headers: vec![
+                    ("x-probe".to_owned(), "1".to_owned()),
+                    ("host".to_owned(), "elsewhere.example".to_owned()),
+                ],
+                body: words.get(2).map(|body| body.as_bytes().to_vec()),
+            };
+            shown(host::fetch(&request).map(|answer| {
+                format!(
+                    "{} {}",
+                    answer.status,
+                    String::from_utf8_lossy(&answer.body)
+                )
+            }))
+        }
+        // What of the machine a component can reach without the host's functions.
+        "file" => format!("{:?}", std::fs::read_to_string(rest).map_err(|e| e.kind())),
+        "env" => format!("{}", std::env::vars().count()),
+        "connect" => format!(
+            "{:?}",
+            std::net::TcpStream::connect(rest)
+                .map(|_| ())
+                .map_err(|error| error.kind())
+        ),
+        "log" => {
+            host::log(rest);
+            "logged".to_owned()
+        }
+        "panic" => panic!("{rest}"),
+        "error" => return Err(rest.to_owned()),
+        "loop" => loop {
+            std::hint::black_box(0);
+        },
+        "sleep" => {
+            std::thread::sleep(std::time::Duration::from_secs(3600));
+            "woke".to_owned()
+        }
+        "memory" => {
+            let mut held = Vec::new();
+            loop {
+                held.push(vec![1u8; 1 << 20]);
+                std::hint::black_box(&held);
+            }
+        }
+        other => format!("unknown command {other}"),
+    })
+}
+
+/// Runs the commands of the setting `name` and returns each result.
+fn commands(name: &str) -> Result<Vec<String>, String> {
+    setting(name).unwrap_or_default().lines().map(run).collect()
+}
+
+fn record(name: &str) -> Result<(), String> {
+    let ran = commands(name)?;
+    if !ran.is_empty() {
+        let lines = ran.join("\n");
+        // Without storage they are shown only until the next call.
+        let _ = host::storage_set("ran", lines.as_bytes());
+        RAN.set(Some(lines));
+    }
+    Ok(())
+}
+
+impl Plugin for Probe {
+    fn describe() -> Description {
+        let text = |name: &str, kind| Setting {
+            name: name.to_owned(),
+            description: format!("Commands for {name}"),
+            kind,
+        };
+        Description {
+            summary: "Does what its settings say".to_owned(),
+            settings: vec![
+                text("on_start", SettingKind::Text),
+                text("on_event", SettingKind::Text),
+                text("on_timer", SettingKind::Text),
+                text("on_decide", SettingKind::Text),
+                text("count", SettingKind::Number),
+                text("flag", SettingKind::Boolean),
+            ],
+        }
+    }
+
+    fn start() -> Result<(), String> {
+        record("on_start")
+    }
+
+    fn on_event(event: Event) -> Result<(), String> {
+        let seen = format!("{} {} {}", event.event_type, event.project, event.data);
+        let before = host::storage_get("events")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+        let all = format!("{}{seen}\n", String::from_utf8_lossy(&before));
+        let _ = host::storage_set("events", all.as_bytes());
+        record("on_event")
+    }
+
+    fn on_timer(name: String) -> Result<(), String> {
+        let _ = host::storage_set("timer", name.as_bytes());
+        record("on_timer")
+    }
+
+    /// Allows, unless a command is `deny <reason>`. The results of the other commands are
+    /// the reason of that denial, joined, so a test can read them.
+    fn decide(_question: Event) -> Result<Decision, String> {
+        let mut ran = Vec::new();
+        for command in setting("on_decide").unwrap_or_default().lines() {
+            if let Some(reason) = command.strip_prefix("deny ") {
+                ran.push(reason.to_owned());
+                return Ok(Decision::Deny(ran.join("; ")));
+            }
+            ran.push(run(command)?);
+        }
+        Ok(Decision::Allow)
+    }
+
+    fn status() -> Vec<StatusLine> {
+        let stored = |key: &str| {
+            let value = host::storage_get(key).ok().flatten()?;
+            Some(String::from_utf8_lossy(&value).into_owned())
+        };
+        let ran = RAN.take().or_else(|| stored("ran"));
+        [
+            ("ran", ran),
+            ("events", stored("events")),
+            ("timer", stored("timer")),
+        ]
+        .into_iter()
+        .filter_map(|(label, value)| Some(line(label, value?)))
+        .collect()
+    }
+}
+
+iof_plugin::export!(Probe);

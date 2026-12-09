@@ -12,9 +12,14 @@ use iof_client::{
     Access, ChangeLog, Client, CreatedKey, DecisionHook, Delivery, Device, DeviceFlag, Devices,
     Entry, Error, Field, FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagDetail, Flags,
     Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits, ListedLimits, Member, OnNoAnswer,
-    Owner, Party, PartyKind, People, Person, Project, Refusal, Retried, Role, RoleDetail, Roles,
-    Rollout, Rollouts, Scope, Setting, Settings, Team, TeamLink, Teams, Webhook,
+    Owner, Party, PartyKind, People, Person, PluginGrant, PluginHook, Project, Refusal, Retried,
+    Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, Team, TeamLink, Teams,
+    Webhook,
 };
+#[path = "../../iof-server/tests/support/component.rs"]
+mod support;
+use support::component;
+
 use iof_server::roles;
 use iof_server::{api, database, keys};
 
@@ -1480,4 +1485,73 @@ async fn fields_are_defined_set_matched_and_removed() {
             json!({"on": "device", "name": "site", "values_removed": 1})
         )
     );
+}
+
+#[tokio::test]
+async fn plugins_are_installed_granted_set_listed_and_removed_through_the_client() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    let mut connection = server.pool.acquire().await.unwrap();
+    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", NOW)
+        .await
+        .unwrap();
+    drop(connection);
+    let admin = client(&server.url, &root);
+    let refused = server.client.plugins().await.unwrap_err();
+    assert_eq!(refused.status(), Some(403));
+
+    let made = admin
+        .install_plugin("watch", &component("example"), 33_554_432, 60_000)
+        .await
+        .unwrap();
+    assert_eq!((made.state.as_str(), made.enabled), ("off", false));
+    let grant = PluginGrant {
+        projects: vec!["default".to_owned()],
+        role: Some("operator".to_owned()),
+        events: vec!["flag.killed".to_owned()],
+        decision_hook: Some(PluginHook {
+            on_no_answer: OnNoAnswer::Allow,
+        }),
+        ..PluginGrant::default()
+    };
+    admin.set_plugin_grant("watch", &grant).await.unwrap();
+    admin
+        .set_plugin_limits("watch", 16_777_216, 500)
+        .await
+        .unwrap();
+    let settings = BTreeMap::from([("group".to_owned(), "beta".to_owned())]);
+    admin.set_plugin_settings("watch", &settings).await.unwrap();
+    admin.set_plugin_enabled("watch", true).await.unwrap();
+
+    let shown = admin.plugin("watch").await.unwrap();
+    assert_eq!(shown.grant, grant);
+    assert_eq!(shown.settings, settings);
+    assert_eq!(
+        (
+            shown.memory_bytes,
+            shown.call_timeout_ms,
+            shown.state.as_str()
+        ),
+        (16_777_216, 500, "running")
+    );
+    assert_eq!(shown.settings_schema[0].name, "group");
+    assert_eq!(
+        admin.plugins().await.unwrap().plugins,
+        std::slice::from_ref(&shown)
+    );
+
+    let owner = Party {
+        kind: PartyKind::Plugin,
+        id: shown.id,
+    };
+    server.client.add_owner("dark-mode", owner).await.unwrap();
+    let Flags { flags } = server.client.flags().await.unwrap();
+    assert!(flags[0].owners.contains(&Owner {
+        kind: "plugin".to_owned(),
+        id: shown.id,
+        name: "watch".to_owned(),
+    }));
+
+    admin.remove_plugin("watch").await.unwrap();
+    assert_eq!(admin.plugins().await.unwrap().plugins, []);
 }

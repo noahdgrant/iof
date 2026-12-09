@@ -1,9 +1,9 @@
 //! A client for the operator API of an IoF server (IOF-157): flags and their owners, groups,
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
-//! roles and teams (`design/roles/v1.5.md`), webhooks (`design/webhooks/v1.md`), decision
-//! hooks (`design/decision-hooks/v1.md`), custom fields and the groups they define
+//! roles and teams (`design/roles/v1.6.md`), webhooks (`design/webhooks/v1.md`), decision
+//! hooks (`design/decision-hooks/v1.1.md`), custom fields and the groups they define
 //! (`design/fields/v1.md`), and the change log. Each method is one route of the API, as
-//! "Operator API" in `design/server/v1.8.md` lists them, and answers with that route's
+//! "Operator API" in `design/server/v1.9.md` lists them, and answers with that route's
 //! answer or the API's error as a Rust type. The `iof` command makes every call through it
 //! (IOF-44).
 //! [`Client::request`] calls a route by its path, for `iof mcp` (`design/mcp/v1.md`).
@@ -27,9 +27,12 @@
 //! # }
 //! ```
 
+use std::collections::BTreeMap;
 use std::fmt;
 use std::time::Duration;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use percent_encoding::percent_decode_str;
 use reqwest::header::HeaderValue;
 use reqwest::{Method, StatusCode, Url};
@@ -239,13 +242,15 @@ pub struct Field {
     pub name: String,
 }
 
-/// What an owner of a flag or a member of a team is. A team's members are keys and people.
+/// What an owner of a flag or a member of a team is. A team's members are keys and people;
+/// a plugin owns flags only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PartyKind {
     Key,
     Person,
     Team,
+    Plugin,
 }
 
 impl PartyKind {
@@ -254,11 +259,12 @@ impl PartyKind {
             PartyKind::Key => "key",
             PartyKind::Person => "person",
             PartyKind::Team => "team",
+            PartyKind::Plugin => "plugin",
         }
     }
 }
 
-/// A key, person or team by its ID.
+/// A key, person, team or plugin by its ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 pub struct Party {
     pub kind: PartyKind,
@@ -643,6 +649,84 @@ pub struct CreatedDecisionHook {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DecisionHooks {
     pub hooks: Vec<DecisionHook>,
+}
+
+/// Everything a plugin may do. What is left out is not granted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginGrant {
+    /// The projects it acts in.
+    pub projects: Vec<String>,
+    /// Its role in each of them; without one it calls no operation.
+    pub role: Option<String>,
+    /// The groups it is limited to, or `None` for every device.
+    pub groups: Option<Vec<String>>,
+    /// Whether it is limited to the flags it owns.
+    pub own_flags: bool,
+    /// The events it receives, such as `flag.killed`.
+    pub events: Vec<String>,
+    /// The size of its storage, or `None` for none.
+    pub storage_bytes: Option<u64>,
+    /// A clock and timers.
+    pub clock: bool,
+    /// The hosts it may send HTTP requests to, as `host` or `host:port`.
+    pub hosts: Vec<String>,
+    /// Present when it is asked before a change that can turn a flag on.
+    pub decision_hook: Option<PluginHook>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginHook {
+    /// What happens to a change while the plugin has failed.
+    pub on_no_answer: OnNoAnswer,
+}
+
+/// An installed plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plugin {
+    pub id: i64,
+    pub name: String,
+    /// Of the component, in hex.
+    pub sha256: String,
+    /// As the plugin describes itself.
+    pub summary: String,
+    pub enabled: bool,
+    /// `off`, `running` or `failed`.
+    pub state: String,
+    pub failure: Option<PluginFailure>,
+    pub memory_bytes: u64,
+    pub call_timeout_ms: u64,
+    pub grant: PluginGrant,
+    /// The settings it takes.
+    pub settings_schema: Vec<PluginSetting>,
+    /// The settings it was given.
+    pub settings: BTreeMap<String, String>,
+    pub status: Vec<PluginStatusLine>,
+    pub installed_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginFailure {
+    pub reason: String,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginSetting {
+    pub name: String,
+    pub description: String,
+    /// `text`, `number` or `boolean`.
+    pub kind: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginStatusLine {
+    pub label: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Plugins {
+    pub plugins: Vec<Plugin>,
 }
 
 /// One event's delivery to one endpoint.
@@ -1193,6 +1277,75 @@ impl Client {
     /// Removes a hook, which is then asked about nothing.
     pub async fn remove_decision_hook(&self, id: i64) -> Result<(), Error> {
         self.done(Method::DELETE, &["decision-hooks", &id.to_string()], None)
+            .await
+    }
+
+    /// Lists the installed plugins, as an install admin, as are all the calls about them.
+    pub async fn plugins(&self) -> Result<Plugins, Error> {
+        self.answer(Method::GET, &["plugins"], None).await
+    }
+
+    /// Reads one plugin with its grant, settings and status.
+    pub async fn plugin(&self, name: &str) -> Result<Plugin, Error> {
+        self.answer(Method::GET, &["plugins", name], None).await
+    }
+
+    /// Installs the WebAssembly component `component`, off and granted nothing.
+    pub async fn install_plugin(
+        &self,
+        name: &str,
+        component: &[u8],
+        memory_bytes: u64,
+        call_timeout_ms: u64,
+    ) -> Result<Plugin, Error> {
+        let body = json!({
+            "name": name,
+            "component": BASE64.encode(component),
+            "memory_bytes": memory_bytes,
+            "call_timeout_ms": call_timeout_ms,
+        });
+        self.answer(Method::POST, &["plugins"], Some(body)).await
+    }
+
+    /// Removes a plugin with its storage.
+    pub async fn remove_plugin(&self, name: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["plugins", name], None).await
+    }
+
+    /// Turns a plugin on or off. Turning it on forgets a failure.
+    pub async fn set_plugin_enabled(&self, name: &str, enabled: bool) -> Result<(), Error> {
+        let body = json!({"enabled": enabled});
+        self.done(Method::PUT, &["plugins", name, "enabled"], Some(body))
+            .await
+    }
+
+    /// Replaces what a plugin is granted.
+    pub async fn set_plugin_grant(&self, name: &str, grant: &PluginGrant) -> Result<(), Error> {
+        let body = json!(grant);
+        self.done(Method::PUT, &["plugins", name, "grant"], Some(body))
+            .await
+    }
+
+    /// Sets a plugin's memory limit and the time limit of each of its calls.
+    pub async fn set_plugin_limits(
+        &self,
+        name: &str,
+        memory_bytes: u64,
+        call_timeout_ms: u64,
+    ) -> Result<(), Error> {
+        let body = json!({"memory_bytes": memory_bytes, "call_timeout_ms": call_timeout_ms});
+        self.done(Method::PUT, &["plugins", name, "limits"], Some(body))
+            .await
+    }
+
+    /// Replaces a plugin's settings, each one it describes.
+    pub async fn set_plugin_settings(
+        &self,
+        name: &str,
+        settings: &BTreeMap<String, String>,
+    ) -> Result<(), Error> {
+        let body = json!({"settings": settings});
+        self.done(Method::PUT, &["plugins", name, "settings"], Some(body))
             .await
     }
 

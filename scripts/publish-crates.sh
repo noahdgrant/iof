@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Publishes the Rust packages to crates.io at the release's version, each after the
-# packages it depends on: iof-protocol, iof-mcp (the MCP server's tools), iof-server,
+# packages it depends on: iof-protocol, iof-mcp (the MCP server's tools),
+# iof-plugin (for writing plugins), iof-server,
 # iof-client (the operator API's client), iof-cli (the `iof` command), iof-conformance, and the Rust bindings to the agent
 # core, iof-agent-sys and iof-agent. The release workflow runs it from the tagged tree,
 # after every other release step and before the release is published (docs/release.md).
@@ -35,7 +36,7 @@ published() {
 
 # Each package with the directory of its Cargo workspace, dependencies first. Each
 # directory's rust-toolchain.toml picks the toolchain, so cargo runs from there.
-for entry in server:iof-protocol server:iof-mcp server:iof-server server:iof-client server:iof-cli connectors/conformance:iof-conformance \
+for entry in server:iof-protocol server:iof-mcp server:iof-plugin server:iof-server server:iof-client server:iof-cli connectors/conformance:iof-conformance \
   agent/rust:iof-agent-sys agent/rust:iof-agent; do
   directory="${entry%%:*}"
   name="${entry#*:}"

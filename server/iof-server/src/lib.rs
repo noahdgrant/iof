@@ -9,6 +9,7 @@ pub mod keys;
 mod mcp;
 pub mod oidc;
 pub mod people;
+pub mod plugins;
 pub mod projects;
 pub mod reports;
 pub mod resolve;

@@ -46,7 +46,8 @@ class Server:
             f"""
 listen = "127.0.0.1:0"
 database = {quoted(str(directory / "iof.db"))}
-max_body_bytes = 65536
+# Above the size of a plugin.
+max_body_bytes = 1048576
 request_timeout_seconds = 30
 rate_limit_requests = 100000
 rate_limit_window_seconds = 60
