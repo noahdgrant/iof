@@ -355,7 +355,7 @@ async fn content(
         "SELECT flag, scope, value FROM settings
          WHERE project = ?2 AND (scope = 'all' OR (scope = 'device' AND scope_id = ?1)
             OR (scope = 'group' AND scope_id IN
-                (SELECT group_name FROM group_devices WHERE project = ?2 AND device_id = ?1)))",
+                (SELECT group_name FROM group_members WHERE project = ?2 AND device_id = ?1)))",
     )
     .bind(&device.id)
     .bind(project)

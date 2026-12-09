@@ -8,7 +8,7 @@ use axum::response::Response;
 use serde_json::Value;
 
 use super::forms::{form, input, table, textarea};
-use super::{Session, Ui, escape, items, page, segment, time};
+use super::{Session, Ui, escape, fields, items, page, segment, time};
 use crate::roles::{self, Permission};
 
 /// The form that sets a group's devices: of `group`, filled with its `members`, or of a
@@ -26,6 +26,44 @@ fn members_form(session: &Session, group: Option<&str>, members: &[&str]) -> Str
         None => {
             let inputs = format!("{} {boxed}", input("group", "group", ""));
             form(session, "group-devices", &[], &inputs, "Set devices")
+        }
+    }
+}
+
+/// The form that defines a group by fields: `group`, filled with its `terms`, or a group
+/// the person names.
+fn match_form(session: &Session, group: Option<&str>, terms: &Value) -> String {
+    let boxed = fields::boxed("match", terms);
+    match group {
+        Some(group) => form(
+            session,
+            "group-match",
+            &[("group", group)],
+            &boxed,
+            "Set match",
+        ),
+        None => {
+            let inputs = format!("{} {boxed}", input("group", "group", ""));
+            form(session, "group-match", &[], &inputs, "Set match")
+        }
+    }
+}
+
+/// The form that sets a device's fields: of `device`, filled with its `values`, or of a
+/// device the person names.
+fn values_form(session: &Session, device: Option<&str>, values: &Value) -> String {
+    let boxed = fields::boxed("fields", values);
+    match device {
+        Some(device) => form(
+            session,
+            "device-fields",
+            &[("device", device)],
+            &boxed,
+            "Set fields",
+        ),
+        None => {
+            let inputs = format!("{} {boxed}", input("device", "device ID", ""));
+            form(session, "device-fields", &[], &inputs, "Set fields")
         }
     }
 }
@@ -50,13 +88,29 @@ pub(super) async fn groups_page(State(ui): State<Ui>, headers: HeaderMap, uri: U
                 let members: Vec<&str> =
                     items(&group["devices"]).filter_map(Value::as_str).collect();
                 let shown: Vec<String> = members.iter().map(|device| escape(device)).collect();
+                let terms = &group["match"];
+                let matched = terms.is_object();
+                // A group lists devices or is defined by fields, so it is offered the
+                // forms for what it is, and an empty one both.
                 let change = if manages {
-                    format!("<td>{}</td>", members_form(&session, Some(name), &members))
+                    let mut forms = String::new();
+                    if !matched {
+                        forms.push_str(&members_form(&session, Some(name), &members));
+                    }
+                    if matched || members.is_empty() {
+                        forms.push_str(&match_form(&session, Some(name), terms));
+                    }
+                    format!("<td>{forms}</td>")
+                } else {
+                    String::new()
+                };
+                let defined = if matched {
+                    format!("<br><small>match: {}</small>", fields::shown(terms, ", "))
                 } else {
                     String::new()
                 };
                 format!(
-                    "<tr><td>{}</td><td>{}</td><td>{}</td>{change}</tr>",
+                    "<tr><td>{}{defined}</td><td>{}</td><td>{}</td>{change}</tr>",
                     escape(name),
                     members.len(),
                     if shown.is_empty() {
@@ -87,9 +141,16 @@ pub(super) async fn groups_page(State(ui): State<Ui>, headers: HeaderMap, uri: U
         if !reads {
             body.push_str("<h2>A group's devices</h2>");
             body.push_str(&members_form(&session, None, &[]));
+            body.push_str("<h2>A group's match</h2>");
+            body.push_str(&match_form(&session, None, &Value::Null));
         }
     }
     page(StatusCode::OK, "Groups", Some(&session), &body)
+}
+
+/// Whether the person may set a device's fields: they decide which devices groups hold.
+fn sets_fields(session: &Session) -> bool {
+    session.caller.groups.is_none() && roles::has(&session.caller, Permission::GroupsManage)
 }
 
 /// The names of the device's flags for which `pick` gives some text, each with it.
@@ -121,6 +182,7 @@ pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
     let reads = roles::has(&session.caller, Permission::DevicesRead);
     let removes = roles::has(&session.caller, Permission::DevicesRemove);
     let asks = roles::has(&session.caller, Permission::DevicesRequestReport);
+    let labels = sets_fields(&session);
     // A device in a group or with a setting may never have checked in, so removing one by
     // its ID is always offered.
     let by_id = |action: &str, heading: &str| {
@@ -136,6 +198,10 @@ pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
     }
     if !reads && asks {
         forms.push_str(&by_id("report-request", "Ask a device for a full report"));
+    }
+    if !reads && labels {
+        forms.push_str("<h2>A device's fields</h2>");
+        forms.push_str(&values_form(&session, None, &Value::Null));
     }
     if !reads && !forms.is_empty() {
         return page(StatusCode::OK, "Devices", Some(&session), &forms);
@@ -178,8 +244,9 @@ pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
                 }
             });
             let id = device["id"].as_str().unwrap_or_default();
+            let carried = fields::under(&device["fields"]);
             format!(
-                "<tr><td><a href=\"{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td><td>{held}</td><td>{refusal}</td>\
+                "<tr><td><a href=\"{}\">{}</a>{carried}</td><td>{}</td><td>{}</td><td>{}</td><td>{held}</td><td>{refusal}</td>\
                  <td>{on}</td><td>{reverted}</td><td>{pending}</td></tr>",
                 session.href(&format!("/ui/devices/{}", segment(id))),
                 escape(id),
@@ -275,6 +342,7 @@ pub(super) async fn device_page(
             },
         ),
         ("Declared flags IoF lacks", list(&device["unknown_flags"])),
+        ("Fields", fields::shown(&device["fields"], "<br>")),
     ];
     let facts: String = facts
         .iter()
@@ -308,6 +376,9 @@ pub(super) async fn device_page(
         table(&["Flag", "Resolves to", "Reported", "Pending"], &rows)
     );
     let hidden = [("device", id.as_str())];
+    if sets_fields(&session) {
+        body.push_str(&values_form(&session, Some(&id), &device["fields"]));
+    }
     if roles::has(&session.caller, Permission::DevicesRequestReport) {
         body.push_str(&form(
             &session,

@@ -1,5 +1,5 @@
 //! The routes for custom roles, flag owners and teams (IOF-171 to IOF-179). See "Each
-//! route" in `design/roles/v1.4.md`.
+//! route" in `design/roles/v1.5.md`.
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};

@@ -1,13 +1,14 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
 //! the operator API, and makes each call through the `iof-client` crate, so the command,
-//! the crate and the API can't drift: see "Operator API" in `design/server/v1.7.md` and
+//! the crate and the API can't drift: see "Operator API" in `design/server/v1.8.md` and
 //! `design/rust/v1.md`. What a command prints is the route's answer, described by the
 //! server's OpenAPI document (`iof api show`). `iof mcp` is the exception: it serves those
 //! routes to an AI agent as MCP tools (`design/mcp/v1.md`).
 
 use clap::{Parser, Subcommand, ValueEnum};
 use iof_client::{
-    Access, Client, FirmwareLimit, Limits, OnNoAnswer, Party, Scope, Setting, TeamLink,
+    Access, Client, FieldTarget, Fields, FirmwareLimit, Limits, OnNoAnswer, Party, Scope, Setting,
+    TeamLink,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -65,6 +66,9 @@ pub enum Noun {
     /// List, show and remove devices, and ask one for a full report
     #[command(subcommand)]
     Device(DeviceVerb),
+    /// Define the custom fields of devices and flags
+    #[command(subcommand)]
+    Field(FieldVerb),
     /// Create, list, change and revoke operator and connector keys
     #[command(subcommand)]
     Key(KeyVerb),
@@ -197,6 +201,57 @@ pub enum FlagVerb {
         /// The key's, person's or team's ID
         id: i64,
     },
+    /// Replace the flag's custom field values. With none and --yes, they are removed
+    #[command(after_help = "Example:\n  iof flag fields dark-mode ticket=UI-12")]
+    Fields {
+        name: String,
+        #[arg(value_name = "NAME=VALUE", value_parser = field)]
+        fields: Vec<(String, String)>,
+        /// Confirm removing every value, when none is given
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// `NAME=VALUE`. The name ends at the first `=`, which no field's name holds.
+fn field(text: &str) -> Result<(String, String), String> {
+    text.split_once('=')
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .ok_or_else(|| "give name=value".to_owned())
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum FieldOn {
+    Device,
+    Flag,
+}
+
+impl From<FieldOn> for FieldTarget {
+    fn from(on: FieldOn) -> Self {
+        match on {
+            FieldOn::Device => FieldTarget::Device,
+            FieldOn::Flag => FieldTarget::Flag,
+        }
+    }
+}
+
+#[derive(Subcommand)]
+pub enum FieldVerb {
+    /// List the fields defined for devices and for flags
+    #[command(after_help = "Example:\n  iof field list")]
+    List,
+    /// Define a field of devices or of flags, as a project's admin
+    #[command(after_help = "Example:\n  iof field new device site")]
+    New { on: FieldOn, name: String },
+    /// Remove a field and its values, as a project's admin. One a group's match uses stays
+    #[command(after_help = "Example:\n  iof field remove device site --yes")]
+    Remove {
+        on: FieldOn,
+        name: String,
+        /// Confirm the removal
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -245,6 +300,17 @@ pub enum GroupVerb {
     /// Replace the group's devices. With none, the group is emptied
     #[command(after_help = "Example:\n  iof group set beta sensor-17 sensor-18")]
     Set { name: String, devices: Vec<String> },
+    /// Define the group by fields: it holds the devices that have every value given. With
+    /// none and --yes, the match is removed and the group is empty
+    #[command(after_help = "Example:\n  iof group match north site=oslo tier=beta")]
+    Match {
+        name: String,
+        #[arg(value_name = "NAME=VALUE", value_parser = field)]
+        terms: Vec<(String, String)>,
+        /// Confirm removing the match, when no value is given
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 #[derive(Subcommand)]
@@ -266,6 +332,16 @@ pub enum DeviceVerb {
     /// Ask the device for a full report at its next check-in
     #[command(after_help = "Example:\n  iof device report sensor-17")]
     Report { id: String },
+    /// Replace the device's custom field values. With none and --yes, they are removed
+    #[command(after_help = "Example:\n  iof device fields sensor-17 site=oslo tier=beta")]
+    Fields {
+        id: String,
+        #[arg(value_name = "NAME=VALUE", value_parser = field)]
+        fields: Vec<(String, String)>,
+        /// Confirm removing every value, when none is given
+        #[arg(long)]
+        yes: bool,
+    },
 }
 
 /// The limits of a key or a person.
@@ -599,6 +675,17 @@ fn confirmed(yes: bool, what: String) -> Result<(), Error> {
     }
 }
 
+/// The values as given, each field named once.
+fn values(given: &[(String, String)]) -> Result<Fields, Error> {
+    let mut fields = Fields::new();
+    for (name, value) in given {
+        if fields.insert(name.clone(), value.clone()).is_some() {
+            return Err(Error::CannotRun(format!("give the field \"{name}\" once")));
+        }
+    }
+    Ok(fields)
+}
+
 /// The role with the limits given, no `--group` meaning every device.
 fn access(name: &str, limit: &Limit) -> Access {
     Access {
@@ -712,12 +799,28 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.remove_owner(name, owner.party(*id)).await?;
                 Ok(None)
             }
+            FlagVerb::Fields { name, fields, yes } => {
+                confirmed(
+                    *yes || !fields.is_empty(),
+                    format!("removes every field value of flag \"{name}\""),
+                )?;
+                client.set_flag_fields(name, &values(fields)?).await?;
+                Ok(None)
+            }
         },
         Noun::Group(verb) => match verb {
             GroupVerb::List => printed(client.groups().await?),
             GroupVerb::New { name } => printed(client.create_group(name).await?),
             GroupVerb::Set { name, devices } => {
                 client.set_group_devices(name, devices).await?;
+                Ok(None)
+            }
+            GroupVerb::Match { name, terms, yes } => {
+                confirmed(
+                    *yes || !terms.is_empty(),
+                    format!("removes the match of group \"{name}\", which then holds no device"),
+                )?;
+                client.set_group_match(name, &values(terms)?).await?;
                 Ok(None)
             }
         },
@@ -734,6 +837,31 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             }
             DeviceVerb::Report { id } => {
                 client.request_report(id).await?;
+                Ok(None)
+            }
+            DeviceVerb::Fields { id, fields, yes } => {
+                confirmed(
+                    *yes || !fields.is_empty(),
+                    format!("removes every field value of device \"{id}\""),
+                )?;
+                client.set_device_fields(id, &values(fields)?).await?;
+                Ok(None)
+            }
+        },
+        Noun::Field(verb) => match verb {
+            FieldVerb::List => printed(client.fields().await?),
+            FieldVerb::New { on, name } => printed(client.create_field((*on).into(), name).await?),
+            FieldVerb::Remove { on, name, yes } => {
+                let target = FieldTarget::from(*on);
+                let what = match on {
+                    FieldOn::Device => "device",
+                    FieldOn::Flag => "flag",
+                };
+                confirmed(
+                    *yes,
+                    format!("removes the {what} field \"{name}\" and its value on every {what}"),
+                )?;
+                client.remove_field(target, name).await?;
                 Ok(None)
             }
         },

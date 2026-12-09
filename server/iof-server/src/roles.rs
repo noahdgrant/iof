@@ -1,6 +1,6 @@
 //! Permissions, roles and the two limits on a caller (IOF-68, IOF-158 to IOF-162, IOF-171
 //! to IOF-175): what a caller may do, for which devices and on which flags. See
-//! `design/roles/v1.4.md`, "Permissions and roles", "Each route" and "Refusals".
+//! `design/roles/v1.5.md`, "Permissions and roles", "Each route" and "Refusals".
 //!
 //! Each check returns the refusal sentence, which names what was needed and what the
 //! caller has. A check of a permission or a group runs before the route reads what it
@@ -473,8 +473,9 @@ pub fn install_admin(caller: &Caller) -> Result<(), String> {
     ))
 }
 
-/// Refuses a caller whose role is not admin, for what only a project's admins do and no
-/// permission grants (IOF-216).
+/// Refuses a caller whose role is not the built-in admin role, which install admins have
+/// in every project, for what only a project's admins do and no permission grants
+/// (IOF-216, IOF-237).
 pub fn admin(caller: &Caller) -> Result<(), String> {
     if caller.role == Some(Role::Admin) {
         return Ok(());
@@ -535,7 +536,7 @@ pub async fn reaches(
         return Ok(true);
     };
     let held: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM group_devices
+        "SELECT count(*) FROM group_members
          WHERE project = ? AND device_id = ? AND group_name IN (SELECT value FROM json_each(?))",
     )
     .bind(&caller.project)

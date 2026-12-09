@@ -1005,7 +1005,7 @@ async fn a_name_with_markup_or_a_slash_is_escaped_and_reaches_its_own_flag() {
     assert_eq!(ui.flag("a/<b>").await["killed"]["by"], "Ann");
 }
 
-// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.4.md.
+// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.5.md.
 
 impl Ui {
     /// Posts `fields` to `/ui/change` as the person with `cookie`.
@@ -1633,6 +1633,61 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
             ),
         ),
         (
+            "POST /v1/fields",
+            to(
+                "/ui/fields",
+                CHANGE,
+                &[("action", "field-new")],
+                &[("on", "device"), ("name", "tier")],
+                "create_field",
+                json!({"on": "device", "name": "tier"}),
+            ),
+        ),
+        (
+            "DELETE /v1/fields/{on}/{name}",
+            to(
+                "/ui/fields",
+                CHANGE,
+                &[("action", "field-remove"), ("on", "flag")],
+                &[],
+                "delete_field",
+                json!({"on": "flag", "name": "ticket"}),
+            ),
+        ),
+        (
+            "PUT /v1/devices/{id}/fields",
+            to(
+                "/ui/devices/d1",
+                CHANGE,
+                &[("action", "device-fields")],
+                &[("fields", "site=oslo\r\n")],
+                "set_device_fields",
+                json!({"device": "d1", "fields": {"site": "oslo"}}),
+            ),
+        ),
+        (
+            "PUT /v1/flags/{name}/fields",
+            to(
+                "/ui/flags",
+                CHANGE,
+                &[("action", "flag-fields"), ("flag", "new-radio")],
+                &[("fields", "ticket=a=b")],
+                "set_flag_fields",
+                json!({"flag": "new-radio", "fields": {"ticket": "a=b"}}),
+            ),
+        ),
+        (
+            "PUT /v1/groups/{group}/match",
+            to(
+                "/ui/groups",
+                CHANGE,
+                &[("action", "group-match"), ("group", "north")],
+                &[("match", "site=oslo")],
+                "set_group_match",
+                json!({"group": "north", "match": {"site": "oslo"}}),
+            ),
+        ),
+        (
             "POST /v1/groups",
             to(
                 "/ui/groups",
@@ -1890,8 +1945,9 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
 
 impl Ui {
     /// The fleet, with what each UI action needs to act on: `dark-mode` killed, `new-radio`
-    /// reverted on "d1", the key "bob" (2), the role "spare", the team "radio" (1) and a
-    /// webhook (1).
+    /// reverted on "d1", the key "bob" (2), the role "spare", the team "radio" (1), a
+    /// webhook (1), the device field "site", the flag field "ticket" and the empty group
+    /// "north".
     async fn everything() -> Self {
         let ui = Self::new().await;
         ui.fleet().await;
@@ -1912,6 +1968,16 @@ impl Ui {
         ui.api(Method::POST, "/v1/teams", Some(json!({"name": "radio"})))
             .await;
         ui.webhook("https://hooks.example/a").await;
+        for (on, name) in [("device", "site"), ("flag", "ticket")] {
+            ui.api(
+                Method::POST,
+                "/v1/fields",
+                Some(json!({"on": on, "name": name})),
+            )
+            .await;
+        }
+        ui.api(Method::POST, "/v1/groups", Some(json!({"name": "north"})))
+            .await;
         ui
     }
 
@@ -2151,7 +2217,10 @@ async fn each_ui_action_is_refused_for_a_role_without_the_permission() {
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "{route}");
         let needed = if of_the_install(route) {
             "this needs an install admin"
-        } else if route.contains("/v1/webhooks") || route.contains("/v1/decision-hooks") {
+        } else if route.contains("/v1/webhooks")
+            || route.contains("/v1/decision-hooks")
+            || route.contains("/v1/fields")
+        {
             "this needs the admin role"
         } else {
             "this needs the permission"
@@ -3322,4 +3391,183 @@ async fn a_change_that_waited_for_a_hook_needs_the_session_to_still_be_live() {
             assert_eq!(setting, "on");
         }
     }
+}
+
+// Custom fields: IOF-225, IOF-226, IOF-238, IOF-240. See design/fields/v1.md.
+
+impl Ui {
+    /// The fleet, where "d1" has the device field "site" = "oslo" and `new-radio` the flag
+    /// field "ticket", and the group "north" is defined by that site.
+    async fn labelled(&self) {
+        self.fleet().await;
+        for (method, path, body) in [
+            (
+                Method::POST,
+                "/v1/fields",
+                json!({"on": "device", "name": "site"}),
+            ),
+            (
+                Method::POST,
+                "/v1/fields",
+                json!({"on": "flag", "name": "ticket"}),
+            ),
+            (
+                Method::PUT,
+                "/v1/devices/d1/fields",
+                json!({"fields": {"site": "<oslo>"}}),
+            ),
+            (
+                Method::PUT,
+                "/v1/flags/new-radio/fields",
+                json!({"fields": {"ticket": "RF&12"}}),
+            ),
+            (Method::POST, "/v1/groups", json!({"name": "north"})),
+            (
+                Method::PUT,
+                "/v1/groups/north/match",
+                json!({"match": {"site": "<oslo>"}}),
+            ),
+        ] {
+            self.api(method, path, Some(body)).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn each_page_shows_fields_and_matches_and_its_forms_start_with_them() {
+    let ui = Ui::new().await;
+    ui.labelled().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let flags = ui.get("/ui/flags", &[&cookie]).await;
+    let devices = ui.get("/ui/devices", &[&cookie]).await;
+    let device = ui.get("/ui/devices/d1", &[&cookie]).await;
+    let groups = ui.get("/ui/groups", &[&cookie]).await;
+    let fields = ui.get("/ui/fields", &[&cookie]).await;
+
+    contains(&flags, "ticket=RF&amp;12</small>");
+    contains(&flags, ">\nticket=RF&amp;12</textarea>");
+    contains(&devices, ">d1</a><br><small>site=&lt;oslo&gt;</small></td>");
+    contains(&device, "<dt>Fields</dt><dd>site=&lt;oslo&gt;</dd>");
+    contains(&device, ">\nsite=&lt;oslo&gt;</textarea>");
+    contains(&groups, "match: site=&lt;oslo&gt;");
+    contains(&groups, ">\nsite=&lt;oslo&gt;</textarea>");
+    contains(&fields, "<td>device</td><td>site</td>");
+    contains(&fields, "<td>flag</td><td>ticket</td>");
+    // A group defined by fields is offered no list of devices, and one that lists devices
+    // no match.
+    let offered = |action: &str| -> Vec<String> {
+        forms(&groups.body)
+            .into_iter()
+            .filter(|form| {
+                form.controls
+                    .iter()
+                    .any(|(_, value, _)| value.as_deref() == Some(action))
+            })
+            .flat_map(|form| form.controls)
+            .filter(|(name, ..)| name == "group")
+            .filter_map(|(_, value, _)| value)
+            .collect()
+    };
+    assert_eq!(offered("group-devices"), ["lab"]);
+    assert_eq!(offered("group-match"), ["north"]);
+}
+
+#[tokio::test]
+async fn a_viewer_and_a_limited_person_are_offered_no_change_to_fields() {
+    let ui = Ui::new().await;
+    ui.labelled().await;
+    let (_, viewer) = ui.signed_in("Vic", "iof-viewers").await;
+    let (_, limited) = ui.signed_in("Lee", "lab-team").await;
+    let (_, operator) = ui.signed_in("Ann", "iof-ops").await;
+
+    let seen = ui.get("/ui/fields", &[&viewer]).await;
+    let refused = ui.get("/ui/fields", &[&limited]).await;
+    let operated = ui.get("/ui/fields", &[&operator]).await;
+    let device = ui.get("/ui/devices/d1", &[&limited]).await;
+
+    contains(&seen, "<td>device</td><td>site</td>");
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    contains(&refused, "this needs a role not limited to groups");
+    assert!(
+        !operated.body.contains("value=\"field-"),
+        "{}",
+        operated.body
+    );
+    contains(&device, "<dt>Fields</dt>");
+    assert!(
+        !device.body.contains("value=\"device-fields\""),
+        "{}",
+        device.body
+    );
+}
+
+#[tokio::test]
+async fn a_field_change_says_what_it_does_and_a_line_that_is_not_a_field_is_refused() {
+    let ui = Ui::new().await;
+    ui.labelled().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    for (fields, words) in [
+        (
+            "action=field-new&on=device&name=tier",
+            "Define the device field tier.",
+        ),
+        (
+            "action=device-fields&device=d1&fields=",
+            "Set the fields of the device d1 to: none.",
+        ),
+        (
+            "action=flag-fields&flag=new-radio&fields=ticket%3D1",
+            "Set the fields of the flag new-radio to: ticket=1.",
+        ),
+        (
+            "action=group-match&group=north&match=site%3Dbergen",
+            "Define the group north by: site=bergen.",
+        ),
+        (
+            "action=group-match&group=north&match=",
+            "Remove the match of the group north. It then has no devices.",
+        ),
+        (
+            "action=field-remove&on=flag&name=ticket",
+            "Remove the flag field ticket, with its value on every flag that has one.",
+        ),
+    ] {
+        ui.confirm(&cookie, fields, words).await;
+    }
+    for (fields, why) in [
+        (
+            "action=device-fields&device=d1&fields=site",
+            "&quot;site&quot; is not name=value",
+        ),
+        (
+            "action=group-match&group=north&match=site%3Da%0Asite%3Db",
+            "give the field site once",
+        ),
+    ] {
+        let page = ui.post_change(&cookie, fields).await;
+        assert_eq!(page.status, StatusCode::BAD_REQUEST, "{fields}");
+        contains(&page, why);
+    }
+}
+
+#[tokio::test]
+async fn a_role_that_cannot_read_devices_still_sets_fields_and_matches_by_name() {
+    let ui = Ui::new().await;
+    ui.labelled().await;
+    ui.api(
+        Method::POST,
+        "/v1/roles",
+        Some(json!({"name": "killer", "permissions": ["groups.manage"]})),
+    )
+    .await;
+    let (_, cookie) = ui.signed_in("Kim", "killers").await;
+
+    let groups = ui.get("/ui/groups", &[&cookie]).await;
+    let devices = ui.get("/ui/devices", &[&cookie]).await;
+
+    contains(&groups, "value=\"group-match\"");
+    contains(&devices, "value=\"device-fields\"");
+    assert!(!devices.body.contains("<table"), "{}", devices.body);
 }
