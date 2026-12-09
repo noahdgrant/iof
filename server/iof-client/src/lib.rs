@@ -693,8 +693,13 @@ pub struct Plugin {
     /// `off`, `running` or `failed`.
     pub state: String,
     pub failure: Option<PluginFailure>,
+    /// What it is held to: what it declared, or what an install admin gave instead.
     pub memory_bytes: u64,
     pub call_timeout_ms: u64,
+    /// What the component says it needs.
+    pub declared: PluginNeeds,
+    /// What its calls used since it was last turned on or changed.
+    pub used: PluginUsed,
     pub grant: PluginGrant,
     /// The settings it takes.
     pub settings_schema: Vec<PluginSetting>,
@@ -705,6 +710,22 @@ pub struct Plugin {
     pub settings: BTreeMap<String, String>,
     pub status: Vec<PluginStatusLine>,
     pub installed_at: i64,
+}
+
+/// The memory and time of one call that a plugin declares it needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginNeeds {
+    pub memory_bytes: u64,
+    pub call_timeout_ms: u64,
+}
+
+/// What a plugin's calls used.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginUsed {
+    /// The most memory a call held.
+    pub peak_memory_bytes: u64,
+    /// The longest a call ran in its own time, in milliseconds, rounded up.
+    pub slowest_call_ms: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1307,13 +1328,15 @@ impl Client {
         self.answer(Method::GET, &["plugins", name], None).await
     }
 
-    /// Installs the WebAssembly component `component`, off and granted nothing.
+    /// Installs the WebAssembly component `component`, off and granted nothing, under the
+    /// name it declares or `name` when given. It is held to the memory and time it
+    /// declares, except a limit given here.
     pub async fn install_plugin(
         &self,
-        name: &str,
+        name: Option<&str>,
         component: &[u8],
-        memory_bytes: u64,
-        call_timeout_ms: u64,
+        memory_bytes: Option<u64>,
+        call_timeout_ms: Option<u64>,
     ) -> Result<Plugin, Error> {
         let body = json!({
             "name": name,
@@ -1343,12 +1366,13 @@ impl Client {
             .await
     }
 
-    /// Sets a plugin's memory limit and the time limit of each of its calls.
+    /// Sets a plugin's memory limit and the time limit of each of its calls. A limit left
+    /// out is what the plugin declares.
     pub async fn set_plugin_limits(
         &self,
         name: &str,
-        memory_bytes: u64,
-        call_timeout_ms: u64,
+        memory_bytes: Option<u64>,
+        call_timeout_ms: Option<u64>,
     ) -> Result<(), Error> {
         let body = json!({"memory_bytes": memory_bytes, "call_timeout_ms": call_timeout_ms});
         self.done(Method::PUT, &["plugins", name, "limits"], Some(body))

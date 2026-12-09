@@ -131,11 +131,47 @@ impl<T: Plugin> bindings::Guest for T {
     }
 }
 
-/// Makes the type, which implements [`Plugin`], the component's plugin.
+/// The bytes of a needs declaration, for [`export!`].
+#[doc(hidden)]
+pub const fn needs_bytes<const N: usize>(text: &str) -> [u8; N] {
+    let text = text.as_bytes();
+    let mut bytes = [0; N];
+    let mut at = 0;
+    while at < N {
+        bytes[at] = text[at];
+        at += 1;
+    }
+    bytes
+}
+
+/// Makes the type, which implements [`Plugin`], the component's plugin, and declares its
+/// name and what each call of it needs: the most memory it holds, in bytes, and the longest
+/// it runs, in milliseconds. The name is a string literal and the others are number
+/// literals. The server reads them from the component, so whoever installs it gives
+/// neither a name nor numbers, and it refuses a component that declares none.
+///
+/// ```ignore
+/// iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_ms = 500);
+/// ```
 #[macro_export]
 macro_rules! export {
-    ($plugin:ident) => {
+    ($plugin:ident, name = $name:literal, memory_bytes = $memory:literal, call_timeout_ms = $timeout:literal $(,)?) => {
         $crate::bindings::export_world!($plugin with_types_in $crate::bindings);
+
+        const _: () = {
+            const NEEDS: &str = concat!(
+                "{\"name\":\"",
+                $name,
+                "\",\"memory_bytes\":",
+                $memory,
+                ",\"call_timeout_ms\":",
+                $timeout,
+                "}"
+            );
+            #[used]
+            #[unsafe(link_section = "iof:plugin-needs")]
+            static DECLARED: [u8; NEEDS.len()] = $crate::needs_bytes::<{ NEEDS.len() }>(NEEDS);
+        };
     };
 }
 

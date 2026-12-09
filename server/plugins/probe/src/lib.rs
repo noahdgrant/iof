@@ -247,4 +247,9 @@ impl Plugin for Probe {
     }
 }
 
-iof_plugin::export!(Probe);
+iof_plugin::export!(
+    Probe,
+    name = "probe",
+    memory_bytes = 33554432,
+    call_timeout_ms = 5000
+);

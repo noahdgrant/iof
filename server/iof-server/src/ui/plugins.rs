@@ -44,12 +44,57 @@ fn select(name: &str, label: &str, options: &[(&str, &str)], chosen: &str) -> St
     )
 }
 
+/// A size as a person reads it: whole MiB or KiB when it is, bytes when it is not.
+fn bytes(count: u64) -> String {
+    match count {
+        0 => "0 bytes".to_owned(),
+        count if count % (1 << 20) == 0 => format!("{} MiB", count >> 20),
+        count if count % (1 << 10) == 0 => format!("{} KiB", count >> 10),
+        count => format!("{count} bytes"),
+    }
+}
+
+/// What a plugin declares it needs, such as "asks for 64 MiB and 500 ms per call".
+fn asks_for(plugin: &Value) -> String {
+    let declared = &plugin["declared"];
+    format!(
+        "asks for {} and {} ms per call",
+        bytes(declared["memory_bytes"].as_u64().unwrap_or_default()),
+        declared["call_timeout_ms"].as_u64().unwrap_or_default(),
+    )
+}
+
+/// What a plugin's calls used, such as "peak memory 3 MiB, slowest call 12 ms".
+fn used(plugin: &Value) -> String {
+    format!(
+        "peak memory {}, slowest call {} ms",
+        bytes(
+            plugin["used"]["peak_memory_bytes"]
+                .as_u64()
+                .unwrap_or_default()
+        ),
+        plugin["used"]["slowest_call_ms"]
+            .as_u64()
+            .unwrap_or_default(),
+    )
+}
+
 fn limit_inputs(memory: &str, timeout: &str) -> String {
     format!(
-        "<label>Memory in bytes {}</label> <label>Time of a call in ms {}</label>",
+        "<label>Memory in bytes, empty for what it asks for {}</label> \
+         <label>Time of a call in ms, empty for what it asks for {}</label>",
         input("memory_bytes", "memory limit in bytes", memory),
         input("call_timeout_ms", "time limit of a call in ms", timeout),
     )
+}
+
+/// The limit a form shows as typed: empty when it is what the plugin declares.
+fn overridden(plugin: &Value, limit: &str) -> String {
+    if plugin[limit] == plugin["declared"][limit] {
+        String::new()
+    } else {
+        number(&plugin[limit])
+    }
 }
 
 pub(super) async fn plugins_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
@@ -65,10 +110,13 @@ pub(super) async fn plugins_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
         .map(|plugin| {
             let name = text(&plugin["name"]);
             format!(
-                "<tr><td><a href=\"{}\">{}</a></td><td>{}</td><td>{}</td></tr>",
+                "<tr><td><a href=\"{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td>\
+                 <td>{}</td></tr>",
                 session.href(&format!("/ui/plugins/{}", segment(name))),
                 escape(name),
                 escape(text(&plugin["state"])),
+                escape(&asks_for(plugin)),
+                escape(&used(plugin)),
                 escape(text(&plugin["summary"])),
             )
         })
@@ -76,10 +124,15 @@ pub(super) async fn plugins_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
     let mut body = if rows.is_empty() {
         "<p class=\"empty\">No plugins yet.</p>".to_owned()
     } else {
-        table(&["Name", "State", "What it says it does"], &rows)
+        table(
+            &["Name", "State", "Needs", "Used", "What it says it does"],
+            &rows,
+        )
     };
     body.push_str(&format!(
-        "<h2>Install a plugin</h2><p>A new plugin is off and granted nothing.</p>\
+        "<h2>Install a plugin</h2><p>A new plugin is off and granted nothing. It is held to the \
+         memory and time it asks for, unless you give others. It is installed under the name it \
+         declares, unless you give a name.</p>\
          <form method=\"post\" action=\"{}\" enctype=\"multipart/form-data\">{}\
          {} <input type=\"file\" name=\"file\" aria-label=\"component file\"> {} \
          {}</form>",
@@ -319,13 +372,20 @@ pub(super) async fn plugin_page(
     body.push_str("<h2>Grant</h2>");
     body.push_str(&grant_form(&session, &name, &plugin["grant"]));
     body.push_str("<h2>Limits</h2>");
+    body.push_str(&format!(
+        "<p>This plugin {}. It is held to {} and {} ms per call. So far its calls used: {}.</p>",
+        escape(&asks_for(&plugin)),
+        bytes(plugin["memory_bytes"].as_u64().unwrap_or_default()),
+        plugin["call_timeout_ms"].as_u64().unwrap_or_default(),
+        escape(&used(&plugin)),
+    ));
     body.push_str(&form(
         &session,
         "plugin-limits",
         &[("name", &name)],
         &limit_inputs(
-            &number(&plugin["memory_bytes"]),
-            &number(&plugin["call_timeout_ms"]),
+            &overridden(&plugin, "memory_bytes"),
+            &overridden(&plugin, "call_timeout_ms"),
         ),
         "Review",
     ));

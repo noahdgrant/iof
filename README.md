@@ -124,10 +124,10 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 
 ## Designs and project documents
 
-- [Requirements](requirements/iof/v2.2.md): what IoF must do.
+- [Requirements](requirements/iof/v2.3.md): what IoF must do.
 - Designs, which say how:
   - [Protocol](design/protocol/v1.2.md): the messages and the connector interface.
-  - [Server](design/server/v1.9.md): how flags are resolved, signed and delivered.
+  - [Server](design/server/v1.10.md): how flags are resolved, signed and delivered.
   - [Agent](design/agent/v1.4.md): the device side, including crash detection and storage.
   - [Roles](design/roles/v1.6.md): permissions, limits, flag owners and teams.
   - [Web UI](design/ui/v1.md): the pages under `/ui` and OIDC sign-in.
@@ -136,7 +136,7 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
   - [Rollout schedules](design/rollout-schedules/v1.md): a plugin that raises a percentage in steps.
   - [Webhooks](design/webhooks/v1.md): telling other systems what IoF did.
   - [Decision hooks](design/decision-hooks/v1.1.md): asking other systems before a change takes effect.
-  - [Plugins](design/plugins/v1.1.md): the sandbox, the interface, grants and limits.
+  - [Plugins](design/plugins/v1.2.md): the sandbox, the interface, grants and limits.
   - [MCP server](design/mcp/v1.md): the operator API as tools for AI agents.
   - [Custom fields](design/fields/v1.md): labels on devices and flags, and groups defined by them.
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.

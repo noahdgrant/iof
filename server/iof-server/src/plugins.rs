@@ -1,6 +1,6 @@
 //! Plugins: WebAssembly components the server runs in a sandbox, installed and granted by
-//! install admins (IOF-196 to IOF-208, IOF-231, IOF-234, IOF-239). See
-//! `design/plugins/v1.md`.
+//! install admins (IOF-196 to IOF-208, IOF-231, IOF-234, IOF-239, IOF-241). See
+//! `design/plugins/v1.2.md`.
 //!
 //! This holds what is installed, in the database, and [`Plugins`] runs it: `sandbox` makes
 //! each call and `host` answers what a call asks of the server. A plugin's operations are
@@ -25,7 +25,10 @@ use crate::roles::{self, Role};
 use crate::webhooks::{self, Registration};
 
 mod host;
+mod needs;
 mod sandbox;
+
+pub use needs::Needs;
 
 /// The name the rollout schedules plugin is installed under, which `iof` and the web UI look
 /// for. See `docs/plugins.md`.
@@ -47,13 +50,50 @@ fn shown(text: &str, most: usize) -> String {
         .collect()
 }
 
-/// What the operator lets a plugin use (IOF-201). Neither has a default.
+/// What a plugin is held to: what it declared, unless an install admin overrode it
+/// (IOF-241). Both are above 0.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Limits {
     pub memory_bytes: u64,
     /// How long one call may run, not counting what its operations wait for.
     pub call_timeout_ms: u64,
+}
+
+/// What an install admin gives in place of what a plugin declared. A limit left out is
+/// the declared need.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Overrides {
+    pub memory_bytes: Option<u64>,
+    pub call_timeout_ms: Option<u64>,
+}
+
+impl Overrides {
+    /// The limits: each override, or else the declared need.
+    fn over(self, needs: Needs) -> Limits {
+        Limits {
+            memory_bytes: self.memory_bytes.unwrap_or(needs.memory_bytes),
+            call_timeout_ms: self.call_timeout_ms.unwrap_or(needs.call_timeout_ms),
+        }
+    }
+}
+
+/// The most memory and call time an install admin allows any plugin, from the
+/// configuration file. A limit left out has no maximum: IoF sets none (IOF-241).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+pub struct Maximum {
+    pub memory_bytes: Option<u64>,
+    pub call_timeout_ms: Option<u64>,
+}
+
+/// What a plugin's calls used since it was last turned on or changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct Used {
+    /// The most memory a call held.
+    pub peak_memory_bytes: u64,
+    /// The longest a call ran in its own time, in milliseconds, rounded up.
+    pub slowest_call_ms: u64,
 }
 
 /// A plugin granted as a decision hook.
@@ -157,8 +197,12 @@ pub struct Installed {
     pub enabled: bool,
     pub state: State,
     pub failure: Option<Failure>,
+    /// What it is held to.
     pub memory_bytes: u64,
     pub call_timeout_ms: u64,
+    /// What the component says it needs.
+    pub declared: Needs,
+    pub used: Used,
     pub grant: Grant,
     /// The settings it describes, and those it was given.
     pub settings_schema: Vec<SettingField>,
@@ -172,14 +216,25 @@ pub struct Installed {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Error {
     BadName(String),
-    NameInUse(String),
+    /// The name is an installed plugin's, whose component has this fingerprint.
+    NameInUse {
+        name: String,
+        sha256: String,
+    },
     NotFound(String),
     /// The file is not a plugin this server can run.
     Component(String),
     /// A limit is nothing.
     Limits,
+    /// A plugin's limit passes the install's maximum.
+    OverMaximum {
+        limit: &'static str,
+        wanted: String,
+        maximum: String,
+        declared: bool,
+    },
     /// A decision hook's time limit is not under the server's request timeout.
-    TooLong(Duration),
+    TooLong(Duration, u64),
     Grant(String),
     Setting(String),
     Database(String),
@@ -192,13 +247,34 @@ impl std::fmt::Display for Error {
                 f,
                 "\"{name}\" cannot name a plugin: use ASCII letters, digits, \"-\" and \"_\""
             ),
-            Error::NameInUse(name) => write!(f, "a plugin named \"{name}\" is already installed"),
+            Error::NameInUse { name, sha256 } => write!(
+                f,
+                "a plugin named \"{name}\" is already installed, from the component with \
+                 sha256 {sha256}. To install this one beside it, give it another name: \
+                 --as <name> for iof, name in the configuration file, or the name field"
+            ),
             Error::NotFound(name) => write!(f, "no plugin is named \"{name}\""),
             Error::Component(why) => write!(f, "the server can't run this plugin: {why}"),
             Error::Limits => f.write_str("memory_bytes and call_timeout_ms are above 0"),
-            Error::TooLong(limit) => write!(
+            Error::OverMaximum {
+                limit,
+                wanted,
+                maximum,
+                declared,
+            } => write!(
                 f,
-                "a decision hook's call_timeout_ms is under the server's request timeout of {} ms",
+                "the plugin's {limit} of {wanted}, which {}, passes this install's maximum of \
+                 {maximum}",
+                if *declared {
+                    "it declares"
+                } else {
+                    "was asked for"
+                }
+            ),
+            Error::TooLong(limit, wanted) => write!(
+                f,
+                "a decision hook's call time limit is under the server's request timeout of {} \
+                 ms, and this plugin's is {wanted} ms",
                 limit.as_millis()
             ),
             Error::Grant(why) | Error::Setting(why) => f.write_str(why),
@@ -238,6 +314,10 @@ struct Row {
     description: String,
     memory_bytes: i64,
     call_timeout_ms: i64,
+    declared_memory_bytes: i64,
+    declared_call_timeout_ms: i64,
+    peak_memory_bytes: i64,
+    slowest_call_ms: i64,
     enabled: bool,
     settings: String,
     grants: String,
@@ -248,7 +328,8 @@ struct Row {
     installed_at: i64,
 }
 
-const ROWS: &str = "SELECT id, name, sha256, description, memory_bytes, call_timeout_ms, enabled,
+const ROWS: &str = "SELECT id, name, sha256, description, memory_bytes, call_timeout_ms,
+    declared_memory_bytes, declared_call_timeout_ms, peak_memory_bytes, slowest_call_ms, enabled,
     settings, grants, status, failure, failed_at, generation, installed_at FROM plugins";
 
 impl Row {
@@ -276,9 +357,23 @@ impl Row {
         }
     }
 
+    fn declared(&self) -> Needs {
+        let stored = |value: i64| u64::try_from(value).unwrap_or_default();
+        Needs {
+            memory_bytes: stored(self.declared_memory_bytes),
+            call_timeout_ms: stored(self.declared_call_timeout_ms),
+        }
+    }
+
     fn listed(self) -> Installed {
         let description = self.description();
         let limits = self.limits();
+        let declared = self.declared();
+        let stored = |value: i64| u64::try_from(value).unwrap_or_default();
+        let used = Used {
+            peak_memory_bytes: stored(self.peak_memory_bytes),
+            slowest_call_ms: stored(self.slowest_call_ms),
+        };
         Installed {
             grant: self.grant(),
             settings: self.settings(),
@@ -301,6 +396,8 @@ impl Row {
             enabled: self.enabled,
             memory_bytes: limits.memory_bytes,
             call_timeout_ms: limits.call_timeout_ms,
+            declared,
+            used,
             installed_at: self.installed_at,
         }
     }
@@ -540,10 +637,50 @@ fn fits(grant: &Grant, limits: Limits, request_timeout: Option<Duration>) -> Res
             if grant.decision_hook.is_some()
                 && Duration::from_millis(limits.call_timeout_ms) >= most =>
         {
-            Err(Error::TooLong(most))
+            Err(Error::TooLong(most, limits.call_timeout_ms))
         }
         _ => Ok(()),
     }
+}
+
+/// The install's maximum.
+pub async fn maximum(connection: &mut SqliteConnection) -> Result<Maximum, Error> {
+    let (memory, timeout): (Option<i64>, Option<i64>) =
+        sqlx::query_as("SELECT memory_bytes, call_timeout_ms FROM plugin_maximum WHERE id = 1")
+            .fetch_one(connection)
+            .await
+            .map_err(database)?;
+    let stored = |value: Option<i64>| value.and_then(|value| u64::try_from(value).ok());
+    Ok(Maximum {
+        memory_bytes: stored(memory),
+        call_timeout_ms: stored(timeout),
+    })
+}
+
+/// Refuses limits that pass the install's maximum, naming the limit and both values.
+/// `declared` says whether the plugin's own declaration is what passes it.
+fn under(maximum: Maximum, limits: Limits, needs: Needs) -> Result<(), Error> {
+    if let Some(most) = maximum.memory_bytes
+        && limits.memory_bytes > most
+    {
+        return Err(Error::OverMaximum {
+            limit: "memory limit",
+            wanted: format!("{} bytes", limits.memory_bytes),
+            maximum: format!("{most} bytes"),
+            declared: limits.memory_bytes == needs.memory_bytes,
+        });
+    }
+    if let Some(most) = maximum.call_timeout_ms
+        && limits.call_timeout_ms > most
+    {
+        return Err(Error::OverMaximum {
+            limit: "call time limit",
+            wanted: format!("{} ms", limits.call_timeout_ms),
+            maximum: format!("{most} ms"),
+            declared: limits.call_timeout_ms == needs.call_timeout_ms,
+        });
+    }
+    Ok(())
 }
 
 /// The host and, when it names one, the port of a granted host.
@@ -633,6 +770,18 @@ pub struct Inspected {
     component: Vec<u8>,
     sha256: String,
     description: Description,
+    /// The name the component declares, which it is installed under unless another is given.
+    declared_name: String,
+    needs: Needs,
+    /// What the plugin is held to: its needs, or what an install admin gave instead.
+    limits: Limits,
+}
+
+impl Inspected {
+    /// The name the component declares.
+    pub fn declared_name(&self) -> &str {
+        &self.declared_name
+    }
 }
 
 fn fingerprint(component: &[u8]) -> String {
@@ -645,17 +794,32 @@ pub(crate) async fn install(
     actor: Actor<'_>,
     name: &str,
     inspected: &Inspected,
-    limits: Limits,
     now: i64,
 ) -> Result<Installed, Error> {
     if !projects::valid_name(name) {
         return Err(Error::BadName(name.to_owned()));
     }
+    let taken: Option<String> = sqlx::query_scalar("SELECT sha256 FROM plugins WHERE name = ?")
+        .bind(name)
+        .fetch_optional(&mut *connection)
+        .await
+        .map_err(database)?;
+    if let Some(sha256) = taken {
+        return Err(Error::NameInUse {
+            name: name.to_owned(),
+            sha256,
+        });
+    }
+    let limits = inspected.limits;
     let (memory, timeout) = checked_limits(limits)?;
+    let (declared_memory, declared_timeout) = checked_limits(Limits {
+        memory_bytes: inspected.needs.memory_bytes,
+        call_timeout_ms: inspected.needs.call_timeout_ms,
+    })?;
     sqlx::query(
         "INSERT INTO plugins (name, component, sha256, description, memory_bytes,
-             call_timeout_ms, installed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+             call_timeout_ms, declared_memory_bytes, declared_call_timeout_ms, installed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(name)
     .bind(&inspected.component)
@@ -663,18 +827,19 @@ pub(crate) async fn install(
     .bind(json!(inspected.description).to_string())
     .bind(memory)
     .bind(timeout)
+    .bind(declared_memory)
+    .bind(declared_timeout)
     .bind(now)
     .execute(&mut *connection)
     .await
-    .map_err(|error| match error.as_database_error() {
-        Some(failure) if failure.is_unique_violation() => Error::NameInUse(name.to_owned()),
-        _ => database(error),
-    })?;
+    .map_err(database)?;
     let detail = json!({
         "name": name,
+        "declared_name": inspected.declared_name,
         "sha256": inspected.sha256,
         "memory_bytes": limits.memory_bytes,
         "call_timeout_ms": limits.call_timeout_ms,
+        "declared": inspected.needs,
     });
     log_install(connection, actor, "install_plugin", detail, now).await?;
     show(connection, name).await
@@ -713,7 +878,7 @@ pub(crate) async fn remove(
 async fn restart(connection: &mut SqliteConnection, id: i64) -> Result<(), Error> {
     sqlx::query(
         "UPDATE plugins SET failure = NULL, failed_at = NULL, started = 0, status = '[]',
-             generation = generation + 1
+             peak_memory_bytes = 0, slowest_call_ms = 0, generation = generation + 1
          WHERE id = ?",
     )
     .bind(id)
@@ -813,12 +978,14 @@ pub(crate) async fn set_limits(
     connection: &mut SqliteConnection,
     actor: Actor<'_>,
     name: &str,
-    limits: Limits,
+    overrides: Overrides,
     request_timeout: Option<Duration>,
     now: i64,
 ) -> Result<(), Error> {
     let before = row(connection, name).await?;
+    let limits = overrides.over(before.declared());
     let (memory, timeout) = checked_limits(limits)?;
+    under(maximum(connection).await?, limits, before.declared())?;
     fits(&before.grant(), limits, request_timeout)?;
     sqlx::query("UPDATE plugins SET memory_bytes = ?, call_timeout_ms = ? WHERE id = ?")
         .bind(memory)
@@ -894,19 +1061,25 @@ async fn replace(
             .iter()
             .any(|field| &field.name == setting)
     });
+    // The limits are set after this, from the new needs and the entry's overrides.
+    let stored = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
     sqlx::query(
-        "UPDATE plugins SET component = ?, sha256 = ?, description = ?, settings = ? WHERE id = ?",
+        "UPDATE plugins SET component = ?, sha256 = ?, description = ?, settings = ?,
+             declared_memory_bytes = ?, declared_call_timeout_ms = ?
+         WHERE id = ?",
     )
     .bind(&inspected.component)
     .bind(&inspected.sha256)
     .bind(json!(inspected.description).to_string())
     .bind(json!(settings).to_string())
+    .bind(stored(inspected.needs.memory_bytes))
+    .bind(stored(inspected.needs.call_timeout_ms))
     .bind(before.id)
     .execute(&mut *connection)
     .await
     .map_err(database)?;
     restart(connection, before.id).await?;
-    let detail = json!({"name": name, "sha256": inspected.sha256});
+    let detail = json!({"name": name, "sha256": inspected.sha256, "declared": inspected.needs});
     log_install(connection, actor, "update_plugin", detail, now).await
 }
 
@@ -914,10 +1087,15 @@ async fn replace(
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Configured {
-    pub name: String,
+    /// What the plugin is installed under, when it is not the name the plugin declares.
+    #[serde(default)]
+    pub name: Option<String>,
     pub file: PathBuf,
-    pub memory_bytes: u64,
-    pub call_timeout_ms: u64,
+    /// In place of what the plugin declares, when given.
+    #[serde(default)]
+    pub memory_bytes: Option<u64>,
+    #[serde(default)]
+    pub call_timeout_ms: Option<u64>,
     /// On or off at each start; as it was last set when left out.
     #[serde(default)]
     pub enabled: Option<bool>,
@@ -1004,19 +1182,48 @@ impl Plugins {
         turns.entry(id).or_default().clone()
     }
 
-    /// Compiles a component and asks it what it is, with nothing granted and under
-    /// `limits`. It changes nothing.
-    pub async fn inspect(&self, component: Vec<u8>, limits: Limits) -> Result<Inspected, Error> {
+    /// Reads what a component declares it needs, compiles it and asks it what it is, with
+    /// nothing granted and under its needs or `overrides`, which may not pass the install's
+    /// maximum. It changes nothing.
+    pub async fn inspect(
+        &self,
+        component: Vec<u8>,
+        overrides: Overrides,
+    ) -> Result<Inspected, Error> {
+        let needs::Declaration {
+            name: declared_name,
+            needs,
+        } = needs::declared(&component)
+            .map_err(Error::Component)?
+            .ok_or_else(|| {
+                Error::Component(format!(
+                    "it declares no name and no needs. {}",
+                    needs::HOW_TO
+                ))
+            })?;
+        if !projects::valid_name(&declared_name) {
+            return Err(Error::Component(format!(
+                "it declares the name {:?}, which cannot name a plugin: use ASCII letters, \
+                 digits, \"-\" and \"_\"",
+                shown(&declared_name, 100)
+            )));
+        }
+        let limits = overrides.over(needs);
         checked_limits(limits)?;
+        let most = {
+            let mut connection = self.pool().acquire().await.map_err(database)?;
+            maximum(&mut connection).await?
+        };
+        under(most, limits, needs)?;
         let (compiled, component) = compile(component).await.map_err(Error::Component)?;
-        let described = sandbox::call(
+        let (described, _) = sandbox::call(
             compiled.clone(),
             sandbox_limits(limits),
             host::Context::describing(),
             sandbox::Export::Describe,
         )
-        .await
-        .map_err(Error::Component)?;
+        .await;
+        let described = described.map_err(Error::Component)?;
         let sandbox::Output::Description(described) = described else {
             return Err(Error::Component("it did not describe itself".to_owned()));
         };
@@ -1073,24 +1280,52 @@ impl Plugins {
                 settings,
                 actions,
             },
+            declared_name,
+            needs,
+            limits,
         })
     }
 
     /// Installs the plugins the configuration file names, or brings them up to it.
     pub async fn configure(&self, configured: &[Configured]) -> Result<(), String> {
+        let mut seen = HashSet::new();
         for entry in configured {
-            let of_entry =
-                |why: &dyn std::fmt::Display| format!("the plugin \"{}\": {why}", entry.name);
+            let of_file = |why: &dyn std::fmt::Display| match &entry.name {
+                Some(name) => format!("the plugin \"{name}\": {why}"),
+                None => format!("the plugin in {}: {why}", entry.file.display()),
+            };
             let component = std::fs::read(&entry.file).map_err(|error| {
-                of_entry(&format!("cannot read {}: {error}", entry.file.display()))
+                of_file(&format!("cannot read {}: {error}", entry.file.display()))
             })?;
-            let limits = Limits {
+            let name = match &entry.name {
+                Some(name) => name.clone(),
+                None => {
+                    needs::declared(&component)
+                        .map_err(|why| of_file(&why))?
+                        .ok_or_else(|| {
+                            of_file(&format!(
+                                "it declares no name and no needs. {}",
+                                needs::HOW_TO
+                            ))
+                        })?
+                        .name
+                }
+            };
+            if !seen.insert(name.clone()) {
+                return Err(of_file(&format!(
+                    "it is installed under \"{name}\", which another [[plugins]] entry \
+                     has. Give one a name of its own"
+                )));
+            }
+            let name = &name;
+            let of_entry = |why: &dyn std::fmt::Display| format!("the plugin \"{name}\": {why}");
+            let overrides = Overrides {
                 memory_bytes: entry.memory_bytes,
                 call_timeout_ms: entry.call_timeout_ms,
             };
             let installed = {
                 let mut connection = self.pool().acquire().await.map_err(|e| of_entry(&e))?;
-                match show(&mut connection, &entry.name).await {
+                match show(&mut connection, name).await {
                     Ok(installed) => Some(installed),
                     Err(Error::NotFound(_)) => None,
                     Err(error) => return Err(of_entry(&error)),
@@ -1101,7 +1336,7 @@ impl Plugins {
                 .is_none_or(|installed| installed.sha256 != fingerprint(&component));
             let inspected = match changed {
                 true => Some(
-                    self.inspect(component, limits)
+                    self.inspect(component, overrides)
                         .await
                         .map_err(|error| of_entry(&error))?,
                 ),
@@ -1111,18 +1346,9 @@ impl Plugins {
             let timeout = self.options().decision_hooks.request_timeout;
             let applied: Result<(), Error> = async {
                 let mut transaction = self.pool().begin().await.map_err(database)?;
-                let name = &entry.name;
                 match (&installed, &inspected) {
                     (None, Some(inspected)) => {
-                        install(
-                            &mut transaction,
-                            CONFIGURATION,
-                            name,
-                            inspected,
-                            limits,
-                            now,
-                        )
-                        .await?;
+                        install(&mut transaction, CONFIGURATION, name, inspected, now).await?;
                     }
                     (Some(_), Some(inspected)) => {
                         replace(&mut transaction, CONFIGURATION, name, inspected, now).await?;
@@ -1130,10 +1356,19 @@ impl Plugins {
                     _ => {}
                 }
                 let current = show(&mut transaction, name).await?;
+                let wanted = overrides.over(current.declared);
                 if (current.memory_bytes, current.call_timeout_ms)
-                    != (limits.memory_bytes, limits.call_timeout_ms)
+                    != (wanted.memory_bytes, wanted.call_timeout_ms)
                 {
-                    set_limits(&mut transaction, CONFIGURATION, name, limits, timeout, now).await?;
+                    set_limits(
+                        &mut transaction,
+                        CONFIGURATION,
+                        name,
+                        overrides,
+                        timeout,
+                        now,
+                    )
+                    .await?;
                 }
                 if let Some(enabled) = entry.enabled
                     && enabled != current.enabled
@@ -1179,7 +1414,63 @@ impl Plugins {
             memory_bytes: limits.memory_bytes,
         });
         let compiled = self.ready(row).await?;
-        sandbox::call(compiled, sandbox_limits(limits), context, export).await
+        let (result, used) = sandbox::call(compiled, sandbox_limits(limits), context, export).await;
+        self.keep_usage(row, used).await;
+        result
+    }
+
+    /// Keeps the most memory and the longest time a plugin's calls have used, unless an
+    /// install admin changed it since the call began.
+    async fn keep_usage(&self, row: &Row, used: sandbox::Usage) {
+        let stored = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
+        let kept = sqlx::query(
+            "UPDATE plugins SET peak_memory_bytes = max(peak_memory_bytes, ?),
+                 slowest_call_ms = max(slowest_call_ms, ?)
+             WHERE id = ? AND generation = ?",
+        )
+        .bind(stored(used.peak_memory_bytes))
+        .bind(stored(used.call_ms))
+        .bind(row.id)
+        .bind(row.generation)
+        .execute(self.pool())
+        .await;
+        if let Err(error) = kept {
+            eprintln!(
+                "iof-server: plugin {}: cannot keep what its call used: {error}",
+                row.name
+            );
+        }
+    }
+
+    /// Sets the install's maximum from the configuration file, and records a change to it
+    /// in the install's change log (IOF-241).
+    pub async fn set_maximum(&self, wanted: Maximum) -> Result<(), String> {
+        let failed =
+            |error: &dyn std::fmt::Display| format!("cannot set the plugin maximum: {error}");
+        let mut transaction = self.pool().begin().await.map_err(|e| failed(&e))?;
+        let before = maximum(&mut transaction).await.map_err(|e| failed(&e))?;
+        if before != wanted {
+            let stored = |value: Option<u64>| value.map(|v| i64::try_from(v).unwrap_or(i64::MAX));
+            sqlx::query(
+                "UPDATE plugin_maximum SET memory_bytes = ?, call_timeout_ms = ? WHERE id = 1",
+            )
+            .bind(stored(wanted.memory_bytes))
+            .bind(stored(wanted.call_timeout_ms))
+            .execute(&mut *transaction)
+            .await
+            .map_err(|e| failed(&e))?;
+            let detail = json!({"before": before, "after": wanted});
+            log_install(
+                &mut transaction,
+                CONFIGURATION,
+                "set_plugin_maximum",
+                detail,
+                (self.clock())(),
+            )
+            .await
+            .map_err(|e| failed(&e))?;
+        }
+        transaction.commit().await.map_err(|e| failed(&e))
     }
 
     /// Stops a plugin that failed, unless an install admin changed it since the call began.

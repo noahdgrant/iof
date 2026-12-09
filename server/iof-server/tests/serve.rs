@@ -482,6 +482,7 @@ fn serve_applies_the_migrations_first() {
             "people",
             "person_access",
             "plugin_events",
+            "plugin_maximum",
             "plugin_storage",
             "plugin_timers",
             "plugins",

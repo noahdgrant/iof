@@ -116,4 +116,9 @@ impl Plugin for Example {
     }
 }
 
-iof_plugin::export!(Example);
+iof_plugin::export!(
+    Example,
+    name = "example",
+    memory_bytes = 67108864,
+    call_timeout_ms = 500
+);

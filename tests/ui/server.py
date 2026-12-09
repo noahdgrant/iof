@@ -59,6 +59,11 @@ kind = "file"
 path = {quoted(str(directory / "signing-key.pem"))}
 key_id = 1
 
+# The most a plugin may be held to, so an install over it is refused.
+[plugin_maximum]
+memory_bytes = 134217728
+call_timeout_ms = 10000
+
 [webhooks]
 timeout_seconds = 5
 attempts = 1

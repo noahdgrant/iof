@@ -1492,7 +1492,15 @@ fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
     let file = file.to_str().unwrap();
 
     let made = answer(run(&[
-        "plugin", "install", "watch", file, "33554432", "60000",
+        "plugin",
+        "install",
+        file,
+        "--as",
+        "watch",
+        "--memory",
+        "33554432",
+        "--call-timeout",
+        "60000",
     ]));
     assert_eq!(
         (&made["name"], &made["state"], &made["memory_bytes"]),
@@ -1516,7 +1524,15 @@ fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
         "--hook",
         "deny",
     ]);
-    done(&["plugin", "limit", "watch", "16777216", "500"]);
+    done(&[
+        "plugin",
+        "limit",
+        "watch",
+        "--memory",
+        "16777216",
+        "--call-timeout",
+        "500",
+    ]);
     done(&["plugin", "set", "watch", "group=beta", "freeze=false"]);
     done(&["plugin", "enable", "watch"]);
 
@@ -1564,7 +1580,7 @@ fn plugin_commands_say_why_they_do_not_run() {
     let admin = server.install_admin();
     let run = |args: &[&str]| server.as_key(&admin, None, args);
 
-    let missing = run(&["plugin", "install", "a", "/no/such.wasm", "1", "1"]);
+    let missing = run(&["plugin", "install", "/no/such.wasm"]);
     assert_eq!(missing.status.code(), Some(2));
     assert!(
         stderr(&missing).contains("cannot read /no/such.wasm"),
@@ -1605,14 +1621,16 @@ fn schedule_commands_start_pause_resume_and_stop_a_schedule_and_need_the_plugin_
     let file = dir.path().join("schedules.wasm");
     std::fs::write(&file, component("rollout_schedules")).unwrap();
     let file = file.to_str().unwrap();
-    answer(root(&[
-        "plugin",
-        "install",
-        "rollout-schedules",
-        file,
-        "33554432",
-        "60000",
-    ]));
+    // With no name, it is installed under the name the plugin declares.
+    let made = answer(root(&["plugin", "install", file]));
+    assert_eq!(made["name"], "rollout-schedules");
+    let again = root(&["plugin", "install", file]);
+    assert!(!again.status.success());
+    assert!(
+        stderr(&again).contains("is already installed") && stderr(&again).contains("--as <name>"),
+        "{}",
+        stderr(&again)
+    );
     answer(root(&[
         "plugin",
         "grant",

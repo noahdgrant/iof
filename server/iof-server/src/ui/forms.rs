@@ -128,14 +128,32 @@ fn schedule_target(flag: &str, group: Option<&str>) -> String {
     }
 }
 
-/// A plugin's two limits as typed. Neither has a default.
-fn plugin_limits(memory: &str, timeout: &str) -> Result<(u64, u64), String> {
-    let whole =
-        |text: &str, what: &str| text.trim().parse().map_err(|_| format!("give the {what}"));
+/// A plugin's two limits as typed. A limit left empty is what the plugin declares.
+fn plugin_limits(memory: &str, timeout: &str) -> Result<(Option<u64>, Option<u64>), String> {
+    let whole = |text: &str, what: &str| match text.trim() {
+        "" => Ok(None),
+        text => text
+            .parse()
+            .map(Some)
+            .map_err(|_| format!("give the {what}, or leave it empty")),
+    };
     Ok((
         whole(memory, "memory limit in whole bytes")?,
         whole(timeout, "time limit of a call in whole milliseconds")?,
     ))
+}
+
+/// What the limits of a plugin form say, a limit left empty being what it declares.
+fn limits_words(limits: (Option<u64>, Option<u64>)) -> String {
+    let memory = limits.0.map_or_else(
+        || "the memory it declares".to_owned(),
+        |bytes| format!("{bytes} bytes of memory"),
+    );
+    let timeout = limits.1.map_or_else(
+        || "the time it declares".to_owned(),
+        |ms| format!("{ms} ms"),
+    );
+    format!("{memory} and {timeout} for each call")
 }
 
 /// The route of an action of the rollout schedules plugin.
@@ -693,8 +711,18 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
             )
         }
         "plugin-install" => {
-            let name = required("name")?;
+            let name = optional("name");
             let limits = plugin_limits(one("memory_bytes"), one("call_timeout_ms"))?;
+            let (called, back) = match name {
+                Some(name) => (
+                    format!("under the name {name}"),
+                    format!("/ui/plugins/{}", segment(name)),
+                ),
+                None => (
+                    "under the name it declares".to_owned(),
+                    "/ui/plugins".to_owned(),
+                ),
+            };
             planned(
                 Method::POST,
                 "/v1/plugins".to_owned(),
@@ -705,11 +733,11 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
                     "call_timeout_ms": limits.1,
                 })),
                 format!(
-                    "Install the plugin {name}, with {} bytes of memory and {} ms for each call. \
-                     It is off and granted nothing until you turn it on and grant it.",
-                    limits.0, limits.1
+                    "Install the plugin {called}, held to {}. It is off and granted nothing \
+                     until you turn it on and grant it.",
+                    limits_words(limits)
                 ),
-                &format!("/ui/plugins/{}", segment(name)),
+                &back,
             )
         }
         "plugin-limits" => {
@@ -720,9 +748,8 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
                 format!("/v1/plugins/{}/limits", segment(name)),
                 Some(json!({"memory_bytes": limits.0, "call_timeout_ms": limits.1})),
                 format!(
-                    "Hold the plugin {name} to {} bytes of memory and {} ms for each call. A \
-                     failed plugin runs again.",
-                    limits.0, limits.1
+                    "Hold the plugin {name} to {}. A failed plugin runs again.",
+                    limits_words(limits)
                 ),
                 &format!("/ui/plugins/{}", segment(name)),
             )

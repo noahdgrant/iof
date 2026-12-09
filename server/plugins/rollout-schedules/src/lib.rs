@@ -797,4 +797,9 @@ impl Plugin for Schedules {
     }
 }
 
-iof_plugin::export!(Schedules);
+iof_plugin::export!(
+    Schedules,
+    name = "rollout-schedules",
+    memory_bytes = 33554432,
+    call_timeout_ms = 5000
+);

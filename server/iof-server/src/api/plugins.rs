@@ -1,6 +1,6 @@
 //! The routes that manage plugins. A plugin is part of the install and not of one project,
 //! so each route needs an install admin (IOF-198, IOF-199, IOF-239). See
-//! `design/plugins/v1.md`.
+//! `design/plugins/v1.2.md`.
 
 use std::collections::BTreeMap;
 
@@ -19,7 +19,7 @@ use sqlx::{Sqlite, Transaction};
 use super::hooks::{Needs, Reach};
 use super::{Answer, Api, Body, Error, allowed, group_exists, may_change, no_content};
 use crate::keys::Caller;
-use crate::plugins::{self, Access, Actor, Grant, Limits, State as PluginState};
+use crate::plugins::{self, Access, Actor, Grant, Overrides, State as PluginState};
 use crate::roles::{self, Permission};
 
 pub(super) fn routes() -> Router<Api> {
@@ -42,7 +42,7 @@ fn plugin_error(error: plugins::Error) -> Error {
     let sentence = error.to_string();
     match error {
         plugins::Error::NotFound(_) => Error::NotFound(sentence),
-        plugins::Error::NameInUse(_) => Error::Conflict(sentence),
+        plugins::Error::NameInUse { .. } => Error::Conflict(sentence),
         plugins::Error::Database(message) => Error::Internal(message),
         _ => Error::BadRequest(sentence),
     }
@@ -91,11 +91,16 @@ async fn show(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewPlugin {
-    name: String,
+    /// What to install it under, in place of the name the plugin declares.
+    #[serde(default)]
+    name: Option<String>,
     /// The component's bytes in base64.
     component: String,
-    memory_bytes: u64,
-    call_timeout_ms: u64,
+    /// In place of what the plugin declares it needs.
+    #[serde(default)]
+    memory_bytes: Option<u64>,
+    #[serde(default)]
+    call_timeout_ms: Option<u64>,
 }
 
 async fn install(
@@ -107,23 +112,24 @@ async fn install(
     let component = BASE64
         .decode(&asked.component)
         .map_err(|error| Error::BadRequest(format!("component is not base64: {error}")))?;
-    let limits = Limits {
-        memory_bytes: asked.memory_bytes,
-        call_timeout_ms: asked.call_timeout_ms,
-    };
     // No connection is held while the component is compiled and asked what it is.
     let inspected = api
         .plugins
-        .inspect(component, limits)
+        .inspect(
+            component,
+            Overrides {
+                memory_bytes: asked.memory_bytes,
+                call_timeout_ms: asked.call_timeout_ms,
+            },
+        )
         .await
         .map_err(plugin_error)?;
     let mut transaction = api.begin().await?;
     let installed = plugins::install(
         &mut transaction,
         actor(&caller),
-        &asked.name,
+        asked.name.as_deref().unwrap_or(inspected.declared_name()),
         &inspected,
-        limits,
         (api.clock)(),
     )
     .await
@@ -197,14 +203,14 @@ async fn set_limits(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
-    Body(limits): Body<Limits>,
+    Body(overrides): Body<Overrides>,
 ) -> Answer {
     let (name, mut transaction) = managing(&api, &caller, name).await?;
     plugins::set_limits(
         &mut transaction,
         actor(&caller),
         &name,
-        limits,
+        overrides,
         api.hooks.request_timeout,
         (api.clock)(),
     )

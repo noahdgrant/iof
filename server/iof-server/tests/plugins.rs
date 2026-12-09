@@ -1,10 +1,11 @@
 //! Plugins: WebAssembly components the server runs in a sandbox (IOF-196 to IOF-208). See
-//! `design/plugins/v1.md`. The plugins are those of `server/plugins` and `support/text.wat`.
+//! `design/plugins/v1.2.md`. The plugins are those of `server/plugins` and `support/text.wat`.
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
+#[allow(dead_code)]
 #[path = "support/plugins.rs"]
 mod support;
 use support::{Install, MEMORY, NOW, TIMEOUT, component, options};
@@ -128,17 +129,6 @@ async fn installing_refuses_what_it_cannot_run() {
             .await;
         assert!(said.contains(sentence), "{said:?} lacks {sentence:?}");
     }
-    // Neither limit has a default.
-    let said = install
-        .refused(
-            StatusCode::BAD_REQUEST,
-            Method::POST,
-            "/v1/plugins",
-            Some(json!({"name": "a", "component": encoded, "memory_bytes": MEMORY})),
-        )
-        .await;
-    assert!(said.contains("call_timeout_ms"), "{said}");
-
     install.install("a", &probe, MEMORY, TIMEOUT).await;
     let said = install
         .refused(
@@ -148,7 +138,12 @@ async fn installing_refuses_what_it_cannot_run() {
             Some(post("a", &encoded, MEMORY, TIMEOUT)),
         )
         .await;
-    assert_eq!(said, "a plugin named \"a\" is already installed");
+    assert!(
+        said.starts_with(
+            "a plugin named \"a\" is already installed, from the component with sha256 "
+        ) && said.contains("--as <name>"),
+        "{said}"
+    );
 }
 
 #[tokio::test]
@@ -773,9 +768,10 @@ async fn the_operator_sets_the_limits_a_plugin_is_held_to() {
     install.settings("a", json!({"on_start": "memory"})).await;
     install.enable("a", true).await;
     install.plugins.run_due().await;
-    assert_eq!(
-        install.show("a").await["failure"]["reason"],
-        "it passed its memory limit of 2097152 bytes"
+    let said = install.show("a").await["failure"]["reason"].to_string();
+    assert!(
+        said.contains("it passed its memory limit of 2097152 bytes by "),
+        "{said}"
     );
 
     install
@@ -787,9 +783,10 @@ async fn the_operator_sets_the_limits_a_plugin_is_held_to() {
         .await;
     assert_eq!(install.show("a").await["state"], "running");
     install.plugins.run_due().await;
-    assert_eq!(
-        install.show("a").await["failure"]["reason"],
-        "it passed its memory limit of 4194304 bytes"
+    let said = install.show("a").await["failure"]["reason"].to_string();
+    assert!(
+        said.contains("it passed its memory limit of 4194304 bytes by "),
+        "{said}"
     );
 }
 
@@ -1010,8 +1007,12 @@ async fn a_hooks_time_limit_is_under_the_request_timeout() {
     install
         .install("a", &component("probe"), MEMORY, TIMEOUT)
         .await;
-    let sentence = "a decision hook's call_timeout_ms is under the server's request timeout of \
-                    10000 ms";
+    let sentence = |ms: u64| {
+        format!(
+            "a decision hook's call time limit is under the server's request timeout of 10000 \
+             ms, and this plugin's is {ms} ms"
+        )
+    };
     let grant = json!({"projects": ["default"], "decision_hook": {"on_no_answer": "deny"}});
     let said = install
         .refused(
@@ -1021,7 +1022,7 @@ async fn a_hooks_time_limit_is_under_the_request_timeout() {
             Some(grant.clone()),
         )
         .await;
-    assert_eq!(said, sentence);
+    assert_eq!(said, sentence(TIMEOUT));
 
     install
         .ok(
@@ -1039,7 +1040,7 @@ async fn a_hooks_time_limit_is_under_the_request_timeout() {
             Some(json!({"memory_bytes": MEMORY, "call_timeout_ms": 10000})),
         )
         .await;
-    assert_eq!(said, sentence);
+    assert_eq!(said, sentence(10000));
 }
 
 #[tokio::test]
@@ -1131,10 +1132,10 @@ async fn the_configuration_file_installs_and_turns_plugins_on_and_off() {
     let file = install.dir.path().join("plugin.wasm");
     std::fs::write(&file, component("probe")).unwrap();
     let entry = |memory: u64, enabled: Option<bool>| Configured {
-        name: "a".to_owned(),
+        name: Some("a".to_owned()),
         file: file.clone(),
-        memory_bytes: memory,
-        call_timeout_ms: TIMEOUT,
+        memory_bytes: Some(memory),
+        call_timeout_ms: Some(TIMEOUT),
         enabled,
     };
 

@@ -4667,7 +4667,7 @@
       "put": {
         "operationId": "setPluginLimits",
         "summary": "Set a plugin's memory and processing limits",
-        "description": "The IoF-Project header is ignored.",
+        "description": "A limit left out is what the plugin declares. A limit may not pass the install's maximum from the configuration file. The IoF-Project header is ignored.",
         "parameters": [
           {
             "name": "name",
@@ -6306,52 +6306,46 @@
       },
       "PluginLimits": {
         "type": "object",
-        "required": [
-          "memory_bytes",
-          "call_timeout_ms"
-        ],
         "additionalProperties": false,
         "properties": {
           "memory_bytes": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 1,
-            "description": "The most memory one call of the plugin holds. No default."
+            "description": "The most memory one call of the plugin holds. Left out, it is what the plugin declares."
           },
           "call_timeout_ms": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 1,
-            "description": "The longest one call runs, not counting what its operations wait for. No default."
+            "description": "The longest one call runs, not counting what its operations wait for. Left out, it is what the plugin declares."
           }
         }
       },
       "NewPlugin": {
         "type": "object",
         "required": [
-          "name",
-          "component",
-          "memory_bytes",
-          "call_timeout_ms"
+          "component"
         ],
         "additionalProperties": false,
         "properties": {
           "name": {
             "type": "string",
-            "pattern": "^[A-Za-z0-9_-]+$"
+            "pattern": "^[A-Za-z0-9_-]+$",
+            "description": "What to install it under, in place of the name the component declares."
           },
           "component": {
             "type": "string",
             "contentEncoding": "base64",
-            "description": "The WebAssembly component"
+            "description": "The WebAssembly component, which declares the memory and time of a call it needs in a custom section named iof:plugin-needs. One that declares none is refused."
           },
           "memory_bytes": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 1,
-            "description": "The most memory one call of the plugin holds. No default."
+            "description": "The most memory one call of the plugin holds, in place of what the plugin declares. It may not pass the install's maximum."
           },
           "call_timeout_ms": {
-            "type": "integer",
+            "type": ["integer", "null"],
             "minimum": 1,
-            "description": "The longest one call runs, not counting what its operations wait for. No default."
+            "description": "The longest one call runs, not counting what its operations wait for, in place of what the plugin declares. It may not pass the install's maximum."
           }
         }
       },
@@ -6367,6 +6361,8 @@
           "failure",
           "memory_bytes",
           "call_timeout_ms",
+          "declared",
+          "used",
           "grant",
           "settings_schema",
           "settings",
@@ -6422,10 +6418,46 @@
             ]
           },
           "memory_bytes": {
-            "type": "integer"
+            "type": "integer",
+            "description": "What it is held to: what it declared, or what an install admin gave instead"
           },
           "call_timeout_ms": {
-            "type": "integer"
+            "type": "integer",
+            "description": "What it is held to: what it declared, or what an install admin gave instead"
+          },
+          "declared": {
+            "type": "object",
+            "required": [
+              "memory_bytes",
+              "call_timeout_ms"
+            ],
+            "description": "What the component says each call needs",
+            "properties": {
+              "memory_bytes": {
+                "type": "integer"
+              },
+              "call_timeout_ms": {
+                "type": "integer"
+              }
+            }
+          },
+          "used": {
+            "type": "object",
+            "required": [
+              "peak_memory_bytes",
+              "slowest_call_ms"
+            ],
+            "description": "What its calls used since it was last turned on or changed",
+            "properties": {
+              "peak_memory_bytes": {
+                "type": "integer",
+                "description": "The most memory a call held"
+              },
+              "slowest_call_ms": {
+                "type": "integer",
+                "description": "The longest a call ran in its own time, rounded up to a millisecond"
+              }
+            }
           },
           "grant": {
             "$ref": "#/components/schemas/PluginGrant"

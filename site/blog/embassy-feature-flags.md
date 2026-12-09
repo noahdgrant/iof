@@ -57,7 +57,7 @@ IOF_RECEIVE_BUFFER_SIZE = "1024"
 
 IoF chooses none of them, and the build stops when one it needs is missing ([building the core](../../design/rust/v1.1.md#building-the-core)). If lost contact must never revert a flag, set `IOF_CONTACT_LIMIT_NEVER` in place of the two contact settings.
 
-Each flag becomes a constant: `new-led` is `iof_agent::flags::NEW_LED`. A mistyped one does not compile, and you can't make a `Flag` from a number. A `live` flag changes while the firmware runs. A `restart` flag changes at the next start, and the agent never restarts the device itself ([IOF-86](../../requirements/iof/v2.2.md#must-have)).
+Each flag becomes a constant: `new-led` is `iof_agent::flags::NEW_LED`. A mistyped one does not compile, and you can't make a `Flag` from a number. A `live` flag changes while the firmware runs. A `restart` flag changes at the next start, and the agent never restarts the device itself ([IOF-86](../../requirements/iof/v2.3.md#must-have)).
 
 ## Handle the agent's calls
 
@@ -209,8 +209,8 @@ The repository's checks run the agent through the Rust API on a host, with an in
 - **No ready-made platform.** For another chip, you write `Platform`.
 - **The one Rust transport is this serial example.** The Zephyr transports for LwM2M, MQTT and BLE are not part of the bindings.
 - **No change before the next check-in.** A kill waits too ([how it works](../../design/protocol/v1.2.md#how-it-works)).
-- **No values.** A flag is on or off ([IOF-65](../../requirements/iof/v2.2.md#wont-have)). A flag can be on for a [percentage](../../design/percentage/v1.md) of devices.
-- **No firmware updates.** IoF turns on behaviour that is already in your firmware ([IOF-69](../../requirements/iof/v2.2.md#wont-have)).
+- **No values.** A flag is on or off ([IOF-65](../../requirements/iof/v2.3.md#wont-have)). A flag can be on for a [percentage](../../design/percentage/v1.md) of devices.
+- **No firmware updates.** IoF turns on behaviour that is already in your firmware ([IOF-69](../../requirements/iof/v2.3.md#wont-have)).
 
 ## Quickstart
 

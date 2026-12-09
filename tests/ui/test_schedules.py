@@ -31,8 +31,6 @@ def schedules_on(seeded, component):
         {
             "name": "rollout-schedules",
             "component": base64.b64encode(component.read_bytes()).decode(),
-            "memory_bytes": 33_554_432,
-            "call_timeout_ms": 60_000,
         },
     )
     seeded.api(

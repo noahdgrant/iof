@@ -66,6 +66,7 @@ fn a_certificate_and_key_serve_https() {
             webhooks: None,
             decision_hooks_allow_http: false,
             plugins: Vec::new(),
+            plugin_maximum: iof_server::plugins::Maximum::default(),
         }
     );
 }
@@ -547,15 +548,15 @@ fn a_decision_hook_may_be_http_only_where_the_configuration_says() {
 }
 
 #[test]
-fn each_plugins_entry_names_a_file_and_both_limits() {
+fn each_plugins_entry_names_a_file_and_may_override_both_limits() {
     let entry = "[[plugins]]\nname = \"watch\"\nfile = \"watch.wasm\"\n\
                  memory_bytes = 1048576\ncall_timeout_ms = 500\n";
     let load = |plugins: &str| load_file(&format!("{BASE}insecure_http = true\n{SIGNER}{plugins}"));
     let watch = Configured {
-        name: "watch".to_owned(),
+        name: Some("watch".to_owned()),
         file: PathBuf::from("watch.wasm"),
-        memory_bytes: 1_048_576,
-        call_timeout_ms: 500,
+        memory_bytes: Some(1_048_576),
+        call_timeout_ms: Some(500),
         enabled: None,
     };
 
@@ -565,18 +566,30 @@ fn each_plugins_entry_names_a_file_and_both_limits() {
         load(&format!("{entry}enabled = true\n")).unwrap().plugins,
         [Configured {
             enabled: Some(true),
-            ..watch
+            ..watch.clone()
         }]
     );
-    for key in ["name", "file", "memory_bytes", "call_timeout_ms"] {
-        let without: String = entry
-            .lines()
-            .filter(|line| !line.starts_with(key))
-            .map(|line| format!("{line}\n"))
-            .collect();
-        let error = load(&without).unwrap_err();
-        assert!(error.contains(&format!("missing field `{key}`")), "{error}");
-    }
+    let without: String = entry
+        .lines()
+        .filter(|line| !line.starts_with("file"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    let error = load(&without).unwrap_err();
+    assert!(error.contains("missing field `file`"), "{error}");
+    // A name is for installing under another name than the plugin declares.
+    let nameless = "[[plugins]]\nfile = \"watch.wasm\"\n";
+    let configured = load(nameless).unwrap().plugins;
+    assert_eq!(configured[0].name, None);
+    // A limit left out is what the plugin declares, and one given is above 0.
+    let no_limits = "[[plugins]]\nname = \"watch\"\nfile = \"watch.wasm\"\n";
+    assert_eq!(
+        load(no_limits).unwrap().plugins,
+        [Configured {
+            memory_bytes: None,
+            call_timeout_ms: None,
+            ..watch.clone()
+        }]
+    );
     // What a plugin is granted is not written in the file.
     let error = load(&format!("{entry}projects = [\"default\"]\n")).unwrap_err();
     assert!(error.contains("unknown field `projects`"), "{error}");
@@ -584,4 +597,34 @@ fn each_plugins_entry_names_a_file_and_both_limits() {
         load(&format!("{entry}{entry}")),
         Err("FILE has two [[plugins]] entries named \"watch\"".to_owned())
     );
+}
+
+#[test]
+fn the_plugin_maximum_is_set_only_when_the_file_sets_it() {
+    use iof_server::plugins::Maximum;
+    let load = |table: &str| load_file(&format!("{BASE}insecure_http = true\n{SIGNER}{table}"));
+
+    assert_eq!(load("").unwrap().plugin_maximum, Maximum::default());
+    assert_eq!(
+        load("[plugin_maximum]\nmemory_bytes = 134217728\n")
+            .unwrap()
+            .plugin_maximum,
+        Maximum {
+            memory_bytes: Some(134_217_728),
+            call_timeout_ms: None,
+        }
+    );
+    assert_eq!(
+        load("[plugin_maximum]\ncall_timeout_ms = 2000\n")
+            .unwrap()
+            .plugin_maximum,
+        Maximum {
+            memory_bytes: None,
+            call_timeout_ms: Some(2000),
+        }
+    );
+    let zero = load("[plugin_maximum]\nmemory_bytes = 0\n").unwrap_err();
+    assert!(zero.contains("invalid value"), "{zero}");
+    let unknown = load("[plugin_maximum]\nseconds = 1\n").unwrap_err();
+    assert!(unknown.contains("unknown field"), "{unknown}");
 }

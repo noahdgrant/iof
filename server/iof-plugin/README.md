@@ -2,7 +2,7 @@
 
 Write a plugin of an [IoF](https://github.com/noahdgrant/iof) server in Rust. The plugin guide, `docs/plugins.md` in the repository, says what a plugin is and may do, and how to build, install and grant one.
 
-A plugin implements `Plugin` and names itself with `export!`:
+A plugin implements `Plugin` and names itself with `export!`, which also declares its name, and the memory in bytes and the time in milliseconds one call needs. The server reads them, so installing the plugin takes no name and no numbers, and refuses a component that declares none:
 
 ```rust,ignore
 struct Mine;
@@ -13,7 +13,7 @@ impl iof_plugin::Plugin for Mine {
     }
 }
 
-iof_plugin::export!(Mine);
+iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_ms = 500);
 ```
 
 Build it with `cargo build --release --target wasm32-wasip2` as a `cdylib`.

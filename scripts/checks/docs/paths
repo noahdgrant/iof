@@ -49,7 +49,7 @@
 ^server/iof-server/(migrations/(0006_projects|0007_percentages|0010_fields)\.sql|src/(api|api/fields|api/install|projects|resolve)\.rs)$
 ^server/iof-server/(migrations/0008_webhooks\.sql|src/(api/webhooks|webhooks(/delivery)?)\.rs)$
 ^server/iof-server/(migrations/0009_decision_hooks\.sql|src/(api/hooks|decision_hooks)\.rs)$
-^server/iof-server/src/(plugins(/(host|sandbox))?|api/plugins)\.rs$
+^server/iof-server/src/(plugins(/(host|needs|sandbox))?|api/plugins)\.rs$
 ^server/iof-server/src/(roles|teams|ui|ui/fields|ui/schedules|oidc|people)\.rs$
 ^skills/
 ^spikes/set-size/run\.sh$

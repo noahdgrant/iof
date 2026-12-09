@@ -1,6 +1,6 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
 //! the operator API, and makes each call through the `iof-client` crate, so the command,
-//! the crate and the API can't drift: see "Operator API" in `design/server/v1.9.md` and
+//! the crate and the API can't drift: see "Operator API" in `design/server/v1.10.md` and
 //! `design/rust/v1.md`. What a command prints is the route's answer, described by the
 //! server's OpenAPI document (`iof api show`). `iof mcp` is the exception: it serves those
 //! routes to an AI agent as MCP tools (`design/mcp/v1.md`).
@@ -601,14 +601,24 @@ pub enum PluginVerb {
     #[command(after_help = "Example:\n  iof plugin show watch")]
     Show { name: String },
     /// Install a plugin from its WebAssembly component file, off and granted nothing
-    #[command(after_help = "Example:\n  iof plugin install watch watch.wasm 33554432 2000")]
+    #[command(
+        after_help = "Example:\n  iof plugin install watch.wasm\n  iof plugin install watch.wasm \
+                      --as watch-beta\n\nThe plugin declares its name and the memory and the \
+                      time of a call it needs, and is installed under that name and held to \
+                      them. Give --as to install it under another name, and --memory or \
+                      --call-timeout to hold it to other limits."
+    )]
     Install {
-        name: String,
         file: PathBuf,
-        /// The most memory one call of the plugin holds, in bytes
-        memory_bytes: u64,
-        /// The longest one call runs, in milliseconds
-        call_timeout_ms: u64,
+        /// Install it under this name, in place of the name the plugin declares
+        #[arg(long = "as", value_name = "NAME")]
+        name: Option<String>,
+        /// The most memory one call holds, in bytes, in place of what the plugin declares
+        #[arg(long)]
+        memory: Option<u64>,
+        /// The longest one call runs, in milliseconds, in place of what the plugin declares
+        #[arg(long)]
+        call_timeout: Option<u64>,
     },
     /// Remove a plugin with its grant, settings and storage
     #[command(after_help = "Example:\n  iof plugin remove watch --yes")]
@@ -634,14 +644,19 @@ pub enum PluginVerb {
         #[command(flatten)]
         grant: GrantOptions,
     },
-    /// Set a plugin's memory limit and the time limit of each of its calls
-    #[command(after_help = "Example:\n  iof plugin limit watch 33554432 2000")]
+    /// Set a plugin's memory limit and the time limit of each of its calls. A limit not
+    /// named is what the plugin declares
+    #[command(
+        after_help = "Example:\n  iof plugin limit watch --memory 33554432 --call-timeout 2000"
+    )]
     Limit {
         name: String,
-        /// The most memory one call of the plugin holds, in bytes
-        memory_bytes: u64,
+        /// The most memory one call holds, in bytes
+        #[arg(long)]
+        memory: Option<u64>,
         /// The longest one call runs, in milliseconds
-        call_timeout_ms: u64,
+        #[arg(long)]
+        call_timeout: Option<u64>,
     },
     /// Replace a plugin's settings. One not named is not set
     #[command(after_help = "Example:\n  iof plugin set watch group=beta freeze=false")]
@@ -1284,15 +1299,15 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             PluginVerb::Install {
                 name,
                 file,
-                memory_bytes,
-                call_timeout_ms,
+                memory,
+                call_timeout,
             } => {
                 let component = std::fs::read(file).map_err(|error| {
                     Error::CannotRun(format!("cannot read {}: {error}", file.display()))
                 })?;
                 printed(
                     client
-                        .install_plugin(name, &component, *memory_bytes, *call_timeout_ms)
+                        .install_plugin(name.as_deref(), &component, *memory, *call_timeout)
                         .await?,
                 )
             }
@@ -1318,11 +1333,11 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             }
             PluginVerb::Limit {
                 name,
-                memory_bytes,
-                call_timeout_ms,
+                memory,
+                call_timeout,
             } => {
                 client
-                    .set_plugin_limits(name, *memory_bytes, *call_timeout_ms)
+                    .set_plugin_limits(name, *memory, *call_timeout)
                     .await?;
                 Ok(None)
             }

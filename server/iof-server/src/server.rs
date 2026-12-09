@@ -396,6 +396,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             decision_hooks: hooks,
         },
     );
+    plugins.set_maximum(config.plugin_maximum).await?;
     plugins.configure(&config.plugins).await?;
     let sign_in = config
         .oidc
@@ -575,6 +576,7 @@ mod tests {
             webhooks: None,
             decision_hooks_allow_http: false,
             plugins: Vec::new(),
+            plugin_maximum: Default::default(),
         }
     }
 
