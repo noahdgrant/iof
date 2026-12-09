@@ -3,7 +3,8 @@
 # pattern at all matches, runs every part. A file `none` matches counts as listed but runs no
 # part: no part reads it. Each line is `all` or `none`, then an extended regular expression
 # matched against a changed file's path from the repository's root. A part's paths file and a
-# sample's check-paths match no pattern: scripts/changed-parts.sh says what they run.
+# sample's check-paths match no pattern, nor does a part's how-to-run.md:
+# scripts/changed-parts.sh says what they run.
 
 # How the checks run and how they are chosen.
 all ^\.github/workflows/

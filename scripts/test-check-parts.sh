@@ -43,6 +43,7 @@ declare_part() {
   printf '# What it reads.\n^%s/\n^server/' "$1" >"scripts/checks/$1/paths"
   echo "A part added by a test" >"scripts/checks/$1/description"
   echo "$2" >"scripts/checks/$1/order"
+  echo "Run it: scripts/check.sh $1" >"scripts/checks/$1/how-to-run.md"
 }
 declare_part scratch 150
 commit scratch
@@ -153,6 +154,13 @@ git update-ref refs/remotes/origin/main "$added"
 check "--changed runs it" 0 "the scratch part ran" bash .nightshift/check
 change server/file
 check "a file it shares selects it" 0 $'scratch\nserver\n' scripts/changed-parts.sh "$added"
+# Only docs reads a part's instructions, for their links, so editing them runs no other part.
+change scratch/file
+echo more >>scripts/checks/scratch/how-to-run.md
+commit instructions
+if [ "$(scripts/changed-parts.sh HEAD~1)" != docs ]; then
+  fail "a change to a part's instructions runs docs alone"
+fi
 git reset -q --hard "$added"
 
 # A part with no run script belongs to another workflow: selected, but not check.sh's.
@@ -177,6 +185,13 @@ bad no-paths "scripts/checks/scratch: no paths file" "rm paths"
 bad no-description "scripts/checks/scratch: no description file" "rm description"
 bad empty-description "scripts/checks/scratch: description must be one line" ": >description"
 bad long-description "scripts/checks/scratch: description must be one line" "printf 'a\nb\n' >description"
+bad no-how-to-run "scripts/checks/scratch: no how-to-run.md file" "rm how-to-run.md"
+bad empty-how-to-run "scripts/checks/scratch: how-to-run.md is empty" ": >how-to-run.md"
+bad blank-how-to-run "scripts/checks/scratch: how-to-run.md is empty" "printf ' \n\n' >how-to-run.md"
+git reset -q --hard "$added"
+rm scripts/checks/scratch/how-to-run.md
+check "the docs part fails on a part with no instructions" 2 "no how-to-run.md file" \
+  env IOF_CHECK_SKIP=docs scripts/check.sh docs
 bad no-order "scripts/checks/scratch: no order file" "rm order"
 bad wrong-order "scripts/checks/scratch: order must be a number" "echo first >order"
 
