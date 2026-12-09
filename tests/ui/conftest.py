@@ -44,8 +44,12 @@ def seeded(server):
 
 
 @pytest.fixture
-def page(context):
-    watch = Watch(context)
+def watch(context):
+    return Watch(context)
+
+
+@pytest.fixture
+def page(context, watch):
     context.set_default_timeout(10_000)
     expect.set_options(timeout=10_000)
     yield context.new_page()

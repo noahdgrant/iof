@@ -1,37 +1,113 @@
-"""The fields page, and a group defined by the fields of its devices."""
+"""The fields page, the fields of devices and flags, and a group defined by the fields of
+its devices."""
 from playwright.sync_api import expect
+
+BOX = "name=value, one a line"
+
+
+def define(ui, on, name):
+    """Defines the field `name` on devices or flags, on the fields page."""
+    ui.page.get_by_label("On", exact=True).select_option(on)
+    ui.page.get_by_label("name", exact=True).fill(name)
+    ui.page.get_by_role("button", name="Review").click()
+    ui.confirm(f"define-{on}", f"Define the {on} field {name}.")
+    ui.heading("Fields")
+    expect(ui.row(name)).to_contain_text(on)
+
+
+def set_device_fields(ui, state, device, text, words):
+    ui.visit("Devices")
+    ui.page.get_by_role("link", name=device).click()
+    ui.heading(f"Device {device}")
+    ui.page.get_by_label(BOX).fill(text)
+    ui.page.get_by_role("button", name="Set fields").click()
+    ui.confirm(state, f"Set the fields of the device {device} to: {words}.")
+    ui.heading("Devices")
+
+
+def set_flag_fields(ui, state, flag, text, words):
+    details = ui.row(flag).locator("details").filter(has=ui.page.locator("summary:text-is('Fields')"))
+    details.locator("summary").click()
+    details.get_by_label(BOX).fill(text)
+    details.get_by_role("button", name="Review").click()
+    ui.confirm(state, f"Set the fields of the flag {flag} to: {words}.")
+    ui.heading("Flags")
 
 
 def test_fields(ui, seeded):
+    ui.sign_in()
+    ui.visit("Fields")
+    ui.shot("fields")
+    define(ui, "device", "site")
+    define(ui, "flag", "team")
+    ui.shot("defined")
+
+    set_device_fields(ui, "device-fields-set", "sensor-1", "site=oslo", "site=oslo")
+    expect(ui.row("sensor-1")).to_contain_text("site=oslo")
+    ui.shot("device-fields-set")
+    set_device_fields(ui, "device-fields-change", "sensor-1", "site=bergen", "site=bergen")
+    expect(ui.row("sensor-1")).to_contain_text("site=bergen")
+    ui.shot("device-fields-changed")
+    set_device_fields(ui, "device-fields-remove", "sensor-1", "", "none")
+    expect(ui.row("sensor-1")).not_to_contain_text("site=")
+    ui.shot("device-fields-removed")
+
+    ui.visit("Flags")
+    set_flag_fields(ui, "flag-fields-set", "fast-boot", "team=power", "team=power")
+    expect(ui.row("fast-boot")).to_contain_text("team=power")
+    ui.shot("flag-fields-set")
+    set_flag_fields(ui, "flag-fields-change", "fast-boot", "team=radio", "team=radio")
+    expect(ui.row("fast-boot")).to_contain_text("team=radio")
+    ui.shot("flag-fields-changed")
+    set_flag_fields(ui, "flag-fields-remove", "fast-boot", "", "none")
+    expect(ui.row("fast-boot")).not_to_contain_text("team=")
+    ui.shot("flag-fields-removed")
+
+
+def test_a_field_group(ui, seeded):
+    ui.server.api("POST", "/v1/fields", {"on": "device", "name": "site"})
+    ui.server.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"site": "oslo"}})
+    ui.server.api("PUT", "/v1/devices/sensor-2/fields", {"fields": {"site": "oslo"}})
     ui.server.api("POST", "/v1/groups", {"name": "north"})
     ui.sign_in()
     page = ui.page
-    ui.visit("Fields")
-    ui.shot("fields")
-
-    page.get_by_label("name", exact=True).fill("site")
-    page.get_by_role("button", name="Review").click()
-    ui.confirm("define", "Define the device field site.")
-    ui.heading("Fields")
-    expect(ui.row("site")).to_contain_text("device")
-    ui.shot("defined")
-
-    ui.visit("Devices")
-    page.get_by_role("link", name="sensor-1").click()
-    page.get_by_label("name=value, one a line").fill("site=oslo")
-    page.get_by_role("button", name="Set fields").click()
-    ui.confirm("device-fields", "Set the fields of the device sensor-1 to: site=oslo.")
-    ui.heading("Devices")
-    expect(ui.row("sensor-1")).to_contain_text("site=oslo")
-    ui.shot("device-fields-set")
 
     ui.visit("Groups")
-    ui.row("north").get_by_label("name=value, one a line").fill("site=oslo")
+    ui.row("north").get_by_label(BOX).fill("site=oslo")
     ui.row("north").get_by_role("button", name="Set match").click()
     ui.confirm("match", "Define the group north by: site=oslo.")
     ui.heading("Groups")
     # The cell of a group defined by fields holds its match with its name.
     north = page.locator("tbody tr").filter(has_text="north")
     expect(north.get_by_role("cell").nth(0)).to_contain_text("match: site=oslo")
+    expect(north.get_by_role("cell").nth(2)).to_have_text("sensor-1, sensor-2")
+    ui.shot("members")
+
+    ui.visit("Flags")
+    groups = ui.row("fast-boot").get_by_role("cell").nth(3)
+    setting = ui.row("fast-boot").locator("form").filter(has=page.get_by_label("Setting"))
+    setting.get_by_label("Setting").select_option("on")
+    setting.get_by_label("Level").select_option("group")
+    setting.get_by_label("Group or device").fill("north")
+    setting.get_by_role("button", name="Review").click()
+    ui.confirm("set-group", "Set fast-boot on for the group north.", "It reaches 2 devices")
+    expect(groups).to_have_text("north: on")
+    ui.shot("group-set")
+
+    setting.get_by_label("Setting").select_option("percentage")
+    setting.get_by_label("Percentage").fill("50")
+    setting.get_by_label("Level").select_option("group")
+    setting.get_by_label("Group or device").fill("north")
+    setting.get_by_role("button", name="Review").click()
+    ui.confirm("percentage-group", "Set fast-boot to 50% for the group north.", "It reaches 2 devices")
+    expect(groups).to_have_text("north: 50% (1 of 2 devices in)")
+    ui.shot("group-percentage")
+
+    ui.visit("Devices")
+    page.get_by_role("link", name="sensor-2").click()
+    page.get_by_label(BOX).fill("site=bergen")
+    page.get_by_role("button", name="Set fields").click()
+    ui.confirm("leave", "Set the fields of the device sensor-2 to: site=bergen.")
+    ui.visit("Groups")
     expect(north.get_by_role("cell").nth(2)).to_have_text("sensor-1")
-    ui.shot("matched")
+    ui.shot("member-left")
