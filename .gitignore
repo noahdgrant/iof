@@ -10,3 +10,6 @@ dependencies.lock
 /site/public/
 # The screenshots the web UI's browser tests take.
 /tests/ui/screenshots/
+# The log and lock of scripts/check.sh.
+/.check.log
+/.check.lock
