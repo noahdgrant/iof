@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 clap = { version = "4.6.10", features = ["derive", "env"] }
 iof-client = { version = "0.1.0", path = "../iof-client" }
+iof-mcp = { version = "0.1.0", path = "../iof-mcp", features = ["stdio"] }
 serde = "1.0.229"
 serde_json = "1"
 tokio = { version = "1.54.1", features = ["rt"] }
@@ -23,5 +24,6 @@ tokio = { version = "1.54.1", features = ["rt"] }
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }
 iof-server = { version = "0.1.0", path = "../iof-server" }
 tempfile = "3.27.0"
+rmcp = { version = "3.12.1", default-features = false, features = ["client", "transport-async-rw"] }
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite"] }
-tokio = { version = "1.54.1", features = ["rt-multi-thread", "net"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "net", "process"] }

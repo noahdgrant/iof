@@ -90,7 +90,7 @@ POST {url}/sign     {"key_id": 2, "bytes": "<base64>"}
                  -> {"signature": "<base64, 64 bytes>"}
 ```
 
-The signature is raw ECDSA P-256 over those bytes, with SHA-256. IoF requires an `https` URL, and refuses a credential file others can read. The [server design](../../design/server/v1.6.md) is the contract.
+The signature is raw ECDSA P-256 over those bytes, with SHA-256. IoF requires an `https` URL, and refuses a credential file others can read. The [server design](../../design/server/v1.7.md) is the contract.
 
 Know what this buys. A thief of the IoF host gets no copy of the key. But while they hold the host and the credential, they can ask your service to sign. The service sees every payload it is asked to sign, so it can log them or apply rules of its own.
 
@@ -136,7 +136,7 @@ Nobody gives out a permission they don't hold. The [roles design](../../design/r
 Each design says what it defends against and who it trusts:
 
 - [Protocol security](../../design/protocol/v1.2.md#security): the signature, the keys and the path to the device.
-- [Server security](../../design/server/v1.6.md#security): the signing key and API keys.
+- [Server security](../../design/server/v1.7.md#security): the signing key and API keys.
 - [Agent security](../../design/agent/v1.4.md#security): bytes from the network, and what is kept in flash.
 - [Roles security](../../design/roles/v1.4.md#security): what a limited key can't reach.
 - [Web UI security](../../design/ui/v1.md#security): sign-in and sessions.

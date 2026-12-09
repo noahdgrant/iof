@@ -70,6 +70,7 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof install-admin remove",
             "iof install-log show",
             "iof api show",
+            "iof mcp",
         ]
     );
     for (path, command) in &found {

@@ -37,7 +37,7 @@ for target in re.findall(r'\]\(((?:design|requirements)/[^)\s#]+)', (root / 'REA
 
 # A design has one approved version, so the one it replaces says it is superseded. These
 # add to an earlier version instead of replacing it, which stays approved beside them.
-ADDITIONS = {'design/rust/v1.1.md'}
+ADDITIONS = {'design/rust/v1.1.md', 'design/rust/v1.2.md'}
 for folder in sorted(root.glob('design/*')):
     approved = sorted(version.name for version in folder.glob('v*.md')
                       if version.as_posix() not in ADDITIONS

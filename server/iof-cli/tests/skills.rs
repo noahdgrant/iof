@@ -1,7 +1,8 @@
 //! The evals of the agent skills under skills/ that use `iof`: every command a skill gives
 //! runs with this `iof`, and every field of the operator API the operator skill tells an
-//! agent to read is in the OpenAPI document. A change to the command or the API that
-//! breaks a skill fails here.
+//! agent to read is in the OpenAPI document. The commands of the MCP guide, which the
+//! operator skill sends an agent to, run too. A change to the command or the API that
+//! breaks any of them fails here.
 
 use std::path::{Path, PathBuf};
 
@@ -112,13 +113,17 @@ fn commands_refused(name: &str, text: &str) -> Vec<String> {
     problems
 }
 
-/// Every property name and enum value in the OpenAPI document.
+/// Every property name, enum value and `operationId` in the OpenAPI document. An operation's
+/// `operationId` is the name of its MCP tool.
 fn api_words() -> Vec<String> {
     fn walk(value: &Value, found: &mut Vec<String>) {
         match value {
             Value::Object(map) => {
                 if let Some(Value::Object(properties)) = map.get("properties") {
                     found.extend(properties.keys().cloned());
+                }
+                if let Some(Value::String(name)) = map.get("operationId") {
+                    found.push(name.clone());
                 }
                 if let Some(Value::Array(values)) = map.get("enum") {
                     found.extend(values.iter().filter_map(|v| v.as_str().map(str::to_owned)));
@@ -160,6 +165,13 @@ fn every_iof_command_in_a_skill_runs() {
         .iter()
         .flat_map(|(name, text)| commands_refused(name, text))
         .collect();
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn every_iof_command_in_the_mcp_guide_runs() {
+    let text = std::fs::read_to_string(skills().join("../docs/mcp.md")).unwrap();
+    let problems = commands_refused("docs/mcp.md", &text);
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 

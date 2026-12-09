@@ -1,8 +1,9 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
 //! the operator API, and makes each call through the `iof-client` crate, so the command,
-//! the crate and the API can't drift: see "Operator API" in `design/server/v1.6.md` and
+//! the crate and the API can't drift: see "Operator API" in `design/server/v1.7.md` and
 //! `design/rust/v1.md`. What a command prints is the route's answer, described by the
-//! server's OpenAPI document (`iof api show`).
+//! server's OpenAPI document (`iof api show`). `iof mcp` is the exception: it serves those
+//! routes to an AI agent as MCP tools (`design/mcp/v1.md`).
 
 use clap::{Parser, Subcommand, ValueEnum};
 use iof_client::{
@@ -10,6 +11,8 @@ use iof_client::{
 };
 use serde::Serialize;
 use serde_json::Value;
+
+mod mcp;
 
 #[derive(Parser)]
 #[command(
@@ -98,6 +101,12 @@ pub enum Noun {
     /// Read the operator API's OpenAPI document
     #[command(subcommand)]
     Api(ApiVerb),
+    /// Serve the operator API to an AI agent as MCP tools, on stdin and stdout
+    #[command(after_help = "Example:\n  iof mcp\n\n\
+                            An MCP client starts this command and talks to it until it closes stdin. Each tool\n\
+                            is one route of the operator API, called with IOF_KEY, so give the agent a key of\n\
+                            its own with the least role it needs. stdout carries only MCP messages.")]
+    Mcp,
 }
 
 #[derive(Subcommand)]
@@ -623,8 +632,16 @@ fn printed(answer: impl Serialize) -> Result<Option<Value>, Error> {
 }
 
 /// Runs the command through `client` and returns the route's answer, or `None` when it
-/// has no body.
-pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error> {
+/// has no body. `Noun::Mcp` serves until its client closes stdin, and answers `None`.
+pub async fn run(client: Client, command: &Noun) -> Result<Option<Value>, Error> {
+    if let Noun::Mcp = command {
+        mcp::serve(client).await?;
+        return Ok(None);
+    }
+    answer(&client, command).await
+}
+
+async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error> {
     match command {
         Noun::Flag(verb) => match verb {
             FlagVerb::List => printed(client.flags().await?),
@@ -894,5 +911,6 @@ pub async fn run(client: &Client, command: &Noun) -> Result<Option<Value>, Error
         },
         Noun::InstallLog(InstallLogVerb::Show) => printed(client.install_change_log().await?),
         Noun::Api(ApiVerb::Show) => printed(client.openapi().await?),
+        Noun::Mcp => Ok(None),
     }
 }

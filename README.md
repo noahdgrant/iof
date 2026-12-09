@@ -21,6 +21,7 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 - **Signed flag sets**, one per device, that the device verifies before it changes anything.
 - **Revert on the device.** A new flag is on trial until the firmware confirms it worked. A crash, a failure the firmware reports, or too long without server contact turns it off, with no help from the server. The firmware developer sets how long is too long, or "never".
 - **Operator tools:** a kill switch, a change log, an API, the `iof` command-line tool and a web UI.
+- **[MCP server](docs/mcp.md):** AI agents read and operate IoF with an API key's role and limits.
 - **[Webhooks](docs/webhooks.md):** signed calls that tell your other systems of flag changes, kills and device reports.
 - **[Decision hooks](docs/decision-hooks.md):** your own services allow or deny a change that would turn a flag on, before it takes effect.
 - **Access control:** roles, limits to device groups or owned flags, teams, and single sign-on (OIDC) for the web UI.
@@ -125,7 +126,7 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 - [Requirements](requirements/iof/v2.2.md): what IoF must do.
 - Designs, which say how:
   - [Protocol](design/protocol/v1.2.md): the messages and the connector interface.
-  - [Server](design/server/v1.6.md): how flags are resolved, signed and delivered.
+  - [Server](design/server/v1.7.md): how flags are resolved, signed and delivered.
   - [Agent](design/agent/v1.4.md): the device side, including crash detection and storage.
   - [Roles](design/roles/v1.4.md): permissions, limits, flag owners and teams.
   - [Web UI](design/ui/v1.md): the pages under `/ui` and OIDC sign-in.
@@ -133,6 +134,7 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
   - [Percentage rollout](design/percentage/v1.md): which devices a percentage takes in.
   - [Webhooks](design/webhooks/v1.md): telling other systems what IoF did.
   - [Decision hooks](design/decision-hooks/v1.md): asking other systems before a change takes effect.
+  - [MCP server](design/mcp/v1.md): the operator API as tools for AI agents.
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.
   - [Rust bindings](design/rust/v1.1.md): how Rust firmware uses the C agent core.
   - [BLE](design/ble/v1.1.md): reaching devices with no IP through a gateway.

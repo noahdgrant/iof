@@ -16,8 +16,8 @@ name: Release
 # `docker build`. Nothing is released until every earlier release's connector tests pass
 # against this server (IOF-110). It adds the agent's flash and RAM, from
 # scripts/footprint.sh, to the release notes (IOF-100). Then, when release-please made the
-# release or a run by hand asks to publish it, it publishes iof-protocol, iof-server,
-# iof-client, iof-cli and iof-conformance to crates.io at the release's version, the
+# release or a run by hand asks to publish it, it publishes iof-protocol, iof-mcp,
+# iof-server, iof-client, iof-cli and iof-conformance to crates.io at the release's version, the
 # Leshan connector to Maven Central and the ESP-IDF component to the ESP Component
 # Registry, and then the release; a release for a tag pushed by
 # hand is left a draft or public as it is.
