@@ -86,7 +86,7 @@ zephyr_compile_definitions("IOF_FLAGS_HEADER=\"app_flags.h\"")
 zephyr_include_directories(src)
 ```
 
-A mistyped `IOF_FLAG_...` fails the build. A live flag changes while the firmware runs. A restart flag changes at the next start. The agent never restarts the device itself ([IOF-86](../../requirements/iof/v2.1.md#must-have)), so a firmware with a restart flag defines `iof_app_restart_pending` and chooses when ([firmware interface](../../design/agent/v1.4.md#firmware-interface)).
+A mistyped `IOF_FLAG_...` fails the build. A live flag changes while the firmware runs. A restart flag changes at the next start. The agent never restarts the device itself ([IOF-86](../../requirements/iof/v2.1.md#must-have)), so a firmware with a restart flag defines `iof_app_restart_pending` and chooses when ([firmware interface](../../design/agent/v1.6.md#firmware-interface)).
 
 ## Start the agent
 
@@ -166,7 +166,7 @@ A flag that has just turned on is **on trial**. While it is, the device turns it
 - your firmware calls `iof_flag_fail`, or
 - the device passes its limit on time without server contact, having read the flag.
 
-After a crash, if the device can't tell which flags were read, it reverts every flag on trial. The agent design covers [crashes](../../design/agent/v1.4.md#crash-detection-and-read-marks) and [lost contact](../../design/agent/v1.4.md#lost-contact). Confirming ends the trial, and a later crash no longer reverts the flag ([IOF-27](../../requirements/iof/v2.1.md#must-have)). So confirm only after the new code has done the thing that could go wrong.
+After a crash, if the device can't tell which flags were read, it reverts every flag on trial. The agent design covers [crashes](../../design/agent/v1.6.md#crash-detection-and-read-marks) and [lost contact](../../design/agent/v1.6.md#lost-contact). Confirming ends the trial, and a later crash no longer reverts the flag ([IOF-27](../../requirements/iof/v2.1.md#must-have)). So confirm only after the new code has done the thing that could go wrong.
 
 For a crash to count, run your chip's watchdog to catch hangs, and mark a fatal error before you restart:
 
