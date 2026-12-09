@@ -8,6 +8,14 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::sync::Arc;
 
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
+
+#[allow(dead_code)]
+#[path = "support/source.rs"]
+mod source;
+use source::{Publisher, Source};
+
 const BINARY: &str = env!("CARGO_BIN_EXE_iof-server");
 
 struct Workspace {
@@ -96,7 +104,16 @@ impl Drop for Server {
 
 /// Starts the server and waits for the line that says where it serves.
 fn start(config: &Path, scheme: &str) -> Server {
-    let mut child = Command::new(BINARY)
+    start_trusting(config, scheme, None)
+}
+
+/// As [`start`], trusting the certificate authority in `roots` when it downloads.
+fn start_trusting(config: &Path, scheme: &str, roots: Option<&Path>) -> Server {
+    let mut command = Command::new(BINARY);
+    if let Some(roots) = roots {
+        command.env("SSL_CERT_FILE", roots);
+    }
+    let mut child = command
         .arg("serve")
         .arg(config)
         .stderr(Stdio::piped())
@@ -481,12 +498,14 @@ fn serve_applies_the_migrations_first() {
             "meta",
             "people",
             "person_access",
+            "plugin_entries",
             "plugin_events",
             "plugin_maximum",
             "plugin_storage",
             "plugin_timers",
             "plugins",
             "projects",
+            "publishers",
             "retries",
             "roles",
             "sessions",
@@ -1057,6 +1076,45 @@ fn serve_installs_the_plugins_the_configuration_names() {
 
     assert_eq!(status_line(&shown), "HTTP/1.1 200 OK", "{shown}");
     assert!(shown.contains(r#""enabled":true"#), "{shown}");
+}
+
+#[test]
+fn serve_applies_the_configured_publishers_and_signature_rule() {
+    let workspace = Workspace::new();
+    let source = Source::start();
+    let acme = Publisher::new();
+    let entry = format!(
+        "insecure_http = true\nrequire_plugin_signatures = true\n[[publishers]]\n\
+         name = \"acme\"\nkey = \"{}\"\nfingerprint = \"{}\"\n",
+        acme.key, acme.fingerprint
+    );
+    let config = workspace.config_of_size(10_000, &entry, HOOKS_EDGE);
+    let init = run(&[Path::new("init"), &config, Path::new("alice")]);
+    assert!(init.status.success(), "init failed: {}", stderr(&init));
+    let token = String::from_utf8(init.stdout).unwrap().trim().to_owned();
+    std::fs::write(workspace.path("ca.pem"), &source.pem).unwrap();
+    let server = start_trusting(&config, "http", Some(&workspace.path("ca.pem")));
+
+    let publishers = operator(&server, &token, "GET", "/v1/publishers", "");
+    assert!(publishers.contains(&acme.fingerprint), "{publishers}");
+
+    let component = wat::parse_str(include_str!("support/text.wat")).unwrap();
+    let body = format!(
+        r#"{{"name":"watch","component":"{}"}}"#,
+        BASE64.encode(&component)
+    );
+    let unsigned = operator(&server, &token, "POST", "/v1/plugins", &body);
+    assert_eq!(status_line(&unsigned), "HTTP/1.1 400 Bad Request");
+    assert!(unsigned.contains("missing signature"), "{unsigned}");
+
+    // max_body_bytes also bounds what is downloaded.
+    source.put("/large.wasm", &[0; 10_001]);
+    let body = format!(r#"{{"source":"{}/large.wasm"}}"#, source.url);
+    let large = operator(&server, &token, "POST", "/v1/plugins", &body);
+    assert!(
+        large.contains("larger than the server's max_body_bytes"),
+        "{large}"
+    );
 }
 
 #[test]

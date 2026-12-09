@@ -39,6 +39,7 @@ use reqwest::{Method, StatusCode, Url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 /// How many times a call that fails for a reason that can pass is made before giving up.
 pub const ATTEMPTS: u32 = 3;
@@ -746,6 +747,61 @@ pub struct Plugin {
     pub settings: BTreeMap<String, String>,
     pub status: Vec<PluginStatusLine>,
     pub installed_at: i64,
+    /// The URL it was downloaded from, or `None` for a file.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// The version its publisher signed.
+    #[serde(default)]
+    pub version: Option<String>,
+    /// Who signed it, or `None` for an unsigned file.
+    #[serde(default)]
+    pub signed_by: Option<PluginSigner>,
+}
+
+/// Who signed an installed plugin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginSigner {
+    pub publisher: String,
+    pub fingerprint: String,
+    /// Whether the key is trusted now.
+    pub trusted: bool,
+}
+
+/// A publisher whose signature a plugin may carry.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Publisher {
+    pub name: String,
+    /// The base64 line of its `minisign.pub`.
+    pub key: String,
+    pub fingerprint: String,
+    /// IoF's own, which stays.
+    pub built_in: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Publishers {
+    pub publishers: Vec<Publisher>,
+}
+
+/// The installed plugins a removed publisher signed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RemovedPublisher {
+    pub plugins: Vec<String>,
+}
+
+/// The fingerprint of a publisher's minisign public key, the SHA-256 of its 32 key bytes in
+/// hex, or `None` when `key` is not one.
+pub fn publisher_fingerprint(key: &str) -> Option<String> {
+    let bytes = BASE64.decode(key).ok()?;
+    if bytes.len() != 42 || bytes[..2] != *b"Ed" {
+        return None;
+    }
+    Some(
+        Sha256::digest(&bytes[10..])
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect(),
+    )
 }
 
 /// The memory and time of one call that a plugin declares it needs.
@@ -1401,6 +1457,68 @@ impl Client {
             "call_timeout_ms": call_timeout_ms,
         });
         self.answer(Method::POST, &["plugins"], Some(body)).await
+    }
+
+    /// As [`Client::install_plugin`], with the `.minisig` file of the component.
+    pub async fn install_signed_plugin(
+        &self,
+        name: Option<&str>,
+        component: &[u8],
+        signature: &str,
+        memory_bytes: Option<u64>,
+        call_timeout_ms: Option<u64>,
+    ) -> Result<Plugin, Error> {
+        let body = json!({
+            "name": name,
+            "component": BASE64.encode(component),
+            "signature": signature,
+            "memory_bytes": memory_bytes,
+            "call_timeout_ms": call_timeout_ms,
+        });
+        self.answer(Method::POST, &["plugins"], Some(body)).await
+    }
+
+    /// Has the server download the component at the `https` URL `source` and install it,
+    /// once its checksum and publisher signature pass. `sha256` holds it to one component.
+    pub async fn install_plugin_from(
+        &self,
+        name: Option<&str>,
+        source: &str,
+        sha256: Option<&str>,
+        memory_bytes: Option<u64>,
+        call_timeout_ms: Option<u64>,
+    ) -> Result<Plugin, Error> {
+        let body = json!({
+            "name": name,
+            "source": source,
+            "sha256": sha256,
+            "memory_bytes": memory_bytes,
+            "call_timeout_ms": call_timeout_ms,
+        });
+        self.answer(Method::POST, &["plugins"], Some(body)).await
+    }
+
+    /// Lists the publishers this install trusts, as an install admin, as are both calls
+    /// that change them.
+    pub async fn publishers(&self) -> Result<Publishers, Error> {
+        self.answer(Method::GET, &["publishers"], None).await
+    }
+
+    /// Trusts a publisher. `fingerprint` is the one seen for `key`.
+    pub async fn add_publisher(
+        &self,
+        name: &str,
+        key: &str,
+        fingerprint: &str,
+    ) -> Result<Publisher, Error> {
+        let body = json!({"name": name, "key": key, "fingerprint": fingerprint});
+        self.answer(Method::POST, &["publishers"], Some(body)).await
+    }
+
+    /// Stops trusting a publisher. The plugins it signed stay.
+    pub async fn remove_publisher(&self, name: &str) -> Result<RemovedPublisher, Error> {
+        self.answer(Method::DELETE, &["publishers", name], None)
+            .await
     }
 
     /// Removes a plugin with its storage.

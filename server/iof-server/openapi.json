@@ -4306,6 +4306,204 @@
         }
       }
     },
+    "/v1/publishers": {
+      "get": {
+        "operationId": "listPublishers",
+        "summary": "List the publishers whose signature a plugin may carry, as an install admin",
+        "description": "The IoF-Project header is ignored.",
+        "responses": {
+          "200": {
+            "description": "IoF's own first, then by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "publishers"
+                  ],
+                  "properties": {
+                    "publishers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Publisher"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "addPublisher",
+        "summary": "Trust a publisher, by its key and the fingerprint seen for it, as an install admin",
+        "description": "The IoF-Project header is ignored.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPublisher"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The publisher",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Publisher"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed, the key is not a minisign public key, or the fingerprint is not the key's",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The name or the key is already trusted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/publishers/{name}": {
+      "delete": {
+        "operationId": "removePublisher",
+        "summary": "Stop trusting a publisher, as an install admin",
+        "description": "The plugins it signed stay installed, and on or off as they were. The IoF-Project header is ignored.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The publisher's name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The installed plugins the publisher signed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "plugins"
+                  ],
+                  "properties": {
+                    "plugins": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "IoF's own publisher stays",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No publisher has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/plugins": {
       "get": {
         "operationId": "listPlugins",
@@ -4381,7 +4579,7 @@
             }
           },
           "400": {
-            "description": "The body is malformed, a limit is 0, or the server can't run the component",
+            "description": "The body is malformed, a limit is 0, the server can't run the component, or its download, checksum or signature is refused, with which",
             "content": {
               "application/json": {
                 "schema": {
@@ -6424,11 +6622,57 @@
           }
         }
       },
-      "NewPlugin": {
+      "Publisher": {
         "type": "object",
         "required": [
-          "component"
+          "name",
+          "key",
+          "fingerprint",
+          "built_in"
         ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "description": "The base64 line of the publisher's minisign.pub"
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "The SHA-256 of the key's 32 bytes, in hex"
+          },
+          "built_in": {
+            "type": "boolean",
+            "description": "IoF's own, which stays"
+          }
+        }
+      },
+      "NewPublisher": {
+        "type": "object",
+        "required": [
+          "name",
+          "key",
+          "fingerprint"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "key": {
+            "type": "string",
+            "description": "The base64 line of the publisher's minisign.pub"
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "The key's fingerprint, as whoever adds it saw it: the SHA-256 of its 32 key bytes in hex. One that is not the key's is refused."
+          }
+        }
+      },
+      "NewPlugin": {
+        "type": "object",
         "additionalProperties": false,
         "properties": {
           "name": {
@@ -6439,19 +6683,47 @@
           "component": {
             "type": "string",
             "contentEncoding": "base64",
-            "description": "The WebAssembly component, which declares the memory and time of a call it needs in a custom section named iof:plugin-needs. One that declares none is refused."
+            "description": "The WebAssembly component, which declares the memory and time of a call it needs in a custom section named iof:plugin-needs. One that declares none is refused. This or source."
           },
           "memory_bytes": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "description": "The most memory one call of the plugin holds, in place of what the plugin declares. It may not pass the install's maximum."
           },
           "call_timeout_ms": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "description": "The longest one call runs, not counting what its operations wait for, in place of what the plugin declares. It may not pass the install's maximum."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An https URL to download the component from, with its checksum at the URL plus .sha256 and its publisher's signature at the URL plus .minisig. This or component."
+          },
+          "signature": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The .minisig file of component, from a publisher this install trusts. Left out, the plugin is unsigned, which an install may refuse."
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Holds the component to this SHA-256, in hex."
           }
-        }
+        },
+        "description": "Either component or source."
       },
       "Plugin": {
         "type": "object",
@@ -6472,7 +6744,10 @@
           "settings",
           "status",
           "installed_at",
-          "actions"
+          "actions",
+          "source",
+          "version",
+          "signed_by"
         ],
         "properties": {
           "id": {
@@ -6644,6 +6919,48 @@
                 }
               }
             }
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The URL it was downloaded from, or null for a file"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version its publisher signed, or null for an unsigned file"
+          },
+          "signed_by": {
+            "description": "Who signed it, or null for an unsigned file",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "publisher",
+                  "fingerprint",
+                  "trusted"
+                ],
+                "properties": {
+                  "publisher": {
+                    "type": "string"
+                  },
+                  "fingerprint": {
+                    "type": "string"
+                  },
+                  "trusted": {
+                    "type": "boolean",
+                    "description": "Whether the key is trusted now"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       }

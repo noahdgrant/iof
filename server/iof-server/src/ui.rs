@@ -175,6 +175,7 @@ fn host(
         decision_hooks: sign_in
             .map(|sign_in| sign_in.decision_hooks)
             .unwrap_or_default(),
+        sources: Default::default(),
     };
     Plugins::new(pool.clone(), clock.clone(), options)
 }

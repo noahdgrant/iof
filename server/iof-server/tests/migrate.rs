@@ -103,12 +103,14 @@ fn creates_the_database_with_every_table_in_the_design() {
             "meta",
             "people",
             "person_access",
+            "plugin_entries",
             "plugin_events",
             "plugin_maximum",
             "plugin_storage",
             "plugin_timers",
             "plugins",
             "projects",
+            "publishers",
             "retries",
             "roles",
             "sessions",
@@ -131,7 +133,7 @@ fn running_it_again_changes_nothing() {
     let again = migrate(&config);
 
     assert_eq!(again.status.code(), Some(0), "stderr: {}", stderr(&again));
-    assert_eq!(tables(&workspace.database()).len(), 35);
+    assert_eq!(tables(&workspace.database()).len(), 37);
 }
 
 #[test]

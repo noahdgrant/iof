@@ -67,6 +67,8 @@ fn a_certificate_and_key_serve_https() {
             decision_hooks_allow_http: false,
             plugins: Vec::new(),
             plugin_maximum: iof_server::plugins::Maximum::default(),
+            publishers: Vec::new(),
+            require_plugin_signatures: false,
         }
     );
 }
@@ -554,10 +556,11 @@ fn each_plugins_entry_names_a_file_and_may_override_both_limits() {
     let load = |plugins: &str| load_file(&format!("{BASE}insecure_http = true\n{SIGNER}{plugins}"));
     let watch = Configured {
         name: Some("watch".to_owned()),
-        file: PathBuf::from("watch.wasm"),
+        file: Some(PathBuf::from("watch.wasm")),
         memory_bytes: Some(1_048_576),
         call_timeout_ms: Some(500),
         enabled: None,
+        ..Configured::default()
     };
 
     assert_eq!(load("").unwrap().plugins, []);
@@ -575,7 +578,10 @@ fn each_plugins_entry_names_a_file_and_may_override_both_limits() {
         .map(|line| format!("{line}\n"))
         .collect();
     let error = load(&without).unwrap_err();
-    assert!(error.contains("missing field `file`"), "{error}");
+    assert!(
+        error.contains("a [[plugins]] entry: it has neither file nor source"),
+        "{error}"
+    );
     // A name is for installing under another name than the plugin declares.
     let nameless = "[[plugins]]\nfile = \"watch.wasm\"\n";
     let configured = load(nameless).unwrap().plugins;
@@ -597,6 +603,55 @@ fn each_plugins_entry_names_a_file_and_may_override_both_limits() {
         load(&format!("{entry}{entry}")),
         Err("FILE has two [[plugins]] entries named \"watch\"".to_owned())
     );
+}
+
+#[test]
+fn a_plugins_entry_may_name_a_source_and_publishers_may_be_trusted() {
+    use iof_server::plugins::publishers::Entry;
+    let load = |table: &str| load_file(&format!("{BASE}insecure_http = true\n{SIGNER}{table}"));
+
+    let configured = load(
+        "[[plugins]]\nsource = \"https://example.com/a.wasm\"\nsha256 = \"ab\"\n\
+         [[plugins]]\nfile = \"b.wasm\"\nsignature = \"b.wasm.minisig\"\n",
+    )
+    .unwrap()
+    .plugins;
+    assert_eq!(
+        configured,
+        [
+            Configured {
+                source: Some("https://example.com/a.wasm".to_owned()),
+                sha256: Some("ab".to_owned()),
+                ..Configured::default()
+            },
+            Configured {
+                file: Some(PathBuf::from("b.wasm")),
+                signature: Some(PathBuf::from("b.wasm.minisig")),
+                ..Configured::default()
+            },
+        ]
+    );
+
+    assert!(!load("").unwrap().require_plugin_signatures);
+    // A key of the top table comes before the first table of the file.
+    let required = load_file(&format!(
+        "{BASE}insecure_http = true\nrequire_plugin_signatures = true\n{SIGNER}"
+    ));
+    assert!(required.unwrap().require_plugin_signatures);
+
+    let publishers = load("[[publishers]]\nname = \"acme\"\nkey = \"RW\"\nfingerprint = \"ab\"\n")
+        .unwrap()
+        .publishers;
+    assert_eq!(
+        publishers,
+        [Entry {
+            name: "acme".to_owned(),
+            key: "RW".to_owned(),
+            fingerprint: "ab".to_owned(),
+        }]
+    );
+    let error = load("[[publishers]]\nname = \"acme\"\nkey = \"RW\"\n").unwrap_err();
+    assert!(error.contains("missing field `fingerprint`"), "{error}");
 }
 
 #[test]

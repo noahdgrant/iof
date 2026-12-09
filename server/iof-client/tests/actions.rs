@@ -1614,3 +1614,46 @@ async fn plugins_are_installed_granted_set_listed_and_removed_through_the_client
     admin.remove_plugin("watch").await.unwrap();
     assert_eq!(admin.plugins().await.unwrap().plugins, []);
 }
+
+#[tokio::test]
+async fn publishers_are_trusted_and_removed_and_a_source_is_refused_through_the_client() {
+    use iof_client::{RemovedPublisher, publisher_fingerprint};
+
+    let server = Server::start().await;
+    let mut connection = server.pool.acquire().await.unwrap();
+    let (_, root) = keys::create_install_admin(&mut connection, "root", "test", NOW)
+        .await
+        .unwrap();
+    drop(connection);
+    let admin = client(&server.url, &root);
+    let key = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3";
+    let fingerprint = publisher_fingerprint(key).unwrap();
+    assert_eq!(publisher_fingerprint("RWQ="), None);
+
+    let added = admin
+        .add_publisher("acme", key, &fingerprint)
+        .await
+        .unwrap();
+    assert_eq!(added.fingerprint, fingerprint);
+    assert_eq!(admin.publishers().await.unwrap().publishers, [added]);
+    assert_eq!(
+        admin.remove_publisher("acme").await,
+        Ok(RemovedPublisher {
+            plugins: Vec::new()
+        })
+    );
+
+    let refused = admin
+        .install_plugin_from(None, "http://example.invalid/p.wasm", None, None, None)
+        .await
+        .unwrap_err();
+    assert!(
+        refused.to_string().contains("only an https URL"),
+        "{refused}"
+    );
+    let refused = admin
+        .install_signed_plugin(None, b"x", "junk", None, None)
+        .await
+        .unwrap_err();
+    assert!(refused.to_string().contains("bad signature"), "{refused}");
+}

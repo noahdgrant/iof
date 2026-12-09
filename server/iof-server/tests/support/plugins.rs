@@ -60,6 +60,11 @@ pub fn options(request_timeout: Option<Duration>) -> Options {
             request_timeout,
             first_wait: Duration::ZERO,
         },
+        sources: iof_server::plugins::source::Settings {
+            first_wait: Duration::ZERO,
+            iof_key: None,
+            ..Default::default()
+        },
     }
 }
 

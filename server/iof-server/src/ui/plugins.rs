@@ -1,7 +1,8 @@
 //! The pages for plugins, for install admins: each plugin with its state, status, grant,
 //! limits and settings, and the forms that install, change and remove one (IOF-198,
-//! IOF-199, IOF-207, IOF-230). The API refuses the pages' reads to anyone else. See "Pages"
-//! in `design/ui/v1.6.md`.
+//! IOF-199, IOF-207, IOF-230), and the publishers whose signatures are trusted (IOF-309,
+//! IOF-312). The API refuses the pages' reads to anyone else. See "Pages" in
+//! `design/ui/v1.6.md`.
 
 use axum::extract::{Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
@@ -52,6 +53,59 @@ fn bytes(count: u64) -> String {
         count if count % (1 << 10) == 0 => format!("{} KiB", count >> 10),
         count => format!("{count} bytes"),
     }
+}
+
+/// Who signed a plugin, such as "acme", or "unsigned".
+fn signed_by(plugin: &Value) -> String {
+    let signed = &plugin["signed_by"];
+    if signed.is_null() {
+        return "unsigned".to_owned();
+    }
+    let untrusted = if signed["trusted"] == true {
+        ""
+    } else {
+        ", whose key is no longer trusted"
+    };
+    format!(
+        "signed by {}, version {}{untrusted}",
+        text(&signed["publisher"]),
+        text(&plugin["version"])
+    )
+}
+
+/// The trusted publishers, each but IoF's own with a button that removes it, and the form
+/// that adds one.
+fn publishers(session: &Session, listed: &Value) -> String {
+    let rows: String = items(&listed["publishers"])
+        .map(|publisher| {
+            let name = text(&publisher["name"]);
+            let remove = if publisher["built_in"] == true {
+                "built in".to_owned()
+            } else {
+                form(session, "publisher-remove", &[("name", name)], "", "Remove")
+            };
+            format!(
+                "<tr><td>{}</td><td><code>{}</code></td><td>{remove}</td></tr>",
+                escape(name),
+                escape(text(&publisher["fingerprint"])),
+            )
+        })
+        .collect();
+    let mut body = "<h2>Publishers</h2><p>A plugin is installed from a URL only when one of \
+                    these signed it.</p>"
+        .to_owned();
+    if rows.is_empty() {
+        body.push_str("<p class=\"empty\">No publisher is trusted yet.</p>");
+    } else {
+        body.push_str(&table(&["Name", "Fingerprint", ""], &rows));
+    }
+    let inputs = format!(
+        "{} <label>The second line of its minisign.pub {}</label>",
+        input("name", "publisher name", ""),
+        input("key", "publisher key", ""),
+    );
+    body.push_str(&form(session, "publisher-add", &[], &inputs, "Add"));
+    body
 }
 
 /// What a plugin declares it needs, such as "asks for 64 MiB and 500 ms per call".
@@ -111,37 +165,54 @@ pub(super) async fn plugins_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
             let name = text(&plugin["name"]);
             format!(
                 "<tr><td><a href=\"{}\">{}</a></td><td>{}</td><td>{}</td><td>{}</td>\
-                 <td>{}</td></tr>",
+                 <td>{}</td><td>{}</td></tr>",
                 session.href(&format!("/ui/plugins/{}", segment(name))),
                 escape(name),
                 escape(text(&plugin["state"])),
                 escape(&asks_for(plugin)),
                 escape(&used(plugin)),
                 escape(text(&plugin["summary"])),
+                escape(&signed_by(plugin)),
             )
         })
         .collect();
+    let trusted = match ui.read(&session, "/v1/publishers").await {
+        Ok(trusted) => trusted,
+        Err(response) => return response,
+    };
     let mut body = if rows.is_empty() {
         "<p class=\"empty\">No plugins yet.</p>".to_owned()
     } else {
         table(
-            &["Name", "State", "Needs", "Used", "What it says it does"],
+            &[
+                "Name",
+                "State",
+                "Needs",
+                "Used",
+                "What it says it does",
+                "Publisher",
+            ],
             &rows,
         )
     };
     body.push_str(&format!(
         "<h2>Install a plugin</h2><p>A new plugin is off and granted nothing. It is held to the \
          memory and time it asks for, unless you give others. It is installed under the name it \
-         declares, unless you give a name.</p>\
+         declares, unless you give a name. Give its file, or the https URL the server is to \
+         download it from, with the .sha256 and .minisig files beside it.</p>\
          <form method=\"post\" action=\"{}\" enctype=\"multipart/form-data\">{}\
-         {} <input type=\"file\" name=\"file\" aria-label=\"component file\"> {} \
-         {}</form>",
+         {} <label>Component file <input type=\"file\" name=\"file\" \
+         aria-label=\"component file\"></label> \
+         <label>Its signature, if it has one <input type=\"file\" name=\"signature\" \
+         aria-label=\"signature file\"></label> <label>Or its URL {}</label> {} {}</form>",
         session.href("/ui/plugins"),
         session.csrf_field(),
         input("name", "name", ""),
+        input("source", "URL", ""),
         limit_inputs("", ""),
         super::button("Review"),
     ));
+    body.push_str(&publishers(&session, &trusted));
     page(StatusCode::OK, "Plugins", Some(&session), &body)
 }
 
@@ -172,16 +243,18 @@ pub(super) async fn install(
             Err(error) => return bad(&error.body_text()),
         };
         match name.as_str() {
-            "file" if value.is_empty() => return bad("choose the plugin's file"),
+            // A file input that was left alone sends a part with nothing in it.
+            "file" | "signature" | "source" if value.is_empty() => {}
             "file" => fields.push(("component".to_owned(), BASE64.encode(value))),
-            "csrf" | "name" | "memory_bytes" | "call_timeout_ms" => {
+            "csrf" | "name" | "source" | "signature" | "memory_bytes" | "call_timeout_ms" => {
                 fields.push((name, String::from_utf8_lossy(&value).into_owned()));
             }
             _ => {}
         }
     }
-    if !fields.iter().any(|(name, _)| name == "component") {
-        return bad("choose the plugin's file");
+    let given = |wanted: &str| fields.iter().any(|(name, _)| name == wanted);
+    if !given("component") && !given("source") {
+        return bad("choose the plugin's file, or give its URL");
     }
     confirm(&session, &fields)
 }
@@ -357,6 +430,18 @@ pub(super) async fn plugin_page(
         failure.as_deref().unwrap_or_default(),
         escape(text(&plugin["sha256"])),
     );
+    let from = plugin["source"]
+        .as_str()
+        .map_or_else(|| "a file".to_owned(), |source| source.to_owned());
+    let fingerprint = plugin["signed_by"]["fingerprint"]
+        .as_str()
+        .map_or_else(String::new, |print| format!(", key {print}"));
+    body.push_str(&format!(
+        "<p>Installed from {}; {}{}.</p>",
+        escape(&from),
+        escape(&signed_by(&plugin)),
+        escape(&fingerprint),
+    ));
     if !enabled {
         body.push_str(&switch("yes", "Turn on"));
     } else {

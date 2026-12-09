@@ -128,6 +128,7 @@ pub(crate) fn router_with(
         mapped_roles,
         webhooks,
         decision_hooks,
+        sources: Default::default(),
     };
     router_hosting(&Plugins::new(pool, clock, options))
 }

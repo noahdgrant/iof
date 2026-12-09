@@ -32,7 +32,7 @@ use tower_http::timeout::TimeoutLayer;
 use crate::config::{Config, RateLimit, Transport};
 use crate::decision_hooks;
 use crate::keys::{self, Caller, Kind};
-use crate::plugins::{Options, Plugins};
+use crate::plugins::{Options, Plugins, source as sources};
 use crate::roles::Role;
 use crate::sets::{self, CheckInError};
 use crate::signer::{Signer, Signers};
@@ -394,8 +394,18 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             mapped_roles: mapped_roles.clone(),
             webhooks: registration,
             decision_hooks: hooks,
+            sources: sources::Settings {
+                max_bytes: Some(config.max_body_bytes),
+                request_timeout: Some(config.request_timeout),
+                ..sources::Settings::default()
+            },
         },
     );
+    // Before the plugins: each applies to the installs that follow.
+    plugins.trust(&config.publishers).await?;
+    plugins
+        .require_signatures(config.require_plugin_signatures)
+        .await?;
     plugins.set_maximum(config.plugin_maximum).await?;
     plugins.configure(&config.plugins).await?;
     let sign_in = config
@@ -576,6 +586,8 @@ mod tests {
             webhooks: None,
             decision_hooks_allow_http: false,
             plugins: Vec::new(),
+            publishers: Vec::new(),
+            require_plugin_signatures: false,
             plugin_maximum: Default::default(),
         }
     }
