@@ -3,7 +3,7 @@
 //! A key is a random token whose prefix names its kind. It is returned once, when it is
 //! created, and only its SHA-256 fingerprint is stored. A request presents the token and
 //! the kind of key the action needs; anything else is refused. An operator key has a role
-//! and may be limited to groups and to the flags it owns (`design/roles/v1.5.md`); a
+//! and may be limited to groups and to the flags it owns (`design/roles/v1.6.md`); a
 //! connector key has none of the three.
 
 use sha2::{Digest, Sha256};
@@ -38,11 +38,12 @@ impl Kind {
     }
 }
 
-/// Whether a caller holds a key or is a person signed in to the web UI.
+/// Whether a caller holds a key, is a person signed in to the web UI or is a plugin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Holder {
     Key,
     Person,
+    Plugin,
 }
 
 impl Holder {
@@ -51,6 +52,7 @@ impl Holder {
         match self {
             Holder::Key => "key",
             Holder::Person => "person",
+            Holder::Plugin => "plugin",
         }
     }
 }
@@ -59,8 +61,9 @@ impl Holder {
 /// install with one product never names a project (IOF-191).
 pub const DEFAULT_PROJECT: &str = "default";
 
-/// The holder of a key that was accepted, or a person with a live session, as it stands in
-/// one project. `id` is the key's or the person's ID, as `holder` says.
+/// The holder of a key that was accepted, a person with a live session or a plugin that is
+/// on, as it stands in one project. `id` is the key's, person's or plugin's ID, as `holder`
+/// says.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Caller {
     pub id: i64,

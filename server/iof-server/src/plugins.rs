@@ -1,0 +1,1366 @@
+//! Plugins: WebAssembly components the server runs in a sandbox, installed and granted by
+//! install admins (IOF-196 to IOF-208, IOF-231, IOF-234, IOF-239). See
+//! `design/plugins/v1.md`.
+//!
+//! This holds what is installed, in the database, and [`Plugins`] runs it: `sandbox` makes
+//! each call and `host` answers what a call asks of the server. A plugin's operations are
+//! the operator API's own routes, so who a plugin is to them is [`caller`].
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use sqlx::{SqliteConnection, SqlitePool};
+use tokio::task::JoinSet;
+
+use crate::api::Clock;
+use crate::decision_hooks::{self, Rule, Verdict};
+use crate::keys::{self, Caller, Holder, Kind};
+use crate::projects;
+use crate::roles::{self, Role};
+use crate::webhooks::{self, Registration};
+
+mod host;
+mod sandbox;
+
+/// How long the running dispatcher waits before it looks for work again.
+const TICK: Duration = Duration::from_secs(1);
+
+/// How much of why a plugin failed, and of what it says of itself, is kept.
+const LONGEST: usize = 2000;
+const MOST_STATUS_LINES: usize = 100;
+
+/// `text` fit to show in a terminal or a page: no control character but a new line, and at
+/// most `most` characters.
+fn shown(text: &str, most: usize) -> String {
+    text.chars()
+        .map(|c| if c.is_control() && c != '\n' { ' ' } else { c })
+        .take(most)
+        .collect()
+}
+
+/// What the operator lets a plugin use (IOF-201). Neither has a default.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    pub memory_bytes: u64,
+    /// How long one call may run, not counting what its operations wait for.
+    pub call_timeout_ms: u64,
+}
+
+/// A plugin granted as a decision hook.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HookGrant {
+    /// What happens to a change while the plugin has failed (IOF-206). No default.
+    pub on_no_answer: Rule,
+}
+
+/// Everything a plugin may do (IOF-200). A new plugin is granted nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct Grant {
+    pub projects: Vec<String>,
+    /// The role it has in each of them, or none to call no operation.
+    pub role: Option<Role>,
+    /// The groups it is limited to, in each project, or `None` for every device.
+    pub groups: Option<Vec<String>>,
+    pub own_flags: bool,
+    /// The events it receives, of those webhooks offer.
+    pub events: Vec<String>,
+    /// The size of its storage, or `None` for none.
+    pub storage_bytes: Option<u64>,
+    /// A clock and timers.
+    pub clock: bool,
+    /// The hosts it may send HTTP requests to, as `host` or `host:port`.
+    pub hosts: Vec<String>,
+    pub decision_hook: Option<HookGrant>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SettingKind {
+    Text,
+    Number,
+    Boolean,
+}
+
+/// One setting a plugin describes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SettingField {
+    pub name: String,
+    pub description: String,
+    pub kind: SettingKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Description {
+    pub summary: String,
+    pub settings: Vec<SettingField>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StatusLine {
+    pub label: String,
+    pub value: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum State {
+    Off,
+    Running,
+    /// Stopped until an install admin turns it on again or changes it.
+    Failed,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Failure {
+    pub reason: String,
+    pub at: i64,
+}
+
+/// An installed plugin as it is listed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Installed {
+    pub id: i64,
+    pub name: String,
+    /// Of the component, in hex.
+    pub sha256: String,
+    pub summary: String,
+    pub enabled: bool,
+    pub state: State,
+    pub failure: Option<Failure>,
+    pub memory_bytes: u64,
+    pub call_timeout_ms: u64,
+    pub grant: Grant,
+    /// The settings it describes, and those it was given.
+    pub settings_schema: Vec<SettingField>,
+    pub settings: BTreeMap<String, String>,
+    pub status: Vec<StatusLine>,
+    pub installed_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Error {
+    BadName(String),
+    NameInUse(String),
+    NotFound(String),
+    /// The file is not a plugin this server can run.
+    Component(String),
+    /// A limit is nothing.
+    Limits,
+    /// A decision hook's time limit is not under the server's request timeout.
+    TooLong(Duration),
+    Grant(String),
+    Setting(String),
+    Database(String),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::BadName(name) => write!(
+                f,
+                "\"{name}\" cannot name a plugin: use ASCII letters, digits, \"-\" and \"_\""
+            ),
+            Error::NameInUse(name) => write!(f, "a plugin named \"{name}\" is already installed"),
+            Error::NotFound(name) => write!(f, "no plugin is named \"{name}\""),
+            Error::Component(why) => write!(f, "the server can't run this plugin: {why}"),
+            Error::Limits => f.write_str("memory_bytes and call_timeout_ms are above 0"),
+            Error::TooLong(limit) => write!(
+                f,
+                "a decision hook's call_timeout_ms is under the server's request timeout of {} ms",
+                limit.as_millis()
+            ),
+            Error::Grant(why) | Error::Setting(why) => f.write_str(why),
+            Error::Database(message) => write!(f, "database error: {message}"),
+        }
+    }
+}
+
+fn database(error: sqlx::Error) -> Error {
+    Error::Database(error.to_string())
+}
+
+/// Who changes a plugin, as the change logs name them.
+#[derive(Debug, Clone, Copy)]
+pub struct Actor<'a> {
+    pub name: &'a str,
+    pub kind: &'a str,
+    pub id: i64,
+}
+
+/// The server's configuration file, which installs plugins and turns them on and off.
+const CONFIGURATION: Actor<'static> = Actor {
+    name: "configuration",
+    kind: "configuration",
+    id: 0,
+};
+
+/// Whether a plugin's `start` has run, its queued events and its due timers, each event
+/// and timer with the ID it is removed by.
+type Queued = (bool, Vec<(i64, String)>, Vec<(i64, String)>);
+
+#[derive(sqlx::FromRow)]
+struct Row {
+    id: i64,
+    name: String,
+    sha256: String,
+    description: String,
+    memory_bytes: i64,
+    call_timeout_ms: i64,
+    enabled: bool,
+    settings: String,
+    grants: String,
+    status: String,
+    failure: Option<String>,
+    failed_at: Option<i64>,
+    generation: i64,
+    installed_at: i64,
+}
+
+const ROWS: &str = "SELECT id, name, sha256, description, memory_bytes, call_timeout_ms, enabled,
+    settings, grants, status, failure, failed_at, generation, installed_at FROM plugins";
+
+impl Row {
+    fn grant(&self) -> Grant {
+        // Only this module writes it. One that can't be read grants nothing.
+        serde_json::from_str(&self.grants).unwrap_or_default()
+    }
+
+    fn description(&self) -> Description {
+        serde_json::from_str(&self.description).unwrap_or(Description {
+            summary: String::new(),
+            settings: Vec::new(),
+        })
+    }
+
+    fn settings(&self) -> BTreeMap<String, String> {
+        serde_json::from_str(&self.settings).unwrap_or_default()
+    }
+
+    fn limits(&self) -> Limits {
+        Limits {
+            memory_bytes: u64::try_from(self.memory_bytes).unwrap_or_default(),
+            call_timeout_ms: u64::try_from(self.call_timeout_ms).unwrap_or_default(),
+        }
+    }
+
+    fn listed(self) -> Installed {
+        let description = self.description();
+        let limits = self.limits();
+        Installed {
+            grant: self.grant(),
+            settings: self.settings(),
+            state: match (self.enabled, &self.failure) {
+                (false, _) => State::Off,
+                (true, None) => State::Running,
+                (true, Some(_)) => State::Failed,
+            },
+            failure: self.failure.map(|reason| Failure {
+                reason,
+                at: self.failed_at.unwrap_or_default(),
+            }),
+            status: serde_json::from_str(&self.status).unwrap_or_default(),
+            id: self.id,
+            name: self.name,
+            sha256: self.sha256,
+            summary: description.summary,
+            settings_schema: description.settings,
+            enabled: self.enabled,
+            memory_bytes: limits.memory_bytes,
+            call_timeout_ms: limits.call_timeout_ms,
+            installed_at: self.installed_at,
+        }
+    }
+}
+
+async fn row(connection: &mut SqliteConnection, name: &str) -> Result<Row, Error> {
+    // The statement is this module's own text.
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{ROWS} WHERE name = ?")))
+        .bind(name)
+        .fetch_optional(connection)
+        .await
+        .map_err(database)?
+        .ok_or_else(|| Error::NotFound(name.to_owned()))
+}
+
+async fn by_id(connection: &mut SqliteConnection, id: i64) -> Result<Option<Row>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{ROWS} WHERE id = ?")))
+        .bind(id)
+        .fetch_optional(connection)
+        .await
+}
+
+/// Every installed plugin, by name.
+pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Installed>, Error> {
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{ROWS} ORDER BY name")))
+        .fetch_all(connection)
+        .await
+        .map_err(database)?;
+    Ok(rows.into_iter().map(Row::listed).collect())
+}
+
+pub async fn show(connection: &mut SqliteConnection, name: &str) -> Result<Installed, Error> {
+    Ok(row(connection, name).await?.listed())
+}
+
+/// The plugin with this ID as a caller of the operator API in `project`, or `None` when it
+/// is off, has failed or is not granted the project. Its role and limits are those of its
+/// grant, and it never manages the install.
+pub(crate) async fn caller(
+    connection: &mut SqliteConnection,
+    id: i64,
+    project: &str,
+) -> Result<Option<Caller>, sqlx::Error> {
+    let Some(row) = by_id(connection, id).await? else {
+        return Ok(None);
+    };
+    let grant = row.grant();
+    if !row.enabled || row.failure.is_some() || !grant.projects.iter().any(|name| name == project) {
+        return Ok(None);
+    }
+    let permissions = match &grant.role {
+        Some(role) => roles::permissions_of(connection, project, role).await?,
+        None => None,
+    };
+    Ok(Some(Caller {
+        id: row.id,
+        name: row.name,
+        kind: Kind::Operator,
+        role: grant.role,
+        permissions,
+        groups: grant.groups,
+        own_flags: grant.own_flags,
+        holder: Holder::Plugin,
+        project: project.to_owned(),
+        install_admin: false,
+    }))
+}
+
+/// Queues `body`, an event of `project`, for each plugin that is on and receives it, but
+/// not for `from`, the plugin that caused it.
+pub(crate) async fn queue(
+    connection: &mut SqliteConnection,
+    project: &str,
+    chosen: &str,
+    body: &str,
+    from: Option<&str>,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO plugin_events (plugin, body)
+         SELECT id, ?1 FROM plugins
+         WHERE enabled = 1 AND failure IS NULL AND name IS NOT ?4
+           AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = ?2)
+           AND EXISTS (SELECT 1 FROM json_each(grants, '$.events') WHERE value = ?3)
+         ORDER BY id",
+    )
+    .bind(body)
+    .bind(project)
+    .bind(chosen)
+    .bind(from)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// A plugin that is a decision hook of a project.
+#[derive(Debug, Clone)]
+pub(crate) struct Hook {
+    pub id: i64,
+    pub name: String,
+    on_no_answer: Rule,
+}
+
+/// The plugins that are decision hooks of `project`, those that have failed included.
+pub(crate) async fn hooks(
+    connection: &mut SqliteConnection,
+    project: &str,
+) -> Result<Vec<Hook>, sqlx::Error> {
+    let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "{ROWS} WHERE enabled = 1 ORDER BY id"
+    )))
+    .fetch_all(connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|row| {
+            let grant = row.grant();
+            let hook = grant.decision_hook?;
+            let hooks_it = grant.projects.iter().any(|name| name == project);
+            hooks_it.then_some(Hook {
+                id: row.id,
+                name: row.name,
+                on_no_answer: hook.on_no_answer,
+            })
+        })
+        .collect())
+}
+
+// Changes. Each is made in the caller's transaction, with its entries in the change logs.
+
+async fn log_install(
+    connection: &mut SqliteConnection,
+    actor: Actor<'_>,
+    action: &str,
+    detail: Value,
+    now: i64,
+) -> Result<(), Error> {
+    sqlx::query(
+        "INSERT INTO install_log (at, by_name, by_kind, by_id, action, detail)
+         VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(now)
+    .bind(actor.name)
+    .bind(actor.kind)
+    .bind(actor.id)
+    .bind(action)
+    .bind(detail.to_string())
+    .execute(connection)
+    .await
+    .map_err(database)?;
+    Ok(())
+}
+
+/// The projects the plugin is a decision hook of now, each with its rule.
+fn hooked(row: &Row) -> Vec<(String, Rule)> {
+    let grant = row.grant();
+    match grant.decision_hook {
+        Some(hook) if row.enabled => grant
+            .projects
+            .into_iter()
+            .map(|project| (project, hook.on_no_answer))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Records, in each project's change log, that a plugin became or stopped being one of its
+/// decision hooks (IOF-206).
+async fn log_hooks(
+    connection: &mut SqliteConnection,
+    actor: Actor<'_>,
+    plugin: &str,
+    before: &[(String, Rule)],
+    after: &[(String, Rule)],
+    now: i64,
+) -> Result<(), Error> {
+    let added = after
+        .iter()
+        .filter(|hook| !before.contains(hook))
+        .map(|(project, rule)| {
+            let detail = json!({"plugin": plugin, "on_no_answer": rule});
+            (project, "add_plugin_hook", detail)
+        });
+    let removed = before
+        .iter()
+        .filter(|(project, _)| !after.iter().any(|(kept, _)| kept == project))
+        .map(|(project, _)| (project, "remove_plugin_hook", json!({"plugin": plugin})));
+    for (project, action, detail) in added.chain(removed) {
+        sqlx::query(
+            "INSERT INTO change_log (at, key_name, action, detail, by_kind, by_id, project)
+             VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(now)
+        .bind(actor.name)
+        .bind(action)
+        .bind(detail.to_string())
+        .bind(actor.kind)
+        .bind(actor.id)
+        .bind(project)
+        .execute(&mut *connection)
+        .await
+        .map_err(database)?;
+    }
+    Ok(())
+}
+
+fn checked_limits(limits: Limits) -> Result<(i64, i64), Error> {
+    if limits.memory_bytes == 0 || limits.call_timeout_ms == 0 {
+        return Err(Error::Limits);
+    }
+    let stored = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
+    Ok((stored(limits.memory_bytes), stored(limits.call_timeout_ms)))
+}
+
+/// A decision hook's time limit must be under the request that waits for it.
+fn fits(grant: &Grant, limits: Limits, request_timeout: Option<Duration>) -> Result<(), Error> {
+    match request_timeout {
+        Some(most)
+            if grant.decision_hook.is_some()
+                && Duration::from_millis(limits.call_timeout_ms) >= most =>
+        {
+            Err(Error::TooLong(most))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The host and, when it names one, the port of a granted host.
+fn host_entry(entry: &str) -> Option<(String, Option<u16>)> {
+    let (host, port) = match entry.rsplit_once(':') {
+        // The colons of an IPv6 address are inside its brackets.
+        Some((host, port)) if !port.contains(']') => (host, Some(port.parse().ok()?)),
+        _ => (entry, None),
+    };
+    let url = reqwest::Url::parse(&format!("http://{host}/")).ok()?;
+    let plain = url.username().is_empty()
+        && url.password().is_none()
+        && url.port().is_none()
+        && url.path() == "/"
+        && url.query().is_none()
+        && url.fragment().is_none()
+        && !host.contains(['/', '?', '#', '@']);
+    let host = url.host_str()?;
+    plain.then(|| (host.to_owned(), port))
+}
+
+/// The grant as it is stored, once everything in it is something the install has.
+async fn checked_grant(
+    connection: &mut SqliteConnection,
+    mut grant: Grant,
+) -> Result<Grant, Error> {
+    let refused = |why: String| Err(Error::Grant(why));
+    grant.projects.sort();
+    grant.projects.dedup();
+    for project in &grant.projects {
+        if !projects::exists(connection, project)
+            .await
+            .map_err(database)?
+        {
+            return refused(format!("no project is named \"{project}\""));
+        }
+    }
+    if grant.role.is_none() && (grant.groups.is_some() || grant.own_flags) {
+        return refused("a limit to groups or to owned flags needs a role".to_owned());
+    }
+    for project in &grant.projects {
+        let in_project = |error: keys::Error| match error {
+            keys::Error::Database(message) => Error::Database(message),
+            other => Error::Grant(format!("in the project \"{project}\": {other}")),
+        };
+        if let Some(role) = &grant.role {
+            keys::known(connection, project, role)
+                .await
+                .map_err(in_project)?;
+        }
+        keys::stored_groups(connection, project, grant.groups.as_deref())
+            .await
+            .map_err(in_project)?;
+    }
+    if let Some(groups) = &mut grant.groups {
+        groups.sort();
+        groups.dedup();
+    }
+    if let Some(unknown) = grant
+        .events
+        .iter()
+        .find(|event| !webhooks::EVENT_TYPES.contains(&event.as_str()))
+    {
+        return refused(format!(
+            "\"{unknown}\" is not an event; choose from {}",
+            webhooks::EVENT_TYPES.join(", ")
+        ));
+    }
+    grant.events = webhooks::EVENT_TYPES
+        .iter()
+        .filter(|known| grant.events.iter().any(|event| event == *known))
+        .map(|known| (*known).to_owned())
+        .collect();
+    if grant.storage_bytes == Some(0) {
+        return refused("storage is above 0 bytes; leave storage_bytes out for none".to_owned());
+    }
+    if let Some(wrong) = grant.hosts.iter().find(|host| host_entry(host).is_none()) {
+        return refused(format!("\"{wrong}\" is not a host or a host:port"));
+    }
+    grant.hosts.sort();
+    grant.hosts.dedup();
+    Ok(grant)
+}
+
+/// A component that compiles and says what it is.
+pub struct Inspected {
+    component: Vec<u8>,
+    sha256: String,
+    description: Description,
+}
+
+fn fingerprint(component: &[u8]) -> String {
+    hex::encode(Sha256::digest(component))
+}
+
+/// Installs a plugin, off and granted nothing.
+pub(crate) async fn install(
+    connection: &mut SqliteConnection,
+    actor: Actor<'_>,
+    name: &str,
+    inspected: &Inspected,
+    limits: Limits,
+    now: i64,
+) -> Result<Installed, Error> {
+    if !projects::valid_name(name) {
+        return Err(Error::BadName(name.to_owned()));
+    }
+    let (memory, timeout) = checked_limits(limits)?;
+    sqlx::query(
+        "INSERT INTO plugins (name, component, sha256, description, memory_bytes,
+             call_timeout_ms, installed_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(name)
+    .bind(&inspected.component)
+    .bind(&inspected.sha256)
+    .bind(json!(inspected.description).to_string())
+    .bind(memory)
+    .bind(timeout)
+    .bind(now)
+    .execute(&mut *connection)
+    .await
+    .map_err(|error| match error.as_database_error() {
+        Some(failure) if failure.is_unique_violation() => Error::NameInUse(name.to_owned()),
+        _ => database(error),
+    })?;
+    let detail = json!({
+        "name": name,
+        "sha256": inspected.sha256,
+        "memory_bytes": limits.memory_bytes,
+        "call_timeout_ms": limits.call_timeout_ms,
+    });
+    log_install(connection, actor, "install_plugin", detail, now).await?;
+    show(connection, name).await
+}
+
+/// Removes a plugin with its storage and its flags' ownership.
+pub(crate) async fn remove(
+    connection: &mut SqliteConnection,
+    actor: Actor<'_>,
+    name: &str,
+    now: i64,
+) -> Result<(), Error> {
+    let before = row(connection, name).await?;
+    sqlx::query("DELETE FROM flag_owners WHERE kind = 'plugin' AND owner_id = ?")
+        .bind(before.id)
+        .execute(&mut *connection)
+        .await
+        .map_err(database)?;
+    sqlx::query("DELETE FROM plugins WHERE id = ?")
+        .bind(before.id)
+        .execute(&mut *connection)
+        .await
+        .map_err(database)?;
+    log_install(
+        connection,
+        actor,
+        "remove_plugin",
+        json!({"name": name}),
+        now,
+    )
+    .await?;
+    log_hooks(connection, actor, name, &hooked(&before), &[], now).await
+}
+
+/// Forgets a failure and has `start` called again, as every change by an install admin does.
+async fn restart(connection: &mut SqliteConnection, id: i64) -> Result<(), Error> {
+    sqlx::query(
+        "UPDATE plugins SET failure = NULL, failed_at = NULL, started = 0, status = '[]',
+             generation = generation + 1
+         WHERE id = ?",
+    )
+    .bind(id)
+    .execute(connection)
+    .await
+    .map_err(database)?;
+    Ok(())
+}
+
+async fn forget_work(connection: &mut SqliteConnection, id: i64) -> Result<(), sqlx::Error> {
+    for statement in [
+        "DELETE FROM plugin_events WHERE plugin = ?",
+        "DELETE FROM plugin_timers WHERE plugin = ?",
+    ] {
+        sqlx::query(statement)
+            .bind(id)
+            .execute(&mut *connection)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Turns a plugin on, from the start, or off.
+pub(crate) async fn set_enabled(
+    connection: &mut SqliteConnection,
+    actor: Actor<'_>,
+    name: &str,
+    enabled: bool,
+    request_timeout: Option<Duration>,
+    now: i64,
+) -> Result<(), Error> {
+    let before = row(connection, name).await?;
+    if enabled {
+        fits(&before.grant(), before.limits(), request_timeout)?;
+    }
+    sqlx::query("UPDATE plugins SET enabled = ? WHERE id = ?")
+        .bind(enabled)
+        .bind(before.id)
+        .execute(&mut *connection)
+        .await
+        .map_err(database)?;
+    restart(connection, before.id).await?;
+    if !enabled {
+        forget_work(connection, before.id).await.map_err(database)?;
+    }
+    let detail = json!({"name": name, "enabled": enabled});
+    log_install(connection, actor, "set_plugin_enabled", detail, now).await?;
+    let after = row(connection, name).await?;
+    log_hooks(
+        connection,
+        actor,
+        name,
+        &hooked(&before),
+        &hooked(&after),
+        now,
+    )
+    .await
+}
+
+/// Replaces what a plugin is granted. Only an install admin calls this, who holds every
+/// permission in every project, so no grant exceeds its giver (IOF-234).
+pub(crate) async fn set_grant(
+    connection: &mut SqliteConnection,
+    actor: Actor<'_>,
+    name: &str,
+    grant: Grant,
+    request_timeout: Option<Duration>,
+    now: i64,
+) -> Result<(), Error> {
+    let before = row(connection, name).await?;
+    let grant = checked_grant(connection, grant).await?;
+    fits(&grant, before.limits(), request_timeout)?;
+    sqlx::query("UPDATE plugins SET grants = ? WHERE id = ?")
+        .bind(json!(grant).to_string())
+        .bind(before.id)
+        .execute(&mut *connection)
+        .await
+        .map_err(database)?;
+    restart(connection, before.id).await?;
+    // What was queued and set under the old grant is not acted on under the new one.
+    forget_work(connection, before.id).await.map_err(database)?;
+    let detail = json!({"name": name, "grant": grant});
+    log_install(connection, actor, "set_plugin_grant", detail, now).await?;
+    let after = row(connection, name).await?;
+    log_hooks(
+        connection,
+        actor,
+        name,
+        &hooked(&before),
+        &hooked(&after),
+        now,
+    )
+    .await
+}
+
+pub(crate) async fn set_limits(
+    connection: &mut SqliteConnection,
+    actor: Actor<'_>,
+    name: &str,
+    limits: Limits,
+    request_timeout: Option<Duration>,
+    now: i64,
+) -> Result<(), Error> {
+    let before = row(connection, name).await?;
+    let (memory, timeout) = checked_limits(limits)?;
+    fits(&before.grant(), limits, request_timeout)?;
+    sqlx::query("UPDATE plugins SET memory_bytes = ?, call_timeout_ms = ? WHERE id = ?")
+        .bind(memory)
+        .bind(timeout)
+        .bind(before.id)
+        .execute(&mut *connection)
+        .await
+        .map_err(database)?;
+    restart(connection, before.id).await?;
+    let detail = json!({
+        "name": name,
+        "memory_bytes": limits.memory_bytes,
+        "call_timeout_ms": limits.call_timeout_ms,
+    });
+    log_install(connection, actor, "set_plugin_limits", detail, now).await
+}
+
+/// Replaces a plugin's settings with `settings`, each one it describes.
+pub(crate) async fn set_settings(
+    connection: &mut SqliteConnection,
+    actor: Actor<'_>,
+    name: &str,
+    settings: &BTreeMap<String, String>,
+    now: i64,
+) -> Result<(), Error> {
+    let before = row(connection, name).await?;
+    let offered = before.description().settings;
+    for (setting, value) in settings {
+        let Some(field) = offered.iter().find(|field| &field.name == setting) else {
+            return Err(Error::Setting(format!(
+                "the plugin \"{name}\" has no setting \"{setting}\""
+            )));
+        };
+        let (fits, wanted) = match field.kind {
+            SettingKind::Text => (true, "text"),
+            SettingKind::Number => (value.parse::<f64>().is_ok_and(f64::is_finite), "a number"),
+            SettingKind::Boolean => (value == "true" || value == "false", "true or false"),
+        };
+        if !fits {
+            return Err(Error::Setting(format!(
+                "the setting \"{setting}\" is {wanted}, and \"{value}\" is not"
+            )));
+        }
+    }
+    sqlx::query("UPDATE plugins SET settings = ? WHERE id = ?")
+        .bind(json!(settings).to_string())
+        .bind(before.id)
+        .execute(&mut *connection)
+        .await
+        .map_err(database)?;
+    restart(connection, before.id).await?;
+    // The values may hold tokens, so the log names only which settings were given.
+    let names: Vec<&String> = settings.keys().collect();
+    let detail = json!({"name": name, "settings": names});
+    log_install(connection, actor, "set_plugin_settings", detail, now).await
+}
+
+/// Puts another component under an installed plugin's name, keeping its grant and storage,
+/// and the settings the new one still describes.
+async fn replace(
+    connection: &mut SqliteConnection,
+    actor: Actor<'_>,
+    name: &str,
+    inspected: &Inspected,
+    now: i64,
+) -> Result<(), Error> {
+    let before = row(connection, name).await?;
+    let mut settings = before.settings();
+    settings.retain(|setting, _| {
+        inspected
+            .description
+            .settings
+            .iter()
+            .any(|field| &field.name == setting)
+    });
+    sqlx::query(
+        "UPDATE plugins SET component = ?, sha256 = ?, description = ?, settings = ? WHERE id = ?",
+    )
+    .bind(&inspected.component)
+    .bind(&inspected.sha256)
+    .bind(json!(inspected.description).to_string())
+    .bind(json!(settings).to_string())
+    .bind(before.id)
+    .execute(&mut *connection)
+    .await
+    .map_err(database)?;
+    restart(connection, before.id).await?;
+    let detail = json!({"name": name, "sha256": inspected.sha256});
+    log_install(connection, actor, "update_plugin", detail, now).await
+}
+
+/// A `[[plugins]]` entry of the configuration file.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Configured {
+    pub name: String,
+    pub file: PathBuf,
+    pub memory_bytes: u64,
+    pub call_timeout_ms: u64,
+    /// On or off at each start; as it was last set when left out.
+    #[serde(default)]
+    pub enabled: Option<bool>,
+}
+
+// Running them.
+
+/// What a plugin's operations are served with, as the server's operator API is.
+#[derive(Clone)]
+pub struct Options {
+    pub restore_on_lift: bool,
+    pub mapped_roles: Vec<(String, Role)>,
+    pub webhooks: Option<Registration>,
+    pub decision_hooks: decision_hooks::Settings,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Self {
+            restore_on_lift: false,
+            mapped_roles: Vec::new(),
+            webhooks: Some(Registration { allow_http: false }),
+            decision_hooks: decision_hooks::Settings::default(),
+        }
+    }
+}
+
+/// The plugin host. Clones share what has been compiled.
+#[derive(Clone)]
+pub struct Plugins(Arc<Inner>);
+
+struct Inner {
+    pool: SqlitePool,
+    clock: Clock,
+    options: Options,
+    /// Each component compiled so far, by its fingerprint.
+    compiled: Mutex<HashMap<String, sandbox::Compiled>>,
+}
+
+async fn compile(component: Vec<u8>) -> Result<(sandbox::Compiled, Vec<u8>), String> {
+    tokio::task::spawn_blocking(move || Ok((sandbox::compile(&component)?, component)))
+        .await
+        .map_err(|error| format!("cannot compile it: {error}"))?
+}
+
+impl Plugins {
+    pub fn new(pool: SqlitePool, clock: Clock, options: Options) -> Self {
+        Self(Arc::new(Inner {
+            pool,
+            clock,
+            options,
+            compiled: Mutex::default(),
+        }))
+    }
+
+    pub(crate) fn pool(&self) -> &SqlitePool {
+        &self.0.pool
+    }
+
+    pub(crate) fn clock(&self) -> &Clock {
+        &self.0.clock
+    }
+
+    pub(crate) fn options(&self) -> &Options {
+        &self.0.options
+    }
+
+    fn compiled(&self) -> MutexGuard<'_, HashMap<String, sandbox::Compiled>> {
+        // Each use is one call on the map, so a panic leaves it whole.
+        self.0
+            .compiled
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Compiles a component and asks it what it is, with nothing granted and under
+    /// `limits`. It changes nothing.
+    pub async fn inspect(&self, component: Vec<u8>, limits: Limits) -> Result<Inspected, Error> {
+        checked_limits(limits)?;
+        let (compiled, component) = compile(component).await.map_err(Error::Component)?;
+        let described = sandbox::call(
+            compiled.clone(),
+            sandbox_limits(limits),
+            host::Context::describing(),
+            sandbox::Export::Describe,
+        )
+        .await
+        .map_err(Error::Component)?;
+        let sandbox::Output::Description(described) = described else {
+            return Err(Error::Component("it did not describe itself".to_owned()));
+        };
+        let mut names = HashSet::new();
+        let settings = described
+            .settings
+            .into_iter()
+            .map(|setting| {
+                if !projects::valid_name(&setting.name) || !names.insert(setting.name.clone()) {
+                    return Err(Error::Component(format!(
+                        "it describes the setting {:?}, which is not a name of its own",
+                        shown(&setting.name, 100)
+                    )));
+                }
+                Ok(SettingField {
+                    name: setting.name,
+                    description: shown(&setting.description, LONGEST),
+                    kind: match setting.kind {
+                        sandbox::SettingKind::Text => SettingKind::Text,
+                        sandbox::SettingKind::Number => SettingKind::Number,
+                        sandbox::SettingKind::Boolean => SettingKind::Boolean,
+                    },
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        let sha256 = fingerprint(&component);
+        self.compiled().insert(sha256.clone(), compiled);
+        Ok(Inspected {
+            component,
+            sha256,
+            description: Description {
+                summary: shown(&described.summary, LONGEST),
+                settings,
+            },
+        })
+    }
+
+    /// Installs the plugins the configuration file names, or brings them up to it.
+    pub async fn configure(&self, configured: &[Configured]) -> Result<(), String> {
+        for entry in configured {
+            let of_entry =
+                |why: &dyn std::fmt::Display| format!("the plugin \"{}\": {why}", entry.name);
+            let component = std::fs::read(&entry.file).map_err(|error| {
+                of_entry(&format!("cannot read {}: {error}", entry.file.display()))
+            })?;
+            let limits = Limits {
+                memory_bytes: entry.memory_bytes,
+                call_timeout_ms: entry.call_timeout_ms,
+            };
+            let installed = {
+                let mut connection = self.pool().acquire().await.map_err(|e| of_entry(&e))?;
+                match show(&mut connection, &entry.name).await {
+                    Ok(installed) => Some(installed),
+                    Err(Error::NotFound(_)) => None,
+                    Err(error) => return Err(of_entry(&error)),
+                }
+            };
+            let changed = installed
+                .as_ref()
+                .is_none_or(|installed| installed.sha256 != fingerprint(&component));
+            let inspected = match changed {
+                true => Some(
+                    self.inspect(component, limits)
+                        .await
+                        .map_err(|error| of_entry(&error))?,
+                ),
+                false => None,
+            };
+            let now = (self.clock())();
+            let timeout = self.options().decision_hooks.request_timeout;
+            let applied: Result<(), Error> = async {
+                let mut transaction = self.pool().begin().await.map_err(database)?;
+                let name = &entry.name;
+                match (&installed, &inspected) {
+                    (None, Some(inspected)) => {
+                        install(
+                            &mut transaction,
+                            CONFIGURATION,
+                            name,
+                            inspected,
+                            limits,
+                            now,
+                        )
+                        .await?;
+                    }
+                    (Some(_), Some(inspected)) => {
+                        replace(&mut transaction, CONFIGURATION, name, inspected, now).await?;
+                    }
+                    _ => {}
+                }
+                let current = show(&mut transaction, name).await?;
+                if (current.memory_bytes, current.call_timeout_ms)
+                    != (limits.memory_bytes, limits.call_timeout_ms)
+                {
+                    set_limits(&mut transaction, CONFIGURATION, name, limits, timeout, now).await?;
+                }
+                if let Some(enabled) = entry.enabled
+                    && enabled != current.enabled
+                {
+                    set_enabled(&mut transaction, CONFIGURATION, name, enabled, timeout, now)
+                        .await?;
+                }
+                transaction.commit().await.map_err(database)
+            }
+            .await;
+            applied.map_err(|error| of_entry(&error))?;
+        }
+        Ok(())
+    }
+
+    /// The plugin's compiled component, compiling it the first time.
+    async fn ready(&self, row: &Row) -> Result<sandbox::Compiled, String> {
+        if let Some(compiled) = self.compiled().get(&row.sha256) {
+            return Ok(compiled.clone());
+        }
+        let component: Vec<u8> = sqlx::query_scalar("SELECT component FROM plugins WHERE id = ?")
+            .bind(row.id)
+            .fetch_one(self.pool())
+            .await
+            .map_err(|error| format!("cannot read it: {error}"))?;
+        let (compiled, _) = compile(component).await?;
+        self.compiled().insert(row.sha256.clone(), compiled.clone());
+        Ok(compiled)
+    }
+
+    /// Calls one export of the plugin of `row`.
+    async fn call(&self, row: &Row, export: sandbox::Export) -> Result<sandbox::Output, String> {
+        let deciding = matches!(export, sandbox::Export::Decide(_));
+        let limits = row.limits();
+        let context = host::Context::running(host::Running {
+            plugins: self.clone(),
+            id: row.id,
+            generation: row.generation,
+            name: row.name.clone(),
+            grant: row.grant(),
+            settings: row.settings().into_iter().collect(),
+            deciding,
+            memory_bytes: limits.memory_bytes,
+        });
+        let compiled = self.ready(row).await?;
+        sandbox::call(compiled, sandbox_limits(limits), context, export).await
+    }
+
+    /// Stops a plugin that failed, unless an install admin changed it since the call began.
+    async fn fail(&self, row: &Row, why: &str) {
+        let why = shown(why, LONGEST);
+        eprintln!("iof-server: plugin {}: stopped: {why}", row.name);
+        let stopped: Result<(), sqlx::Error> = async {
+            let mut transaction = self.pool().begin().await?;
+            let stopped = sqlx::query(
+                "UPDATE plugins SET failure = ?, failed_at = ?, status = '[]'
+                 WHERE id = ? AND generation = ? AND enabled = 1 AND failure IS NULL",
+            )
+            .bind(&why)
+            .bind((self.clock())())
+            .bind(row.id)
+            .bind(row.generation)
+            .execute(&mut *transaction)
+            .await?;
+            if stopped.rows_affected() > 0 {
+                forget_work(&mut transaction, row.id).await?;
+            }
+            transaction.commit().await
+        }
+        .await;
+        if let Err(error) = stopped {
+            eprintln!(
+                "iof-server: plugin {}: cannot record that it failed: {error}",
+                row.name
+            );
+        }
+    }
+
+    /// Runs `start`, `on-event` or `on-timer` of the plugin, if it is on and has not
+    /// failed, and keeps what it then says of itself. Returns whether it ran well.
+    async fn step(&self, id: i64, export: sandbox::Export) -> bool {
+        let row = match self.pool().acquire().await {
+            Ok(mut connection) => by_id(&mut connection, id).await,
+            Err(error) => Err(error),
+        };
+        let row = match row {
+            Ok(Some(row)) if row.enabled && row.failure.is_none() => row,
+            Ok(_) => return false,
+            Err(error) => {
+                eprintln!("iof-server: cannot read a plugin: {error}");
+                return false;
+            }
+        };
+        match self.call(&row, export).await {
+            Ok(sandbox::Output::Ran(status)) => {
+                let status: Vec<StatusLine> = status
+                    .into_iter()
+                    .take(MOST_STATUS_LINES)
+                    .map(|line| StatusLine {
+                        label: shown(&line.label, 100),
+                        value: shown(&line.value, LONGEST),
+                    })
+                    .collect();
+                let kept = sqlx::query(
+                    "UPDATE plugins SET status = ?, started = 1 WHERE id = ? AND generation = ?",
+                )
+                .bind(json!(status).to_string())
+                .bind(row.id)
+                .bind(row.generation)
+                .execute(self.pool())
+                .await;
+                if let Err(error) = &kept {
+                    eprintln!(
+                        "iof-server: plugin {}: cannot keep its status: {error}",
+                        row.name
+                    );
+                }
+                kept.is_ok()
+            }
+            Ok(_) => false,
+            Err(why) => {
+                self.fail(&row, &why).await;
+                false
+            }
+        }
+    }
+
+    /// The plugins with something to do now.
+    async fn due(&self) -> Vec<i64> {
+        let found = sqlx::query_scalar(
+            "SELECT id FROM plugins p WHERE enabled = 1 AND failure IS NULL AND (started = 0
+                 OR EXISTS (SELECT 1 FROM plugin_events e WHERE e.plugin = p.id)
+                 OR EXISTS (SELECT 1 FROM plugin_timers t WHERE t.plugin = p.id AND t.due_at <= ?))
+             ORDER BY id",
+        )
+        .bind((self.clock())())
+        .fetch_all(self.pool())
+        .await;
+        found.unwrap_or_else(|error| {
+            eprintln!("iof-server: cannot read the plugins' work: {error}");
+            Vec::new()
+        })
+    }
+
+    /// Does what one plugin has to do now, one call at a time: `start`, then each queued
+    /// event in order, then each due timer. What a call queues waits for the next time.
+    async fn work(&self, id: i64) {
+        let queued: Result<Queued, sqlx::Error> = async {
+            let mut connection = self.pool().acquire().await?;
+            let started: bool = sqlx::query_scalar("SELECT started FROM plugins WHERE id = ?")
+                .bind(id)
+                .fetch_one(&mut *connection)
+                .await?;
+            let events =
+                sqlx::query_as("SELECT id, body FROM plugin_events WHERE plugin = ? ORDER BY id")
+                    .bind(id)
+                    .fetch_all(&mut *connection)
+                    .await?;
+            let timers = sqlx::query_as(
+                "SELECT id, name FROM plugin_timers WHERE plugin = ? AND due_at <= ?
+                 ORDER BY due_at, id",
+            )
+            .bind(id)
+            .bind((self.clock())())
+            .fetch_all(&mut *connection)
+            .await?;
+            Ok((started, events, timers))
+        }
+        .await;
+        let (started, events, timers) = match queued {
+            Ok(queued) => queued,
+            Err(error) => {
+                eprintln!("iof-server: cannot read a plugin's work: {error}");
+                return;
+            }
+        };
+        if !started && !self.step(id, sandbox::Export::Start).await {
+            return;
+        }
+        // Each is removed once it has run, so a server that stops meanwhile runs it again.
+        let work = events
+            .into_iter()
+            .map(|(row, body)| {
+                let done = "DELETE FROM plugin_events WHERE id = ?";
+                (done, row, sandbox::Export::Event(body))
+            })
+            .chain(timers.into_iter().map(|(row, name)| {
+                let done = "DELETE FROM plugin_timers WHERE id = ?";
+                (done, row, sandbox::Export::Timer(name))
+            }));
+        for (done, row, export) in work {
+            if !self.step(id, export).await {
+                return;
+            }
+            if let Err(error) = sqlx::query(done).bind(row).execute(self.pool()).await {
+                eprintln!("iof-server: cannot record a plugin's work: {error}");
+                return;
+            }
+        }
+    }
+
+    /// Does what every plugin has to do now, and returns when it is done.
+    pub async fn run_due(&self) {
+        let mut working = JoinSet::new();
+        for id in self.due().await {
+            let plugins = self.clone();
+            working.spawn(async move { plugins.work(id).await });
+        }
+        working.join_all().await;
+    }
+
+    /// Does the plugins' work until the task is dropped. No plugin waits for another.
+    pub async fn run(self) {
+        let mut working = JoinSet::new();
+        let mut busy = HashMap::new();
+        loop {
+            for id in self.due().await {
+                if !busy.values().any(|under_way| *under_way == id) {
+                    let plugins = self.clone();
+                    let task = working.spawn(async move { plugins.work(id).await });
+                    busy.insert(task.id(), id);
+                }
+            }
+            tokio::select! {
+                Some(done) = working.join_next_with_id() => {
+                    let task = match done {
+                        Ok((task, ())) => task,
+                        Err(error) => {
+                            eprintln!("iof-server: a plugin's work stopped: {error}");
+                            error.id()
+                        }
+                    };
+                    busy.remove(&task);
+                }
+                () = tokio::time::sleep(TICK) => {}
+            }
+        }
+    }
+
+    /// What the plugin of `hook` says of the change `question` describes. A plugin that has
+    /// failed, or fails now, gives no answer, so its rule applies (IOF-206).
+    pub(crate) async fn decide(&self, hook: Hook, question: String) -> Verdict {
+        let unanswered = |why: String| Verdict::Unanswered(why, hook.on_no_answer);
+        let row = match self.pool().acquire().await {
+            Ok(mut connection) => by_id(&mut connection, hook.id).await,
+            Err(error) => Err(error),
+        };
+        let row = match row {
+            Ok(Some(row)) if row.enabled => row,
+            // Turned off or removed since the hooks were listed, so it is a hook no more.
+            Ok(_) => return Verdict::Allowed,
+            Err(error) => return unanswered(format!("cannot read the plugin: {error}")),
+        };
+        if let Some(why) = &row.failure {
+            return unanswered(format!("the plugin has failed: {why}"));
+        }
+        match self.call(&row, sandbox::Export::Decide(question)).await {
+            Ok(sandbox::Output::Decided(sandbox::Decision::Allow)) => Verdict::Allowed,
+            Ok(sandbox::Output::Decided(sandbox::Decision::Deny(reason))) => {
+                Verdict::Denied(decision_hooks::reason(&reason))
+            }
+            Ok(_) => unanswered("it gave no decision".to_owned()),
+            Err(why) => {
+                self.fail(&row, &why).await;
+                unanswered(format!("the plugin has failed: {why}"))
+            }
+        }
+    }
+}
+
+fn sandbox_limits(limits: Limits) -> sandbox::Limits {
+    sandbox::Limits {
+        memory_bytes: limits.memory_bytes,
+        call_timeout: Duration::from_millis(limits.call_timeout_ms),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_granted_host_is_a_name_or_a_name_and_a_port() {
+        let entry = |name: &str, port| Some((name.to_owned(), port));
+        for (text, parsed) in [
+            ("example.net", entry("example.net", None)),
+            ("Example.NET:8443", entry("example.net", Some(8443))),
+            ("192.0.2.1:80", entry("192.0.2.1", Some(80))),
+            ("[2001:db8::1]", entry("[2001:db8::1]", None)),
+            ("[2001:db8::1]:443", entry("[2001:db8::1]", Some(443))),
+            ("", None),
+            ("example.net:", None),
+            ("example.net:70000", None),
+            ("https://example.net", None),
+            ("example.net/path", None),
+            ("user@example.net", None),
+            ("example.net?q=1", None),
+        ] {
+            assert_eq!(host_entry(text), parsed, "{text:?}");
+        }
+    }
+
+    #[test]
+    fn what_a_plugin_says_is_cut_short_and_keeps_no_control_character() {
+        assert_eq!(shown("a\u{1b}[2Jb\nc\td", 100), "a [2Jb\nc d");
+        assert_eq!(shown(&"é".repeat(10), 4), "éééé");
+    }
+}

@@ -298,9 +298,9 @@ pub async fn deliveries(
     .map_err(database)
 }
 
-/// Queues the event `event_type` of `project` for every endpoint that chose it, under one
-/// new ID (IOF-218). `now` is Unix milliseconds. Call it in the transaction of what it
-/// tells of. A plugin's events are `plugin.<name>`.
+/// Queues the event `event_type` of `project` for every endpoint that chose it and every
+/// plugin that receives it, under one new ID (IOF-218). `now` is Unix milliseconds. Call
+/// it in the transaction of what it tells of. A plugin's events are `plugin.<name>.<event>`.
 pub async fn emit(
     connection: &mut SqliteConnection,
     project: &str,
@@ -312,18 +312,13 @@ pub async fn emit(
         Some(("plugin", _)) => "plugin",
         _ => event_type,
     };
-    let subscribed: Vec<i64> = sqlx::query_scalar(
-        "SELECT id FROM webhooks
-         WHERE project = ? AND EXISTS (SELECT 1 FROM json_each(events) WHERE value = ?)
-         ORDER BY id",
-    )
-    .bind(project)
-    .bind(chosen)
-    .fetch_all(&mut *connection)
-    .await?;
-    if subscribed.is_empty() {
-        return Ok(());
+    // The plugin that caused the event, which is not told of its own.
+    let from = match event_type.strip_prefix("plugin.") {
+        Some(rest) => rest.split('.').next(),
+        None if data["by_kind"] == "plugin" => data["by"].as_str(),
+        None => None,
     }
+    .map(str::to_owned);
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|error| sqlx::Error::Io(std::io::Error::other(error)))?;
     let event_id = format!("evt_{}", hex::encode(random));
@@ -334,21 +329,22 @@ pub async fn emit(
         json!(event_type),
         json!(project),
     );
-    for webhook in subscribed {
-        sqlx::query(
-            "INSERT INTO webhook_deliveries
-                 (webhook, event_id, type, body, created_at, next_attempt_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?5)",
-        )
-        .bind(webhook)
-        .bind(&event_id)
-        .bind(event_type)
-        .bind(&body)
-        .bind(now)
-        .execute(&mut *connection)
-        .await?;
-    }
-    Ok(())
+    sqlx::query(
+        "INSERT INTO webhook_deliveries
+             (webhook, event_id, type, body, created_at, next_attempt_at)
+         SELECT id, ?1, ?2, ?3, ?4, ?4 FROM webhooks
+         WHERE project = ?5 AND EXISTS (SELECT 1 FROM json_each(events) WHERE value = ?6)
+         ORDER BY id",
+    )
+    .bind(&event_id)
+    .bind(event_type)
+    .bind(&body)
+    .bind(now)
+    .bind(project)
+    .bind(chosen)
+    .execute(&mut *connection)
+    .await?;
+    crate::plugins::queue(connection, project, chosen, &body, from.as_deref()).await
 }
 
 /// The event of a change log entry, or `None` for a change that is not told. `by` and

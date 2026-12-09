@@ -2,3 +2,5 @@
 [toolchain]
 channel = "1.95.0"
 components = ["rustfmt", "clippy"]
+# The plugins under plugins/, which the server's tests run, are built to it.
+targets = ["wasm32-wasip2"]

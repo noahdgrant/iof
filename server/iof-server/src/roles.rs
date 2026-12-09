@@ -1,6 +1,6 @@
 //! Permissions, roles and the two limits on a caller (IOF-68, IOF-158 to IOF-162, IOF-171
 //! to IOF-175): what a caller may do, for which devices and on which flags. See
-//! `design/roles/v1.5.md`, "Permissions and roles", "Each route" and "Refusals".
+//! `design/roles/v1.6.md`, "Permissions and roles", "Each route" and "Refusals".
 //!
 //! Each check returns the refusal sentence, which names what was needed and what the
 //! caller has. A check of a permission or a group runs before the route reads what it
@@ -172,13 +172,14 @@ pub enum Error {
     NameInUse(String),
     BuiltIn(String),
     NotFound(String),
-    /// A role in use can't be deleted: how many live keys, people and `[[oidc.map]]`
-    /// entries name it.
+    /// A role in use can't be deleted: how many live keys, people, `[[oidc.map]]`
+    /// entries and plugins' grants name it.
     InUse {
         name: String,
         keys: i64,
         people: i64,
         mappings: usize,
+        plugins: i64,
     },
     Database(String),
 }
@@ -203,17 +204,24 @@ impl std::fmt::Display for Error {
                 keys,
                 people,
                 mappings,
-            } => write!(
-                f,
-                "the role \"{name}\" is in use by {}, {} and {}",
-                counted(*keys, "key", "keys"),
-                counted(*people, "person", "people"),
-                counted(
-                    *mappings as i64,
-                    "OIDC mapping entry",
-                    "OIDC mapping entries"
-                ),
-            ),
+                plugins,
+            } => {
+                write!(
+                    f,
+                    "the role \"{name}\" is in use by {}, {} and {}",
+                    counted(*keys, "key", "keys"),
+                    counted(*people, "person", "people"),
+                    counted(
+                        *mappings as i64,
+                        "OIDC mapping entry",
+                        "OIDC mapping entries"
+                    ),
+                )?;
+                if *plugins > 0 {
+                    write!(f, ", and {}", counted(*plugins, "plugin", "plugins"))?;
+                }
+                Ok(())
+            }
             Error::Database(message) => write!(f, "database error: {message}"),
         }
     }
@@ -360,10 +368,12 @@ pub async fn delete(
     mapped: &[Role],
 ) -> Result<(), Error> {
     custom(name)?;
-    let (keys, people): (i64, i64) = sqlx::query_as(
+    let (keys, people, plugins): (i64, i64, i64) = sqlx::query_as(
         "SELECT (SELECT count(*) FROM api_keys
                  WHERE role = ?1 AND project = ?2 AND revoked_at IS NULL),
-                (SELECT count(*) FROM person_access WHERE role = ?1 AND project = ?2)",
+                (SELECT count(*) FROM person_access WHERE role = ?1 AND project = ?2),
+                (SELECT count(*) FROM plugins WHERE json_extract(grants, '$.role') = ?1
+                 AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = ?2))",
     )
     .bind(name)
     .bind(project)
@@ -381,12 +391,13 @@ pub async fn delete(
     if found.is_none() {
         return Err(Error::NotFound(name.to_owned()));
     }
-    if keys > 0 || people > 0 || mappings > 0 {
+    if keys > 0 || people > 0 || mappings > 0 || plugins > 0 {
         return Err(Error::InUse {
             name: name.to_owned(),
             keys,
             people,
             mappings,
+            plugins,
         });
     }
     sqlx::query("DELETE FROM roles WHERE project = ? AND name = ?")

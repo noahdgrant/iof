@@ -1,0 +1,317 @@
+//! The test plugins, and a server that hosts them.
+
+use std::os::unix::fs::PermissionsExt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
+use serde_json::{Value, json};
+use sqlx::SqlitePool;
+use tower::ServiceExt;
+
+use iof_protocol::vectors;
+use iof_server::config::SignerConfig;
+use iof_server::decision_hooks::Settings;
+use iof_server::keys::{self, Kind};
+use iof_server::plugins::{Options, Plugins};
+use iof_server::server::{App, routes};
+use iof_server::signer::Signer;
+use iof_server::webhooks::Registration;
+use iof_server::{api, database, projects};
+
+#[path = "component.rs"]
+mod build;
+pub use build::component;
+
+/// The clock's reading when a test begins, in Unix milliseconds.
+pub const NOW: i64 = 1_764_633_600_000;
+
+/// Memory enough for a test plugin.
+pub const MEMORY: u64 = 32 * 1024 * 1024;
+/// Time enough for any call of a test plugin that ends, however loaded the machine.
+pub const TIMEOUT: u64 = 60_000;
+
+pub struct Install {
+    pub dir: Arc<tempfile::TempDir>,
+    pub pool: SqlitePool,
+    pub plugins: Plugins,
+    /// The operator API, the check-in call and the MCP server.
+    pub router: Router,
+    /// An install admin's key.
+    pub root: String,
+    /// A connector's key in the default project.
+    pub connector: String,
+    /// What the clock reads.
+    pub now: Arc<AtomicI64>,
+}
+
+pub fn options(request_timeout: Option<Duration>) -> Options {
+    Options {
+        restore_on_lift: false,
+        mapped_roles: Vec::new(),
+        webhooks: Some(Registration { allow_http: true }),
+        decision_hooks: Settings {
+            allow_http: true,
+            request_timeout,
+            first_wait: Duration::ZERO,
+        },
+    }
+}
+
+impl Install {
+    /// A server with the projects `default` and `lab`.
+    pub async fn new() -> Self {
+        Self::with(options(None)).await
+    }
+
+    pub async fn with(options: Options) -> Self {
+        let dir = Arc::new(tempfile::tempdir().unwrap());
+        let path = dir.path().join("iof.db");
+        database::migrate(&path).await.unwrap();
+        let pool = database::pool(&path).await.unwrap();
+        let mut connection = pool.acquire().await.unwrap();
+        let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 1)
+            .await
+            .unwrap();
+        let (_, connector) =
+            keys::create(&mut connection, "lwm2m", Kind::Connector, None, "root", 1)
+                .await
+                .unwrap();
+        projects::create(&mut connection, "lab", 1).await.unwrap();
+        drop(connection);
+        let key = dir.path().join("signing.pem");
+        std::fs::copy(vectors::path("keys/key-1-private.pem"), &key).unwrap();
+        std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
+        let now = Arc::new(AtomicI64::new(NOW));
+        Self::serve(dir, pool, options, root, connector, now)
+    }
+
+    fn serve(
+        dir: Arc<tempfile::TempDir>,
+        pool: SqlitePool,
+        options: Options,
+        root: String,
+        connector: String,
+        now: Arc<AtomicI64>,
+    ) -> Self {
+        let signer = Signer::open(&SignerConfig::File {
+            path: dir.path().join("signing.pem"),
+            key_id: 1,
+        })
+        .unwrap();
+        let reads = now.clone();
+        let clock: api::Clock = Arc::new(move || reads.load(Ordering::SeqCst));
+        let plugins = Plugins::new(pool.clone(), clock, options);
+        let app = App::new(pool.clone(), signer).plugins(plugins.clone());
+        let router = routes(Arc::new(app), false);
+        Self {
+            dir,
+            pool,
+            plugins,
+            router,
+            root,
+            connector,
+            now,
+        }
+    }
+
+    /// The same data served by a new host, as after a restart.
+    pub async fn restarted(&self) -> Self {
+        let pool = database::pool(&self.dir.path().join("iof.db"))
+            .await
+            .unwrap();
+        Self::serve(
+            self.dir.clone(),
+            pool,
+            options(None),
+            self.root.clone(),
+            self.connector.clone(),
+            self.now.clone(),
+        )
+    }
+
+    pub fn advance(&self, milliseconds: i64) {
+        self.now.fetch_add(milliseconds, Ordering::SeqCst);
+    }
+
+    /// Calls the server with `token` in `project`.
+    pub async fn call(
+        &self,
+        token: &str,
+        project: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {token}"))
+            .header("IoF-Project", project)
+            .header("content-type", "application/json");
+        let body = body.map_or(Body::empty(), |body| Body::from(body.to_string()));
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    /// As the install admin in the default project.
+    pub async fn send(
+        &self,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        self.call(&self.root, "default", method, path, body).await
+    }
+
+    pub async fn ok(&self, method: Method, path: &str, body: Option<Value>) -> Value {
+        let (status, answer) = self.send(method.clone(), path, body).await;
+        assert!(status.is_success(), "{method} {path}: {status} {answer}");
+        answer
+    }
+
+    /// Sends and expects a refusal with this status, returning its sentence.
+    pub async fn refused(
+        &self,
+        status: StatusCode,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> String {
+        let (got, answer) = self.send(method.clone(), path, body).await;
+        assert_eq!(got, status, "{method} {path}: {answer}");
+        answer["error"].as_str().unwrap().to_owned()
+    }
+
+    /// A device of the default project checks in and is answered.
+    pub async fn check_in(&self) {
+        let (status, answer) = self
+            .call(
+                &self.connector,
+                "default",
+                Method::POST,
+                "/connector/v1/devices/dev-1/check-ins",
+                Some(json!({})),
+            )
+            .await;
+        assert!(status.is_success(), "check-in: {status} {answer}");
+    }
+
+    pub async fn install(&self, name: &str, component: &[u8], memory: u64, timeout: u64) {
+        let body = json!({
+            "name": name,
+            "component": BASE64.encode(component),
+            "memory_bytes": memory,
+            "call_timeout_ms": timeout,
+        });
+        self.ok(Method::POST, "/v1/plugins", Some(body)).await;
+    }
+
+    pub async fn grant(&self, name: &str, grant: Value) {
+        self.ok(
+            Method::PUT,
+            &format!("/v1/plugins/{name}/grant"),
+            Some(grant),
+        )
+        .await;
+    }
+
+    pub async fn settings(&self, name: &str, settings: Value) {
+        let body = json!({"settings": settings});
+        self.ok(
+            Method::PUT,
+            &format!("/v1/plugins/{name}/settings"),
+            Some(body),
+        )
+        .await;
+    }
+
+    pub async fn enable(&self, name: &str, enabled: bool) {
+        let body = json!({"enabled": enabled});
+        self.ok(
+            Method::PUT,
+            &format!("/v1/plugins/{name}/enabled"),
+            Some(body),
+        )
+        .await;
+    }
+
+    /// The probe, installed as `name` with this grant and these settings, and turned on.
+    /// Its `start` has not run.
+    pub async fn probe(&self, name: &str, grant: Value, settings: Value) {
+        self.install(name, &component("probe"), MEMORY, TIMEOUT)
+            .await;
+        self.grant(name, grant).await;
+        self.settings(name, settings).await;
+        self.enable(name, true).await;
+    }
+
+    pub async fn show(&self, name: &str) -> Value {
+        self.ok(Method::GET, &format!("/v1/plugins/{name}"), None)
+            .await
+    }
+
+    /// The value of a plugin's status line, or `None`.
+    pub async fn status(&self, name: &str, label: &str) -> Option<String> {
+        self.show(name).await["status"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|line| line["label"] == label)
+            .map(|line| line["value"].as_str().unwrap().to_owned())
+    }
+
+    /// What the probe's commands answered when it last ran some, one line each.
+    pub async fn ran(&self, name: &str) -> Vec<String> {
+        let ran = self.status(name, "ran").await.unwrap_or_default();
+        ran.lines().map(str::to_owned).collect()
+    }
+
+    pub async fn flag(&self, name: &str) {
+        self.ok(Method::POST, "/v1/flags", Some(json!({"name": name})))
+            .await;
+    }
+
+    /// Sets `flag` for every device of the default project.
+    pub async fn set_all(&self, flag: &str, value: &str) -> (StatusCode, Value) {
+        let path = format!("/v1/flags/{flag}/settings/all");
+        self.send(Method::PUT, &path, Some(json!({"value": value})))
+            .await
+    }
+
+    /// The change log of the default project, as (who, kind, action, detail).
+    pub async fn log(&self, path: &str) -> Vec<(String, String, String, Value)> {
+        let log = self.ok(Method::GET, path, None).await;
+        log["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                let text = |key: &str| entry[key].as_str().unwrap_or_default().to_owned();
+                (
+                    text("by"),
+                    text("by_kind"),
+                    text("action"),
+                    entry["detail"].clone(),
+                )
+            })
+            .collect()
+    }
+}

@@ -1,6 +1,6 @@
 //! The routes for decision hooks, and what a flag's change does with their answers. Each
 //! route needs the admin role in the project, not limited to groups (IOF-221, IOF-240),
-//! and none of them is ever asked about. See `design/decision-hooks/v1.md`.
+//! and none of them is ever asked about. See `design/decision-hooks/v1.1.md`.
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
@@ -12,9 +12,10 @@ use serde_json::{Value, json};
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 use tokio::task::JoinSet;
 
-use super::{Answer, Api, Body, Error, allowed, may_change, no_content};
+use super::{Answer, Api, Body, Clock, Error, allowed, may_change, no_content};
 use crate::decision_hooks::{self, Change, Registration, Rule, Verdict};
 use crate::keys::{self, Caller, Holder};
+use crate::plugins::{self, Plugins};
 use crate::resolve::{self, Limit, Version};
 use crate::roles::{self, Permission};
 use crate::{people, webhooks};
@@ -277,6 +278,57 @@ pub(super) async fn unmasked(
         .collect())
 }
 
+/// What one decision hook said, with how a sentence and the change log name the hook.
+struct Heard {
+    who: String,
+    entry: Value,
+    verdict: Verdict,
+}
+
+/// The answers of the project's registered hooks.
+async fn registered_answers(
+    hooks: Vec<decision_hooks::Registered>,
+    id: String,
+    body: String,
+    settings: decision_hooks::Settings,
+    clock: Clock,
+) -> Vec<Heard> {
+    decision_hooks::ask(hooks, id, body, settings, clock)
+        .await
+        .into_iter()
+        .map(|answer| {
+            let origin = webhooks::origin(&answer.url);
+            Heard {
+                who: format!("the decision hook {} ({origin})", answer.id),
+                entry: json!({"id": answer.id, "url": origin}),
+                verdict: answer.verdict,
+            }
+        })
+        .collect()
+}
+
+/// The answers of the plugins that are decision hooks, all asked at once (IOF-206).
+async fn plugin_answers(host: Plugins, hooks: Vec<plugins::Hook>, body: String) -> Vec<Heard> {
+    let mut asking = JoinSet::new();
+    for hook in hooks {
+        let (host, body) = (host.clone(), body.clone());
+        asking.spawn(async move {
+            let (id, name) = (hook.id, hook.name.clone());
+            (id, name, host.decide(hook, body).await)
+        });
+    }
+    let mut answers = asking.join_all().await;
+    answers.sort_by_key(|(id, ..)| *id);
+    answers
+        .into_iter()
+        .map(|(_, name, verdict)| Heard {
+            who: format!("the decision hook of the plugin \"{name}\""),
+            entry: json!({"plugin": name}),
+            verdict,
+        })
+        .collect()
+}
+
 impl Api {
     /// Asks the project's decision hooks about those of `proposed` that can turn a flag on,
     /// and returns the transaction to make the change in, with the caller as it stands in
@@ -297,7 +349,8 @@ impl Api {
     ) -> Result<(Transaction<'static, Sqlite>, Caller), Error> {
         proposed.retain(|proposed| proposed.change.can_turn_on());
         let hooks = decision_hooks::registered(&mut transaction, &caller.project).await?;
-        if hooks.is_empty() || proposed.is_empty() {
+        let plugin_hooks = plugins::hooks(&mut transaction, &caller.project).await?;
+        if (hooks.is_empty() && plugin_hooks.is_empty()) || proposed.is_empty() {
             return Ok((transaction, caller.clone()));
         }
         let last: i64 = sqlx::query_scalar("SELECT coalesce(max(id), 0) FROM change_log")
@@ -327,9 +380,14 @@ impl Api {
                 json!(caller.project),
             );
             let (hooks, settings, clock) = (hooks.clone(), self.hooks, self.clock.clone());
+            let (host, plugin_hooks) = (self.plugins.clone(), plugin_hooks.clone());
             asking.spawn(async move {
-                let answers = decision_hooks::ask(hooks, id, body, settings, clock).await;
-                (proposed, event_type, answers)
+                let (mut heard, of_plugins) = tokio::join!(
+                    registered_answers(hooks, id, body.clone(), settings, clock),
+                    plugin_answers(host, plugin_hooks, body),
+                );
+                heard.extend(of_plugins);
+                (proposed, event_type, heard)
             });
         }
         let mut decided = asking.join_all().await;
@@ -343,10 +401,12 @@ impl Api {
             let mut refusals = Vec::new();
             let mut silent = Vec::new();
             for answer in answers {
-                let origin = webhooks::origin(&answer.url);
-                let entry =
-                    |reason: &str| json!({"id": answer.id, "url": origin, "reason": reason});
-                let who = format!("the decision hook {} ({origin})", answer.id);
+                let entry = |reason: &str| {
+                    let mut entry = answer.entry.clone();
+                    entry["reason"] = json!(reason);
+                    entry
+                };
+                let who = &answer.who;
                 let sentence = match &answer.verdict {
                     Verdict::Allowed => continue,
                     Verdict::Denied(reason) => {
@@ -465,6 +525,14 @@ impl Api {
                     .filter(|person| person.id == caller.id)
                     .ok_or_else(ended)
             }
+            Holder::Plugin => plugins::caller(connection, caller.id, &caller.project)
+                .await?
+                .ok_or_else(|| {
+                    Error::Unauthorized(
+                        "the plugin was turned off or changed while its change was decided"
+                            .to_owned(),
+                    )
+                }),
         }
     }
 }

@@ -8,6 +8,10 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
+#[path = "../../iof-server/tests/support/component.rs"]
+mod support;
+use support::component;
+
 use iof_server::roles::{Access, Role};
 use iof_server::{api, database, keys};
 
@@ -1465,4 +1469,116 @@ fn a_field_command_that_does_not_fit_changes_nothing() {
         stderr(&output)
     );
     assert_eq!(server.last().0, "create_field");
+}
+
+#[test]
+fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
+    let server = Server::start();
+    let admin = server.install_admin();
+    let run = |args: &[&str]| server.as_key(&admin, None, args);
+    let done = |args: &[&str]| {
+        let output = run(args);
+        assert_eq!(
+            output.status.code(),
+            Some(0),
+            "{args:?}: {}",
+            stderr(&output)
+        );
+        assert!(output.stdout.is_empty(), "{args:?}");
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("watch.wasm");
+    std::fs::write(&file, component("example")).unwrap();
+    let file = file.to_str().unwrap();
+
+    let made = answer(run(&[
+        "plugin", "install", "watch", file, "33554432", "60000",
+    ]));
+    assert_eq!(
+        (&made["name"], &made["state"], &made["memory_bytes"]),
+        (&json!("watch"), &json!("off"), &json!(33_554_432))
+    );
+    done(&[
+        "plugin",
+        "grant",
+        "watch",
+        "--in-project",
+        "default",
+        "--role",
+        "operator",
+        "--event",
+        "flag.killed",
+        "--storage-bytes",
+        "65536",
+        "--clock",
+        "--host",
+        "example.net:443",
+        "--hook",
+        "deny",
+    ]);
+    done(&["plugin", "limit", "watch", "16777216", "500"]);
+    done(&["plugin", "set", "watch", "group=beta", "freeze=false"]);
+    done(&["plugin", "enable", "watch"]);
+
+    let shown = answer(run(&["plugin", "show", "watch"]));
+    assert_eq!(
+        shown["grant"],
+        json!({
+            "projects": ["default"], "role": "operator", "groups": null, "own_flags": false,
+            "events": ["flag.killed"], "storage_bytes": 65536, "clock": true,
+            "hosts": ["example.net:443"], "decision_hook": {"on_no_answer": "deny"},
+        })
+    );
+    assert_eq!(shown["state"], "running");
+    assert_eq!(
+        shown["settings"],
+        json!({"freeze": "false", "group": "beta"})
+    );
+    assert_eq!(shown["settings_schema"][0]["name"], "group");
+    assert_eq!(shown["call_timeout_ms"], 500);
+    assert_eq!(shown["status"], json!([]));
+    assert_eq!(answer(run(&["plugin", "list"]))["plugins"][0], shown);
+
+    done(&["plugin", "disable", "watch"]);
+    done(&["plugin", "grant", "watch"]);
+    let shown = answer(run(&["plugin", "show", "watch"]));
+    assert_eq!(
+        (&shown["state"], &shown["grant"]["projects"]),
+        (&json!("off"), &json!([]))
+    );
+
+    let unconfirmed = run(&["plugin", "remove", "watch"]);
+    assert_eq!(unconfirmed.status.code(), Some(2));
+    assert!(
+        stderr(&unconfirmed).contains("run it again with --yes"),
+        "{}",
+        stderr(&unconfirmed)
+    );
+    done(&["plugin", "remove", "watch", "--yes"]);
+    assert_eq!(answer(run(&["plugin", "list"])), json!({"plugins": []}));
+}
+
+#[test]
+fn plugin_commands_say_why_they_do_not_run() {
+    let server = Server::start();
+    let admin = server.install_admin();
+    let run = |args: &[&str]| server.as_key(&admin, None, args);
+
+    let missing = run(&["plugin", "install", "a", "/no/such.wasm", "1", "1"]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(
+        stderr(&missing).contains("cannot read /no/such.wasm"),
+        "{}",
+        stderr(&missing)
+    );
+    let unpaired = run(&["plugin", "set", "a", "group"]);
+    assert_eq!(unpaired.status.code(), Some(2));
+    assert!(stderr(&unpaired).contains("is not NAME=VALUE"));
+    let unknown = run(&["plugin", "enable", "a"]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert!(stderr(&unknown).contains("no plugin is named \"a\""));
+    // A key of a project's admin is not an install admin's.
+    let refused = server.iof(&["plugin", "list"]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(stderr(&refused).contains("this needs an install admin"));
 }

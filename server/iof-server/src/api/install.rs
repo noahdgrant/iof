@@ -32,7 +32,7 @@ async fn list_projects(State(api): State<Api>, Extension(caller): Extension<Call
     } else {
         match caller.holder {
             Holder::Person => projects::of_person(&mut connection, caller.id).await?,
-            Holder::Key => projects::list(&mut connection)
+            Holder::Key | Holder::Plugin => projects::list(&mut connection)
                 .await?
                 .into_iter()
                 .filter(|project| project.name == caller.project)

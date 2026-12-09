@@ -1,5 +1,5 @@
 //! Decision hooks: the services IoF asks before a change that can turn a flag on takes
-//! effect (IOF-221 to IOF-224, IOF-240). See `design/decision-hooks/v1.md`. The services
+//! effect (IOF-221 to IOF-224, IOF-240). See `design/decision-hooks/v1.1.md`. The services
 //! listen on a local port.
 
 use std::sync::Arc;

@@ -1375,6 +1375,14 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/people",
             "PUT /v1/people/1/access",
             "PUT /v1/people/1/install-admin",
+            "GET /v1/plugins",
+            "POST /v1/plugins",
+            "DELETE /v1/plugins/new-radio",
+            "GET /v1/plugins/new-radio",
+            "PUT /v1/plugins/new-radio/enabled",
+            "PUT /v1/plugins/new-radio/grant",
+            "PUT /v1/plugins/new-radio/limits",
+            "PUT /v1/plugins/new-radio/settings",
             "GET /v1/projects",
             "POST /v1/projects",
             "GET /v1/roles",
@@ -1434,7 +1442,7 @@ async fn the_document_is_served_to_an_operator() {
 }
 
 // Roles and group scope: IOF-233, IOF-120, IOF-158 to IOF-162. See "Each route" in
-// design/roles/v1.5.md.
+// design/roles/v1.6.md.
 
 /// The callers the role table calls each route with, and the letter that stands for each:
 /// viewer, operator and admin for every device, the same limited to the group "lab", and
@@ -1585,6 +1593,50 @@ fn role_table() -> Vec<(
             "/v1/people/{id}/install-admin",
             "/v1/people/1/install-admin",
             Some(json!({"install_admin": true})),
+            "",
+        ),
+        (Method::GET, "/v1/plugins", "/v1/plugins", None, ""),
+        (
+            Method::POST,
+            "/v1/plugins",
+            "/v1/plugins",
+            Some(json!({"name": "p", "component": "", "memory_bytes": 1, "call_timeout_ms": 1})),
+            "",
+        ),
+        (Method::GET, "/v1/plugins/{name}", "/v1/plugins/p", None, ""),
+        (
+            Method::DELETE,
+            "/v1/plugins/{name}",
+            "/v1/plugins/p",
+            None,
+            "",
+        ),
+        (
+            Method::PUT,
+            "/v1/plugins/{name}/enabled",
+            "/v1/plugins/p/enabled",
+            Some(json!({"enabled": true})),
+            "",
+        ),
+        (
+            Method::PUT,
+            "/v1/plugins/{name}/grant",
+            "/v1/plugins/p/grant",
+            Some(json!({})),
+            "",
+        ),
+        (
+            Method::PUT,
+            "/v1/plugins/{name}/limits",
+            "/v1/plugins/p/limits",
+            Some(json!({"memory_bytes": 1, "call_timeout_ms": 1})),
+            "",
+        ),
+        (
+            Method::PUT,
+            "/v1/plugins/{name}/settings",
+            "/v1/plugins/p/settings",
+            Some(json!({"settings": {}})),
             "",
         ),
         (Method::GET, "/v1/flags", "/v1/flags", None, "VOAvoa"),
@@ -2853,7 +2905,7 @@ fn the_check_finds_an_answer_that_does_not_fit() {
     );
 }
 
-// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.5.md.
+// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.6.md.
 
 /// The permission each row of the role table needs, or `None` where any role may call it.
 fn needs(method: &Method, route: &str) -> Option<&'static str> {
@@ -2865,6 +2917,7 @@ fn needs(method: &Method, route: &str) -> Option<&'static str> {
         "/v1/projects" | "/v1/install/change-log" | "/v1/people/{id}/install-admin" => {
             "install admin"
         }
+        route if route == "/v1/plugins" || route.starts_with("/v1/plugins/") => "install admin",
         "/v1/roles" | "/v1/teams" if get => return None,
         "/v1/flags" if get => return None,
         "/v1/flags" => "flags.create",
@@ -2899,7 +2952,7 @@ fn needs(method: &Method, route: &str) -> Option<&'static str> {
     })
 }
 
-/// Every permission, as design/roles/v1.5.md lists them.
+/// Every permission, as design/roles/v1.6.md lists them.
 const PERMISSIONS: [&str; 17] = [
     "devices.read",
     "change-log.read",

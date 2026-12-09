@@ -12,6 +12,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::keys::DEFAULT_PROJECT;
+use crate::plugins::Configured;
 use crate::projects;
 use crate::roles::Role;
 
@@ -48,6 +49,8 @@ pub struct Config {
     /// when left out, the safe one. Decision hooks can't be turned off: one registered is
     /// always asked.
     pub decision_hooks_allow_http: bool,
+    /// The plugins each `[[plugins]]` entry installs, or brings up to it, at each start.
+    pub plugins: Vec<Configured>,
 }
 
 /// The `[webhooks]` table. See "Turning it on" in `design/webhooks/v1.md`. The operator
@@ -193,6 +196,8 @@ struct File {
     webhooks: Option<WebhooksTable>,
     #[serde(default)]
     decision_hooks: DecisionHooksTable,
+    #[serde(default)]
+    plugins: Vec<Configured>,
 }
 
 impl Config {
@@ -238,6 +243,13 @@ impl Config {
                 ));
             }
         }
+        let mut names = std::collections::BTreeSet::new();
+        if let Some(twice) = file.plugins.iter().find(|entry| !names.insert(&entry.name)) {
+            return Err(format!(
+                "{path} has two [[plugins]] entries named \"{}\"",
+                twice.name
+            ));
+        }
         Ok(Self {
             listen: file.listen,
             database: file.database,
@@ -264,6 +276,7 @@ impl Config {
                 allow_http: table.allow_http,
             }),
             decision_hooks_allow_http: file.decision_hooks.allow_http,
+            plugins: file.plugins,
         })
     }
 }

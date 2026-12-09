@@ -602,6 +602,30 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     run("revokeKey", json!({"id": key})).await;
     run("removeDevice", json!({"id": "pump-3"})).await;
     run("deleteFlag", json!({"name": "f"})).await;
+    let component = base64::Engine::encode(
+        &base64::engine::general_purpose::STANDARD,
+        wat::parse_str(include_str!("support/text.wat")).unwrap(),
+    );
+    let limits = json!({"memory_bytes": 1_048_576, "call_timeout_ms": 5_000});
+    let mut plugin = limits.clone();
+    plugin["name"] = json!("p");
+    plugin["component"] = json!(component);
+    run("installPlugin", json!({"body": plugin})).await;
+    run("listPlugins", json!({})).await;
+    run("showPlugin", json!({"name": "p"})).await;
+    run("setPluginLimits", json!({"name": "p", "body": limits})).await;
+    run("setPluginGrant", json!({"name": "p", "body": {}})).await;
+    run(
+        "setPluginSettings",
+        json!({"name": "p", "body": {"settings": {}}}),
+    )
+    .await;
+    run(
+        "setPluginEnabled",
+        json!({"name": "p", "body": {"enabled": true}}),
+    )
+    .await;
+    run("removePlugin", json!({"name": "p"})).await;
     run("createProject", json!({"body": {"name": "sensor"}})).await;
     run("listProjects", json!({})).await;
     run("changeLog", json!({})).await;

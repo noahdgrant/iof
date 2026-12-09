@@ -481,6 +481,10 @@ fn serve_applies_the_migrations_first() {
             "meta",
             "people",
             "person_access",
+            "plugin_events",
+            "plugin_storage",
+            "plugin_timers",
+            "plugins",
             "projects",
             "retries",
             "roles",
@@ -1021,5 +1025,89 @@ fn mcp_is_served_to_a_key_behind_the_edge() {
     assert_eq!(
         status_line(&post(&key, &long)),
         "HTTP/1.1 413 Payload Too Large"
+    );
+}
+
+/// A `[[plugins]]` entry for `watch`, whose component is written to `watch.wasm`.
+fn plugin_entry(workspace: &Workspace, call_timeout_ms: u64, enabled: bool) -> String {
+    let file = workspace.path("watch.wasm");
+    std::fs::write(
+        &file,
+        wat::parse_str(include_str!("support/text.wat")).unwrap(),
+    )
+    .unwrap();
+    format!(
+        "insecure_http = true\n[[plugins]]\nname = \"watch\"\nfile = \"{}\"\n\
+         memory_bytes = 1048576\ncall_timeout_ms = {call_timeout_ms}\nenabled = {enabled}\n",
+        file.display()
+    )
+}
+
+#[test]
+fn serve_installs_the_plugins_the_configuration_names() {
+    let workspace = Workspace::new();
+    let config = workspace.config_of_size(1000, &plugin_entry(&workspace, 1000, true), HOOKS_EDGE);
+    let init = run(&[Path::new("init"), &config, Path::new("alice")]);
+    assert!(init.status.success(), "init failed: {}", stderr(&init));
+    let token = String::from_utf8(init.stdout).unwrap().trim().to_owned();
+    let server = start(&config, "http");
+
+    let shown = operator(&server, &token, "GET", "/v1/plugins/watch", "");
+
+    assert_eq!(status_line(&shown), "HTTP/1.1 200 OK", "{shown}");
+    assert!(shown.contains(r#""enabled":true"#), "{shown}");
+}
+
+#[test]
+fn serve_refuses_to_start_when_a_configured_plugin_cannot_be_read() {
+    let workspace = Workspace::new();
+    let entry = plugin_entry(&workspace, 1000, true);
+    std::fs::remove_file(workspace.path("watch.wasm")).unwrap();
+    let config = workspace.config_of_size(1000, &entry, HOOKS_EDGE);
+
+    let output = run(&[Path::new("serve"), &config]);
+
+    assert!(!output.status.success());
+    assert!(
+        stderr(&output).contains("the plugin \"watch\": cannot read"),
+        "{}",
+        stderr(&output)
+    );
+}
+
+#[test]
+fn serve_warns_of_a_hook_plugin_whose_timeout_is_not_under_the_request_timeout() {
+    let workspace = Workspace::new();
+    let entry = plugin_entry(&workspace, 25_000, true);
+    let config = workspace.config_of_size(1000, &entry, HOOKS_EDGE);
+    let init = run(&[Path::new("init"), &config, Path::new("alice")]);
+    assert!(init.status.success(), "init failed: {}", stderr(&init));
+    let token = String::from_utf8(init.stdout).unwrap().trim().to_owned();
+    let mut server = start(&config, "http");
+    let grant = r#"{"projects":["default"],"decision_hook":{"on_no_answer":"deny"}}"#;
+    let made = operator(&server, &token, "PUT", "/v1/plugins/watch/grant", grant);
+    assert_eq!(status_line(&made), "HTTP/1.1 204 No Content", "{made}");
+    server.stop();
+    let shorter = HOOKS_EDGE.replace("= 30\n", "= 20\n");
+    let config = workspace.config_of_size(1000, &entry, &shorter);
+
+    let mut child = Command::new(BINARY)
+        .arg("serve")
+        .arg(config)
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stderr.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+
+    assert_eq!(
+        line,
+        "iof-server: 1 plugins that are decision hooks have a call_timeout_ms that is not under \
+         request_timeout_seconds: a change one of them is silent about fails, whatever its rule \
+         says\n"
     );
 }

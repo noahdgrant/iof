@@ -7,6 +7,7 @@ use std::time::Duration;
 use std::num::NonZeroU64;
 
 use iof_server::config::{Config, Mapping, Oidc, RateLimit, SignerConfig, Transport, Webhooks};
+use iof_server::plugins::Configured;
 use iof_server::roles::Role;
 
 /// Writes `body` to a configuration file and loads it.
@@ -64,6 +65,7 @@ fn a_certificate_and_key_serve_https() {
             oidc: None,
             webhooks: None,
             decision_hooks_allow_http: false,
+            plugins: Vec::new(),
         }
     );
 }
@@ -542,4 +544,44 @@ fn a_decision_hook_may_be_http_only_where_the_configuration_says() {
     assert!(allowed.decision_hooks_allow_http);
     let unknown = load("[decision_hooks]\ntimeout_ms = 5\n").unwrap_err();
     assert!(unknown.contains("unknown field"), "{unknown}");
+}
+
+#[test]
+fn each_plugins_entry_names_a_file_and_both_limits() {
+    let entry = "[[plugins]]\nname = \"watch\"\nfile = \"watch.wasm\"\n\
+                 memory_bytes = 1048576\ncall_timeout_ms = 500\n";
+    let load = |plugins: &str| load_file(&format!("{BASE}insecure_http = true\n{SIGNER}{plugins}"));
+    let watch = Configured {
+        name: "watch".to_owned(),
+        file: PathBuf::from("watch.wasm"),
+        memory_bytes: 1_048_576,
+        call_timeout_ms: 500,
+        enabled: None,
+    };
+
+    assert_eq!(load("").unwrap().plugins, []);
+    assert_eq!(load(entry).unwrap().plugins, std::slice::from_ref(&watch));
+    assert_eq!(
+        load(&format!("{entry}enabled = true\n")).unwrap().plugins,
+        [Configured {
+            enabled: Some(true),
+            ..watch
+        }]
+    );
+    for key in ["name", "file", "memory_bytes", "call_timeout_ms"] {
+        let without: String = entry
+            .lines()
+            .filter(|line| !line.starts_with(key))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let error = load(&without).unwrap_err();
+        assert!(error.contains(&format!("missing field `{key}`")), "{error}");
+    }
+    // What a plugin is granted is not written in the file.
+    let error = load(&format!("{entry}projects = [\"default\"]\n")).unwrap_err();
+    assert!(error.contains("unknown field `projects`"), "{error}");
+    assert_eq!(
+        load(&format!("{entry}{entry}")),
+        Err("FILE has two [[plugins]] entries named \"watch\"".to_owned())
+    );
 }

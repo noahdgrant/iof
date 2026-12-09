@@ -1,0 +1,1318 @@
+//! Plugins: WebAssembly components the server runs in a sandbox (IOF-196 to IOF-208). See
+//! `design/plugins/v1.md`. The plugins are those of `server/plugins` and `support/text.wat`.
+
+use axum::http::{Method, StatusCode};
+use serde_json::{Value, json};
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
+
+#[path = "support/plugins.rs"]
+mod support;
+use support::{Install, MEMORY, NOW, TIMEOUT, component, options};
+
+fn text_plugin() -> Vec<u8> {
+    wat::parse_str(include_str!("support/text.wat")).unwrap()
+}
+
+/// A grant of the default project with this role, and the flag events.
+fn granted(role: &str) -> Value {
+    json!({
+        "projects": ["default"],
+        "role": role,
+        "events": ["flag.created", "flag.setting_set", "flag.killed"],
+        "storage_bytes": 65536,
+    })
+}
+
+#[tokio::test]
+async fn plugins_written_in_two_languages_load_and_run() {
+    let install = Install::new().await;
+    install
+        .install("text", &text_plugin(), 1 << 20, TIMEOUT)
+        .await;
+    install
+        .install("rust", &component("example"), MEMORY, TIMEOUT)
+        .await;
+    install.enable("text", true).await;
+    install.enable("rust", true).await;
+
+    install.plugins.run_due().await;
+
+    let text = install.show("text").await;
+    assert_eq!(text["summary"], "A plugin written in WebAssembly text");
+    assert_eq!(text["state"], "running");
+    assert_eq!(text["status"], json!([{"label": "wat", "value": "ran"}]));
+    assert_eq!(install.show("rust").await["state"], "running");
+    assert_eq!(install.status("rust", "events").await.as_deref(), Some("0"));
+}
+
+#[tokio::test]
+async fn a_new_plugin_is_off_granted_nothing_and_describes_its_settings() {
+    let install = Install::new().await;
+    assert_eq!(
+        install.ok(Method::GET, "/v1/plugins", None).await,
+        json!({"plugins": []})
+    );
+
+    install
+        .install("watch", &component("example"), MEMORY, TIMEOUT)
+        .await;
+
+    let shown = install.show("watch").await;
+    assert_eq!(shown["enabled"], false);
+    assert_eq!(shown["state"], "off");
+    assert_eq!(shown["memory_bytes"], MEMORY);
+    assert_eq!(shown["call_timeout_ms"], TIMEOUT);
+    assert_eq!(shown["settings"], json!({}));
+    assert_eq!(shown["installed_at"], NOW);
+    assert_eq!(
+        shown["grant"],
+        json!({
+            "projects": [], "role": null, "groups": null, "own_flags": false, "events": [],
+            "storage_bytes": null, "clock": false, "hosts": [], "decision_hook": null,
+        })
+    );
+    let schema: Vec<(&str, &str)> = shown["settings_schema"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|field| {
+            (
+                field["name"].as_str().unwrap(),
+                field["kind"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(schema, [("group", "text"), ("freeze", "boolean")]);
+}
+
+#[tokio::test]
+async fn installing_refuses_what_it_cannot_run() {
+    let install = Install::new().await;
+    let probe = component("probe");
+    let post = |name: &str, component: &str, memory: u64, timeout: u64| {
+        json!({"name": name, "component": component, "memory_bytes": memory,
+               "call_timeout_ms": timeout})
+    };
+    let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &probe);
+    let refusals = [
+        (post("a", "!!", MEMORY, TIMEOUT), "component is not base64"),
+        (
+            post("a", "aGVsbG8=", MEMORY, TIMEOUT),
+            "the server can't run this plugin",
+        ),
+        (
+            post("a b", &encoded, MEMORY, TIMEOUT),
+            "\"a b\" cannot name a plugin",
+        ),
+        (
+            post("a", &encoded, 0, TIMEOUT),
+            "memory_bytes and call_timeout_ms are above 0",
+        ),
+        (
+            post("a", &encoded, MEMORY, 0),
+            "memory_bytes and call_timeout_ms are above 0",
+        ),
+        (
+            post("a", &encoded, 1024, TIMEOUT),
+            "it passed its memory limit of 1024 bytes",
+        ),
+    ];
+    for (body, sentence) in refusals {
+        let said = install
+            .refused(
+                StatusCode::BAD_REQUEST,
+                Method::POST,
+                "/v1/plugins",
+                Some(body),
+            )
+            .await;
+        assert!(said.contains(sentence), "{said:?} lacks {sentence:?}");
+    }
+    // Neither limit has a default.
+    let said = install
+        .refused(
+            StatusCode::BAD_REQUEST,
+            Method::POST,
+            "/v1/plugins",
+            Some(json!({"name": "a", "component": encoded, "memory_bytes": MEMORY})),
+        )
+        .await;
+    assert!(said.contains("call_timeout_ms"), "{said}");
+
+    install.install("a", &probe, MEMORY, TIMEOUT).await;
+    let said = install
+        .refused(
+            StatusCode::CONFLICT,
+            Method::POST,
+            "/v1/plugins",
+            Some(post("a", &encoded, MEMORY, TIMEOUT)),
+        )
+        .await;
+    assert_eq!(said, "a plugin named \"a\" is already installed");
+}
+
+#[tokio::test]
+async fn only_an_install_admin_manages_plugins() {
+    let install = Install::new().await;
+    install
+        .install("a", &component("probe"), MEMORY, TIMEOUT)
+        .await;
+    let key = install
+        .ok(
+            Method::POST,
+            "/v1/keys",
+            Some(json!({"name": "boss", "kind": "operator", "role": "admin"})),
+        )
+        .await;
+    let admin = key["key"].as_str().unwrap().to_owned();
+    for (method, path, body) in [
+        (Method::GET, "/v1/plugins", None),
+        (
+            Method::POST,
+            "/v1/plugins",
+            Some(json!({"name": "b", "component": "", "memory_bytes": 1, "call_timeout_ms": 1})),
+        ),
+        (Method::GET, "/v1/plugins/a", None),
+        (Method::DELETE, "/v1/plugins/a", None),
+        (
+            Method::PUT,
+            "/v1/plugins/a/enabled",
+            Some(json!({"enabled": true})),
+        ),
+        (Method::PUT, "/v1/plugins/a/grant", Some(json!({}))),
+        (
+            Method::PUT,
+            "/v1/plugins/a/limits",
+            Some(json!({"memory_bytes": 1, "call_timeout_ms": 1})),
+        ),
+        (
+            Method::PUT,
+            "/v1/plugins/a/settings",
+            Some(json!({"settings": {}})),
+        ),
+    ] {
+        let (status, answer) = install
+            .call(&admin, "default", method.clone(), path, body)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}: {answer}");
+        let (status, _) = install
+            .call(&install.connector, "default", method.clone(), path, None)
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{method} {path}");
+    }
+    assert_eq!(install.show("a").await["state"], "off");
+}
+
+#[tokio::test]
+async fn every_change_to_a_plugin_is_in_the_installs_log() {
+    let install = Install::new().await;
+    install
+        .install("a", &component("example"), MEMORY, TIMEOUT)
+        .await;
+    install.grant("a", json!({"projects": ["default"]})).await;
+    install.settings("a", json!({"group": "beta"})).await;
+    install
+        .ok(
+            Method::PUT,
+            "/v1/plugins/a/limits",
+            Some(json!({"memory_bytes": MEMORY, "call_timeout_ms": 5000})),
+        )
+        .await;
+    install.enable("a", true).await;
+    install.ok(Method::DELETE, "/v1/plugins/a", None).await;
+
+    let log = install.log("/v1/install/change-log").await;
+    let actions: Vec<&str> = log
+        .iter()
+        .map(|(_, _, action, _)| action.as_str())
+        .collect();
+    assert_eq!(
+        actions,
+        [
+            "install_plugin",
+            "set_plugin_grant",
+            "set_plugin_settings",
+            "set_plugin_limits",
+            "set_plugin_enabled",
+            "remove_plugin",
+        ]
+    );
+    assert!(
+        log.iter()
+            .all(|(by, kind, ..)| by == "root" && kind == "key")
+    );
+    // A setting's value may be a token, so only its name is kept.
+    assert_eq!(log[2].3, json!({"name": "a", "settings": ["group"]}));
+    assert_eq!(log[4].3, json!({"name": "a", "enabled": true}));
+    for path in ["/v1/plugins/a", "/v1/plugins/a/enabled"] {
+        let method = if path.ends_with("enabled") {
+            Method::PUT
+        } else {
+            Method::GET
+        };
+        let said = install
+            .refused(
+                StatusCode::NOT_FOUND,
+                method,
+                path,
+                Some(json!({"enabled": true})),
+            )
+            .await;
+        assert_eq!(said, "no plugin is named \"a\"");
+    }
+}
+
+#[tokio::test]
+async fn a_grant_names_only_what_the_install_has() {
+    let install = Install::new().await;
+    install
+        .install("a", &component("probe"), MEMORY, TIMEOUT)
+        .await;
+    for (grant, sentence) in [
+        (
+            json!({"projects": ["nope"]}),
+            "no project is named \"nope\"",
+        ),
+        (
+            json!({"projects": ["default"], "role": "nope"}),
+            "in the project \"default\"",
+        ),
+        (
+            json!({"projects": ["default"], "role": "viewer", "groups": ["nope"]}),
+            "in the project \"default\"",
+        ),
+        (
+            json!({"own_flags": true}),
+            "a limit to groups or to owned flags needs a role",
+        ),
+        (
+            json!({"events": ["nope"]}),
+            "\"nope\" is not an event; choose from flag.created",
+        ),
+        (json!({"storage_bytes": 0}), "storage is above 0 bytes"),
+        (
+            json!({"hosts": ["https://example.net"]}),
+            "\"https://example.net\" is not a host or a host:port",
+        ),
+        (json!({"decision_hook": {}}), "on_no_answer"),
+        (json!({"install_admin": true}), "install_admin"),
+    ] {
+        let said = install
+            .refused(
+                StatusCode::BAD_REQUEST,
+                Method::PUT,
+                "/v1/plugins/a/grant",
+                Some(grant),
+            )
+            .await;
+        assert!(said.contains(sentence), "{said:?} lacks {sentence:?}");
+    }
+    for (settings, sentence) in [
+        (
+            json!({"nope": "1"}),
+            "the plugin \"a\" has no setting \"nope\"",
+        ),
+        (
+            json!({"count": "many"}),
+            "the setting \"count\" is a number, and \"many\" is not",
+        ),
+        (
+            json!({"flag": "yes"}),
+            "the setting \"flag\" is true or false, and \"yes\" is not",
+        ),
+    ] {
+        let said = install
+            .refused(
+                StatusCode::BAD_REQUEST,
+                Method::PUT,
+                "/v1/plugins/a/settings",
+                Some(json!({"settings": settings})),
+            )
+            .await;
+        assert_eq!(said, sentence);
+    }
+}
+
+#[tokio::test]
+async fn a_plugin_calls_what_its_grant_allows_and_is_refused_the_rest() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let commands = "\
+call default GET /v1/flags
+call lab GET /v1/flags
+call default PUT /v1/flags/radio/settings/all {\"value\":\"on\"}
+call default POST /v1/flags {\"name\":\"gps\"}
+call default GET /v1/plugins
+call default POST /v1/projects {\"name\":\"mine\"}
+call default GET /ui/flags
+projects";
+    install
+        .probe("a", granted("viewer"), json!({"on_start": commands}))
+        .await;
+
+    install.plugins.run_due().await;
+
+    let ran = install.ran("a").await;
+    assert!(ran[0].starts_with("200 "), "{ran:?}");
+    assert!(ran[0].contains("radio"));
+    assert_eq!(
+        ran[1],
+        "not granted: the plugin is not granted the project \"lab\""
+    );
+    assert!(ran[2].starts_with("403 "), "{ran:?}");
+    assert!(ran[3].starts_with("403 "), "{ran:?}");
+    assert!(ran[4].starts_with("403 "), "{ran:?}");
+    assert!(ran[5].starts_with("403 "), "{ran:?}");
+    assert_eq!(ran[6], "failed: an operation's path starts /v1/");
+    assert_eq!(ran[7], "default");
+    let flags = install.ok(Method::GET, "/v1/flags", None).await;
+    assert_eq!(flags["flags"].as_array().unwrap().len(), 1, "{flags}");
+
+    // With the role of an operator the same change is made, under the plugin's name.
+    install.grant("a", granted("operator")).await;
+    install.plugins.run_due().await;
+    assert!(install.ran("a").await[2].starts_with("204 "));
+    let by_a: Vec<(String, String)> = install
+        .log("/v1/change-log")
+        .await
+        .into_iter()
+        .filter(|entry| entry.0 == "a")
+        .map(|entry| (entry.1, entry.2))
+        .collect();
+    let plugin = |action: &str| ("plugin".to_owned(), action.to_owned());
+    assert_eq!(by_a, [plugin("set_setting"), plugin("create_flag")]);
+}
+
+#[tokio::test]
+async fn a_plugins_limit_to_groups_is_kept_and_its_own_flag_is_its_own() {
+    let install = Install::new().await;
+    for group in ["beta", "field"] {
+        install
+            .ok(Method::POST, "/v1/groups", Some(json!({"name": group})))
+            .await;
+    }
+    let commands = "\
+call default POST /v1/flags {\"name\":\"gps\"}
+call default PUT /v1/flags/gps/settings/groups/beta {\"value\":\"on\"}
+call default PUT /v1/flags/gps/settings/groups/field {\"value\":\"on\"}
+call default PUT /v1/flags/gps/settings/all {\"value\":\"on\"}";
+    let mut grant = granted("admin");
+    grant["groups"] = json!(["beta"]);
+    grant["own_flags"] = json!(true);
+    install
+        .probe("a", grant, json!({"on_start": commands}))
+        .await;
+
+    install.plugins.run_due().await;
+
+    let ran = install.ran("a").await;
+    let statuses: Vec<&str> = ran.iter().map(|line| &line[..3]).collect();
+    assert_eq!(statuses, ["201", "204", "403", "403"], "{ran:?}");
+    let id = install.show("a").await["id"].as_i64().unwrap();
+    let owners = |flags: Value| flags["flags"][0]["owners"].clone();
+    let flags = install.ok(Method::GET, "/v1/flags", None).await;
+    assert_eq!(
+        owners(flags),
+        json!([{"kind": "plugin", "id": id, "name": "a"}])
+    );
+
+    install.ok(Method::DELETE, "/v1/plugins/a", None).await;
+    let flags = install.ok(Method::GET, "/v1/flags", None).await;
+    assert_eq!(owners(flags), json!([]));
+}
+
+#[tokio::test]
+async fn nothing_of_the_machine_is_the_plugins_without_a_grant() {
+    let install = Install::new().await;
+    let commands = "\
+set k v
+get k
+keys
+now
+wall
+timer t 1
+emit default hello {}
+fetch GET http://127.0.0.1:1/
+file /etc/hostname
+env
+connect 127.0.0.1:1";
+    install
+        .probe("a", json!({}), json!({"on_start": commands}))
+        .await;
+
+    install.plugins.run_due().await;
+
+    let ran = install.ran("a").await;
+    let expected = [
+        "not granted: the plugin is not granted storage",
+        "not granted: the plugin is not granted storage",
+        "not granted: the plugin is not granted storage",
+        "not granted: the plugin is not granted a clock and timers",
+        "0",
+        "not granted: the plugin is not granted a clock and timers",
+        "not granted: the plugin is not granted the project \"default\"",
+        "not granted: the plugin is not granted the host 127.0.0.1:1",
+    ];
+    assert_eq!(ran[..8], expected, "{ran:?}");
+    assert!(ran[8].starts_with("Err("), "{ran:?}");
+    assert_eq!(ran[9], "0");
+    assert!(ran[10].starts_with("Err("), "{ran:?}");
+}
+
+#[tokio::test]
+async fn a_granted_clock_storage_and_timers_work() {
+    let install = Install::new().await;
+    // 2 + 3 bytes are kept, and 2 more would pass the 5 granted.
+    let commands = "\
+set ab cde
+get ab
+set f g
+set ab xyz
+keys
+delete ab
+get ab
+now
+timer later 60000
+timer never 60000
+cancel never";
+    install
+        .probe(
+            "a",
+            json!({"storage_bytes": 5, "clock": true}),
+            json!({"on_start": commands, "on_timer": "now"}),
+        )
+        .await;
+    install.plugins.run_due().await;
+    let now = format!("ok {NOW}");
+    assert_eq!(
+        install.ran("a").await,
+        [
+            "ok",
+            "ok cde",
+            "failed: this would pass the plugin's storage of 5 bytes",
+            "ok",
+            "ok ab",
+            "ok",
+            "ok none",
+            now.as_str(),
+            "ok",
+            "ok",
+            "ok",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_timer_runs_once_when_it_is_due() {
+    let install = Install::new().await;
+    install
+        .probe(
+            "a",
+            json!({"storage_bytes": 65536, "clock": true}),
+            json!({"on_start": "timer later 60000", "on_timer": "now"}),
+        )
+        .await;
+    install.plugins.run_due().await;
+
+    install.advance(59_999);
+    install.plugins.run_due().await;
+    assert_eq!(install.status("a", "timer").await, None);
+
+    install.advance(1);
+    install.plugins.run_due().await;
+    assert_eq!(install.status("a", "timer").await.as_deref(), Some("later"));
+    assert_eq!(install.ran("a").await, [format!("ok {}", NOW + 60_000)]);
+
+    install.advance(600_000);
+    install.plugins.run_due().await;
+    assert_eq!(install.ran("a").await, [format!("ok {}", NOW + 60_000)]);
+}
+
+#[tokio::test]
+async fn a_request_reaches_a_granted_host_and_follows_nowhere_else() {
+    let other = MockServer::start().await;
+    let server = MockServer::start().await;
+    Mock::given(matchers::path("/hello"))
+        .and(matchers::header("x-probe", "1"))
+        .and(matchers::header(
+            "host",
+            server.address().to_string().as_str(),
+        ))
+        .respond_with(ResponseTemplate::new(200).set_body_string("hi"))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(matchers::path("/away"))
+        .respond_with(
+            ResponseTemplate::new(302).insert_header("location", format!("{}/x", other.uri())),
+        )
+        .expect(1)
+        .mount(&server)
+        .await;
+    let install = Install::new().await;
+    let commands = format!(
+        "fetch POST {0}/hello body\nfetch GET {0}/away\nfetch GET {1}/x\n\
+         fetch GET ftp://127.0.0.1/\nfetch GET http://u:p@127.0.0.1/",
+        server.uri(),
+        other.uri()
+    );
+    let host = server.address().to_string();
+    install
+        .probe(
+            "a",
+            json!({"hosts": [host], "storage_bytes": 65536}),
+            json!({"on_start": commands}),
+        )
+        .await;
+
+    install.plugins.run_due().await;
+
+    let ran = install.ran("a").await;
+    assert_eq!(ran[0], "ok 200 hi");
+    assert_eq!(ran[1], "ok 302 ");
+    assert_eq!(
+        ran[2],
+        format!(
+            "not granted: the plugin is not granted the host {}",
+            other.address()
+        )
+    );
+    assert_eq!(ran[3], "failed: a request is http or https");
+    assert_eq!(ran[4], "failed: a URL can't hold a user name or a password");
+    assert!(other.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn an_answer_longer_than_the_memory_limit_is_not_read() {
+    let server = MockServer::start().await;
+    Mock::given(matchers::any())
+        .respond_with(ResponseTemplate::new(200).set_body_bytes(vec![b'a'; 4 << 20]))
+        .mount(&server)
+        .await;
+    let install = Install::new().await;
+    install
+        .install("a", &component("probe"), 2 << 20, TIMEOUT)
+        .await;
+    install
+        .grant("a", json!({"hosts": ["127.0.0.1"], "storage_bytes": 65536}))
+        .await;
+    install
+        .settings(
+            "a",
+            json!({"on_start": format!("fetch GET {}/", server.uri())}),
+        )
+        .await;
+    install.enable("a", true).await;
+    install.plugins.run_due().await;
+
+    assert_eq!(
+        install.ran("a").await,
+        ["failed: the answer is longer than the plugin's memory limit"]
+    );
+}
+
+#[tokio::test]
+async fn events_reach_the_plugins_that_chose_them_in_their_projects() {
+    let install = Install::new().await;
+    let storing = json!({"projects": ["lab"], "events": ["flag.created"], "storage_bytes": 65536});
+    install.probe("a", storing, json!({})).await;
+    install.plugins.run_due().await;
+
+    // Of the other project.
+    install.flag("radio").await;
+    install.plugins.run_due().await;
+    assert_eq!(install.status("a", "events").await, None);
+
+    let (status, _) = install
+        .call(
+            &install.root,
+            "lab",
+            Method::POST,
+            "/v1/flags",
+            Some(json!({"name": "gps"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    install.plugins.run_due().await;
+    let heard = install.status("a", "events").await.unwrap();
+    assert!(
+        heard.starts_with("flag.created lab {") && heard.contains("\"gps\""),
+        "{heard}"
+    );
+    assert_eq!(heard.lines().count(), 1);
+
+    // Delivered once.
+    install.plugins.run_due().await;
+    assert_eq!(
+        install.status("a", "events").await.unwrap().lines().count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn a_plugins_own_events_reach_webhooks_and_other_plugins_but_not_itself() {
+    let install = Install::new().await;
+    install
+        .ok(
+            Method::POST,
+            "/v1/webhooks",
+            Some(json!({"url": "http://127.0.0.1:9/", "events": ["plugin"]})),
+        )
+        .await;
+    let grant = json!({
+        "projects": ["default"], "role": "admin", "events": ["plugin", "flag.created"],
+        "storage_bytes": 65536,
+    });
+    install.probe("listener", grant.clone(), json!({})).await;
+    let commands = "\
+call default POST /v1/flags {\"name\":\"gps\"}
+emit default step {\"n\":1}
+emit default bad/name {}
+emit default step nonsense";
+    install
+        .probe("sender", grant, json!({"on_start": commands}))
+        .await;
+
+    install.plugins.run_due().await;
+    install.plugins.run_due().await;
+
+    let ran = install.ran("sender").await;
+    assert_eq!(ran[1], "ok");
+    assert!(ran[2].starts_with("failed: an event's name"), "{ran:?}");
+    assert!(ran[3].starts_with("failed: not JSON"), "{ran:?}");
+    assert_eq!(install.status("sender", "events").await, None);
+    let heard = install.status("listener", "events").await.unwrap();
+    let types: Vec<&str> = heard
+        .lines()
+        .map(|line| line.split(' ').next().unwrap())
+        .collect();
+    assert_eq!(types, ["flag.created", "plugin.sender.step"]);
+    let queued: Vec<String> = sqlx::query_scalar("SELECT type FROM webhook_deliveries")
+        .fetch_all(&install.pool)
+        .await
+        .unwrap();
+    assert_eq!(queued, ["plugin.sender.step"]);
+}
+
+#[tokio::test]
+async fn a_plugin_that_crashes_loops_or_fills_its_memory_is_stopped_and_check_ins_go_on() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let grant = json!({"projects": ["default"], "role": "admin", "events": ["flag.created"]});
+    let cases = [
+        ("panics", "panic out of cheese", TIMEOUT, "it trapped"),
+        ("errs", "error no good", TIMEOUT, "no good"),
+        ("loops", "loop", 500, "it ran past its time limit of 500 ms"),
+        (
+            "sleeps",
+            "sleep",
+            500,
+            "it ran past its time limit of 500 ms",
+        ),
+        (
+            "fills",
+            "memory",
+            TIMEOUT,
+            "it passed its memory limit of 33554432 bytes",
+        ),
+    ];
+    for (name, command, timeout, _) in cases {
+        install
+            .install(name, &component("probe"), MEMORY, timeout)
+            .await;
+        install.grant(name, grant.clone()).await;
+        install.settings(name, json!({"on_event": command})).await;
+        install.enable(name, true).await;
+    }
+    install.plugins.run_due().await;
+    // Two events, so that one would be left to run after the failure.
+    install.flag("one").await;
+    install.flag("two").await;
+    let before = install.log("/v1/change-log").await;
+
+    tokio::join!(install.plugins.run_due(), install.check_in());
+
+    for (name, _, _, reason) in cases {
+        let shown = install.show(name).await;
+        assert_eq!(shown["state"], "failed", "{name}: {shown}");
+        let said = shown["failure"]["reason"].as_str().unwrap();
+        assert!(said.contains(reason), "{name}: {said:?} lacks {reason:?}");
+        assert_eq!(shown["failure"]["at"], NOW);
+        assert_eq!(shown["status"], json!([]));
+    }
+    assert!(
+        install.show("panics").await["failure"]["reason"]
+            .as_str()
+            .unwrap()
+            .contains("out of cheese")
+    );
+    install.check_in().await;
+    // A failure makes no change (IOF-203).
+    assert_eq!(install.log("/v1/change-log").await, before);
+    let waiting: i64 = sqlx::query_scalar("SELECT count(*) FROM plugin_events")
+        .fetch_one(&install.pool)
+        .await
+        .unwrap();
+    assert_eq!(waiting, 0);
+
+    // It stays failed after a restart, and runs again once turned on again.
+    let again = install.restarted().await;
+    again.plugins.run_due().await;
+    assert_eq!(again.show("panics").await["state"], "failed");
+    again.enable("panics", true).await;
+    again.plugins.run_due().await;
+    assert_eq!(again.show("panics").await["state"], "running");
+}
+
+#[tokio::test]
+async fn the_operator_sets_the_limits_a_plugin_is_held_to() {
+    let install = Install::new().await;
+    install
+        .install("a", &component("probe"), 2 << 20, TIMEOUT)
+        .await;
+    install.settings("a", json!({"on_start": "memory"})).await;
+    install.enable("a", true).await;
+    install.plugins.run_due().await;
+    assert_eq!(
+        install.show("a").await["failure"]["reason"],
+        "it passed its memory limit of 2097152 bytes"
+    );
+
+    install
+        .ok(
+            Method::PUT,
+            "/v1/plugins/a/limits",
+            Some(json!({"memory_bytes": 4 << 20, "call_timeout_ms": TIMEOUT})),
+        )
+        .await;
+    assert_eq!(install.show("a").await["state"], "running");
+    install.plugins.run_due().await;
+    assert_eq!(
+        install.show("a").await["failure"]["reason"],
+        "it passed its memory limit of 4194304 bytes"
+    );
+}
+
+#[tokio::test]
+async fn a_plugin_turned_off_does_nothing() {
+    let install = Install::new().await;
+    let mut grant = granted("admin");
+    grant["clock"] = json!(true);
+    install
+        .probe(
+            "a",
+            grant,
+            json!({
+                "on_start": "timer later 1",
+                "on_event": "call default POST /v1/flags {\"name\":\"made\"}",
+                "on_timer": "call default POST /v1/flags {\"name\":\"timed\"}",
+            }),
+        )
+        .await;
+    install.plugins.run_due().await;
+    install.flag("radio").await;
+
+    install.enable("a", false).await;
+    install.advance(10);
+    install.flag("gps").await;
+    install.plugins.run_due().await;
+
+    assert_eq!(install.show("a").await["state"], "off");
+    let flags = install.ok(Method::GET, "/v1/flags", None).await;
+    assert_eq!(flags["flags"].as_array().unwrap().len(), 2, "{flags}");
+    install.check_in().await;
+
+    // What was waiting is gone; the next event is delivered.
+    install.enable("a", true).await;
+    install.plugins.run_due().await;
+    let flags = install.ok(Method::GET, "/v1/flags", None).await;
+    assert_eq!(flags["flags"].as_array().unwrap().len(), 2, "{flags}");
+}
+
+#[tokio::test]
+async fn a_plugin_decision_hook_allows_and_denies() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    install
+        .install("gate", &component("example"), MEMORY, TIMEOUT)
+        .await;
+    install
+        .grant(
+            "gate",
+            json!({"projects": ["default"], "decision_hook": {"on_no_answer": "allow"}}),
+        )
+        .await;
+    install.enable("gate", true).await;
+
+    assert_eq!(
+        install.set_all("radio", "on").await.0,
+        StatusCode::NO_CONTENT
+    );
+
+    install.settings("gate", json!({"freeze": "true"})).await;
+    // A change that can only turn a flag off is not asked about.
+    assert_eq!(
+        install.set_all("radio", "off").await.0,
+        StatusCode::NO_CONTENT
+    );
+    let (status, answer) = install.set_all("radio", "on").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(
+        answer["error"],
+        "the decision hook of the plugin \"gate\" denied the change: changes are frozen"
+    );
+    let log = install.log("/v1/change-log").await;
+    let (by, _, action, detail) = log.last().unwrap();
+    assert_eq!((by.as_str(), action.as_str()), ("root", "deny_change"));
+    assert_eq!(
+        detail["hooks"],
+        json!([{"plugin": "gate", "reason": "changes are frozen"}])
+    );
+}
+
+#[tokio::test]
+async fn a_failed_hook_plugin_leaves_each_change_to_its_rule() {
+    for (rule, expected) in [
+        ("deny", StatusCode::FORBIDDEN),
+        ("allow", StatusCode::NO_CONTENT),
+    ] {
+        let install = Install::new().await;
+        install.flag("radio").await;
+        let grant = json!({"projects": ["default"], "decision_hook": {"on_no_answer": rule}});
+        install
+            .probe("gate", grant, json!({"on_decide": "panic no"}))
+            .await;
+
+        // The change it fails on, and one made while it stays stopped.
+        for round in ["fails", "stays stopped"] {
+            // Off is never asked about, and makes the next "on" a change that is.
+            assert_eq!(
+                install.set_all("radio", "off").await.0,
+                StatusCode::NO_CONTENT
+            );
+            let (status, answer) = install.set_all("radio", "on").await;
+            assert_eq!(status, expected, "{rule} {round}: {answer}");
+            if rule == "deny" {
+                let said = answer["error"].as_str().unwrap();
+                assert!(
+                    said.starts_with(
+                        "the decision hook of the plugin \"gate\" gave no decision (the plugin has failed: it trapped"
+                    ) && said.ends_with("), and its rule for that is to deny"),
+                    "{said}"
+                );
+            }
+            assert_eq!(install.show("gate").await["state"], "failed");
+        }
+        let log = install.log("/v1/change-log").await;
+        let action = if rule == "deny" {
+            "deny_change"
+        } else {
+            "hook_unanswered"
+        };
+        assert_eq!(log.iter().filter(|entry| entry.2 == action).count(), 2);
+
+        // Turned off, it is a hook no more, and the log says so.
+        install.enable("gate", false).await;
+        install.set_all("radio", "off").await;
+        let (status, answer) = install.set_all("radio", "on").await;
+        assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+        let hooks: Vec<(String, Value)> = install
+            .log("/v1/change-log")
+            .await
+            .into_iter()
+            .filter(|entry| entry.2.ends_with("_plugin_hook"))
+            .map(|entry| (entry.2, entry.3))
+            .collect();
+        assert_eq!(
+            hooks,
+            [
+                (
+                    "add_plugin_hook".to_owned(),
+                    json!({"plugin": "gate", "on_no_answer": rule})
+                ),
+                ("remove_plugin_hook".to_owned(), json!({"plugin": "gate"})),
+            ]
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_decision_may_only_read() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let mut grant = granted("admin");
+    grant["clock"] = json!(true);
+    grant["decision_hook"] = json!({"on_no_answer": "deny"});
+    let commands = "\
+call default GET /v1/flags
+call default POST /v1/flags {\"name\":\"gps\"}
+set k v
+timer t 1
+emit default step {}
+deny seen";
+    install
+        .probe("gate", grant, json!({"on_decide": commands}))
+        .await;
+
+    let (status, answer) = install.set_all("radio", "on").await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let said = answer["error"].as_str().unwrap();
+    assert!(said.contains("denied the change: 200 "), "{said}");
+    // Writing storage, a timer, an event and a flag.
+    assert_eq!(
+        said.matches("not granted: a decision may only read")
+            .count(),
+        4,
+        "{said}"
+    );
+    assert!(said.ends_with("; seen"), "{said}");
+    assert_eq!(install.show("gate").await["state"], "running");
+    let flags = install.ok(Method::GET, "/v1/flags", None).await;
+    assert_eq!(flags["flags"].as_array().unwrap().len(), 1, "{flags}");
+}
+
+#[tokio::test]
+async fn a_plugins_change_goes_through_the_decision_hooks_its_own_included() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let mut grant = granted("admin");
+    grant["decision_hook"] = json!({"on_no_answer": "deny"});
+    install
+        .probe(
+            "a",
+            grant,
+            json!({
+                "on_start": "call default PUT /v1/flags/radio/settings/all {\"value\":\"on\"}",
+                "on_decide": "deny not today",
+            }),
+        )
+        .await;
+
+    install.plugins.run_due().await;
+
+    let ran = install.ran("a").await;
+    assert!(
+        ran[0].starts_with("403 ") && ran[0].contains("not today"),
+        "{ran:?}"
+    );
+    let log = install.log("/v1/change-log").await;
+    let (by, kind, action, _) = log.last().unwrap();
+    assert_eq!(
+        (by.as_str(), kind.as_str(), action.as_str()),
+        ("a", "plugin", "deny_change")
+    );
+}
+
+#[tokio::test]
+async fn a_hooks_time_limit_is_under_the_request_timeout() {
+    let install = Install::with(options(Some(std::time::Duration::from_secs(10)))).await;
+    install
+        .install("a", &component("probe"), MEMORY, TIMEOUT)
+        .await;
+    let sentence = "a decision hook's call_timeout_ms is under the server's request timeout of \
+                    10000 ms";
+    let grant = json!({"projects": ["default"], "decision_hook": {"on_no_answer": "deny"}});
+    let said = install
+        .refused(
+            StatusCode::BAD_REQUEST,
+            Method::PUT,
+            "/v1/plugins/a/grant",
+            Some(grant.clone()),
+        )
+        .await;
+    assert_eq!(said, sentence);
+
+    install
+        .ok(
+            Method::PUT,
+            "/v1/plugins/a/limits",
+            Some(json!({"memory_bytes": MEMORY, "call_timeout_ms": 9999})),
+        )
+        .await;
+    install.grant("a", grant).await;
+    let said = install
+        .refused(
+            StatusCode::BAD_REQUEST,
+            Method::PUT,
+            "/v1/plugins/a/limits",
+            Some(json!({"memory_bytes": MEMORY, "call_timeout_ms": 10000})),
+        )
+        .await;
+    assert_eq!(said, sentence);
+}
+
+#[tokio::test]
+async fn a_role_a_plugin_is_granted_is_not_deleted() {
+    let install = Install::new().await;
+    install
+        .ok(
+            Method::POST,
+            "/v1/roles",
+            Some(json!({"name": "bot", "permissions": ["devices.read"]})),
+        )
+        .await;
+    install
+        .install("a", &component("probe"), MEMORY, TIMEOUT)
+        .await;
+    install.grant("a", granted("bot")).await;
+
+    let said = install
+        .refused(StatusCode::CONFLICT, Method::DELETE, "/v1/roles/bot", None)
+        .await;
+
+    assert_eq!(
+        said,
+        "the role \"bot\" is in use by 0 keys, 0 people and 0 OIDC mapping entries, and 1 plugin"
+    );
+}
+
+#[tokio::test]
+async fn the_example_receives_events_acts_in_its_grant_and_is_refused_outside_it() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    // A device, in the group the example asks for reports.
+    install.check_in().await;
+    install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+    install
+        .ok(
+            Method::PUT,
+            "/v1/groups/beta/devices",
+            Some(json!({"devices": ["dev-1"]})),
+        )
+        .await;
+    install
+        .install("watch", &component("example"), MEMORY, TIMEOUT)
+        .await;
+    install.grant("watch", granted("operator")).await;
+    install.settings("watch", json!({"group": "beta"})).await;
+    install.enable("watch", true).await;
+    install.plugins.run_due().await;
+
+    install.ok(Method::PUT, "/v1/flags/radio/kill", None).await;
+    install.plugins.run_due().await;
+
+    assert_eq!(
+        install.status("watch", "events").await.as_deref(),
+        Some("1")
+    );
+    assert_eq!(
+        install.status("watch", "last event").await.as_deref(),
+        Some("flag.killed")
+    );
+    let asked = |log: Vec<(String, String, String, Value)>| {
+        log.into_iter()
+            .filter(|entry| entry.2 == "request_full_report")
+            .map(|entry| (entry.0, entry.1))
+            .collect::<Vec<_>>()
+    };
+    let by_watch = [("watch".to_owned(), "plugin".to_owned())];
+    assert_eq!(asked(install.log("/v1/change-log").await), by_watch);
+
+    // A viewer may not ask a device for a report.
+    install.grant("watch", granted("viewer")).await;
+    install.plugins.run_due().await;
+    install
+        .ok(Method::DELETE, "/v1/flags/radio/kill", None)
+        .await;
+    install.ok(Method::PUT, "/v1/flags/radio/kill", None).await;
+    install.plugins.run_due().await;
+    assert_eq!(asked(install.log("/v1/change-log").await), by_watch);
+    assert_eq!(install.show("watch").await["state"], "running");
+}
+
+#[tokio::test]
+async fn the_configuration_file_installs_and_turns_plugins_on_and_off() {
+    use iof_server::plugins::Configured;
+
+    let install = Install::new().await;
+    let file = install.dir.path().join("plugin.wasm");
+    std::fs::write(&file, component("probe")).unwrap();
+    let entry = |memory: u64, enabled: Option<bool>| Configured {
+        name: "a".to_owned(),
+        file: file.clone(),
+        memory_bytes: memory,
+        call_timeout_ms: TIMEOUT,
+        enabled,
+    };
+
+    // Left out, a new plugin is off.
+    install
+        .plugins
+        .configure(&[entry(MEMORY, None)])
+        .await
+        .unwrap();
+    assert_eq!(install.show("a").await["state"], "off");
+
+    install
+        .plugins
+        .configure(&[entry(MEMORY, Some(true))])
+        .await
+        .unwrap();
+    assert_eq!(install.show("a").await["state"], "running");
+
+    // Left out, it stays as it was last set. New limits and a new file are taken up.
+    install.grant("a", json!({"projects": ["default"]})).await;
+    std::fs::write(&file, component("example")).unwrap();
+    install
+        .plugins
+        .configure(&[entry(MEMORY / 2, None)])
+        .await
+        .unwrap();
+    let shown = install.show("a").await;
+    assert_eq!(shown["state"], "running");
+    assert_eq!(shown["memory_bytes"], MEMORY / 2);
+    assert_eq!(shown["grant"]["projects"], json!(["default"]));
+    assert_eq!(shown["settings_schema"][0]["name"], "group");
+
+    install
+        .plugins
+        .configure(&[entry(MEMORY / 2, Some(false))])
+        .await
+        .unwrap();
+    assert_eq!(install.show("a").await["state"], "off");
+    let by_configuration: Vec<String> = install
+        .log("/v1/install/change-log")
+        .await
+        .into_iter()
+        .filter(|entry| entry.1 == "configuration")
+        .map(|entry| entry.2)
+        .collect();
+    assert_eq!(
+        by_configuration,
+        [
+            "install_plugin",
+            "set_plugin_enabled",
+            "update_plugin",
+            "set_plugin_limits",
+            "set_plugin_enabled",
+        ]
+    );
+
+    let missing = Configured {
+        file: install.dir.path().join("no.wasm"),
+        ..entry(MEMORY, None)
+    };
+    let said = install.plugins.configure(&[missing]).await.unwrap_err();
+    assert!(said.starts_with("the plugin \"a\": cannot read "), "{said}");
+}
+
+/// A decision hook that holds its one answer, `allow`, until the test sends on the second
+/// channel. The first says that it was asked.
+async fn held_hook() -> (
+    String,
+    tokio::sync::oneshot::Receiver<()>,
+    tokio::sync::oneshot::Sender<()>,
+) {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let (asked, was_asked) = tokio::sync::oneshot::channel();
+    let (answer, may_answer) = tokio::sync::oneshot::channel();
+    tokio::spawn(async move {
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let mut request = [0u8; 4096];
+        let read = stream.read(&mut request).await.unwrap();
+        assert!(read > 0);
+        asked.send(()).unwrap();
+        may_answer.await.unwrap();
+        let body = "{\"allow\":true}";
+        let response = format!(
+            "HTTP/1.1 200 OK\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+            body.len()
+        );
+        stream.write_all(response.as_bytes()).await.unwrap();
+    });
+    (url, was_asked, answer)
+}
+
+#[tokio::test]
+async fn a_plugin_turned_off_during_a_call_changes_nothing_more() {
+    let install = Install::new().await;
+    install.flag("radio").await;
+    let (url, was_asked, answer) = held_hook().await;
+    install
+        .ok(
+            Method::POST,
+            "/v1/decision-hooks",
+            Some(json!({"url": url, "timeout_ms": 60_000, "on_no_answer": "deny"})),
+        )
+        .await;
+    let commands = "\
+call default PUT /v1/flags/radio/settings/all {\"value\":\"on\"}
+call default POST /v1/flags {\"name\":\"after\"}
+set k v";
+    install
+        .probe("a", granted("admin"), json!({"on_start": commands}))
+        .await;
+    let running = tokio::spawn({
+        let plugins = install.plugins.clone();
+        async move { plugins.run_due().await }
+    });
+    was_asked.await.unwrap();
+
+    install.enable("a", false).await;
+    answer.send(()).unwrap();
+    running.await.unwrap();
+
+    let flags = install.ok(Method::GET, "/v1/flags", None).await;
+    assert_eq!(flags["flags"].as_array().unwrap().len(), 1, "{flags}");
+    assert_eq!(flags["flags"][0]["settings"]["all_devices"], Value::Null);
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM plugin_storage")
+        .fetch_one(&install.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0);
+    assert_eq!(install.show("a").await["state"], "off");
+}
+
+#[tokio::test]
+async fn a_plugin_with_no_role_calls_nothing_and_joins_no_team() {
+    let install = Install::new().await;
+    let commands = "\
+call default GET /v1/flags
+call default GET /v1/devices
+call default POST /v1/flags {\"name\":\"gps\"}";
+    let grant = json!({"projects": ["default"], "storage_bytes": 65536});
+    install
+        .probe("a", grant, json!({"on_start": commands}))
+        .await;
+
+    install.plugins.run_due().await;
+
+    let ran = install.ran("a").await;
+    assert!(ran.iter().all(|line| line.starts_with("403 ")), "{ran:?}");
+    let team = install
+        .ok(Method::POST, "/v1/teams", Some(json!({"name": "t"})))
+        .await;
+    let id = install.show("a").await["id"].clone();
+    let path = format!("/v1/teams/{}/members", team["id"]);
+    install
+        .refused(
+            StatusCode::BAD_REQUEST,
+            Method::PUT,
+            &path,
+            Some(json!({"members": [{"kind": "plugin", "id": id}]})),
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn a_plugin_that_fails_on_a_timer_is_shown_failed() {
+    let install = Install::new().await;
+    let grant = json!({"storage_bytes": 65536, "clock": true});
+    let settings = json!({"on_start": "timer later 1000", "on_timer": "panic late"});
+    install.probe("a", grant, settings).await;
+    install.plugins.run_due().await;
+
+    install.advance(1_000);
+    install.plugins.run_due().await;
+
+    let shown = install.show("a").await;
+    assert_eq!(shown["state"], "failed", "{shown}");
+    let reason = shown["failure"]["reason"].as_str().unwrap();
+    assert!(reason.contains("late"), "{reason}");
+}

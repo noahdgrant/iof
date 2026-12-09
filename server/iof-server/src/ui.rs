@@ -1,5 +1,5 @@
 //! The web UI for operators (IOF-59, IOF-166): HTML pages rendered by the server, with one
-//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.5.md`.
+//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.6.md`.
 //!
 //! People sign in with OIDC (IOF-163); see `oidc` and `people`. Every page reads, and every
 //! change is made, by calling the operator API's own routes in this process as the person
@@ -22,7 +22,7 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::extract::rejection::QueryRejection;
-use axum::extract::{Form, Path, Query, Request, State};
+use axum::extract::{DefaultBodyLimit, Form, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
@@ -38,9 +38,10 @@ use crate::decision_hooks;
 use crate::keys::{Caller, DEFAULT_PROJECT};
 use crate::oidc::Provider;
 use crate::people;
+use crate::plugins::{Options, Plugins};
 use crate::projects;
 use crate::resolve;
-use crate::roles::{self, Permission, Role};
+use crate::roles::{self, Permission};
 use crate::signer::Credential;
 use crate::webhooks::Registration;
 
@@ -50,6 +51,7 @@ mod fleet;
 mod forms;
 mod hooks;
 mod install;
+mod plugins;
 mod webhooks;
 
 /// The cookie that holds a person's session token.
@@ -69,6 +71,7 @@ pub struct SignIn {
     oidc: Oidc,
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
+    plugins: Option<Plugins>,
 }
 
 impl SignIn {
@@ -95,6 +98,7 @@ impl SignIn {
             oidc,
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
+            plugins: None,
         }
     }
 
@@ -102,6 +106,13 @@ impl SignIn {
     /// Without this call a hook is `https`.
     pub fn decision_hooks(mut self, settings: decision_hooks::Settings) -> Self {
         self.decision_hooks = settings;
+        self
+    }
+
+    /// The plugin host the pages manage. Its options then stand in place of `webhooks`
+    /// and `decision_hooks`.
+    pub fn plugins(mut self, plugins: Plugins) -> Self {
+        self.plugins = Some(plugins);
         self
     }
 
@@ -116,9 +127,36 @@ impl SignIn {
 #[derive(Clone)]
 struct Ui {
     pool: SqlitePool,
-    restore_on_lift: bool,
     clock: Clock,
     sign_in: Option<Arc<SignIn>>,
+    plugins: Plugins,
+}
+
+/// The host the pages' operations are served with: the one sign-in was given, or one of
+/// their own.
+fn host(
+    pool: &SqlitePool,
+    restore_on_lift: bool,
+    clock: &Clock,
+    sign_in: Option<&SignIn>,
+) -> Plugins {
+    if let Some(plugins) = sign_in.and_then(|sign_in| sign_in.plugins.clone()) {
+        return plugins;
+    }
+    let mapped_roles = sign_in
+        .iter()
+        .flat_map(|sign_in| &sign_in.oidc.map)
+        .map(|entry| (entry.project().to_owned(), entry.role.clone()))
+        .collect();
+    let options = Options {
+        restore_on_lift,
+        mapped_roles,
+        webhooks: sign_in.and_then(|sign_in| sign_in.webhooks),
+        decision_hooks: sign_in
+            .map(|sign_in| sign_in.decision_hooks)
+            .unwrap_or_default(),
+    };
+    Plugins::new(pool.clone(), clock.clone(), options)
 }
 
 /// The UI's routes. Without `sign_in`, the sign-in page says sign-in is off and every
@@ -129,9 +167,10 @@ pub fn router(
     clock: Clock,
     sign_in: Option<Arc<SignIn>>,
 ) -> Router {
+    let plugins = host(&pool, restore_on_lift, &clock, sign_in.as_deref());
     let ui = Ui {
+        plugins,
         pool,
-        restore_on_lift,
         clock,
         sign_in,
     };
@@ -151,6 +190,15 @@ pub fn router(
         .route("/ui/fields", get(fields::fields_page))
         .merge(access::routes())
         .route("/ui/projects", get(install::projects_page))
+        // A plugin's file is far larger than any other form, so only the server's own
+        // `max_body_bytes` bounds it, here and on its confirmation.
+        .route(
+            "/ui/plugins",
+            get(plugins::plugins_page)
+                .post(plugins::install)
+                .layer(DefaultBodyLimit::disable()),
+        )
+        .route("/ui/plugins/{name}", get(plugins::plugin_page))
         .route("/ui/webhooks", get(webhooks::webhooks_page))
         .route("/ui/webhooks/{id}", get(webhooks::deliveries_page))
         .route("/ui/decision-hooks", get(hooks::hooks_page))
@@ -280,7 +328,7 @@ fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str
                 String::new()
             };
             let install = if session.caller.install_admin {
-                "<a href=\"/ui/projects\">Projects</a>"
+                "<a href=\"/ui/projects\">Projects</a> <a href=\"/ui/plugins\">Plugins</a>"
             } else {
                 ""
             };
@@ -468,26 +516,8 @@ impl Ui {
         path: &str,
         body: Option<Value>,
     ) -> Result<Value, (StatusCode, String)> {
-        let mapped_roles: Vec<(String, Role)> = self
-            .sign_in
-            .iter()
-            .flat_map(|sign_in| &sign_in.oidc.map)
-            .map(|entry| (entry.project().to_owned(), entry.role.clone()))
-            .collect();
-        let router = api::router_as_with(
-            self.pool.clone(),
-            self.restore_on_lift,
-            self.clock.clone(),
-            mapped_roles,
-            (session.caller.clone(), Some(&session.token)),
-            (
-                self.sign_in.as_ref().and_then(|sign_in| sign_in.webhooks),
-                self.sign_in
-                    .as_ref()
-                    .map(|sign_in| sign_in.decision_hooks)
-                    .unwrap_or_default(),
-            ),
-        );
+        let router =
+            api::router_as_hosting(&self.plugins, session.caller.clone(), Some(&session.token));
         let request = Request::builder().method(method).uri(path);
         let request = match body {
             Some(body) => request
