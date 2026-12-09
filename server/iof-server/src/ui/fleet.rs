@@ -122,7 +122,7 @@ pub(super) async fn groups_page(State(ui): State<Ui>, headers: HeaderMap, uri: U
             })
             .collect();
         body = if rows.is_empty() {
-            "<p>No groups you can see.</p>".to_owned()
+            "<p class=\"empty\">No groups you can see.</p>".to_owned()
         } else if manages {
             table(&["Group", "Devices", "Members", ""], &rows)
         } else {
@@ -218,7 +218,8 @@ pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
                 .map_or("none".to_owned(), |set| format!("set {set}"));
             let refusal = match device["refusal"].as_object() {
                 Some(refusal) => format!(
-                    "<strong class=\"refused\">set {} refused</strong>: {}",
+                    "{} set {}: {}",
+                    super::badge("crit", "refused"),
                     refusal["set"].as_i64().unwrap_or_default(),
                     escape(refusal["reason"].as_str().unwrap_or_default())
                 ),
@@ -245,8 +246,19 @@ pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
             });
             let id = device["id"].as_str().unwrap_or_default();
             let carried = fields::under(&device["fields"]);
+            // The worst of what the device reports: a refused set, a reverted flag, a change
+            // it has yet to apply, or nothing wrong.
+            let health = if device["refusal"].is_object() {
+                super::state_badge("refused")
+            } else if items(&device["flags"]).any(|flag| flag["state"] == "reverted") {
+                super::state_badge("reverted")
+            } else if items(&device["flags"]).any(|flag| flag["pending"] == true) {
+                super::state_badge("pending")
+            } else {
+                super::badge("good", "healthy")
+            };
             format!(
-                "<tr><td><a href=\"{}\">{}</a>{carried}</td><td>{}</td><td>{}</td><td>{}</td><td>{held}</td><td>{refusal}</td>\
+                "<tr><td><a href=\"{}\">{}</a>{carried}</td><td>{health}</td><td>{}</td><td>{}</td><td>{}</td><td>{held}</td><td>{refusal}</td>\
                  <td>{on}</td><td>{reverted}</td><td>{pending}</td></tr>",
                 session.href(&format!("/ui/devices/{}", segment(id))),
                 escape(id),
@@ -257,10 +269,10 @@ pub(super) async fn devices_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
         })
         .collect();
     let body = if rows.is_empty() {
-        "<p>No devices you can see have checked in.</p>".to_owned()
+        "<p class=\"empty\">No devices you can see have checked in.</p>".to_owned()
     } else {
         format!(
-            "<table><thead><tr><th>Device</th><th>Firmware</th><th>Hardware</th>\
+            "<table><thead><tr><th>Device</th><th>Health</th><th>Firmware</th><th>Hardware</th>\
              <th>Last check-in</th><th>Held set</th><th>Refusal</th><th>On</th><th>Reverted</th>\
              <th>Pending</th></tr></thead><tbody>{rows}</tbody></table>"
         )
@@ -299,7 +311,6 @@ pub(super) async fn device_page(
             listed.join(", ")
         }
     };
-    let words = |value: &Value| text(value).replace('_', " ");
     let facts = [
         ("Firmware", text(&device["firmware_version"])),
         ("Hardware", text(&device["hardware_revision"])),
@@ -366,8 +377,12 @@ pub(super) async fn device_page(
             format!(
                 "<tr><td>{}</td><td>{}{level}</td><td>{}{reason}</td><td>{pending}</td></tr>",
                 text(&flag["name"]),
-                words(&flag["resolution"]),
-                words(&flag["state"]),
+                flag["resolution"]
+                    .as_str()
+                    .map_or("—".to_owned(), super::state_badge),
+                flag["state"]
+                    .as_str()
+                    .map_or("—".to_owned(), super::state_badge),
             )
         })
         .collect();

@@ -11,7 +11,7 @@ def test_sign_in_and_out(ui):
     ui.server.provider.person = ADMIN
     ui.page.get_by_role("link", name="Sign in").click()
     ui.heading("Flags")
-    expect(ui.page.get_by_role("navigation")).to_contain_text("Ada Admin (admin)")
+    expect(ui.page.get_by_role("banner")).to_contain_text("Ada Admin (admin)")
     expect(ui.page.get_by_role("main")).to_contain_text("No flags yet.")
     ui.shot("signed-in-no-flags")
     ui.page.get_by_role("button", name="Sign out").click()

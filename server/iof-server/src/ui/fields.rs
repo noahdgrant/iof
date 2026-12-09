@@ -104,7 +104,7 @@ pub(super) async fn fields_page(State(ui): State<Ui>, headers: HeaderMap, uri: U
         })
         .collect();
     let mut body = if rows.is_empty() {
-        "<p>No custom fields yet.</p>".to_owned()
+        "<p class=\"empty\">No custom fields yet.</p>".to_owned()
     } else if manages {
         table(&["On", "Field", ""], &rows)
     } else {

@@ -74,7 +74,7 @@ pub(super) async fn plugins_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
         })
         .collect();
     let mut body = if rows.is_empty() {
-        "<p>No plugins yet.</p>".to_owned()
+        "<p class=\"empty\">No plugins yet.</p>".to_owned()
     } else {
         table(&["Name", "State", "What it says it does"], &rows)
     };
@@ -82,11 +82,12 @@ pub(super) async fn plugins_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
         "<h2>Install a plugin</h2><p>A new plugin is off and granted nothing.</p>\
          <form method=\"post\" action=\"{}\" enctype=\"multipart/form-data\">{}\
          {} <input type=\"file\" name=\"file\" aria-label=\"component file\"> {} \
-         <button>Review</button></form>",
+         {}</form>",
         session.href("/ui/plugins"),
         session.csrf_field(),
         input("name", "name", ""),
         limit_inputs("", ""),
+        super::button("Review"),
     ));
     page(StatusCode::OK, "Plugins", Some(&session), &body)
 }
@@ -98,10 +99,12 @@ pub(super) async fn install(
     uri: Uri,
     mut posted: Multipart,
 ) -> Response {
-    let session = match ui.session(&headers, &uri).await {
+    let mut session = match ui.session(&headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
+    // `/ui/plugins` is also a page, but this answer holds the file: no theme switch.
+    session.answers_post = true;
     let bad = |message: &str| problem(StatusCode::BAD_REQUEST, Some(&session), message);
     let mut fields = vec![("action".to_owned(), "plugin-install".to_owned())];
     loop {
@@ -141,7 +144,7 @@ fn status(plugin: &Value) -> String {
         })
         .collect();
     if rows.is_empty() {
-        "<p>It says nothing yet.</p>".to_owned()
+        "<p class=\"empty\">It says nothing yet.</p>".to_owned()
     } else {
         format!("<table><tbody>{rows}</tbody></table>")
     }
@@ -175,7 +178,7 @@ fn settings_form(session: &Session, name: &str, plugin: &Value) -> String {
         })
         .collect();
     if inputs.is_empty() {
-        return "<p>It takes no settings.</p>".to_owned();
+        return "<p class=\"empty\">It takes no settings.</p>".to_owned();
     }
     form(
         session,

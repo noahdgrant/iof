@@ -639,7 +639,138 @@ async fn the_stylesheet_is_served_from_the_binary() {
         style.headers[header::CONTENT_TYPE],
         "text/css; charset=utf-8"
     );
-    assert!(style.body.contains("--accent"));
+    assert!(style.body.contains("--primary"));
+}
+
+#[tokio::test]
+async fn the_theme_switch_sets_a_cookie_and_returns_to_the_page() {
+    let ui = Ui::without_sign_in().await;
+
+    let dark = ui
+        .browse(
+            Method::POST,
+            "/ui/theme",
+            &[],
+            Some("theme=dark&back=%2Fui%2Fdevices%3Fproject%3Dnorth"),
+        )
+        .await;
+
+    assert_eq!(dark.status, StatusCode::SEE_OTHER);
+    assert_eq!(dark.location.as_deref(), Some("/ui/devices?project=north"));
+    assert_eq!(
+        dark.cookies,
+        ["iof_theme=dark; Path=/ui; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax"]
+    );
+}
+
+#[tokio::test]
+async fn the_theme_switch_returns_only_to_a_page_of_the_ui_and_takes_only_a_known_theme() {
+    let ui = Ui::without_sign_in().await;
+    for back in [
+        "https%3A%2F%2Fevil.example%2F",
+        "%2F%2Fevil.example",
+        "%2Fapi%2Fflags",
+        "%2Fui%0D%0ASet-Cookie%3A%20x%3D1",
+        "",
+    ] {
+        let page = ui
+            .browse(
+                Method::POST,
+                "/ui/theme",
+                &[],
+                Some(&format!("theme=neon&back={back}")),
+            )
+            .await;
+
+        assert_eq!(page.location.as_deref(), Some("/ui/flags"), "{back}");
+        assert!(page.cookies[0].starts_with("iof_theme=auto;"), "{back}");
+    }
+}
+
+#[tokio::test]
+async fn a_page_that_answers_a_post_offers_no_theme_switch_to_return_to() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    // The page that shows a new secret once, and the page that asks to confirm a change.
+    let secret = ui
+        .post_change(
+            &cookie,
+            "action=webhook-new&url=https%3A%2F%2Fhooks.example%2Fa&event=flag.killed&confirmed=yes",
+        )
+        .await;
+    let confirming = ui
+        .post_change(
+            &cookie,
+            "action=webhook-new&url=https%3A%2F%2Fhooks.example%2Fb&event=flag.killed",
+        )
+        .await;
+
+    for page in [&secret, &confirming] {
+        assert_eq!(page.status, StatusCode::OK, "{}", page.body);
+        assert!(!page.body.contains("action=\"/ui/theme\""), "{}", page.body);
+        contains(page, "action=\"/ui/sign-out\"");
+    }
+    contains(&secret, "<code>whsec_");
+}
+
+#[tokio::test]
+async fn the_plugin_install_confirmation_offers_no_theme_switch() {
+    let ui = Ui::new().await;
+    let (ada, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    ui.install_admin(ada).await;
+    let csrf = ui.csrf(&cookie).await;
+    let fields = [
+        ("csrf", csrf.as_str()),
+        ("name", "watch"),
+        ("memory_bytes", "33554432"),
+        ("call_timeout_ms", "60000"),
+    ];
+
+    let confirming = ui
+        .upload(&cookie, &fields, &support::component("example"))
+        .await;
+
+    assert_eq!(confirming.status, StatusCode::OK, "{}", confirming.body);
+    contains(&confirming, "name=\"confirmed\" value=\"yes\"");
+    assert!(
+        !confirming.body.contains("action=\"/ui/theme\""),
+        "{}",
+        confirming.body
+    );
+    let list = ui.get("/ui/plugins", &[&cookie]).await;
+    contains(&list, "action=\"/ui/theme\"");
+}
+
+#[tokio::test]
+async fn a_page_carries_the_theme_the_person_chose_and_marks_where_they_are() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-viewers").await;
+    let dark = "iof_theme=dark";
+
+    let chosen = ui.get("/ui/devices", &[&cookie, dark]).await;
+    let light = ui.get("/ui/devices", &[&cookie, "iof_theme=light"]).await;
+    let unchosen = ui.get("/ui/devices", &[&cookie]).await;
+
+    assert!(chosen.body.contains("<html lang=\"en\" class=\"dark\">"));
+    assert!(light.body.contains("<html lang=\"en\" class=\"light\">"));
+    assert!(unchosen.body.contains("<html lang=\"en\">"));
+    assert!(
+        chosen
+            .body
+            .contains("<button name=\"theme\" value=\"dark\" aria-pressed=\"true\">Dark</button>")
+    );
+    assert!(
+        chosen
+            .body
+            .contains("<a href=\"/ui/devices\" aria-current=\"page\">Devices</a>")
+    );
+    assert!(chosen.body.contains("<a href=\"/ui/flags\">Flags</a>"));
+    assert!(
+        chosen
+            .body
+            .contains("<input type=\"hidden\" name=\"back\" value=\"/ui/devices\">")
+    );
 }
 
 #[tokio::test]
@@ -678,7 +809,7 @@ async fn the_flags_page_shows_each_flags_kill_settings_and_limits() {
     assert_eq!(page.status, StatusCode::OK);
     for shown in [
         "<strong>dark-mode</strong>",
-        "<strong class=\"killed\">killed</strong> by alice at 2025-12-02 00:00:00 UTC",
+        "<span class=\"badge crit\">killed</span> by alice at 2025-12-02 00:00:00 UTC",
         "<strong>new-radio</strong><br><small>The &lt;b&gt;new&lt;/b&gt; radio</small>",
         "<td>off</td><td>lab: on</td><td>d2: on</td><td>firmware 1.0.0 to any<br>hardware B</td>",
     ] {
@@ -762,9 +893,9 @@ async fn the_devices_page_shows_held_sets_refusals_and_reverts() {
     let page = ui.get("/ui/devices", &[&cookie]).await;
 
     for shown in [
-        "<tr><td><a href=\"/ui/devices/d1\">d1</a></td><td>1.2.0</td><td>B</td><td>2025-12-02 00:00:00 UTC</td><td>set 4</td><td>—</td>\
+        "<tr><td><a href=\"/ui/devices/d1\">d1</a></td><td><span class=\"badge crit\">reverted</span></td><td>1.2.0</td><td>B</td><td>2025-12-02 00:00:00 UTC</td><td>set 4</td><td>—</td>\
          <td>dark-mode (on trial)</td><td>new-radio (lost_contact)</td><td>dark-mode</td></tr>",
-        "<td>none</td><td><strong class=\"refused\">set 7 refused</strong>: too_large</td>",
+        "<td>none</td><td><span class=\"badge crit\">refused</span> set 7: too_large</td>",
     ] {
         assert!(page.body.contains(shown), "{shown} not in {}", page.body);
     }
@@ -2378,7 +2509,11 @@ async fn each_ui_action_is_refused_for_a_role_without_the_permission() {
         let refused = ui.post(&viewer, action.posts, &fields).await;
 
         for form in forms(&offered.body) {
-            assert_eq!(form.action, "/ui/sign-out", "{route}");
+            // Only the shell's own forms: the theme switch and sign-out.
+            assert!(
+                ["/ui/sign-out", "/ui/theme"].contains(&form.action.as_str()),
+                "{route}"
+            );
         }
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "{route}");
         let needed = if of_the_install(route) {
@@ -2653,8 +2788,8 @@ async fn a_device_has_a_page_with_what_it_reported_and_how_each_flag_resolves() 
         "<dt>Protocol</dt><dd>1.0</dd>",
         "<dt>Signing key IDs</dt><dd>1</dd>",
         "<dt>Full report asked for</dt><dd>no</dd>",
-        "<td>dark-mode</td><td>killed</td>",
-        "<td>new-radio</td><td>reverted</td><td>reverted (reset)</td>",
+        "<td>dark-mode</td><td><span class=\"badge crit\">killed</span></td>",
+        "<td>new-radio</td><td><span class=\"badge crit\">reverted</span></td><td><span class=\"badge crit\">reverted</span> (reset)</td>",
     ] {
         contains(&page, shown);
     }
@@ -2678,7 +2813,7 @@ async fn a_device_has_a_page_with_what_it_reported_and_how_each_flag_resolves() 
     for shown in [
         "<dt>Refusal</dt><dd>set 7 refused: too_large</dd>",
         "<dt>Declared flags IoF lacks</dt><dd>dark-mode</dd>",
-        "<td>new-radio</td><td>on <small>(device)</small></td><td>—</td><td>pending</td>",
+        "<td>new-radio</td><td><span class=\"badge good\">on</span> <small>(device)</small></td><td>—</td><td>pending</td>",
     ] {
         contains(&other, shown);
     }
@@ -2794,7 +2929,10 @@ async fn a_change_waiting_for_a_restart_is_shown_on_the_device_and_in_the_list()
     let page = ui.get("/ui/devices/d3", &[&cookie]).await;
     let list = ui.get("/ui/devices", &[&cookie]).await;
 
-    contains(&page, "<td>on trial</td><td>waiting for a restart</td>");
+    contains(
+        &page,
+        "<td><span class=\"badge warn\">on trial</span></td><td>waiting for a restart</td>",
+    );
     contains(&list, "new-radio (waiting for a restart)");
 }
 
@@ -2922,7 +3060,7 @@ async fn a_person_whose_role_is_in_another_project_works_there() {
     assert_eq!(sent.location.as_deref(), Some("/ui/devices?project=lab"));
     let flags = ui.get("/ui/flags?project=lab", &[&cookie]).await;
     contains(&flags, "Lab only");
-    contains(&flags, "Project: <strong>lab</strong></span>");
+    contains(&flags, "<strong aria-current=\"true\">lab</strong>");
     contains(&flags, "href=\"/ui/devices?project=lab\"");
     contains(&flags, "action=\"/ui/flags/new-radio/change?project=lab\"");
     contains(&flags, "action=\"/ui/change?project=lab\"");
@@ -2976,7 +3114,7 @@ async fn an_install_admin_creates_projects_and_makes_install_admins() {
     contains(&projects, "create_project");
     contains(
         &projects,
-        "Project: <strong>default</strong> <a href=\"/ui/flags?project=lab\">lab</a>",
+        "<strong aria-current=\"true\">default</strong><a href=\"/ui/flags?project=lab\">lab</a>",
     );
     let there = ui.get("/ui/flags?project=lab", &[&cookie]).await;
     contains(&there, "No flags yet.");
@@ -4058,7 +4196,7 @@ async fn a_person_who_may_not_set_flags_sees_the_schedules_and_no_form() {
     assert_eq!(page.status, StatusCode::OK);
     contains(&page, "<td>new-radio for all devices</td><td>running</td>");
     for form in forms(&page.body) {
-        assert_eq!(form.action, "/ui/sign-out");
+        assert!(["/ui/sign-out", "/ui/theme"].contains(&form.action.as_str()));
     }
 }
 

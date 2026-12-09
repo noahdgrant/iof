@@ -120,7 +120,7 @@ pub(super) async fn schedules_page(State(ui): State<Ui>, headers: HeaderMap, uri
          the schedule, and a kill stops it.</p>",
     );
     if rows.is_empty() {
-        body.push_str("<p>No schedules yet.</p>");
+        body.push_str("<p class=\"empty\">No schedules yet.</p>");
     } else {
         body.push_str(&table(
             &[
