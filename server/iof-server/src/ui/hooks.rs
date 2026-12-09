@@ -69,7 +69,7 @@ pub(super) async fn hooks_page(State(ui): State<Ui>, headers: HeaderMap, uri: Ur
          A kill and turning a flag off are never held back.</p>"
         .to_owned();
     if rows.is_empty() {
-        body.push_str("<p>No decision hooks yet.</p>");
+        body.push_str("<p class=\"empty\">No decision hooks yet.</p>");
     } else {
         body.push_str(&table(&["ID", "URL", "Timeout", "No answer", ""], &rows));
     }

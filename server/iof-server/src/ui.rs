@@ -1,5 +1,5 @@
 //! The web UI for operators (IOF-59, IOF-166): HTML pages rendered by the server, with one
-//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.6.md`.
+//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.8.md`.
 //!
 //! People sign in with OIDC (IOF-163); see `oidc` and `people`. Every page reads, and every
 //! change is made, by calling the operator API's own routes in this process as the person
@@ -59,6 +59,9 @@ mod webhooks;
 const SESSION: &str = "iof_session";
 /// The cookie that ties a sign-in under way to the browser that began it.
 const SIGN_IN: &str = "iof_sign_in";
+/// The cookie that holds the choice of light or dark, which a browser keeps for a year.
+const THEME: &str = "iof_theme";
+const THEME_SECONDS: u64 = 31_536_000;
 
 /// The UI's one stylesheet, served at `/ui/style.css`.
 const STYLE: &str = include_str!("ui/style.css");
@@ -182,6 +185,7 @@ pub fn router(
         .route("/ui/sign-in/start", get(start_sign_in))
         .route("/ui/callback", get(callback))
         .route("/ui/sign-out", post(sign_out))
+        .route("/ui/theme", post(set_theme))
         .route("/ui/flags", get(flags_page))
         .route("/ui/flags/{name}/change", post(change))
         .route("/ui/groups", get(fleet::groups_page))
@@ -283,77 +287,215 @@ fn secured(mut response: Response) -> Response {
     response
 }
 
-/// A whole page. `signed_in` adds the navigation and the sign-out button.
-fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str) -> Response {
-    let navigation = match signed_in {
-        Some(session) => {
-            let role = session
-                .caller
-                .role
-                .as_ref()
-                .map_or("no role".to_owned(), |role| escape(role.as_str()));
-            let own = if session.caller.own_flags {
-                ", own flags only"
-            } else {
-                ""
-            };
-            let limited = session
-                .caller
-                .groups
-                .as_ref()
-                .map(|groups| format!(", limited to {}", escape(&groups.join(", "))))
-                .unwrap_or_default();
-            let links: String = [
-                ("/ui/flags", "Flags", true),
-                ("/ui/schedules", "Schedules", session.schedules),
-                ("/ui/groups", "Groups", true),
-                ("/ui/devices", "Devices", true),
-                ("/ui/fields", "Fields", true),
-                ("/ui/change-log", "Change log", true),
-                ("/ui/teams", "Teams", true),
-                ("/ui/roles", "Roles", true),
-                ("/ui/access", "Access", true),
-            ]
+/// The look the person chose: light, dark, or the browser's own preference.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Theme {
+    Auto,
+    Light,
+    Dark,
+}
+
+impl Theme {
+    const ALL: [(Theme, &'static str, &'static str); 3] = [
+        (Theme::Auto, "auto", "Auto"),
+        (Theme::Light, "light", "Light"),
+        (Theme::Dark, "dark", "Dark"),
+    ];
+
+    /// The theme a cookie value names; any other text is no choice.
+    fn named(text: &str) -> Self {
+        Self::ALL
             .iter()
-            .filter(|(_, _, shown)| *shown)
-            .map(|(path, label, _)| format!("<a href=\"{}\">{label}</a> ", session.href(path)))
-            .collect();
-            let admin = roles::admin(&session.caller)
-                .and_then(|()| roles::unlimited(&session.caller))
-                .is_ok();
-            // What only a project's admins manage.
-            let admins = if admin {
-                format!(
-                    "<a href=\"{}\">Webhooks</a> <a href=\"{}\">Decision hooks</a> ",
-                    session.href("/ui/webhooks"),
-                    session.href("/ui/decision-hooks")
-                )
-            } else {
-                String::new()
-            };
-            let install = if session.caller.install_admin {
-                "<a href=\"/ui/projects\">Projects</a> <a href=\"/ui/plugins\">Plugins</a>"
-            } else {
-                ""
-            };
-            format!(
-                "<nav>{links}{admins}{install}{}\
-                 <span class=\"who\">{} ({role}{limited}{own})</span>\
-                 <form method=\"post\" action=\"{}\">{}<button>Sign out</button></form></nav>",
-                session.switcher(),
-                escape(&session.caller.name),
-                session.href("/ui/sign-out"),
-                session.csrf_field(),
-            )
+            .find(|(_, name, _)| *name == text)
+            .map_or(Theme::Auto, |(theme, ..)| *theme)
+    }
+
+    /// The class the page carries for it, which `style.css` answers.
+    fn class(self) -> &'static str {
+        match self {
+            Theme::Auto => "",
+            Theme::Light => " class=\"light\"",
+            Theme::Dark => " class=\"dark\"",
         }
-        None => String::new(),
+    }
+}
+
+/// A small label for a state. `kind` is `good`, `warn`, `crit` or `neutral`; `text` is
+/// already escaped.
+fn badge(kind: &str, text: &str) -> String {
+    format!("<span class=\"badge {kind}\">{text}</span>")
+}
+
+/// A state the API names, such as a flag's report or what it resolves to, as a badge.
+fn state_badge(state: &str) -> String {
+    let kind = match state {
+        "on" | "confirmed" => "good",
+        "on_trial" | "pending" => "warn",
+        "killed" | "reverted" | "refused" => "crit",
+        _ => "neutral",
+    };
+    badge(kind, &escape(state).replace('_', " "))
+}
+
+/// A button, secondary unless its label says it goes on (`Review`, `Confirm`) or takes
+/// something away (`Delete`, `Kill`, `Remove`, `Revoke`, `Stop`).
+fn button(label: &str) -> String {
+    let kind = if ["Review", "Confirm"].contains(&label) {
+        " class=\"primary\""
+    } else if ["Delete", "Kill", "Remove", "Revoke", "Stop"]
+        .iter()
+        .any(|word| label.starts_with(word))
+    {
+        " class=\"danger\""
+    } else {
+        ""
+    };
+    format!("<button{kind}>{label}</button>")
+}
+
+/// The navigation rail's links, a section's heading and then the links under it.
+fn rail(session: &Session) -> String {
+    let current = session.here.split('?').next().unwrap_or_default();
+    let link = |path: &str, label: &str, project: bool| {
+        let href = if project {
+            session.href(path)
+        } else {
+            path.to_owned()
+        };
+        let here = if current == path {
+            " aria-current=\"page\""
+        } else {
+            ""
+        };
+        format!("<a href=\"{href}\"{here}>{label}</a>")
+    };
+    let caller = &session.caller;
+    let admin = roles::admin(caller)
+        .and_then(|()| roles::unlimited(caller))
+        .is_ok();
+    let mut links: Vec<String> = [
+        ("/ui/flags", "Flags", true),
+        ("/ui/devices", "Devices", true),
+        ("/ui/groups", "Groups", true),
+        ("/ui/fields", "Fields", true),
+        ("/ui/schedules", "Schedules", session.schedules),
+        ("/ui/change-log", "Change log", true),
+    ]
+    .iter()
+    .filter(|(.., shown)| *shown)
+    .map(|(path, label, _)| link(path, label, true))
+    .collect();
+    // What only a project's admins manage.
+    if admin {
+        links.push(link("/ui/webhooks", "Webhooks", true));
+        links.push(link("/ui/decision-hooks", "Decision hooks", true));
+    }
+    links.push("<p class=\"nav-section\">Access</p>".to_owned());
+    for (path, label) in [
+        ("/ui/access", "Access"),
+        ("/ui/teams", "Teams"),
+        ("/ui/roles", "Roles"),
+    ] {
+        links.push(link(path, label, true));
+    }
+    if caller.install_admin {
+        links.push("<p class=\"nav-section\">Install</p>".to_owned());
+        links.push(link("/ui/projects", "Projects", false));
+        links.push(link("/ui/plugins", "Plugins", false));
+    }
+    format!("<nav aria-label=\"Pages\">{}</nav>", links.concat())
+}
+
+/// The top bar: who is signed in, the light and dark switch, and the sign-out button.
+fn top_bar(session: &Session) -> String {
+    let role = session
+        .caller
+        .role
+        .as_ref()
+        .map_or("no role".to_owned(), |role| escape(role.as_str()));
+    let own = if session.caller.own_flags {
+        ", own flags only"
+    } else {
+        ""
+    };
+    let limited = session
+        .caller
+        .groups
+        .as_ref()
+        .map(|groups| format!(", limited to {}", escape(&groups.join(", "))))
+        .unwrap_or_default();
+    // A page that answers a POST has no address the browser can return to: it holds a pending
+    // change or a secret shown once, so it offers no switch, and the cookie's look still applies.
+    let switch = if session.answers_post {
+        String::new()
+    } else {
+        theme_switch(session)
+    };
+    format!(
+        "<header class=\"topbar\"><span class=\"who\">{} ({role}{limited}{own})</span>{switch}\
+         <form method=\"post\" action=\"{}\">{}{}</form></header>",
+        escape(&session.caller.name),
+        session.href("/ui/sign-out"),
+        session.csrf_field(),
+        button("Sign out"),
+    )
+}
+
+/// The routes that take a POST and have no page to GET: where a change is confirmed. A route
+/// that is also a page, such as the plugin install, marks its session `answers_post` itself.
+fn answers_a_post(here: &str) -> bool {
+    let path = here.split('?').next().unwrap_or_default();
+    path == "/ui/change"
+        || path
+            .strip_prefix("/ui/flags/")
+            .is_some_and(|rest| rest.ends_with("/change"))
+}
+
+/// The light and dark switch, which returns to the page it was made on.
+fn theme_switch(session: &Session) -> String {
+    let choices: String = Theme::ALL
+        .iter()
+        .map(|(theme, name, label)| {
+            let pressed = if *theme == session.theme { "true" } else { "false" };
+            format!("<button name=\"theme\" value=\"{name}\" aria-pressed=\"{pressed}\">{label}</button>")
+        })
+        .collect();
+    format!(
+        "<form class=\"theme\" method=\"post\" action=\"/ui/theme\" role=\"group\" aria-label=\"Theme\">\
+         <input type=\"hidden\" name=\"back\" value=\"{}\">{choices}</form>",
+        escape(&session.here),
+    )
+}
+
+/// A whole page. `signed_in` adds the navigation rail, the top bar and the sign-out button;
+/// a page with no one signed in is the sheet alone.
+fn page(status: StatusCode, title: &str, signed_in: Option<&Session>, body: &str) -> Response {
+    let sheet = format!(
+        "<main class=\"sheet\"><h1>{}</h1>{body}</main>",
+        escape(title)
+    );
+    let theme = signed_in.map_or(Theme::Auto, |session| session.theme);
+    let shell = match signed_in {
+        Some(session) => format!(
+            "<div class=\"shell\"><aside class=\"rail\">\
+             <a class=\"brand\" href=\"{}\"><span class=\"mark\"></span>IoF</a>{}{}</aside>\
+             <div class=\"column\">{}{sheet}</div></div>",
+            session.href("/ui/flags"),
+            session.switcher(),
+            rail(session),
+            top_bar(session),
+        ),
+        None => format!(
+            "<div class=\"bare\"><a class=\"brand\" href=\"/ui/flags\">\
+             <span class=\"mark\"></span>IoF</a>{sheet}</div>"
+        ),
     };
     let html = format!(
-        "<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">\
+        "<!DOCTYPE html>\n<html lang=\"en\"{}><head><meta charset=\"utf-8\">\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\
          <title>{} · IoF</title><link rel=\"stylesheet\" href=\"/ui/style.css\"></head>\
-         <body><header><strong>IoF</strong>{navigation}</header><main><h1>{}</h1>{body}</main></body></html>\n",
-        escape(title),
+         <body>{shell}</body></html>\n",
+        theme.class(),
         escape(title),
     );
     secured(
@@ -419,6 +561,11 @@ struct Session {
     projects: Vec<String>,
     /// The rollout schedules plugin is on in the project, so its page is offered.
     schedules: bool,
+    /// The look the person chose, and the page they are on, which the switch returns to.
+    theme: Theme,
+    here: String,
+    /// The page answers a POST, so it has no address to return to and offers no theme switch.
+    answers_post: bool,
 }
 
 impl Session {
@@ -446,13 +593,13 @@ impl Session {
             .map(|name| {
                 let shown = escape(name);
                 if name == current {
-                    format!(" <strong>{shown}</strong>")
+                    format!("<strong aria-current=\"true\">{shown}</strong>")
                 } else {
-                    format!(" <a href=\"{}\">{shown}</a>", in_project("/ui/flags", name))
+                    format!("<a href=\"{}\">{shown}</a>", in_project("/ui/flags", name))
                 }
             })
             .collect();
-        format!("<span class=\"projects\">Project:{links}</span>")
+        format!("<div class=\"projects\"><p class=\"nav-section\">Project</p>{links}</div>")
     }
 
     fn csrf_field(&self) -> String {
@@ -495,6 +642,11 @@ impl Ui {
             caller,
             token: token.to_owned(),
             schedules,
+            theme: Theme::named(cookie_value(headers, THEME).unwrap_or_default()),
+            here: uri
+                .path_and_query()
+                .map_or_else(|| uri.path().to_owned(), ToString::to_string),
+            answers_post: answers_a_post(uri.path()),
         };
         // Only an install admin is told that a project does not exist; anyone else is
         // refused as for one they have no role in.
@@ -594,7 +746,7 @@ fn internal(error: &dyn std::fmt::Display) -> Response {
 
 async fn sign_in_page(State(ui): State<Ui>) -> Response {
     let body = match ui.sign_in {
-        Some(_) => "<p><a class=\"button\" href=\"/ui/sign-in/start\">Sign in</a></p>",
+        Some(_) => "<p><a class=\"button primary\" href=\"/ui/sign-in/start\">Sign in</a></p>",
         None => {
             "<p>Sign-in to the web UI is off on this server: its configuration has no \
              <code>[oidc]</code> table. Operator keys still work with the API and \
@@ -776,6 +928,34 @@ async fn sign_out(
     see_other("/ui/sign-in", Some(cookie(SESSION, "", 0)))
 }
 
+#[derive(Deserialize)]
+struct ThemeChoice {
+    #[serde(default)]
+    theme: String,
+    /// The page the choice was made on.
+    #[serde(default)]
+    back: String,
+}
+
+/// Remembers the look the person chose in a cookie, and returns to the page they were on.
+/// A look is no one's secret and changes nothing, so it needs no session. Only a path under
+/// `/ui` is returned to.
+async fn set_theme(Form(choice): Form<ThemeChoice>) -> Response {
+    let theme = Theme::ALL
+        .iter()
+        .find(|(_, name, _)| *name == choice.theme)
+        .map_or("auto", |(_, name, _)| *name);
+    let back = if choice.back.starts_with("/ui")
+        && !choice.back.starts_with("//")
+        && choice.back.bytes().all(|byte| byte.is_ascii_graphic())
+    {
+        choice.back.as_str()
+    } else {
+        "/ui/flags"
+    };
+    see_other(back, Some(cookie(THEME, theme, THEME_SECONDS)))
+}
+
 // The pages: IOF-59. Each reads the API as the person signed in.
 
 /// The setting text, or a dash for none.
@@ -935,7 +1115,8 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
         let name = flag["name"].as_str().unwrap_or_default();
         let killed = match flag["killed"].as_object() {
             Some(kill) => format!(
-                "<strong class=\"killed\">killed</strong> by {} at {}",
+                "{} by {} at {}",
+                badge("crit", "killed"),
                 escape(kill["by"].as_str().unwrap_or_default()),
                 time(kill["at"].as_i64().unwrap_or_default())
             ),
@@ -955,8 +1136,9 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
                  <select name=\"scope\" aria-label=\"Level\"><option value=\"all\">all devices</option>\
                  <option value=\"group\">the group</option><option value=\"device\">the device</option></select> \
                  <input name=\"target\" placeholder=\"group or device\" aria-label=\"Group or device\"> \
-                 <button>Review</button></form>",
+                 {}</form>",
                 session.csrf_field(),
+                button("Review"),
             ));
         }
         if changes && kills {
@@ -967,17 +1149,19 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
             };
             form.push_str(&format!(
                 "<form method=\"post\" action=\"{action}\">{}\
-                 <input type=\"hidden\" name=\"change\" value=\"{value}\"><button>{label}</button></form>",
+                 <input type=\"hidden\" name=\"change\" value=\"{value}\">{}</form>",
                 session.csrf_field(),
+                button(label),
             ));
         }
         // A form that posts the change `value` to this flag.
-        let posting = |value: &str, inputs: &str, button: &str| {
+        let posting = |value: &str, inputs: &str, label: &str| {
             format!(
                 "<form method=\"post\" action=\"{action}\">{}\
                  <input type=\"hidden\" name=\"change\" value=\"{value}\">{inputs} \
-                 <button>{button}</button></form>",
+                 {}</form>",
                 session.csrf_field(),
+                button(label),
             )
         };
         if changes && retries {
@@ -1023,7 +1207,7 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
         ));
     }
     let mut body = if rows.is_empty() {
-        "<p>No flags yet.</p>".to_owned()
+        "<p class=\"empty\">No flags yet.</p>".to_owned()
     } else {
         format!(
             "<table><thead><tr><th>Flag</th><th>Killed</th><th>All devices</th><th>Groups</th>\
@@ -1060,7 +1244,7 @@ fn change_rows(listed: &Value) -> String {
         })
         .collect();
     if rows.is_empty() {
-        "<p>No changes yet.</p>".to_owned()
+        "<p class=\"empty\">No changes yet.</p>".to_owned()
     } else {
         format!(
             "<p>Newest first.</p><table><thead><tr><th>When</th><th>By</th><th>Action</th>\
@@ -1385,9 +1569,9 @@ async fn change(
         )
     };
     let body = format!(
-        "{}<p>{}</p><p class=\"reach\">{reach}</p>\
+        "<div class=\"dialog\">{}<p>{}</p><p class=\"reach\">{reach}</p>\
          <form method=\"post\" action=\"{}\">{}{}{}{}{}{}{}{}{}\
-         <button>Confirm</button> <a href=\"{}\">Cancel</a></form>",
+         {} <a href=\"{}\">Cancel</a></form></div>",
         in_words(&session),
         planned.words,
         session.href(&format!("/ui/flags/{}/change", segment(&flag))),
@@ -1400,6 +1584,7 @@ async fn change(
         hidden("firmware_ranges", &change.firmware_ranges),
         hidden("hardware", &change.hardware),
         hidden("confirmed", "yes"),
+        button("Confirm"),
         session.href("/ui/flags"),
     );
     page(StatusCode::OK, "Confirm the change", Some(&session), &body)

@@ -199,7 +199,7 @@ async fn teams_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
         })
         .collect();
     let mut body = if rows.is_empty() {
-        "<p>No teams yet.</p>".to_owned()
+        "<p class=\"empty\">No teams yet.</p>".to_owned()
     } else {
         table(&["ID", "Team", "Provider group", "Members", ""], &rows)
     };

@@ -58,15 +58,19 @@ def page(context, watch):
 
 @pytest.fixture
 def shot(page, request):
-    """Saves a screenshot of the whole page, named for the state it shows."""
+    """Saves screenshots of the whole page in light and in dark, named for the state it shows."""
     directory = SCREENSHOTS / re.sub(r"[^A-Za-z0-9_-]+", "-", request.node.name).strip("-")
     shutil.rmtree(directory, ignore_errors=True)
     taken = []
 
     def take(state, **options):
+        """One picture in each theme, light then dark, for the browser's own preference."""
         taken.append(state)
         directory.mkdir(parents=True, exist_ok=True)
-        page.screenshot(path=directory / f"{len(taken):02}-{state}.png", full_page=True, **options)
+        for scheme in ("light", "dark"):
+            page.emulate_media(color_scheme=scheme)
+            page.screenshot(path=directory / f"{len(taken):02}-{state}-{scheme}.png", full_page=True, **options)
+        page.emulate_media(color_scheme=None)
 
     return take
 

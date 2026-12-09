@@ -34,9 +34,10 @@ pub(super) fn form(
         })
         .collect();
     format!(
-        "<form method=\"post\" action=\"{}\">{}{hidden}{inputs} <button>{button}</button></form>",
+        "<form method=\"post\" action=\"{}\">{}{hidden}{inputs} {}</form>",
         session.href("/ui/change"),
-        session.csrf_field()
+        session.csrf_field(),
+        super::button(button)
     )
 }
 
@@ -879,12 +880,13 @@ pub(super) fn confirm(session: &Session, fields: &[(String, String)]) -> Respons
         })
         .collect();
     let body = format!(
-        "{}<p>{}</p><form method=\"post\" action=\"{}\">{hidden}\
+        "<div class=\"dialog\">{}<p>{}</p><form method=\"post\" action=\"{}\">{hidden}\
          <input type=\"hidden\" name=\"confirmed\" value=\"yes\">\
-         <button>Confirm</button> <a href=\"{}\">Cancel</a></form>",
+         {} <a href=\"{}\">Cancel</a></form></div>",
         in_words(session),
         escape(&planned.words),
         session.href("/ui/change"),
+        super::button("Confirm"),
         session.href(&planned.back)
     );
     page(StatusCode::OK, "Confirm the change", Some(session), &body)

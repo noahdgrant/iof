@@ -76,7 +76,7 @@ pub(super) async fn webhooks_page(State(ui): State<Ui>, headers: HeaderMap, uri:
         );
     }
     if rows.is_empty() {
-        body.push_str("<p>No webhooks yet.</p>");
+        body.push_str("<p class=\"empty\">No webhooks yet.</p>");
     } else {
         body.push_str(&table(&["ID", "URL", "Events", "", ""], &rows));
     }
@@ -129,7 +129,7 @@ pub(super) async fn deliveries_page(
         session.href("/ui/webhooks")
     );
     if rows.is_empty() {
-        body.push_str("<p>No deliveries yet.</p>");
+        body.push_str("<p class=\"empty\">No deliveries yet.</p>");
     } else {
         body.push_str("<p>The latest, newest first.</p>");
         body.push_str(&table(
