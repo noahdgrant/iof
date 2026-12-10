@@ -695,25 +695,28 @@ pub enum PluginVerb {
     /// Show one plugin: its state and why it failed, grant, limits, settings and status
     #[command(after_help = "Example:\n  iof plugin show watch")]
     Show { name: String },
-    /// Install a plugin from its WebAssembly component file or an https URL, off and
-    /// granted nothing
+    /// Install a plugin from its WebAssembly component file, an https URL or a
+    /// repository's release, off and granted nothing
     #[command(
         after_help = "Example:\n  iof plugin install watch.wasm\n  iof plugin install watch.wasm \
                       --as watch-beta\n  iof plugin install \
-                      https://example.com/iof-plugin-watch-1.2.0.wasm\n\nThe plugin declares its \
+                      https://example.com/iof-plugin-watch-1.2.0.wasm\n  iof plugin install \
+                      github:acme/watch@1.2.0\n\nThe plugin declares its \
                       name and the memory and the time of a call it needs, and is installed \
                       under that name and held to them. Give --as to install it under another \
                       name, and --memory or --call-timeout to hold it to other limits.\n\nThe \
                       server downloads a URL, with its checksum at the URL plus .sha256 and its \
-                      publisher's signature at the URL plus .minisig. See `iof publisher`."
+                      publisher's signature at the URL plus .minisig. A release is \
+                      github:<owner>/<repo>@<version>, or github:<owner>/<repo>/<plugin>@<version> \
+                      when it holds several. See `iof publisher`."
     )]
     Install {
-        /// The component's file, or its https URL
+        /// The component's file, its https URL or its release
         component: String,
         /// The publisher's .minisig file of a component file
         #[arg(long, value_name = "FILE")]
         signature: Option<PathBuf>,
-        /// Hold a URL to the component with this SHA-256
+        /// Hold a URL or a release to the component with this SHA-256
         #[arg(long)]
         sha256: Option<String>,
         /// Install it under this name, in place of the name the plugin declares
@@ -725,6 +728,20 @@ pub enum PluginVerb {
         /// The longest one call runs, in milliseconds, in place of what the plugin declares
         #[arg(long)]
         call_timeout: Option<u64>,
+    },
+    /// Update a plugin installed from a repository to its newest release. Its grant stays
+    #[command(
+        after_help = "Example:\n  iof plugin update watch\n\nThe new version has to be higher, \
+                      declare the same name and be signed by the same publisher. If the \
+                      publisher changed its key, trust the new one and give its fingerprint \
+                      as --publisher."
+    )]
+    Update {
+        name: String,
+        /// The fingerprint of another trusted publisher, which the new version may be
+        /// signed by
+        #[arg(long, value_name = "FINGERPRINT")]
+        publisher: Option<String>,
     },
     /// Remove a plugin with its grant, settings and storage
     #[command(after_help = "Example:\n  iof plugin remove watch --yes")]
@@ -1543,11 +1560,14 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 let unreadable =
                     |file: &str, error| Error::CannotRun(format!("cannot read {file}: {error}"));
                 // `http` too, so that the server says why it refuses it.
-                if component.starts_with("https://") || component.starts_with("http://") {
+                if ["https://", "http://", "github:"]
+                    .iter()
+                    .any(|scheme| component.starts_with(scheme))
+                {
                     if signature.is_some() {
                         return Err(Error::CannotRun(
-                            "--signature goes with a file: a URL's signature is the .minisig \
-                             file beside it"
+                            "--signature goes with a file: a URL's or release's signature is \
+                             the .minisig file beside it"
                                 .to_owned(),
                         ));
                     }
@@ -1564,7 +1584,9 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     );
                 }
                 if sha256.is_some() {
-                    return Err(Error::CannotRun("--sha256 goes with a URL".to_owned()));
+                    return Err(Error::CannotRun(
+                        "--sha256 goes with a URL or a release".to_owned(),
+                    ));
                 }
                 let bytes =
                     std::fs::read(component).map_err(|error| unreadable(component, error))?;
@@ -1590,6 +1612,9 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                             .await?,
                     ),
                 }
+            }
+            PluginVerb::Update { name, publisher } => {
+                printed(client.update_plugin(name, publisher.as_deref()).await?)
             }
             PluginVerb::Remove { name, yes } => {
                 confirmed(

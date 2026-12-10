@@ -6,13 +6,18 @@
 
 use std::error::Error as _;
 use std::io::ErrorKind;
+use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use minisign_verify::{PublicKey, Signature};
 use reqwest::{Certificate, Client, StatusCode, Url};
+use semver::Version;
 use sha2::{Digest, Sha256};
+
+use super::forge::{Forge, Release, ReleaseSource};
+use super::github::Github;
 
 /// How many times a download that can pass is tried.
 const ATTEMPTS: u32 = 3;
@@ -37,6 +42,8 @@ pub struct Settings {
     pub roots: Vec<Vec<u8>>,
     /// IoF's publisher key, or none.
     pub iof_key: Option<String>,
+    /// Where a repository's releases are listed.
+    pub forge: Arc<dyn Forge>,
 }
 
 impl Default for Settings {
@@ -47,12 +54,13 @@ impl Default for Settings {
             first_wait: Duration::from_millis(500),
             roots: Vec::new(),
             iof_key: key_in(IOF_KEY),
+            forge: Arc::new(Github::default()),
         }
     }
 }
 
 /// The key in a `minisign.pub` file: its first line that is not a comment.
-fn key_in(file: &str) -> Option<String> {
+pub fn key_in(file: &str) -> Option<String> {
     file.lines()
         .map(str::trim)
         .find(|line| !line.is_empty() && !line.starts_with("untrusted comment:"))
@@ -131,7 +139,7 @@ fn comment(comment: &str) -> Option<(String, String)> {
     let (name, version) = comment
         .strip_prefix("iof-plugin name:")?
         .split_once(" version:")?;
-    semver::Version::parse(version).ok()?;
+    Version::parse(version).ok()?;
     Some((name.to_owned(), version.to_owned()))
 }
 
@@ -140,35 +148,181 @@ fn comment(comment: &str) -> Option<(String, String)> {
 pub struct Downloaded {
     pub component: Vec<u8>,
     pub signature: String,
+    /// The version of the release it came from, which its signature has to state.
+    pub version: Option<String>,
 }
 
-enum Failure {
+pub(super) enum Failure {
     /// The server says there is no such file.
     Missing,
     Unreachable(String),
 }
 
-/// Downloads the component at `url` with the checksum and signature beside it, and holds it
-/// to the checksum, and to `sha256` when given. The error is the reason.
-pub async fn download(
+/// Where a component and the two files beside it are, and what to say of one that is not
+/// there.
+struct Files {
+    component: String,
+    checksum: String,
+    signature: String,
+}
+
+const NO_COMPONENT: &str = "unreachable: the server has no such file";
+const NO_CHECKSUM: &str = "missing checksum: there is no .sha256 file beside it";
+const NO_SIGNATURE: &str = "missing signature: there is no .minisig file beside it";
+
+/// The files of a component published at `url`.
+fn beside(url: &str) -> Result<Files, String> {
+    let url = Url::parse(url).map_err(|_| "unreachable: it is not a URL".to_owned())?;
+    let with = |ending: &str| {
+        let mut beside = url.clone();
+        beside.set_path(&format!("{}{ending}", url.path()));
+        beside.into()
+    };
+    Ok(Files {
+        checksum: with(".sha256"),
+        signature: with(".minisig"),
+        component: url.into(),
+    })
+}
+
+/// Holds `work` under the request's own limit, so that the refusal still reaches the caller.
+async fn bounded<T>(
     settings: &Settings,
-    url: &str,
-    sha256: Option<&str>,
-) -> Result<Downloaded, String> {
+    work: impl Future<Output = Result<T, String>>,
+) -> Result<T, String> {
     match settings.request_timeout {
-        // Under the request's own limit, so that the refusal still reaches the caller.
-        Some(limit) => tokio::time::timeout(limit.mul_f64(0.8), fetched(settings, url, sha256))
+        Some(limit) => tokio::time::timeout(limit.mul_f64(0.8), work)
             .await
             .unwrap_or_else(|_| Err("unreachable: the download took too long".to_owned())),
-        None => fetched(settings, url, sha256).await,
+        None => work.await,
     }
 }
 
-async fn fetched(
+/// Downloads the component of `source`, an `https` URL or a repository's release, with its
+/// checksum and signature, and holds it to the checksum, and to `sha256` when given. The
+/// error is the reason.
+pub async fn download(
     settings: &Settings,
-    url: &str,
+    source: &str,
     sha256: Option<&str>,
 ) -> Result<Downloaded, String> {
+    bounded(settings, async {
+        match ReleaseSource::parse(source) {
+            Some(release) => {
+                let mut release = release?;
+                let releases = releases(settings, &release).await?;
+                let found = releases
+                    .iter()
+                    .find(|found| found.version() == release.version)
+                    .ok_or_else(|| {
+                        format!(
+                            "unreachable: the repository has no release {}",
+                            release.version
+                        )
+                    })?;
+                let plugin = release.plugin_in(found, None)?;
+                released(settings, found, &plugin, sha256).await
+            }
+            None => fetched(settings, beside(source)?, sha256).await,
+        }
+    })
+    .await
+}
+
+/// Downloads the newest version `source`'s repository has, when it is higher than
+/// `installed`, and returns it with the source that names it. `declared` picks the plugin
+/// out of a release with several, when the source names none.
+pub async fn newest(
+    settings: &Settings,
+    source: &str,
+    declared: &str,
+    installed: &str,
+) -> Result<(String, Downloaded), String> {
+    bounded(settings, async {
+        let mut wanted = ReleaseSource::parse(source).ok_or_else(|| {
+            "it has no versions: only a plugin installed from a repository's release is updated"
+                .to_owned()
+        })??;
+        let releases = releases(settings, &wanted)
+            .await
+            .map_err(|why| format!("{source}: {why}"))?;
+        let (version, found) = releases
+            .iter()
+            .filter_map(|found| Some((Version::parse(found.version()).ok()?, found)))
+            .max_by(|(one, _), (other, _)| one.cmp_precedence(other))
+            .ok_or_else(|| "unreachable: the repository has no release".to_owned())?;
+        let held = Version::parse(installed)
+            .map_err(|_| format!("the installed version {installed} cannot be compared"))?;
+        if !version.cmp_precedence(&held).is_gt() {
+            return Err(format!(
+                "there is no newer version: it is at {installed}, and the newest release is \
+                 {version}"
+            ));
+        }
+        wanted.version = found.version().to_owned();
+        // A refusal of the newer release names it, as a refusal of an install does.
+        let newer = wanted.written();
+        let named = |why: String| format!("{newer}: {why}");
+        let plugin = wanted.plugin_in(found, Some(declared)).map_err(named)?;
+        let downloaded = released(settings, found, &plugin, None)
+            .await
+            .map_err(named)?;
+        Ok((wanted.written(), downloaded))
+    })
+    .await
+}
+
+async fn releases(settings: &Settings, source: &ReleaseSource) -> Result<Vec<Release>, String> {
+    settings.forge.releases(settings, &source.repository).await
+}
+
+/// Downloads `plugin` from a release, which has to hold all three of its files.
+async fn released(
+    settings: &Settings,
+    release: &Release,
+    plugin: &str,
+    sha256: Option<&str>,
+) -> Result<Downloaded, String> {
+    let version = release.version();
+    let name = format!("iof-plugin-{plugin}-{version}.wasm");
+    let asset = |ending: &str, reason: &str| {
+        let wanted = format!("{name}{ending}");
+        release
+            .assets
+            .iter()
+            .find(|asset| asset.name == wanted)
+            .map(|asset| asset.url.clone())
+            .ok_or_else(|| format!("{reason}: the release has no asset {wanted}"))
+    };
+    let files = Files {
+        component: asset("", "unreachable")?,
+        checksum: asset(".sha256", "missing checksum")?,
+        signature: asset(".minisig", "missing signature")?,
+    };
+    let mut downloaded = fetched(settings, files, sha256).await?;
+    downloaded.version = Some(version.to_owned());
+    Ok(downloaded)
+}
+
+/// A client that speaks only https, redirects included.
+pub(super) fn client(settings: &Settings) -> Result<Client, String> {
+    let roots = settings
+        .roots
+        .iter()
+        .map(|der| Certificate::from_der(der))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|error| format!("unreachable: a certificate root: {error}"))?;
+    Client::builder()
+        .https_only(true)
+        .tls_certs_merge(roots)
+        // A forge may refuse a request that names no client.
+        .user_agent("iof-server")
+        .build()
+        .map_err(|error| format!("unreachable: {error}"))
+}
+
+/// An address that may be downloaded from.
+fn address(url: &str) -> Result<Url, String> {
     let url = Url::parse(url).map_err(|_| "unreachable: it is not a URL".to_owned())?;
     if url.scheme() != "https" {
         return Err("unreachable: only an https URL is downloaded".to_owned());
@@ -176,37 +330,25 @@ async fn fetched(
     if !url.username().is_empty() || url.password().is_some() {
         return Err("unreachable: a URL with a user or password is not downloaded".to_owned());
     }
-    let roots = settings
-        .roots
-        .iter()
-        .map(|der| Certificate::from_der(der))
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(|error| format!("unreachable: a certificate root: {error}"))?;
-    // `https_only` holds every redirect to https too.
-    let client = Client::builder()
-        .https_only(true)
-        .tls_certs_merge(roots)
-        .build()
-        .map_err(|error| format!("unreachable: {error}"))?;
-    let beside = |ending: &str| {
-        let mut beside = url.clone();
-        beside.set_path(&format!("{}{ending}", url.path()));
-        beside
-    };
-    let read = async |url: Url, missing: &str| {
-        get(settings, &client, url)
+    Ok(url)
+}
+
+async fn fetched(
+    settings: &Settings,
+    files: Files,
+    sha256: Option<&str>,
+) -> Result<Downloaded, String> {
+    let client = client(settings)?;
+    let read = async |url: &str, missing: &str| {
+        get(settings, &client, address(url)?)
             .await
             .map_err(|failure| match failure {
                 Failure::Missing => missing.to_owned(),
                 Failure::Unreachable(why) => format!("unreachable: {why}"),
             })
     };
-    let component = read(url.clone(), "unreachable: the server has no such file").await?;
-    let sums = read(
-        beside(".sha256"),
-        "missing checksum: there is no .sha256 file beside it",
-    )
-    .await?;
+    let component = read(&files.component, NO_COMPONENT).await?;
+    let sums = read(&files.checksum, NO_CHECKSUM).await?;
     let actual = hex::encode(Sha256::digest(&component));
     let listed = String::from_utf8_lossy(&sums);
     let listed = listed.split_whitespace().next().unwrap_or_default();
@@ -214,16 +356,13 @@ async fn fetched(
     if let Some(wanted) = sha256 {
         check_sum(&actual, wanted)?;
     }
-    let signature = read(
-        beside(".minisig"),
-        "missing signature: there is no .minisig file beside it",
-    )
-    .await?;
+    let signature = read(&files.signature, NO_SIGNATURE).await?;
     let signature = String::from_utf8(signature)
         .map_err(|_| "bad signature: it is not a minisign one".to_owned())?;
     Ok(Downloaded {
         component,
         signature,
+        version: None,
     })
 }
 
@@ -260,7 +399,11 @@ fn passes(error: &reqwest::Error) -> bool {
 }
 
 /// Reads one file, trying again after a failure that can pass.
-async fn get(settings: &Settings, client: &Client, url: Url) -> Result<Vec<u8>, Failure> {
+pub(super) async fn get(
+    settings: &Settings,
+    client: &Client,
+    url: Url,
+) -> Result<Vec<u8>, Failure> {
     let mut wait = settings.first_wait;
     let mut attempt = 1;
     loop {
@@ -300,7 +443,14 @@ async fn once(settings: &Settings, client: &Client, url: Url) -> Result<Vec<u8>,
     };
     let mut response = client.get(url).send().await.map_err(failed)?;
     let status = response.status();
-    if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS {
+    // A forge says it limits the rate with a 403 too, which this header tells apart.
+    let limited = status == StatusCode::FORBIDDEN
+        && (response.headers().contains_key("retry-after")
+            || response
+                .headers()
+                .get("x-ratelimit-remaining")
+                .is_some_and(|left| left == "0"));
+    if status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS || limited {
         return Err(Attempt::Transient(format!("it answered {status}")));
     }
     if status == StatusCode::NOT_FOUND {

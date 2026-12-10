@@ -91,8 +91,8 @@ fn publishers(session: &Session, listed: &Value) -> String {
             )
         })
         .collect();
-    let mut body = "<h2>Publishers</h2><p>A plugin is installed from a URL only when one of \
-                    these signed it.</p>"
+    let mut body = "<h2>Publishers</h2><p>A plugin is installed from a URL or a repository's \
+                    release only when one of these signed it.</p>"
         .to_owned();
     if rows.is_empty() {
         body.push_str("<p class=\"empty\">No publisher is trusted yet.</p>");
@@ -142,12 +142,13 @@ fn limit_inputs(memory: &str, timeout: &str) -> String {
     )
 }
 
-/// The limit a form shows as typed: empty when it is what the plugin declares.
+/// The limit a form shows as typed: empty when no install admin gave one.
 fn overridden(plugin: &Value, limit: &str) -> String {
-    if plugin[limit] == plugin["declared"][limit] {
+    let given = &plugin["given"][limit];
+    if given.is_null() {
         String::new()
     } else {
-        number(&plugin[limit])
+        number(given)
     }
 }
 
@@ -198,13 +199,14 @@ pub(super) async fn plugins_page(State(ui): State<Ui>, headers: HeaderMap, uri: 
     body.push_str(&format!(
         "<h2>Install a plugin</h2><p>A new plugin is off and granted nothing. It is held to the \
          memory and time it asks for, unless you give others. It is installed under the name it \
-         declares, unless you give a name. Give its file, or the https URL the server is to \
-         download it from, with the .sha256 and .minisig files beside it.</p>\
+         declares, unless you give a name. Give its file, the https URL the server is to \
+         download it from, with the .sha256 and .minisig files beside it, or a repository's \
+         release as github:owner/repo@version.</p>\
          <form method=\"post\" action=\"{}\" enctype=\"multipart/form-data\">{}\
          {} <label>Component file <input type=\"file\" name=\"file\" \
          aria-label=\"component file\"></label> \
          <label>Its signature, if it has one <input type=\"file\" name=\"signature\" \
-         aria-label=\"signature file\"></label> <label>Or its URL {}</label> {} {}</form>",
+         aria-label=\"signature file\"></label> <label>Or its URL or release {}</label> {} {}</form>",
         session.href("/ui/plugins"),
         session.csrf_field(),
         input("name", "name", ""),
@@ -442,6 +444,18 @@ pub(super) async fn plugin_page(
         escape(&signed_by(&plugin)),
         escape(&fingerprint),
     ));
+    if from.starts_with(crate::plugins::forge::SCHEME) {
+        body.push_str(&form(
+            &session,
+            "plugin-update",
+            &[("name", &name)],
+            &format!(
+                "<label>Another trusted publisher's fingerprint, if it changed its key {}</label>",
+                input("publisher", "new publisher's fingerprint", ""),
+            ),
+            "Update",
+        ));
+    }
     if !enabled {
         body.push_str(&switch("yes", "Turn on"));
     } else {

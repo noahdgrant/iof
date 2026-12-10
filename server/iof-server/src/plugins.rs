@@ -27,6 +27,8 @@ use crate::projects;
 use crate::roles::{self, Role};
 use crate::webhooks::{self, Registration};
 
+pub mod forge;
+pub mod github;
 mod host;
 mod needs;
 pub mod publishers;
@@ -207,6 +209,8 @@ pub struct Installed {
     pub call_timeout_ms: u64,
     /// What the component says it needs.
     pub declared: Needs,
+    /// What an install admin gave in place of that, which an update keeps.
+    pub given: Overrides,
     pub used: Used,
     pub grant: Grant,
     /// The settings it describes, and those it was given.
@@ -216,7 +220,7 @@ pub struct Installed {
     pub settings: BTreeMap<String, String>,
     pub status: Vec<StatusLine>,
     pub installed_at: i64,
-    /// The URL it was downloaded from, or `None` for a file.
+    /// The URL or release it was downloaded from, or `None` for a file.
     pub source: Option<String>,
     /// The version its publisher signed.
     pub version: Option<String>,
@@ -344,6 +348,8 @@ struct Row {
     call_timeout_ms: i64,
     declared_memory_bytes: i64,
     declared_call_timeout_ms: i64,
+    given_memory_bytes: Option<i64>,
+    given_call_timeout_ms: Option<i64>,
     peak_memory_bytes: i64,
     slowest_call_ms: i64,
     source: Option<String>,
@@ -363,7 +369,7 @@ struct Row {
 const ROWS: &str = "SELECT id, name, sha256, description, memory_bytes, call_timeout_ms,
     declared_memory_bytes, declared_call_timeout_ms, peak_memory_bytes, slowest_call_ms, enabled,
     settings, grants, status, failure, failed_at, generation, installed_at, source, version,
-    publisher_key FROM plugins";
+    publisher_key, given_memory_bytes, given_call_timeout_ms FROM plugins";
 
 impl Row {
     fn grant(&self) -> Grant {
@@ -390,6 +396,15 @@ impl Row {
         }
     }
 
+    /// The limits an install admin gave.
+    fn given(&self) -> Overrides {
+        let stored = |value: Option<i64>| value.and_then(|value| u64::try_from(value).ok());
+        Overrides {
+            memory_bytes: stored(self.given_memory_bytes),
+            call_timeout_ms: stored(self.given_call_timeout_ms),
+        }
+    }
+
     fn declared(&self) -> Needs {
         let stored = |value: i64| u64::try_from(value).unwrap_or_default();
         Needs {
@@ -402,6 +417,7 @@ impl Row {
         let description = self.description();
         let limits = self.limits();
         let declared = self.declared();
+        let given = self.given();
         let stored = |value: i64| u64::try_from(value).unwrap_or_default();
         let used = Used {
             peak_memory_bytes: stored(self.peak_memory_bytes),
@@ -430,6 +446,7 @@ impl Row {
             memory_bytes: limits.memory_bytes,
             call_timeout_ms: limits.call_timeout_ms,
             declared,
+            given,
             used,
             installed_at: self.installed_at,
             source: self.source,
@@ -843,6 +860,8 @@ pub struct Inspected {
     needs: Needs,
     /// What the plugin is held to: its needs, or what an install admin gave instead.
     limits: Limits,
+    /// What an install admin gave.
+    given: Overrides,
     source: Option<String>,
     signed: Option<source::Signed>,
 }
@@ -861,8 +880,9 @@ pub enum Offered {
         component: Vec<u8>,
         signature: Option<String>,
     },
-    /// An `https` URL, with its `.sha256` and `.minisig` files beside it.
-    Url(String),
+    /// An `https` URL, with its `.sha256` and `.minisig` files beside it, or a
+    /// repository's release, written as [`forge::ReleaseSource`] reads it.
+    Source(String),
 }
 
 fn fingerprint(component: &[u8]) -> String {
@@ -990,6 +1010,8 @@ pub(crate) async fn install(
     .execute(&mut *connection)
     .await
     .map_err(database)?;
+    let id = row(connection, name).await?.id;
+    keep_given(connection, id, inspected.given).await?;
     keep_origin(connection, name, inspected).await?;
     let mut detail = json!({
         "name": name,
@@ -1153,6 +1175,7 @@ pub(crate) async fn set_limits(
         .execute(&mut *connection)
         .await
         .map_err(database)?;
+    keep_given(connection, before.id, overrides).await?;
     restart(connection, before.id).await?;
     let detail = json!({
         "name": name,
@@ -1160,6 +1183,25 @@ pub(crate) async fn set_limits(
         "call_timeout_ms": limits.call_timeout_ms,
     });
     log_install(connection, actor, "set_plugin_limits", detail, now).await
+}
+
+/// Records which limits an install admin gave.
+async fn keep_given(
+    connection: &mut AnyConnection,
+    id: i64,
+    given: Overrides,
+) -> Result<(), Error> {
+    let stored = |value: Option<u64>| value.map(|value| i64::try_from(value).unwrap_or(i64::MAX));
+    sqlx::query(
+        "UPDATE plugins SET given_memory_bytes = $1, given_call_timeout_ms = $2 WHERE id = $3",
+    )
+    .bind(stored(given.memory_bytes))
+    .bind(stored(given.call_timeout_ms))
+    .bind(id)
+    .execute(connection)
+    .await
+    .map_err(database)?;
+    Ok(())
 }
 
 /// Replaces a plugin's settings with `settings`, each one it describes.
@@ -1245,6 +1287,46 @@ async fn replace(
     log_install(connection, actor, "update_plugin", detail, now).await
 }
 
+/// A newer version of an installed plugin that has passed its checks.
+pub struct Update {
+    /// The plugin as it was when the checks were made.
+    id: i64,
+    sha256: String,
+    source: Option<String>,
+    inspected: Inspected,
+}
+
+/// Puts the newer component in the installed one's place, keeping its grant, whether it is
+/// on, its storage, the settings the new one describes and the limits an install admin gave.
+pub(crate) async fn update(
+    connection: &mut AnyConnection,
+    actor: Actor<'_>,
+    name: &str,
+    update: &Update,
+    request_timeout: Option<Duration>,
+    now: i64,
+) -> Result<(), Error> {
+    let before = row(connection, name).await?;
+    if (before.id, &before.sha256, &before.source) != (update.id, &update.sha256, &update.source) {
+        return Err(Error::Refused(format!(
+            "the plugin \"{name}\" changed while it was being updated: try again"
+        )));
+    }
+    let limits = before.given().over(update.inspected.needs);
+    let (memory, timeout) = checked_limits(limits)?;
+    under(maximum(connection).await?, limits, update.inspected.needs)?;
+    fits(&before.grant(), limits, request_timeout)?;
+    replace(connection, actor, name, &update.inspected, now).await?;
+    sqlx::query("UPDATE plugins SET memory_bytes = $1, call_timeout_ms = $2 WHERE id = $3")
+        .bind(memory)
+        .bind(timeout)
+        .bind(before.id)
+        .execute(connection)
+        .await
+        .map_err(database)?;
+    Ok(())
+}
+
 /// A `[[plugins]]` entry of the configuration file.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -1255,7 +1337,7 @@ pub struct Configured {
     /// The component's file; an entry has this or `source`.
     #[serde(default)]
     pub file: Option<PathBuf>,
-    /// The `https` URL the component is downloaded from.
+    /// The `https` URL or release the component is downloaded from.
     #[serde(default)]
     pub source: Option<String>,
     /// Holds what `source` serves to this component.
@@ -1448,25 +1530,48 @@ impl Plugins {
         sha256: Option<&str>,
         overrides: Overrides,
     ) -> Result<Inspected, Error> {
-        let (url, component, signature) = match offered {
+        match offered {
             Offered::File {
                 component,
                 signature,
-            } => (None, component, signature),
-            Offered::Url(url) => {
-                let downloaded = source::download(self.sources(), &url, sha256)
+            } => {
+                if let Some(wanted) = sha256 {
+                    source::check_sum(&fingerprint(&component), wanted)
+                        .map_err(|why| Error::Refused(format!("the file: {why}")))?;
+                }
+                self.checked(None, component, signature, None, overrides)
                     .await
-                    .map_err(|why| Error::Refused(format!("{}: {why}", shown(&url, LONGEST))))?;
-                (Some(url), downloaded.component, Some(downloaded.signature))
             }
-        };
-        let from = url
-            .as_deref()
-            .map_or_else(|| "the file".to_owned(), |url| shown(url, LONGEST));
-        let refused = |why: String| Error::Refused(format!("{from}: {why}"));
-        if let (None, Some(wanted)) = (&url, sha256) {
-            source::check_sum(&fingerprint(&component), wanted).map_err(refused)?;
+            Offered::Source(source) => {
+                let downloaded = source::download(self.sources(), &source, sha256)
+                    .await
+                    .map_err(|why| Error::Refused(format!("{}: {why}", shown(&source, LONGEST))))?;
+                self.checked(
+                    Some(source),
+                    downloaded.component,
+                    Some(downloaded.signature),
+                    downloaded.version.as_deref(),
+                    overrides,
+                )
+                .await
+            }
         }
+    }
+
+    /// Checks the signature of a component from `source`, or of a file, and inspects it.
+    /// `version` is the one the signature has to state, where the source names one.
+    async fn checked(
+        &self,
+        source: Option<String>,
+        component: Vec<u8>,
+        signature: Option<String>,
+        version: Option<&str>,
+        overrides: Overrides,
+    ) -> Result<Inspected, Error> {
+        let from = source
+            .as_deref()
+            .map_or_else(|| "the file".to_owned(), |source| shown(source, LONGEST));
+        let refused = |why: String| Error::Refused(format!("{from}: {why}"));
         let signed = {
             let mut connection = self.pool().acquire().await.map_err(database)?;
             match &signature {
@@ -1484,6 +1589,14 @@ impl Plugins {
                 None => None,
             }
         };
+        if let (Some(signed), Some(version)) = (&signed, version)
+            && signed.version != version
+        {
+            return Err(refused(format!(
+                "bad signature: it is for version {}, and the release is {version}",
+                shown(&signed.version, 100)
+            )));
+        }
         let mut inspected = self.inspect(component, overrides).await?;
         if let Some(signed) = &signed
             && signed.name != inspected.declared_name
@@ -1494,9 +1607,90 @@ impl Plugins {
                 inspected.declared_name
             )));
         }
-        inspected.source = url;
+        inspected.source = source;
         inspected.signed = signed;
         Ok(inspected)
+    }
+
+    /// Downloads the newest version of an installed plugin's repository and checks it as an
+    /// install does, and also that it is a higher version of the same plugin by the same
+    /// publisher, or by the one with the fingerprint `publisher` (IOF-305). It changes
+    /// nothing: [`update`] does.
+    pub async fn fetch_update(&self, name: &str, publisher: Option<&str>) -> Result<Update, Error> {
+        let (before, component, trusted) = {
+            let mut connection = self.pool().acquire().await.map_err(database)?;
+            let before = row(&mut connection, name).await?;
+            let component: Vec<u8> =
+                sqlx::query_scalar("SELECT component FROM plugins WHERE id = $1")
+                    .bind(before.id)
+                    .fetch_one(&mut *connection)
+                    .await
+                    .map_err(database)?;
+            let trusted = publishers::list(&mut connection, self.sources()).await?;
+            (before, component, trusted)
+        };
+        let refused = |why: String| Error::Refused(format!("the plugin \"{name}\": {why}"));
+        let publisher = publisher.map(str::to_ascii_lowercase);
+        if let Some(wanted) = &publisher
+            && !trusted.iter().any(|has| &has.fingerprint == wanted)
+        {
+            return Err(refused(format!(
+                "untrusted key: no trusted publisher has the fingerprint {}",
+                shown(wanted, 100)
+            )));
+        }
+        let declared = needs::declared(&component)
+            .map_err(Error::Component)?
+            .ok_or_else(|| Error::Component("it declares no name".to_owned()))?
+            .name;
+        let (source, downloaded) = source::newest(
+            self.sources(),
+            before.source.as_deref().unwrap_or_default(),
+            &declared,
+            before.version.as_deref().unwrap_or_default(),
+        )
+        .await
+        .map_err(refused)?;
+        let inspected = self
+            .checked(
+                Some(source),
+                downloaded.component,
+                Some(downloaded.signature),
+                downloaded.version.as_deref(),
+                before.given(),
+            )
+            .await?;
+        if inspected.declared_name != declared {
+            return Err(refused(format!(
+                "the newer component declares the name \"{}\", and the installed one \
+                 \"{declared}\"",
+                inspected.declared_name
+            )));
+        }
+        let wanted = publisher.or_else(|| {
+            before
+                .publisher_key
+                .as_deref()
+                .and_then(source::fingerprint)
+        });
+        let signer = inspected
+            .signed
+            .as_ref()
+            .and_then(|signed| source::fingerprint(&signed.key));
+        if signer != wanted {
+            return Err(refused(format!(
+                "the newer version is signed by another publisher, with the fingerprint {}. To \
+                 accept it, name that trusted publisher: --publisher <fingerprint> for iof, or \
+                 the publisher field",
+                signer.unwrap_or_default()
+            )));
+        }
+        Ok(Update {
+            id: before.id,
+            sha256: before.sha256,
+            source: before.source,
+            inspected,
+        })
     }
 
     /// Reads what a component declares it needs, compiles it and asks it what it is, with
@@ -1600,6 +1794,7 @@ impl Plugins {
             declared_name,
             needs,
             limits,
+            given: overrides,
             source: None,
             signed: None,
         })
@@ -1655,7 +1850,7 @@ impl Plugins {
                         component,
                         signature,
                     },
-                    None => Offered::Url(entry.source.clone().unwrap_or_default()),
+                    None => Offered::Source(entry.source.clone().unwrap_or_default()),
                 };
                 Some(
                     self.take(offered, entry.sha256.as_deref(), overrides)
@@ -1708,8 +1903,16 @@ impl Plugins {
                 .map_err(database)?;
                 let current = show(&mut transaction, name).await?;
                 let wanted = overrides.over(current.declared);
-                if (current.memory_bytes, current.call_timeout_ms)
-                    != (wanted.memory_bytes, wanted.call_timeout_ms)
+                // A limit the entry gives is recorded as given even when it changes
+                // nothing, and a new component takes the entry's as the only ones.
+                let unrecorded = (overrides.memory_bytes.is_some()
+                    && overrides.memory_bytes != current.given.memory_bytes)
+                    || (overrides.call_timeout_ms.is_some()
+                        && overrides.call_timeout_ms != current.given.call_timeout_ms)
+                    || (inspected.is_some() && overrides != current.given);
+                if unrecorded
+                    || (current.memory_bytes, current.call_timeout_ms)
+                        != (wanted.memory_bytes, wanted.call_timeout_ms)
                 {
                     set_limits(
                         &mut transaction,

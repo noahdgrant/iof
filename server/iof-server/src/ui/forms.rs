@@ -807,6 +807,24 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
             removal.shows = Some(publisher_removed);
             Ok(removal)
         }
+        "plugin-update" => {
+            let name = required("name")?;
+            let publisher = optional("publisher").map(str::trim);
+            let signer = publisher.map_or_else(
+                || "the same publisher".to_owned(),
+                |print| format!("the publisher with the fingerprint {print}"),
+            );
+            planned(
+                Method::POST,
+                format!("/v1/plugins/{}/update", segment(name)),
+                Some(json!({"publisher": publisher})),
+                format!(
+                    "Update the plugin {name} to the newest release of its repository, signed \
+                     by {signer}. Its grant and settings stay."
+                ),
+                &format!("/ui/plugins/{}", segment(name)),
+            )
+        }
         "plugin-limits" => {
             let name = required("name")?;
             let limits = plugin_limits(one("memory_bytes"), one("call_timeout_ms"))?;

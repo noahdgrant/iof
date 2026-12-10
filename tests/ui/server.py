@@ -31,7 +31,8 @@ def _secret(path, content):
 
 
 class Server:
-    def __init__(self, directory):
+    def __init__(self, directory, environment=None):
+        """`environment` adds variables to those the server runs with."""
         program = os.environ.get("IOF_SERVER")
         if not program:
             raise RuntimeError("IOF_SERVER names no iof-server; run the tests with scripts/check.sh ui")
@@ -93,7 +94,7 @@ role = "viewer"
         self._tls = ssl.create_default_context(cafile=directory / "ca.pem")
         self._connector_key = None
         # The server trusts the test's authority for its calls to the provider.
-        environment = {**os.environ, "SSL_CERT_FILE": str(directory / "ca.pem")}
+        environment = {**os.environ, "SSL_CERT_FILE": str(directory / "ca.pem"), **(environment or {})}
         self._process = subprocess.Popen(
             [program, "serve", config], env=environment, stderr=subprocess.PIPE, text=True
         )

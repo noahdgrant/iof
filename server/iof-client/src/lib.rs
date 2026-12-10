@@ -854,6 +854,9 @@ pub struct Plugin {
     /// What the component says it needs.
     pub declared: PluginNeeds,
     /// What its calls used since it was last turned on or changed.
+    /// What an install admin gave in place of what it declares.
+    #[serde(default)]
+    pub given: PluginGivenLimits,
     pub used: PluginUsed,
     pub grant: PluginGrant,
     /// The settings it takes.
@@ -865,7 +868,7 @@ pub struct Plugin {
     pub settings: BTreeMap<String, String>,
     pub status: Vec<PluginStatusLine>,
     pub installed_at: i64,
-    /// The URL it was downloaded from, or `None` for a file.
+    /// The URL or release it was downloaded from, or `None` for a file.
     #[serde(default)]
     pub source: Option<String>,
     /// The version its publisher signed.
@@ -927,6 +930,13 @@ pub fn publisher_fingerprint(key: &str) -> Option<String> {
 pub struct PluginNeeds {
     pub memory_bytes: u64,
     pub call_timeout_ms: u64,
+}
+
+/// The limits an install admin gave, which an update keeps. `None` is one nobody gave.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginGivenLimits {
+    pub memory_bytes: Option<u64>,
+    pub call_timeout_ms: Option<u64>,
 }
 
 /// What a plugin's calls used.
@@ -1633,8 +1643,9 @@ impl Client {
         self.answer(Method::POST, &["plugins"], Some(body)).await
     }
 
-    /// Has the server download the component at the `https` URL `source` and install it,
-    /// once its checksum and publisher signature pass. `sha256` holds it to one component.
+    /// Has the server download the component of `source`, an `https` URL or a
+    /// `github:<owner>/<repo>@<version>` release, and install it once its checksum and
+    /// publisher signature pass. `sha256` holds it to one component.
     pub async fn install_plugin_from(
         &self,
         name: Option<&str>,
@@ -1651,6 +1662,18 @@ impl Client {
             "call_timeout_ms": call_timeout_ms,
         });
         self.answer(Method::POST, &["plugins"], Some(body)).await
+    }
+
+    /// Updates a plugin installed from a repository to its newest release. `publisher` is
+    /// the fingerprint of another trusted publisher the new version may be signed by.
+    pub async fn update_plugin(
+        &self,
+        name: &str,
+        publisher: Option<&str>,
+    ) -> Result<Plugin, Error> {
+        let body = json!({"publisher": publisher});
+        self.answer(Method::POST, &["plugins", name, "update"], Some(body))
+            .await
     }
 
     /// Lists the publishers this install trusts, as an install admin, as are both calls

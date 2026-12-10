@@ -91,6 +91,24 @@ source = "https://example.com/plugins/iof-plugin-watch-1.2.0.wasm"
 
 The server downloads an entry's component when it first applies it and when you change the entry, and not at other starts. What a URL serves may change without the server noticing: change the entry's `source` or `sha256` to take it up. With no `name` in the entry, a component that declares another name is installed as a new plugin, with no grant, and the old one stays. An entry that can't be applied stops the server from starting, an unreachable source included.
 
+### Install from a repository's release
+
+A plugin published as release assets of a GitHub repository is installed by naming the release:
+
+```sh
+iof plugin install github:acme/watch@1.2.0
+```
+
+The release is the one tagged `v1.2.0` or `1.2.0`, and it holds `iof-plugin-<name>-1.2.0.wasm` with a `.sha256` and a `.minisig` beside it under the same name, as IoF's own releases do. The checks are those of a URL install, the signature has to state the release's version, and a release that lacks any of the three files is refused. When a release holds more than one plugin, name one: `github:acme/watch/<name>@1.2.0`. Drafts and pre-releases are not seen. The server asks GitHub with no credentials, so the repository must be public. The same source goes in a `[[plugins]]` entry and in the web UI's URL field.
+
+To move to the newest release:
+
+```sh
+iof plugin update watch
+```
+
+The web UI has an Update button on the plugin's page. The newest release is the one with the highest version. It passes every check of an install, declares the same name, has a higher version and is signed by the same publisher. A publisher that changed its key is followed only when you trust the new one and name it with `--publisher <fingerprint>`. The plugin's grant, whether it is on, its storage, the settings the new version still describes and the limits you gave are kept. A refused update changes nothing, and nothing is updated unless you ask. A configuration entry that names the older release leaves the update in place until you change the entry.
+
 ### Publishers
 
 A publisher is a [minisign](https://jedisct1.github.io/minisign/) key. A new install trusts IoF's own key, once a release carries it, and no other. To trust another, run this with the second line of the publisher's `minisign.pub`:
@@ -142,7 +160,7 @@ This one counts the events it receives, and after a kill asks each device of the
 
 IoF ships one plugin, `rollout-schedules`. It gives a flag's [percentage rollout](../design/percentage.md) ordered steps, each a percentage and a wait. It sets the first step when you start the schedule. It sets each next step once the step's wait is over and the share of its devices you named have confirmed the flag. A schedule can also pause when more devices than a limit you set have reverted the flag. The [design](../design/rollout-schedules.md) has the whole behaviour.
 
-It is off until an install admin installs, grants and enables it, under the name `rollout-schedules`; until then nothing about schedules appears in the web UI, the API or `iof`. Each release has the component, `iof-plugin-rollout-schedules-<version>.wasm`, and its checksum as release assets. To build it yourself:
+It is off until an install admin installs, grants and enables it, under the name `rollout-schedules`; until then nothing about schedules appears in the web UI, the API or `iof`. Each release has the component, `iof-plugin-rollout-schedules-<version>.wasm`, with its checksum and its signature as release assets, so a release signed with IoF's publisher key installs with `iof plugin install github:noahdgrant/iof@<version>`. To build it yourself:
 
 ```sh
 cd server/plugins
