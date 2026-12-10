@@ -3,7 +3,7 @@
 # to. Its tests run it against emulated GATT peers, with no phone, and through the
 # conformance suite against iof-server (IOF-82). Then its Android binding and example app,
 # built into an APK when ANDROID_HOME names an Android SDK, and always in CI, where the
-# Check job's runner has one.
+# Connectors (Java) job's runner has one.
 set -euo pipefail
 # shellcheck source=scripts/checks/lib.sh
 . scripts/checks/lib.sh

@@ -15,8 +15,7 @@
 # IOF_E2E_SCENARIO names one to run; unset or empty, all run. The tests that drop messages
 # run their cases side by side (scripts/end-to-end-lib.sh, which also names the settings).
 # They need a Zephyr workspace as the Zephyr package does. CI runs each scenario in a shard
-# of its own, in .github/workflows/check.yml, and the Check job does not run this part.
-# Anywhere else in CI, a missing workspace or broker fails. Exits 2 on an unknown scenario.
+# of its own, in .github/workflows/check.yml. Anywhere else in CI, a missing workspace or broker fails. Exits 2 on an unknown scenario.
 set -euo pipefail
 scenario=${IOF_E2E_SCENARIO:-}
 versions=()

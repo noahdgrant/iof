@@ -44,6 +44,8 @@ declare_part() {
   echo "A part added by a test" >"scripts/checks/$1/description"
   echo "$2" >"scripts/checks/$1/order"
   echo "Run it: scripts/check.sh $1" >"scripts/checks/$1/how-to-run.md"
+  # A CI job that runs whichever of the changed parts names it (scripts/check.sh --job).
+  echo docs >"scripts/checks/$1/job"
 }
 declare_part scratch 150
 commit scratch

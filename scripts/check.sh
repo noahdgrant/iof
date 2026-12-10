@@ -8,6 +8,10 @@
 #                                 scripts/changed-parts.sh prints for the working tree
 #                                 against the merge base with origin/main, or every part
 #                                 when that does not resolve (what ns runs)
+#   scripts/check.sh --job <job> [part...]
+#                                 run those of the parts named that the CI job <job> runs
+#                                 (scripts/checks/<part>/job), and none when it runs none
+#                                 of them: what that job runs with the changed parts
 #
 # A run writes all it prints to .check.log at the repository's root too, and says so first. A
 # line starting `check: ` says when each part starts and how it ends, and the last one how
@@ -49,6 +53,28 @@ if [ "${1:-}" = --changed ] && [ $# -eq 1 ]; then
   for part in $changed; do
     [ ! -f "scripts/checks/$part/run" ] || set -- "$@" "$part"
   done
+fi
+if [ "${1:-}" = --job ] && [ $# -ge 2 ]; then
+  job=$2
+  shift 2
+  if ! grep -qxF -- "$job" scripts/checks/*/job; then
+    echo "scripts/check.sh: no part names the job '$job' in its job file (scripts/checks/lib.sh)" >&2
+    exit 2
+  fi
+  named=("$@")
+  set --
+  for part in "${named[@]}"; do
+    if ! grep -qxF -- "$part" <<<"$declared"; then
+      echo "scripts/check.sh: no part '$part'; scripts/check.sh --list prints the parts" >&2
+      exit 2
+    fi
+    [ "$(cat "scripts/checks/$part/job" 2>/dev/null)" != "$job" ] || set -- "$@" "$part"
+  done
+  # Not every part, as no part named would run.
+  if [ $# -eq 0 ]; then
+    echo "check: no part of the $job job to run"
+    exit 0
+  fi
 fi
 skip=(${IOF_CHECK_SKIP:-})
 if [ ${#skip[@]} -gt 0 ] && [ -n "${CI:-}" ]; then

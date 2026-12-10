@@ -2,8 +2,7 @@
 # The tests of the server workspace against PostgreSQL: those of the server, the `iof` tool
 # and the client crate, the tests of several server copies among them. It starts PostgreSQL
 # in Docker and removes it after, unless IOF_TEST_POSTGRES names a server to use. CI runs it
-# in the PostgreSQL job in .github/workflows/check.yml, and the Check job does not run this
-# part. Anywhere else in CI, no Docker fails.
+# in the PostgreSQL job in .github/workflows/check.yml. Anywhere else in CI, no Docker fails.
 set -euo pipefail
 if [ -z "${IOF_TEST_POSTGRES:-}" ]; then
   if ! docker info >/dev/null 2>&1; then

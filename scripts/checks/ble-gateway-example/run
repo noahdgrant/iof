@@ -2,7 +2,7 @@
 # The BLE gateway connector, its own Cargo workspace on the same toolchain. Its test that
 # runs the conformance suite against it (IOF-82) needs no radio and no Docker. Its BlueZ
 # radio is a feature that needs libdbus, so that is built and linted when pkg-config finds
-# it, and always in CI, where the Check job installs it.
+# it, and always in CI, where the Connectors (Rust and Python) job installs it.
 set -euo pipefail
 (
   cd connectors/ble-gateway-example

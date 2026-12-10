@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The website (site/README.md): built into site/public, which .github/workflows/site.yml
 # deploys, and built again with the drafts, so a post is known good before it is published.
-# CI runs it in the Site job of that workflow, and the Check job does not run this part.
+# CI runs it in the Site job of that workflow.
 # Without the network to download its tools, a machine skips the build; CI fails.
 set -euo pipefail
 scripts/test-site-check.sh

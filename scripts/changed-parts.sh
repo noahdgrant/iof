@@ -15,10 +15,9 @@
 # files included, so a change not yet committed counts too: .nightshift/check runs the
 # parts it prints for the work in progress.
 #
-# With --outputs it prints instead the three step outputs CI's jobs are chosen by
+# With --outputs it prints instead the two step outputs CI's jobs are chosen by
 # (.github/workflows/changed-parts.yml), each a list separated by spaces: `parts`, the parts
-# above; `check`, those the Check job runs; and `jobs`, the other jobs that have a part to run,
-# as the parts' job files name them.
+# above, and `jobs`, the jobs that have a part to run, as the parts' job files name them.
 #
 # With --unlisted it prints instead, on stderr, each file of the working tree that no pattern
 # matches, untracked ones included, and where a pattern for it belongs. The docs part runs it.
@@ -27,7 +26,8 @@
 #   scripts/changed-parts.sh --unlisted
 #
 # Exits 0 when it prints the parts or --unlisted finds no file, 1 when --unlisted finds one,
-# and 2 when it cannot read the changes, or a part or a sample's check-paths is badly declared.
+# and 2 when it cannot read the changes, or a part or a sample's check-paths is badly declared,
+# or, with --outputs, a part to run names no job.
 set -euo pipefail
 checks="$(dirname "$0")/checks"
 # shellcheck source=scripts/checks/lib.sh
@@ -80,16 +80,17 @@ print_parts() {
     [ $# -eq 0 ] || printf '%s\n' "$@"
     return
   fi
-  local part job check="" jobs=""
+  local part job jobs=""
   for part; do
-    if [ -f "$checks/$part/job" ]; then
-      job="$(cat "$checks/$part/job")"
-      [[ " $jobs " == *" $job "* ]] || jobs+=" $job"
-    else
-      check+=" $part"
+    # No job would run it, so CI would pass without checking it.
+    if [ ! -f "$checks/$part/job" ]; then
+      echo "scripts/checks/$part: no job file, so no CI job runs it (scripts/checks/lib.sh)" >&2
+      exit 2
     fi
+    job="$(cat "$checks/$part/job")"
+    [[ " $jobs " == *" $job "* ]] || jobs+=" $job"
   done
-  printf 'parts=%s\ncheck=%s\njobs=%s\n' "$*" "${check# }" "${jobs# }"
+  printf 'parts=%s\njobs=%s\n' "$*" "${jobs# }"
 }
 every() { print_parts "${parts[@]}"; exit 0; }
 

@@ -2,7 +2,7 @@
 # The MQTT example connector, its own Cargo workspace on the same toolchain. Its test that
 # runs the conformance suite against it (IOF-82), and its test of its side of the broker,
 # start a Mosquitto broker in Docker, so they run when Docker is running and always in CI,
-# where the Check job has Docker.
+# where the Connectors (Rust and Python) job has Docker.
 set -euo pipefail
 (
   cd connectors/mqtt-example
