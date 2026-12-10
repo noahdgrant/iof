@@ -2,7 +2,7 @@
 
 > **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof/) and [designs](../design/) say what IoF does now.
 
-Date: 2026-12-02. Answers IOF-84 and IOF-123 for the [protocol design 1.1](../design/protocol/v1.1.md), section "LwM2M transport and reference connector". Code: [`research/spikes/lwm2m-queue-mode`](spikes/lwm2m-queue-mode/run.sh).
+Date: 2026-12-02. Answers IOF-84 and IOF-123 for the [protocol design 1.1](../design/protocol/v1.1.md), section "LwM2M transport and reference connector". The code it ran is not kept in the repository; it is in the history at commit `d022321`, under `research/spikes/lwm2m-queue-mode`.
 
 ## Question
 
@@ -18,7 +18,7 @@ Yes, on both versions, with three things the transport and connector must get ri
 - **Server**: Leshan 2.0.0-M18 with the object model added. It acts as the connector would: it holds the flag set until the client's first update, so the set reaches a client that has already slept, then writes it at every check-in until the report arrives. On 1.0 it observes resource 1 after registration.
 - **Matrix**: LwM2M 1.0 and 1.1, with the report sent at once (inside the listening window) and 6 s after the write (after the client stopped listening). The flag set is 2000 bytes, so it arrives in eight blocks.
 
-All four pass: the server gets the right report, and the client gets the delivery acknowledgement the design hands to `iof_core_report_delivered()` (the Send reply on 1.1, `LWM2M_OBSERVE_EVENT_NOTIFY_ACK` on 1.0). Run one case with `research/spikes/lwm2m-queue-mode/run.sh 1.0 6`.
+All four pass: the server gets the right report, and the client gets the delivery acknowledgement the design hands to `iof_core_report_delivered()` (the Send reply on 1.1, `LWM2M_OBSERVE_EVENT_NOTIFY_ACK` on 1.0).
 
 | Version | Report | Writes | Report by | Result |
 |---|---|---|---|---|

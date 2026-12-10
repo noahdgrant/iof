@@ -127,10 +127,9 @@ printf 'version: 9.0.0\n' >"$work/repo/firmware/managed_components/x/idf_compone
 check 'a manifest with no version, and downloaded components' pass '5 files agree'
 
 repo
-mkdir -p "$work/repo/research/spikes/s" "$work/repo/app/target/x"
-printf '[package]\nname = "s"\nversion = "9.0.0"\n' >"$work/repo/research/spikes/s/Cargo.toml"
+mkdir -p "$work/repo/app/target/x"
 printf '[package]\nname = "x"\nversion = "9.0.0"\n' >"$work/repo/app/target/x/Cargo.toml"
-check 'spikes and build output are not released' pass ''
+check 'build output is not released' pass ''
 
 python3 scripts/check-release-version.py >"$work/out" 2>&1 || { echo 'the repository:'; cat "$work/out"; failures=$((failures + 1)); }
 
