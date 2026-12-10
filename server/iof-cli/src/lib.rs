@@ -10,7 +10,7 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Access, Client, Condition, FieldTarget, Fields, FirmwareLimit, Limits, OnNoAnswer, Party,
-    PluginGrant, PluginHook, Scope, Setting, TeamLink,
+    PluginGrant, PluginHook, Scope, Setting, TeamLink, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -95,6 +95,9 @@ pub enum Noun {
     /// Install, grant, turn on and off and remove plugins, as an install admin
     #[command(subcommand)]
     Plugin(PluginVerb),
+    /// Trust the publishers whose signed plugins may be installed, as an install admin
+    #[command(subcommand)]
+    Publisher(PublisherVerb),
     /// Give a percentage rollout steps, and pause, resume and stop them (needs the rollout
     /// schedules plugin on)
     #[command(subcommand)]
@@ -619,16 +622,27 @@ pub enum PluginVerb {
     /// Show one plugin: its state and why it failed, grant, limits, settings and status
     #[command(after_help = "Example:\n  iof plugin show watch")]
     Show { name: String },
-    /// Install a plugin from its WebAssembly component file, off and granted nothing
+    /// Install a plugin from its WebAssembly component file or an https URL, off and
+    /// granted nothing
     #[command(
         after_help = "Example:\n  iof plugin install watch.wasm\n  iof plugin install watch.wasm \
-                      --as watch-beta\n\nThe plugin declares its name and the memory and the \
-                      time of a call it needs, and is installed under that name and held to \
-                      them. Give --as to install it under another name, and --memory or \
-                      --call-timeout to hold it to other limits."
+                      --as watch-beta\n  iof plugin install \
+                      https://example.com/iof-plugin-watch-1.2.0.wasm\n\nThe plugin declares its \
+                      name and the memory and the time of a call it needs, and is installed \
+                      under that name and held to them. Give --as to install it under another \
+                      name, and --memory or --call-timeout to hold it to other limits.\n\nThe \
+                      server downloads a URL, with its checksum at the URL plus .sha256 and its \
+                      publisher's signature at the URL plus .minisig. See `iof publisher`."
     )]
     Install {
-        file: PathBuf,
+        /// The component's file, or its https URL
+        component: String,
+        /// The publisher's .minisig file of a component file
+        #[arg(long, value_name = "FILE")]
+        signature: Option<PathBuf>,
+        /// Hold a URL to the component with this SHA-256
+        #[arg(long)]
+        sha256: Option<String>,
         /// Install it under this name, in place of the name the plugin declares
         #[arg(long = "as", value_name = "NAME")]
         name: Option<String>,
@@ -697,6 +711,35 @@ pub enum PluginVerb {
         /// The action's JSON, such as {"flag":"dark-mode"}
         #[arg(value_parser = json_object, default_value = "{}")]
         body: Value,
+    },
+}
+
+#[derive(Subcommand)]
+pub enum PublisherVerb {
+    /// List the trusted publishers, IoF's own first
+    #[command(after_help = "Example:\n  iof publisher list")]
+    List,
+    /// Trust a publisher by its minisign public key, once its fingerprint is confirmed
+    #[command(
+        after_help = "Example:\n  iof publisher add acme RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3\n\n\
+                      Run with no --fingerprint, it prints the key's fingerprint and changes \
+                      nothing. Check that with the publisher, then run it again with \
+                      --fingerprint. The key is the second line of the publisher's minisign.pub."
+    )]
+    Add {
+        name: String,
+        key: String,
+        /// The key's fingerprint, as you checked it with the publisher
+        #[arg(long)]
+        fingerprint: Option<String>,
+    },
+    /// Stop trusting a publisher. Its plugins stay installed, and are named
+    #[command(after_help = "Example:\n  iof publisher remove acme --yes")]
+    Remove {
+        name: String,
+        /// Confirm the removal
+        #[arg(long)]
+        yes: bool,
     },
 }
 
@@ -1329,23 +1372,98 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 Ok(None)
             }
         },
+        Noun::Publisher(verb) => match verb {
+            PublisherVerb::List => printed(client.publishers().await?),
+            PublisherVerb::Add {
+                name,
+                key,
+                fingerprint,
+            } => match fingerprint {
+                Some(fingerprint) => printed(client.add_publisher(name, key, fingerprint).await?),
+                None => {
+                    let fingerprint = publisher_fingerprint(key).ok_or_else(|| {
+                        Error::CannotRun(
+                            "the key is not a minisign public key: give the second line of the \
+                             publisher's minisign.pub"
+                                .to_owned(),
+                        )
+                    })?;
+                    Err(Error::CannotRun(format!(
+                        "nothing was changed. The key's fingerprint is {fingerprint}. Check it \
+                         with the publisher, then run this again with --fingerprint {fingerprint}"
+                    )))
+                }
+            },
+            PublisherVerb::Remove { name, yes } => {
+                confirmed(
+                    *yes,
+                    format!("stops trusting the publisher \"{name}\", whose plugins stay"),
+                )?;
+                printed(client.remove_publisher(name).await?)
+            }
+        },
         Noun::Plugin(verb) => match verb {
             PluginVerb::List => printed(client.plugins().await?),
             PluginVerb::Show { name } => printed(client.plugin(name).await?),
             PluginVerb::Install {
                 name,
-                file,
+                component,
+                signature,
+                sha256,
                 memory,
                 call_timeout,
             } => {
-                let component = std::fs::read(file).map_err(|error| {
-                    Error::CannotRun(format!("cannot read {}: {error}", file.display()))
-                })?;
-                printed(
-                    client
-                        .install_plugin(name.as_deref(), &component, *memory, *call_timeout)
-                        .await?,
-                )
+                let name = name.as_deref();
+                let unreadable =
+                    |file: &str, error| Error::CannotRun(format!("cannot read {file}: {error}"));
+                // `http` too, so that the server says why it refuses it.
+                if component.starts_with("https://") || component.starts_with("http://") {
+                    if signature.is_some() {
+                        return Err(Error::CannotRun(
+                            "--signature goes with a file: a URL's signature is the .minisig \
+                             file beside it"
+                                .to_owned(),
+                        ));
+                    }
+                    return printed(
+                        client
+                            .install_plugin_from(
+                                name,
+                                component,
+                                sha256.as_deref(),
+                                *memory,
+                                *call_timeout,
+                            )
+                            .await?,
+                    );
+                }
+                if sha256.is_some() {
+                    return Err(Error::CannotRun("--sha256 goes with a URL".to_owned()));
+                }
+                let bytes =
+                    std::fs::read(component).map_err(|error| unreadable(component, error))?;
+                match signature {
+                    Some(file) => {
+                        let signature = std::fs::read_to_string(file)
+                            .map_err(|error| unreadable(&file.display().to_string(), error))?;
+                        printed(
+                            client
+                                .install_signed_plugin(
+                                    name,
+                                    &bytes,
+                                    &signature,
+                                    *memory,
+                                    *call_timeout,
+                                )
+                                .await?,
+                        )
+                    }
+                    None => printed(
+                        client
+                            .install_plugin(name, &bytes, *memory, *call_timeout)
+                            .await?,
+                    ),
+                }
             }
             PluginVerb::Remove { name, yes } => {
                 confirmed(

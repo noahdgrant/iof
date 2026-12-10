@@ -4,6 +4,9 @@
 
 #[path = "support/provider.rs"]
 mod provider;
+#[allow(dead_code)]
+#[path = "support/source.rs"]
+mod source;
 #[path = "support/component.rs"]
 mod support;
 
@@ -54,6 +57,8 @@ struct Ui {
     alice: String,
     /// The pages are those of a server whose configuration has no `[webhooks]` table.
     webhooks_off: bool,
+    /// The certificate root of a local source the pages' server downloads from.
+    root: Option<Vec<u8>>,
 }
 
 impl Ui {
@@ -92,6 +97,7 @@ impl Ui {
             provider,
             alice,
             webhooks_off: false,
+            root: None,
         }
     }
 
@@ -143,6 +149,19 @@ impl Ui {
                     ..Default::default()
                 },
             );
+            let sign_in = match &self.root {
+                Some(root) => {
+                    let mut options = iof_server::plugins::Options::default();
+                    options.sources.roots = vec![root.clone()];
+                    let clock = self.clock.clone();
+                    sign_in.plugins(iof_server::plugins::Plugins::new(
+                        self.pool.clone(),
+                        Arc::new(move || clock.load(Ordering::SeqCst)),
+                        options,
+                    ))
+                }
+                None => sign_in,
+            };
             Arc::new(if self.webhooks_off {
                 sign_in.webhooks(None)
             } else {
@@ -1615,6 +1634,12 @@ impl UiAction {
     }
 }
 
+/// Publishers' keys, and the SHA-256 of the 32 key bytes of each.
+const ACME_KEY: &str = "RWQBAgMEBQYHCAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g";
+const ACME_FINGERPRINT: &str = "ae216c2ef5247a3782c135efa279a3e4cdc61094270f5d2be58c6204b7a612c9";
+const OTHER_KEY: &str = "RWQIBwYFBAMCASAfHh0cGxoZGBcWFRQTEhEQDw4NDAsKCQgHBgUEAwIB";
+const OTHER_FINGERPRINT: &str = "4d9dd9451ec30afdac127017bab76d26d74f06efcfa8f27755b8b31aa3bfe4a8";
+
 /// Whether the route changes the install and not a project, so only an install admin may
 /// call it and it is logged in the install's change log.
 fn of_the_install(route: &str) -> bool {
@@ -1622,6 +1647,7 @@ fn of_the_install(route: &str) -> bool {
         || route.ends_with("/install-admin")
         // A plugin's action is a project's, which its operators call.
         || (route.contains("/v1/plugins") && !route.contains("/actions/"))
+        || route.contains("/v1/publishers")
 }
 
 /// Every API route that changes something, with its UI action, or why it has none.
@@ -1656,6 +1682,28 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
             "POST /v1/plugins",
             Err("its form sends the file as multipart/form-data: see \
                  a_plugin_is_installed_from_its_file_after_a_review"),
+        ),
+        (
+            "POST /v1/publishers",
+            to(
+                "/ui/plugins",
+                CHANGE,
+                &[("action", "publisher-add")],
+                &[("name", "other"), ("key", OTHER_KEY)],
+                "add_publisher",
+                json!({"name": "other", "fingerprint": OTHER_FINGERPRINT}),
+            ),
+        ),
+        (
+            "DELETE /v1/publishers/{name}",
+            to(
+                "/ui/plugins",
+                CHANGE,
+                &[("action", "publisher-remove"), ("name", "acme")],
+                &[],
+                "remove_publisher",
+                json!({"name": "acme", "fingerprint": ACME_FINGERPRINT}),
+            ),
         ),
         (
             "DELETE /v1/plugins/{name}",
@@ -2206,6 +2254,7 @@ impl Ui {
         ui.api(Method::POST, "/v1/teams", Some(json!({"name": "radio"})))
             .await;
         ui.webhook("https://hooks.example/a").await;
+        ui.publisher("acme", ACME_KEY, ACME_FINGERPRINT).await;
         for (on, name) in [("device", "site"), ("flag", "ticket")] {
             ui.api(
                 Method::POST,
@@ -2301,6 +2350,24 @@ impl Ui {
             "call_timeout_ms": 60_000,
         });
         let request = Request::post("/v1/plugins")
+            .header(header::AUTHORIZATION, format!("Bearer {installer}"))
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body.to_string()))
+            .unwrap();
+        let router = api::router(self.pool.clone(), false, Arc::new(|| START), Vec::new());
+        let response = router.oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::CREATED);
+    }
+
+    /// Trusts a publisher, as an install admin's key would.
+    async fn publisher(&self, name: &str, key: &str, fingerprint: &str) {
+        let mut connection = self.pool.acquire().await.unwrap();
+        let (_, installer) = keys::create_install_admin(&mut connection, "truster", "test", START)
+            .await
+            .unwrap();
+        drop(connection);
+        let body = json!({"name": name, "key": key, "fingerprint": fingerprint});
+        let request = Request::post("/v1/publishers")
             .header(header::AUTHORIZATION, format!("Bearer {installer}"))
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(body.to_string()))
@@ -3762,6 +3829,17 @@ impl Ui {
 impl Ui {
     /// Posts the install form of `/ui/plugins` with these fields and this file.
     async fn upload(&self, cookie: &str, fields: &[(&str, &str)], file: &[u8]) -> Page {
+        self.upload_signed(cookie, fields, file, b"").await
+    }
+
+    /// As [`Ui::upload`], with this signature file; an input left alone sends none.
+    async fn upload_signed(
+        &self,
+        cookie: &str,
+        fields: &[(&str, &str)],
+        file: &[u8],
+        signature: &[u8],
+    ) -> Page {
         const BOUNDARY: &str = "an-unlikely-boundary";
         let mut body = Vec::new();
         for (name, value) in fields {
@@ -3776,6 +3854,12 @@ impl Ui {
         );
         body.extend_from_slice(part.as_bytes());
         body.extend_from_slice(file);
+        let part = format!(
+            "\r\n--{BOUNDARY}\r\nContent-Disposition: form-data; name=\"signature\"; \
+             filename=\"plugin.wasm.minisig\"\r\n\r\n"
+        );
+        body.extend_from_slice(part.as_bytes());
+        body.extend_from_slice(signature);
         body.extend_from_slice(format!("\r\n--{BOUNDARY}--\r\n").as_bytes());
         let request = Request::post("/ui/plugins")
             .header(header::COOKIE, cookie)
@@ -4074,6 +4158,117 @@ async fn a_plugin_is_installed_from_its_file_after_a_review() {
     let listed = ui.get("/ui/plugins", &[&cookie]).await;
     contains(&listed, "<a href=\"/ui/plugins/watch\">watch</a>");
     contains(&listed, "<td>off</td>");
+}
+
+#[tokio::test]
+async fn publishers_are_trusted_by_fingerprint_and_a_plugin_installs_from_a_url() {
+    let published = source::Source::start();
+    let acme = source::Publisher::new();
+    let probe = support::component("probe");
+    let signature = acme.sign(&probe, "probe", "1.0.0");
+    let url = published.publish("/probe.wasm", &probe, &signature);
+    let mut ui = Ui::new().await;
+    ui.root = Some(published.root.clone());
+    let (ada, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    ui.install_admin(ada).await;
+    let csrf = ui.csrf(&cookie).await;
+    let page = ui.get("/ui/plugins", &[&cookie]).await;
+    contains(&page, "No publisher is trusted yet.");
+
+    // The confirmation shows the key's fingerprint.
+    let review = ui
+        .post(
+            &cookie,
+            "/ui/change",
+            &[
+                ("csrf".to_owned(), csrf.clone()),
+                ("action".to_owned(), "publisher-add".to_owned()),
+                ("name".to_owned(), "acme".to_owned()),
+                ("key".to_owned(), acme.key.clone()),
+            ],
+        )
+        .await;
+    contains(&review, &acme.fingerprint);
+    let done = ui.post(&cookie, "/ui/change", &confirmation(&review)).await;
+    assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    contains(&ui.get("/ui/plugins", &[&cookie]).await, &acme.fingerprint);
+
+    let fields = [("csrf", csrf.as_str()), ("source", url.as_str())];
+    let review = ui.upload(&cookie, &fields, b"").await;
+    assert_eq!(review.status, StatusCode::OK, "{}", review.body);
+    contains(
+        &review,
+        &format!("Install the plugin under the name it declares from {url}, with"),
+    );
+    assert!(
+        published.asked().is_empty(),
+        "nothing is asked before Confirm"
+    );
+    let done = ui.post(&cookie, "/ui/change", &confirmation(&review)).await;
+    assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    let shown = ui.get("/ui/plugins/probe", &[&cookie]).await;
+    contains(
+        &shown,
+        &format!("Installed from {url}; signed by acme, version 1.0.0"),
+    );
+
+    // A signature file goes with a component file, and one given is checked.
+    let fields = [("csrf", csrf.as_str()), ("name", "again")];
+    let review = ui
+        .upload_signed(&cookie, &fields, &probe, signature.as_bytes())
+        .await;
+    // A browser sends a field's lines ending with two characters.
+    let confirmed: Vec<(String, String)> = confirmation(&review)
+        .into_iter()
+        .map(|(name, value)| (name, value.replace('\n', "\r\n")))
+        .collect();
+    let done = ui.post(&cookie, "/ui/change", &confirmed).await;
+    assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    let listed = ui.get("/ui/plugins", &[&cookie]).await;
+    contains(&listed, "<td>signed by acme, version 1.0.0</td>");
+
+    let fields = [("csrf", csrf.as_str()), ("name", "plain")];
+    let review = ui.upload(&cookie, &fields, &probe).await;
+    ui.post(&cookie, "/ui/change", &confirmation(&review)).await;
+    contains(
+        &ui.get("/ui/plugins/plain", &[&cookie]).await,
+        "Installed from a file; unsigned.",
+    );
+
+    for (fields, signature, file, words) in [
+        (
+            vec![("csrf", csrf.as_str()), ("source", url.as_str())],
+            "",
+            probe.as_slice(),
+            "give the plugin&#39;s file or its URL, not both",
+        ),
+        (
+            vec![("csrf", csrf.as_str()), ("source", url.as_str())],
+            "x",
+            b"".as_slice(),
+            "a signature file goes with a component file",
+        ),
+    ] {
+        let refused = ui
+            .upload_signed(&cookie, &fields, file, signature.as_bytes())
+            .await;
+        assert_eq!(refused.status, StatusCode::BAD_REQUEST);
+        contains(&refused, words);
+    }
+    let bad = ui
+        .post_change(&cookie, "action=publisher-add&name=x&key=nonsense")
+        .await;
+    contains(&bad, "second line of the publisher&#39;s minisign.pub");
+
+    let removed = ui
+        .post_change(&cookie, "action=publisher-remove&name=acme&confirmed=yes")
+        .await;
+    assert_eq!(removed.status, StatusCode::OK, "{}", removed.body);
+    contains(&removed, "still installed: again, probe.");
+    contains(
+        &ui.get("/ui/plugins/probe", &[&cookie]).await,
+        "whose key is no longer trusted",
+    );
 }
 
 #[tokio::test]

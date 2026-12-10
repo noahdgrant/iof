@@ -374,10 +374,11 @@ async fn the_configuration_file_installs_with_no_numbers_and_is_held_to_the_maxi
     std::fs::write(&file, component("example")).unwrap();
     let entry = |memory: Option<u64>| Configured {
         name: Some("watch".to_owned()),
-        file: file.clone(),
+        file: Some(file.clone()),
         memory_bytes: memory,
         call_timeout_ms: None,
         enabled: None,
+        ..Configured::default()
     };
 
     install.plugins.configure(&[entry(None)]).await.unwrap();
@@ -431,10 +432,11 @@ async fn a_configuration_entry_with_no_name_takes_the_name_the_plugin_declares()
     std::fs::write(&file, component("example")).unwrap();
     let entry = |name: Option<&str>| Configured {
         name: name.map(str::to_owned),
-        file: file.clone(),
+        file: Some(file.clone()),
         memory_bytes: None,
         call_timeout_ms: None,
         enabled: None,
+        ..Configured::default()
     };
 
     install.plugins.configure(&[entry(None)]).await.unwrap();

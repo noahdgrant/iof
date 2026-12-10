@@ -1,12 +1,14 @@
 """Plugins: an install admin installs one from its file, which declares what it needs, grants
 it, sets it, turns it on, sees what it says of itself and what its calls used, is refused an
-install over the install's maximum, and removes it."""
+install over the install's maximum, and removes it. They also install it from an https URL and
+from a file with its signature, are refused a bad signature, and stop trusting its publisher."""
 import subprocess
 
 import pytest
 from playwright.sync_api import expect
 
 from server import REPOSITORY
+from source import Publisher, Source
 
 
 @pytest.fixture(scope="session")
@@ -21,14 +23,96 @@ def component():
     return workspace / "target/wasm32-wasip2/release/iof_plugin_example.wasm"
 
 
-def test_plugins(ui, seeded, component, watch):
+def open_plugins(ui, server):
+    """Signs in as an install admin and goes to the Plugins page."""
     ui.sign_in()
-    page = ui.page
-    ada = next(person for person in seeded.api("GET", "/v1/people")["people"] if person["name"] == "Ada Admin")
-    seeded.api("PUT", f"/v1/people/{ada['id']}/install-admin", {"install_admin": True})
-    page.reload()
+    ada = next(person for person in server.api("GET", "/v1/people")["people"] if person["name"] == "Ada Admin")
+    server.api("PUT", f"/v1/people/{ada['id']}/install-admin", {"install_admin": True})
+    ui.page.reload()
     ui.visit("Plugins")
+
+
+@pytest.fixture
+def source(tmp_path, server):
+    """Publishes files with the certificate the server was told to trust."""
+    running = Source(tmp_path)
+    yield running
+    running.close()
+
+
+def test_plugins_from_a_url(ui, seeded, component, source, watch, tmp_path):
+    open_plugins(ui, seeded)
+    page = ui.page
+    main = page.get_by_role("main")
+    acme = Publisher()
+    page.get_by_label("publisher name").fill("acme")
+    page.get_by_label("publisher key").fill(acme.key)
+    page.get_by_role("button", name="Add").click()
+    ui.confirm("publisher-add", acme.fingerprint)
+
+    built = component.read_bytes()
+    signature = acme.sign(built, "example", "1.2.0")
+    url = source.publish("/example.wasm", built, signature)
+    page.get_by_label("URL").fill(url)
+    page.get_by_role("button", name="Review").click()
+    ui.confirm("url-install", f"from {url}, with the checksum and signature beside it")
+    ui.heading("Plugins")
+    expect(ui.row("example")).to_contain_text("signed by acme, version 1.2.0")
+    ui.shot("url-installed")
+    page.get_by_role("link", name="example", exact=True).click()
+    expect(main).to_contain_text(f"Installed from {url}; signed by acme, version 1.2.0, key {acme.fingerprint}.")
+    ui.shot("url-installed-plugin")
+
+    # A signature over other bytes is refused, with the reason.
+    bad = source.publish("/bad.wasm", built, acme.sign(b"other bytes", "example", "1.2.0"))
+    ui.visit("Plugins")
+    page.get_by_label("name", exact=True).fill("second")
+    page.get_by_label("URL").fill(bad)
+    page.get_by_role("button", name="Review").click()
+    watch.expect_refusal(f"{ui.server.url}/ui/change", 400)
+    ui.confirm("url-refused", bad)
+    ui.heading("Not done")
+    expect(main).to_contain_text("bad signature")
+    ui.shot("url-refused")
+
+    # A file can carry its signature.
+    signature_file = tmp_path / "example.wasm.minisig"
+    signature_file.write_text(signature)
+    ui.visit("Plugins")
+    page.get_by_label("name", exact=True).fill("signed")
+    page.get_by_label("component file").set_input_files(component)
+    page.get_by_label("signature file").set_input_files(signature_file)
+    page.get_by_role("button", name="Review").click()
+    ui.confirm("file-signed", "Install the plugin under the name signed")
+    ui.heading("Plugin signed")
+    expect(main).to_contain_text("Installed from a file; signed by acme, version 1.2.0")
+    ui.shot("file-signed-installed")
+
+    ui.visit("Plugins")
+    page.get_by_role("row").filter(has_text=acme.fingerprint).get_by_role("button", name="Remove").click()
+    ui.confirm("publisher-remove", "Stop trusting the publisher acme")
+    expect(main).to_contain_text("still installed: example, signed.")
+    ui.shot("publisher-removed")
+    ui.visit("Plugins")
+    expect(ui.row("example")).to_contain_text("whose key is no longer trusted")
+    ui.shot("untrusted")
+
+
+def test_plugins(ui, seeded, component, watch):
+    page = ui.page
+    open_plugins(ui, seeded)
     ui.shot("no-plugins")
+
+    # A publisher is trusted once its key's fingerprint is shown, and can be removed.
+    page.get_by_label("publisher name").fill("acme")
+    page.get_by_label("publisher key").fill("RWQBAgMEBQYHCAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g")
+    page.get_by_role("button", name="Add").click()
+    ui.confirm("publisher-add", "ae216c2ef5247a3782c135efa279a3e4cdc61094270f5d2be58c6204b7a612c9")
+    ui.shot("publisher-added")
+    page.get_by_role("row").filter(has_text="acme").get_by_role("button", name="Remove").click()
+    ui.confirm("publisher-remove", "Stop trusting the publisher acme")
+    expect(page.get_by_role("main")).to_contain_text("still installed: none.")
+    ui.visit("Plugins")
 
     # Installing takes no name and no numbers: the plugin declares both.
     page.get_by_label("component file").set_input_files(component)

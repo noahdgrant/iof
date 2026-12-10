@@ -72,6 +72,56 @@ enabled = true
 
 At each start the server installs it under the name the plugin declares, or under `name` when you add one, or takes up a new file or new limits. Add `memory_bytes` or `call_timeout_ms` to hold it to limits other than what it declares; leave them out and it returns to what it declares. Leave `enabled` out to turn it on and off yourself; a new plugin is then off. Removing the entry leaves the plugin installed.
 
+### Install from a URL
+
+The server can download the component itself, over `https`:
+
+```sh
+iof plugin install https://example.com/plugins/iof-plugin-watch-1.2.0.wasm
+```
+
+The web UI's Plugins page has a URL field for the same. The publisher puts two files beside the component, at its URL plus `.sha256` (as `sha256sum` writes it) and plus `.minisig` (its signature). The server installs it only if the checksum matches and a [publisher you trust](#publishers) signed it, and a refusal says which failed: unreachable, missing checksum, checksum mismatch, missing signature, untrusted key or bad signature. `--sha256` holds it to one component. A component or file larger than `max_body_bytes` is refused, and the download is bounded by the request timeout.
+
+In the configuration file, give `source` in place of `file`, and `sha256` if you want to pin it:
+
+```toml
+[[plugins]]
+source = "https://example.com/plugins/iof-plugin-watch-1.2.0.wasm"
+```
+
+The server downloads an entry's component when it first applies it and when you change the entry, and not at other starts. What a URL serves may change without the server noticing: change the entry's `source` or `sha256` to take it up. With no `name` in the entry, a component that declares another name is installed as a new plugin, with no grant, and the old one stays. An entry that can't be applied stops the server from starting, an unreachable source included.
+
+### Publishers
+
+A publisher is a [minisign](https://jedisct1.github.io/minisign/) key. A new install trusts IoF's own key, once a release carries it, and no other. To trust another, run this with the second line of the publisher's `minisign.pub`:
+
+```sh
+iof publisher add acme RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3
+```
+
+It prints the key's fingerprint and changes nothing. Check the fingerprint with the publisher, then run it again with `--fingerprint`. In the configuration file:
+
+```toml
+[[publishers]]
+name = "acme"
+key = "RWQf6LRCGA9i53mlYecO4IzT51TGPpvWucNSCh1CBM0QTaLn73Y7GFO3"
+fingerprint = "…"
+```
+
+`iof publisher remove acme --yes` stops trusting it. Its plugins stay installed, and on or off as they were; the answer names them, and they show as signed by a key that is no longer trusted. The removal outlasts the configuration file: an entry with that key is skipped until you add the key again with `iof` or the web UI.
+
+### Signing a plugin
+
+A publisher signs a component with minisign, naming the plugin as it declares itself and its version in the trusted comment:
+
+```sh
+sha256sum iof-plugin-watch-1.2.0.wasm > iof-plugin-watch-1.2.0.wasm.sha256
+minisign -S -s publisher.key -m iof-plugin-watch-1.2.0.wasm \
+  -x iof-plugin-watch-1.2.0.wasm.minisig -t "iof-plugin name:watch version:1.2.0"
+```
+
+A file you install yourself may be unsigned, and shows as unsigned. Give `--signature <file>` (a second field in the web UI, `signature` in a `[[plugins]]` entry) to have it checked; one given is never ignored. To refuse unsigned files too, set `require_plugin_signatures = true` at the top of the configuration file. It stops nothing already installed.
+
 ## 3. Grant, set and turn on
 
 ```sh

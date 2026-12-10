@@ -1133,10 +1133,11 @@ async fn the_configuration_file_installs_and_turns_plugins_on_and_off() {
     std::fs::write(&file, component("probe")).unwrap();
     let entry = |memory: u64, enabled: Option<bool>| Configured {
         name: Some("a".to_owned()),
-        file: file.clone(),
+        file: Some(file.clone()),
         memory_bytes: Some(memory),
         call_timeout_ms: Some(TIMEOUT),
         enabled,
+        ..Configured::default()
     };
 
     // Left out, a new plugin is off.
@@ -1193,7 +1194,7 @@ async fn the_configuration_file_installs_and_turns_plugins_on_and_off() {
     );
 
     let missing = Configured {
-        file: install.dir.path().join("no.wasm"),
+        file: Some(install.dir.path().join("no.wasm")),
         ..entry(MEMORY, None)
     };
     let said = install.plugins.configure(&[missing]).await.unwrap_err();

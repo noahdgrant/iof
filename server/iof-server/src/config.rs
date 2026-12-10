@@ -12,6 +12,7 @@ use std::time::Duration;
 use serde::Deserialize;
 
 use crate::keys::DEFAULT_PROJECT;
+use crate::plugins::publishers::Entry as Publisher;
 use crate::plugins::{Configured, Maximum};
 use crate::projects;
 use crate::roles::Role;
@@ -51,6 +52,11 @@ pub struct Config {
     pub decision_hooks_allow_http: bool,
     /// The plugins each `[[plugins]]` entry installs, or brings up to it, at each start.
     pub plugins: Vec<Configured>,
+    /// The publishers each `[[publishers]]` entry trusts.
+    pub publishers: Vec<Publisher>,
+    /// Whether a plugin installed from a file needs a signature too (IOF-310). `false`
+    /// when left out.
+    pub require_plugin_signatures: bool,
     /// The most memory and call time any plugin may be held to, from the
     /// `[plugin_maximum]` table. IoF sets none.
     pub plugin_maximum: Maximum,
@@ -211,6 +217,10 @@ struct File {
     plugins: Vec<Configured>,
     #[serde(default)]
     plugin_maximum: PluginMaximumTable,
+    #[serde(default)]
+    publishers: Vec<Publisher>,
+    #[serde(default)]
+    require_plugin_signatures: bool,
 }
 
 impl Config {
@@ -256,6 +266,11 @@ impl Config {
                 ));
             }
         }
+        for entry in &file.plugins {
+            entry
+                .check()
+                .map_err(|why| format!("{path}: a [[plugins]] entry: {why}"))?;
+        }
         let mut names = std::collections::BTreeSet::new();
         // An entry with no name is installed under the name its plugin declares, which is
         // known when the file is read.
@@ -296,6 +311,8 @@ impl Config {
             }),
             decision_hooks_allow_http: file.decision_hooks.allow_http,
             plugins: file.plugins,
+            publishers: file.publishers,
+            require_plugin_signatures: file.require_plugin_signatures,
             plugin_maximum: Maximum {
                 memory_bytes: file.plugin_maximum.memory_bytes.map(NonZeroU64::get),
                 call_timeout_ms: file.plugin_maximum.call_timeout_ms.map(NonZeroU64::get),

@@ -651,6 +651,14 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     let mut plugin = limits.clone();
     plugin["name"] = json!("p");
     plugin["component"] = json!(component);
+    let publisher = json!({
+        "name": "acme",
+        "key": "RWQBAgMEBQYHCAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g",
+        "fingerprint": "ae216c2ef5247a3782c135efa279a3e4cdc61094270f5d2be58c6204b7a612c9",
+    });
+    run("addPublisher", json!({"body": publisher})).await;
+    run("listPublishers", json!({})).await;
+    run("removePublisher", json!({"name": "acme"})).await;
     run("installPlugin", json!({"body": plugin})).await;
     run("listPlugins", json!({})).await;
     run("showPlugin", json!({"name": "p"})).await;

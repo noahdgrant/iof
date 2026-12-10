@@ -13,7 +13,9 @@ use axum::http::{HeaderMap, Method, StatusCode, Uri};
 use axum::response::Response;
 use serde_json::{Value, json};
 
-use super::{Session, Ui, escape, fields as custom, in_words, page, problem, see_other, segment};
+use super::{
+    Session, Ui, escape, fields as custom, in_words, items, page, problem, see_other, segment,
+};
 use crate::conditions::Condition;
 
 /// A form that posts `action`, with the hidden `fields`, the other `inputs` and a button.
@@ -737,22 +739,71 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
                     "/ui/plugins".to_owned(),
                 ),
             };
+            let mut body = json!({
+                "name": name,
+                "memory_bytes": limits.0,
+                "call_timeout_ms": limits.1,
+            });
+            let from = match (optional("component"), optional("source")) {
+                (Some(component), None) => {
+                    body["component"] = json!(component);
+                    body["signature"] = json!(optional("signature"));
+                    String::new()
+                }
+                (None, Some(source)) if optional("signature").is_none() => {
+                    body["source"] = json!(source);
+                    format!(" from {source}, with the checksum and signature beside it")
+                }
+                (None, Some(_)) => {
+                    return Err(
+                        "a signature file goes with a component file, not with a URL".to_owned(),
+                    );
+                }
+                _ => return Err("give the plugin's file or its URL, not both".to_owned()),
+            };
             planned(
                 Method::POST,
                 "/v1/plugins".to_owned(),
-                Some(json!({
-                    "name": name,
-                    "component": one("component"),
-                    "memory_bytes": limits.0,
-                    "call_timeout_ms": limits.1,
-                })),
+                Some(body),
                 format!(
-                    "Install the plugin {called}, held to {}. It is off and granted nothing \
-                     until you turn it on and grant it.",
+                    "Install the plugin {called}{from}, held to {}. It is off and granted \
+                     nothing until you turn it on and grant it.",
                     limits_words(limits)
                 ),
                 &back,
             )
+        }
+        "publisher-add" => {
+            let (name, key) = (required("name")?, one("key").trim());
+            let fingerprint = crate::plugins::source::fingerprint(key).ok_or_else(|| {
+                "give the second line of the publisher's minisign.pub as its key".to_owned()
+            })?;
+            planned(
+                Method::POST,
+                "/v1/publishers".to_owned(),
+                Some(json!({"name": name, "key": key, "fingerprint": fingerprint})),
+                format!(
+                    "Trust the publisher {name}, whose key has the fingerprint {fingerprint}. \
+                     Check it with the publisher before you confirm: a plugin it signs can then \
+                     be installed."
+                ),
+                "/ui/plugins",
+            )
+        }
+        "publisher-remove" => {
+            let name = required("name")?;
+            let mut removal = planned(
+                Method::DELETE,
+                format!("/v1/publishers/{}", segment(name)),
+                None,
+                format!(
+                    "Stop trusting the publisher {name}. The plugins it signed stay installed, \
+                     and on or off as they are."
+                ),
+                "/ui/plugins",
+            )?;
+            removal.shows = Some(publisher_removed);
+            Ok(removal)
         }
         "plugin-limits" => {
             let name = required("name")?;
@@ -939,6 +990,20 @@ fn not_of_this_server(session: &Session) -> Response {
         Some(session),
         "this form did not come from this server's page; go back and try again",
     )
+}
+
+/// Names the plugins a removed publisher signed, which stay installed.
+fn publisher_removed(session: &Session, answer: &Value) -> Response {
+    let signed: Vec<&str> = items(&answer["plugins"])
+        .filter_map(Value::as_str)
+        .collect();
+    let body = format!(
+        "<p>The publisher is no longer trusted. Plugins it signed, still installed: {}.</p>\
+         <p><a href=\"{}\">Back to plugins</a></p>",
+        escape(&named(&signed)),
+        session.href("/ui/plugins"),
+    );
+    page(StatusCode::OK, "Publisher removed", Some(session), &body)
 }
 
 /// The one page that shows a new key: IoF keeps only its fingerprint.

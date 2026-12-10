@@ -26,7 +26,9 @@ use crate::webhooks::{self, Registration};
 
 mod host;
 mod needs;
+pub mod publishers;
 mod sandbox;
+pub mod source;
 
 pub use needs::Needs;
 
@@ -211,6 +213,21 @@ pub struct Installed {
     pub settings: BTreeMap<String, String>,
     pub status: Vec<StatusLine>,
     pub installed_at: i64,
+    /// The URL it was downloaded from, or `None` for a file.
+    pub source: Option<String>,
+    /// The version its publisher signed.
+    pub version: Option<String>,
+    /// Who signed it, or `None` for an unsigned file.
+    pub signed_by: Option<SignedBy>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SignedBy {
+    /// The publisher's name, which a removed one keeps.
+    pub publisher: String,
+    pub fingerprint: String,
+    /// Whether the key is trusted now.
+    pub trusted: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -237,6 +254,10 @@ pub enum Error {
     TooLong(Duration, u64),
     Grant(String),
     Setting(String),
+    /// A component or a publisher the rules for sources and signatures turn away.
+    Refused(String),
+    NoPublisher(String),
+    PublisherInUse(String),
     Database(String),
 }
 
@@ -277,7 +298,11 @@ impl std::fmt::Display for Error {
                  ms, and this plugin's is {wanted} ms",
                 limit.as_millis()
             ),
-            Error::Grant(why) | Error::Setting(why) => f.write_str(why),
+            Error::Grant(why)
+            | Error::Setting(why)
+            | Error::Refused(why)
+            | Error::PublisherInUse(why) => f.write_str(why),
+            Error::NoPublisher(name) => write!(f, "no publisher is named \"{name}\""),
             Error::Database(message) => write!(f, "database error: {message}"),
         }
     }
@@ -318,6 +343,9 @@ struct Row {
     declared_call_timeout_ms: i64,
     peak_memory_bytes: i64,
     slowest_call_ms: i64,
+    source: Option<String>,
+    version: Option<String>,
+    publisher_key: Option<String>,
     enabled: bool,
     settings: String,
     grants: String,
@@ -330,7 +358,8 @@ struct Row {
 
 const ROWS: &str = "SELECT id, name, sha256, description, memory_bytes, call_timeout_ms,
     declared_memory_bytes, declared_call_timeout_ms, peak_memory_bytes, slowest_call_ms, enabled,
-    settings, grants, status, failure, failed_at, generation, installed_at FROM plugins";
+    settings, grants, status, failure, failed_at, generation, installed_at, source, version,
+    publisher_key FROM plugins";
 
 impl Row {
     fn grant(&self) -> Grant {
@@ -399,6 +428,13 @@ impl Row {
             declared,
             used,
             installed_at: self.installed_at,
+            source: self.source,
+            version: self.version,
+            signed_by: self.publisher_key.map(|key| SignedBy {
+                publisher: String::new(),
+                fingerprint: source::fingerprint(&key).unwrap_or_default(),
+                trusted: false,
+            }),
         }
     }
 }
@@ -431,6 +467,37 @@ pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Installed>, E
 
 pub async fn show(connection: &mut SqliteConnection, name: &str) -> Result<Installed, Error> {
     Ok(row(connection, name).await?.listed())
+}
+
+/// Names who signed each plugin, and says whether that key is trusted now.
+pub async fn name_signers(
+    connection: &mut SqliteConnection,
+    settings: &source::Settings,
+    installed: &mut [Installed],
+) -> Result<(), Error> {
+    let trusted = publishers::list(connection, settings).await?;
+    for signed in installed
+        .iter_mut()
+        .filter_map(|plugin| plugin.signed_by.as_mut())
+    {
+        if let Some(publisher) = trusted
+            .iter()
+            .find(|publisher| publisher.fingerprint == signed.fingerprint)
+        {
+            signed.publisher.clone_from(&publisher.name);
+            signed.trusted = true;
+        } else {
+            signed.publisher =
+                sqlx::query_scalar("SELECT name FROM publishers WHERE fingerprint = ?")
+                    .bind(&signed.fingerprint)
+                    .fetch_optional(&mut *connection)
+                    .await
+                    .map_err(database)?
+                    // A key IoF itself had in an earlier release has no row.
+                    .unwrap_or_else(|| source::IOF.to_owned());
+        }
+    }
+    Ok(())
 }
 
 /// The plugin with this ID as a caller of the operator API in `project`, or `None` when it
@@ -775,6 +842,8 @@ pub struct Inspected {
     needs: Needs,
     /// What the plugin is held to: its needs, or what an install admin gave instead.
     limits: Limits,
+    source: Option<String>,
+    signed: Option<source::Signed>,
 }
 
 impl Inspected {
@@ -784,8 +853,85 @@ impl Inspected {
     }
 }
 
+/// Where a component to be installed comes from.
+pub enum Offered {
+    /// Its bytes, and its `.minisig` file when it has one.
+    File {
+        component: Vec<u8>,
+        signature: Option<String>,
+    },
+    /// An `https` URL, with its `.sha256` and `.minisig` files beside it.
+    Url(String),
+}
+
 fn fingerprint(component: &[u8]) -> String {
     hex::encode(Sha256::digest(component))
+}
+
+/// Whether a file install needs a publisher's signature.
+async fn requires_signatures(connection: &mut SqliteConnection) -> Result<bool, Error> {
+    sqlx::query_scalar("SELECT require_signatures FROM plugin_maximum WHERE id = 1")
+        .fetch_one(connection)
+        .await
+        .map_err(database)
+}
+
+/// Refuses what stopped being allowed between the checks of a component and its install.
+async fn still_allowed(
+    connection: &mut SqliteConnection,
+    inspected: &Inspected,
+) -> Result<(), Error> {
+    match &inspected.signed {
+        Some(signed) => {
+            let print = source::fingerprint(&signed.key).unwrap_or_default();
+            if publishers::removed(connection, &print).await? {
+                return Err(Error::Refused(format!(
+                    "untrusted key: the publisher with the fingerprint {print} was just removed"
+                )));
+            }
+        }
+        None if requires_signatures(connection).await? => {
+            return Err(Error::Refused(UNSIGNED.to_owned()));
+        }
+        None => {}
+    }
+    Ok(())
+}
+
+const UNSIGNED: &str = "missing signature: this install requires a publisher's signature, \
+                        also for a file (require_plugin_signatures)";
+
+/// The component's origin as the install's change log has it.
+fn origin(inspected: &Inspected, detail: &mut Value) {
+    if let Some(source) = &inspected.source {
+        detail["source"] = json!(source);
+    }
+    if let Some(signed) = &inspected.signed {
+        detail["version"] = json!(signed.version);
+        detail["publisher_fingerprint"] = json!(source::fingerprint(&signed.key));
+    }
+}
+
+/// Writes where a plugin's component came from and who signed it.
+async fn keep_origin(
+    connection: &mut SqliteConnection,
+    name: &str,
+    inspected: &Inspected,
+) -> Result<(), Error> {
+    let signed = inspected.signed.as_ref();
+    sqlx::query(
+        "UPDATE plugins SET source = ?, version = ?, publisher_key = ?, signature = ?
+         WHERE name = ?",
+    )
+    .bind(&inspected.source)
+    .bind(signed.map(|signed| &signed.version))
+    .bind(signed.map(|signed| &signed.key))
+    .bind(signed.map(|signed| &signed.signature))
+    .bind(name)
+    .execute(connection)
+    .await
+    .map_err(database)?;
+    Ok(())
 }
 
 /// Installs a plugin, off and granted nothing.
@@ -810,6 +956,7 @@ pub(crate) async fn install(
             sha256,
         });
     }
+    still_allowed(connection, inspected).await?;
     let limits = inspected.limits;
     let (memory, timeout) = checked_limits(limits)?;
     let (declared_memory, declared_timeout) = checked_limits(Limits {
@@ -833,7 +980,8 @@ pub(crate) async fn install(
     .execute(&mut *connection)
     .await
     .map_err(database)?;
-    let detail = json!({
+    keep_origin(connection, name, inspected).await?;
+    let mut detail = json!({
         "name": name,
         "declared_name": inspected.declared_name,
         "sha256": inspected.sha256,
@@ -841,6 +989,7 @@ pub(crate) async fn install(
         "call_timeout_ms": limits.call_timeout_ms,
         "declared": inspected.needs,
     });
+    origin(inspected, &mut detail);
     log_install(connection, actor, "install_plugin", detail, now).await?;
     show(connection, name).await
 }
@@ -1052,6 +1201,7 @@ async fn replace(
     inspected: &Inspected,
     now: i64,
 ) -> Result<(), Error> {
+    still_allowed(connection, inspected).await?;
     let before = row(connection, name).await?;
     let mut settings = before.settings();
     settings.retain(|setting, _| {
@@ -1079,18 +1229,31 @@ async fn replace(
     .await
     .map_err(database)?;
     restart(connection, before.id).await?;
-    let detail = json!({"name": name, "sha256": inspected.sha256, "declared": inspected.needs});
+    keep_origin(connection, name, inspected).await?;
+    let mut detail = json!({"name": name, "sha256": inspected.sha256, "declared": inspected.needs});
+    origin(inspected, &mut detail);
     log_install(connection, actor, "update_plugin", detail, now).await
 }
 
 /// A `[[plugins]]` entry of the configuration file.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Configured {
     /// What the plugin is installed under, when it is not the name the plugin declares.
     #[serde(default)]
     pub name: Option<String>,
-    pub file: PathBuf,
+    /// The component's file; an entry has this or `source`.
+    #[serde(default)]
+    pub file: Option<PathBuf>,
+    /// The `https` URL the component is downloaded from.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// Holds what `source` serves to this component.
+    #[serde(default)]
+    pub sha256: Option<String>,
+    /// The `.minisig` file of `file`.
+    #[serde(default)]
+    pub signature: Option<PathBuf>,
     /// In place of what the plugin declares, when given.
     #[serde(default)]
     pub memory_bytes: Option<u64>,
@@ -1101,7 +1264,63 @@ pub struct Configured {
     pub enabled: Option<bool>,
 }
 
+impl Configured {
+    /// Refuses an entry that does not say one thing to install.
+    pub fn check(&self) -> Result<(), String> {
+        match (&self.file, &self.source) {
+            (Some(_), Some(_)) => Err("it has both file and source: choose one".to_owned()),
+            (None, None) => Err("it has neither file nor source".to_owned()),
+            (Some(_), None) if self.sha256.is_some() => {
+                Err("sha256 goes with source, not with file".to_owned())
+            }
+            (None, Some(_)) if self.signature.is_some() => Err(
+                "signature goes with file: a source's is the .minisig file beside it".to_owned(),
+            ),
+            _ => Ok(()),
+        }
+    }
+}
+
+/// What one entry names now, read from its files.
+struct Named {
+    /// What is kept to see whether the entry has changed since.
+    applied: String,
+    /// The component and signature of a `file` entry.
+    file: Option<(Vec<u8>, Option<String>)>,
+}
+
 // Running them.
+
+/// Reads the files an entry names.
+fn read_entry(entry: &Configured) -> Result<Named, String> {
+    let read = |path: &PathBuf| {
+        std::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))
+    };
+    let Some(file) = &entry.file else {
+        let applied = json!({"source": entry.source, "sha256": entry.sha256, "name": entry.name});
+        return Ok(Named {
+            applied: applied.to_string(),
+            file: None,
+        });
+    };
+    let component = read(file)?;
+    let signature = entry
+        .signature
+        .as_ref()
+        .map(|path| {
+            String::from_utf8(read(path)?)
+                .map_err(|_| format!("{} is not a minisign signature", path.display()))
+        })
+        .transpose()?;
+    let applied = json!({
+        "file": fingerprint(&component),
+        "signature": signature.as_ref().map(|text| fingerprint(text.as_bytes())),
+    });
+    Ok(Named {
+        applied: applied.to_string(),
+        file: Some((component, signature)),
+    })
+}
 
 /// What a plugin's operations are served with, as the server's operator API is.
 #[derive(Clone)]
@@ -1110,6 +1329,8 @@ pub struct Options {
     pub mapped_roles: Vec<(String, Role)>,
     pub webhooks: Option<Registration>,
     pub decision_hooks: decision_hooks::Settings,
+    /// How a component is downloaded and whom IoF itself trusts.
+    pub sources: source::Settings,
 }
 
 impl Default for Options {
@@ -1119,6 +1340,7 @@ impl Default for Options {
             mapped_roles: Vec::new(),
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
+            sources: source::Settings::default(),
         }
     }
 }
@@ -1180,6 +1402,71 @@ impl Plugins {
         // Each use is one call on the map, so a panic leaves it whole.
         let mut turns = self.0.turns.lock().unwrap_or_else(PoisonError::into_inner);
         turns.entry(id).or_default().clone()
+    }
+
+    /// How sources are read.
+    pub(crate) fn sources(&self) -> &source::Settings {
+        &self.0.options.sources
+    }
+
+    /// Gets what is offered and checks its checksum and signature, then reads and compiles
+    /// it as [`Plugins::inspect`] does. `sha256` holds it to a known component. Nothing is
+    /// read from the component before the checks pass.
+    pub async fn take(
+        &self,
+        offered: Offered,
+        sha256: Option<&str>,
+        overrides: Overrides,
+    ) -> Result<Inspected, Error> {
+        let (url, component, signature) = match offered {
+            Offered::File {
+                component,
+                signature,
+            } => (None, component, signature),
+            Offered::Url(url) => {
+                let downloaded = source::download(self.sources(), &url, sha256)
+                    .await
+                    .map_err(|why| Error::Refused(format!("{}: {why}", shown(&url, LONGEST))))?;
+                (Some(url), downloaded.component, Some(downloaded.signature))
+            }
+        };
+        let from = url
+            .as_deref()
+            .map_or_else(|| "the file".to_owned(), |url| shown(url, LONGEST));
+        let refused = |why: String| Error::Refused(format!("{from}: {why}"));
+        if let (None, Some(wanted)) = (&url, sha256) {
+            source::check_sum(&fingerprint(&component), wanted).map_err(refused)?;
+        }
+        let signed = {
+            let mut connection = self.pool().acquire().await.map_err(database)?;
+            match &signature {
+                Some(signature) => {
+                    let keys: Vec<String> = publishers::list(&mut connection, self.sources())
+                        .await?
+                        .into_iter()
+                        .map(|publisher| publisher.key)
+                        .collect();
+                    Some(source::verify(&component, signature, &keys).map_err(refused)?)
+                }
+                None if requires_signatures(&mut connection).await? => {
+                    return Err(refused(UNSIGNED.to_owned()));
+                }
+                None => None,
+            }
+        };
+        let mut inspected = self.inspect(component, overrides).await?;
+        if let Some(signed) = &signed
+            && signed.name != inspected.declared_name
+        {
+            return Err(refused(format!(
+                "bad signature: it is for the plugin \"{}\", and the component declares \"{}\"",
+                shown(&signed.name, 100),
+                inspected.declared_name
+            )));
+        }
+        inspected.source = url;
+        inspected.signed = signed;
+        Ok(inspected)
     }
 
     /// Reads what a component declares it needs, compiles it and asks it what it is, with
@@ -1283,78 +1570,112 @@ impl Plugins {
             declared_name,
             needs,
             limits,
+            source: None,
+            signed: None,
         })
     }
 
-    /// Installs the plugins the configuration file names, or brings them up to it.
+    /// Installs the plugins the configuration file names, or brings them up to it. A
+    /// source is contacted only for an entry that names something not yet applied.
     pub async fn configure(&self, configured: &[Configured]) -> Result<(), String> {
         let mut seen = HashSet::new();
         for entry in configured {
             let of_file = |why: &dyn std::fmt::Display| match &entry.name {
                 Some(name) => format!("the plugin \"{name}\": {why}"),
-                None => format!("the plugin in {}: {why}", entry.file.display()),
-            };
-            let component = std::fs::read(&entry.file).map_err(|error| {
-                of_file(&format!("cannot read {}: {error}", entry.file.display()))
-            })?;
-            let name = match &entry.name {
-                Some(name) => name.clone(),
                 None => {
-                    needs::declared(&component)
-                        .map_err(|why| of_file(&why))?
-                        .ok_or_else(|| {
-                            of_file(&format!(
-                                "it declares no name and no needs. {}",
-                                needs::HOW_TO
-                            ))
-                        })?
-                        .name
+                    let named = entry.file.as_ref().map_or_else(
+                        || entry.source.clone().unwrap_or_default(),
+                        |file| file.display().to_string(),
+                    );
+                    format!("the plugin in {named}: {why}")
                 }
             };
-            if !seen.insert(name.clone()) {
-                return Err(of_file(&format!(
-                    "it is installed under \"{name}\", which another [[plugins]] entry \
-                     has. Give one a name of its own"
-                )));
-            }
-            let name = &name;
-            let of_entry = |why: &dyn std::fmt::Display| format!("the plugin \"{name}\": {why}");
+            entry.check().map_err(|why| of_file(&why))?;
+            let named = read_entry(entry).map_err(|why| of_file(&why))?;
+            let installed = self
+                .installed_by(entry, &named)
+                .await
+                .map_err(|why| of_file(&why))?;
             let overrides = Overrides {
                 memory_bytes: entry.memory_bytes,
                 call_timeout_ms: entry.call_timeout_ms,
             };
-            let installed = {
-                let mut connection = self.pool().acquire().await.map_err(|e| of_entry(&e))?;
-                match show(&mut connection, name).await {
-                    Ok(installed) => Some(installed),
-                    Err(Error::NotFound(_)) => None,
-                    Err(error) => return Err(of_entry(&error)),
-                }
+            // Whether the entry's component is to be taken up.
+            let changed = match &installed {
+                None => true,
+                Some((plugin, applied)) => match (applied, &named.file) {
+                    (Some(applied), _) if *applied == named.applied => false,
+                    // Installed before its entry was recorded, or by another way.
+                    (None, Some((component, None))) => plugin.sha256 != fingerprint(component),
+                    (_, Some((component, signature))) => {
+                        signature.is_some() || plugin.sha256 != fingerprint(component)
+                    }
+                    (_, None) => {
+                        plugin.source != entry.source
+                            || entry
+                                .sha256
+                                .as_ref()
+                                .is_some_and(|wanted| !wanted.eq_ignore_ascii_case(&plugin.sha256))
+                    }
+                },
             };
-            let changed = installed
-                .as_ref()
-                .is_none_or(|installed| installed.sha256 != fingerprint(&component));
-            let inspected = match changed {
-                true => Some(
-                    self.inspect(component, overrides)
+            let inspected = if changed {
+                let offered = match named.file {
+                    Some((component, signature)) => Offered::File {
+                        component,
+                        signature,
+                    },
+                    None => Offered::Url(entry.source.clone().unwrap_or_default()),
+                };
+                Some(
+                    self.take(offered, entry.sha256.as_deref(), overrides)
                         .await
-                        .map_err(|error| of_entry(&error))?,
-                ),
-                false => None,
+                        .map_err(|error| of_file(&error))?,
+                )
+            } else {
+                None
             };
+            // A component that is taken up brings its own name, so that one of another
+            // name never gets the grant of the plugin the entry installed before.
+            let name = match (&entry.name, &inspected, &installed) {
+                (Some(name), ..) => name.clone(),
+                (None, Some(inspected), _) => inspected.declared_name.clone(),
+                (None, None, Some((plugin, _))) => plugin.name.clone(),
+                // An entry that nothing is installed by is always taken up.
+                (None, None, None) => return Err(of_file(&"it names nothing to install")),
+            };
+            if !seen.insert(name.clone()) {
+                return Err(of_file(&format!(
+                    "it is installed under \"{name}\", which another [[plugins]] entry has. \
+                     Give one a name of its own"
+                )));
+            }
+            let name = &name;
+            let of_entry = |why: &dyn std::fmt::Display| format!("the plugin \"{name}\": {why}");
             let now = (self.clock())();
             let timeout = self.options().decision_hooks.request_timeout;
             let applied: Result<(), Error> = async {
                 let mut transaction = self.pool().begin().await.map_err(database)?;
-                match (&installed, &inspected) {
-                    (None, Some(inspected)) => {
-                        install(&mut transaction, CONFIGURATION, name, inspected, now).await?;
+                if let Some(inspected) = &inspected {
+                    match show(&mut transaction, name).await {
+                        Ok(_) => {
+                            replace(&mut transaction, CONFIGURATION, name, inspected, now).await?;
+                        }
+                        Err(Error::NotFound(_)) => {
+                            install(&mut transaction, CONFIGURATION, name, inspected, now).await?;
+                        }
+                        Err(error) => return Err(error),
                     }
-                    (Some(_), Some(inspected)) => {
-                        replace(&mut transaction, CONFIGURATION, name, inspected, now).await?;
-                    }
-                    _ => {}
                 }
+                sqlx::query(
+                    "INSERT INTO plugin_entries (name, applied) VALUES (?, ?)
+                     ON CONFLICT (name) DO UPDATE SET applied = excluded.applied",
+                )
+                .bind(name)
+                .bind(&named.applied)
+                .execute(&mut *transaction)
+                .await
+                .map_err(database)?;
                 let current = show(&mut transaction, name).await?;
                 let wanted = overrides.over(current.declared);
                 if (current.memory_bytes, current.call_timeout_ms)
@@ -1382,6 +1703,119 @@ impl Plugins {
             applied.map_err(|error| of_entry(&error))?;
         }
         Ok(())
+    }
+
+    /// The plugin an entry is about, if one is installed, with what the entry last applied
+    /// to it.
+    async fn installed_by(
+        &self,
+        entry: &Configured,
+        named: &Named,
+    ) -> Result<Option<(Installed, Option<String>)>, String> {
+        let mut connection = self.pool().acquire().await.map_err(|e| e.to_string())?;
+        let name = match (&entry.name, &named.file) {
+            (Some(name), _) => Some(name.clone()),
+            (None, Some((component, _))) => Some(
+                needs::declared(component)?
+                    .ok_or_else(|| format!("it declares no name and no needs. {}", needs::HOW_TO))?
+                    .name,
+            ),
+            // The name is inside a component that is not to be downloaded again, so the
+            // plugin is found by what the entry applied, or by where it came from.
+            // An entry that has changed, such as one that now pins the checksum it holds,
+            // is still about what came from its source, unless an entry with a name has it.
+            // The newest such plugin is the one it installed last.
+            (None, None) => sqlx::query_scalar(
+                "SELECT plugins.name FROM plugins LEFT JOIN plugin_entries USING (name)
+                 WHERE applied = ?1 OR (source = ?2 AND json_extract(applied, '$.name') IS NULL)
+                 ORDER BY applied IS ?1 DESC, id DESC LIMIT 1",
+            )
+            .bind(&named.applied)
+            .bind(&entry.source)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(|e| e.to_string())?,
+        };
+        let Some(name) = name else { return Ok(None) };
+        let plugin = match show(&mut connection, &name).await {
+            Ok(plugin) => plugin,
+            Err(Error::NotFound(_)) => return Ok(None),
+            Err(error) => return Err(error.to_string()),
+        };
+        let applied: Option<String> =
+            sqlx::query_scalar("SELECT applied FROM plugin_entries WHERE name = ?")
+                .bind(&name)
+                .fetch_optional(&mut *connection)
+                .await
+                .map_err(|e| e.to_string())?;
+        Ok(Some((plugin, applied)))
+    }
+
+    /// Applies the `[[publishers]]` entries. A key an install admin removed stays removed.
+    pub async fn trust(&self, entries: &[publishers::Entry]) -> Result<(), String> {
+        for entry in entries {
+            let of_entry =
+                |why: &dyn std::fmt::Display| format!("the publisher \"{}\": {why}", entry.name);
+            let mut transaction = self.pool().begin().await.map_err(|e| of_entry(&e))?;
+            let said = entry.fingerprint.to_ascii_lowercase();
+            if source::fingerprint(&entry.key) == Some(said.clone()) {
+                if publishers::removed(&mut transaction, &said)
+                    .await
+                    .map_err(|e| of_entry(&e))?
+                {
+                    eprintln!(
+                        "iof-server: the [[publishers]] entry \"{}\" is skipped: an install \
+                         admin removed its key",
+                        entry.name
+                    );
+                    continue;
+                }
+                let trusted = publishers::list(&mut transaction, self.sources())
+                    .await
+                    .map_err(|e| of_entry(&e))?;
+                if trusted.iter().any(|has| has.fingerprint == said) {
+                    continue;
+                }
+            }
+            publishers::add(
+                &mut transaction,
+                self.sources(),
+                CONFIGURATION,
+                entry,
+                (self.clock())(),
+            )
+            .await
+            .map_err(|e| of_entry(&e))?;
+            transaction.commit().await.map_err(|e| of_entry(&e))?;
+        }
+        Ok(())
+    }
+
+    /// Sets whether a file install needs a signature, as the configuration file says. What
+    /// is installed stays.
+    pub async fn require_signatures(&self, wanted: bool) -> Result<(), String> {
+        let applied: Result<(), Error> = async {
+            let mut transaction = self.pool().begin().await.map_err(database)?;
+            if requires_signatures(&mut transaction).await? == wanted {
+                return Ok(());
+            }
+            sqlx::query("UPDATE plugin_maximum SET require_signatures = ? WHERE id = 1")
+                .bind(wanted)
+                .execute(&mut *transaction)
+                .await
+                .map_err(database)?;
+            log_install(
+                &mut transaction,
+                CONFIGURATION,
+                "set_require_plugin_signatures",
+                json!({"require_plugin_signatures": wanted}),
+                (self.clock())(),
+            )
+            .await?;
+            transaction.commit().await.map_err(database)
+        }
+        .await;
+        applied.map_err(|error| error.to_string())
     }
 
     /// The plugin's compiled component, compiling it the first time.

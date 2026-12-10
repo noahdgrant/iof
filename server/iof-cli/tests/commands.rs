@@ -11,6 +11,9 @@ use sqlx::SqlitePool;
 #[path = "../../iof-server/tests/support/component.rs"]
 mod support;
 use support::component;
+#[allow(dead_code)]
+#[path = "../../iof-server/tests/support/source.rs"]
+mod source;
 
 use iof_server::roles::{Access, Role};
 use iof_server::{api, database, keys};
@@ -69,6 +72,23 @@ impl Server {
             runtime,
             pool,
         }
+    }
+
+    /// Serves the API anew from a plugin host that trusts `published`'s certificate.
+    fn reach(&mut self, published: &source::Source) {
+        let mut options = iof_server::plugins::Options::default();
+        options.sources.roots = vec![published.root.clone()];
+        options.sources.iof_key = None;
+        let listener = self
+            .runtime
+            .block_on(tokio::net::TcpListener::bind("127.0.0.1:0"))
+            .unwrap();
+        self.url = format!("http://{}", listener.local_addr().unwrap());
+        let plugins =
+            iof_server::plugins::Plugins::new(self.pool.clone(), Arc::new(|| NOW), options);
+        let router = api::router_hosting(&plugins);
+        self.runtime
+            .spawn(async move { axum::serve(listener, router).await });
     }
 
     /// Runs `iof` with this server and alice's key in its environment.
@@ -1817,5 +1837,101 @@ fn the_name_the_tool_looks_for_is_the_one_the_server_documents() {
     assert_eq!(
         iof_client::ROLLOUT_SCHEDULES,
         iof_server::plugins::ROLLOUT_SCHEDULES
+    );
+}
+
+/// The server downloads from a local HTTPS source, whose certificate it is given as a root.
+#[test]
+fn plugin_commands_install_from_a_url_and_trust_publishers_by_fingerprint() {
+    let published = source::Source::start();
+    let acme = source::Publisher::new();
+    let mut server = Server::start();
+    server.reach(&published);
+    let admin = server.install_admin();
+    let run = |args: &[&str]| server.as_key(&admin, None, args);
+    let probe = component("probe");
+    let url = published.publish("/probe.wasm", &probe, &acme.sign(&probe, "probe", "1.0.0"));
+
+    let refused = run(&["plugin", "install", &url]);
+    assert_eq!(refused.status.code(), Some(1));
+    assert!(
+        stderr(&refused).contains("untrusted key"),
+        "{}",
+        stderr(&refused)
+    );
+
+    // Without the fingerprint it is printed, and nothing is changed.
+    let unseen = run(&["publisher", "add", "acme", &acme.key]);
+    assert_eq!(unseen.status.code(), Some(2));
+    assert!(
+        stderr(&unseen).contains(&format!("--fingerprint {}", acme.fingerprint)),
+        "{}",
+        stderr(&unseen)
+    );
+    assert_eq!(
+        answer(run(&["publisher", "list"])),
+        json!({"publishers": []})
+    );
+    let nonsense = run(&["publisher", "add", "acme", "nonsense"]);
+    assert!(stderr(&nonsense).contains("not a minisign public key"));
+
+    answer(run(&[
+        "publisher",
+        "add",
+        "acme",
+        &acme.key,
+        "--fingerprint",
+        &acme.fingerprint,
+    ]));
+    let sum = source::sha256(&probe);
+    let made = answer(run(&["plugin", "install", &url, "--sha256", &sum]));
+    assert_eq!(
+        (&made["name"], &made["source"], &made["version"]),
+        (&json!("probe"), &json!(url), &json!("1.0.0"))
+    );
+    assert_eq!(made["signed_by"]["publisher"], "acme");
+
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("probe.wasm");
+    let signature = dir.path().join("probe.wasm.minisig");
+    std::fs::write(&file, &probe).unwrap();
+    std::fs::write(&signature, acme.sign(&probe, "probe", "1.0.0")).unwrap();
+    let (file, signature) = (file.to_str().unwrap(), signature.to_str().unwrap());
+    let made = answer(run(&[
+        "plugin",
+        "install",
+        file,
+        "--signature",
+        signature,
+        "--as",
+        "signed",
+    ]));
+    assert_eq!(made["signed_by"]["fingerprint"], acme.fingerprint);
+
+    for (args, sentence) in [
+        (
+            vec!["plugin", "install", &url, "--signature", signature],
+            "--signature goes with a file",
+        ),
+        (
+            vec!["plugin", "install", file, "--sha256", &sum],
+            "--sha256 goes with a URL",
+        ),
+        (
+            vec!["plugin", "install", file, "--signature", "/no.minisig"],
+            "cannot read /no.minisig",
+        ),
+        (
+            vec!["publisher", "remove", "acme"],
+            "run it again with --yes",
+        ),
+    ] {
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert!(stderr(&output).contains(sentence), "{}", stderr(&output));
+    }
+    assert_eq!(
+        answer(run(&["publisher", "remove", "acme", "--yes"])),
+        json!({"plugins": ["probe", "signed"]})
     );
 }

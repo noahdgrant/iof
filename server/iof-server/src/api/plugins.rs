@@ -8,18 +8,21 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{DefaultBodyLimit, Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::routing::{get, post, put};
+use axum::routing::{delete, get, post, put};
 use axum::{Json, Router};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{Sqlite, Transaction};
+use sqlx::{Sqlite, SqliteConnection, Transaction};
 
 use super::hooks::{Needs, Reach};
 use super::{Answer, Api, Body, Error, allowed, group_exists, may_change, no_content};
 use crate::keys::Caller;
-use crate::plugins::{self, Access, Actor, Grant, Overrides, State as PluginState};
+use crate::plugins::publishers::{self, Entry};
+use crate::plugins::{
+    self, Access, Actor, Grant, Installed, Offered, Overrides, State as PluginState,
+};
 use crate::roles::{self, Permission};
 
 pub(super) fn routes() -> Router<Api> {
@@ -36,13 +39,17 @@ pub(super) fn routes() -> Router<Api> {
         .route("/v1/plugins/{name}/limits", put(set_limits))
         .route("/v1/plugins/{name}/settings", put(set_settings))
         .route("/v1/plugins/{name}/actions/{action}", post(act))
+        .route("/v1/publishers", get(list_publishers).post(add_publisher))
+        .route("/v1/publishers/{name}", delete(remove_publisher))
 }
 
 fn plugin_error(error: plugins::Error) -> Error {
     let sentence = error.to_string();
     match error {
-        plugins::Error::NotFound(_) => Error::NotFound(sentence),
-        plugins::Error::NameInUse { .. } => Error::Conflict(sentence),
+        plugins::Error::NotFound(_) | plugins::Error::NoPublisher(_) => Error::NotFound(sentence),
+        plugins::Error::NameInUse { .. } | plugins::Error::PublisherInUse(_) => {
+            Error::Conflict(sentence)
+        }
         plugins::Error::Database(message) => Error::Internal(message),
         _ => Error::BadRequest(sentence),
     }
@@ -70,7 +77,8 @@ async fn managing(
 async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::install_admin(&caller))?;
     let mut connection = api.pool.acquire().await?;
-    let installed = plugins::list(&mut connection).await.map_err(plugin_error)?;
+    let mut installed = plugins::list(&mut connection).await.map_err(plugin_error)?;
+    signers(&api, &mut connection, &mut installed).await?;
     Ok(Json(json!({"plugins": installed})).into_response())
 }
 
@@ -82,10 +90,21 @@ async fn show(
     let Path(name) = name?;
     allowed(roles::install_admin(&caller))?;
     let mut connection = api.pool.acquire().await?;
-    let installed = plugins::show(&mut connection, &name)
+    let mut installed = plugins::show(&mut connection, &name)
         .await
         .map_err(plugin_error)?;
+    signers(&api, &mut connection, std::slice::from_mut(&mut installed)).await?;
     Ok(Json(installed).into_response())
+}
+
+async fn signers(
+    api: &Api,
+    connection: &mut SqliteConnection,
+    installed: &mut [Installed],
+) -> Result<(), Error> {
+    plugins::name_signers(connection, api.plugins.sources(), installed)
+        .await
+        .map_err(plugin_error)
 }
 
 #[derive(Deserialize)]
@@ -94,8 +113,18 @@ struct NewPlugin {
     /// What to install it under, in place of the name the plugin declares.
     #[serde(default)]
     name: Option<String>,
-    /// The component's bytes in base64.
-    component: String,
+    /// The component's bytes in base64; this or `source`.
+    #[serde(default)]
+    component: Option<String>,
+    /// The `https` URL to download it from.
+    #[serde(default)]
+    source: Option<String>,
+    /// The `.minisig` file of `component`.
+    #[serde(default)]
+    signature: Option<String>,
+    /// Holds the component to this one.
+    #[serde(default)]
+    sha256: Option<String>,
     /// In place of what the plugin declares it needs.
     #[serde(default)]
     memory_bytes: Option<u64>,
@@ -109,14 +138,33 @@ async fn install(
     Body(asked): Body<NewPlugin>,
 ) -> Answer {
     allowed(roles::install_admin(&caller))?;
-    let component = BASE64
-        .decode(&asked.component)
-        .map_err(|error| Error::BadRequest(format!("component is not base64: {error}")))?;
-    // No connection is held while the component is compiled and asked what it is.
+    let offered = match (asked.component, asked.source) {
+        (Some(component), None) => Offered::File {
+            component: BASE64
+                .decode(&component)
+                .map_err(|error| Error::BadRequest(format!("component is not base64: {error}")))?,
+            signature: asked.signature,
+        },
+        (None, Some(url)) if asked.signature.is_none() => Offered::Url(url),
+        (None, Some(_)) => {
+            return Err(Error::BadRequest(
+                "a source's signature is the .minisig file beside it: leave out \"signature\""
+                    .to_owned(),
+            ));
+        }
+        _ => {
+            return Err(Error::BadRequest(
+                "give \"component\" or \"source\", one of the two".to_owned(),
+            ));
+        }
+    };
+    // No connection is held while the component is downloaded, compiled and asked what it
+    // is.
     let inspected = api
         .plugins
-        .inspect(
-            component,
+        .take(
+            offered,
+            asked.sha256.as_deref(),
             Overrides {
                 memory_bytes: asked.memory_bytes,
                 call_timeout_ms: asked.call_timeout_ms,
@@ -125,7 +173,7 @@ async fn install(
         .await
         .map_err(plugin_error)?;
     let mut transaction = api.begin().await?;
-    let installed = plugins::install(
+    let mut installed = plugins::install(
         &mut transaction,
         actor(&caller),
         asked.name.as_deref().unwrap_or(inspected.declared_name()),
@@ -134,8 +182,57 @@ async fn install(
     )
     .await
     .map_err(plugin_error)?;
+    signers(&api, &mut transaction, std::slice::from_mut(&mut installed)).await?;
     transaction.commit().await?;
     Ok((StatusCode::CREATED, Json(installed)).into_response())
+}
+
+async fn list_publishers(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+    allowed(roles::install_admin(&caller))?;
+    let mut connection = api.pool.acquire().await?;
+    let listed = publishers::list(&mut connection, api.plugins.sources())
+        .await
+        .map_err(plugin_error)?;
+    Ok(Json(json!({"publishers": listed})).into_response())
+}
+
+async fn add_publisher(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    Body(entry): Body<Entry>,
+) -> Answer {
+    allowed(roles::install_admin(&caller))?;
+    let mut transaction = api.begin().await?;
+    let added = publishers::add(
+        &mut transaction,
+        api.plugins.sources(),
+        actor(&caller),
+        &entry,
+        (api.clock)(),
+    )
+    .await
+    .map_err(plugin_error)?;
+    transaction.commit().await?;
+    Ok((StatusCode::CREATED, Json(added)).into_response())
+}
+
+async fn remove_publisher(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+) -> Answer {
+    let (name, mut transaction) = managing(&api, &caller, name).await?;
+    let signed = publishers::remove(
+        &mut transaction,
+        api.plugins.sources(),
+        actor(&caller),
+        &name,
+        (api.clock)(),
+    )
+    .await
+    .map_err(plugin_error)?;
+    transaction.commit().await?;
+    Ok(Json(json!({"plugins": signed})).into_response())
 }
 
 async fn remove(
