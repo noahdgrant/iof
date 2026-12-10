@@ -15,6 +15,8 @@ if [ -z "${IOF_TEST_POSTGRES:-}" ]; then
   fi
   # PostgreSQL 17.
   image=postgres@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+  # Pulled first, where a registry's bad moment is tried again; docker run tries nothing again.
+  scripts/retry.sh docker pull -q "$image" >/dev/null
   # Each test makes a database of its own, and the tests run at once, so the server takes
   # more connections than it does by default. Nothing it holds is kept.
   container="$(docker run -d --rm -e POSTGRES_PASSWORD=iof -p 127.0.0.1::5432 "$image" \

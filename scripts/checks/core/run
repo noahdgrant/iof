@@ -11,6 +11,8 @@ scripts/check-core-calls.sh
 scripts/check-sorted-lists.sh agent/CMakeLists.txt
 # A new sample's host tests run here with no edit to this script.
 scripts/test-check-samples.sh
+# Every CMake build of the agent and its samples downloads through agent/download.cmake.
+scripts/test-download-cmake.sh
 build="$(mktemp -d)"
 trap 'rm -rf "$build"' EXIT
 cmake -S agent -B "$build/agent" -DCMAKE_BUILD_TYPE=Debug

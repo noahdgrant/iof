@@ -3,8 +3,8 @@
 # Defines the library sample_verify, from src/verify.c. Only a download: Mbed TLS's own
 # build is not used, so SOURCE_SUBDIR names a folder that does not exist. The firmware
 # includes this, and so does the host test (test/CMakeLists.txt).
-include(FetchContent)
-FetchContent_Declare(sample_mbedtls
+include(${CMAKE_CURRENT_LIST_DIR}/../../../agent/download.cmake)
+iof_fetch_declare(sample_mbedtls
   URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2
   URL_HASH SHA256=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
   SOURCE_SUBDIR none DOWNLOAD_EXTRACT_TIMESTAMP TRUE)

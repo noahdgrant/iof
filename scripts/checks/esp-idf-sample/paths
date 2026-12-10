@@ -1,6 +1,6 @@
 # What the sample is built from and runs against. The sample names this part in its own
 # check-paths file (scripts/checks/lib.sh).
-^agent/(core|zcbor\.cmake)
+^agent/(core|(download|zcbor)\.cmake)
 ^agent/ports/(chip|esp-idf/iof|freertos/(include|src)|serial)/
 ^connectors/(serial|tcp)/
 ^protocol/

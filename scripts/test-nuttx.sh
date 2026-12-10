@@ -43,7 +43,8 @@ mkdir "$config"
     CONFIG_CRYPTO_MBEDTLS=y CONFIG_FS_TMPFS=y
 } >"$config/defconfig"
 
-cmake -S "$work/nuttx" -B "$work/build" -GNinja -DBOARD_CONFIG=sim:iof \
+# NuttX's configure downloads mbedTLS, so it is tried again as nuttx_disco_build's is.
+retry cmake -S "$work/nuttx" -B "$work/build" -GNinja -DBOARD_CONFIG=sim:iof \
   -DNUTTX_APPS_DIR="$work/apps" >"$work/configure.log" 2>&1 ||
   { cat "$work/configure.log" >&2; exit 1; }
 ninja -C "$work/build" >"$work/build.log" 2>&1 || { tail -50 "$work/build.log" >&2; exit 1; }

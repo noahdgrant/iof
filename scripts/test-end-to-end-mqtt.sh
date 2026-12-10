@@ -44,6 +44,8 @@ if command -v mosquitto >/dev/null; then
   broker=local
 elif docker info >/dev/null 2>&1; then
   broker=docker
+  # Pulled first, where a registry's bad moment is tried again; docker run tries nothing again.
+  scripts/retry.sh docker pull -q "$mosquitto_image" >/dev/null
 else
   fail "needs mosquitto on PATH, or Docker running"
 fi

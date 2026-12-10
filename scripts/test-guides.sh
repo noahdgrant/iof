@@ -20,13 +20,15 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work" "dist/$name.tar.gz" "dist/$name.tar.gz.sha256"' EXIT
 fail() { echo "test-guides: $1" >&2; exit 1; }
 
-# The clean machine.
-docker build -q -t "$image" -f - scripts >/dev/null <<'EOF'
+# The clean machine. Its base image is downloaded, so the build is tried again as
+# scripts/retry.sh says.
+cat >"$work/Dockerfile" <<'EOF'
 FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
 COPY --chmod=755 apt-install.sh /usr/local/bin/
 RUN apt-install.sh ca-certificates curl openssl sudo \
     && rm -rf /var/lib/apt/lists/* /usr/local/bin/apt-install.sh
 EOF
+scripts/retry.sh docker build -q -t "$image" -f "$work/Dockerfile" scripts >/dev/null
 
 # The stand-ins, in the directory the reader works in.
 home="$work/home"

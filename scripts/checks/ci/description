@@ -1,1 +1,1 @@
-How CI installs: the apt script, the Arm compiler's download and the check that every install gives up on a stall
+How CI installs and downloads: the apt script, the Arm compiler's download, the retry of a download that fails in a way that passes, and the check that every install gives up on a stall

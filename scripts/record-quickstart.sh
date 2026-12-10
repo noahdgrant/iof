@@ -16,13 +16,16 @@ image=iof-quickstart-recorder
 recorder="$COMPOSE_PROJECT_NAME-vhs"
 out=docs/assets/quickstart.gif
 work="$(mktemp -d)"
+# The recorder's Dockerfile, out of $work, which is copied into the recorder.
+dockerfile="$(mktemp)"
 trap 'docker rm -f "$recorder" >/dev/null 2>&1 || true
   "${compose[@]}" down >/dev/null 2>&1 || true
-  rm -rf "$work"' EXIT
+  rm -rf "$work" "$dockerfile"' EXIT
 
 scripts/quickstart-tape.py docs/quickstart.md "$work"
 
-docker build -q -t "$image" -f - scripts >/dev/null <<'EOF'
+# Its base images are downloaded, so the build is tried again as scripts/retry.sh says.
+cat >"$dockerfile" <<'EOF'
 FROM docker:29-cli@sha256:69ef79e95fbdeeabd2f67a8876030ec5c2742b2a7c7f1c066634d09d05c2c08c AS docker
 FROM ghcr.io/charmbracelet/vhs:v0.10.0@sha256:e88ed3faa06183a197fd44ded83e706098d9e4038b72da94bcdb9cb9b67e3527
 COPY --chmod=755 apt-install.sh /usr/local/bin/
@@ -33,7 +36,11 @@ RUN sed -i '/^Suites:/s/stable/bookworm/g' /etc/apt/sources.list.d/debian.source
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/
 COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/
 EOF
+scripts/retry.sh docker build -q -t "$image" -f "$dockerfile" scripts >/dev/null
 
+# The quickstart's image, built first, where a download that fails is tried again, so the
+# recorded build finds it in the cache.
+scripts/retry.sh "${compose[@]}" build --quiet
 # A new device, with no flag from an earlier run.
 "${compose[@]}" down
 bash "$work/up.sh"

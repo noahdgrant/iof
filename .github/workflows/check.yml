@@ -41,6 +41,13 @@ name: Check
 # retries as connectors/lwm2m-leshan/.mvn/maven.config sets, which the Android BLE gateway
 # links to: after a 429 or a 5xx it tries eight more times, waiting 5 seconds longer each
 # time, three minutes in all (scripts/test-maven-retry.sh).
+#
+# Every other download tries again after a failure that can pass, a dropped connection, a
+# timeout, a 429 or a 5xx, and not after a 404 or a wrong checksum: cargo, pip and rustup as
+# scripts/network-retries.env sets, which scripts/check.sh exports and a job that runs them
+# outside it adds to its environment first; git, west, docker and Playwright through
+# scripts/retry.sh; CMake's archives through agent/download.cmake; and single files with
+# their checksums through scripts/fetch-pinned.py.
 
 on:
   pull_request:
@@ -90,6 +97,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       # check-schema.sh validates the protocol vectors with the cddl tool.
       - name: Cache cddl
         id: cddl-cache
@@ -127,6 +137,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       - uses: ./.github/actions/rust-cache/restore
         with:
           name: server
@@ -182,6 +195,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       # The connectors' tests build iof-server, and the conformance suite, into those
       # workspaces' own target folders.
       - uses: ./.github/actions/rust-cache/restore
@@ -239,6 +255,9 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       # The Android BLE gateway's conformance test builds iof-server and the suite.
       - uses: ./.github/actions/rust-cache/restore
         if: contains(format(' {0} ', needs.changed.outputs.parts), ' ble-android ')
@@ -307,6 +326,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       - uses: ./.github/actions/rust-cache/restore
         with:
           name: rust-agent
@@ -413,12 +435,13 @@ jobs:
           export IDF_PATH=/opt/esp/idf
           scripts/check.sh esp-idf
       # The sample runs against iof-server, built here: rustup 1.28.2, checked against its
-      # checksum, installs the toolchain server/rust-toolchain.toml pins.
+      # checksum and downloaded again after a failure that can pass (scripts/fetch-pinned.py),
+      # installs the toolchain server/rust-toolchain.toml pins.
       - name: Install rustup
         if: contains(format(' {0} ', needs.changed.outputs.parts), ' esp-idf-sample ')
         run: |
-          wget -q -O "$RUNNER_TEMP/rustup-init" https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
-          echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  $RUNNER_TEMP/rustup-init" | sha256sum -c
+          scripts/fetch-pinned.py https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init \
+            20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c "$RUNNER_TEMP/rustup-init"
           chmod +x "$RUNNER_TEMP/rustup-init"
           "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
       - name: Check the ESP-IDF sample
@@ -548,12 +571,13 @@ jobs:
             ~/.m2/wrapper
             ~/.m2/repository
           key: ${{ steps.maven-cache.outputs.cache-primary-key }}
-      # rustup 1.28.2, checked against its checksum. It installs the toolchain
+      # rustup 1.28.2, checked against its checksum and downloaded again after a failure that
+      # can pass (scripts/fetch-pinned.py). It installs the toolchain
       # server/rust-toolchain.toml pins when the test first runs cargo.
       - name: Install rustup
         run: |
-          wget -q -O "$RUNNER_TEMP/rustup-init" https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init
-          echo "20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c  $RUNNER_TEMP/rustup-init" | sha256sum -c
+          scripts/fetch-pinned.py https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init \
+            20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c "$RUNNER_TEMP/rustup-init"
           chmod +x "$RUNNER_TEMP/rustup-init"
           "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
       # The MQTT end-to-end test's broker. The job runs in a container, which has no

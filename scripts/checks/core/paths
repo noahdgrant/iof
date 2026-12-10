@@ -7,3 +7,4 @@
 ^scripts/(test-)?check-sorted-lists\.sh$
 ^scripts/(test-nuttx|nuttx-lib)\.sh$
 ^scripts/test-check-samples\.sh$
+^scripts/test-download-cmake\.sh$

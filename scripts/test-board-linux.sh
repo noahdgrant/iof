@@ -30,7 +30,7 @@
 # /var/tmp/iof-openssl3, and later runs reuse it.
 #
 # Needs ssh to the Pi without a password, sudo there without a password, and cmake, gcc,
-# make and perl on it, and curl here. Usage: scripts/test-board-linux.sh <pi>, <pi> an ssh
+# make and perl on it, and python3 here. Usage: scripts/test-board-linux.sh <pi>, <pi> an ssh
 # destination such as pi@raspberrypi. Exits 0 when every case passes.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -55,10 +55,10 @@ openssl_dir=/var/tmp/iof-openssl3
 if ! ssh "$pi" "test -f '$openssl_dir/lib/libcrypto.so.3' || test -f '$openssl_dir/lib/libcrypto.a'"; then
   openssl_version=3.0.15
   openssl_sha256=23c666d0edf20f14249b3d8f0368acaee9ab585b09e1de82107c66e1f3ec9533
-  curl -fsSL -o "$out/openssl.tar.gz" \
-    "https://github.com/openssl/openssl/releases/download/openssl-$openssl_version/openssl-$openssl_version.tar.gz"
-  echo "$openssl_sha256  $out/openssl.tar.gz" | sha256sum -c --quiet - ||
-    fail "the OpenSSL source does not match its hash"
+  # Tried again when it fails in a way that passes, and checked against its hash.
+  scripts/fetch-pinned.py \
+    "https://github.com/openssl/openssl/releases/download/openssl-$openssl_version/openssl-$openssl_version.tar.gz" \
+    "$openssl_sha256" "$out/openssl.tar.gz" || fail "cannot download the OpenSSL source"
   echo "building OpenSSL $openssl_version on the Pi, which takes a while"
   ssh "$pi" "cat > '$remote/openssl.tar.gz'" <"$out/openssl.tar.gz"
   ssh "$pi" "cd '$remote' && tar -xzf openssl.tar.gz && cd openssl-$openssl_version &&

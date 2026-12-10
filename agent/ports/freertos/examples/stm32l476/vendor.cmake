@@ -3,16 +3,16 @@
 # include it. None has a CMakeLists.txt these builds use, so SOURCE_SUBDIR (a folder that
 # does not exist) makes each only a download. Sets stm32_sources, stm32_includes and
 # stm32_startup.
-include(FetchContent)
-FetchContent_Declare(stm32_hal
+include(${CMAKE_CURRENT_LIST_DIR}/../../../../download.cmake)
+iof_fetch_declare(stm32_hal
   URL https://github.com/STMicroelectronics/stm32l4xx_hal_driver/archive/refs/tags/v1.13.5.tar.gz
   URL_HASH SHA256=219d749bf866c4d0d5e2c3a125f231c751a283130354bd8f8c6a8e18ca1673ab
   SOURCE_SUBDIR none DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-FetchContent_Declare(stm32_device
+iof_fetch_declare(stm32_device
   URL https://github.com/STMicroelectronics/cmsis_device_l4/archive/refs/tags/v1.7.4.tar.gz
   URL_HASH SHA256=08e6d46b21cee2b47132c31bc9473c407d136009bf5951031aae141f04da3a05
   SOURCE_SUBDIR none DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
-FetchContent_Declare(cmsis_core
+iof_fetch_declare(cmsis_core
   URL https://github.com/ARM-software/CMSIS_6/archive/refs/tags/v6.1.0.tar.gz
   URL_HASH SHA256=d8a044e4b50b7112476d6855a12c729ae2b70b3f77a2a038c23890e9a3515973
   SOURCE_SUBDIR none DOWNLOAD_EXTRACT_TIMESTAMP TRUE)

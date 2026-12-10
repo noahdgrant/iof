@@ -31,6 +31,12 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # cargo and cddl install to Cargo's bin directory, which a non-login shell may not have on PATH.
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+# cargo, pip and rustup try a download again as scripts/network-retries.env says, unless the
+# environment says otherwise.
+while IFS='=' read -r name value; do
+  [[ $name =~ ^[A-Z_]+$ ]] || continue
+  [ -n "${!name:-}" ] || export "$name=$value"
+done <scripts/network-retries.env
 # shellcheck source=scripts/checks/lib.sh
 . scripts/checks/lib.sh
 declared="$(parts_in scripts/checks)"

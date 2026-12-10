@@ -27,10 +27,11 @@ fi
 index="${IOF_CRATES_INDEX:-https://index.crates.io}"
 
 # published <name>: whether crates.io has <name> at $version. Every name here is four
-# letters or more, which the index files under <first two>/<next two>/<name>.
+# letters or more, which the index files under <first two>/<next two>/<name>. curl tries
+# again after a timeout, a refused connection, a 429 or a 5xx, and not after a 404.
 published() {
   local entries
-  entries="$(curl -fsS "$index/${1:0:2}/${1:2:2}/$1" 2>/dev/null)" || return 1
+  entries="$(curl -fsS --retry 4 --retry-connrefused "$index/${1:0:2}/${1:2:2}/$1" 2>/dev/null)" || return 1
   grep -qF "\"vers\":\"$version\"" <<<"$entries"
 }
 

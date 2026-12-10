@@ -48,7 +48,7 @@ RUN apt-install.sh \
 COPY --from=build /out/bin/iof-server /usr/local/bin/iof-server
 COPY --from=build /out/bin/iof /usr/local/libexec/iof
 WORKDIR /src
-COPY agent/zcbor.cmake agent/
+COPY agent/download.cmake agent/zcbor.cmake agent/
 COPY agent/core/ agent/core/
 COPY agent/ports/posix/ agent/ports/posix/
 COPY agent/ports/serial/ agent/ports/serial/

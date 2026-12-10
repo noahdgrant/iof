@@ -17,14 +17,15 @@ cleanup() {
 trap cleanup EXIT
 fail() { echo "check-image: $1" >&2; exit 1; }
 
-docker build -q -t "$image" . >/dev/null
+# Its base images and crates are downloaded, so it is tried again as scripts/retry.sh says.
+scripts/retry.sh docker build -q -t "$image" . >/dev/null
 
 user="$(docker image inspect -f '{{.Config.User}}' "$image")"
 [ "$user" = "65532:65532" ] || fail "the image runs as \"$user\", not 65532:65532"
 
 # A static binary runs in an empty image, with no C library to load.
 mkdir "$work/binaries"
-docker build -q --target binaries --output "type=local,dest=$work/binaries" . >/dev/null
+scripts/retry.sh docker build -q --target binaries --output "type=local,dest=$work/binaries" . >/dev/null
 file "$work/binaries/iof-server" | grep -Eq "static(ally|-pie) linked" ||
   fail "iof-server is not statically linked: $(file "$work/binaries/iof-server")"
 

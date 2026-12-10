@@ -1,6 +1,6 @@
 # The sample, what it is built from, and what it runs against. Its link's test uses the
 # core's test port.
-^agent/(CMakeLists\.txt|zcbor\.cmake)$
+^agent/(CMakeLists\.txt|(download|zcbor)\.cmake)$
 ^agent/(core|ports/(posix|serial))/
 ^agent/ports/linux/
 ^connectors/(serial|tcp)/

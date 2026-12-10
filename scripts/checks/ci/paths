@@ -4,3 +4,4 @@
 ^scripts/(test-)?fetch-arm-toolchain\.sh$
 ^scripts/fetch-pinned\.py$
 ^scripts/test-apt-install\.sh$
+^scripts/test-retry\.sh$

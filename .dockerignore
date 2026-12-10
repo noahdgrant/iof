@@ -2,6 +2,7 @@
 # sample, the parts of the agent it is built from, the serial connector and the
 # script it installs packages with.
 *
+!agent/download.cmake
 !agent/zcbor.cmake
 !agent/core/
 !agent/ports/posix/

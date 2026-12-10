@@ -45,7 +45,7 @@ export CARGO_TARGET_DIR="$work/target"
 # when any step fails, including a missing workspace.
 release() {
   git archive "$1" | tar -x -C "$2" || return 1
-  local entry dirs dir place needs args
+  local entry dirs dir place needs args image
   for entry in "${conformance_workspaces[@]}"; do
     read -r dirs needs args <<<"$entry"
     dir=${dirs%%|*}
@@ -58,6 +58,13 @@ release() {
     if [ "$needs" = docker ] && [ -z "$docker" ]; then
       echo "$dir not run: Docker is not running"
       continue
+    fi
+    # The images its tests run, by digest, pulled first, where a registry's bad moment is
+    # tried again (scripts/retry.sh); the tests' docker run tries nothing again.
+    if [ "$needs" = docker ]; then
+      for image in $(grep -rhoE '[a-z0-9._/-]+@sha256:[0-9a-f]{64}' "$2/$dir/tests" 2>/dev/null | sort -u); do
+        scripts/retry.sh docker pull -q "$image" >/dev/null || return 1
+      done
     fi
     # shellcheck disable=SC2086 # args are separate words
     (cd "$2/$dir" && IOF_CONFORMANCE_SERVER_PROGRAM="$server" cargo test --locked $args) ||

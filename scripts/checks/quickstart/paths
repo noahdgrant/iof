@@ -4,7 +4,7 @@
 ^\.dockerignore$
 ^\.gitattributes$
 ^agent/(core|ports/(posix|serial))/
-^agent/zcbor\.cmake$
+^agent/(download|zcbor)\.cmake$
 ^connectors/(serial|tcp)/
 ^docs/assets/(logo-light|logo-dark)\.svg$
 ^docs/assets/favicon\.ico$

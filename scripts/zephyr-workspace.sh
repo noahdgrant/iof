@@ -4,9 +4,21 @@
 # Needs west and the Zephyr SDK; then set ZEPHYR_BASE=<folder>/zephyr.
 set -euo pipefail
 folder=${1:?usage: scripts/zephyr-workspace.sh <folder>}
+# west clones with git, which tries nothing again, so each clone goes through scripts/retry.sh.
+# shellcheck source=scripts/retry.sh
+. "$(dirname "$0")/retry.sh"
 # v4.3.0. A tag can move, so the clone is checked against its commit.
 zephyr_commit=3568e1b6d5cdd51a6b964a2a1d6d29200fea2056
-west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.3.0 "$folder"
+if [ -e "$folder/.west" ]; then
+  echo "scripts/zephyr-workspace.sh: $folder is a west workspace already" >&2
+  exit 1
+fi
+# A try that fails leaves .west behind, which the next would refuse.
+west_init() {
+  west init -m https://github.com/zephyrproject-rtos/zephyr --mr v4.3.0 "$folder" ||
+    { local code=$?; rm -rf "$folder/.west" "$folder/zephyr"; return "$code"; }
+}
+retry west_init
 cd "$folder"
 actual=$(git -C zephyr rev-parse HEAD)
 if [ "$actual" != "$zephyr_commit" ]; then
@@ -24,7 +36,7 @@ fi
 # which needs BabbleSim (its group, and nrf_hw_models, the nRF hardware models the board builds on).
 west config manifest.group-filter -- '+babblesim'
 west config manifest.project-filter -- '-.*,+mbedtls,+zcbor,+cmsis_6,+hal_stm32,+hal_nordic,+babblesim_.*,+bsim,+nrf_hw_models'
-west update --narrow -o=--depth=1
+retry west update --narrow -o=--depth=1
 # BabbleSim's physical layer and its devices, built as it documents (32-bit C libraries).
 make -C tools/bsim everything -j"$(nproc)" BSIM_OUT_PATH="$PWD/tools/bsim" \
   BSIM_COMPONENTS_PATH="$PWD/tools/bsim/components" >/dev/null

@@ -2,8 +2,8 @@
 # outside Zephyr: agent/CMakeLists.txt includes this file, so every such build uses the one
 # release pinned here. The Zephyr package takes Zephyr's own copy.
 # Defines the library zcbor.
-include(FetchContent)
-FetchContent_Declare(zcbor
+include(${CMAKE_CURRENT_LIST_DIR}/download.cmake)
+iof_fetch_declare(zcbor
   URL https://github.com/NordicSemiconductor/zcbor/archive/refs/tags/0.9.3.tar.gz
   URL_HASH SHA256=6f08cff0418bb6edaab299ad589b829d832646d72d1d87610a0b94dfe4db45e1
   DOWNLOAD_EXTRACT_TIMESTAMP TRUE)
