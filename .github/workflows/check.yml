@@ -500,6 +500,20 @@ jobs:
           URL: ${{ steps.screenshots.outputs.artifact-url }}
         run: echo "[Screenshots of the web UI]($URL)" >>"$GITHUB_STEP_SUMMARY"
 
+  # The server's suite against PostgreSQL, and several copies of the server on one database
+  # (scripts/checks/postgres). The Check job runs the suite against SQLite.
+  postgres:
+    name: PostgreSQL
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' postgres ')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Test the server against PostgreSQL
+        timeout-minutes: 28
+        run: scripts/check.sh postgres
+
   # Every release's connector tests against this server (IOF-110), on every change
   # request that changes what can break an earlier connector: the server, the protocol
   # or the connector tests (scripts/checks/earlier-connectors/paths).

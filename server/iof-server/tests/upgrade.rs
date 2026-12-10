@@ -8,7 +8,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{AnyConnection, AnyPool};
 use tower::ServiceExt;
 
 use iof_server::config::Mapping;
@@ -80,7 +80,7 @@ async fn earlier(dir: &Path) -> std::path::PathBuf {
         };
         key(&mut connection, name, kind, role, groups).await;
     }
-    sqlx::query("INSERT INTO sessions VALUES (?, 2, 100)")
+    sqlx::query("INSERT INTO sessions VALUES ($1, 2, 100)")
         .bind(Sha256::digest(b"vics-session").to_vec())
         .execute(&mut connection)
         .await
@@ -89,7 +89,7 @@ async fn earlier(dir: &Path) -> std::path::PathBuf {
 }
 
 async fn key(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     name: &str,
     kind: &str,
     role: Option<&str>,
@@ -97,7 +97,7 @@ async fn key(
 ) {
     sqlx::query(
         "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, role, groups)
-         VALUES (?, ?, ?, 'test', 1, ?, ?)",
+         VALUES ($1, $2, $3, 'test', 1, $4, $5)",
     )
     .bind(name)
     .bind(kind)
@@ -109,7 +109,7 @@ async fn key(
     .unwrap();
 }
 
-async fn get(pool: &SqlitePool, path: &str) -> Value {
+async fn get(pool: &AnyPool, path: &str) -> Value {
     let router = api::router(pool.clone(), false, Arc::new(|| 5), Vec::new());
     let request = Request::get(path)
         .header("authorization", "Bearer token-of-boss")

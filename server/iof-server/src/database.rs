@@ -1,58 +1,226 @@
-//! The SQLite file that holds all of the server's state, and its migrations.
+//! Where the server keeps all of its state, a SQLite file or a PostgreSQL database, and
+//! its migrations. Both are read and written with the same queries.
 //!
-//! Migrations only go forward: a released file in `migrations/` is never edited, and a
-//! change to the schema is a new file.
+//! Migrations only go forward: a released file in `migrations/` or `migrations-postgres/`
+//! is never edited, and a change to the schema is a new file in each.
 
+mod collation;
+mod copy;
+pub(crate) mod postgres;
+
+use std::fmt;
 use std::fs::{File, TryLockError};
 use std::path::{Path, PathBuf};
+use std::str::FromStr;
+use std::time::Duration;
 
-use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::{Connection, SqliteConnection, SqlitePool};
+use percent_encoding::{NON_ALPHANUMERIC, utf8_percent_encode};
+use sqlx::any::{AnyConnectOptions, AnyPoolOptions, AnyTypeInfo, AnyTypeInfoKind, AnyValueRef};
+use sqlx::sqlite::SqliteConnectOptions;
+use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, ValueRef};
 
-use crate::conditions;
+pub use copy::move_to_postgres;
 
-/// How a connection that reads or writes the database opens it: with foreign keys on, and
-/// the collation that the view of each group's members compares versions with.
-fn options(path: &Path) -> SqliteConnectOptions {
-    SqliteConnectOptions::new()
-        .filename(path)
-        .create_if_missing(true)
-        .foreign_keys(true)
-        .collation(conditions::COLLATION, conditions::version_order)
+/// Where the state is, as the configuration chooses.
+#[derive(Clone, PartialEq, Eq)]
+pub enum Location {
+    /// A SQLite file, for one copy of the server.
+    Sqlite(PathBuf),
+    /// A PostgreSQL database, which any number of copies share, by its connection URL.
+    Postgres(String),
 }
 
-/// Opens the database at `path`, creating the file if it is not there.
+/// The URL may hold a password, so it is never printed.
+impl fmt::Display for Location {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Sqlite(path) => path.display().fmt(formatter),
+            Self::Postgres(_) => formatter.write_str("(PostgreSQL)"),
+        }
+    }
+}
+
+impl fmt::Debug for Location {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(self, formatter)
+    }
+}
+
+impl From<&Location> for Location {
+    fn from(location: &Location) -> Self {
+        location.clone()
+    }
+}
+
+impl From<PathBuf> for Location {
+    fn from(path: PathBuf) -> Self {
+        Self::Sqlite(path)
+    }
+}
+
+impl From<&PathBuf> for Location {
+    fn from(path: &PathBuf) -> Self {
+        Self::Sqlite(path.clone())
+    }
+}
+
+impl From<&Path> for Location {
+    fn from(path: &Path) -> Self {
+        Self::Sqlite(path.to_owned())
+    }
+}
+
+impl Location {
+    /// The URL sqlx connects to. A SQLite file is created when `create` is set.
+    fn url(&self, create: bool) -> Result<String, String> {
+        match self {
+            Self::Postgres(url) => Ok(url.clone()),
+            Self::Sqlite(path) => {
+                let text = path.to_str().ok_or_else(|| {
+                    format!(
+                        "cannot open the database {}: the path is not UTF-8",
+                        path.display()
+                    )
+                })?;
+                let encoded = utf8_percent_encode(text, NON_ALPHANUMERIC);
+                let mode = if create { "rwc" } else { "rw" };
+                Ok(format!("sqlite:{encoded}?mode={mode}"))
+            }
+        }
+    }
+}
+
+/// A flag column or condition as it is read. SQLite stores a boolean as the integer 0 or
+/// 1, and PostgreSQL gives a condition as a boolean.
+pub(crate) struct Bit(pub bool);
+
+impl From<Bit> for bool {
+    fn from(bit: Bit) -> Self {
+        bit.0
+    }
+}
+
+impl sqlx::Type<sqlx::Any> for Bit {
+    fn type_info() -> AnyTypeInfo {
+        <i64 as sqlx::Type<sqlx::Any>>::type_info()
+    }
+
+    fn compatible(kind: &AnyTypeInfo) -> bool {
+        kind.kind() == AnyTypeInfoKind::Bool || kind.kind().is_integer()
+    }
+}
+
+impl<'r> sqlx::Decode<'r, sqlx::Any> for Bit {
+    fn decode(value: AnyValueRef<'r>) -> Result<Self, sqlx::error::BoxDynError> {
+        if value.type_info().kind() == AnyTypeInfoKind::Bool {
+            <bool as sqlx::Decode<sqlx::Any>>::decode(value).map(Self)
+        } else {
+            <i64 as sqlx::Decode<sqlx::Any>>::decode(value).map(|number| Self(number != 0))
+        }
+    }
+}
+
+/// What every connection by sqlx's `Any` driver needs.
+fn drivers() {
+    collation::register();
+    sqlx::any::install_default_drivers();
+}
+
+/// The options of a connection to the SQLite file at `path`.
+fn sqlite_options(path: &Path) -> SqliteConnectOptions {
+    collation::register();
+    SqliteConnectOptions::new().filename(path)
+}
+
+/// The reason a database operation failed, without the SQL.
+fn reason(error: sqlx::Error) -> String {
+    match error.as_database_error() {
+        Some(error) => error.message().to_owned(),
+        None => error.to_string(),
+    }
+}
+
+/// Opens one connection to the database, creating a SQLite file that is not there.
 ///
-/// Foreign keys are on for the connection, so deleting a flag or a device deletes the
-/// rows that hang off it.
-pub async fn open(path: &Path) -> Result<SqliteConnection, String> {
-    SqliteConnection::connect_with(&options(path))
+/// Foreign keys are on, so deleting a flag or a device deletes the rows that hang off it.
+pub async fn open(location: impl Into<Location>) -> Result<AnyConnection, String> {
+    let location = location.into();
+    drivers();
+    AnyConnection::connect(&location.url(true)?)
         .await
-        .map_err(|error| format!("cannot open the database {}: {error}", path.display()))
+        .map_err(|error| format!("cannot open the database {location}: {}", reason(error)))
 }
 
-/// Opens the database at `path` for serving: one connection, with foreign keys on, that
-/// every request takes in turn. SQLite has one writer at a time, so a second connection
-/// would only wait for the first or fail as busy.
-pub async fn pool(path: &Path) -> Result<SqlitePool, String> {
-    SqlitePoolOptions::new()
-        .max_connections(1)
-        .connect_with(options(path))
-        .await
-        .map_err(|error| format!("cannot open the database {}: {error}", path.display()))
+/// Opens the database for serving: one connection, which every request takes in turn.
+///
+/// SQLite has one writer at a time, so a second connection would only wait for the first
+/// or fail as busy. On PostgreSQL the connection holds the install's data lock while a
+/// request has it, so the requests of every copy take it in turn, as those of one do.
+pub async fn pool(location: impl Into<Location>) -> Result<AnyPool, String> {
+    serving_pool(location.into(), None).await
 }
 
-/// Creates the database at `path` if it is not there and applies every migration it lacks.
-pub async fn migrate(path: &Path) -> Result<(), String> {
-    let mut connection = open(path).await?;
+/// As `pool`. `idle` is how long PostgreSQL leaves the connection with nothing to do
+/// before it ends it, so a copy that stopped answering while it held the data lock frees
+/// it. The server calls nothing outside while it has the connection.
+pub(crate) async fn serving_pool(
+    location: Location,
+    idle: Option<Duration>,
+) -> Result<AnyPool, String> {
+    drivers();
+    let url = location.url(true)?;
+    let failed =
+        |error: sqlx::Error| format!("cannot open the database {location}: {}", reason(error));
+    let options = AnyConnectOptions::from_str(&url).map_err(failed)?;
+    let pool = AnyPoolOptions::new().max_connections(1);
+    let pool = match location {
+        Location::Sqlite(_) => pool,
+        Location::Postgres(_) => postgres::taking_turns(pool, idle),
+    };
+    // Not `connect_with`: it puts its first connection back without `after_release`,
+    // which would leave the data lock taken. This one goes back as a request's does.
+    let pool = pool.connect_lazy_with(options);
+    drop(pool.acquire().await.map_err(failed)?);
+    Ok(pool)
+}
+
+/// Begins a transaction that will write. On SQLite it takes the write lock at once, so
+/// two cannot both read what only one may change. On PostgreSQL the connection's data
+/// lock already does that.
+pub(crate) async fn begin_write(
+    connection: &mut AnyConnection,
+) -> Result<sqlx::Transaction<'_, sqlx::Any>, sqlx::Error> {
+    if connection.backend_name() == "SQLite" {
+        connection.begin_with("BEGIN IMMEDIATE").await
+    } else {
+        connection.begin().await
+    }
+}
+
+/// Creates a SQLite file that is not there, and applies every migration the database
+/// lacks. On PostgreSQL it refuses to change the schema under a running server.
+pub async fn migrate(location: impl Into<Location>) -> Result<(), String> {
+    match location.into() {
+        Location::Sqlite(path) => migrate_sqlite(&path).await,
+        Location::Postgres(url) => postgres::migrate(&url).await,
+    }
+}
+
+async fn migrate_sqlite(path: &Path) -> Result<(), String> {
+    let failed = |error: &dyn fmt::Display| {
+        format!("cannot migrate the database {}: {error}", path.display())
+    };
+    let options = sqlite_options(path)
+        .create_if_missing(true)
+        .foreign_keys(true);
+    let mut connection = SqliteConnection::connect_with(&options)
+        .await
+        .map_err(|error| format!("cannot open the database {}: {error}", path.display()))?;
     sqlx::migrate!()
         .run(&mut connection)
         .await
-        .map_err(|error| format!("cannot migrate the database {}: {error}", path.display()))?;
-    connection
-        .close()
-        .await
-        .map_err(|error| format!("cannot close the database {}: {error}", path.display()))
+        .map_err(|error| failed(&error))?;
+    connection.close().await.map_err(|error| failed(&error))
 }
 
 /// Takes the lock on the file next to the database at `path` (its name with `.lock`
@@ -80,21 +248,24 @@ pub fn lock(path: &Path) -> Result<File, String> {
     }
 }
 
-/// Writes a consistent copy of the database at `path` to `target`, using SQLite's
-/// `VACUUM INTO`. It needs no lock, so it runs while the server serves. It refuses a
+/// Writes a consistent copy of the database to `target`, a SQLite file whichever the
+/// database is. It needs no lock, so it runs while the server serves. It refuses a
 /// `target` that already holds data, and does not create a database that is not there.
-pub async fn backup(path: &Path, target: &Path) -> Result<(), String> {
-    let failed = |error: &dyn std::fmt::Display| {
-        format!(
-            "cannot back up {} to {}: {error}",
-            path.display(),
-            target.display()
-        )
+pub async fn backup(location: impl Into<Location>, target: &Path) -> Result<(), String> {
+    let location = location.into();
+    let failed = |error: &dyn fmt::Display| {
+        format!("cannot back up {location} to {}: {error}", target.display())
+    };
+    let path = match &location {
+        Location::Sqlite(path) => path,
+        Location::Postgres(url) => {
+            return copy::backup(url, target).await.map_err(|e| failed(&e));
+        }
     };
     let target_text = target
         .to_str()
         .ok_or_else(|| failed(&"the path is not UTF-8"))?;
-    let options = SqliteConnectOptions::new().filename(path).read_only(true);
+    let options = sqlite_options(path).read_only(true);
     let mut connection = SqliteConnection::connect_with(&options)
         .await
         .map_err(|error| format!("cannot open the database {}: {error}", path.display()))?;
@@ -116,7 +287,19 @@ pub async fn backup(path: &Path, target: &Path) -> Result<(), String> {
 /// what is checked is what goes in place: it must be an SQLite file that passes
 /// `PRAGMA quick_check` and holds IoF's migration record. Anything else, such as the
 /// configuration file or a cut-short download, is refused and the database is untouched.
-pub async fn restore(path: &Path, backup: &Path) -> Result<(), String> {
+pub async fn restore(location: impl Into<Location>, backup: &Path) -> Result<(), String> {
+    match location.into() {
+        Location::Sqlite(path) => restore_sqlite(&path, backup).await,
+        Location::Postgres(url) => copy::restore(&url, backup).await.map_err(|error| {
+            format!(
+                "cannot restore {} over (PostgreSQL): {error}",
+                backup.display()
+            )
+        }),
+    }
+}
+
+async fn restore_sqlite(path: &Path, backup: &Path) -> Result<(), String> {
     for suffix in ["-journal", "-wal"] {
         let side = beside(path, suffix);
         if side.exists() {
@@ -159,7 +342,7 @@ async fn is_iof_database(path: &Path) -> Result<(), String> {
         Some(error) => error.message().to_owned(),
         None => error.to_string(),
     };
-    let options = SqliteConnectOptions::new().filename(path).read_only(true);
+    let options = sqlite_options(path).read_only(true);
     let mut connection = SqliteConnection::connect_with(&options)
         .await
         .map_err(reason)?;
@@ -208,4 +391,29 @@ fn beside(path: &Path, suffix: &str) -> PathBuf {
     let mut name = path.as_os_str().to_owned();
     name.push(suffix);
     PathBuf::from(name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A copy that stops answering while it holds the data lock does not hold it for good.
+    #[tokio::test]
+    async fn postgresql_ends_a_holder_that_does_nothing_and_the_next_gets_its_turn() {
+        // The tests that need a PostgreSQL run when this is set. Nothing is written, so
+        // the server's own database serves.
+        let Ok(server) = std::env::var("IOF_TEST_POSTGRES") else {
+            return;
+        };
+        let location = Location::Postgres(format!("{}/postgres", server.trim_end_matches('/')));
+        let idle = Some(Duration::from_millis(500));
+        let hung = serving_pool(location.clone(), idle).await.unwrap();
+        let held = hung.acquire().await.unwrap();
+
+        let next = pool(&location);
+        let next = tokio::time::timeout(Duration::from_secs(60), next).await;
+
+        next.unwrap().unwrap().acquire().await.unwrap();
+        drop(held);
+    }
 }

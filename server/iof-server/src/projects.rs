@@ -3,7 +3,7 @@
 //! See `design/projects/v1.md`.
 
 use serde::Serialize;
-use sqlx::SqliteConnection;
+use sqlx::AnyConnection;
 
 /// A project as the API lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -44,8 +44,8 @@ pub fn valid_name(name: &str) -> bool {
 }
 
 /// Whether a project has this name.
-pub async fn exists(connection: &mut SqliteConnection, name: &str) -> Result<bool, sqlx::Error> {
-    let found: Option<String> = sqlx::query_scalar("SELECT name FROM projects WHERE name = ?")
+pub async fn exists(connection: &mut AnyConnection, name: &str) -> Result<bool, sqlx::Error> {
+    let found: Option<String> = sqlx::query_scalar("SELECT name FROM projects WHERE name = $1")
         .bind(name)
         .fetch_optional(connection)
         .await?;
@@ -54,14 +54,14 @@ pub async fn exists(connection: &mut SqliteConnection, name: &str) -> Result<boo
 
 /// Makes a project with nothing in it. `now` is Unix milliseconds.
 pub async fn create(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     name: &str,
     now: i64,
 ) -> Result<Project, Error> {
     if !valid_name(name) {
         return Err(Error::BadName(name.to_owned()));
     }
-    sqlx::query("INSERT INTO projects (name, created_at) VALUES (?, ?)")
+    sqlx::query("INSERT INTO projects (name, created_at) VALUES ($1, $2)")
         .bind(name)
         .bind(now)
         .execute(connection)
@@ -77,7 +77,7 @@ pub async fn create(
 }
 
 /// Every project, ordered by name.
-pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Project>, sqlx::Error> {
+pub async fn list(connection: &mut AnyConnection) -> Result<Vec<Project>, sqlx::Error> {
     let rows: Vec<(String, i64)> =
         sqlx::query_as("SELECT name, created_at FROM projects ORDER BY name")
             .fetch_all(connection)
@@ -90,13 +90,13 @@ pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Project>, sql
 
 /// The projects the person with this ID has a role in, ordered by name.
 pub async fn of_person(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     person: i64,
 ) -> Result<Vec<Project>, sqlx::Error> {
     let rows: Vec<(String, i64)> = sqlx::query_as(
         "SELECT p.name, p.created_at FROM projects p
          JOIN person_access a ON a.project = p.name
-         WHERE a.person = ? AND a.role IS NOT NULL ORDER BY p.name",
+         WHERE a.person = $1 AND a.role IS NOT NULL ORDER BY p.name",
     )
     .bind(person)
     .fetch_all(connection)

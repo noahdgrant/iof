@@ -452,13 +452,13 @@ fn it_will_not_start_without_max_body_bytes() {
 
 /// The tables the migrations made, by name.
 fn tables(database: &Path) -> Vec<String> {
-    use sqlx::Connection;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
         .block_on(async {
             let url = format!("sqlite://{}?mode=ro", database.display());
+            use sqlx::Connection;
             let mut connection = sqlx::SqliteConnection::connect(&url).await.unwrap();
             sqlx::query_scalar(
                 "SELECT name FROM sqlite_schema WHERE type = 'table' \
@@ -680,13 +680,13 @@ fn operator(server: &Server, token: &str, method: &str, path: &str, body: &str) 
 
 /// The settings `serve` left in the database, as (flag, scope, value).
 fn settings(database: &Path) -> Vec<(String, String, String)> {
-    use sqlx::Connection;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
         .block_on(async {
             let url = format!("sqlite://{}?mode=ro", database.display());
+            use sqlx::Connection;
             let mut connection = sqlx::SqliteConnection::connect(&url).await.unwrap();
             sqlx::query_as("SELECT flag, scope, value FROM settings ORDER BY flag, scope")
                 .fetch_all(&mut connection)
@@ -947,14 +947,12 @@ fn serve_gives_the_api_and_the_web_ui_the_decision_hook_settings() {
 
 /// Makes an install admin who is signed in, and returns the session's token.
 fn admin_session(database: &Path) -> String {
-    use sqlx::Connection;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
         .unwrap()
         .block_on(async {
-            let url = format!("sqlite:{}", database.display());
-            let mut connection = sqlx::SqliteConnection::connect(&url).await.unwrap();
+            let mut connection = iof_server::database::open(database).await.unwrap();
             let identity = iof_server::oidc::Identity {
                 subject: "sub-ada".to_owned(),
                 name: "Ada".to_owned(),

@@ -10,6 +10,9 @@ mod source;
 #[path = "support/component.rs"]
 mod support;
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::num::NonZeroU64;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -23,7 +26,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use iof_protocol::report::{Declared, FlagState, Full, Report, RevertReason, State};
 use provider::{CLIENT_ID, CLIENT_SECRET, TestProvider};
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_server::config::{Mapping, Oidc};
@@ -50,7 +53,7 @@ struct Page {
 
 struct Ui {
     _dir: tempfile::TempDir,
-    pool: SqlitePool,
+    pool: AnyPool,
     clock: Arc<AtomicI64>,
     provider: Option<TestProvider>,
     /// The key of the admin "alice", who arranges each test through the API.
@@ -75,7 +78,7 @@ impl Ui {
 
     async fn build(provider: Option<TestProvider>) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iof.db");
+        let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
@@ -923,8 +926,9 @@ async fn the_devices_page_shows_held_sets_refusals_and_reverts() {
     // A set IoF stored for d2, which d2 refused as too large to store.
     sqlx::query(
         "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason)
-         VALUES ('d2', 7, x'00', x'00', 1, 'too_large')",
+         VALUES ('d2', 7, $1, $1, 1, 'too_large')",
     )
+    .bind(vec![0u8])
     .execute(&ui.pool)
     .await
     .unwrap();
@@ -2892,8 +2896,9 @@ async fn a_device_has_a_page_with_what_it_reported_and_how_each_flag_resolves() 
     ui.api(Method::DELETE, "/v1/flags/dark-mode", None).await;
     sqlx::query(
         "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason)
-         VALUES ('d2', 7, x'00', x'00', 1, 'too_large')",
+         VALUES ('d2', 7, $1, $1, 1, 'too_large')",
     )
+    .bind(vec![0u8])
     .execute(&ui.pool)
     .await
     .unwrap();
@@ -3077,7 +3082,7 @@ impl Ui {
     /// Whether `new-radio` of `project` is killed.
     async fn killed(&self, project: &str) -> bool {
         let kills: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM kills WHERE project = ? AND flag = 'new-radio'",
+            "SELECT count(*) FROM kills WHERE project = $1 AND flag = 'new-radio'",
         )
         .bind(project)
         .fetch_one(&self.pool)
@@ -4354,7 +4359,7 @@ async fn a_plugin_page_shows_its_state_status_and_settings() {
     contains(&page, "Turn off");
 
     // Why it failed is shown, with a way to run it again.
-    sqlx::query("UPDATE plugins SET failure = 'it <trapped>', failed_at = ?")
+    sqlx::query("UPDATE plugins SET failure = 'it <trapped>', failed_at = $1")
         .bind(START)
         .execute(&ui.pool)
         .await

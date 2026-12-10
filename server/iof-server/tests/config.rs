@@ -45,7 +45,7 @@ fn a_certificate_and_key_serve_https() {
         config,
         Config {
             listen: "127.0.0.1:8443".parse().unwrap(),
-            database: PathBuf::from("iof.db"),
+            database: iof_server::database::Location::Sqlite(PathBuf::from("iof.db")),
             max_body_bytes: 65536,
             request_timeout: Duration::from_secs(30),
             rate_limit: RateLimit {
@@ -682,4 +682,60 @@ fn the_plugin_maximum_is_set_only_when_the_file_sets_it() {
     assert!(zero.contains("invalid value"), "{zero}");
     let unknown = load("[plugin_maximum]\nseconds = 1\n").unwrap_err();
     assert!(unknown.contains("unknown field"), "{unknown}");
+}
+
+/// A file choosing PostgreSQL, its URL file holding `url` with permissions `mode`.
+fn load_postgres(url: &str, mode: u32) -> Result<Config, String> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("postgres-url");
+    std::fs::write(&path, url).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(mode)).unwrap();
+    load(&format!(
+        "{}insecure_http = true\n[postgres]\nurl_file = \"{}\"\n",
+        BASE.replace("database = \"iof.db\"\n", ""),
+        path.display()
+    ))
+}
+
+#[test]
+fn reads_the_postgresql_url_from_its_file_and_never_shows_it() {
+    let url = "postgres://iof:hunter2@db.example/iof";
+
+    let config = load_postgres(&format!("{url}\n"), 0o600).unwrap();
+
+    assert_eq!(
+        config.database,
+        iof_server::database::Location::Postgres(url.into())
+    );
+    assert!(!format!("{config:?} {}", config.database).contains("hunter2"));
+}
+
+#[test]
+fn refuses_a_postgresql_url_file_that_others_can_read_or_that_holds_no_url() {
+    let readable = load_postgres("postgres://db.example/iof", 0o644).unwrap_err();
+    let other = load_postgres("mysql://iof:hunter2@db.example/iof", 0o600).unwrap_err();
+
+    assert!(readable.contains("can be read by others"), "{readable}");
+    assert!(
+        other.ends_with("does not hold a postgres:// URL"),
+        "{other}"
+    );
+    assert!(!other.contains("hunter2"), "{other}");
+}
+
+#[test]
+fn a_database_is_chosen_once() {
+    let both = load(&format!(
+        "{BASE}insecure_http = true\n[postgres]\nurl_file = \"url\"\n"
+    ))
+    .unwrap_err();
+    let neither = load(&format!(
+        "{}insecure_http = true\n",
+        BASE.replace("database = \"iof.db\"\n", "")
+    ))
+    .unwrap_err();
+
+    assert!(both.contains("sets both database and [postgres]"), "{both}");
+    assert!(neither.contains("has no database"), "{neither}");
 }

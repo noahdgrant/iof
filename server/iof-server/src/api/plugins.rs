@@ -14,7 +14,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::{Sqlite, SqliteConnection, Transaction};
+use sqlx::{Any, AnyConnection, Transaction};
 
 use super::hooks::{Needs, Reach};
 use super::{Answer, Api, Body, Error, allowed, group_exists, may_change, no_content};
@@ -68,7 +68,7 @@ async fn managing(
     api: &Api,
     caller: &Caller,
     name: Result<Path<String>, PathRejection>,
-) -> Result<(String, Transaction<'static, Sqlite>), Error> {
+) -> Result<(String, Transaction<'static, Any>), Error> {
     let Path(name) = name?;
     allowed(roles::install_admin(caller))?;
     Ok((name, api.begin().await?))
@@ -99,7 +99,7 @@ async fn show(
 
 async fn signers(
     api: &Api,
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     installed: &mut [Installed],
 ) -> Result<(), Error> {
     plugins::name_signers(connection, api.plugins.sources(), installed)

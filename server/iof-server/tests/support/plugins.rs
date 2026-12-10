@@ -1,5 +1,8 @@
 //! The test plugins, and a server that hosts them.
 
+#[path = "../../../test-support/database.rs"]
+mod test_database;
+
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
@@ -11,7 +14,7 @@ use axum::http::{Method, Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_protocol::vectors;
@@ -38,7 +41,7 @@ pub const TIMEOUT: u64 = 60_000;
 
 pub struct Install {
     pub dir: Arc<tempfile::TempDir>,
-    pub pool: SqlitePool,
+    pub pool: AnyPool,
     pub plugins: Plugins,
     /// The operator API, the check-in call and the MCP server.
     pub router: Router,
@@ -76,7 +79,7 @@ impl Install {
 
     pub async fn with(options: Options) -> Self {
         let dir = Arc::new(tempfile::tempdir().unwrap());
-        let path = dir.path().join("iof.db");
+        let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
@@ -98,7 +101,7 @@ impl Install {
 
     fn serve(
         dir: Arc<tempfile::TempDir>,
-        pool: SqlitePool,
+        pool: AnyPool,
         options: Options,
         root: String,
         connector: String,
@@ -127,7 +130,7 @@ impl Install {
 
     /// The same data served by a new host, as after a restart.
     pub async fn restarted(&self) -> Self {
-        let pool = database::pool(&self.dir.path().join("iof.db"))
+        let pool = database::pool(test_database::database(self.dir.path()))
             .await
             .unwrap();
         Self::serve(

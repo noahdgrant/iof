@@ -2,41 +2,79 @@
 //! refuses and the rows it deletes with a flag or a device. A later migration extends
 //! these tests.
 
-use sqlx::SqliteConnection;
+use sqlx::AnyConnection;
 
-use iof_server::database;
+use iof_server::database::{self, Location};
+
+#[allow(dead_code)]
+#[path = "../../test-support/database.rs"]
+mod test_database;
 
 /// A migrated database, opened the way the server opens it.
-async fn migrated() -> (tempfile::TempDir, SqliteConnection) {
+async fn migrated() -> (tempfile::TempDir, AnyConnection) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("iof.db");
-    database::migrate(&path).await.unwrap();
-    let connection = database::open(&path).await.unwrap();
+    migrated_to(&test_database::database(dir.path()), dir).await
+}
+
+/// As `migrated`, on SQLite whatever the tests run on, for what only SQLite has.
+async fn migrated_sqlite() -> (tempfile::TempDir, AnyConnection) {
+    let dir = tempfile::tempdir().unwrap();
+    migrated_to(&Location::Sqlite(dir.path().join("iof.db")), dir).await
+}
+
+async fn migrated_to(
+    location: &Location,
+    dir: tempfile::TempDir,
+) -> (tempfile::TempDir, AnyConnection) {
+    database::migrate(location).await.unwrap();
+    let connection = database::open(location).await.unwrap();
     (dir, connection)
 }
 
-async fn columns(connection: &mut SqliteConnection, table: &str) -> Vec<String> {
-    sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid")
+async fn columns(connection: &mut AnyConnection, table: &str) -> Vec<String> {
+    sqlx::query_scalar("SELECT name FROM pragma_table_info($1) ORDER BY cid")
         .bind(table)
         .fetch_all(connection)
         .await
         .unwrap()
 }
 
-async fn run(connection: &mut SqliteConnection, sql: &'static str) -> Result<(), String> {
-    sqlx::raw_sql(sql)
+async fn run(connection: &mut AnyConnection, sql: &'static str) -> Result<(), String> {
+    // The two ways SQLite writes bytes, as PostgreSQL does.
+    let sql = match connection.backend_name() {
+        "SQLite" => sql.to_owned(),
+        _ => sql
+            .replace("zeroblob(32)", "decode(repeat('00', 32), 'hex')")
+            .replace("zeroblob(31)", "decode(repeat('00', 31), 'hex')")
+            .replace("x'00'", "'\\x00'::bytea"),
+    };
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
         .execute(connection)
         .await
         .map(|_| ())
         .map_err(|error| error.to_string())
 }
 
-async fn count(connection: &mut SqliteConnection, table: &str) -> i64 {
+async fn count(connection: &mut AnyConnection, table: &str) -> i64 {
     // The table names are the literals these tests pass.
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
         .fetch_one(connection)
         .await
         .unwrap()
+}
+
+/// Whether `error` is the refusal SQLite words as `refusal`.
+fn refused_for(connection: &AnyConnection, error: &str, refusal: &str) -> bool {
+    if connection.backend_name() == "SQLite" {
+        return error.contains(refusal);
+    }
+    // PostgreSQL names the constraint, not its condition.
+    error.contains(match refusal {
+        "FOREIGN KEY constraint failed" => "violates foreign key constraint",
+        _ if refusal.starts_with("UNIQUE") => "duplicate key value",
+        _ if refusal.starts_with("cannot store") => "invalid input syntax for type bigint",
+        _ => "violates check constraint",
+    })
 }
 
 /// Rows the refusal tests build on: one flag, one device and one group.
@@ -48,7 +86,7 @@ const BASE: &str = "
 
 #[tokio::test]
 async fn every_table_has_the_columns_in_the_design() {
-    let (_dir, mut connection) = migrated().await;
+    let (_dir, mut connection) = migrated_sqlite().await;
 
     let expected: [(&str, &[&str]); 16] = [
         ("flags", &["name", "description", "created_at", "project"]),
@@ -381,7 +419,7 @@ async fn states_the_design_does_not_allow_are_refused() {
         ),
     ] {
         let error = run(&mut connection, sql).await.expect_err(sql);
-        assert!(error.contains(refusal), "{sql}: {error}");
+        assert!(refused_for(&connection, &error, refusal), "{sql}: {error}");
     }
 }
 
@@ -403,10 +441,8 @@ async fn two_api_keys_cannot_share_a_fingerprint() {
     )
     .await
     .unwrap_err();
-    assert!(
-        error.contains("UNIQUE constraint failed: api_keys.fingerprint"),
-        "{error}"
-    );
+    let refusal = "UNIQUE constraint failed: api_keys.fingerprint";
+    assert!(refused_for(&connection, &error, refusal), "{error}");
 }
 
 #[tokio::test]
@@ -511,16 +547,16 @@ async fn the_permissions_migration_keeps_each_role_and_session() {
     .await
     .unwrap();
 
-    let key: (String, bool) = sqlx::query_as("SELECT role, own_flags FROM api_keys")
+    let key: (String, i64) = sqlx::query_as("SELECT role, own_flags FROM api_keys")
         .fetch_one(&mut connection)
         .await
         .unwrap();
-    let person: (String, bool) = sqlx::query_as("SELECT role, own_flags FROM people")
+    let person: (String, i64) = sqlx::query_as("SELECT role, own_flags FROM people")
         .fetch_one(&mut connection)
         .await
         .unwrap();
-    assert_eq!(key, ("operator".to_owned(), false));
-    assert_eq!(person, ("admin".to_owned(), false));
+    assert_eq!(key, ("operator".to_owned(), 0));
+    assert_eq!(person, ("admin".to_owned(), 0));
     assert_eq!(count(&mut connection, "sessions").await, 1);
 }
 
@@ -546,7 +582,8 @@ async fn a_setting_holds_a_percentage_for_all_devices_or_a_group_only() {
         "INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'group', 'h', 'maybe')",
     ] {
         let refused = run(&mut connection, statement).await.unwrap_err();
-        assert!(refused.contains("CHECK constraint failed"), "{refused}");
+        let refusal = "CHECK constraint failed";
+        assert!(refused_for(&connection, &refused, refusal), "{refused}");
     }
 }
 
@@ -579,10 +616,8 @@ async fn a_field_value_needs_its_definition_and_a_used_definition_stays() {
         "DELETE FROM field_definitions WHERE name = 'site'",
     ] {
         let refused = run(&mut connection, statement).await.unwrap_err();
-        assert!(
-            refused.contains("FOREIGN KEY constraint failed"),
-            "{refused}"
-        );
+        let refusal = "FOREIGN KEY constraint failed";
+        assert!(refused_for(&connection, &refused, refusal), "{refused}");
     }
 
     run(
@@ -615,7 +650,8 @@ async fn a_version_mark_and_a_condition_with_no_field_are_held_to_what_they_fit(
          VALUES ('g', 1, NULL, 'equals', '[\"1.0.0\"]')",
     ] {
         let refused = run(&mut connection, statement).await.unwrap_err();
-        assert!(refused.contains("CHECK constraint failed"), "{refused}");
+        let refusal = "CHECK constraint failed";
+        assert!(refused_for(&connection, &refused, refusal), "{refused}");
     }
 
     run(
@@ -627,4 +663,51 @@ async fn a_version_mark_and_a_condition_with_no_field_are_held_to_what_they_fit(
     .await
     .unwrap();
     assert_eq!(count(&mut connection, "group_members").await, 1);
+}
+
+/// The checks of the later migrations, which both backends make.
+#[tokio::test]
+async fn each_later_check_refuses_what_the_design_does_not_allow() {
+    let (_dir, mut connection) = migrated().await;
+    run(&mut connection, BASE).await.unwrap();
+    run(
+        &mut connection,
+        "INSERT INTO people (id, issuer, subject, name, access_from, first_sign_in,
+             last_sign_in) VALUES (1, 'i', 's', 'n', 'iof', 1, 1);
+         INSERT INTO teams (id, name, created_at) VALUES (1, 't', 1)",
+    )
+    .await
+    .unwrap();
+
+    for sql in [
+        "INSERT INTO person_access (person, project, groups, access_from) \
+         VALUES (1, 'default', '[]', 'iof')",
+        "INSERT INTO person_access (person, project, groups, access_from) \
+         VALUES (1, 'default', '{}', 'iof')",
+        "INSERT INTO person_access (person, project, access_from) \
+         VALUES (1, 'default', 'hand')",
+        "UPDATE people SET install_admin = 2",
+        "INSERT INTO roles (name, permissions, created_at) VALUES ('r', '{}', 1)",
+        "INSERT INTO team_members VALUES (1, 'plugin', 1, 1, 0)",
+        "INSERT INTO team_members VALUES (1, 'key', 1, 0, 0)",
+        "INSERT INTO flag_owners (flag, kind, owner_id) VALUES ('f', 'group', 1)",
+        "INSERT INTO api_keys (name, kind, fingerprint, created_by, created_at, \
+         install_admin) VALUES ('c', 'connector', zeroblob(32), 'a', 1, 1)",
+        "INSERT INTO webhooks (project, url, events, secret, created_at) \
+         VALUES ('default', 'u', '{}', zeroblob(32), 1)",
+        "INSERT INTO webhooks (project, url, events, secret, created_at) \
+         VALUES ('default', 'u', '[]', zeroblob(31), 1)",
+        "INSERT INTO decision_hooks (project, url, secret, timeout_ms, on_no_answer, \
+         created_at) VALUES ('default', 'u', zeroblob(32), 0, 'deny', 1)",
+        "INSERT INTO decision_hooks (project, url, secret, timeout_ms, on_no_answer, \
+         created_at) VALUES ('default', 'u', zeroblob(32), 1, 'wait', 1)",
+        "INSERT INTO plugins (name, component, sha256, description, memory_bytes, \
+         call_timeout_ms, installed_at, enabled) VALUES ('p', x'00', 'a', '{}', 1, 1, 1, 2)",
+        "UPDATE plugin_maximum SET memory_bytes = 0",
+        "UPDATE plugin_maximum SET call_timeout_ms = 0",
+    ] {
+        let error = run(&mut connection, sql).await.expect_err(sql);
+        let refusal = "CHECK constraint failed";
+        assert!(refused_for(&connection, &error, refusal), "{sql}: {error}");
+    }
 }

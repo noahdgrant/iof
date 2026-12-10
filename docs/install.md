@@ -9,7 +9,7 @@ It installs the release binaries and runs the server under systemd. [Run it in a
 - A Linux machine, x86_64 or aarch64, with `sudo`, `curl`, `openssl` and a CA trust store (the `ca-certificates` package on Debian and Ubuntu).
 - A host name your connectors and operators can reach, and a TLS certificate for it: the certificate chain in `fullchain.pem` and its private key in `privkey.pem`, in the directory you run these commands from. This guide calls the host `iof.example.net` and uses port 8443; use yours.
 
-The server reads one configuration file and writes one SQLite file. There is nothing else to set up.
+The server reads one configuration file and writes one SQLite file. There is nothing else to set up. To run several copies of it, so that the install goes on when one stops, use [PostgreSQL](#postgresql-and-several-copies).
 
 ## 1. Install the binaries
 
@@ -112,7 +112,7 @@ sudo chmod 640 /etc/iof/iof.toml
 | Key | How to choose it |
 |---|---|
 | `listen` | The address and port the server listens on. |
-| `database` | The SQLite file. Put it in `/var/lib/iof`, which only `iof` can read: it holds every device's state and the change log. |
+| `database` | The SQLite file. Put it in `/var/lib/iof`, which only `iof` can read: it holds every device's state and the change log. For PostgreSQL, leave it out and set [`[postgres]`](#postgresql-and-several-copies). |
 | `tls_cert`, `tls_key` | The certificate chain and private key, in PEM. Without them, the server needs `insecure_http = true` and serves plain HTTP. Keys travel in every request, so serve plain HTTP only behind a proxy that adds TLS, on a network nobody else can read. |
 | `max_body_bytes` | The largest request the server accepts; larger ones get 413. A check-in carries one report in base64, a third larger than the report, so set it above that for the largest report your firmware sends. The firmware developer knows how large that can be. |
 | `request_timeout_seconds` | How long the server waits for a request, from the TLS handshake to its answer; slower ones get 408. Allow for the slowest network between a connector and the server, and for the signer. |
@@ -166,7 +166,7 @@ On a machine without systemd, give your own supervisor this command:
 sudo -u iof iof-server serve /etc/iof/iof.toml
 ```
 
-The server applies any database migrations, then logs `iof-server: serving https://0.0.0.0:8443` on stderr, and one line per request after it. If it stops instead, the line before names what to fix in the configuration or the files. A second copy on the same database refuses to start.
+The server applies any database migrations, then logs `iof-server: serving https://0.0.0.0:8443` on stderr, and one line per request after it. If it stops instead, the line before names what to fix in the configuration or the files. A second copy on the same SQLite file refuses to start.
 
 ## 8. Check it with `iof`
 
@@ -228,6 +228,75 @@ Plugins add to what the server does. It runs each in a sandbox, with only what y
 
 The server answers [MCP](https://modelcontextprotocol.io) at `/mcp`, and `iof mcp` does on stdio. Both take an operator key and nothing needs turning on. The [MCP guide](mcp.md) connects an agent.
 
+## PostgreSQL and several copies
+
+SQLite keeps an install to one copy of the server. With PostgreSQL, several copies serve one install behind a load balancer: any copy answers any request and signs flag sets, so a kill does not wait for a particular one, and when a copy stops the others carry on. PostgreSQL 17 is the version IoF is tested with, and 16 is the oldest whose SQL it needs. Its own availability and backups' safekeeping are yours.
+
+### Choose PostgreSQL
+
+Make a database and a user for IoF on your PostgreSQL server, then give the server its URL in a file only `iof` can read, since it holds the password. Add `sslmode=verify-full` unless the network between them is private:
+
+<!-- guide-test: skip, scripts/check.sh postgres runs the server against PostgreSQL -->
+```sh
+(umask 077 && echo 'postgres://iof:PASSWORD@db.example.net/iof?sslmode=verify-full' | sudo tee /etc/iof/postgres-url >/dev/null)
+sudo chown iof:iof /etc/iof/postgres-url
+```
+
+In `/etc/iof/iof.toml`, replace the `database` line with:
+
+<!-- guide-test: skip, scripts/check.sh postgres runs the server against PostgreSQL -->
+```toml
+postgres.url_file = "/etc/iof/postgres-url"
+```
+
+Then carry on from step 6 as for SQLite. The connection must reach PostgreSQL itself, or a pooler in session mode: a pooler in transaction mode breaks the locks the copies rely on.
+
+### Move an install from SQLite
+
+Back up, stop the server, make the change to the configuration above, and run:
+
+<!-- guide-test: skip, scripts/check.sh postgres moves an install -->
+```sh
+sudo -u iof iof-server move /etc/iof/iof.toml /var/lib/iof/iof.db
+```
+
+Everything moves: flags, devices, groups, settings, people, keys, plugins and the change logs. Signing keys stay where `[signer]` says. The SQLite file is left as it was. Start the server again.
+
+### Run several copies
+
+Give every copy the same configuration, apart from `listen` and the certificate, and the same files it names:
+
+- **Signing:** you choose where the key lives, and IoF has no default. Either put the same key file, with the same `key_id`, on every copy, or run a signing service every copy calls (`kind = "service"`). A key file means no service to run; a service keeps the private key off the servers. A copy whose signer differs from the install's refuses to start.
+- **Secrets and plugins:** `[oidc]`'s `client_secret_file`, a service's `credential_file`, and any `[[plugins]]` files.
+- **The same values** for the settings below.
+
+Some settings apply to the copy that has them, and some to the whole install:
+
+| Setting | Applies to | When copies differ |
+|---|---|---|
+| `restore_on_lift`, `[webhooks]`, `[[oidc.map]]` | The copy that answers | Nothing checks them: a request gets the behaviour of whichever copy answers it |
+| `require_plugin_signatures`, `[plugin_maximum]` | The whole install. It keeps the values of the first copy to start or, after `move` or `restore`, the values that came with the data, until you apply others | A copy with another value refuses to start, and says both |
+| `[[publishers]]` | The whole install | A publisher in any copy's file is trusted by every copy |
+| `[[plugins]]` | The whole install | A copy installs or changes what its file names as it starts, so the last one to start wins |
+
+To change `require_plugin_signatures` or `[plugin_maximum]`, edit one copy's file and apply it to the install. `--dry-run` prints what would change:
+
+<!-- guide-test: skip, scripts/check.sh postgres applies the settings -->
+```sh
+sudo -u iof iof-server apply-plugin-settings /etc/iof/iof.toml --dry-run
+sudo -u iof iof-server apply-plugin-settings /etc/iof/iof.toml
+```
+
+Copies that are serving follow at once. Then give every other copy the same values, or it refuses to start the next time. On SQLite there is nothing to apply: change the file and restart.
+
+Put any load balancer in front. It need not keep a client on one copy. If it passes connections through, each copy sees the client's address; if it ends them itself, every request comes from its address, so set `rate_limit_requests` for all of them together. Each copy counts its own limit.
+
+One copy at a time sends webhooks and runs plugins' timers, and another takes over when it stops. Work that was under way is done again, so a webhook receiver should drop an event ID it has seen.
+
+Copies may start at once: they join and apply their files one at a time. A copy that cannot reach PostgreSQL because it is down, restarting or full tries again, waiting longer each time: for a limited number of attempts as it starts, and for as long as that lasts once it serves. Any other failure, such as a refused password, stops it, so run each copy under something that restarts it.
+
+Set `tcp_keepalives_idle` and `tcp_keepalives_interval` on PostgreSQL, so that it notices a copy cut off from it soon: by default it can take very long. The copies take the database in turn, so more copies do not make the database do more work at once.
+
 ## Back up and upgrade
 
 Back up while the server runs, then copy the backup off the machine with a copy of the signing key. `iof-server backup` refuses a file that already holds data, so each backup goes to a new file, named for the day with a random end:
@@ -237,9 +306,11 @@ Back up while the server runs, then copy the backup off the machine with a copy 
 sudo -u iof iof-server backup /etc/iof/iof.toml "$(sudo -u iof mktemp "/var/lib/iof/iof-backup-$(date +%Y%m%d)-XXXXXX.db")"
 ```
 
-To restore, stop the server and run `sudo -u iof iof-server restore /etc/iof/iof.toml <backup>`. It brings back the state at the time of the backup and loses every later change, kills included.
+With PostgreSQL, the same command writes a SQLite file, from one moment, while the copies serve, and the file is readable only by its owner.
 
-To upgrade, back up, stop the server, install the new binaries as in step 1, and start it. It applies the new release's migrations as it starts. They only go forward, so going back to the old release means restoring the backup. Upgrade the server before any device takes firmware built with the new release's agent: an older server may not read its reports. Upgrading from a release without projects puts everything in the project `default`.
+To restore, stop the server, every copy of it, and run `sudo -u iof iof-server restore /etc/iof/iof.toml <backup>`. It brings back the state at the time of the backup and loses every later change, kills included.
+
+To upgrade, back up, stop every copy of the server, install the new binaries as in step 1, and start it. It applies the new release's migrations as it starts. They only go forward, so going back to the old release means restoring the backup. With PostgreSQL, the old release can't restore over the newer schema: create a new, empty database, put its URL in the `[postgres]` URL file of every copy, and restore into it. Upgrade the server before any device takes firmware built with the new release's agent: an older server may not read its reports. Upgrading from a release without projects puts everything in the project `default`.
 
 ## Run it in a container
 

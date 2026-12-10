@@ -1,7 +1,10 @@
 //! Applying a check-in's report to the device's record: the sequence rules, full reports,
 //! refusals, reverts and retries of "Applying a report" in the server design.
 
-use sqlx::SqliteConnection;
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
+use sqlx::AnyConnection;
 
 use iof_protocol::report::{
     self, Declared, FlagState, Full, Refusal, RefusalReason, Report, RevertReason, State,
@@ -10,9 +13,9 @@ use iof_protocol::vectors;
 use iof_server::database;
 use iof_server::reports::{ApplyError, Device, DeviceFlag, Outcome, apply, device, retry};
 
-async fn migrated() -> (tempfile::TempDir, SqliteConnection) {
+async fn migrated() -> (tempfile::TempDir, AnyConnection) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("iof.db");
+    let path = test_database::database(dir.path());
     database::migrate(&path).await.unwrap();
     let connection = database::open(&path).await.unwrap();
     (dir, connection)
@@ -89,19 +92,19 @@ fn flag(name: &str, state: FlagState) -> DeviceFlag {
     }
 }
 
-async fn record(connection: &mut SqliteConnection) -> Device {
+async fn record(connection: &mut AnyConnection) -> Device {
     device(connection, "default", "d")
         .await
         .unwrap()
         .expect("device d exists")
 }
 
-async fn run(connection: &mut SqliteConnection, sql: &'static str) {
+async fn run(connection: &mut AnyConnection, sql: &'static str) {
     sqlx::raw_sql(sql).execute(connection).await.unwrap();
 }
 
 /// Applies `report` from device `d` at time 100 and returns what happened.
-async fn send(connection: &mut SqliteConnection, report: &Report) -> Outcome {
+async fn send(connection: &mut AnyConnection, report: &Report) -> Outcome {
     apply(connection, "default", "d", Some(report), 100)
         .await
         .unwrap()
@@ -420,7 +423,7 @@ async fn a_revert_record_stays_when_a_full_report_no_longer_lists_the_flag() {
 }
 
 /// Device `d` with flag `a` reverted as revert 3, and flag `a` known to IoF.
-async fn reverted_device(connection: &mut SqliteConnection) {
+async fn reverted_device(connection: &mut AnyConnection) {
     run(
         connection,
         "INSERT INTO flags (name, created_at) VALUES ('a', 1)",
@@ -655,14 +658,16 @@ async fn a_retry_on_a_device_that_did_not_revert_the_flag_retries_nothing() {
 }
 
 /// Device `d` with a full report on file and set 8 built for it.
-async fn device_with_set(connection: &mut SqliteConnection) {
+async fn device_with_set(connection: &mut AnyConnection) {
     send(connection, &full(1, Vec::new())).await;
-    run(
-        connection,
+    sqlx::query(
         "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id)
-         VALUES ('d', 8, x'00', x'00', 1)",
+         VALUES ('d', 8, $1, $1, 1)",
     )
-    .await;
+    .bind(vec![0u8])
+    .execute(connection)
+    .await
+    .unwrap();
 }
 
 #[tokio::test]

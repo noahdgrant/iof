@@ -1,13 +1,16 @@
 //! The operator API, called the way an operator's script calls it: JSON over HTTP with a
 //! bearer key. Each test builds its own database and clock.
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_protocol::report::{Declared, FlagState, Full, Report, RevertReason, State};
@@ -29,7 +32,7 @@ const START: i64 = 1_764_633_600_000;
 
 struct Api {
     _dir: tempfile::TempDir,
-    pool: SqlitePool,
+    pool: AnyPool,
     clock: Arc<AtomicI64>,
     restore_on_lift: bool,
     /// The key of the operator "alice".
@@ -43,7 +46,7 @@ impl Api {
 
     async fn with_restore_on_lift(restore_on_lift: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iof.db");
+        let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
@@ -71,8 +74,15 @@ impl Api {
     /// running, so the database file is whole and a plain copy of it is a copy of the data.
     async fn copy(&self) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iof.db");
-        std::fs::copy(self._dir.path().join("iof.db"), &path).unwrap();
+        let url = &self.pool.connect_options().database_url;
+        let source = match url.scheme() {
+            "sqlite" => test_database::database(self._dir.path()),
+            _ => database::Location::Postgres(url.to_string()),
+        };
+        let path = test_database::copy_of(&source, dir.path());
+        let file = dir.path().join("copy.db");
+        database::backup(&source, &file).await.unwrap();
+        database::restore(&path, &file).await.unwrap();
         Self {
             pool: database::pool(&path).await.unwrap(),
             _dir: dir,
@@ -2388,7 +2398,7 @@ async fn a_key_made_before_roles_is_refused_until_an_admin_gives_it_one() {
         )
         .await;
     let (id, token) = (old["id"].as_i64().unwrap(), old["key"].as_str().unwrap());
-    sqlx::query("UPDATE api_keys SET role = NULL WHERE id = ?")
+    sqlx::query("UPDATE api_keys SET role = NULL WHERE id = $1")
         .bind(id)
         .execute(&api.pool)
         .await

@@ -19,6 +19,16 @@ pub use service::ServiceSigner;
 /// How long the server waits before it first retries a signing service call that can pass.
 const FIRST_RETRY_WAIT: Duration = Duration::from_millis(500);
 
+/// What tells one signer from another, which the copies of an install compare.
+pub(crate) struct Identity {
+    /// `file` or `service`.
+    pub kind: &'static str,
+    /// A key file's key ID; 0 for a service, which names its keys itself.
+    pub key_id: i64,
+    /// A key file's public key.
+    pub public: Option<Vec<u8>>,
+}
+
 /// A key file or a signing service, chosen in the configuration.
 pub enum Signer {
     File(FileSigner),
@@ -120,6 +130,28 @@ impl Signers {
         }
         self.0.insert(project.to_owned(), signer);
         Ok(())
+    }
+
+    /// Each project's signer, as the copies of an install compare them.
+    pub(crate) fn identities(&self) -> Vec<(String, Identity)> {
+        self.0
+            .iter()
+            .map(|(project, signer)| {
+                let identity = match signer {
+                    Signer::File(signer) => Identity {
+                        kind: "file",
+                        key_id: i64::try_from(signer.keys()[0]).unwrap_or(i64::MAX),
+                        public: Some(signer.public_key()),
+                    },
+                    Signer::Service(_) => Identity {
+                        kind: "service",
+                        key_id: 0,
+                        public: None,
+                    },
+                };
+                (project.clone(), identity)
+            })
+            .collect()
     }
 
     /// The signer of `project`, or `None` when none is configured for it.

@@ -15,7 +15,7 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 # shellcheck source=scripts/checks/lib.sh
 every="$(. scripts/checks/lib.sh && parts_in scripts/checks)"
-known=" docs protocol core rust-agent nuttx-sample zephyr esp-idf server conformance earlier-connectors python-example mqtt-example ble-gateway phone image leshan end-to-end fuzz ui "
+known=" docs protocol core rust-agent nuttx-sample zephyr esp-idf server conformance earlier-connectors python-example mqtt-example ble-gateway phone image leshan end-to-end fuzz ui postgres "
 
 # only_known <parts>: those of them that are in `known`.
 only_known() {
@@ -133,7 +133,7 @@ case_ shared-wrapper $'phone\nleshan\nend-to-end' connectors/leshan/mvnw
 case_ documents-only 'docs' research/notes.md README.md
 case_ python-example $'conformance\npython-example\nend-to-end' connectors/python-example/adapter.py
 case_ serial-example $'conformance\npython-example\nend-to-end' connectors/serial-example/adapter.py
-case_ server $'server\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone\nimage\nend-to-end' \
+case_ server $'server\npostgres\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone\nimage\nend-to-end' \
   server/iof-server/src/main.rs
 case_ fuzz-target $'core\nzephyr\nend-to-end\nfuzz' agent/fuzz/flag_set_fuzz.c
 case_ fuzz-script 'fuzz' scripts/fuzz.sh
@@ -158,7 +158,7 @@ case_ end-to-end-serial-device $'zephyr\nend-to-end' tests/end-to-end/serial-dev
 case_ end-to-end-lib $'docs\nend-to-end' scripts/end-to-end-lib.sh
 worktree worktree $'docs\nprotocol\nleshan\nend-to-end' README.md scripts/test-check-schema.sh \
   connectors/leshan/src/main/java/dev/iof/connector/leshan/New.java
-case_ protocol $'protocol\ncore\nrust-agent\nzephyr\nesp-idf\nserver\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone\nend-to-end\nfuzz' \
+case_ protocol $'protocol\ncore\nrust-agent\nzephyr\nesp-idf\nserver\npostgres\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone\nend-to-end\nfuzz' \
   protocol/vectors/flag-set/new.cbor
 case_ connector-tests $'conformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone' connectors/conformance/tests/suite.rs
 case_ check-script "$every" scripts/check.sh research/notes.md
@@ -200,9 +200,9 @@ only integrator-skill $'docs\nserver\nconformance' skills/iof-integrator/SKILL.m
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.
 # The web UI's browser tests run for its pages and their own files, and for no other change.
-case_ ui-page $'docs\nserver\nui\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone\nimage\nend-to-end' \
+case_ ui-page $'docs\nserver\npostgres\nui\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone\nimage\nend-to-end' \
   server/iof-server/src/ui.rs
-case_ ui-module $'server\nui\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone\nimage\nend-to-end' \
+case_ ui-module $'server\npostgres\nui\nconformance\nearlier-connectors\nmqtt-example\nble-gateway\nphone\nimage\nend-to-end' \
   server/iof-server/src/ui/style.css
 only ui-tests 'ui' tests/ui/conftest.py tests/ui/requirements.txt
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml
@@ -246,7 +246,7 @@ got="$(cd "$work/outputs" && "$script" --outputs "$base")"
 has outputs-agent-core jobs "$got" rust-agent nuttx-sample zephyr esp-idf end-to-end fuzz site
 has outputs-agent-core check "$got" docs core
 got="$(cd "$work/origin" && "$script" --outputs "")"
-expect outputs-push-jobs "end-to-end esp-idf fuzz image nuttx-sample rust-agent site ui zephyr" \
+expect outputs-push-jobs "end-to-end esp-idf fuzz image nuttx-sample postgres rust-agent site ui zephyr" \
   "$(output jobs "$got" | LC_ALL=C sort | paste -sd' ')"
 has outputs-push check "$got" docs server leshan
 has outputs-push parts "$got" docs server zephyr quickstart
@@ -296,7 +296,7 @@ for dir in scripts/checks/*/; do
 done
 # The Earlier connectors job runs a part the Check job runs too, so no job file names it.
 in_job earlier-connectors "contains(format(' {0} ', needs.changed.outputs.parts), ' earlier-connectors ')"
-for job in check rust-agent nuttx-sample zephyr esp-idf end-to-end earlier-connectors image fuzz site ui; do
+for job in check rust-agent nuttx-sample zephyr esp-idf end-to-end earlier-connectors image fuzz site ui postgres; do
   in_job "$job" "needs: changed"
 done
 # Check is required on main, and a skipped job counts as passing: it must run, and fail,

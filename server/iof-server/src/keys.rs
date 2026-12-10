@@ -7,8 +7,9 @@
 //! connector key has none of the three.
 
 use sha2::{Digest, Sha256};
-use sqlx::SqliteConnection;
+use sqlx::AnyConnection;
 
+use crate::database::Bit;
 use crate::roles::{self, Access, Permission, Role};
 
 /// Who a key belongs to, and so what it may do.
@@ -196,7 +197,7 @@ fn fingerprint(token: &str) -> Vec<u8> {
 /// Creates a key of the default project and returns its ID and the token. See
 /// [`create_in`].
 pub async fn create(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     name: &str,
     kind: Kind,
     access: Option<&Access>,
@@ -220,7 +221,7 @@ pub async fn create(
 /// An operator key needs `access`, and a connector key takes none. The name of a live
 /// install admin key is refused, since its changes are logged in every project.
 pub async fn create_in(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     name: &str,
     kind: Kind,
@@ -250,12 +251,12 @@ pub async fn create_in(
 /// Creates an install admin key (IOF-239) and returns its ID and the token. No other live
 /// key, of any project, may have its name.
 pub async fn create_install_admin(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     name: &str,
     created_by: &str,
     now: i64,
 ) -> Result<(i64, String), Error> {
-    named(connection, name, "1").await?;
+    named(connection, name, "1 = 1").await?;
     insert(
         connection,
         NewRow {
@@ -275,7 +276,7 @@ pub async fn create_install_admin(
 
 /// Refuses an empty name, and one a live key matching `among` has.
 async fn named(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     name: &str,
     among: &'static str,
 ) -> Result<(), Error> {
@@ -284,7 +285,7 @@ async fn named(
     }
     // `among` is one of this module's literals.
     let taken: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "SELECT count(*) FROM api_keys WHERE name = ? AND revoked_at IS NULL AND {among}"
+        "SELECT count(*) FROM api_keys WHERE name = $1 AND revoked_at IS NULL AND {among}"
     )))
     .bind(name)
     .fetch_one(connection)
@@ -308,10 +309,7 @@ struct NewRow<'a> {
     now: i64,
 }
 
-async fn insert(
-    connection: &mut SqliteConnection,
-    row: NewRow<'_>,
-) -> Result<(i64, String), Error> {
+async fn insert(connection: &mut AnyConnection, row: NewRow<'_>) -> Result<(i64, String), Error> {
     let mut secret = [0u8; 32];
     getrandom::fill(&mut secret)
         .map_err(|error| Error::Database(format!("cannot read random bytes: {error}")))?;
@@ -320,7 +318,7 @@ async fn insert(
         "INSERT INTO api_keys \
          (name, kind, fingerprint, created_by, created_at, role, groups, own_flags, project, \
           install_admin) \
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) RETURNING id",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
     )
     .bind(row.name)
     .bind(row.kind.as_str())
@@ -329,9 +327,9 @@ async fn insert(
     .bind(row.now)
     .bind(row.role)
     .bind(row.groups)
-    .bind(row.own_flags)
+    .bind(i64::from(row.own_flags))
     .bind(row.project)
-    .bind(row.install_admin)
+    .bind(i64::from(row.install_admin))
     .fetch_one(connection)
     .await
     .map_err(|error| match error.as_database_error() {
@@ -345,7 +343,7 @@ async fn insert(
 /// Accepts `token` if it is a live key of kind `needs`, in the key's own project, or the
 /// default one for an install admin key.
 pub async fn authenticate(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     token: &str,
     needs: Kind,
 ) -> Result<Caller, Error> {
@@ -356,15 +354,16 @@ pub async fn authenticate(
 /// would accept it: for a change that waited, since the key may have been revoked or
 /// narrowed meanwhile.
 pub(crate) async fn current(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     id: i64,
     project: &str,
 ) -> Result<Caller, Error> {
-    let held: Option<Vec<u8>> = sqlx::query_scalar("SELECT fingerprint FROM api_keys WHERE id = ?")
-        .bind(id)
-        .fetch_optional(&mut *connection)
-        .await
-        .map_err(database)?;
+    let held: Option<Vec<u8>> =
+        sqlx::query_scalar("SELECT fingerprint FROM api_keys WHERE id = $1")
+            .bind(id)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(database)?;
     let held = held.ok_or(Error::Refused)?;
     accepted(connection, held, Kind::Operator, Some(project)).await
 }
@@ -373,7 +372,7 @@ pub(crate) async fn current(
 /// `None` in its own. A key of one project is refused every other, whether or not it
 /// exists; an install admin key acts in any that does (IOF-231).
 pub async fn authenticate_in(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     token: &str,
     needs: Kind,
     project: Option<&str>,
@@ -383,7 +382,7 @@ pub async fn authenticate_in(
 
 /// [`authenticate_in`], by the token's stored fingerprint.
 async fn accepted(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     fingerprint: Vec<u8>,
     needs: Kind,
     project: Option<&str>,
@@ -395,19 +394,19 @@ async fn accepted(
         String,
         Option<String>,
         Option<String>,
-        bool,
+        Bit,
         String,
-        bool,
+        Bit,
     );
     let row: Option<Row> = sqlx::query_as(
         "SELECT id, name, kind, role, groups, own_flags, project, install_admin FROM api_keys \
-         WHERE fingerprint = ? AND revoked_at IS NULL",
+         WHERE fingerprint = $1 AND revoked_at IS NULL",
     )
     .bind(fingerprint)
     .fetch_optional(&mut *connection)
     .await
     .map_err(database)?;
-    let (id, name, kind, role, groups, own_flags, home, install_admin) =
+    let (id, name, kind, role, groups, Bit(own_flags), home, Bit(install_admin)) =
         row.ok_or(Error::Refused)?;
     if kind != needs.as_str() {
         return Err(Error::WrongKind);
@@ -459,7 +458,7 @@ pub(crate) fn parse_groups(text: &str) -> Vec<String> {
 /// Checks `access` against the key's kind and the roles and groups IoF has, and returns
 /// the role, groups and flag limit as the keys table stores them.
 async fn stored(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     kind: Kind,
     access: Option<&Access>,
@@ -481,7 +480,7 @@ async fn stored(
 
 /// Refuses a role no role of `project` is named by.
 pub(crate) async fn known(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     role: &Role,
 ) -> Result<(), Error> {
@@ -495,7 +494,7 @@ pub(crate) async fn known(
 /// Checks that each of `groups` exists in `project` and returns them as a table stores them: a JSON
 /// array, sorted and without repeats, or `None` for every device.
 pub(crate) async fn stored_groups(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     groups: Option<&[String]>,
 ) -> Result<Option<String>, Error> {
@@ -510,7 +509,7 @@ pub(crate) async fn stored_groups(
     }
     for group in &groups {
         let found: Option<String> =
-            sqlx::query_scalar("SELECT name FROM groups WHERE project = ? AND name = ?")
+            sqlx::query_scalar("SELECT name FROM groups WHERE project = $1 AND name = $2")
                 .bind(project)
                 .bind(group)
                 .fetch_optional(&mut *connection)
@@ -528,7 +527,7 @@ pub(crate) async fn stored_groups(
 /// Every key of `project`, revoked ones included, ordered by ID. The install admin keys
 /// belong to the install, so they are listed only when `install_admins` is asked for.
 pub async fn list(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     install_admins: bool,
 ) -> Result<Vec<Listed>, Error> {
@@ -538,17 +537,17 @@ pub async fn list(
         String,
         Option<String>,
         Option<String>,
-        bool,
+        Bit,
         String,
         i64,
         Option<i64>,
-        bool,
+        Bit,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, name, kind, role, groups, own_flags, created_by, created_at, revoked_at, \
              install_admin \
          FROM api_keys \
-         WHERE (install_admin = 0 AND project = ?1) OR (install_admin = 1 AND ?2) ORDER BY id",
+         WHERE (install_admin = 0 AND project = $1) OR (install_admin = 1 AND $2) ORDER BY id",
     )
     .bind(project)
     .bind(install_admins)
@@ -571,7 +570,7 @@ pub async fn list(
                 install_admin,
             )| {
                 Listed {
-                    install_admin,
+                    install_admin: install_admin.0,
                     id,
                     name,
                     kind: if kind == "connector" {
@@ -581,7 +580,7 @@ pub async fn list(
                     },
                     role: role.map(Role::from),
                     groups: groups.map(|text| parse_groups(&text)),
-                    own_flags,
+                    own_flags: own_flags.0,
                     created_by,
                     created_at,
                     revoked_at,
@@ -604,15 +603,16 @@ pub struct Reach {
 }
 
 /// The key with this ID, whatever its project.
-pub async fn reach(connection: &mut SqliteConnection, id: i64) -> Result<Reach, Error> {
-    let row: Option<(String, Option<String>, bool, String, bool)> = sqlx::query_as(
-        "SELECT kind, groups, own_flags, project, install_admin FROM api_keys WHERE id = ?",
+pub async fn reach(connection: &mut AnyConnection, id: i64) -> Result<Reach, Error> {
+    let row: Option<(String, Option<String>, Bit, String, Bit)> = sqlx::query_as(
+        "SELECT kind, groups, own_flags, project, install_admin FROM api_keys WHERE id = $1",
     )
     .bind(id)
     .fetch_optional(connection)
     .await
     .map_err(database)?;
-    let (kind, groups, own_flags, project, install_admin) = row.ok_or(Error::NotFound(id))?;
+    let (kind, groups, Bit(own_flags), project, Bit(install_admin)) =
+        row.ok_or(Error::NotFound(id))?;
     let kind = if kind == "connector" {
         Kind::Connector
     } else {
@@ -632,7 +632,7 @@ pub async fn reach(connection: &mut SqliteConnection, id: i64) -> Result<Reach, 
 /// way becomes a key of the default project, which the operator API does not allow: it is
 /// how the server host narrows one.
 pub async fn set_access(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     id: i64,
     access: &Access,
 ) -> Result<(), Error> {
@@ -640,11 +640,11 @@ pub async fn set_access(
     let (role, groups, own_flags) =
         stored(connection, &key.project, key.kind, Some(access)).await?;
     sqlx::query(
-        "UPDATE api_keys SET role = ?, groups = ?, own_flags = ?, install_admin = 0 WHERE id = ?",
+        "UPDATE api_keys SET role = $1, groups = $2, own_flags = $3, install_admin = 0 WHERE id = $4",
     )
     .bind(role)
     .bind(groups)
-    .bind(own_flags)
+    .bind(i64::from(own_flags))
     .bind(id)
     .execute(connection)
     .await
@@ -654,9 +654,9 @@ pub async fn set_access(
 
 /// Revokes the key with this ID, after which it is refused. Revoking a revoked key
 /// changes nothing. `now` is Unix milliseconds.
-pub async fn revoke(connection: &mut SqliteConnection, id: i64, now: i64) -> Result<(), Error> {
+pub async fn revoke(connection: &mut AnyConnection, id: i64, now: i64) -> Result<(), Error> {
     let found: Option<i64> = sqlx::query_scalar(
-        "UPDATE api_keys SET revoked_at = coalesce(revoked_at, ?) WHERE id = ? RETURNING id",
+        "UPDATE api_keys SET revoked_at = coalesce(revoked_at, $1) WHERE id = $2 RETURNING id",
     )
     .bind(now)
     .bind(id)
@@ -670,14 +670,11 @@ pub async fn revoke(connection: &mut SqliteConnection, id: i64, now: i64) -> Res
 /// while a live install admin key exists, so it works again once none is left, such as
 /// after the last one is revoked or limited.
 pub async fn create_first_admin(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     name: &str,
     now: i64,
 ) -> Result<String, String> {
-    use sqlx::Connection;
-
-    let mut transaction = connection
-        .begin_with("BEGIN IMMEDIATE")
+    let mut transaction = crate::database::begin_write(connection)
         .await
         .map_err(|error| error.to_string())?;
     let live: i64 = sqlx::query_scalar(

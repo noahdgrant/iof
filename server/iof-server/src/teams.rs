@@ -6,8 +6,9 @@
 //! it as they sign in; other members are added by hand.
 
 use serde::{Deserialize, Serialize};
-use sqlx::SqliteConnection;
+use sqlx::AnyConnection;
 
+use crate::database::Bit;
 use crate::keys::{Caller, Holder};
 
 /// What an owner or a member is. A team's members are keys and people only; a plugin owns
@@ -142,21 +143,17 @@ fn database(error: sqlx::Error) -> Error {
 
 /// Refuses a party `project` does not have, or a connector key. A key is of its own
 /// project, or of the install; a person belongs to the install, and so to every project.
-async fn exists(
-    connection: &mut SqliteConnection,
-    project: &str,
-    party: Party,
-) -> Result<(), Error> {
+async fn exists(connection: &mut AnyConnection, project: &str, party: Party) -> Result<(), Error> {
     let query = match party.kind {
         Kind::Key => {
-            "SELECT kind FROM api_keys WHERE id = ?1 AND (project = ?2 OR install_admin = 1)"
+            "SELECT kind FROM api_keys WHERE id = $1 AND (project = $2 OR install_admin = 1)"
         }
-        Kind::Person => "SELECT 'person' FROM people WHERE id = ?1 AND ?2 IS NOT NULL",
-        Kind::Team => "SELECT 'team' FROM teams WHERE id = ?1 AND project = ?2",
+        Kind::Person => "SELECT 'person' FROM people WHERE id = $1 AND $2 IS NOT NULL",
+        Kind::Team => "SELECT 'team' FROM teams WHERE id = $1 AND project = $2",
         // A plugin acts in the projects it is granted.
         Kind::Plugin => {
-            "SELECT 'plugin' FROM plugins WHERE id = ?1
-             AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = ?2)"
+            "SELECT 'plugin' FROM plugins WHERE id = $1
+             AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = $2)"
         }
     };
     let found: Option<String> = sqlx::query_scalar(query)
@@ -173,14 +170,14 @@ async fn exists(
 }
 
 /// Every team of `project` with its members, ordered by ID.
-pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Vec<Team>, Error> {
+pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<Team>, Error> {
     let teams: Vec<(i64, String, Option<String>)> =
-        sqlx::query_as("SELECT id, name, provider_group FROM teams WHERE project = ? ORDER BY id")
+        sqlx::query_as("SELECT id, name, provider_group FROM teams WHERE project = $1 ORDER BY id")
             .bind(project)
             .fetch_all(&mut *connection)
             .await
             .map_err(database)?;
-    let members: Vec<(i64, String, i64, String, bool, bool)> = sqlx::query_as(
+    let members: Vec<(i64, String, i64, String, Bit, Bit)> = sqlx::query_as(
         "SELECT m.team_id, m.kind, m.member_id, coalesce(k.name, p.name, ''), m.by_hand,
                 m.from_provider
          FROM team_members m
@@ -204,8 +201,8 @@ pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Ve
                     kind: Kind::parse(kind),
                     id: *member,
                     name: name.clone(),
-                    by_hand: *by_hand,
-                    from_provider: *from_provider,
+                    by_hand: by_hand.0,
+                    from_provider: from_provider.0,
                 })
                 .collect(),
         })
@@ -232,7 +229,7 @@ fn named(error: sqlx::Error, name: &str) -> Error {
 /// Makes a team of `project` with no members and returns its ID. `now` is Unix
 /// milliseconds.
 pub async fn create(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     name: &str,
     provider_group: Option<&str>,
@@ -240,7 +237,7 @@ pub async fn create(
 ) -> Result<i64, Error> {
     check(name, provider_group)?;
     sqlx::query_scalar(
-        "INSERT INTO teams (name, provider_group, created_at, project) VALUES (?, ?, ?, ?)
+        "INSERT INTO teams (name, provider_group, created_at, project) VALUES ($1, $2, $3, $4)
          RETURNING id",
     )
     .bind(name)
@@ -264,7 +261,7 @@ pub enum Link<'a> {
 /// group it is linked to afterwards. When the link changes, the members the old group gave
 /// leave at once, and the new group's join as they sign in.
 pub async fn update(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     id: i64,
     name: &str,
@@ -276,7 +273,7 @@ pub async fn update(
     };
     check(name, given)?;
     let old: Option<(Option<String>,)> =
-        sqlx::query_as("SELECT provider_group FROM teams WHERE id = ? AND project = ?")
+        sqlx::query_as("SELECT provider_group FROM teams WHERE id = $1 AND project = $2")
             .bind(id)
             .bind(project)
             .fetch_optional(&mut *connection)
@@ -290,7 +287,7 @@ pub async fn update(
         Link::Keep => old.as_deref(),
         Link::To(_) | Link::Unlink => given,
     };
-    sqlx::query("UPDATE teams SET name = ?, provider_group = ? WHERE id = ?")
+    sqlx::query("UPDATE teams SET name = $1, provider_group = $2 WHERE id = $3")
         .bind(name)
         .bind(provider_group)
         .bind(id)
@@ -299,8 +296,8 @@ pub async fn update(
         .map_err(|error| named(error, name))?;
     if old.as_deref() != provider_group {
         for statement in [
-            "DELETE FROM team_members WHERE team_id = ? AND by_hand = 0",
-            "UPDATE team_members SET from_provider = 0 WHERE team_id = ?",
+            "DELETE FROM team_members WHERE team_id = $1 AND by_hand = 0",
+            "UPDATE team_members SET from_provider = 0 WHERE team_id = $1",
         ] {
             sqlx::query(statement)
                 .bind(id)
@@ -315,7 +312,7 @@ pub async fn update(
 /// Deletes the team of `project` and returns its name. It is refused while a flag has no
 /// other owner.
 pub async fn delete(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     id: i64,
 ) -> Result<String, Error> {
@@ -324,7 +321,7 @@ pub async fn delete(
         id,
     };
     let name: Option<String> =
-        sqlx::query_scalar("SELECT name FROM teams WHERE id = ? AND project = ?")
+        sqlx::query_scalar("SELECT name FROM teams WHERE id = $1 AND project = $2")
             .bind(id)
             .bind(project)
             .fetch_optional(&mut *connection)
@@ -332,7 +329,7 @@ pub async fn delete(
             .map_err(database)?;
     let name = name.ok_or(Error::NotFound(party))?;
     let flags: Vec<String> = sqlx::query_scalar(
-        "SELECT flag FROM flag_owners o WHERE kind = 'team' AND owner_id = ?
+        "SELECT flag FROM flag_owners o WHERE kind = 'team' AND owner_id = $1
          AND NOT EXISTS (SELECT 1 FROM flag_owners other
                          WHERE other.project = o.project AND other.flag = o.flag
                          AND NOT (other.kind = 'team' AND other.owner_id = o.owner_id))
@@ -346,8 +343,8 @@ pub async fn delete(
         return Err(Error::Owns { team: name, flags });
     }
     for statement in [
-        "DELETE FROM flag_owners WHERE kind = 'team' AND owner_id = ?",
-        "DELETE FROM teams WHERE id = ?",
+        "DELETE FROM flag_owners WHERE kind = 'team' AND owner_id = $1",
+        "DELETE FROM teams WHERE id = $1",
     ] {
         sqlx::query(statement)
             .bind(id)
@@ -360,7 +357,7 @@ pub async fn delete(
 
 /// Replaces the members added by hand. Members the provider group gave stay.
 pub async fn set_members(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     id: i64,
     members: &[Party],
@@ -381,8 +378,8 @@ pub async fn set_members(
         exists(connection, project, *member).await?;
     }
     for statement in [
-        "DELETE FROM team_members WHERE team_id = ? AND from_provider = 0",
-        "UPDATE team_members SET by_hand = 0 WHERE team_id = ?",
+        "DELETE FROM team_members WHERE team_id = $1 AND from_provider = 0",
+        "UPDATE team_members SET by_hand = 0 WHERE team_id = $1",
     ] {
         sqlx::query(statement)
             .bind(id)
@@ -393,7 +390,7 @@ pub async fn set_members(
     for member in members {
         sqlx::query(
             "INSERT INTO team_members (team_id, kind, member_id, by_hand, from_provider)
-             VALUES (?, ?, ?, 1, 0)
+             VALUES ($1, $2, $3, 1, 0)
              ON CONFLICT (team_id, kind, member_id) DO UPDATE SET by_hand = 1",
         )
         .bind(id)
@@ -410,22 +407,22 @@ pub async fn set_members(
 /// groups at the provider, and takes them out of every other team they were in only
 /// because of such a link.
 pub async fn sync_person(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     person: i64,
     groups: &[String],
 ) -> Result<(), sqlx::Error> {
     let groups = serde_json::to_string(groups).expect("names are JSON");
     for statement in [
-        "DELETE FROM team_members WHERE kind = 'person' AND member_id = ?1 AND by_hand = 0
+        "DELETE FROM team_members WHERE kind = 'person' AND member_id = $1 AND by_hand = 0
          AND team_id NOT IN (SELECT id FROM teams WHERE provider_group IN
-                             (SELECT value FROM json_each(?2)))",
-        "UPDATE team_members SET from_provider = 0 WHERE kind = 'person' AND member_id = ?1
+                             (SELECT value FROM json_each($2)))",
+        "UPDATE team_members SET from_provider = 0 WHERE kind = 'person' AND member_id = $1
          AND by_hand = 1
          AND team_id NOT IN (SELECT id FROM teams WHERE provider_group IN
-                             (SELECT value FROM json_each(?2)))",
+                             (SELECT value FROM json_each($2)))",
         "INSERT INTO team_members (team_id, kind, member_id, by_hand, from_provider)
-         SELECT id, 'person', ?1, 0, 1 FROM teams
-         WHERE provider_group IN (SELECT value FROM json_each(?2))
+         SELECT id, 'person', $1, 0, 1 FROM teams
+         WHERE provider_group IN (SELECT value FROM json_each($2))
          ON CONFLICT (team_id, kind, member_id) DO UPDATE SET from_provider = 1",
     ] {
         sqlx::query(statement)
@@ -439,7 +436,7 @@ pub async fn sync_person(
 
 /// Whether the caller owns the flag, itself or through a team it is in.
 pub async fn owns(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     caller: &Caller,
     flag: &str,
 ) -> Result<bool, sqlx::Error> {
@@ -451,7 +448,7 @@ pub async fn owns(
 
 /// The flags of the caller's project that it owns, itself or through a team it is in.
 pub async fn owned(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     caller: &Caller,
 ) -> Result<Vec<String>, sqlx::Error> {
     let kind = match caller.holder {
@@ -461,9 +458,9 @@ pub async fn owned(
     };
     sqlx::query_scalar(
         "SELECT DISTINCT flag FROM flag_owners
-         WHERE project = ?3 AND ((kind = ?1 AND owner_id = ?2)
+         WHERE project = $3 AND ((kind = $1 AND owner_id = $2)
             OR (kind = 'team' AND owner_id IN
-                (SELECT team_id FROM team_members WHERE kind = ?1 AND member_id = ?2)))",
+                (SELECT team_id FROM team_members WHERE kind = $1 AND member_id = $2)))",
     )
     .bind(kind.as_str())
     .bind(caller.id)
@@ -474,7 +471,7 @@ pub async fn owned(
 
 /// The owners of every flag of `project`, as pairs of the flag and the owner.
 pub async fn owners(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
 ) -> Result<Vec<(String, Owner)>, sqlx::Error> {
     let rows: Vec<(String, String, i64, String)> = sqlx::query_as(
@@ -484,7 +481,7 @@ pub async fn owners(
          LEFT JOIN people p ON o.kind = 'person' AND p.id = o.owner_id
          LEFT JOIN teams t ON o.kind = 'team' AND t.id = o.owner_id
          LEFT JOIN plugins g ON o.kind = 'plugin' AND g.id = o.owner_id
-         WHERE o.project = ?
+         WHERE o.project = $1
          ORDER BY o.kind, o.owner_id",
     )
     .bind(project)
@@ -501,14 +498,14 @@ pub async fn owners(
 
 /// Makes `owner` an owner of the flag, which exists. Adding an owner again changes nothing.
 pub async fn add_owner(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     flag: &str,
     owner: Party,
 ) -> Result<(), Error> {
     exists(connection, project, owner).await?;
     sqlx::query(
-        "INSERT OR IGNORE INTO flag_owners (project, flag, kind, owner_id) VALUES (?, ?, ?, ?)",
+        "INSERT INTO flag_owners (project, flag, kind, owner_id) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
     )
     .bind(project)
     .bind(flag)
@@ -522,13 +519,13 @@ pub async fn add_owner(
 
 /// Takes `owner` off the flag's owners.
 pub async fn remove_owner(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     flag: &str,
     owner: Party,
 ) -> Result<(), Error> {
     let removed = sqlx::query(
-        "DELETE FROM flag_owners WHERE project = ? AND flag = ? AND kind = ? AND owner_id = ?",
+        "DELETE FROM flag_owners WHERE project = $1 AND flag = $2 AND kind = $3 AND owner_id = $4",
     )
     .bind(project)
     .bind(flag)

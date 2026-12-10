@@ -5,6 +5,9 @@
 //! The server makes a new instance for each call, so everything a schedule is lives in the
 //! plugin's storage, one key for each schedule, and a call reads it first. The server runs
 //! one call of a plugin at a time, so no call reads what another is writing.
+//!
+//! A call can end at any point, when the server stops. So a change to a flag is written
+//! down as coming before it is made, and a later call settles whether it was.
 
 use std::collections::{HashMap, HashSet};
 
@@ -71,6 +74,17 @@ struct Schedule {
     /// Of the flag's settings, limits and kill as the schedule left them. A flag that is not
     /// as left was changed by someone else.
     fingerprint: u64,
+    /// A change a schedule of the flag was about to make, not yet seen to be made.
+    #[serde(default)]
+    coming: Option<Coming>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+struct Coming {
+    /// Of the flag as the change leaves it.
+    fingerprint: u64,
+    /// The change is this schedule's next step, and not another schedule's.
+    step: bool,
 }
 
 impl Schedule {
@@ -79,6 +93,13 @@ impl Schedule {
             Some(group) => format!("{} for group {group}", self.flag),
             None => format!("{} for all devices", self.flag),
         }
+    }
+
+    fn advance(&mut self, now: i64) {
+        self.step += 1;
+        self.since = now;
+        self.applied = format!("{}%", self.steps[self.step].percent);
+        self.note = String::new();
     }
 
     fn step_text(&self) -> String {
@@ -251,6 +272,96 @@ fn apply(project: &str, flag: &str, group: Option<&str>, percent: u8) -> Result<
     }
 }
 
+/// Makes `percent` the setting of a flag's target as a schedule's own change: the step of
+/// `schedules[stepper]`, or without one the first step of a schedule not yet kept. Every
+/// running schedule of the flag that is in step with it is told the change is coming
+/// before it is made, and that it was made after. So none takes it for someone else's,
+/// however the call ends. One already out of step stays so, and pauses. Returns the
+/// fingerprint of the flag as the change left it, or why the change was refused.
+fn change(
+    schedules: &mut [Schedule],
+    stepper: Option<usize>,
+    project: &str,
+    target: &Target,
+    percent: u8,
+    now: i64,
+    reader: &mut Reader,
+) -> Result<Result<u64, String>, String> {
+    let (flag, group) = (target.flag.as_str(), target.group.as_deref());
+    let deleted = || "the flag was deleted".to_owned();
+    let mut expected = reader.flag(project, flag)?.ok_or_else(deleted)?;
+    let before = reader::fingerprint(&expected);
+    let value = json!(format!("{percent}%"));
+    match group {
+        Some(group) => expected["settings"]["groups"][group] = value,
+        None => expected["settings"]["all_devices"] = value,
+    }
+    let coming = reader::fingerprint(&expected);
+    let told_of: Vec<usize> = (0..schedules.len())
+        .filter(|&at| {
+            let other = &schedules[at];
+            other.project == project
+                && other.flag == flag
+                && other.state == State::Running
+                && other.fingerprint == before
+        })
+        .collect();
+    for &at in &told_of {
+        schedules[at].coming = Some(Coming {
+            fingerprint: coming,
+            step: stepper == Some(at),
+        });
+        save(&schedules[at])?;
+    }
+    if let Err(refused) = apply(project, flag, group, percent) {
+        for &at in &told_of {
+            schedules[at].coming = None;
+            save(&schedules[at])?;
+        }
+        return Ok(Err(refused));
+    }
+    reader.forget_flags();
+    let after = reader::fingerprint(&reader.flag(project, flag)?.ok_or_else(deleted)?);
+    for &at in &told_of {
+        let schedule = &mut schedules[at];
+        schedule.fingerprint = after;
+        schedule.coming = None;
+        if stepper == Some(at) {
+            schedule.advance(now);
+            // Told before the step is kept: a call that ends between tells of it again,
+            // where the other way round would never tell of it.
+            tell(vec![told(schedule, "step", "rollout-schedules")]);
+        }
+        save(schedule)?;
+    }
+    Ok(Ok(after))
+}
+
+/// Settles a change that was coming when a call ended before seeing it made. A flag that
+/// now is as the change leaves it had it made, and a flag that isn't did not, or has been
+/// changed since, which the next look finds. A kill since is not such a change: the step
+/// before it was still taken.
+fn settle(schedule: &mut Schedule, now: i64, reader: &mut Reader) -> Result<(), String> {
+    let Some(coming) = schedule.coming else {
+        return Ok(());
+    };
+    if let Some(mut flag) = reader.flag(&schedule.project, &schedule.flag)? {
+        flag["killed"] = Value::Null;
+        // A change that leaves the flag as it was is made again, which changes nothing.
+        if reader::fingerprint(&flag) == coming.fingerprint
+            && coming.fingerprint != schedule.fingerprint
+        {
+            schedule.fingerprint = coming.fingerprint;
+            if coming.step {
+                schedule.advance(now);
+                tell(vec![told(schedule, "step", "rollout-schedules")]);
+            }
+        }
+    }
+    schedule.coming = None;
+    save(schedule)
+}
+
 /// What the devices of a step show.
 struct Devices {
     /// Devices the flag is on for, or that reverted it.
@@ -299,13 +410,15 @@ fn devices(reader: &mut Reader, schedule: &Schedule) -> Result<Devices, String> 
     Ok(seen)
 }
 
-/// Looks at a running schedule, and moves it on, pauses it or stops it as it should.
+/// Looks at a running schedule, and pauses, stops or ends it as it should. Returns the
+/// percentage of its next step when that is due.
 fn look(
     schedule: &mut Schedule,
     now: i64,
     reader: &mut Reader,
     events: &mut Vec<Told>,
-) -> Result<Option<(u64, u64)>, String> {
+) -> Result<Option<u8>, String> {
+    settle(schedule, now, reader)?;
     let Some(flag) = reader.flag(&schedule.project, &schedule.flag)? else {
         let reason = "the flag was deleted".to_owned();
         stop(schedule, reason, "rollout-schedules", events);
@@ -360,82 +473,61 @@ fn look(
         events.push(told(schedule, "done", "rollout-schedules"));
         return Ok(None);
     }
-    let next = schedule.steps[schedule.step + 1].percent;
-    let mut stepped = None;
-    match apply(
-        &schedule.project,
-        &schedule.flag,
-        schedule.group.as_deref(),
-        next,
-    ) {
-        Ok(()) => {
-            schedule.step += 1;
-            schedule.since = now;
-            schedule.applied = format!("{next}%");
-            schedule.note = String::new();
-            reader.forget_flags();
-            if let Some(flag) = reader.flag(&schedule.project, &schedule.flag)? {
-                let before = schedule.fingerprint;
-                schedule.fingerprint = reader::fingerprint(&flag);
-                stepped = Some((before, schedule.fingerprint));
-            }
-            events.push(told(schedule, "step", "rollout-schedules"));
-        }
-        Err(refused) => {
-            let reason = format!("the step to {next}% was refused: {refused}");
-            pause(schedule, reason, events);
-        }
-    }
-    Ok(stepped)
+    Ok(Some(schedule.steps[schedule.step + 1].percent))
 }
 
-/// Tells the other running schedules of a flag that a change to it was a schedule's own, so
-/// they don't take it for someone else's. Only a schedule that was in step with the flag
-/// before the change follows it: one that was already out of step stays so, and pauses.
-fn follow(schedules: &mut [Schedule], mine: usize, before: u64, after: u64) -> Result<(), String> {
-    let (project, flag) = (
-        schedules[mine].project.clone(),
-        schedules[mine].flag.clone(),
-    );
-    for (at, other) in schedules.iter_mut().enumerate() {
-        if at != mine
-            && other.project == project
-            && other.flag == flag
-            && other.state == State::Running
-            && other.fingerprint == before
-        {
-            other.fingerprint = after;
-            save(other)?;
+/// Looks at the schedule `schedules[at]`, takes its step when due, and keeps it.
+fn look_and_step(
+    schedules: &mut [Schedule],
+    at: usize,
+    now: i64,
+    reader: &mut Reader,
+) -> Result<(), String> {
+    let mut events = Vec::new();
+    let next = look(&mut schedules[at], now, reader, &mut events)?;
+    if let Some(next) = next {
+        let project = schedules[at].project.clone();
+        let target = Target {
+            flag: schedules[at].flag.clone(),
+            group: schedules[at].group.clone(),
+        };
+        match change(schedules, Some(at), &project, &target, next, now, reader)? {
+            Ok(_) => return Ok(()),
+            Err(refused) => {
+                let reason = format!("the step to {next}% was refused: {refused}");
+                pause(&mut schedules[at], reason, &mut events);
+            }
         }
     }
-    Ok(())
+    // Told before it is kept, as a step is.
+    tell(events);
+    save(&schedules[at])
 }
 
 /// Looks at every schedule that is running, keeps them and re-arms the timer.
 fn look_at_all(now: i64) -> Result<(), String> {
     let mut reader = Reader::default();
-    let mut events = Vec::new();
     let mut schedules = all()?;
+    // Every change still coming is settled first, so that a step taken below is told to
+    // every schedule that is in step. One that can't be settled now is settled in its look.
+    for schedule in &mut schedules {
+        if schedule.state == State::Running
+            && let Err(trouble) = settle(schedule, now, &mut reader)
+        {
+            host::log(&format!("cannot settle a change: {trouble}"));
+        }
+    }
     for at in 0..schedules.len() {
         if schedules[at].state != State::Running {
             continue;
         }
         // A flag that can't be read now is looked at again next time.
-        match look(&mut schedules[at], now, &mut reader, &mut events) {
-            Ok(Some((before, after))) => {
-                save(&schedules[at])?;
-                follow(&mut schedules, at, before, after)?;
-            }
-            Ok(None) => save(&schedules[at])?,
-            Err(trouble) => {
-                schedules[at].note = format!("cannot look at the flag: {trouble}");
-                save(&schedules[at])?;
-            }
+        if let Err(trouble) = look_and_step(&mut schedules, at, now, &mut reader) {
+            schedules[at].note = format!("cannot look at the flag: {trouble}");
+            save(&schedules[at])?;
         }
     }
-    rearm(&schedules, now)?;
-    tell(events);
-    Ok(())
+    rearm(&schedules, now)
 }
 
 // What operators ask.
@@ -465,7 +557,7 @@ fn body<T: for<'a> Deserialize<'a>>(request: &Request) -> Result<T, String> {
 }
 
 fn existing(request: &Request, target: &Target) -> Result<Schedule, String> {
-    stored(&key(
+    let mut schedule = stored(&key(
         &request.project,
         &target.flag,
         target.group.as_deref(),
@@ -478,7 +570,9 @@ fn existing(request: &Request, target: &Target) -> Result<Schedule, String> {
                 None => format!("{} for all devices", target.flag),
             }
         )
-    })
+    })?;
+    settle(&mut schedule, now()?, &mut Reader::default())?;
+    Ok(schedule)
 }
 
 fn start(request: &Request) -> Result<Value, String> {
@@ -515,14 +609,29 @@ fn start(request: &Request) -> Result<Value, String> {
         return Err("the flag is killed".to_owned());
     }
     let first = asked.steps[0].percent;
-    let before = reader::fingerprint(&flag);
-    apply(&request.project, &asked.flag, asked.group.as_deref(), first)
-        .map_err(|refused| format!("the first step, {first}%, was refused: {refused}"))?;
-    reader.forget_flags();
-    let after = reader
-        .flag(&request.project, &asked.flag)?
-        .ok_or_else(|| "the flag was deleted while the schedule began".to_owned())?;
     let now = now()?;
+    let mut schedules = all()?;
+    for held in &mut schedules {
+        if held.state == State::Running
+            && (&held.project, &held.flag) == (&request.project, &asked.flag)
+        {
+            settle(held, now, &mut reader)?;
+        }
+    }
+    let target = Target {
+        flag: asked.flag.clone(),
+        group: asked.group.clone(),
+    };
+    let after = change(
+        &mut schedules,
+        None,
+        &request.project,
+        &target,
+        first,
+        now,
+        &mut reader,
+    )?
+    .map_err(|refused| format!("the first step, {first}%, was refused: {refused}"))?;
     let schedule = Schedule {
         project: request.project.clone(),
         flag: asked.flag,
@@ -537,17 +646,11 @@ fn start(request: &Request) -> Result<Value, String> {
         note: "the first step is applied".to_owned(),
         started_by: request.by.clone(),
         applied: format!("{first}%"),
-        fingerprint: reader::fingerprint(&after),
+        fingerprint: after,
+        coming: None,
     };
     save(&schedule)?;
-    let mut schedules = all()?;
-    if let Some(at) = schedules.iter().position(|held| {
-        (&held.project, &held.flag, &held.group)
-            == (&schedule.project, &schedule.flag, &schedule.group)
-    }) {
-        follow(&mut schedules, at, before, schedule.fingerprint)?;
-    }
-    rearm(&schedules, now)?;
+    rearm(&all()?, now)?;
     tell(vec![told(&schedule, "started", &request.by)]);
     Ok(schedule.shown())
 }
@@ -646,6 +749,10 @@ fn heard(event: &Event) -> Result<(), String> {
     for schedule in &mut schedules {
         if schedule.project != event.project || schedule.flag != flag || !schedule.state.live() {
             continue;
+        }
+        // The event is acted on whether or not the change can be settled now.
+        if let Err(trouble) = settle(schedule, now()?, &mut Reader::default()) {
+            host::log(&format!("cannot settle a change: {trouble}"));
         }
         match event.event_type.as_str() {
             "flag.killed" => {

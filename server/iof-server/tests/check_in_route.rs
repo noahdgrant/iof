@@ -1,6 +1,9 @@
 //! The connector's check-in call over HTTP, and the keys every route asks for: a connector
 //! key reaches the check-in call and nothing else (IOF-40, IOF-120).
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 use std::time::Duration;
@@ -57,7 +60,7 @@ async fn api() -> Api {
 /// The routes over a migrated database in `dir` with one operator key and one connector
 /// key, and `signer`.
 async fn api_with(dir: tempfile::TempDir, signer: Signer) -> Api {
-    let path = dir.path().join("iof.db");
+    let path = test_database::database(dir.path());
     database::migrate(&path).await.unwrap();
     let mut connection = database::open(&path).await.unwrap();
     let (_, operator) = keys::create(
@@ -181,7 +184,7 @@ impl Api {
 
     /// Runs `sql` on the database through a second connection, as an operator change would.
     async fn run(&self, sql: &'static str) {
-        let mut connection = database::open(&self.dir.path().join("iof.db"))
+        let mut connection = database::open(test_database::database(self.dir.path()))
             .await
             .unwrap();
         sqlx::raw_sql(sql).execute(&mut connection).await.unwrap();
@@ -319,7 +322,7 @@ async fn a_check_in_without_a_valid_connector_key_is_refused() {
 #[tokio::test]
 async fn a_revoked_connector_key_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("iof.db");
+    let path = test_database::database(dir.path());
     database::migrate(&path).await.unwrap();
     let mut connection = database::open(&path).await.unwrap();
     let (id, connector) = keys::create(&mut connection, "lwm2m", Kind::Connector, None, "alice", 1)

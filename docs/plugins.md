@@ -58,7 +58,7 @@ memory_bytes = 134217728
 call_timeout_ms = 2000
 ```
 
-Either key may be left out. A plugin whose declared need, or whose limit you give, is over a maximum is refused when you install it or change its limits, and the answer names the limit and both values. A plugin installed before you lowered the maximum keeps its limits until you change them. The install's change log records a change of the maximum.
+Either key may be left out. A plugin whose declared need, or whose limit you give, is over a maximum is refused when you install it or change its limits, and the answer names the limit and both values. A plugin installed before you lowered the maximum keeps its limits until you change them. The install's change log records a change of the maximum. On PostgreSQL, you change the maximum with `iof-server apply-plugin-settings`, as [Run several copies](install.md#run-several-copies) says.
 
 The file travels in the request, a third larger than it is on disk, so the server's `max_body_bytes` must be above that. The web UI's Plugins page installs from a file too, under the same limit.
 
@@ -120,7 +120,7 @@ minisign -S -s publisher.key -m iof-plugin-watch-1.2.0.wasm \
   -x iof-plugin-watch-1.2.0.wasm.minisig -t "iof-plugin name:watch version:1.2.0"
 ```
 
-A file you install yourself may be unsigned, and shows as unsigned. Give `--signature <file>` (a second field in the web UI, `signature` in a `[[plugins]]` entry) to have it checked; one given is never ignored. To refuse unsigned files too, set `require_plugin_signatures = true` at the top of the configuration file. It stops nothing already installed.
+A file you install yourself may be unsigned, and shows as unsigned. Give `--signature <file>` (a second field in the web UI, `signature` in a `[[plugins]]` entry) to have it checked; one given is never ignored. To refuse unsigned files too, set `require_plugin_signatures = true` at the top of the configuration file. It stops nothing already installed. On PostgreSQL, you change it with `iof-server apply-plugin-settings`, as [Run several copies](install.md#run-several-copies) says.
 
 ## 3. Grant, set and turn on
 

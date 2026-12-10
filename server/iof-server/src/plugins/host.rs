@@ -85,7 +85,7 @@ impl Context {
         };
         let current: Option<i64> = sqlx::query_scalar(
             "SELECT 1 FROM plugins
-             WHERE id = ? AND generation = ? AND enabled = 1 AND failure IS NULL",
+             WHERE id = $1 AND generation = $2 AND enabled = 1 AND failure IS NULL",
         )
         .bind(running.id)
         .bind(running.generation)
@@ -326,7 +326,7 @@ impl interface::Host for Context {
 
     async fn storage_get(&mut self, key: String) -> Result<Option<Vec<u8>>, Error> {
         let (running, _) = self.storage(false).await?;
-        sqlx::query_scalar("SELECT value FROM plugin_storage WHERE plugin = ? AND key = ?")
+        sqlx::query_scalar("SELECT value FROM plugin_storage WHERE plugin = $1 AND key = $2")
             .bind(running.id)
             .bind(key)
             .fetch_optional(running.plugins.pool())
@@ -338,8 +338,8 @@ impl interface::Host for Context {
         let (running, most) = self.storage(true).await?;
         let mut transaction = running.plugins.pool().begin().await.map_err(failed)?;
         let others: i64 = sqlx::query_scalar(
-            "SELECT coalesce(sum(length(CAST(key AS BLOB)) + length(value)), 0)
-             FROM plugin_storage WHERE plugin = ? AND key != ?",
+            "SELECT CAST(coalesce(sum(octet_length(key) + octet_length(value)), 0) AS BIGINT)
+             FROM plugin_storage WHERE plugin = $1 AND key != $2",
         )
         .bind(running.id)
         .bind(&key)
@@ -355,7 +355,7 @@ impl interface::Host for Context {
             )));
         }
         sqlx::query(
-            "INSERT INTO plugin_storage (plugin, key, value) VALUES (?, ?, ?)
+            "INSERT INTO plugin_storage (plugin, key, value) VALUES ($1, $2, $3)
              ON CONFLICT (plugin, key) DO UPDATE SET value = excluded.value",
         )
         .bind(running.id)
@@ -369,7 +369,7 @@ impl interface::Host for Context {
 
     async fn storage_delete(&mut self, key: String) -> Result<(), Error> {
         let (running, _) = self.storage(true).await?;
-        sqlx::query("DELETE FROM plugin_storage WHERE plugin = ? AND key = ?")
+        sqlx::query("DELETE FROM plugin_storage WHERE plugin = $1 AND key = $2")
             .bind(running.id)
             .bind(key)
             .execute(running.plugins.pool())
@@ -380,7 +380,7 @@ impl interface::Host for Context {
 
     async fn storage_keys(&mut self) -> Result<Vec<String>, Error> {
         let (running, _) = self.storage(false).await?;
-        sqlx::query_scalar("SELECT key FROM plugin_storage WHERE plugin = ? ORDER BY key")
+        sqlx::query_scalar("SELECT key FROM plugin_storage WHERE plugin = $1 ORDER BY key")
             .bind(running.id)
             .fetch_all(running.plugins.pool())
             .await
@@ -396,19 +396,28 @@ impl interface::Host for Context {
         let running = self.clock(true).await?;
         let now = (running.plugins.clock())();
         let due = now.saturating_add(i64::try_from(after_ms).unwrap_or(i64::MAX));
-        sqlx::query("INSERT OR REPLACE INTO plugin_timers (plugin, name, due_at) VALUES (?, ?, ?)")
+        // Deleted and inserted, so the timer set again has an ID of its own and the call
+        // it was set from does not remove it.
+        let mut transaction = running.plugins.pool().begin().await.map_err(failed)?;
+        sqlx::query("DELETE FROM plugin_timers WHERE plugin = $1 AND name = $2")
+            .bind(running.id)
+            .bind(&name)
+            .execute(&mut *transaction)
+            .await
+            .map_err(failed)?;
+        sqlx::query("INSERT INTO plugin_timers (plugin, name, due_at) VALUES ($1, $2, $3)")
             .bind(running.id)
             .bind(name)
             .bind(due)
-            .execute(running.plugins.pool())
+            .execute(&mut *transaction)
             .await
             .map_err(failed)?;
-        Ok(())
+        transaction.commit().await.map_err(failed)
     }
 
     async fn cancel_timer(&mut self, name: String) -> Result<(), Error> {
         let running = self.clock(true).await?;
-        sqlx::query("DELETE FROM plugin_timers WHERE plugin = ? AND name = ?")
+        sqlx::query("DELETE FROM plugin_timers WHERE plugin = $1 AND name = $2")
             .bind(running.id)
             .bind(name)
             .execute(running.plugins.pool())

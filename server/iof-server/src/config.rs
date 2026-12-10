@@ -11,18 +11,21 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
+use crate::database::Location;
 use crate::keys::DEFAULT_PROJECT;
 use crate::plugins::publishers::Entry as Publisher;
 use crate::plugins::{Configured, Maximum};
 use crate::projects;
 use crate::roles::Role;
+use crate::signer::Credential;
 
 #[derive(Debug, PartialEq, Eq)]
 pub struct Config {
     /// The address and port the server listens on.
     pub listen: SocketAddr,
-    /// Path of the SQLite file. It is created when it does not exist.
-    pub database: PathBuf,
+    /// Where the state is: the SQLite file `database` names, created when it does not
+    /// exist, or the PostgreSQL database of `[postgres]`. The operator sets one of them.
+    pub database: Location,
     /// The largest request body the server accepts. The operator sets it; there is no default.
     pub max_body_bytes: usize,
     /// How long the server waits for a request's headers, and for a route to answer,
@@ -190,12 +193,21 @@ pub enum Transport {
     Http,
 }
 
+/// The `[postgres]` table. The connection URL holds the password, so it is read from a
+/// file only its owner can read.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PostgresTable {
+    url_file: PathBuf,
+}
+
 /// The file as written, before the TLS keys are checked against each other.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
     listen: SocketAddr,
-    database: PathBuf,
+    database: Option<PathBuf>,
+    postgres: Option<PostgresTable>,
     max_body_bytes: usize,
     request_timeout_seconds: NonZeroU64,
     rate_limit_requests: NonZeroU64,
@@ -284,9 +296,35 @@ impl Config {
                 "{path} has two [[plugins]] entries named \"{twice}\""
             ));
         }
+        let database = match (file.database, file.postgres) {
+            (Some(path), None) => Location::Sqlite(path),
+            (None, Some(table)) => {
+                let url = Credential::read_named("PostgreSQL URL file", &table.url_file)?;
+                let url = url.secret();
+                // The value is not echoed: it may hold a password.
+                if !url.starts_with("postgres://") && !url.starts_with("postgresql://") {
+                    return Err(format!(
+                        "{} does not hold a postgres:// URL",
+                        table.url_file.display()
+                    ));
+                }
+                Location::Postgres(url.to_owned())
+            }
+            (Some(_), Some(_)) => {
+                return Err(format!(
+                    "{path} sets both database and [postgres]: choose one"
+                ));
+            }
+            (None, None) => {
+                return Err(format!(
+                    "{path} has no database: set database to the path of a SQLite file, or \
+                     [postgres] to use PostgreSQL"
+                ));
+            }
+        };
         Ok(Self {
             listen: file.listen,
-            database: file.database,
+            database,
             max_body_bytes: file.max_body_bytes,
             request_timeout: Duration::from_secs(file.request_timeout_seconds.get()),
             rate_limit: RateLimit {

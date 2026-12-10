@@ -2,6 +2,9 @@
 //! the server serves, with keys of differing roles and limits (IOF-227 to IOF-229). Each
 //! test has its own server and database.
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::collections::{BTreeSet, HashMap};
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
@@ -11,7 +14,7 @@ use rmcp::service::{RoleClient, RunningService, ServiceExt};
 use rmcp::transport::StreamableHttpClientTransport;
 use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 
 use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
@@ -28,7 +31,7 @@ type Client = RunningService<RoleClient, ()>;
 struct Server {
     _dir: tempfile::TempDir,
     url: String,
-    pool: SqlitePool,
+    pool: AnyPool,
     /// alice, an admin of the default project.
     admin: String,
 }
@@ -44,7 +47,7 @@ impl Server {
             key_id: 1,
         })
         .unwrap();
-        let path = dir.path().join("iof.db");
+        let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

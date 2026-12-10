@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# The tests of the server, the `iof` tool and the client crate against PostgreSQL, the
+# tests of several server copies among them. It starts PostgreSQL in Docker and removes it
+# after, unless IOF_TEST_POSTGRES names a server to use. CI runs it in the PostgreSQL job in
+# .github/workflows/check.yml, and the Check job does not run this part. Anywhere else in
+# CI, no Docker fails.
+set -euo pipefail
+if [ -z "${IOF_TEST_POSTGRES:-}" ]; then
+  if ! docker info >/dev/null 2>&1; then
+    if [ -n "${CI:-}" ]; then
+      echo "Docker is not running, so CI would not check PostgreSQL (see scripts/checks/postgres/run)" >&2
+      exit 1
+    fi
+    echo "PostgreSQL not checked: Docker is not running"
+    exit 0
+  fi
+  # PostgreSQL 17.
+  image=postgres@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0
+  # Each test makes a database of its own, and the tests run at once, so the server takes
+  # more connections than it does by default. Nothing it holds is kept.
+  container="$(docker run -d --rm -e POSTGRES_PASSWORD=iof -p 127.0.0.1::5432 "$image" \
+    -c max_connections=1000 -c fsync=off)"
+  trap 'docker rm -f "$container" >/dev/null' EXIT
+  port="$(docker port "$container" 5432/tcp | head -n 1 | sed 's/.*://')"
+  # The image's first start runs a server on its socket only, then the one that stays.
+  for _ in $(seq 60); do
+    docker exec "$container" pg_isready -q -h 127.0.0.1 && break
+    sleep 1
+  done
+  docker exec "$container" pg_isready -q -h 127.0.0.1
+  export IOF_TEST_POSTGRES="postgres://postgres:iof@127.0.0.1:$port"
+fi
+# The tests that try every role against every route copy the database hundreds of times,
+# which waits on the disk each time: their files go in memory where there is a place there.
+if [ -d /dev/shm ] && [ -w /dev/shm ]; then
+  TMPDIR="$(mktemp -d /dev/shm/iof-postgres.XXXXXX)"
+  export TMPDIR
+  trap 'rm -rf "$TMPDIR"; [ -z "${container:-}" ] || docker rm -f "$container" >/dev/null' EXIT
+fi
+(
+  cd server
+  cargo test --locked -p iof-server -p iof-client -p iof-cli
+)

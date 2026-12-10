@@ -34,6 +34,15 @@ impl FileSigner {
         self.key.verifying_key() == other.key.verifying_key()
     }
 
+    /// The public half of the key, as SEC1 bytes.
+    pub(super) fn public_key(&self) -> Vec<u8> {
+        self.key
+            .verifying_key()
+            .to_encoded_point(true)
+            .as_bytes()
+            .to_vec()
+    }
+
     pub fn keys(&self) -> Vec<u64> {
         vec![self.key_id]
     }

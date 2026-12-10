@@ -2,6 +2,9 @@
 //! IOF-220, IOF-240). See `design/webhooks/v1.md`. Receivers listen on a local port, and
 //! the dispatcher reads a clock each test sets.
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
@@ -12,7 +15,7 @@ use axum::http::{Method, Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 use tokio::io::AsyncReadExt;
 use tower::ServiceExt;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
@@ -36,7 +39,7 @@ const START: i64 = 1_764_633_600_000;
 /// deliveries kept for an hour, and http endpoints allowed for the receivers here.
 struct Install {
     _dir: tempfile::TempDir,
-    pool: SqlitePool,
+    pool: AnyPool,
     clock: Arc<AtomicI64>,
     router: Router,
     dispatcher: Arc<Dispatcher>,
@@ -60,7 +63,7 @@ impl Install {
 
     async fn with(settings: config::Webhooks) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iof.db");
+        let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
@@ -524,8 +527,9 @@ async fn a_refused_set_makes_one_event_for_each_new_refusal() {
     install.report(report(1, true, vec![])).await;
     sqlx::query(
         "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id)
-         VALUES ('d1', 7, x'00', x'00', 1)",
+         VALUES ('d1', 7, $1, $1, 1)",
     )
+    .bind(vec![0u8])
     .execute(&install.pool)
     .await
     .unwrap();
@@ -760,12 +764,22 @@ async fn changing_a_failing_endpoint_ends_its_hold() {
 }
 
 /// Makes saving the result of any delivery to the endpoint `id` fail, as a full disk would.
-async fn refuse_records(pool: &SqlitePool, id: i64) {
-    let trigger = format!(
-        "CREATE TRIGGER full_disk BEFORE UPDATE ON webhook_deliveries WHEN OLD.webhook = {id}
-         BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
-    );
-    sqlx::query(sqlx::AssertSqlSafe(trigger))
+async fn refuse_records(pool: &AnyPool, id: i64) {
+    // The two databases write a trigger differently.
+    let trigger = if pool.connect_options().database_url.scheme() == "sqlite" {
+        format!(
+            "CREATE TRIGGER full_disk BEFORE UPDATE ON webhook_deliveries WHEN OLD.webhook = {id}
+             BEGIN SELECT RAISE(ABORT, 'the disk is full'); END"
+        )
+    } else {
+        format!(
+            "CREATE FUNCTION full_disk() RETURNS trigger LANGUAGE plpgsql
+                 AS $$ BEGIN RAISE EXCEPTION 'the disk is full'; END $$;
+             CREATE TRIGGER full_disk BEFORE UPDATE ON webhook_deliveries FOR EACH ROW
+                 WHEN (OLD.webhook = {id}) EXECUTE FUNCTION full_disk()"
+        )
+    };
+    sqlx::raw_sql(sqlx::AssertSqlSafe(trigger))
         .execute(pool)
         .await
         .unwrap();
