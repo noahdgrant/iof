@@ -2,6 +2,7 @@
 //! See `design/server/v1.1.md`.
 
 pub mod api;
+mod cluster;
 pub mod conditions;
 pub mod config;
 pub mod database;

@@ -9,7 +9,7 @@ use axum::response::IntoResponse;
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde_json::{Value, json};
-use sqlx::{Sqlite, SqliteConnection, Transaction};
+use sqlx::{Any, AnyConnection, Transaction};
 use tokio::task::JoinSet;
 
 use super::{Answer, Api, Body, Clock, Error, allowed, may_change, no_content};
@@ -59,7 +59,7 @@ impl<'a> Needs<'a> {
     /// `may_change`, once it is found.
     pub(super) async fn access(
         &self,
-        connection: &mut SqliteConnection,
+        connection: &mut AnyConnection,
         caller: &Caller,
     ) -> Result<(), Error> {
         allowed(roles::permission(caller, self.permission))?;
@@ -93,14 +93,14 @@ impl Proposed {
 
 /// The setting of `flag` at one target, as a share.
 async fn setting_share(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     flag: &str,
     (scope, scope_id): (&str, &str),
 ) -> Result<Option<u8>, sqlx::Error> {
     let value: Option<String> = sqlx::query_scalar(
         "SELECT value FROM settings
-         WHERE project = ? AND flag = ? AND scope = ? AND scope_id = ?",
+         WHERE project = $1 AND flag = $2 AND scope = $3 AND scope_id = $4",
     )
     .bind(project)
     .bind(flag)
@@ -114,15 +114,15 @@ async fn setting_share(
 /// 100 when the settings of `device`'s groups, or else of all devices, turn `flag` on for
 /// it, and 0 otherwise: what it gets with no setting of its own.
 async fn beneath_device(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     flag: &str,
     device: &str,
 ) -> Result<u8, sqlx::Error> {
     let groups: Vec<String> = sqlx::query_scalar(
         "SELECT value FROM settings
-         WHERE project = ?1 AND flag = ?2 AND scope = 'group' AND scope_id IN
-             (SELECT group_name FROM group_members WHERE project = ?1 AND device_id = ?3)",
+         WHERE project = $1 AND flag = $2 AND scope = 'group' AND scope_id IN
+             (SELECT group_name FROM group_members WHERE project = $1 AND device_id = $3)",
     )
     .bind(project)
     .bind(flag)
@@ -130,7 +130,7 @@ async fn beneath_device(
     .fetch_all(&mut *connection)
     .await?;
     let all: Option<String> = sqlx::query_scalar(
-        "SELECT value FROM settings WHERE project = ? AND flag = ? AND scope = 'all'",
+        "SELECT value FROM settings WHERE project = $1 AND flag = $2 AND scope = 'all'",
     )
     .bind(project)
     .bind(flag)
@@ -148,7 +148,7 @@ async fn beneath_device(
 
 /// What setting `flag` to `new` at `target`, or with `None` removing the setting there, does.
 pub(super) async fn setting_change(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     flag: &str,
     target: (&str, &str),
@@ -168,10 +168,10 @@ pub(super) async fn setting_change(
                 None => {
                     sqlx::query_scalar(
                         "SELECT value FROM settings
-                         WHERE project = ?1 AND flag = ?2 AND scope = 'group' AND scope_id != ?3
+                         WHERE project = $1 AND flag = $2 AND scope = 'group' AND scope_id != $3
                            AND scope_id IN (SELECT group_name FROM group_members
-                               WHERE project = ?1 AND device_id IN (SELECT device_id
-                                   FROM group_members WHERE project = ?1 AND group_name = ?3))",
+                               WHERE project = $1 AND device_id IN (SELECT device_id
+                                   FROM group_members WHERE project = $1 AND group_name = $3))",
                     )
                     .bind(project)
                     .bind(flag)
@@ -199,7 +199,7 @@ pub(super) async fn setting_change(
 
 /// What replacing the limits of `flag` with `new`, already checked, does.
 pub(super) async fn limits_change(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     flag: &str,
     new: &super::Limits,
@@ -208,7 +208,7 @@ pub(super) async fn limits_change(
     type Row = (String, Option<String>, Option<String>, Option<String>);
     let stored: Vec<Row> = sqlx::query_as(
         "SELECT kind, value, range_min, range_max FROM flag_limits
-         WHERE project = ? AND flag = ?",
+         WHERE project = $1 AND flag = $2",
     )
     .bind(project)
     .bind(flag)
@@ -247,14 +247,14 @@ pub(super) async fn limits_change(
 /// The settings of `device`'s own that removing the device would unmask, turning a flag on.
 /// A removed device is in no group, so only the all-devices setting is left for it.
 pub(super) async fn unmasked(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     device: &str,
 ) -> Result<Vec<Proposed>, sqlx::Error> {
     let own: Vec<(String, String, Option<String>)> = sqlx::query_as(
         "SELECT s.flag, s.value, a.value FROM settings s
          LEFT JOIN settings a ON a.project = s.project AND a.flag = s.flag AND a.scope = 'all'
-         WHERE s.project = ? AND s.scope = 'device' AND s.scope_id = ? ORDER BY s.flag",
+         WHERE s.project = $1 AND s.scope = 'device' AND s.scope_id = $2 ORDER BY s.flag",
     )
     .bind(project)
     .bind(device)
@@ -342,11 +342,11 @@ impl Api {
     /// after it was asked, and so does the removal of the device it is for.
     pub(super) async fn decided(
         &self,
-        mut transaction: Transaction<'static, Sqlite>,
+        mut transaction: Transaction<'static, Any>,
         caller: &Caller,
         needs: Needs<'_>,
         mut proposed: Vec<Proposed>,
-    ) -> Result<(Transaction<'static, Sqlite>, Caller), Error> {
+    ) -> Result<(Transaction<'static, Any>, Caller), Error> {
         proposed.retain(|proposed| proposed.change.can_turn_on());
         let hooks = decision_hooks::registered(&mut transaction, &caller.project).await?;
         let plugin_hooks = plugins::hooks(&mut transaction, &caller.project).await?;
@@ -455,8 +455,8 @@ impl Api {
         if let Reach::Device(device) = needs.reach {
             let removed: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM change_log
-                 WHERE id > ? AND project = ? AND action = 'remove_device'
-                 AND json_extract(detail, '$.device') = ?",
+                 WHERE id > $1 AND project = $2 AND action = 'remove_device'
+                 AND json_extract(detail, '$.device') = $3",
             )
             .bind(last)
             .bind(&caller.project)
@@ -472,10 +472,10 @@ impl Api {
         for flag in &flags {
             let changed: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM change_log
-                 WHERE id > ?1 AND project = ?2 AND action IN ('create_flag', 'delete_flag',
+                 WHERE id > $1 AND project = $2 AND action IN ('create_flag', 'delete_flag',
                      'set_limits', 'set_setting', 'retry', 'kill', 'lift_kill')
                  AND json_extract(detail,
-                     CASE action WHEN 'create_flag' THEN '$.name' ELSE '$.flag' END) = ?3",
+                     CASE action WHEN 'create_flag' THEN '$.name' ELSE '$.flag' END) = $3",
             )
             .bind(last)
             .bind(&caller.project)
@@ -503,7 +503,7 @@ impl Api {
     /// over.
     async fn current(
         &self,
-        connection: &mut SqliteConnection,
+        connection: &mut AnyConnection,
         caller: &Caller,
     ) -> Result<Caller, Error> {
         let ended = || Error::Unauthorized("the session has ended; sign in again".to_owned());

@@ -2,6 +2,9 @@
 //! effect (IOF-221 to IOF-224, IOF-240). See `design/decision-hooks/v1.1.md`. The services
 //! listen on a local port.
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -45,7 +48,7 @@ impl Install {
 
     async fn with(settings: Settings) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iof.db");
+        let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
@@ -65,7 +68,7 @@ impl Install {
 
     /// The same data served with other settings, as after a restart.
     async fn again(&self, settings: Settings) -> Self {
-        let pool = database::pool(&self.dir.path().join("iof.db"))
+        let pool = database::pool(test_database::database(self.dir.path()))
             .await
             .unwrap();
         let clock: api::Clock = Arc::new(|| NOW);
@@ -735,7 +738,7 @@ async fn hooks_are_listed_changed_and_removed_and_the_hooks_are_never_asked_abou
 async fn field_values_and_group_matches_take_effect_without_asking_a_hook() {
     let install = Install::new().await;
     install.flag("radio").await;
-    let pool = database::pool(&install.dir.path().join("iof.db"))
+    let pool = database::pool(test_database::database(install.dir.path()))
         .await
         .unwrap();
     iof_server::sets::check_in(&pool, None, "default", "d1", None, NOW)
@@ -1248,7 +1251,7 @@ async fn an_http_hook_is_not_sent_to_once_the_server_stops_allowing_http() {
 /// whether the `off` is the device's own or another group's: IOF-221.
 /// Puts the checked-in device "d1" in each of `groups` by a match on its custom field.
 async fn match_groups(install: &Install, groups: &[&str]) {
-    let pool = database::pool(&install.dir.path().join("iof.db"))
+    let pool = database::pool(test_database::database(install.dir.path()))
         .await
         .unwrap();
     iof_server::sets::check_in(&pool, None, "default", "d1", None, NOW)

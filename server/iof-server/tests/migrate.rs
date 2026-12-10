@@ -157,7 +157,7 @@ fn refuses_a_configuration_without_database() {
 
     assert_eq!(output.status.code(), Some(2));
     assert!(
-        stderr(&output).contains("missing field `database`"),
+        stderr(&output).contains("has no database"),
         "stderr: {}",
         stderr(&output)
     );

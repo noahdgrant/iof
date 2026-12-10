@@ -2,6 +2,9 @@
 //! environment, spoken to over stdin and stdout by the official client, against a real
 //! operator API on a local port (IOF-227 to IOF-229). Each test has its own server.
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,13 +23,13 @@ use iof_server::{api, database, keys};
 struct Server {
     _dir: tempfile::TempDir,
     url: String,
-    pool: sqlx::SqlitePool,
+    pool: sqlx::AnyPool,
 }
 
 impl Server {
     async fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iof.db");
+        let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

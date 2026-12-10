@@ -2,6 +2,9 @@
 //! IOF-237, IOF-238, IOF-240): through the operator API, and in the flag sets a check-in
 //! builds. See `design/fields/v1.md`.
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
@@ -10,7 +13,7 @@ use axum::http::{Method, Request, StatusCode};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_protocol::flag_set::flag_id;
@@ -26,7 +29,7 @@ const NOW: i64 = 1_764_633_600_000;
 
 struct Fleet {
     dir: tempfile::TempDir,
-    pool: SqlitePool,
+    pool: AnyPool,
     /// The key of the admin "alice".
     alice: String,
 }
@@ -35,7 +38,7 @@ impl Fleet {
     /// A server with the flag `new-radio`, and the devices "d1" and "d2", which declare it.
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iof.db");
+        let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
@@ -832,7 +835,7 @@ async fn a_limited_retry_reaches_the_members_of_a_field_group() {
     for device in ["d1", "d2"] {
         sqlx::query(
             "INSERT INTO device_flags (device_id, flag, state, revert_reason, revert_number) \
-             VALUES (?, 'new-radio', 'reverted', 'reset', 1)",
+             VALUES ($1, 'new-radio', 'reverted', 'reset', 1)",
         )
         .bind(device)
         .execute(&fleet.pool)
@@ -1002,7 +1005,7 @@ impl Fleet {
 
     /// Checks `device` in with the firmware version `version`.
     async fn reports_firmware(&self, device: &str, version: &str) {
-        sqlx::query("UPDATE devices SET firmware_version = ? WHERE id = ?")
+        sqlx::query("UPDATE devices SET firmware_version = $1 WHERE id = $2")
             .bind(version)
             .bind(device)
             .execute(&self.pool)
@@ -1597,7 +1600,7 @@ async fn an_operator_value_set_again_keeps_its_time_and_a_changed_one_takes_a_ne
     fleet.define("device", "site").await;
     fleet.device_fields("d1", json!({"site": "oslo"})).await;
     // As though it was set before the server's clock reads now.
-    sqlx::query("UPDATE device_fields SET set_at = ?")
+    sqlx::query("UPDATE device_fields SET set_at = $1")
         .bind(NOW - 5)
         .execute(&fleet.pool)
         .await

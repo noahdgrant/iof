@@ -1,7 +1,10 @@
 //! Operator and connector keys: created and shown once, stored as fingerprints, checked
 //! on each request and revoked (IOF-40, IOF-41, IOF-73, IOF-120).
 
-use sqlx::SqliteConnection;
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
+use sqlx::AnyConnection;
 
 use iof_server::database;
 use iof_server::keys::{self, Caller, Error, Holder, Kind};
@@ -17,9 +20,9 @@ const ADMIN: Access = Access {
 /// An `api_keys` row: name, kind, fingerprint, created by, created at, revoked at.
 type KeyRow = (String, String, Vec<u8>, String, i64, Option<i64>);
 
-async fn migrated() -> (tempfile::TempDir, SqliteConnection) {
+async fn migrated() -> (tempfile::TempDir, AnyConnection) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("iof.db");
+    let path = test_database::database(dir.path());
     database::migrate(&path).await.unwrap();
     let connection = database::open(&path).await.unwrap();
     (dir, connection)
@@ -233,7 +236,7 @@ async fn a_connector_key_has_its_own_prefix() {
 #[tokio::test]
 async fn only_a_fingerprint_of_the_key_is_stored() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("iof.db");
+    let path = test_database::database(dir.path());
     database::migrate(&path).await.unwrap();
     let mut connection = database::open(&path).await.unwrap();
 

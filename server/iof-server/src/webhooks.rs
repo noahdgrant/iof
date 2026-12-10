@@ -10,7 +10,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use reqwest::Url;
 use serde::Serialize;
 use serde_json::{Value, json};
-use sqlx::SqliteConnection;
+use sqlx::AnyConnection;
 
 pub mod delivery;
 
@@ -173,7 +173,7 @@ pub fn origin(url: &str) -> String {
 
 /// Registers an endpoint of `project` with a new random secret. `now` is Unix milliseconds.
 pub async fn create(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     url: &str,
     events: &[String],
@@ -187,7 +187,7 @@ pub async fn create(
         .map_err(|error| Error::Database(format!("cannot make a secret: {error}")))?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO webhooks (project, url, events, secret, created_at)
-         VALUES (?, ?, ?, ?, ?) RETURNING id",
+         VALUES ($1, $2, $3, $4, $5) RETURNING id",
     )
     .bind(project)
     .bind(url)
@@ -211,7 +211,7 @@ pub async fn create(
 /// Replaces an endpoint's URL and events. Its secret and queue stay, and a hold on a
 /// failing endpoint ends, so a corrected URL is tried at once.
 pub async fn update(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     id: i64,
     url: &str,
@@ -221,7 +221,7 @@ pub async fn update(
     checked_url(url, registration)?;
     let events = checked_events(events)?;
     let changed = sqlx::query(
-        "UPDATE webhooks SET url = ?, events = ?, held_until = 0 WHERE project = ? AND id = ?",
+        "UPDATE webhooks SET url = $1, events = $2, held_until = 0 WHERE project = $3 AND id = $4",
     )
     .bind(url)
     .bind(serde_json::to_string(&events).expect("names are JSON"))
@@ -238,11 +238,11 @@ pub async fn update(
 
 /// Removes an endpoint with its queue, and returns the URL it had.
 pub async fn remove(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     id: i64,
 ) -> Result<String, Error> {
-    sqlx::query_scalar("DELETE FROM webhooks WHERE project = ? AND id = ? RETURNING url")
+    sqlx::query_scalar("DELETE FROM webhooks WHERE project = $1 AND id = $2 RETURNING url")
         .bind(project)
         .bind(id)
         .fetch_optional(connection)
@@ -252,9 +252,9 @@ pub async fn remove(
 }
 
 /// The project's endpoints, oldest first.
-pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Vec<Webhook>, Error> {
+pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<Webhook>, Error> {
     let rows: Vec<(i64, String, String, i64)> = sqlx::query_as(
-        "SELECT id, url, events, created_at FROM webhooks WHERE project = ? ORDER BY id",
+        "SELECT id, url, events, created_at FROM webhooks WHERE project = $1 ORDER BY id",
     )
     .bind(project)
     .fetch_all(connection)
@@ -273,12 +273,12 @@ pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Ve
 
 /// The endpoint's latest deliveries, newest first (IOF-220).
 pub async fn deliveries(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     id: i64,
 ) -> Result<Vec<Delivery>, Error> {
     let found: Option<i64> =
-        sqlx::query_scalar("SELECT id FROM webhooks WHERE project = ? AND id = ?")
+        sqlx::query_scalar("SELECT id FROM webhooks WHERE project = $1 AND id = $2")
             .bind(project)
             .bind(id)
             .fetch_optional(&mut *connection)
@@ -289,7 +289,7 @@ pub async fn deliveries(
         "SELECT event_id, type, state, attempts, created_at, last_attempt_at,
              CASE WHEN state = 'pending' THEN next_attempt_at END AS next_attempt_at,
              response_status, error
-         FROM webhook_deliveries WHERE webhook = ? ORDER BY id DESC LIMIT ?",
+         FROM webhook_deliveries WHERE webhook = $1 ORDER BY id DESC LIMIT $2",
     )
     .bind(id)
     .bind(LISTED)
@@ -302,7 +302,7 @@ pub async fn deliveries(
 /// plugin that receives it, under one new ID (IOF-218). `now` is Unix milliseconds. Call
 /// it in the transaction of what it tells of. A plugin's events are `plugin.<name>.<event>`.
 pub async fn emit(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     event_type: &str,
     data: Value,
@@ -332,8 +332,8 @@ pub async fn emit(
     sqlx::query(
         "INSERT INTO webhook_deliveries
              (webhook, event_id, type, body, created_at, next_attempt_at)
-         SELECT id, ?1, ?2, ?3, ?4, ?4 FROM webhooks
-         WHERE project = ?5 AND EXISTS (SELECT 1 FROM json_each(events) WHERE value = ?6)
+         SELECT id, $1, $2, $3, $4, $4 FROM webhooks
+         WHERE project = $5 AND EXISTS (SELECT 1 FROM json_each(events) WHERE value = $6)
          ORDER BY id",
     )
     .bind(&event_id)

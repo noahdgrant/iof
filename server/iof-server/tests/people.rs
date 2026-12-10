@@ -1,7 +1,10 @@
 //! People who sign in to the web UI: where their role and groups come from (IOF-164),
 //! and their sessions. See "Sign-in" in design/ui/v1.md.
 
-use sqlx::SqliteConnection;
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
+use sqlx::AnyConnection;
 
 use iof_server::config::Mapping;
 use iof_server::database;
@@ -13,9 +16,9 @@ use iof_server::teams::{self, Party};
 
 const ISSUER: &str = "https://id.example";
 
-async fn migrated() -> (tempfile::TempDir, SqliteConnection) {
+async fn migrated() -> (tempfile::TempDir, AnyConnection) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("iof.db");
+    let path = test_database::database(dir.path());
     database::migrate(&path).await.unwrap();
     let connection = database::open(&path).await.unwrap();
     (dir, connection)
@@ -50,7 +53,7 @@ fn map() -> Vec<Mapping> {
 
 /// The person's role, groups and where they come from.
 async fn access(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
 ) -> (Option<Role>, Option<Vec<String>>, &'static str) {
     let listed = people::list(connection, "default").await.unwrap();
     assert_eq!(listed.len(), 1);
@@ -272,7 +275,7 @@ async fn starting_a_sign_in_deletes_the_expired_ones() {
 // Teams linked to a provider group: IOF-179.
 
 /// Whether each member of the team 1 is there by hand and from the provider.
-async fn members(connection: &mut SqliteConnection) -> Vec<(i64, bool, bool)> {
+async fn members(connection: &mut AnyConnection) -> Vec<(i64, bool, bool)> {
     teams::list(connection, "default").await.unwrap()[0]
         .members
         .iter()
@@ -379,7 +382,7 @@ fn entry(provider_group: &str, role: Role, project: &str) -> Mapping {
 }
 
 /// The role the person with the session `token` has in `project`.
-async fn role_in(connection: &mut SqliteConnection, token: &str, project: &str) -> Option<Role> {
+async fn role_in(connection: &mut AnyConnection, token: &str, project: &str) -> Option<Role> {
     people::session_in(connection, token, project, 1)
         .await
         .unwrap()

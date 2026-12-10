@@ -5,10 +5,17 @@ use std::path::PathBuf;
 
 use minicbor::Decoder;
 
-/// The path of `name` under `protocol/vectors`.
+/// The path of `name` under `protocol/vectors`, in the checkout the test runs in: Cargo
+/// runs a test in its package's directory. The path is not compiled in, since a build
+/// cache may hand one checkout the library that another one built.
 pub fn path(name: &str) -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../protocol/vectors")
+    let package = std::env::current_dir()
+        .unwrap_or_else(|error| panic!("cannot tell where the test runs: {error}"));
+    package
+        .ancestors()
+        .map(|directory| directory.join("protocol/vectors"))
+        .find(|vectors| vectors.is_dir())
+        .unwrap_or_else(|| panic!("no protocol/vectors above {}", package.display()))
         .join(name)
 }
 

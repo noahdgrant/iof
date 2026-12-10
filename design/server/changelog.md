@@ -4,6 +4,7 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-09 | 1.12 | PostgreSQL beside SQLite, several copies of the server on one database, the `[postgres]` table, `iof-server move`, `iof-server apply-plugin-settings`, copies that refuse other plugin settings than the install's, and PostgreSQL backup and restore. Builds on 1.11. Draft, awaiting approval. | Noah Grant |
 | 2026-12-09 | 1.11 | The `publishers` and `require_plugin_signatures` keys, and `source`, `sha256` and `signature` in a `plugins` entry, and the `publishers` table, from the plugin sources design. Draft, awaiting approval. | Noah Grant |
 | 2026-12-09 | 1.10 | The plugin host takes a plugin's memory and time from what the plugin declares, so `[[plugins]]` entries need no numbers, and adds the `[plugin_maximum]` table. Approved by Noah Grant's decision of 2026-12-09. Version 1.9 is superseded. | Noah Grant |
 | 2026-12-08 | 1.9 | The plugin host: sandboxed WebAssembly plugins, the `[[plugins]]` entries and four tables. Approved by Noah Grant's decisions of 2026-12-08. Version 1.8 is superseded. | Noah Grant |

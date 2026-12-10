@@ -1,12 +1,15 @@
 //! Each action of the operator API, called through the client against a real iof-server
 //! on a local port (IOF-157). Each test has its own server and database.
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 
 use iof_client::{
     Access, ChangeLog, Client, Condition, CreatedKey, DecisionHook, Delivery, Device, DeviceFlag,
@@ -37,7 +40,7 @@ struct Server {
     _dir: tempfile::TempDir,
     url: String,
     key: String,
-    pool: SqlitePool,
+    pool: AnyPool,
     client: Client,
 }
 
@@ -45,7 +48,7 @@ impl Server {
     /// A server with one operator key, alice's, and a client that calls it with that key.
     async fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iof.db");
+        let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
         let pool = database::pool(&path).await.unwrap();
         let mut connection = pool.acquire().await.unwrap();
@@ -75,7 +78,7 @@ impl Server {
 
     /// Records a device as having checked in, which only a connector's check-in does.
     async fn device(&self, id: &str) {
-        sqlx::query("INSERT INTO devices (id, first_check_in, last_check_in) VALUES (?, 1, 2)")
+        sqlx::query("INSERT INTO devices (id, first_check_in, last_check_in) VALUES ($1, 1, 2)")
             .bind(id)
             .execute(&self.pool)
             .await
@@ -137,8 +140,9 @@ impl Server {
         .unwrap();
         sqlx::query(
             "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason)
-             VALUES ('pump-3', 9, x'00', x'00', 4, 'too_large')",
+             VALUES ('pump-3', 9, $1, $1, 4, 'too_large')",
         )
+        .bind(vec![0u8])
         .execute(&self.pool)
         .await
         .unwrap();

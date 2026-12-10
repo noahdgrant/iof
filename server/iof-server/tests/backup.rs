@@ -74,7 +74,7 @@ fn contents(database: &Path) -> Vec<String> {
         let mut rows = Vec::new();
         for table in tables {
             let columns: Vec<String> =
-                sqlx::query_scalar("SELECT name FROM pragma_table_info(?) ORDER BY cid")
+                sqlx::query_scalar("SELECT name FROM pragma_table_info($1) ORDER BY cid")
                     .bind(&table)
                     .fetch_all(&mut connection)
                     .await

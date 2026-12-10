@@ -5,7 +5,7 @@
 use std::collections::HashMap;
 
 use serde_json::json;
-use sqlx::SqliteConnection;
+use sqlx::AnyConnection;
 
 use iof_protocol::report::{FlagState, Report};
 
@@ -21,13 +21,13 @@ pub(super) struct Before {
 }
 
 async fn refusal(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
 ) -> Result<Option<(i64, String)>, sqlx::Error> {
     sqlx::query_as(
         "SELECT number, refusal_reason FROM device_sets
-         WHERE project = ? AND device_id = ? AND refusal_reason IS NOT NULL",
+         WHERE project = $1 AND device_id = $2 AND refusal_reason IS NOT NULL",
     )
     .bind(project)
     .bind(device_id)
@@ -36,13 +36,13 @@ async fn refusal(
 }
 
 pub(super) async fn before(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
 ) -> Result<Before, sqlx::Error> {
     let flags: Vec<(String, String, Option<i64>)> = sqlx::query_as(
         "SELECT flag, state, revert_number FROM device_flags
-         WHERE project = ? AND device_id = ?",
+         WHERE project = $1 AND device_id = $2",
     )
     .bind(project)
     .bind(device_id)
@@ -59,7 +59,7 @@ pub(super) async fn before(
 
 /// Queues the events of a report that has been applied.
 pub(super) async fn emit(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
     report: &Report,

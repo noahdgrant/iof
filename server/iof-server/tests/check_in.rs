@@ -2,11 +2,14 @@
 //! resolved, a set is built and signed only when its content changed or a full report was
 //! requested, and the stored set is returned until the device holds or refuses it.
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::os::unix::fs::PermissionsExt;
 
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 
 use iof_protocol::flag_set::{
     Flag, FlagSet, Limit, Protocol, Version, encode, protected, to_be_signed,
@@ -25,14 +28,14 @@ const T: i64 = 1_764_547_200_000;
 
 struct Setup {
     _dir: tempfile::TempDir,
-    database: SqlitePool,
+    database: AnyPool,
     signer: Signer,
 }
 
 /// A migrated database and a file signer holding the shared test key 1.
 async fn setup() -> Setup {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("iof.db");
+    let path = test_database::database(dir.path());
     database::migrate(&path).await.unwrap();
     let pool = database::pool(&path).await.unwrap();
     let signer = file_signer(&dir, 1);
@@ -742,7 +745,7 @@ async fn a_percentage_takes_the_same_device_in_after_a_restart() {
     let before = setup.check_in(None, T + 10).await.unwrap();
 
     setup.database.close().await;
-    setup.database = database::pool(&setup._dir.path().join("iof.db"))
+    setup.database = database::pool(test_database::database(setup._dir.path()))
         .await
         .unwrap();
 

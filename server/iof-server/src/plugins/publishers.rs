@@ -2,10 +2,11 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::SqliteConnection;
+use sqlx::AnyConnection;
 
 use super::source::{IOF, Settings, fingerprint};
 use super::{Actor, Error, database, log_install, shown};
+use crate::database::Bit;
 use crate::projects;
 
 /// A publisher whose signature a plugin may carry.
@@ -30,7 +31,7 @@ pub struct Entry {
 
 /// Every trusted publisher, IoF's own first and then by name.
 pub async fn list(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     settings: &Settings,
 ) -> Result<Vec<Publisher>, Error> {
     let mut listed: Vec<Publisher> = settings
@@ -62,7 +63,7 @@ pub async fn list(
 
 /// Trusts a publisher. `said` is the fingerprint whoever adds it has seen.
 pub(crate) async fn add(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     settings: &Settings,
     actor: Actor<'_>,
     entry: &Entry,
@@ -104,7 +105,7 @@ pub(crate) async fn add(
         )));
     }
     sqlx::query(
-        "INSERT INTO publishers (name, key, fingerprint) VALUES (?, ?, ?)
+        "INSERT INTO publishers (name, key, fingerprint) VALUES ($1, $2, $3)
          ON CONFLICT (fingerprint) DO UPDATE SET name = excluded.name, removed = 0",
     )
     .bind(name)
@@ -125,7 +126,7 @@ pub(crate) async fn add(
 
 /// Stops trusting a publisher, and names the installed plugins it signed, which stay.
 pub(crate) async fn remove(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     settings: &Settings,
     actor: Actor<'_>,
     name: &str,
@@ -141,13 +142,13 @@ pub(crate) async fn remove(
             "the publisher \"{IOF}\" is IoF's own, built into the server, and stays"
         )));
     }
-    sqlx::query("UPDATE publishers SET removed = 1 WHERE fingerprint = ?")
+    sqlx::query("UPDATE publishers SET removed = 1 WHERE fingerprint = $1")
         .bind(&publisher.fingerprint)
         .execute(&mut *connection)
         .await
         .map_err(database)?;
     let signed: Vec<String> =
-        sqlx::query_scalar("SELECT name FROM plugins WHERE publisher_key = ? ORDER BY name")
+        sqlx::query_scalar("SELECT name FROM plugins WHERE publisher_key = $1 ORDER BY name")
             .bind(&publisher.key)
             .fetch_all(&mut *connection)
             .await
@@ -159,12 +160,15 @@ pub(crate) async fn remove(
 
 /// Whether an install admin has removed the key with this fingerprint.
 pub(crate) async fn removed(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     fingerprint: &str,
 ) -> Result<bool, Error> {
-    sqlx::query_scalar("SELECT count(*) > 0 FROM publishers WHERE fingerprint = ? AND removed = 1")
-        .bind(fingerprint.to_ascii_lowercase())
-        .fetch_one(connection)
-        .await
-        .map_err(database)
+    sqlx::query_scalar::<_, Bit>(
+        "SELECT count(*) > 0 FROM publishers WHERE fingerprint = $1 AND removed = 1",
+    )
+    .bind(fingerprint.to_ascii_lowercase())
+    .fetch_one(connection)
+    .await
+    .map(bool::from)
+    .map_err(database)
 }

@@ -14,11 +14,12 @@
 use std::collections::{HashMap, HashSet};
 
 use sha2::{Digest, Sha256};
-use sqlx::{Connection, Row, SqliteConnection, SqlitePool};
+use sqlx::{AnyConnection, AnyPool, Row};
 
 use iof_protocol::flag_set::{self, FlagSet, Limit, Protocol, Version};
 use iof_protocol::report::{RefusalReason, Report};
 
+use crate::database::Bit;
 use crate::reports::{self, ApplyError, Device};
 use crate::resolve::{Inputs, Resolution, resolve, setting_for};
 use crate::signer::Signer;
@@ -119,7 +120,7 @@ struct Pending {
 /// as if nothing had changed; the change waits for a later check-in. The failure is
 /// written on stderr. A number reserved for the set that was not built is skipped.
 pub async fn check_in(
-    database: &SqlitePool,
+    database: &AnyPool,
     signer: Option<&Signer>,
     project: &str,
     device_id: &str,
@@ -160,8 +161,8 @@ pub async fn check_in(
 }
 
 async fn acquire(
-    database: &SqlitePool,
-) -> Result<sqlx::pool::PoolConnection<sqlx::Sqlite>, CheckInError> {
+    database: &AnyPool,
+) -> Result<sqlx::pool::PoolConnection<sqlx::Any>, CheckInError> {
     database
         .acquire()
         .await
@@ -173,7 +174,7 @@ async fn acquire(
 /// needed, numbered. A stored set signed with a key the device does not hold is built
 /// again, so it is signed with one the device holds.
 async fn decide(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
     report: Option<&Report>,
@@ -181,7 +182,7 @@ async fn decide(
 ) -> Result<(Option<Stored>, Device, Option<Pending>), CheckInError> {
     // IMMEDIATE takes the write lock at once, so two check-ins cannot both read the last
     // set number and issue the same one.
-    let mut transaction = connection.begin_with("BEGIN IMMEDIATE").await?;
+    let mut transaction = crate::database::begin_write(connection).await?;
     reports::apply(&mut transaction, project, device_id, report, now).await?;
     let device = reports::device(&mut transaction, project, device_id)
         .await
@@ -237,7 +238,7 @@ async fn decide(
             .await?;
         // Numbers only increase, and keep rising after a restore while the clock is right.
         let number = (last + 1).max(now);
-        sqlx::query("UPDATE meta SET last_set_number = ?")
+        sqlx::query("UPDATE meta SET last_set_number = $1")
             .bind(number)
             .execute(&mut *transaction)
             .await?;
@@ -268,7 +269,7 @@ async fn sign(signer: &Signer, pending: &Pending) -> Result<(Vec<u8>, i64), Stri
 /// Stores the signed set as the device's last set unless a set with a higher number is
 /// stored. Returns whether it was stored.
 async fn store(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     pending: &Pending,
     (bytes, key): &(Vec<u8>, i64),
@@ -278,7 +279,7 @@ async fn store(
     let done = sqlx::query(
         "INSERT INTO device_sets
              (device_id, number, content_hash, bytes, key_id, refusal_reason, project)
-         VALUES (?1, ?2, ?3, ?4, ?5, NULL, ?6)
+         VALUES ($1, $2, $3, $4, $5, NULL, $6)
          ON CONFLICT (project, device_id) DO UPDATE SET number = excluded.number,
              content_hash = excluded.content_hash, bytes = excluded.bytes,
              key_id = excluded.key_id, refusal_reason = NULL
@@ -296,14 +297,14 @@ async fn store(
 }
 
 async fn stored(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
 ) -> Result<Option<Stored>, CheckInError> {
     let row = sqlx::query(
         "SELECT number, content_hash, bytes, key_id,
-             refusal_reason IS NOT NULL AND refusal_reason <> ? AS refused
-         FROM device_sets WHERE project = ? AND device_id = ?",
+             refusal_reason IS NOT NULL AND refusal_reason <> $1 AS refused
+         FROM device_sets WHERE project = $2 AND device_id = $3",
     )
     .bind(reports::refusal_text(RefusalReason::Signature))
     .bind(project)
@@ -315,14 +316,14 @@ async fn stored(
         content_hash: row.get("content_hash"),
         bytes: row.get("bytes"),
         key_id: row.get("key_id"),
-        refused: row.get("refused"),
+        refused: row.get::<Bit, _>("refused").0,
     }))
 }
 
 /// The desired content of the device's set: the flags listed on, ordered by name, and
 /// the names of killed flags. Only flags the device declared and IoF has are resolved.
 async fn content(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     device: &Device,
 ) -> Result<(Vec<flag_set::Flag>, Vec<String>), CheckInError> {
@@ -332,10 +333,10 @@ async fn content(
         .flatten()
         .map(|flag| flag.name.as_str())
         .collect();
-    let flags: Vec<(String, bool)> = sqlx::query_as(
+    let flags: Vec<(String, Bit)> = sqlx::query_as(
         "SELECT f.name, k.flag IS NOT NULL FROM flags f
          LEFT JOIN kills k ON k.project = f.project AND k.flag = f.name
-         WHERE f.project = ?
+         WHERE f.project = $1
          ORDER BY f.name",
     )
     .bind(project)
@@ -345,7 +346,7 @@ async fn content(
     let mut firmware: HashMap<String, Vec<Limit>> = HashMap::new();
     let limits: Vec<LimitRow> = sqlx::query_as(
         "SELECT flag, kind, value, range_min, range_max FROM flag_limits
-         WHERE project = ? ORDER BY id",
+         WHERE project = $1 ORDER BY id",
     )
     .bind(project)
     .fetch_all(&mut *connection)
@@ -372,9 +373,9 @@ async fn content(
     let mut settings: HashMap<String, Inputs> = HashMap::new();
     let rows: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT flag, scope, value FROM settings
-         WHERE project = ?2 AND (scope = 'all' OR (scope = 'device' AND scope_id = ?1)
+         WHERE project = $2 AND (scope = 'all' OR (scope = 'device' AND scope_id = $1)
             OR (scope = 'group' AND scope_id IN
-                (SELECT group_name FROM group_members WHERE project = ?2 AND device_id = ?1)))",
+                (SELECT group_name FROM group_members WHERE project = $2 AND device_id = $1)))",
     )
     .bind(&device.id)
     .bind(project)
@@ -391,7 +392,7 @@ async fn content(
     }
     let mut on = Vec::new();
     let mut killed = Vec::new();
-    for (name, is_killed) in flags {
+    for (name, Bit(is_killed)) in flags {
         let reported = device.flags.iter().find(|flag| flag.name == name);
         let firmware_limits = firmware.remove(&name).unwrap_or_default();
         let inputs = Inputs {

@@ -85,7 +85,7 @@ fn prints_the_first_admin_key_once_on_stdout() {
     assert_eq!((caller.role, caller.groups), (Some(Role::Admin), None));
     let created_by: String = block_on(async {
         let mut connection = database::open(&workspace.database()).await.unwrap();
-        sqlx::query_scalar("SELECT created_by FROM api_keys WHERE id = ?")
+        sqlx::query_scalar("SELECT created_by FROM api_keys WHERE id = $1")
             .bind(caller.id)
             .fetch_one(&mut connection)
             .await

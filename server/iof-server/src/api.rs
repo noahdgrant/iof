@@ -33,9 +33,10 @@ use axum::{Json, Router};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
-use sqlx::{Sqlite, SqlitePool, Transaction};
+use sqlx::{Any, AnyPool, Transaction};
 
 use crate::conditions;
+use crate::database::Bit;
 use crate::decision_hooks::{self, Change};
 use crate::keys::{self, Caller, Kind};
 use crate::people;
@@ -75,7 +76,7 @@ pub fn system_time() -> i64 {
 
 #[derive(Clone)]
 struct Api {
-    pool: SqlitePool,
+    pool: AnyPool,
     restore_on_lift: bool,
     clock: Clock,
     mapped_roles: Arc<[(String, Role)]>,
@@ -92,7 +93,7 @@ struct Api {
 /// project and role of each `[[oidc.map]]` entry, since a role an entry names can't be
 /// deleted.
 pub fn router(
-    pool: SqlitePool,
+    pool: AnyPool,
     restore_on_lift: bool,
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
@@ -104,7 +105,7 @@ pub fn router(
 
 /// As [`router`], with what may be registered as a decision hook and how one is asked.
 pub fn router_deciding(
-    pool: SqlitePool,
+    pool: AnyPool,
     restore_on_lift: bool,
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
@@ -116,7 +117,7 @@ pub fn router_deciding(
 
 /// As [`router`], with what may be registered as a webhook and as a decision hook.
 pub(crate) fn router_with(
-    pool: SqlitePool,
+    pool: AnyPool,
     restore_on_lift: bool,
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
@@ -147,7 +148,7 @@ pub fn router_hosting(plugins: &Plugins) -> Router {
 /// key's, so the UI can do nothing the API can't. The caller already stands in one project,
 /// so the project header is not read.
 pub fn router_as(
-    pool: SqlitePool,
+    pool: AnyPool,
     restore_on_lift: bool,
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
@@ -352,7 +353,7 @@ impl Api {
         }
     }
 
-    async fn begin(&self) -> Result<Transaction<'static, Sqlite>, Error> {
+    async fn begin(&self) -> Result<Transaction<'static, Any>, Error> {
         Ok(self.pool.begin().await?)
     }
 
@@ -360,7 +361,7 @@ impl Api {
     /// change's transaction.
     async fn log(
         &self,
-        transaction: &mut Transaction<'static, Sqlite>,
+        transaction: &mut Transaction<'static, Any>,
         caller: &Caller,
         action: &str,
         detail: Value,
@@ -374,7 +375,7 @@ impl Api {
         }
         sqlx::query(
             "INSERT INTO change_log (at, key_name, action, detail, by_kind, by_id, project) \
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(now)
         .bind(&caller.name)
@@ -392,14 +393,14 @@ impl Api {
     /// the change's transaction.
     async fn log_install(
         &self,
-        transaction: &mut Transaction<'static, Sqlite>,
+        transaction: &mut Transaction<'static, Any>,
         caller: &Caller,
         action: &str,
         detail: Value,
     ) -> Result<(), Error> {
         sqlx::query(
             "INSERT INTO install_log (at, by_name, by_kind, by_id, action, detail) \
-             VALUES (?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind((self.clock)())
         .bind(&caller.name)
@@ -422,12 +423,12 @@ fn named(what: &str, name: &str) -> Result<(), Error> {
 }
 
 async fn flag_exists(
-    transaction: &mut Transaction<'static, Sqlite>,
+    transaction: &mut Transaction<'static, Any>,
     project: &str,
     name: &str,
 ) -> Result<(), Error> {
     let found: Option<String> =
-        sqlx::query_scalar("SELECT name FROM flags WHERE project = ? AND name = ?")
+        sqlx::query_scalar("SELECT name FROM flags WHERE project = $1 AND name = $2")
             .bind(project)
             .bind(name)
             .fetch_optional(&mut **transaction)
@@ -438,12 +439,12 @@ async fn flag_exists(
 }
 
 async fn group_exists(
-    transaction: &mut Transaction<'static, Sqlite>,
+    transaction: &mut Transaction<'static, Any>,
     project: &str,
     name: &str,
 ) -> Result<(), Error> {
     let found: Option<String> =
-        sqlx::query_scalar("SELECT name FROM groups WHERE project = ? AND name = ?")
+        sqlx::query_scalar("SELECT name FROM groups WHERE project = $1 AND name = $2")
             .bind(project)
             .bind(name)
             .fetch_optional(&mut **transaction)
@@ -486,7 +487,7 @@ async fn reaching(
 /// Refuses a missing flag, and a caller limited to its own flags that does not own this
 /// one. Every route that changes a flag calls it.
 async fn may_change(
-    transaction: &mut Transaction<'static, Sqlite>,
+    transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
     flag: &str,
 ) -> Result<(), Error> {
@@ -517,19 +518,21 @@ async fn create_flag(
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
     distinct_identifier(&mut transaction, &caller.project, &flag.name).await?;
-    sqlx::query("INSERT INTO flags (name, description, created_at, project) VALUES (?, ?, ?, ?)")
-        .bind(&flag.name)
-        .bind(&flag.description)
-        .bind(now)
-        .bind(&caller.project)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| {
-            unique(
-                error,
-                format!("a flag named \"{}\" already exists", flag.name),
-            )
-        })?;
+    sqlx::query(
+        "INSERT INTO flags (name, description, created_at, project) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(&flag.name)
+    .bind(&flag.description)
+    .bind(now)
+    .bind(&caller.project)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| {
+        unique(
+            error,
+            format!("a flag named \"{}\" already exists", flag.name),
+        )
+    })?;
     // The creator owns the flag, so a caller limited to its own flags can roll it out.
     let creator = teams::Party {
         kind: match caller.holder {
@@ -552,11 +555,11 @@ async fn create_flag(
 /// Refuses a flag whose identifier another flag of the project has, as a set could not
 /// tell the two apart (IOF-253). A name already used is left to the insert to refuse.
 async fn distinct_identifier(
-    transaction: &mut Transaction<'static, Sqlite>,
+    transaction: &mut Transaction<'static, Any>,
     project: &str,
     name: &str,
 ) -> Result<(), Error> {
-    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM flags WHERE project = ?")
+    let names: Vec<String> = sqlx::query_scalar("SELECT name FROM flags WHERE project = $1")
         .bind(project)
         .fetch_all(&mut **transaction)
         .await?;
@@ -581,7 +584,7 @@ async fn delete_flag(
     unlimited(&caller, Permission::FlagsDelete)?;
     let mut transaction = api.begin().await?;
     may_change(&mut transaction, &caller, &name).await?;
-    sqlx::query("DELETE FROM flags WHERE project = ? AND name = ?")
+    sqlx::query("DELETE FROM flags WHERE project = $1 AND name = $2")
         .bind(&caller.project)
         .bind(&name)
         .execute(&mut *transaction)
@@ -607,25 +610,25 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
     allowed(roles::any(&caller))?;
     let mut connection = api.pool.acquire().await?;
     let flags: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT name, description, created_at FROM flags WHERE project = ? ORDER BY name",
+        "SELECT name, description, created_at FROM flags WHERE project = $1 ORDER BY name",
     )
     .bind(&caller.project)
     .fetch_all(&mut *connection)
     .await?;
     let kills: Vec<(String, String, i64)> =
-        sqlx::query_as("SELECT flag, killed_by, killed_at FROM kills WHERE project = ?")
+        sqlx::query_as("SELECT flag, killed_by, killed_at FROM kills WHERE project = $1")
             .bind(&caller.project)
             .fetch_all(&mut *connection)
             .await?;
     let limits: Vec<StoredLimit> = sqlx::query_as(
         "SELECT flag, kind, value, range_min, range_max FROM flag_limits
-         WHERE project = ? ORDER BY id",
+         WHERE project = $1 ORDER BY id",
     )
     .bind(&caller.project)
     .fetch_all(&mut *connection)
     .await?;
     let settings: Vec<(String, String, String, String)> = sqlx::query_as(
-        "SELECT flag, scope, scope_id, value FROM settings WHERE project = ? ORDER BY scope_id",
+        "SELECT flag, scope, scope_id, value FROM settings WHERE project = $1 ORDER BY scope_id",
     )
     .bind(&caller.project)
     .fetch_all(&mut *connection)
@@ -739,7 +742,7 @@ impl Targets {
     /// Reads the targets, or `None` for a caller without `devices.read`, which counts
     /// none. Nothing is read when no setting among `settings` is a percentage.
     async fn read(
-        connection: &mut sqlx::SqliteConnection,
+        connection: &mut sqlx::AnyConnection,
         caller: &Caller,
         settings: &[(String, String, String, String)],
     ) -> Result<Option<Self>, sqlx::Error> {
@@ -756,7 +759,7 @@ impl Targets {
         if !any {
             return Ok(Some(targets));
         }
-        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM devices WHERE project = ?")
+        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM devices WHERE project = $1")
             .bind(&caller.project)
             .fetch_all(&mut *connection)
             .await?;
@@ -766,7 +769,7 @@ impl Targets {
             }
         }
         targets.members =
-            sqlx::query_as("SELECT group_name, device_id FROM group_members WHERE project = ?")
+            sqlx::query_as("SELECT group_name, device_id FROM group_members WHERE project = $1")
                 .bind(&caller.project)
                 .fetch_all(connection)
                 .await?;
@@ -886,7 +889,7 @@ async fn set_limits(
     let (mut transaction, caller) = api
         .decided(transaction, &caller, needs, vec![asking])
         .await?;
-    sqlx::query("DELETE FROM flag_limits WHERE project = ? AND flag = ?")
+    sqlx::query("DELETE FROM flag_limits WHERE project = $1 AND flag = $2")
         .bind(&caller.project)
         .bind(&name)
         .execute(&mut *transaction)
@@ -898,7 +901,7 @@ async fn set_limits(
     for (kind, value, min, max) in firmware.into_iter().chain(hardware) {
         sqlx::query(
             "INSERT INTO flag_limits (flag, kind, value, range_min, range_max, project)
-             VALUES (?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6)",
         )
         .bind(&name)
         .bind(kind)
@@ -1002,7 +1005,7 @@ async fn set(
     match text {
         Some(text) => {
             sqlx::query(
-                "INSERT INTO settings (flag, scope, scope_id, value, project) VALUES (?, ?, ?, ?, ?)
+                "INSERT INTO settings (flag, scope, scope_id, value, project) VALUES ($1, $2, $3, $4, $5)
                  ON CONFLICT (project, flag, scope, scope_id)
                  DO UPDATE SET value = excluded.value",
             )
@@ -1017,7 +1020,7 @@ async fn set(
         None => {
             sqlx::query(
                 "DELETE FROM settings
-                 WHERE project = ? AND flag = ? AND scope = ? AND scope_id = ?",
+                 WHERE project = $1 AND flag = $2 AND scope = $3 AND scope_id = $4",
             )
             .bind(&caller.project)
             .bind(flag)
@@ -1077,7 +1080,7 @@ async fn kill(
     let mut transaction = api.begin().await?;
     may_change(&mut transaction, &caller, &name).await?;
     sqlx::query(
-        "INSERT INTO kills (flag, killed_by, killed_at, project) VALUES (?, ?, ?, ?)
+        "INSERT INTO kills (flag, killed_by, killed_at, project) VALUES ($1, $2, $3, $4)
          ON CONFLICT (project, flag) DO NOTHING",
     )
     .bind(&name)
@@ -1106,7 +1109,7 @@ async fn lift(
     needs.access(&mut transaction, &caller).await?;
     may_change(&mut transaction, &caller, &name).await?;
     let killed: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM kills WHERE project = ? AND flag = ?")
+        sqlx::query_scalar("SELECT 1 FROM kills WHERE project = $1 AND flag = $2")
             .bind(&caller.project)
             .bind(&name)
             .fetch_optional(&mut *transaction)
@@ -1121,7 +1124,7 @@ async fn lift(
     let (mut transaction, caller) = api
         .decided(transaction, &caller, needs, vec![asking])
         .await?;
-    sqlx::query("DELETE FROM kills WHERE project = ? AND flag = ?")
+    sqlx::query("DELETE FROM kills WHERE project = $1 AND flag = $2")
         .bind(&caller.project)
         .bind(&name)
         .execute(&mut *transaction)
@@ -1129,7 +1132,7 @@ async fn lift(
     let cleared = if api.restore_on_lift {
         0
     } else {
-        sqlx::query("DELETE FROM settings WHERE project = ? AND flag = ?")
+        sqlx::query("DELETE FROM settings WHERE project = $1 AND flag = $2")
             .bind(&caller.project)
             .bind(&name)
             .execute(&mut *transaction)
@@ -1207,7 +1210,7 @@ async fn create_group(
     named("group", &group.name)?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
-    sqlx::query("INSERT INTO groups (name, created_at, project) VALUES (?, ?, ?)")
+    sqlx::query("INSERT INTO groups (name, created_at, project) VALUES ($1, $2, $3)")
         .bind(&group.name)
         .bind(now)
         .bind(&caller.project)
@@ -1231,14 +1234,14 @@ async fn create_group(
 async fn list_groups(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let mut connection = api.pool.acquire().await?;
-    let groups: Vec<(String, i64, bool)> = sqlx::query_as(
-        "SELECT name, created_at, match_any FROM groups WHERE project = ? ORDER BY name",
+    let groups: Vec<(String, i64, Bit)> = sqlx::query_as(
+        "SELECT name, created_at, match_any FROM groups WHERE project = $1 ORDER BY name",
     )
     .bind(&caller.project)
     .fetch_all(&mut *connection)
     .await?;
     let members: Vec<(String, String)> = sqlx::query_as(
-        "SELECT group_name, device_id FROM group_members WHERE project = ? ORDER BY device_id",
+        "SELECT group_name, device_id FROM group_members WHERE project = $1 ORDER BY device_id",
     )
     .bind(&caller.project)
     .fetch_all(&mut *connection)
@@ -1247,7 +1250,7 @@ async fn list_groups(State(api): State<Api>, Extension(caller): Extension<Caller
     let listed: Vec<Value> = groups
         .into_iter()
         .filter(|(name, ..)| roles::group(&caller, name).is_ok())
-        .map(|(name, created_at, any)| {
+        .map(|(name, created_at, Bit(any))| {
             let devices: Vec<&String> = members
                 .iter()
                 .filter(|(group, _)| group == &name)
@@ -1286,14 +1289,14 @@ async fn set_group_devices(
     let mut transaction = api.begin().await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
     fields::lists_devices(&mut transaction, &caller.project, &group).await?;
-    sqlx::query("DELETE FROM group_devices WHERE project = ? AND group_name = ?")
+    sqlx::query("DELETE FROM group_devices WHERE project = $1 AND group_name = $2")
         .bind(&caller.project)
         .bind(&group)
         .execute(&mut *transaction)
         .await?;
     for device in &members.devices {
         sqlx::query(
-            "INSERT OR IGNORE INTO group_devices (group_name, device_id, project) VALUES (?, ?, ?)",
+            "INSERT INTO group_devices (group_name, device_id, project) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
         )
         .bind(&group)
         .bind(device)
@@ -1313,7 +1316,7 @@ async fn set_group_devices(
 /// A device as operators see it: what it reported, and for each flag IoF has, how
 /// resolution decides it and whether a change is pending.
 async fn view(
-    connection: &mut sqlx::SqliteConnection,
+    connection: &mut sqlx::AnyConnection,
     project: &str,
     device: &Device,
 ) -> Result<Value, Error> {
@@ -1392,7 +1395,7 @@ fn describe(resolution: Resolution) -> (&'static str, Option<&'static str>) {
 }
 
 async fn read_device(
-    connection: &mut sqlx::SqliteConnection,
+    connection: &mut sqlx::AnyConnection,
     project: &str,
     id: &str,
 ) -> Result<Device, Error> {
@@ -1407,7 +1410,7 @@ async fn list_devices(State(api): State<Api>, Extension(caller): Extension<Calle
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let mut connection = api.pool.acquire().await?;
     let ids: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM devices WHERE project = ? ORDER BY id")
+        sqlx::query_scalar("SELECT id FROM devices WHERE project = $1 ORDER BY id")
             .bind(&caller.project)
             .fetch_all(&mut *connection)
             .await?;
@@ -1463,9 +1466,9 @@ async fn remove_device(
     }
     let mut removed = 0;
     for statement in [
-        "DELETE FROM devices WHERE id = ?1 AND project = ?2",
-        "DELETE FROM settings WHERE scope = 'device' AND scope_id = ?1 AND project = ?2",
-        "DELETE FROM group_devices WHERE device_id = ?1 AND project = ?2",
+        "DELETE FROM devices WHERE id = $1 AND project = $2",
+        "DELETE FROM settings WHERE scope = 'device' AND scope_id = $1 AND project = $2",
+        "DELETE FROM group_devices WHERE device_id = $1 AND project = $2",
     ] {
         removed += sqlx::query(statement)
             .bind(&id)
@@ -1498,7 +1501,7 @@ async fn request_report(
     reaching(&api, &caller, Permission::DevicesRequestReport, &id).await?;
     let mut transaction = api.begin().await?;
     let asked =
-        sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE project = ? AND id = ?")
+        sqlx::query("UPDATE devices SET full_report_requested = 1 WHERE project = $1 AND id = $2")
             .bind(&caller.project)
             .bind(&id)
             .execute(&mut *transaction)
@@ -1862,7 +1865,7 @@ async fn change_log(State(api): State<Api>, Extension(caller): Extension<Caller>
     let mut connection = api.pool.acquire().await?;
     let rows: Vec<LogRow> = sqlx::query_as(
         "SELECT id, at, key_name, by_kind, by_id, action, detail FROM change_log
-         WHERE project = ? ORDER BY id",
+         WHERE project = $1 ORDER BY id",
     )
     .bind(&caller.project)
     .fetch_all(&mut *connection)
@@ -1905,18 +1908,18 @@ type StoredLimit = (
 /// Reads what resolution needs for every flag of `project` on `device`, ordered by flag
 /// name.
 async fn load_inputs(
-    connection: &mut sqlx::SqliteConnection,
+    connection: &mut sqlx::AnyConnection,
     project: &str,
     device: &Device,
 ) -> Result<Vec<(String, resolve::Inputs)>, sqlx::Error> {
     use std::collections::{HashMap, HashSet};
 
     let names: Vec<String> =
-        sqlx::query_scalar("SELECT name FROM flags WHERE project = ? ORDER BY name")
+        sqlx::query_scalar("SELECT name FROM flags WHERE project = $1 ORDER BY name")
             .bind(project)
             .fetch_all(&mut *connection)
             .await?;
-    let killed: HashSet<String> = sqlx::query_scalar("SELECT flag FROM kills WHERE project = ?")
+    let killed: HashSet<String> = sqlx::query_scalar("SELECT flag FROM kills WHERE project = $1")
         .bind(project)
         .fetch_all(&mut *connection)
         .await?
@@ -1924,16 +1927,16 @@ async fn load_inputs(
         .collect();
     let limits: Vec<StoredLimit> = sqlx::query_as(
         "SELECT flag, kind, value, range_min, range_max FROM flag_limits
-         WHERE project = ? ORDER BY id",
+         WHERE project = $1 ORDER BY id",
     )
     .bind(project)
     .fetch_all(&mut *connection)
     .await?;
     let settings: Vec<(String, String, String)> = sqlx::query_as(
         "SELECT flag, scope, value FROM settings
-         WHERE project = ?2 AND (scope = 'all' OR (scope = 'device' AND scope_id = ?1)
+         WHERE project = $2 AND (scope = 'all' OR (scope = 'device' AND scope_id = $1)
             OR (scope = 'group' AND scope_id IN
-                (SELECT group_name FROM group_members WHERE project = ?2 AND device_id = ?1)))",
+                (SELECT group_name FROM group_members WHERE project = $2 AND device_id = $1)))",
     )
     .bind(&device.id)
     .bind(project)

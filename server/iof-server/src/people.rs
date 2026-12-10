@@ -8,9 +8,10 @@
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::{Connection, SqliteConnection};
+use sqlx::{AnyConnection, Connection};
 
 use crate::config::Mapping;
+use crate::database::Bit;
 use crate::keys::{self, Caller, DEFAULT_PROJECT, Holder, Kind};
 use crate::oidc::Identity;
 use crate::roles::{self, Access, Role};
@@ -103,7 +104,7 @@ fn stored(access: Option<&Mapping>) -> (Option<String>, Option<String>, bool) {
 /// get it again from `map` at each sign-in. Teams linked to a provider group take the
 /// person in or let them go. `now` is Unix milliseconds.
 pub async fn sign_in(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     issuer: &str,
     identity: &Identity,
     map: &[Mapping],
@@ -113,7 +114,7 @@ pub async fn sign_in(
     let mut transaction = connection.begin().await.map_err(database)?;
     let (id, from): (i64, String) = sqlx::query_as(
         "INSERT INTO people (issuer, subject, name, access_from, first_sign_in, last_sign_in)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?5)
+         VALUES ($1, $2, $3, $4, $5, $5)
          ON CONFLICT (issuer, subject) DO UPDATE SET
              name = excluded.name,
              last_sign_in = excluded.last_sign_in
@@ -130,7 +131,7 @@ pub async fn sign_in(
     // The projects the provider may speak for: those the map names, and those where it
     // gave the person access before, which it takes back once no entry matches.
     let given: Vec<(String, String)> =
-        sqlx::query_as("SELECT project, access_from FROM person_access WHERE person = ?")
+        sqlx::query_as("SELECT project, access_from FROM person_access WHERE person = $1")
             .bind(id)
             .fetch_all(&mut *transaction)
             .await
@@ -154,7 +155,7 @@ pub async fn sign_in(
         let (role, groups, own_flags) = stored(mapped(map, identity, project));
         sqlx::query(
             "INSERT INTO person_access (person, project, role, groups, own_flags, access_from)
-             VALUES (?, ?, ?, ?, ?, 'provider')
+             VALUES ($1, $2, $3, $4, $5, 'provider')
              ON CONFLICT (person, project) DO UPDATE SET
                  role = excluded.role, groups = excluded.groups, own_flags = excluded.own_flags",
         )
@@ -162,7 +163,7 @@ pub async fn sign_in(
         .bind(project)
         .bind(role)
         .bind(groups)
-        .bind(own_flags)
+        .bind(i64::from(own_flags))
         .execute(&mut *transaction)
         .await
         .map_err(database)?;
@@ -177,7 +178,7 @@ pub async fn sign_in(
 /// Opens a session for the person until `expires_at`, in Unix milliseconds, and returns
 /// its token.
 pub async fn open_session(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     person: i64,
     expires_at: i64,
 ) -> Result<String, Error> {
@@ -185,7 +186,7 @@ pub async fn open_session(
     getrandom::fill(&mut secret)
         .map_err(|error| Error::Database(format!("cannot read random bytes: {error}")))?;
     let token = hex::encode(secret);
-    sqlx::query("INSERT INTO sessions (fingerprint, person, expires_at) VALUES (?, ?, ?)")
+    sqlx::query("INSERT INTO sessions (fingerprint, person, expires_at) VALUES ($1, $2, $3)")
         .bind(fingerprint(&token))
         .bind(person)
         .bind(expires_at)
@@ -198,7 +199,7 @@ pub async fn open_session(
 /// The person whose session `token` is, as they stand in the default project. See
 /// [`session_in`].
 pub async fn session(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     token: &str,
     now: i64,
 ) -> Result<Option<Caller>, Error> {
@@ -209,12 +210,12 @@ pub async fn session(
 /// they have in `project`. An install admin has the admin role there whatever it is. `now`
 /// is Unix milliseconds. Expired sessions are deleted as they are met.
 pub async fn session_in(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     token: &str,
     project: &str,
     now: i64,
 ) -> Result<Option<Caller>, Error> {
-    sqlx::query("DELETE FROM sessions WHERE expires_at <= ?")
+    sqlx::query("DELETE FROM sessions WHERE expires_at <= $1")
         .bind(now)
         .execute(&mut *connection)
         .await
@@ -223,24 +224,24 @@ pub async fn session_in(
     type Row = (
         i64,
         String,
-        bool,
+        Bit,
         Option<String>,
         Option<String>,
-        Option<bool>,
+        Option<Bit>,
     );
     let row: Option<Row> = sqlx::query_as(
         "SELECT p.id, p.name, p.install_admin, a.role, a.groups, a.own_flags
          FROM sessions s JOIN people p ON p.id = s.person
-         LEFT JOIN person_access a ON a.person = p.id AND a.project = ?2
-             AND ?2 IN (SELECT name FROM projects)
-         WHERE s.fingerprint = ?1",
+         LEFT JOIN person_access a ON a.person = p.id AND a.project = $2
+             AND $2 IN (SELECT name FROM projects)
+         WHERE s.fingerprint = $1",
     )
     .bind(fingerprint(token))
     .bind(project)
     .fetch_optional(&mut *connection)
     .await
     .map_err(database)?;
-    let Some((id, name, install_admin, role, groups, own_flags)) = row else {
+    let Some((id, name, Bit(install_admin), role, groups, own_flags)) = row else {
         return Ok(None);
     };
     let (role, groups, own_flags) = if install_admin {
@@ -249,7 +250,7 @@ pub async fn session_in(
         (
             role.map(Role::from),
             groups.map(|text| keys::parse_groups(&text)),
-            own_flags.unwrap_or(false),
+            own_flags.is_some_and(bool::from),
         )
     };
     let permissions = match &role {
@@ -273,8 +274,8 @@ pub async fn session_in(
 }
 
 /// Ends the session `token`, if there is one.
-pub async fn close_session(connection: &mut SqliteConnection, token: &str) -> Result<(), Error> {
-    sqlx::query("DELETE FROM sessions WHERE fingerprint = ?")
+pub async fn close_session(connection: &mut AnyConnection, token: &str) -> Result<(), Error> {
+    sqlx::query("DELETE FROM sessions WHERE fingerprint = $1")
         .bind(fingerprint(token))
         .execute(connection)
         .await
@@ -285,7 +286,7 @@ pub async fn close_session(connection: &mut SqliteConnection, token: &str) -> Re
 /// Records a sign-in sent to the provider, until `expires_at` in Unix milliseconds, and
 /// deletes the sign-ins that expired by `now`, so abandoned ones cannot pile up.
 pub async fn begin_sign_in(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     state: &str,
     nonce: &str,
     verifier: &str,
@@ -293,19 +294,21 @@ pub async fn begin_sign_in(
     now: i64,
 ) -> Result<(), Error> {
     let mut transaction = connection.begin().await.map_err(database)?;
-    sqlx::query("DELETE FROM sign_ins WHERE expires_at <= ?")
+    sqlx::query("DELETE FROM sign_ins WHERE expires_at <= $1")
         .bind(now)
         .execute(&mut *transaction)
         .await
         .map_err(database)?;
-    sqlx::query("INSERT INTO sign_ins (state, nonce, verifier, expires_at) VALUES (?, ?, ?, ?)")
-        .bind(state)
-        .bind(nonce)
-        .bind(verifier)
-        .bind(expires_at)
-        .execute(&mut *transaction)
-        .await
-        .map_err(database)?;
+    sqlx::query(
+        "INSERT INTO sign_ins (state, nonce, verifier, expires_at) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(state)
+    .bind(nonce)
+    .bind(verifier)
+    .bind(expires_at)
+    .execute(&mut *transaction)
+    .await
+    .map_err(database)?;
     transaction.commit().await.map_err(database)?;
     Ok(())
 }
@@ -314,16 +317,16 @@ pub async fn begin_sign_in(
 /// nonce and verifier, or `None` when there is none or it has expired. `now` is Unix
 /// milliseconds; expired sign-ins are deleted as they are met.
 pub async fn take_sign_in(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     state: &str,
     now: i64,
 ) -> Result<Option<(String, String)>, Error> {
-    sqlx::query("DELETE FROM sign_ins WHERE expires_at <= ?")
+    sqlx::query("DELETE FROM sign_ins WHERE expires_at <= $1")
         .bind(now)
         .execute(&mut *connection)
         .await
         .map_err(database)?;
-    sqlx::query_as("DELETE FROM sign_ins WHERE state = ? RETURNING nonce, verifier")
+    sqlx::query_as("DELETE FROM sign_ins WHERE state = $1 RETURNING nonce, verifier")
         .bind(state)
         .fetch_optional(connection)
         .await
@@ -332,7 +335,7 @@ pub async fn take_sign_in(
 
 /// Every person, ordered by ID, with the role and limits each has in `project`. An install
 /// admin has the admin role there, with no limits.
-pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Vec<Listed>, Error> {
+pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<Listed>, Error> {
     type Row = (
         i64,
         String,
@@ -340,17 +343,17 @@ pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Ve
         String,
         Option<String>,
         Option<String>,
-        bool,
+        Bit,
         String,
         i64,
         i64,
-        bool,
+        Bit,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT p.id, p.issuer, p.subject, p.name, a.role, a.groups, coalesce(a.own_flags, 0),
-                coalesce(a.access_from, iif(?1 = ?2, p.access_from, 'provider')),
+                coalesce(a.access_from, CASE WHEN $1 = $2 THEN p.access_from ELSE 'provider' END),
                 p.first_sign_in, p.last_sign_in, p.install_admin
-         FROM people p LEFT JOIN person_access a ON a.person = p.id AND a.project = ?1
+         FROM people p LEFT JOIN person_access a ON a.person = p.id AND a.project = $1
          ORDER BY p.id",
     )
     .bind(project)
@@ -362,6 +365,7 @@ pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Ve
         .into_iter()
         .map(
             |(id, issuer, subject, name, role, groups, own_flags, from, first, last, install)| {
+                let (own_flags, install) = (bool::from(own_flags), bool::from(install));
                 let (role, groups, own_flags) = if install {
                     (Some(Role::Admin.as_str().to_owned()), None, false)
                 } else {
@@ -392,14 +396,14 @@ pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Ve
 /// The groups the person with this ID reaches in `project` (`None` for every device), and
 /// whether they change only their own flags there.
 pub async fn reach(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     id: i64,
 ) -> Result<(Option<Vec<String>>, bool), Error> {
-    let row: Option<(Option<String>, bool)> = sqlx::query_as(
+    let row: Option<(Option<String>, Bit)> = sqlx::query_as(
         "SELECT a.groups, coalesce(a.own_flags, 0)
-         FROM people p LEFT JOIN person_access a ON a.person = p.id AND a.project = ?1
-         WHERE p.id = ?2",
+         FROM people p LEFT JOIN person_access a ON a.person = p.id AND a.project = $1
+         WHERE p.id = $2",
     )
     .bind(project)
     .bind(id)
@@ -407,19 +411,19 @@ pub async fn reach(
     .await
     .map_err(database)?;
     let (groups, own_flags) = row.ok_or(Error::NotFound(id))?;
-    Ok((groups.map(|text| keys::parse_groups(&text)), own_flags))
+    Ok((groups.map(|text| keys::parse_groups(&text)), own_flags.0))
 }
 
 /// Sets the person's role and limits in `project`, so sign-in leaves them alone there from
 /// now on.
 pub async fn set_access(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     id: i64,
     access: &Access,
 ) -> Result<(), Error> {
     reach(connection, project, id).await?;
-    let install_admin: bool = sqlx::query_scalar("SELECT install_admin FROM people WHERE id = ?")
+    let Bit(install_admin) = sqlx::query_scalar("SELECT install_admin FROM people WHERE id = $1")
         .bind(id)
         .fetch_one(&mut *connection)
         .await
@@ -435,7 +439,7 @@ pub async fn set_access(
         .map_err(Error::Access)?;
     sqlx::query(
         "INSERT INTO person_access (person, project, role, groups, own_flags, access_from)
-         VALUES (?, ?, ?, ?, ?, 'iof')
+         VALUES ($1, $2, $3, $4, $5, 'iof')
          ON CONFLICT (person, project) DO UPDATE SET role = excluded.role,
              groups = excluded.groups, own_flags = excluded.own_flags, access_from = 'iof'",
     )
@@ -443,7 +447,7 @@ pub async fn set_access(
     .bind(project)
     .bind(access.role.as_str())
     .bind(groups)
-    .bind(access.own_flags)
+    .bind(i64::from(access.own_flags))
     .execute(connection)
     .await
     .map_err(database)?;
@@ -452,12 +456,12 @@ pub async fn set_access(
 
 /// Makes the person an install admin, or no longer one (IOF-239).
 pub async fn set_install_admin(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     id: i64,
     install_admin: bool,
 ) -> Result<(), Error> {
-    let found = sqlx::query("UPDATE people SET install_admin = ? WHERE id = ?")
-        .bind(install_admin)
+    let found = sqlx::query("UPDATE people SET install_admin = $1 WHERE id = $2")
+        .bind(i64::from(install_admin))
         .bind(id)
         .execute(connection)
         .await

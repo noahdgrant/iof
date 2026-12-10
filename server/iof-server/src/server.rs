@@ -24,12 +24,15 @@ use rustls::pki_types::pem::PemObject;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
 use serde::Deserialize;
 use serde_json::json;
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
+use tokio::task::JoinSet;
 use tokio::time::Instant;
 use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::timeout::TimeoutLayer;
 
+use crate::cluster;
 use crate::config::{Config, RateLimit, Transport};
+use crate::database::Location;
 use crate::decision_hooks;
 use crate::keys::{self, Caller, Kind};
 use crate::plugins::{Options, Plugins, source as sources};
@@ -45,7 +48,7 @@ use crate::webhooks::delivery::Dispatcher;
 /// in turn, so the routes never meet a busy database. A check-in lets it go while the
 /// signer signs.
 pub struct App {
-    database: SqlitePool,
+    database: AnyPool,
     signers: Signers,
     mapped_roles: Vec<(String, Role)>,
     webhooks: Option<Registration>,
@@ -55,10 +58,14 @@ pub struct App {
 
 impl App {
     /// `signer` signs the default project's flag sets.
-    pub fn new(database: SqlitePool, signer: Signer) -> Self {
+    pub fn new(database: AnyPool, signer: Signer) -> Self {
+        Self::with_signers(database, Signers::new(signer))
+    }
+
+    fn with_signers(database: AnyPool, signers: Signers) -> Self {
         Self {
             database,
-            signers: Signers::new(signer),
+            signers,
             mapped_roles: Vec::new(),
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
@@ -360,16 +367,12 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         Transport::Https { cert, key } => Some(tls(cert, key)?),
         Transport::Http => None,
     };
-    let signer = Signer::open(&config.signer)?;
-    let project_signers = config
-        .project_signers
-        .iter()
-        .map(|(project, signer)| {
-            let signer = Signer::open(signer)
-                .map_err(|why| format!("the signer of the project \"{project}\": {why}"))?;
-            Ok((project, signer))
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let mut signers = Signers::new(Signer::open(&config.signer)?);
+    for (project, signer) in &config.project_signers {
+        let signer = Signer::open(signer)
+            .map_err(|why| format!("the signer of the project \"{project}\": {why}"))?;
+        signers.add(project, signer)?;
+    }
     let registration = config.webhooks.map(|webhooks| Registration {
         allow_http: webhooks.allow_http,
     });
@@ -378,7 +381,13 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         request_timeout: Some(config.request_timeout),
         ..decision_hooks::Settings::default()
     };
-    let pool = crate::database::pool(&config.database).await?;
+    // Copies join a PostgreSQL install before they read or write it.
+    let mut member = match &config.database {
+        Location::Sqlite(_) => None,
+        Location::Postgres(url) => Some(cluster::join(url, &signers).await?),
+    };
+    let pool = crate::database::serving_pool(config.database.clone(), Some(config.request_timeout))
+        .await?;
     warn_of_slow_hooks(&pool, config.request_timeout).await?;
     let mapped_roles: Vec<(String, Role)> = config
         .oidc
@@ -401,13 +410,21 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             },
         },
     );
-    // Before the plugins: each applies to the installs that follow.
+    // Before the plugins: each applies to the installs that follow. A copy that does not
+    // share a PostgreSQL install's settings stops here, with nothing written.
+    let (require, maximum) = (config.require_plugin_signatures, config.plugin_maximum);
+    if member.is_some() {
+        plugins.join_settings(require, maximum).await?;
+    } else {
+        plugins.require_signatures(require).await?;
+        plugins.set_maximum(maximum).await?;
+    }
     plugins.trust(&config.publishers).await?;
-    plugins
-        .require_signatures(config.require_plugin_signatures)
-        .await?;
-    plugins.set_maximum(config.plugin_maximum).await?;
     plugins.configure(&config.plugins).await?;
+    // Copies configure the install one at a time: the next joins from here.
+    if let Some(member) = &mut member {
+        member.settled().await?;
+    }
     let sign_in = config
         .oidc
         .as_ref()
@@ -434,14 +451,11 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
             None
         }
     };
-    let mut app = App::new(pool, signer)
+    let app = App::with_signers(pool, signers)
         .mapped_roles(mapped_roles)
         .webhooks(registration)
         .decision_hooks(hooks)
         .plugins(plugins.clone());
-    for (project, signer) in project_signers {
-        app = app.project_signer(project, signer)?;
-    }
     let app = Arc::new(app);
     let listener = TcpListener::bind(config.listen)
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
@@ -461,26 +475,47 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         .http_builder()
         .http1()
         .header_read_timeout(config.request_timeout);
-    if let Some(dispatcher) = dispatcher {
-        tokio::spawn(dispatcher.run());
-    }
-    tokio::spawn(plugins.run());
-    let served = match tls {
-        Some(tls) => {
-            let acceptor = RustlsAcceptor::new(tls).handshake_timeout(config.request_timeout);
-            ready("https", address);
-            server.acceptor(acceptor).serve(service).await
+    // One copy at a time sends webhooks and runs plugins' events and timers.
+    let work = move |running: &mut JoinSet<()>| {
+        if let Some(dispatcher) = &dispatcher {
+            running.spawn(dispatcher.clone().run());
         }
-        None => {
-            ready("http", address);
-            server.serve(service).await
+        running.spawn(plugins.clone().run());
+    };
+    // Ends only when a copy loses its place in the install for good.
+    let timed = async {
+        match member {
+            Some(member) => member.lead(work).await,
+            None => {
+                let mut running = JoinSet::new();
+                work(&mut running);
+                std::future::pending().await
+            }
         }
     };
-    served.map_err(|error| format!("stopped serving on {address}: {error}"))
+    let serving = async {
+        match tls {
+            Some(tls) => {
+                let acceptor = RustlsAcceptor::new(tls).handshake_timeout(config.request_timeout);
+                ready("https", address);
+                server.acceptor(acceptor).serve(service).await
+            }
+            None => {
+                ready("http", address);
+                server.serve(service).await
+            }
+        }
+    };
+    tokio::select! {
+        served = serving => {
+            served.map_err(|error| format!("stopped serving on {address}: {error}"))
+        }
+        why = timed => Err(why),
+    }
 }
 
 /// Says so when endpoints are registered and nothing will send to them.
-async fn warn_of_unsent_webhooks(pool: &SqlitePool) -> Result<(), String> {
+async fn warn_of_unsent_webhooks(pool: &AnyPool) -> Result<(), String> {
     let registered: i64 = sqlx::query_scalar("SELECT count(*) FROM webhooks")
         .fetch_one(pool)
         .await
@@ -496,13 +531,14 @@ async fn warn_of_unsent_webhooks(pool: &SqlitePool) -> Result<(), String> {
 
 /// Says so when a decision hook's timeout is no longer under the request timeout, since a
 /// change that waits that long is given up before the hook's rule can apply.
-async fn warn_of_slow_hooks(pool: &SqlitePool, timeout: std::time::Duration) -> Result<(), String> {
+async fn warn_of_slow_hooks(pool: &AnyPool, timeout: std::time::Duration) -> Result<(), String> {
     let limit = i64::try_from(timeout.as_millis()).unwrap_or(i64::MAX);
-    let slow: i64 = sqlx::query_scalar("SELECT count(*) FROM decision_hooks WHERE timeout_ms >= ?")
-        .bind(limit)
-        .fetch_one(pool)
-        .await
-        .map_err(|error| format!("cannot read the decision hooks: {error}"))?;
+    let slow: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM decision_hooks WHERE timeout_ms >= $1")
+            .bind(limit)
+            .fetch_one(pool)
+            .await
+            .map_err(|error| format!("cannot read the decision hooks: {error}"))?;
     if slow > 0 {
         eprintln!(
             "iof-server: {slow} decision hooks have a timeout that is not under \
@@ -512,7 +548,7 @@ async fn warn_of_slow_hooks(pool: &SqlitePool, timeout: std::time::Duration) -> 
     }
     let plugins: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM plugins
-         WHERE json_extract(grants, '$.decision_hook') IS NOT NULL AND call_timeout_ms >= ?",
+         WHERE json_extract(grants, '$.decision_hook') IS NOT NULL AND call_timeout_ms >= $1",
     )
     .bind(limit)
     .fetch_one(pool)
@@ -526,6 +562,33 @@ async fn warn_of_slow_hooks(pool: &SqlitePool, timeout: std::time::Duration) -> 
         );
     }
     Ok(())
+}
+
+/// Makes the configuration's `require_plugin_signatures` and `[plugin_maximum]` the
+/// install's, and returns each change as `setting: before -> after`. `dry_run` changes
+/// nothing. The caller holds the lock of a SQLite database.
+pub async fn apply_plugin_settings(config: &Config, dry_run: bool) -> Result<Vec<String>, String> {
+    if !dry_run {
+        crate::database::migrate(&config.database).await?;
+    }
+    let pool = crate::database::pool(&config.database).await?;
+    let clock = Arc::new(crate::api::system_time);
+    let plugins = Plugins::new(pool, clock, Options::default());
+    let (require, maximum) = (config.require_plugin_signatures, config.plugin_maximum);
+    let changes = plugins
+        .settings_differences(require, maximum)
+        .await?
+        .into_iter()
+        .map(|d| format!("{}: {} -> {}", d.setting, d.install, d.here))
+        .collect();
+    if !dry_run {
+        plugins.require_signatures(require).await?;
+        plugins.set_maximum(maximum).await?;
+        if matches!(config.database, Location::Postgres(_)) {
+            plugins.hold_settings().await?;
+        }
+    }
+    Ok(changes)
 }
 
 /// Reads the operator's certificate chain and private key, both PEM files.
@@ -571,7 +634,7 @@ mod tests {
     fn config(timeout: Duration, limit: RateLimit) -> Config {
         Config {
             listen: "127.0.0.1:0".parse().unwrap(),
-            database: "iof.db".into(),
+            database: Location::Sqlite("iof.db".into()),
             max_body_bytes: 100,
             request_timeout: timeout,
             rate_limit: limit,

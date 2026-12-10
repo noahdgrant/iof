@@ -2,6 +2,9 @@
 //! another (IOF-186 to IOF-190, IOF-193, IOF-231 to IOF-233, IOF-239). See
 //! `design/projects/v1.md`. The calls go through the server's own routes.
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
 
@@ -13,7 +16,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use p256::ecdsa::signature::Verifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use iof_protocol::flag_set::{Flag, FlagSet, Protocol, encode, to_be_signed};
@@ -33,7 +36,7 @@ use iof_server::{database, reports};
 /// "lab", which signs with test key 2. `root` is an install admin key.
 struct Install {
     _dir: tempfile::TempDir,
-    pool: SqlitePool,
+    pool: AnyPool,
     routes: Router,
     root: String,
 }
@@ -47,9 +50,9 @@ fn signer(dir: &std::path::Path, id: u64) -> Signer {
 }
 
 /// A migrated database with an install admin key, and no other project yet.
-async fn migrated() -> (tempfile::TempDir, SqlitePool, String) {
+async fn migrated() -> (tempfile::TempDir, AnyPool, String) {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("iof.db");
+    let path = test_database::database(dir.path());
     database::migrate(&path).await.unwrap();
     let pool = database::pool(&path).await.unwrap();
     let mut connection = pool.acquire().await.unwrap();
@@ -203,7 +206,7 @@ impl Install {
     /// The payload a set for the device of `project` has when it lists `on` and `killed`.
     async fn payload(&self, project: &str, device: &str, on: &[&str], killed: &[&str]) -> Vec<u8> {
         let number: i64 = sqlx::query_scalar(
-            "SELECT number FROM device_sets WHERE project = ? AND device_id = ?",
+            "SELECT number FROM device_sets WHERE project = $1 AND device_id = $2",
         )
         .bind(project)
         .bind(device)
@@ -1102,7 +1105,7 @@ async fn a_devices_reports_change_nothing_of_its_namesake_in_another_project() {
     let set = number as u64;
     // Each project numbers its own device's sets, so the two can be the same. Only the
     // project then tells them apart.
-    sqlx::query("UPDATE device_sets SET number = ? WHERE project = 'lab'")
+    sqlx::query("UPDATE device_sets SET number = $1 WHERE project = 'lab'")
         .bind(number)
         .execute(&install.pool)
         .await

@@ -792,6 +792,171 @@ async fn a_change_is_found_without_the_events_too() {
     assert_eq!(r.setting().await, "5%");
 }
 
+// A server that stops between the writes of a step: IOF-244. A write that fails ends the
+// plugin's call where a stopped server would, with what was written before it kept.
+
+/// Makes each write of a schedule fail from now on, once `when` holds. `when` is SQL over
+/// the row to be written, `NEW`, and the database.
+async fn stop_writing(r: &Rollout, when: &str) {
+    let sql = if std::env::var_os("IOF_TEST_POSTGRES").is_some() {
+        format!(
+            "CREATE FUNCTION stopped() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+                 IF {when} THEN RAISE EXCEPTION 'stopped'; END IF; RETURN NEW; END $$;
+             CREATE TRIGGER stopped BEFORE UPDATE ON plugin_storage
+                 FOR EACH ROW EXECUTE FUNCTION stopped()"
+        )
+    } else {
+        format!(
+            "CREATE TRIGGER stopped BEFORE UPDATE ON plugin_storage WHEN {when}
+             BEGIN SELECT RAISE(ABORT, 'stopped'); END"
+        )
+    };
+    sqlx::raw_sql(sqlx::AssertSqlSafe(sql))
+        .execute(&r.install.pool)
+        .await
+        .unwrap();
+}
+
+/// Writes work again, and the plugin starts again, as in the server that takes over.
+async fn take_over(r: &Rollout) {
+    let drop = if std::env::var_os("IOF_TEST_POSTGRES").is_some() {
+        "DROP TRIGGER stopped ON plugin_storage; DROP FUNCTION stopped()"
+    } else {
+        "DROP TRIGGER stopped"
+    };
+    sqlx::raw_sql(drop).execute(&r.install.pool).await.unwrap();
+    r.install.enable("rollout-schedules", false).await;
+    r.install.enable("rollout-schedules", true).await;
+    r.install.plugins.run_due().await;
+}
+
+/// The values the schedules have given the flag, as the change log has them.
+async fn steps_made(r: &Rollout) -> Vec<String> {
+    let log = r.install.log("/v1/change-log").await;
+    log.iter()
+        .filter(|(_, kind, action, _)| kind == "plugin" && action == "set_setting")
+        .map(|(.., detail)| detail["value"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+const THREE_STEPS: &[(u64, u64)] = &[(20, 0), (40, 60), (100, 0)];
+const AT_FORTY: &str = "EXISTS (SELECT 1 FROM settings WHERE value = '40%')";
+
+#[tokio::test]
+async fn a_step_whose_record_was_lost_is_taken_once_and_the_schedule_goes_on() {
+    let r = rollout().await;
+    r.start(THREE_STEPS, 0, None).await;
+    stop_writing(&r, AT_FORTY).await;
+    r.pass(LOOK).await;
+    assert_eq!(r.setting().await, "40%");
+
+    take_over(&r).await;
+
+    let schedule = r.schedule().await;
+    assert_eq!(schedule["state"], "running", "{schedule}");
+    assert_eq!(schedule["step"], 2, "{schedule}");
+    r.pass(MINUTE).await;
+    assert_eq!(r.setting().await, "100%");
+    assert_eq!(steps_made(&r).await, ["20%", "40%", "100%"]);
+}
+
+#[tokio::test]
+async fn a_flag_killed_after_a_step_whose_record_was_lost_stops_the_schedule_at_that_step() {
+    let r = rollout().await;
+    r.start(THREE_STEPS, 0, None).await;
+    stop_writing(&r, AT_FORTY).await;
+    r.pass(LOOK).await;
+    r.install
+        .ok(Method::PUT, &format!("/v1/flags/{FLAG}/kill"), None)
+        .await;
+
+    take_over(&r).await;
+
+    let schedule = r.schedule().await;
+    assert_eq!(schedule["state"], "stopped", "{schedule}");
+    assert_eq!(schedule["step"], 2, "{schedule}");
+}
+
+#[tokio::test]
+async fn a_change_made_after_a_step_whose_record_was_lost_still_pauses_the_schedule() {
+    let r = rollout().await;
+    r.start(THREE_STEPS, 0, None).await;
+    stop_writing(&r, AT_FORTY).await;
+    r.pass(LOOK).await;
+    let root = r.install.root.clone();
+    put(
+        &r,
+        &root,
+        &format!("/v1/flags/{FLAG}/settings/all"),
+        json!({"value": "5%"}),
+    )
+    .await;
+
+    take_over(&r).await;
+
+    assert_eq!(r.state().await, "paused");
+    assert_eq!(r.setting().await, "5%");
+}
+
+/// A schedule for all devices and one for the group `beta`, on the one flag.
+async fn two_schedules(r: &Rollout) {
+    r.install
+        .ok(Method::POST, "/v1/groups", Some(json!({"name": "beta"})))
+        .await;
+    r.start(THREE_STEPS, 0, None).await;
+    let steps = json!([{"percent": 60, "wait_seconds": 600}]);
+    r.ok(
+        "start",
+        json!({"flag": FLAG, "group": "beta", "steps": steps, "confirmed_percent": 0}),
+    )
+    .await;
+}
+
+async fn states_and_steps(r: &Rollout) -> Vec<(String, u64)> {
+    let listed = r.ok("list", json!({})).await;
+    listed["schedules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|schedule| {
+            (
+                schedule["state"].as_str().unwrap().to_owned(),
+                schedule["step"].as_u64().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn a_lost_record_of_one_schedules_step_pauses_no_other_schedule_of_the_flag() {
+    let r = rollout().await;
+    two_schedules(&r).await;
+    stop_writing(&r, AT_FORTY).await;
+    r.pass(LOOK).await;
+
+    take_over(&r).await;
+
+    let running = |step| ("running".to_owned(), step);
+    assert_eq!(states_and_steps(&r).await, [running(2), running(1)]);
+}
+
+#[tokio::test]
+async fn a_step_that_was_not_yet_made_when_the_server_stopped_is_made_once() {
+    let r = rollout().await;
+    two_schedules(&r).await;
+    // The write that tells the group's schedule the change is coming fails, so the first
+    // schedule has the change written down and nobody has made it.
+    stop_writing(&r, "NEW.key LIKE '%beta%'").await;
+    r.pass(LOOK).await;
+    assert_eq!(r.setting().await, "20%");
+
+    take_over(&r).await;
+
+    let running = |step| ("running".to_owned(), step);
+    assert_eq!(states_and_steps(&r).await, [running(2), running(1)]);
+    assert_eq!(steps_made(&r).await, ["20%", "60%", "40%"]);
+}
+
 // A restart, and a plugin that is off: IOF-208, IOF-209.
 
 #[tokio::test]

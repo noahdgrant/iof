@@ -12,7 +12,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use reqwest::{Client, StatusCode, Url, header, redirect};
 use serde::{Deserialize, Serialize};
-use sqlx::SqliteConnection;
+use sqlx::AnyConnection;
 use tokio::task::JoinSet;
 
 use crate::api::Clock;
@@ -188,7 +188,7 @@ fn checked(registration: &Registration, settings: Settings) -> Result<i64, Error
 
 /// Registers a hook of `project` with a new random secret. `now` is Unix milliseconds.
 pub async fn create(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     registration: &Registration,
     settings: Settings,
@@ -200,7 +200,7 @@ pub async fn create(
         .map_err(|error| Error::Database(format!("cannot make a secret: {error}")))?;
     let id: i64 = sqlx::query_scalar(
         "INSERT INTO decision_hooks (project, url, secret, timeout_ms, on_no_answer, created_at)
-         VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+         VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
     )
     .bind(project)
     .bind(&registration.url)
@@ -225,7 +225,7 @@ pub async fn create(
 
 /// Replaces a hook's URL, timeout and rule. Its secret stays.
 pub async fn update(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     id: i64,
     registration: &Registration,
@@ -233,8 +233,8 @@ pub async fn update(
 ) -> Result<(), Error> {
     let timeout = checked(registration, settings)?;
     let changed = sqlx::query(
-        "UPDATE decision_hooks SET url = ?, timeout_ms = ?, on_no_answer = ?
-         WHERE project = ? AND id = ?",
+        "UPDATE decision_hooks SET url = $1, timeout_ms = $2, on_no_answer = $3
+         WHERE project = $4 AND id = $5",
     )
     .bind(&registration.url)
     .bind(timeout)
@@ -252,11 +252,11 @@ pub async fn update(
 
 /// Removes a hook, and returns the URL it had.
 pub async fn remove(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     id: i64,
 ) -> Result<String, Error> {
-    sqlx::query_scalar("DELETE FROM decision_hooks WHERE project = ? AND id = ? RETURNING url")
+    sqlx::query_scalar("DELETE FROM decision_hooks WHERE project = $1 AND id = $2 RETURNING url")
         .bind(project)
         .bind(id)
         .fetch_optional(connection)
@@ -274,12 +274,12 @@ pub(crate) struct Registered {
 
 /// The project's hooks, oldest first.
 pub(crate) async fn registered(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
 ) -> Result<Vec<Registered>, sqlx::Error> {
     let rows: Vec<(i64, String, i64, String, i64, Vec<u8>)> = sqlx::query_as(
         "SELECT id, url, timeout_ms, on_no_answer, created_at, secret FROM decision_hooks
-         WHERE project = ? ORDER BY id",
+         WHERE project = $1 ORDER BY id",
     )
     .bind(project)
     .fetch_all(connection)
@@ -302,7 +302,7 @@ pub(crate) async fn registered(
 }
 
 /// The project's hooks without their secrets, oldest first.
-pub async fn list(connection: &mut SqliteConnection, project: &str) -> Result<Vec<Hook>, Error> {
+pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<Hook>, Error> {
     let hooks = registered(connection, project).await.map_err(database)?;
     Ok(hooks
         .into_iter()

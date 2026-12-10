@@ -29,7 +29,7 @@ use axum::routing::{get, post};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 use tower::ServiceExt;
 
 use crate::api::{self, Clock};
@@ -146,7 +146,7 @@ impl SignIn {
 
 #[derive(Clone)]
 struct Ui {
-    pool: SqlitePool,
+    pool: AnyPool,
     clock: Clock,
     sign_in: Option<Arc<SignIn>>,
     plugins: Plugins,
@@ -154,12 +154,7 @@ struct Ui {
 
 /// The host the pages' operations are served with: the one sign-in was given, or one of
 /// their own.
-fn host(
-    pool: &SqlitePool,
-    restore_on_lift: bool,
-    clock: &Clock,
-    sign_in: Option<&SignIn>,
-) -> Plugins {
+fn host(pool: &AnyPool, restore_on_lift: bool, clock: &Clock, sign_in: Option<&SignIn>) -> Plugins {
     if let Some(plugins) = sign_in.and_then(|sign_in| sign_in.plugins.clone()) {
         return plugins;
     }
@@ -183,7 +178,7 @@ fn host(
 /// The UI's routes. Without `sign_in`, the sign-in page says sign-in is off and every
 /// other page sends the browser there.
 pub fn router(
-    pool: SqlitePool,
+    pool: AnyPool,
     restore_on_lift: bool,
     clock: Clock,
     sign_in: Option<Arc<SignIn>>,

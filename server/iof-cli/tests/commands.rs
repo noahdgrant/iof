@@ -2,11 +2,14 @@
 //! environment, against a real operator API on a local port. Each test has its own server
 //! and database.
 
+#[path = "../../test-support/database.rs"]
+mod test_database;
+
 use std::process::{Command, Output};
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 
 #[path = "../../iof-server/tests/support/component.rs"]
 mod support;
@@ -33,13 +36,13 @@ struct Server {
     url: String,
     key: String,
     runtime: tokio::runtime::Runtime,
-    pool: SqlitePool,
+    pool: AnyPool,
 }
 
 impl Server {
     fn start() -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("iof.db");
+        let path = test_database::database(dir.path());
         let runtime = tokio::runtime::Builder::new_multi_thread()
             .worker_threads(1)
             .enable_all()
@@ -119,11 +122,13 @@ impl Server {
     /// Simulates a device checking in, which only a connector does.
     fn device(&self, id: &str) {
         self.runtime.block_on(async {
-            sqlx::query("INSERT INTO devices (id, first_check_in, last_check_in) VALUES (?, 0, 0)")
-                .bind(id)
-                .execute(&self.pool)
-                .await
-                .unwrap();
+            sqlx::query(
+                "INSERT INTO devices (id, first_check_in, last_check_in) VALUES ($1, 0, 0)",
+            )
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .unwrap();
         });
     }
 

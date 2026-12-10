@@ -14,10 +14,13 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use sqlx::{SqliteConnection, SqlitePool};
+use sqlx::{AnyConnection, AnyPool};
 use tokio::task::JoinSet;
 
+use sqlx::postgres::PgConnection;
+
 use crate::api::Clock;
+use crate::database::{Bit, postgres};
 use crate::decision_hooks::{self, Rule, Verdict};
 use crate::keys::{self, Caller, Holder, Kind};
 use crate::projects;
@@ -329,7 +332,7 @@ const CONFIGURATION: Actor<'static> = Actor {
 
 /// Whether a plugin's `start` has run, its queued events and its due timers, each event
 /// and timer with the ID it is removed by.
-type Queued = (bool, Vec<(i64, String)>, Vec<(i64, String)>);
+type Queued = (Bit, Vec<(i64, String)>, Vec<(i64, String)>);
 
 #[derive(sqlx::FromRow)]
 struct Row {
@@ -346,6 +349,7 @@ struct Row {
     source: Option<String>,
     version: Option<String>,
     publisher_key: Option<String>,
+    #[sqlx(try_from = "Bit")]
     enabled: bool,
     settings: String,
     grants: String,
@@ -439,9 +443,9 @@ impl Row {
     }
 }
 
-async fn row(connection: &mut SqliteConnection, name: &str) -> Result<Row, Error> {
+async fn row(connection: &mut AnyConnection, name: &str) -> Result<Row, Error> {
     // The statement is this module's own text.
-    sqlx::query_as(sqlx::AssertSqlSafe(format!("{ROWS} WHERE name = ?")))
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{ROWS} WHERE name = $1")))
         .bind(name)
         .fetch_optional(connection)
         .await
@@ -449,15 +453,15 @@ async fn row(connection: &mut SqliteConnection, name: &str) -> Result<Row, Error
         .ok_or_else(|| Error::NotFound(name.to_owned()))
 }
 
-async fn by_id(connection: &mut SqliteConnection, id: i64) -> Result<Option<Row>, sqlx::Error> {
-    sqlx::query_as(sqlx::AssertSqlSafe(format!("{ROWS} WHERE id = ?")))
+async fn by_id(connection: &mut AnyConnection, id: i64) -> Result<Option<Row>, sqlx::Error> {
+    sqlx::query_as(sqlx::AssertSqlSafe(format!("{ROWS} WHERE id = $1")))
         .bind(id)
         .fetch_optional(connection)
         .await
 }
 
 /// Every installed plugin, by name.
-pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Installed>, Error> {
+pub async fn list(connection: &mut AnyConnection) -> Result<Vec<Installed>, Error> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!("{ROWS} ORDER BY name")))
         .fetch_all(connection)
         .await
@@ -465,13 +469,13 @@ pub async fn list(connection: &mut SqliteConnection) -> Result<Vec<Installed>, E
     Ok(rows.into_iter().map(Row::listed).collect())
 }
 
-pub async fn show(connection: &mut SqliteConnection, name: &str) -> Result<Installed, Error> {
+pub async fn show(connection: &mut AnyConnection, name: &str) -> Result<Installed, Error> {
     Ok(row(connection, name).await?.listed())
 }
 
 /// Names who signed each plugin, and says whether that key is trusted now.
 pub async fn name_signers(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     settings: &source::Settings,
     installed: &mut [Installed],
 ) -> Result<(), Error> {
@@ -488,7 +492,7 @@ pub async fn name_signers(
             signed.trusted = true;
         } else {
             signed.publisher =
-                sqlx::query_scalar("SELECT name FROM publishers WHERE fingerprint = ?")
+                sqlx::query_scalar("SELECT name FROM publishers WHERE fingerprint = $1")
                     .bind(&signed.fingerprint)
                     .fetch_optional(&mut *connection)
                     .await
@@ -504,7 +508,7 @@ pub async fn name_signers(
 /// is off, has failed or is not granted the project. Its role and limits are those of its
 /// grant, and it never manages the install.
 pub(crate) async fn caller(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     id: i64,
     project: &str,
 ) -> Result<Option<Caller>, sqlx::Error> {
@@ -536,14 +540,14 @@ pub(crate) async fn caller(
 /// Whether the plugin `name` is installed, on, and granted `project`: whether anything of it
 /// is to be shown there. A plugin that has failed is on, and says so when asked.
 pub(crate) async fn is_on_in(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     name: &str,
     project: &str,
 ) -> Result<bool, sqlx::Error> {
     let found: Option<i64> = sqlx::query_scalar(
         "SELECT 1 FROM plugins
-         WHERE name = ? AND enabled = 1
-           AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = ?)",
+         WHERE name = $1 AND enabled = 1
+           AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = $2)",
     )
     .bind(name)
     .bind(project)
@@ -555,7 +559,7 @@ pub(crate) async fn is_on_in(
 /// Queues `body`, an event of `project`, for each plugin that is on and receives it, but
 /// not for `from`, the plugin that caused it.
 pub(crate) async fn queue(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
     chosen: &str,
     body: &str,
@@ -563,10 +567,10 @@ pub(crate) async fn queue(
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO plugin_events (plugin, body)
-         SELECT id, ?1 FROM plugins
-         WHERE enabled = 1 AND failure IS NULL AND name IS NOT ?4
-           AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = ?2)
-           AND EXISTS (SELECT 1 FROM json_each(grants, '$.events') WHERE value = ?3)
+         SELECT id, $1 FROM plugins
+         WHERE enabled = 1 AND failure IS NULL AND name IS DISTINCT FROM $4
+           AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = $2)
+           AND EXISTS (SELECT 1 FROM json_each(grants, '$.events') WHERE value = $3)
          ORDER BY id",
     )
     .bind(body)
@@ -588,7 +592,7 @@ pub(crate) struct Hook {
 
 /// The plugins that are decision hooks of `project`, those that have failed included.
 pub(crate) async fn hooks(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     project: &str,
 ) -> Result<Vec<Hook>, sqlx::Error> {
     let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
@@ -614,7 +618,7 @@ pub(crate) async fn hooks(
 // Changes. Each is made in the caller's transaction, with its entries in the change logs.
 
 async fn log_install(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     actor: Actor<'_>,
     action: &str,
     detail: Value,
@@ -622,7 +626,7 @@ async fn log_install(
 ) -> Result<(), Error> {
     sqlx::query(
         "INSERT INTO install_log (at, by_name, by_kind, by_id, action, detail)
-         VALUES (?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(now)
     .bind(actor.name)
@@ -652,7 +656,7 @@ fn hooked(row: &Row) -> Vec<(String, Rule)> {
 /// Records, in each project's change log, that a plugin became or stopped being one of its
 /// decision hooks (IOF-206).
 async fn log_hooks(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     actor: Actor<'_>,
     plugin: &str,
     before: &[(String, Rule)],
@@ -673,7 +677,7 @@ async fn log_hooks(
     for (project, action, detail) in added.chain(removed) {
         sqlx::query(
             "INSERT INTO change_log (at, key_name, action, detail, by_kind, by_id, project)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(now)
         .bind(actor.name)
@@ -711,7 +715,7 @@ fn fits(grant: &Grant, limits: Limits, request_timeout: Option<Duration>) -> Res
 }
 
 /// The install's maximum.
-pub async fn maximum(connection: &mut SqliteConnection) -> Result<Maximum, Error> {
+pub async fn maximum(connection: &mut AnyConnection) -> Result<Maximum, Error> {
     let (memory, timeout): (Option<i64>, Option<i64>) =
         sqlx::query_as("SELECT memory_bytes, call_timeout_ms FROM plugin_maximum WHERE id = 1")
             .fetch_one(connection)
@@ -770,10 +774,7 @@ fn host_entry(entry: &str) -> Option<(String, Option<u16>)> {
 }
 
 /// The grant as it is stored, once everything in it is something the install has.
-async fn checked_grant(
-    connection: &mut SqliteConnection,
-    mut grant: Grant,
-) -> Result<Grant, Error> {
+async fn checked_grant(connection: &mut AnyConnection, mut grant: Grant) -> Result<Grant, Error> {
     let refused = |why: String| Err(Error::Grant(why));
     grant.projects.sort();
     grant.projects.dedup();
@@ -868,19 +869,28 @@ fn fingerprint(component: &[u8]) -> String {
     hex::encode(Sha256::digest(component))
 }
 
+/// Marks that a PostgreSQL install holds its plugin settings.
+pub(crate) const HOLD_SETTINGS: &str =
+    "INSERT INTO plugin_settings_held (id) VALUES (1) ON CONFLICT (id) DO NOTHING";
+
+/// A setting for the whole install that a configuration file has another value of.
+pub(crate) struct Difference {
+    pub setting: &'static str,
+    pub here: String,
+    pub install: String,
+}
+
 /// Whether a file install needs a publisher's signature.
-async fn requires_signatures(connection: &mut SqliteConnection) -> Result<bool, Error> {
-    sqlx::query_scalar("SELECT require_signatures FROM plugin_maximum WHERE id = 1")
+async fn requires_signatures(connection: &mut AnyConnection) -> Result<bool, Error> {
+    sqlx::query_scalar::<_, Bit>("SELECT require_signatures FROM plugin_maximum WHERE id = 1")
         .fetch_one(connection)
         .await
+        .map(bool::from)
         .map_err(database)
 }
 
 /// Refuses what stopped being allowed between the checks of a component and its install.
-async fn still_allowed(
-    connection: &mut SqliteConnection,
-    inspected: &Inspected,
-) -> Result<(), Error> {
+async fn still_allowed(connection: &mut AnyConnection, inspected: &Inspected) -> Result<(), Error> {
     match &inspected.signed {
         Some(signed) => {
             let print = source::fingerprint(&signed.key).unwrap_or_default();
@@ -914,14 +924,14 @@ fn origin(inspected: &Inspected, detail: &mut Value) {
 
 /// Writes where a plugin's component came from and who signed it.
 async fn keep_origin(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     name: &str,
     inspected: &Inspected,
 ) -> Result<(), Error> {
     let signed = inspected.signed.as_ref();
     sqlx::query(
-        "UPDATE plugins SET source = ?, version = ?, publisher_key = ?, signature = ?
-         WHERE name = ?",
+        "UPDATE plugins SET source = $1, version = $2, publisher_key = $3, signature = $4
+         WHERE name = $5",
     )
     .bind(&inspected.source)
     .bind(signed.map(|signed| &signed.version))
@@ -936,7 +946,7 @@ async fn keep_origin(
 
 /// Installs a plugin, off and granted nothing.
 pub(crate) async fn install(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     actor: Actor<'_>,
     name: &str,
     inspected: &Inspected,
@@ -945,7 +955,7 @@ pub(crate) async fn install(
     if !projects::valid_name(name) {
         return Err(Error::BadName(name.to_owned()));
     }
-    let taken: Option<String> = sqlx::query_scalar("SELECT sha256 FROM plugins WHERE name = ?")
+    let taken: Option<String> = sqlx::query_scalar("SELECT sha256 FROM plugins WHERE name = $1")
         .bind(name)
         .fetch_optional(&mut *connection)
         .await
@@ -966,7 +976,7 @@ pub(crate) async fn install(
     sqlx::query(
         "INSERT INTO plugins (name, component, sha256, description, memory_bytes,
              call_timeout_ms, declared_memory_bytes, declared_call_timeout_ms, installed_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
     )
     .bind(name)
     .bind(&inspected.component)
@@ -996,18 +1006,18 @@ pub(crate) async fn install(
 
 /// Removes a plugin with its storage and its flags' ownership.
 pub(crate) async fn remove(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     actor: Actor<'_>,
     name: &str,
     now: i64,
 ) -> Result<(), Error> {
     let before = row(connection, name).await?;
-    sqlx::query("DELETE FROM flag_owners WHERE kind = 'plugin' AND owner_id = ?")
+    sqlx::query("DELETE FROM flag_owners WHERE kind = 'plugin' AND owner_id = $1")
         .bind(before.id)
         .execute(&mut *connection)
         .await
         .map_err(database)?;
-    sqlx::query("DELETE FROM plugins WHERE id = ?")
+    sqlx::query("DELETE FROM plugins WHERE id = $1")
         .bind(before.id)
         .execute(&mut *connection)
         .await
@@ -1024,11 +1034,11 @@ pub(crate) async fn remove(
 }
 
 /// Forgets a failure and has `start` called again, as every change by an install admin does.
-async fn restart(connection: &mut SqliteConnection, id: i64) -> Result<(), Error> {
+async fn restart(connection: &mut AnyConnection, id: i64) -> Result<(), Error> {
     sqlx::query(
         "UPDATE plugins SET failure = NULL, failed_at = NULL, started = 0, status = '[]',
              peak_memory_bytes = 0, slowest_call_ms = 0, generation = generation + 1
-         WHERE id = ?",
+         WHERE id = $1",
     )
     .bind(id)
     .execute(connection)
@@ -1037,10 +1047,10 @@ async fn restart(connection: &mut SqliteConnection, id: i64) -> Result<(), Error
     Ok(())
 }
 
-async fn forget_work(connection: &mut SqliteConnection, id: i64) -> Result<(), sqlx::Error> {
+async fn forget_work(connection: &mut AnyConnection, id: i64) -> Result<(), sqlx::Error> {
     for statement in [
-        "DELETE FROM plugin_events WHERE plugin = ?",
-        "DELETE FROM plugin_timers WHERE plugin = ?",
+        "DELETE FROM plugin_events WHERE plugin = $1",
+        "DELETE FROM plugin_timers WHERE plugin = $1",
     ] {
         sqlx::query(statement)
             .bind(id)
@@ -1052,7 +1062,7 @@ async fn forget_work(connection: &mut SqliteConnection, id: i64) -> Result<(), s
 
 /// Turns a plugin on, from the start, or off.
 pub(crate) async fn set_enabled(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     actor: Actor<'_>,
     name: &str,
     enabled: bool,
@@ -1063,8 +1073,8 @@ pub(crate) async fn set_enabled(
     if enabled {
         fits(&before.grant(), before.limits(), request_timeout)?;
     }
-    sqlx::query("UPDATE plugins SET enabled = ? WHERE id = ?")
-        .bind(enabled)
+    sqlx::query("UPDATE plugins SET enabled = $1 WHERE id = $2")
+        .bind(i64::from(enabled))
         .bind(before.id)
         .execute(&mut *connection)
         .await
@@ -1090,7 +1100,7 @@ pub(crate) async fn set_enabled(
 /// Replaces what a plugin is granted. Only an install admin calls this, who holds every
 /// permission in every project, so no grant exceeds its giver (IOF-234).
 pub(crate) async fn set_grant(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     actor: Actor<'_>,
     name: &str,
     grant: Grant,
@@ -1100,7 +1110,7 @@ pub(crate) async fn set_grant(
     let before = row(connection, name).await?;
     let grant = checked_grant(connection, grant).await?;
     fits(&grant, before.limits(), request_timeout)?;
-    sqlx::query("UPDATE plugins SET grants = ? WHERE id = ?")
+    sqlx::query("UPDATE plugins SET grants = $1 WHERE id = $2")
         .bind(json!(grant).to_string())
         .bind(before.id)
         .execute(&mut *connection)
@@ -1124,7 +1134,7 @@ pub(crate) async fn set_grant(
 }
 
 pub(crate) async fn set_limits(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     actor: Actor<'_>,
     name: &str,
     overrides: Overrides,
@@ -1136,7 +1146,7 @@ pub(crate) async fn set_limits(
     let (memory, timeout) = checked_limits(limits)?;
     under(maximum(connection).await?, limits, before.declared())?;
     fits(&before.grant(), limits, request_timeout)?;
-    sqlx::query("UPDATE plugins SET memory_bytes = ?, call_timeout_ms = ? WHERE id = ?")
+    sqlx::query("UPDATE plugins SET memory_bytes = $1, call_timeout_ms = $2 WHERE id = $3")
         .bind(memory)
         .bind(timeout)
         .bind(before.id)
@@ -1154,7 +1164,7 @@ pub(crate) async fn set_limits(
 
 /// Replaces a plugin's settings with `settings`, each one it describes.
 pub(crate) async fn set_settings(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     actor: Actor<'_>,
     name: &str,
     settings: &BTreeMap<String, String>,
@@ -1179,7 +1189,7 @@ pub(crate) async fn set_settings(
             )));
         }
     }
-    sqlx::query("UPDATE plugins SET settings = ? WHERE id = ?")
+    sqlx::query("UPDATE plugins SET settings = $1 WHERE id = $2")
         .bind(json!(settings).to_string())
         .bind(before.id)
         .execute(&mut *connection)
@@ -1195,7 +1205,7 @@ pub(crate) async fn set_settings(
 /// Puts another component under an installed plugin's name, keeping its grant and storage,
 /// and the settings the new one still describes.
 async fn replace(
-    connection: &mut SqliteConnection,
+    connection: &mut AnyConnection,
     actor: Actor<'_>,
     name: &str,
     inspected: &Inspected,
@@ -1214,9 +1224,9 @@ async fn replace(
     // The limits are set after this, from the new needs and the entry's overrides.
     let stored = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
     sqlx::query(
-        "UPDATE plugins SET component = ?, sha256 = ?, description = ?, settings = ?,
-             declared_memory_bytes = ?, declared_call_timeout_ms = ?
-         WHERE id = ?",
+        "UPDATE plugins SET component = $1, sha256 = $2, description = $3, settings = $4,
+             declared_memory_bytes = $5, declared_call_timeout_ms = $6
+         WHERE id = $7",
     )
     .bind(&inspected.component)
     .bind(&inspected.sha256)
@@ -1345,12 +1355,18 @@ impl Default for Options {
     }
 }
 
+/// A plugin's turn, held until dropped.
+struct Turn {
+    _here: tokio::sync::OwnedMutexGuard<()>,
+    _everywhere: Option<PgConnection>,
+}
+
 /// The plugin host. Clones share what has been compiled.
 #[derive(Clone)]
 pub struct Plugins(Arc<Inner>);
 
 struct Inner {
-    pool: SqlitePool,
+    pool: AnyPool,
     clock: Clock,
     options: Options,
     /// Each component compiled so far, by its fingerprint.
@@ -1367,7 +1383,7 @@ async fn compile(component: Vec<u8>) -> Result<(sandbox::Compiled, Vec<u8>), Str
 }
 
 impl Plugins {
-    pub fn new(pool: SqlitePool, clock: Clock, options: Options) -> Self {
+    pub fn new(pool: AnyPool, clock: Clock, options: Options) -> Self {
         Self(Arc::new(Inner {
             pool,
             clock,
@@ -1377,7 +1393,7 @@ impl Plugins {
         }))
     }
 
-    pub(crate) fn pool(&self) -> &SqlitePool {
+    pub(crate) fn pool(&self) -> &AnyPool {
         &self.0.pool
     }
 
@@ -1397,11 +1413,25 @@ impl Plugins {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// The lock of one plugin's turn.
-    fn turn(&self, id: i64) -> Arc<tokio::sync::Mutex<()>> {
-        // Each use is one call on the map, so a panic leaves it whole.
-        let mut turns = self.0.turns.lock().unwrap_or_else(PoisonError::into_inner);
-        turns.entry(id).or_default().clone()
+    /// Waits for the plugin's turn, in this copy and, on PostgreSQL, among all of them.
+    async fn turn(&self, id: i64) -> Result<Turn, String> {
+        let here = {
+            // Each use is one call on the map, so a panic leaves it whole.
+            let mut turns = self.0.turns.lock().unwrap_or_else(PoisonError::into_inner);
+            turns.entry(id).or_default().clone()
+        };
+        let here = here.lock_owned().await;
+        let url = &self.pool().connect_options().database_url;
+        let everywhere = match url.scheme() {
+            "sqlite" => None,
+            // A connection of its own, so the turn is held while the data lock is not.
+            // PostgreSQL frees it when the connection is dropped.
+            _ => Some(postgres::plugin_turn(url.as_str(), id).await?),
+        };
+        Ok(Turn {
+            _here: here,
+            _everywhere: everywhere,
+        })
     }
 
     /// How sources are read.
@@ -1668,7 +1698,7 @@ impl Plugins {
                     }
                 }
                 sqlx::query(
-                    "INSERT INTO plugin_entries (name, applied) VALUES (?, ?)
+                    "INSERT INTO plugin_entries (name, applied) VALUES ($1, $2)
                      ON CONFLICT (name) DO UPDATE SET applied = excluded.applied",
                 )
                 .bind(name)
@@ -1727,8 +1757,8 @@ impl Plugins {
             // The newest such plugin is the one it installed last.
             (None, None) => sqlx::query_scalar(
                 "SELECT plugins.name FROM plugins LEFT JOIN plugin_entries USING (name)
-                 WHERE applied = ?1 OR (source = ?2 AND json_extract(applied, '$.name') IS NULL)
-                 ORDER BY applied IS ?1 DESC, id DESC LIMIT 1",
+                 WHERE applied = $1 OR (source = $2 AND json_extract(applied, '$.name') IS NULL)
+                 ORDER BY applied IS NOT DISTINCT FROM $1 DESC, id DESC LIMIT 1",
             )
             .bind(&named.applied)
             .bind(&entry.source)
@@ -1743,7 +1773,7 @@ impl Plugins {
             Err(error) => return Err(error.to_string()),
         };
         let applied: Option<String> =
-            sqlx::query_scalar("SELECT applied FROM plugin_entries WHERE name = ?")
+            sqlx::query_scalar("SELECT applied FROM plugin_entries WHERE name = $1")
                 .bind(&name)
                 .fetch_optional(&mut *connection)
                 .await
@@ -1799,8 +1829,8 @@ impl Plugins {
             if requires_signatures(&mut transaction).await? == wanted {
                 return Ok(());
             }
-            sqlx::query("UPDATE plugin_maximum SET require_signatures = ? WHERE id = 1")
-                .bind(wanted)
+            sqlx::query("UPDATE plugin_maximum SET require_signatures = $1 WHERE id = 1")
+                .bind(i64::from(wanted))
                 .execute(&mut *transaction)
                 .await
                 .map_err(database)?;
@@ -1818,12 +1848,103 @@ impl Plugins {
         applied.map_err(|error| error.to_string())
     }
 
+    /// Holds a copy joining a PostgreSQL install to the plugin settings the install has:
+    /// the first copy to join sets them, and one with another value is refused, with
+    /// nothing changed.
+    pub(crate) async fn join_settings(
+        &self,
+        require_signatures: bool,
+        maximum: Maximum,
+    ) -> Result<(), String> {
+        let held: i64 = sqlx::query_scalar("SELECT count(*) FROM plugin_settings_held")
+            .fetch_one(self.pool())
+            .await
+            .map_err(|error| format!("cannot read the plugin settings: {error}"))?;
+        if held == 0 {
+            self.require_signatures(require_signatures).await?;
+            self.set_maximum(maximum).await?;
+            return self.hold_settings().await;
+        }
+        let differences = self
+            .settings_differences(require_signatures, maximum)
+            .await?;
+        if differences.is_empty() {
+            return Ok(());
+        }
+        let said: Vec<String> = differences
+            .iter()
+            .map(|d| {
+                format!(
+                    "{} is {} here and {} for the install",
+                    d.setting, d.here, d.install
+                )
+            })
+            .collect();
+        Err(format!(
+            "{}: give every copy the install's value, or change it for the whole install with \
+             iof-server apply-plugin-settings",
+            said.join(", and ")
+        ))
+    }
+
+    /// Makes the plugin settings of a PostgreSQL install the ones its copies must share.
+    pub(crate) async fn hold_settings(&self) -> Result<(), String> {
+        sqlx::query(HOLD_SETTINGS)
+            .execute(self.pool())
+            .await
+            .map(drop)
+            .map_err(|error| format!("cannot keep the plugin settings: {error}"))
+    }
+
+    /// The plugin settings of which the install has another value than these.
+    pub(crate) async fn settings_differences(
+        &self,
+        require_signatures: bool,
+        wanted: Maximum,
+    ) -> Result<Vec<Difference>, String> {
+        let failed = |error: Error| format!("cannot read the plugin settings: {error}");
+        let mut connection = self
+            .pool()
+            .acquire()
+            .await
+            .map_err(|error| failed(database(error)))?;
+        let required = requires_signatures(&mut connection).await.map_err(failed)?;
+        let held = maximum(&mut connection).await.map_err(failed)?;
+        let shown = |value: Option<u64>| value.map_or("none".to_owned(), |v| v.to_string());
+        let settings = [
+            (
+                "require_plugin_signatures",
+                require_signatures.to_string(),
+                required.to_string(),
+            ),
+            (
+                "[plugin_maximum] memory_bytes",
+                shown(wanted.memory_bytes),
+                shown(held.memory_bytes),
+            ),
+            (
+                "[plugin_maximum] call_timeout_ms",
+                shown(wanted.call_timeout_ms),
+                shown(held.call_timeout_ms),
+            ),
+        ];
+        Ok(settings
+            .into_iter()
+            .filter(|(_, here, install)| here != install)
+            .map(|(setting, here, install)| Difference {
+                setting,
+                here,
+                install,
+            })
+            .collect())
+    }
+
     /// The plugin's compiled component, compiling it the first time.
     async fn ready(&self, row: &Row) -> Result<sandbox::Compiled, String> {
         if let Some(compiled) = self.compiled().get(&row.sha256) {
             return Ok(compiled.clone());
         }
-        let component: Vec<u8> = sqlx::query_scalar("SELECT component FROM plugins WHERE id = ?")
+        let component: Vec<u8> = sqlx::query_scalar("SELECT component FROM plugins WHERE id = $1")
             .bind(row.id)
             .fetch_one(self.pool())
             .await
@@ -1858,9 +1979,9 @@ impl Plugins {
     async fn keep_usage(&self, row: &Row, used: sandbox::Usage) {
         let stored = |value: u64| i64::try_from(value).unwrap_or(i64::MAX);
         let kept = sqlx::query(
-            "UPDATE plugins SET peak_memory_bytes = max(peak_memory_bytes, ?),
-                 slowest_call_ms = max(slowest_call_ms, ?)
-             WHERE id = ? AND generation = ?",
+            "UPDATE plugins SET peak_memory_bytes = CASE WHEN peak_memory_bytes < $1 THEN $1 ELSE peak_memory_bytes END,
+                 slowest_call_ms = CASE WHEN slowest_call_ms < $2 THEN $2 ELSE slowest_call_ms END
+             WHERE id = $3 AND generation = $4",
         )
         .bind(stored(used.peak_memory_bytes))
         .bind(stored(used.call_ms))
@@ -1886,7 +2007,7 @@ impl Plugins {
         if before != wanted {
             let stored = |value: Option<u64>| value.map(|v| i64::try_from(v).unwrap_or(i64::MAX));
             sqlx::query(
-                "UPDATE plugin_maximum SET memory_bytes = ?, call_timeout_ms = ? WHERE id = 1",
+                "UPDATE plugin_maximum SET memory_bytes = $1, call_timeout_ms = $2 WHERE id = 1",
             )
             .bind(stored(wanted.memory_bytes))
             .bind(stored(wanted.call_timeout_ms))
@@ -1914,8 +2035,8 @@ impl Plugins {
         let stopped: Result<(), sqlx::Error> = async {
             let mut transaction = self.pool().begin().await?;
             let stopped = sqlx::query(
-                "UPDATE plugins SET failure = ?, failed_at = ?, status = '[]'
-                 WHERE id = ? AND generation = ? AND enabled = 1 AND failure IS NULL",
+                "UPDATE plugins SET failure = $1, failed_at = $2, status = '[]'
+                 WHERE id = $3 AND generation = $4 AND enabled = 1 AND failure IS NULL",
             )
             .bind(&why)
             .bind((self.clock())())
@@ -1948,7 +2069,7 @@ impl Plugins {
             })
             .collect();
         let kept = sqlx::query(
-            "UPDATE plugins SET status = ?, started = 1 WHERE id = ? AND generation = ?",
+            "UPDATE plugins SET status = $1, started = 1 WHERE id = $2 AND generation = $3",
         )
         .bind(json!(status).to_string())
         .bind(row.id)
@@ -1972,8 +2093,7 @@ impl Plugins {
         id: i64,
         request: String,
     ) -> Result<Result<Value, String>, String> {
-        let turn = self.turn(id);
-        let _turn = turn.lock().await;
+        let _turn = self.turn(id).await?;
         let row = match self.pool().acquire().await {
             Ok(mut connection) => by_id(&mut connection, id).await,
             Err(error) => Err(error),
@@ -2042,7 +2162,7 @@ impl Plugins {
         let found = sqlx::query_scalar(
             "SELECT id FROM plugins p WHERE enabled = 1 AND failure IS NULL AND (started = 0
                  OR EXISTS (SELECT 1 FROM plugin_events e WHERE e.plugin = p.id)
-                 OR EXISTS (SELECT 1 FROM plugin_timers t WHERE t.plugin = p.id AND t.due_at <= ?))
+                 OR EXISTS (SELECT 1 FROM plugin_timers t WHERE t.plugin = p.id AND t.due_at <= $1))
              ORDER BY id",
         )
         .bind((self.clock())())
@@ -2057,21 +2177,26 @@ impl Plugins {
     /// Does what one plugin has to do now, one call at a time: `start`, then each queued
     /// event in order, then each due timer. What a call queues waits for the next time.
     async fn work(&self, id: i64) {
-        let turn = self.turn(id);
-        let _turn = turn.lock().await;
+        let _turn = match self.turn(id).await {
+            Ok(turn) => turn,
+            Err(error) => {
+                eprintln!("iof-server: cannot take a plugin's turn: {error}");
+                return;
+            }
+        };
         let queued: Result<Queued, sqlx::Error> = async {
             let mut connection = self.pool().acquire().await?;
-            let started: bool = sqlx::query_scalar("SELECT started FROM plugins WHERE id = ?")
+            let started: Bit = sqlx::query_scalar("SELECT started FROM plugins WHERE id = $1")
                 .bind(id)
                 .fetch_one(&mut *connection)
                 .await?;
             let events =
-                sqlx::query_as("SELECT id, body FROM plugin_events WHERE plugin = ? ORDER BY id")
+                sqlx::query_as("SELECT id, body FROM plugin_events WHERE plugin = $1 ORDER BY id")
                     .bind(id)
                     .fetch_all(&mut *connection)
                     .await?;
             let timers = sqlx::query_as(
-                "SELECT id, name FROM plugin_timers WHERE plugin = ? AND due_at <= ?
+                "SELECT id, name FROM plugin_timers WHERE plugin = $1 AND due_at <= $2
                  ORDER BY due_at, id",
             )
             .bind(id)
@@ -2088,18 +2213,18 @@ impl Plugins {
                 return;
             }
         };
-        if !started && !self.step(id, sandbox::Export::Start).await {
+        if !started.0 && !self.step(id, sandbox::Export::Start).await {
             return;
         }
         // Each is removed once it has run, so a server that stops meanwhile runs it again.
         let work = events
             .into_iter()
             .map(|(row, body)| {
-                let done = "DELETE FROM plugin_events WHERE id = ?";
+                let done = "DELETE FROM plugin_events WHERE id = $1";
                 (done, row, sandbox::Export::Event(body))
             })
             .chain(timers.into_iter().map(|(row, name)| {
-                let done = "DELETE FROM plugin_timers WHERE id = ?";
+                let done = "DELETE FROM plugin_timers WHERE id = $1";
                 (done, row, sandbox::Export::Timer(name))
             }));
         for (done, row, export) in work {

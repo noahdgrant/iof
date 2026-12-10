@@ -14,7 +14,7 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use reqwest::{Client, StatusCode, header, redirect};
-use sqlx::SqlitePool;
+use sqlx::AnyPool;
 use tokio::task::JoinSet;
 
 use crate::api::Clock;
@@ -51,7 +51,7 @@ struct Failure {
 }
 
 pub struct Dispatcher {
-    pool: SqlitePool,
+    pool: AnyPool,
     client: Client,
     settings: config::Webhooks,
     clock: Clock,
@@ -66,7 +66,7 @@ fn milliseconds(duration: Duration) -> i64 {
 }
 
 impl Dispatcher {
-    pub fn new(pool: SqlitePool, settings: config::Webhooks, clock: Clock) -> Result<Self, String> {
+    pub fn new(pool: AnyPool, settings: config::Webhooks, clock: Clock) -> Result<Self, String> {
         let client = Client::builder()
             .timeout(settings.timeout)
             // A redirect would send the signed event to a place nobody registered.
@@ -137,7 +137,7 @@ impl Dispatcher {
             let mut connection = self.pool.acquire().await?;
             sqlx::query(
                 "DELETE FROM webhook_deliveries
-                 WHERE state IN ('delivered', 'failed') AND last_attempt_at <= ?",
+                 WHERE state IN ('delivered', 'failed') AND last_attempt_at <= $1",
             )
             .bind(now.saturating_sub(milliseconds(self.settings.keep)))
             .execute(&mut *connection)
@@ -146,8 +146,8 @@ impl Dispatcher {
                 "SELECT d.id, d.webhook, w.url, w.secret, d.event_id, d.body, d.attempts
                  FROM webhooks w JOIN webhook_deliveries d ON d.id =
                      (SELECT min(id) FROM webhook_deliveries
-                      WHERE webhook = w.id AND state = 'pending' AND next_attempt_at <= ?1)
-                 WHERE w.held_until <= ?1",
+                      WHERE webhook = w.id AND state = 'pending' AND next_attempt_at <= $1)
+                 WHERE w.held_until <= $1",
             )
             .bind(now)
             .fetch_all(&mut *connection)
@@ -260,20 +260,20 @@ impl Dispatcher {
         };
         let mut connection = self.pool.acquire().await?;
         sqlx::query(
-            "UPDATE webhook_deliveries SET state = ?, attempts = ?, next_attempt_at = ?,
-                 last_attempt_at = ?, response_status = ?, error = ?
-             WHERE id = ?",
+            "UPDATE webhook_deliveries SET state = $1, attempts = $2, next_attempt_at = $3,
+                 last_attempt_at = $4, response_status = $5, error = $6
+             WHERE id = $7",
         )
         .bind(state)
         .bind(attempts)
         .bind(next)
         .bind(now)
-        .bind(status)
+        .bind(status.map(i64::from))
         .bind(error)
         .bind(due.id)
         .execute(&mut *connection)
         .await?;
-        sqlx::query("UPDATE webhooks SET held_until = ? WHERE id = ?")
+        sqlx::query("UPDATE webhooks SET held_until = $1 WHERE id = $2")
             .bind(held_until)
             .bind(due.webhook)
             .execute(&mut *connection)
