@@ -35,6 +35,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use sqlx::{Sqlite, SqlitePool, Transaction};
 
+use crate::conditions;
 use crate::decision_hooks::{self, Change};
 use crate::keys::{self, Caller, Kind};
 use crate::people;
@@ -1229,30 +1230,33 @@ async fn create_group(
 async fn list_groups(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
     let mut connection = api.pool.acquire().await?;
-    let groups: Vec<(String, i64)> =
-        sqlx::query_as("SELECT name, created_at FROM groups WHERE project = ? ORDER BY name")
-            .bind(&caller.project)
-            .fetch_all(&mut *connection)
-            .await?;
+    let groups: Vec<(String, i64, bool)> = sqlx::query_as(
+        "SELECT name, created_at, match_any FROM groups WHERE project = ? ORDER BY name",
+    )
+    .bind(&caller.project)
+    .fetch_all(&mut *connection)
+    .await?;
     let members: Vec<(String, String)> = sqlx::query_as(
         "SELECT group_name, device_id FROM group_members WHERE project = ? ORDER BY device_id",
     )
     .bind(&caller.project)
     .fetch_all(&mut *connection)
     .await?;
-    let mut matches = fields::values(&mut connection, &caller.project, fields::MATCHES).await?;
+    let mut conditions = fields::group_conditions(&mut connection, &caller.project).await?;
     let listed: Vec<Value> = groups
         .into_iter()
-        .filter(|(name, _)| roles::group(&caller, name).is_ok())
-        .map(|(name, created_at)| {
+        .filter(|(name, ..)| roles::group(&caller, name).is_ok())
+        .map(|(name, created_at, any)| {
             let devices: Vec<&String> = members
                 .iter()
                 .filter(|(group, _)| group == &name)
                 .map(|(_, device)| device)
                 .collect();
             let mut group = json!({"name": name, "created_at": created_at, "devices": devices});
-            if let Some(terms) = matches.remove(&name) {
-                group["match"] = json!(terms);
+            if let (Some(conditions), Some(group)) =
+                (conditions.remove(&name), group.as_object_mut())
+            {
+                group.extend(conditions::shown(&conditions, any));
             }
             group
         })

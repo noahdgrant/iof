@@ -23,9 +23,13 @@ WORKDIR /src/server
 # The web UI embeds the logo and favicon through the crate's assets link to docs/assets.
 COPY docs/assets/ /src/docs/assets/
 COPY server/ ./
+# The target cache outlives a build and is shared by every checkout on the machine. Cargo
+# rebuilds a crate only for a source newer than its artifact, and COPY keeps a file's time,
+# so the sources are touched, with the cache locked against a build of other sources.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
-    --mount=type=cache,target=/src/server/target \
-    cargo build --release --locked --bin iof-server --bin iof \
+    --mount=type=cache,target=/src/server/target,sharing=locked \
+    find . -path ./target -prune -o -type f -exec touch {} + \
+    && cargo build --release --locked --bin iof-server --bin iof \
     && mkdir -p /out/bin /out/data \
     && cp target/release/iof-server target/release/iof /out/bin/
 

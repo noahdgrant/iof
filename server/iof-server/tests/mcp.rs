@@ -499,6 +499,44 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         json!({"group": "matched", "body": {"match": {"site": "oslo"}}}),
     )
     .await;
+    run(
+        "setGroupMatch",
+        json!({"group": "matched", "body": {
+            "conditions": ["site!=bergen", {"field": "firmware.version", "op": "at_least", "value": "1.0.0"}],
+            "any": true,
+        }}),
+    )
+    .await;
+    for conditions in [
+        json!(["site in oslo,bergen", "site not in tromso"]),
+        json!([
+            {"field": "site", "op": "in", "values": ["oslo", "bergen"]},
+            {"field": "site", "op": "not_in", "values": ["tromso"]},
+        ]),
+    ] {
+        run(
+            "setGroupMatch",
+            json!({"group": "matched", "body": {"conditions": conditions}}),
+        )
+        .await;
+        let listed = run("listGroups", json!({})).await;
+        let matched = listed["groups"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|group| group["name"] == "matched")
+            .unwrap();
+        assert_eq!(
+            (&matched["conditions"], &matched["devices"]),
+            (
+                &json!([
+                    {"field": "site", "op": "in", "values": ["oslo", "bergen"]},
+                    {"field": "site", "op": "not_in", "values": ["tromso"]},
+                ]),
+                &json!(["pump-3"])
+            )
+        );
+    }
     run("deleteField", json!({"on": "flag", "name": "ticket"})).await;
     run(
         "setAllDevices",

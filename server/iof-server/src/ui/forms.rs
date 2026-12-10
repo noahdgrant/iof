@@ -14,6 +14,7 @@ use axum::response::Response;
 use serde_json::{Value, json};
 
 use super::{Session, Ui, escape, fields as custom, in_words, page, problem, see_other, segment};
+use crate::conditions::Condition;
 
 /// A form that posts `action`, with the hidden `fields`, the other `inputs` and a button.
 pub(super) fn form(
@@ -239,11 +240,17 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
         }
         "field-new" => {
             let (on, name) = (one("on"), one("name"));
+            let version = one("version") == "yes";
+            let holds = if version {
+                ", which holds a version"
+            } else {
+                ""
+            };
             planned(
                 Method::POST,
                 "/v1/fields".to_owned(),
-                Some(json!({"on": on, "name": name})),
-                format!("Define the {on} field {name}."),
+                Some(json!({"on": on, "name": name, "version": version})),
+                format!("Define the {on} field {name}{holds}."),
                 "/ui/fields",
             )
         }
@@ -288,21 +295,28 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
         }
         "group-match" => {
             let group = required("group")?;
-            let terms = custom::parsed(one("match"))?;
-            let words = if terms.is_empty() {
+            let typed = lines("match");
+            let conditions: Vec<Value> = typed
+                .iter()
+                .map(|line| Condition::parse(line).map(|condition| condition.object()))
+                .collect::<Result<_, _>>()?;
+            let any = one("combine") == "any";
+            let words = if conditions.is_empty() {
                 format!("Remove the match of the group {group}. It then has no devices.")
             } else {
+                let meet = if any { "any" } else { "all" };
                 format!(
-                    "Define the group {group} by: {}. It holds the devices that have all of \
+                    "Define the group {group} by: {}. It holds the devices that meet {meet} of \
                      these, and the group's settings, and anyone limited to the group, then reach \
                      those and no others.",
-                    named(&lines("match"))
+                    // A list holds commas, so conditions are parted by semicolons.
+                    typed.join("; ")
                 )
             };
             planned(
                 Method::PUT,
                 format!("/v1/groups/{}/match", segment(group)),
-                Some(json!({"match": terms})),
+                Some(json!({"conditions": conditions, "any": any})),
                 words,
                 "/ui/groups",
             )

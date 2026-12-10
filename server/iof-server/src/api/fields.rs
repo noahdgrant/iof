@@ -13,13 +13,14 @@ use axum::response::IntoResponse;
 use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::{Sqlite, SqliteConnection, Transaction};
 
 use super::{
     Answer, Api, Body, Error, allowed, group_exists, may_change, no_content, read_device, unique,
     unlimited,
 };
+use crate::conditions::{self, Condition, FIRMWARE_VERSION};
 use crate::keys::Caller;
 use crate::roles::{self, Permission};
 
@@ -53,10 +54,10 @@ impl Target {
     }
 }
 
-/// Values by field name: of a device, a flag or a group's match.
+/// Values by field name: of a device or a flag.
 pub(super) type Values = BTreeMap<String, String>;
 
-/// The values of each device, flag or group of a project that has any, read by `sql`, which
+/// The values of each device or flag of a project that has any, read by `sql`, which
 /// takes the project and gives each row's owner, field name and value.
 pub(super) async fn values(
     connection: &mut SqliteConnection,
@@ -75,8 +76,29 @@ pub(super) async fn values(
 }
 
 pub(super) const FLAG_VALUES: &str = "SELECT flag, name, value FROM flag_fields WHERE project = ?";
-pub(super) const MATCHES: &str =
-    "SELECT group_name, name, value FROM group_matches WHERE project = ?";
+
+/// The conditions of each group of a project that has any, in the order they were given.
+pub(super) async fn group_conditions(
+    connection: &mut SqliteConnection,
+    project: &str,
+) -> Result<BTreeMap<String, Vec<Condition>>, Error> {
+    let rows: Vec<(String, Option<String>, String, String)> = sqlx::query_as(
+        "SELECT group_name, name, op, operands FROM group_conditions WHERE project = ? \
+         ORDER BY group_name, position",
+    )
+    .bind(project)
+    .fetch_all(connection)
+    .await?;
+    let mut groups: BTreeMap<String, Vec<Condition>> = BTreeMap::new();
+    for (group, name, op, operands) in rows {
+        // A row left out would widen or narrow the group, so it fails the read.
+        let condition = Condition::stored(name, &op, &operands).ok_or_else(|| {
+            sqlx::Error::Decode(format!("the group \"{group}\" has a condition no one gave").into())
+        })?;
+        groups.entry(group).or_default().push(condition);
+    }
+    Ok(groups)
+}
 
 /// The values of one device.
 pub(super) async fn of_device(
@@ -117,6 +139,15 @@ async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller
             .await?;
         listed.insert(target.as_str().to_owned(), json!(defined));
     }
+    let versions: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM field_definitions WHERE project = ? AND version = 1 ORDER BY name",
+    )
+    .bind(&caller.project)
+    .fetch_all(&mut *connection)
+    .await?;
+    if !versions.is_empty() {
+        listed.insert("versions".to_owned(), json!(versions));
+    }
     Ok(Json(listed).into_response())
 }
 
@@ -125,6 +156,9 @@ async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller
 struct NewField {
     on: Target,
     name: String,
+    /// The field holds a version, so conditions may compare it (IOF-258).
+    #[serde(default)]
+    version: bool,
 }
 
 async fn create_field(
@@ -139,15 +173,22 @@ async fn create_field(
             "a field's name is one or more ASCII letters, digits, \"-\" and \"_\"".to_owned(),
         ));
     }
+    if field.version && matches!(field.on, Target::Flag) {
+        return Err(Error::BadRequest(
+            "only a device field is marked as a version".to_owned(),
+        ));
+    }
     let on = field.on.as_str();
     let mut transaction = api.begin().await?;
     sqlx::query(
-        "INSERT INTO field_definitions (project, target, name, created_at) VALUES (?, ?, ?, ?)",
+        "INSERT INTO field_definitions (project, target, name, created_at, version) \
+         VALUES (?, ?, ?, ?, ?)",
     )
     .bind(&caller.project)
     .bind(on)
     .bind(&field.name)
     .bind((api.clock)())
+    .bind(field.version)
     .execute(&mut *transaction)
     .await
     .map_err(|error| {
@@ -156,7 +197,10 @@ async fn create_field(
             format!("a {on} field named \"{}\" already exists", field.name),
         )
     })?;
-    let created = json!({"on": on, "name": field.name});
+    let mut created = json!({"on": on, "name": field.name});
+    if field.version {
+        created["version"] = json!(true);
+    }
     api.log(&mut transaction, &caller, "create_field", created.clone())
         .await?;
     transaction.commit().await?;
@@ -184,7 +228,7 @@ async fn defined(
 }
 
 /// Removes a definition and its values. One that defines a group stays: a group with one
-/// term fewer would hold more devices than anyone chose.
+/// condition fewer would hold devices nobody chose.
 async fn delete_field(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -199,7 +243,7 @@ async fn delete_field(
         Target::Device => (
             "SELECT count(*) FROM device_fields WHERE project = ? AND name = ?",
             sqlx::query_scalar(
-                "SELECT group_name FROM group_matches WHERE project = ? AND name = ? \
+                "SELECT DISTINCT group_name FROM group_conditions WHERE project = ? AND name = ? \
                  ORDER BY group_name",
             )
             .bind(&caller.project)
@@ -256,7 +300,7 @@ async fn fitting(
     Ok(())
 }
 
-/// Replaces the rows of one device, flag or group: `delete` takes the project and its
+/// Replaces the rows of one device or flag: `delete` takes the project and its
 /// name, and `insert` those, a field's name and its value.
 async fn replace(
     transaction: &mut Transaction<'static, Sqlite>,
@@ -357,12 +401,68 @@ async fn set_flag_fields(
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewMatch {
+    /// The values by field, each a condition that the field equals it.
     #[serde(rename = "match")]
-    terms: Values,
+    terms: Option<Values>,
+    /// The conditions, each a line or an object: see `Condition::given`.
+    conditions: Option<Vec<Value>>,
+    /// One condition is enough; otherwise all must hold.
+    #[serde(default)]
+    any: bool,
 }
 
-/// Replaces the match that defines a group (IOF-226). An empty one removes it. A group
-/// that lists devices is refused a match, so no list is dropped unasked.
+impl NewMatch {
+    fn conditions(self) -> Result<(Vec<Condition>, bool), Error> {
+        let conditions = match (self.terms, self.conditions) {
+            (Some(terms), None) => terms
+                .into_iter()
+                .map(|(field, value)| {
+                    let object = json!({"field": field, "op": "equals", "value": value});
+                    Condition::given(object)
+                })
+                .collect::<Result<Vec<_>, _>>(),
+            (None, Some(given)) => given.into_iter().map(Condition::given).collect(),
+            _ => Err("give match or conditions, and not both".to_owned()),
+        }
+        .map_err(Error::BadRequest)?;
+        // With no condition there is nothing for any of them to mean.
+        let any = self.any && !conditions.is_empty();
+        Ok((conditions, any))
+    }
+}
+
+/// Refuses a condition on a field no one defined, and a comparison of versions of a field
+/// not marked as one.
+async fn asks_a_field(
+    transaction: &mut Transaction<'static, Sqlite>,
+    project: &str,
+    condition: &Condition,
+) -> Result<(), Error> {
+    let field = &condition.field;
+    if field == FIRMWARE_VERSION {
+        return Ok(());
+    }
+    defined(transaction, project, Target::Device, field).await?;
+    if condition.compares_versions() {
+        let version: bool = sqlx::query_scalar(
+            "SELECT version FROM field_definitions \
+             WHERE project = ? AND target = 'device' AND name = ?",
+        )
+        .bind(project)
+        .bind(field)
+        .fetch_one(&mut **transaction)
+        .await?;
+        if !version {
+            return Err(Error::BadRequest(format!(
+                "the field \"{field}\" is not marked as a version"
+            )));
+        }
+    }
+    Ok(())
+}
+
+/// Replaces the conditions that define a group (IOF-226, IOF-256 to IOF-258). None removes
+/// them. A group that lists devices is refused them, so no list is dropped unasked.
 async fn set_group_match(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -371,6 +471,7 @@ async fn set_group_match(
 ) -> Answer {
     let Path(group) = group?;
     unlimited(&caller, Permission::GroupsManage)?;
+    let (conditions, any) = new.conditions()?;
     let mut transaction = api.begin().await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
     let listed: i64 = sqlx::query_scalar(
@@ -380,30 +481,47 @@ async fn set_group_match(
     .bind(&group)
     .fetch_one(&mut *transaction)
     .await?;
-    if listed > 0 && !new.terms.is_empty() {
+    if listed > 0 && !conditions.is_empty() {
         return Err(Error::Conflict(format!(
             "the group \"{group}\" lists devices: empty it before defining it by fields"
         )));
     }
-    fitting(
-        &mut transaction,
-        &caller.project,
-        Target::Device,
-        &new.terms,
-    )
-    .await?;
-    replace(
-        &mut transaction,
-        &caller.project,
-        &group,
-        &new.terms,
-        "DELETE FROM group_matches WHERE project = ? AND group_name = ?",
-        "INSERT INTO group_matches (project, group_name, name, value) VALUES (?, ?, ?, ?)",
-    )
-    .await?;
-    let detail = json!({"group": group, "match": new.terms});
-    api.log(&mut transaction, &caller, "set_group_match", detail)
+    sqlx::query("DELETE FROM group_conditions WHERE project = ? AND group_name = ?")
+        .bind(&caller.project)
+        .bind(&group)
+        .execute(&mut *transaction)
         .await?;
+    for (position, condition) in (1_i64..).zip(&conditions) {
+        asks_a_field(&mut transaction, &caller.project, condition).await?;
+        let field = Some(&condition.field).filter(|field| *field != FIRMWARE_VERSION);
+        sqlx::query(
+            "INSERT INTO group_conditions (project, group_name, position, name, op, operands) \
+             VALUES (?, ?, ?, ?, ?, ?)",
+        )
+        .bind(&caller.project)
+        .bind(&group)
+        .bind(position)
+        .bind(field)
+        .bind(condition.op())
+        .bind(json!(condition.operands()).to_string())
+        .execute(&mut *transaction)
+        .await?;
+    }
+    sqlx::query("UPDATE groups SET match_any = ? WHERE project = ? AND name = ?")
+        .bind(any)
+        .bind(&caller.project)
+        .bind(&group)
+        .execute(&mut *transaction)
+        .await?;
+    let mut detail = conditions::shown(&conditions, any);
+    detail.insert("group".to_owned(), json!(group));
+    api.log(
+        &mut transaction,
+        &caller,
+        "set_group_match",
+        Value::Object(detail),
+    )
+    .await?;
     transaction.commit().await?;
     no_content()
 }
@@ -415,7 +533,7 @@ pub(super) async fn lists_devices(
     group: &str,
 ) -> Result<(), Error> {
     let terms: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM group_matches WHERE project = ? AND group_name = ?",
+        "SELECT count(*) FROM group_conditions WHERE project = ? AND group_name = ?",
     )
     .bind(project)
     .bind(group)

@@ -232,6 +232,9 @@ pub type Fields = std::collections::BTreeMap<String, String>;
 pub struct FieldDefinitions {
     pub device: Vec<String>,
     pub flag: Vec<String>,
+    /// The device fields marked as versions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<String>,
 }
 
 /// A field, as defined.
@@ -240,6 +243,9 @@ pub struct Field {
     /// `device` or `flag`.
     pub on: String,
     pub name: String,
+    /// The field holds a version, so conditions may compare it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub version: bool,
 }
 
 /// What an owner of a flag or a member of a team is. A team's members are keys and people;
@@ -461,10 +467,40 @@ pub struct GroupDetail {
     /// Unix milliseconds.
     pub created_at: i64,
     pub devices: Vec<String>,
-    /// For a group defined by fields, the values a device must have to be in it: the API's
-    /// `match`. Empty for a group that lists its devices.
+    /// For a group defined by fields that each equal a value, all of which a device must
+    /// have: the API's `match`. Empty for any other group.
     #[serde(rename = "match", default, skip_serializing_if = "Fields::is_empty")]
     pub terms: Fields,
+    /// For a group defined by fields in any other way, its conditions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub conditions: Vec<Condition>,
+    /// One of the conditions is enough to be in the group; otherwise all must hold.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub any: bool,
+}
+
+/// A condition of a group defined by fields, on a field or on `firmware.version`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Condition {
+    /// One line, which the server reads: `name=value`, `name!=value`, `name in a,b`,
+    /// `name not in a,b`, `name>=version`, `name<version` or `name range MIN..MAX`. The
+    /// server answers with the parts.
+    Line(String),
+    /// What the line says: the `op` is `equals`, `not_equals`, `at_least` or `below` with
+    /// a `value`, `in` or `not_in` with `values`, or `range` with `min` and `max`.
+    Parts {
+        field: String,
+        op: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        value: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        values: Option<Vec<String>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        min: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max: Option<String>,
+    },
 }
 
 /// Every person the caller manages, ordered by ID.
@@ -1042,6 +1078,19 @@ impl Client {
             .await
     }
 
+    /// Replaces the conditions that define the group: it holds the devices that meet all
+    /// of them, or any one with `any`. With none, they are removed and the group is empty.
+    pub async fn set_group_conditions(
+        &self,
+        name: &str,
+        conditions: &[Condition],
+        any: bool,
+    ) -> Result<(), Error> {
+        let body = json!({"conditions": conditions, "any": any});
+        self.done(Method::PUT, &["groups", name, "match"], Some(body))
+            .await
+    }
+
     /// Lists the custom fields defined for devices and for flags.
     pub async fn fields(&self) -> Result<FieldDefinitions, Error> {
         self.answer(Method::GET, &["fields"], None).await
@@ -1050,6 +1099,13 @@ impl Client {
     /// Defines a custom field, as a project's admin.
     pub async fn create_field(&self, on: FieldTarget, name: &str) -> Result<Field, Error> {
         let body = json!({"on": on, "name": name});
+        self.answer(Method::POST, &["fields"], Some(body)).await
+    }
+
+    /// Defines a device field that holds a version, so conditions may compare it, as a
+    /// project's admin.
+    pub async fn create_version_field(&self, name: &str) -> Result<Field, Error> {
+        let body = json!({"on": FieldTarget::Device, "name": name, "version": true});
         self.answer(Method::POST, &["fields"], Some(body)).await
     }
 

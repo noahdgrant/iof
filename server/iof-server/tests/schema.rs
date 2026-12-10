@@ -69,7 +69,7 @@ async fn every_table_has_the_columns_in_the_design() {
             &["flag", "scope", "scope_id", "value", "project"],
         ),
         ("kills", &["flag", "killed_by", "killed_at", "project"]),
-        ("groups", &["name", "created_at", "project"]),
+        ("groups", &["name", "created_at", "project", "match_any"]),
         ("group_devices", &["group_name", "device_id", "project"]),
         (
             "devices",
@@ -550,8 +550,8 @@ async fn a_setting_holds_a_percentage_for_all_devices_or_a_group_only() {
     }
 }
 
-/// Custom fields (design/fields/v1.md): the database refuses a value with no definition of
-/// its kind, deleting a definition a group's match uses, and takes values with their
+/// Custom fields (design/fields/v2.md): the database refuses a value with no definition of
+/// its kind, deleting a definition a group's condition uses, and takes values with their
 /// device, flag or definition.
 #[tokio::test]
 async fn a_field_value_needs_its_definition_and_a_used_definition_stays() {
@@ -565,7 +565,8 @@ async fn a_field_value_needs_its_definition_and_a_used_definition_stays() {
          INSERT INTO device_fields (device_id, name, value)
              VALUES ('d', 'site', 'oslo'), ('d', 'tier', 'beta');
          INSERT INTO flag_fields (flag, name, value) VALUES ('f', 'ticket', '1');
-         INSERT INTO group_matches (group_name, name, value) VALUES ('g', 'site', 'oslo');",
+         INSERT INTO group_conditions (group_name, position, name, op, operands)
+             VALUES ('g', 1, 'site', 'equals', '[\"oslo\"]');",
     )
     .await
     .unwrap();
@@ -573,7 +574,8 @@ async fn a_field_value_needs_its_definition_and_a_used_definition_stays() {
     for statement in [
         "INSERT INTO device_fields (device_id, name, value) VALUES ('d', 'ticket', '1')",
         "INSERT INTO flag_fields (flag, name, value) VALUES ('f', 'site', 'x')",
-        "INSERT INTO group_matches (group_name, name, value) VALUES ('g', 'ticket', '1')",
+        "INSERT INTO group_conditions (group_name, position, name, op, operands) \
+         VALUES ('g', 2, 'ticket', 'equals', '[\"1\"]')",
         "DELETE FROM field_definitions WHERE name = 'site'",
     ] {
         let refused = run(&mut connection, statement).await.unwrap_err();
@@ -597,4 +599,32 @@ async fn a_field_value_needs_its_definition_and_a_used_definition_stays() {
     assert_eq!(count(&mut connection, "device_fields").await, 0);
     assert_eq!(count(&mut connection, "flag_fields").await, 0);
     assert_eq!(count(&mut connection, "group_members").await, 0);
+}
+
+/// Only a device field is a version, and only a comparison of versions asks the firmware
+/// version, which no field names.
+#[tokio::test]
+async fn a_version_mark_and_a_condition_with_no_field_are_held_to_what_they_fit() {
+    let (_dir, mut connection) = migrated().await;
+    run(&mut connection, BASE).await.unwrap();
+
+    for statement in [
+        "INSERT INTO field_definitions (project, target, name, created_at, version) \
+         VALUES ('default', 'flag', 'release', 1, 1)",
+        "INSERT INTO group_conditions (group_name, position, name, op, operands) \
+         VALUES ('g', 1, NULL, 'equals', '[\"1.0.0\"]')",
+    ] {
+        let refused = run(&mut connection, statement).await.unwrap_err();
+        assert!(refused.contains("CHECK constraint failed"), "{refused}");
+    }
+
+    run(
+        &mut connection,
+        "UPDATE devices SET firmware_version = '1.0.0';
+         INSERT INTO group_conditions (group_name, position, name, op, operands)
+             VALUES ('g', 1, NULL, 'at_least', '[\"1.0.0\"]');",
+    )
+    .await
+    .unwrap();
+    assert_eq!(count(&mut connection, "group_members").await, 1);
 }

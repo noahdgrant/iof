@@ -9,16 +9,24 @@ use std::path::{Path, PathBuf};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{Connection, SqliteConnection, SqlitePool};
 
+use crate::conditions;
+
+/// How a connection that reads or writes the database opens it: with foreign keys on, and
+/// the collation that the view of each group's members compares versions with.
+fn options(path: &Path) -> SqliteConnectOptions {
+    SqliteConnectOptions::new()
+        .filename(path)
+        .create_if_missing(true)
+        .foreign_keys(true)
+        .collation(conditions::COLLATION, conditions::version_order)
+}
+
 /// Opens the database at `path`, creating the file if it is not there.
 ///
 /// Foreign keys are on for the connection, so deleting a flag or a device deletes the
 /// rows that hang off it.
 pub async fn open(path: &Path) -> Result<SqliteConnection, String> {
-    let options = SqliteConnectOptions::new()
-        .filename(path)
-        .create_if_missing(true)
-        .foreign_keys(true);
-    SqliteConnection::connect_with(&options)
+    SqliteConnection::connect_with(&options(path))
         .await
         .map_err(|error| format!("cannot open the database {}: {error}", path.display()))
 }
@@ -27,13 +35,9 @@ pub async fn open(path: &Path) -> Result<SqliteConnection, String> {
 /// every request takes in turn. SQLite has one writer at a time, so a second connection
 /// would only wait for the first or fail as busy.
 pub async fn pool(path: &Path) -> Result<SqlitePool, String> {
-    let options = SqliteConnectOptions::new()
-        .filename(path)
-        .create_if_missing(true)
-        .foreign_keys(true);
     SqlitePoolOptions::new()
         .max_connections(1)
-        .connect_with(options)
+        .connect_with(options(path))
         .await
         .map_err(|error| format!("cannot open the database {}: {error}", path.display()))
 }
