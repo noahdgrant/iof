@@ -5,8 +5,10 @@
 # file (scripts/checks/lib.sh, which also says what a Markdown file runs). A changed list of
 # patterns runs no pattern's parts: a part's paths file runs that part, a sample's check-paths
 # the parts it names before and after the change, and either runs docs, which checks the
-# lists. A part's how-to-run.md runs docs alone, which checks its links. A file an `all` pattern of scripts/checks/shared-paths.txt matches, or one no
-# pattern matches, runs every part, and so does an empty or missing base commit, as on a push.
+# lists. A part's how-to-run.md runs docs alone, which checks its links. A file an `all`
+# pattern of scripts/checks/shared-paths.txt matches runs every part, and so does an empty or
+# missing base commit, as on a push. A file no pattern matches runs docs alone, which fails
+# naming it (--unlisted below), so that a file added or moved without a pattern fails fast.
 # It fetches the base commit from origin when the clone lacks it, as a shallow one does.
 # The parts are scripts/check.sh's and those of other workflows; CI runs only those it prints. With
 # --worktree it compares the base commit with the working tree instead of HEAD, untracked
@@ -18,18 +20,23 @@
 # above; `check`, those the Check job runs; and `jobs`, the other jobs that have a part to run,
 # as the parts' job files name them.
 #
-#   scripts/changed-parts.sh [--worktree | --outputs] [base commit]
+# With --unlisted it prints instead, on stderr, each file of the working tree that no pattern
+# matches, untracked ones included, and where a pattern for it belongs. The docs part runs it.
 #
-# Exits 0 when it prints the parts, 2 when it cannot read the changes, or a part or a
-# sample's check-paths is badly declared.
+#   scripts/changed-parts.sh [--worktree | --outputs] [base commit]
+#   scripts/changed-parts.sh --unlisted
+#
+# Exits 0 when it prints the parts or --unlisted finds no file, 1 when --unlisted finds one,
+# and 2 when it cannot read the changes, or a part or a sample's check-paths is badly declared.
 set -euo pipefail
 checks="$(dirname "$0")/checks"
 # shellcheck source=scripts/checks/lib.sh
 . "$checks/lib.sh"
-worktree=false outputs=false
+worktree=false outputs=false unlisted=false
 case "${1:-}" in
   --worktree) worktree=true; shift ;;
   --outputs) outputs=true; shift ;;
+  --unlisted) unlisted=true; shift ;;
 esac
 base="${1:-}"
 
@@ -85,6 +92,49 @@ print_parts() {
   printf 'parts=%s\ncheck=%s\njobs=%s\n' "$*" "${check# }" "${jobs# }"
 }
 every() { print_parts "${parts[@]}"; exit 0; }
+
+declare -A run=()
+# choose <file>: marks in `run` the owner of each pattern that matches the file, `all` and
+# `none` among them; with --unlisted it stops at the first. Fails when none matches.
+choose() {
+  local i rest found=1
+  for i in "${!patterns[@]}"; do
+    # A part reads a Markdown file only when its pattern names one.
+    if [[ "$1" == *.md && "${owners[$i]}" != @(all|none) && "${patterns[$i]}" != *'\.md'* ]]; then
+      continue
+    fi
+    rest=${1#"${prefixes[$i]}"}
+    if [[ "$1" == "${prefixes[$i]}"* && "$rest" =~ ${patterns[$i]} ]]; then
+      ! "$unlisted" || return 0
+      found=0
+      run[${owners[$i]}]=1
+    fi
+  done
+  return "$found"
+}
+
+top="$(git rev-parse --show-toplevel)"
+if "$unlisted"; then
+  # A part's paths and how-to-run.md, and a sample's check-paths, need no pattern: what they
+  # run is said below.
+  lists='^(scripts/checks/[^/]+/(paths|how-to-run\.md)|samples/[^/]+/[^/]+/check-paths)$'
+  missing=()
+  while IFS= read -r -d '' file; do
+    # A file deleted from the working tree but not yet from the index is not there.
+    [ -e "$top/$file" ] || [ -L "$top/$file" ] || continue
+    [[ "$file" =~ $lists ]] || choose "$file" || missing+=("$file")
+  done < <(git -C "$top" ls-files -z --cached --others --exclude-standard)
+  [ ${#missing[@]} -gt 0 ] || exit 0
+  printf '%s: no pattern matches it\n' "${missing[@]}" >&2
+  cat >&2 <<'EOF'
+Give each file a pattern (scripts/checks/lib.sh says how): in scripts/checks/<part>/paths of
+each part that reads it, in the check-paths of the sample it belongs to
+(samples/<platform>/<name>/check-paths), or in scripts/checks/shared-paths.txt, as `none`
+when no part reads it.
+EOF
+  exit 1
+fi
+
 [ -n "$base" ] || every
 
 if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
@@ -96,11 +146,10 @@ else
   changed="$(git diff --name-only --no-renames "$base" HEAD)" || exit 2
 fi
 
-top="$(git rev-parse --show-toplevel)"
 # committed <commit>:<file>: its content there, or nothing when it is not there.
 committed() { ! git cat-file -e "$1" 2>/dev/null || git show "$1"; }
 
-declare -A run=()
+unmatched=false
 while IFS= read -r file; do
   [ -n "$file" ] || continue
   if [[ "$file" =~ ^scripts/checks/([^/]+)/paths$ ]]; then
@@ -124,21 +173,11 @@ while IFS= read -r file; do
     fi
     continue
   fi
-  listed=false
-  for i in "${!patterns[@]}"; do
-    # A part reads a Markdown file only when its pattern names one.
-    if [[ "$file" == *.md && "${owners[$i]}" != @(all|none) && "${patterns[$i]}" != *'\.md'* ]]; then
-      continue
-    fi
-    rest=${file#"${prefixes[$i]}"}
-    if [[ "$file" == "${prefixes[$i]}"* && "$rest" =~ ${patterns[$i]} ]]; then
-      [ "${owners[$i]}" != all ] || every
-      listed=true
-      [ "${owners[$i]}" = none ] || run[${owners[$i]}]=1
-    fi
-  done
-  "$listed" || every
+  choose "$file" || unmatched=true
 done <<<"$changed"
+[ -z "${run[all]:-}" ] || every
+# A file no pattern matches runs docs, which names it and fails (--unlisted).
+! "$unmatched" || run[docs]=1
 
 selected=()
 for part in "${parts[@]}"; do

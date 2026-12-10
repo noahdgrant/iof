@@ -1,5 +1,7 @@
 # Its conformance test builds iof-server and runs the suite.
+^connectors/ble-gateway-example/
 ^connectors/ble-gateway/
 ^connectors/conformance/
 ^protocol/
 ^server/
+^tests/conformance/

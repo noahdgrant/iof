@@ -7,3 +7,5 @@
 ^server/
 ^skills/iof-integrator/
 ^skills/iof-integrator/.*\.md$
+^tests/conformance/
+^tests/conformance/README\.md$

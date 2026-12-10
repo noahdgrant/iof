@@ -1,5 +1,6 @@
 ^agent/
 ^agent/ports/zephyr/
+^connectors/ble-gateway-example/
 ^connectors/ble-gateway/
 ^connectors/leshan/
 ^connectors/mqtt-example/
