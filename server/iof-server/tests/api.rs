@@ -203,6 +203,7 @@ impl Api {
             states,
             refusal: None,
             key_ids: Some(vec![1]),
+            fields: None,
         };
         let mut connection = self.pool.acquire().await.unwrap();
         reports::apply(&mut connection, "default", id, Some(&report), START)

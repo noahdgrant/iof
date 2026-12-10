@@ -4,6 +4,7 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-10 | 2.1 | A report carries the values of the fields a device reports, as a map under key 8, and the version stays `[2, 0]`, which no release has yet. Draft, awaiting approval. | Noah Grant |
 | 2026-12-09 | 2 | A flag set carries each flag as the 32-bit FNV-1a hash of its name, as protocol version `[2, 0]`; an agent at `[2, 0]` reads sets of both versions and its report is unchanged; the build, `iof_init` and IoF refuse two names with one identifier; no delta set is added. Draft, awaiting approval. | Noah Grant |
 | 2026-12-03 | 1.2 | Approved by Noah Grant. Version 1.1 is superseded. | Noah Grant |
 | 2026-12-03 | 1.2 | A connector gives Size1 on the first block of a block-wise write of a flag set. Draft, awaiting approval. | Noah Grant |

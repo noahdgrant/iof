@@ -1935,3 +1935,48 @@ fn plugin_commands_install_from_a_url_and_trust_publishers_by_fingerprint() {
         json!({"plugins": ["probe", "signed"]})
     );
 }
+
+#[test]
+fn a_reported_fields_source_and_time_are_shown() {
+    let server = Server::start();
+    server.device("d1");
+    server.runtime.block_on(async {
+        for statement in [
+            "INSERT INTO field_definitions (project, target, name, reported, created_at)
+             VALUES ('default', 'device', 'channel', 1, 0), ('default', 'device', 'site', 0, 0)",
+            "INSERT INTO device_fields (project, device_id, name, value, set_at)
+             VALUES ('default', 'd1', 'channel', 'beta', 7), ('default', 'd1', 'site', 'oslo', 9)",
+        ] {
+            sqlx::query(statement).execute(&server.pool).await.unwrap();
+        }
+    });
+
+    assert_eq!(
+        server.ok(&["device", "show", "d1"])["field_sources"],
+        json!({
+            "channel": {"source": "device", "at": 7},
+            "site": {"source": "operator", "at": 9},
+        })
+    );
+}
+
+#[test]
+fn a_field_devices_report_is_defined_and_listed() {
+    let server = Server::start();
+
+    assert_eq!(
+        server.ok(&["field", "new", "device", "channel", "--reported"]),
+        json!({"on": "device", "name": "channel", "reported": true})
+    );
+    assert_eq!(
+        server.ok(&["field", "list"]),
+        json!({"device": ["channel"], "flag": [], "reported": ["channel"]})
+    );
+
+    let output = server.iof(&["field", "new", "flag", "release", "--reported"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: only a device field is reported by devices\n"
+    );
+}

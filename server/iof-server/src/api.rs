@@ -1367,6 +1367,8 @@ async fn view(
     });
     if !carried.is_empty() {
         shown["fields"] = json!(carried);
+        shown["field_sources"] =
+            Value::Object(fields::sources_of_device(connection, project, &device.id).await?);
     }
     Ok(shown)
 }

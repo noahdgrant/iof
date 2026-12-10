@@ -507,6 +507,7 @@ async fn devices_device_request_report_and_remove_device() {
     .unwrap();
     let mut device = Device {
         fields: BTreeMap::new(),
+        field_sources: BTreeMap::new(),
         id: "sensor-17".to_owned(),
         first_check_in: 1,
         last_check_in: 2,
@@ -559,6 +560,7 @@ async fn a_device_with_every_optional_field_set_is_read_whole() {
     server.populated_device().await;
     let device = Device {
         fields: BTreeMap::new(),
+        field_sources: BTreeMap::new(),
         id: "pump-3".to_owned(),
         first_check_in: 1,
         last_check_in: 2,
@@ -1448,6 +1450,7 @@ async fn fields_are_defined_set_matched_and_removed() {
             on: "device".to_owned(),
             name: "site".to_owned(),
             version: false,
+            reported: false,
         })
     );
     client
@@ -1460,6 +1463,7 @@ async fn fields_are_defined_set_matched_and_removed() {
             device: vec!["site".to_owned()],
             flag: vec!["ticket".to_owned()],
             versions: Vec::new(),
+            reported: Vec::new(),
         })
     );
     assert_eq!(client.set_device_fields("pump-3", &oslo).await, Ok(()));
@@ -1503,6 +1507,7 @@ async fn conditions_and_a_version_field_are_set_and_read_through_the_client() {
             on: "device".to_owned(),
             name: "modem".to_owned(),
             version: true,
+            reported: false,
         })
     );
     assert_eq!(client.fields().await.unwrap().versions, ["modem"]);
@@ -1656,4 +1661,49 @@ async fn publishers_are_trusted_and_removed_and_a_source_is_refused_through_the_
         .await
         .unwrap_err();
     assert!(refused.to_string().contains("bad signature"), "{refused}");
+}
+
+#[tokio::test]
+async fn a_reported_fields_source_and_time_are_shown() {
+    let server = Server::start().await;
+    server.device("d1").await;
+    for statement in [
+        "INSERT INTO field_definitions (project, target, name, reported, created_at)
+         VALUES ('default', 'device', 'channel', 1, 0), ('default', 'device', 'site', 0, 0)",
+        "INSERT INTO device_fields (project, device_id, name, value, set_at)
+         VALUES ('default', 'd1', 'channel', 'beta', 7), ('default', 'd1', 'site', 'oslo', 9)",
+    ] {
+        sqlx::query(statement).execute(&server.pool).await.unwrap();
+    }
+
+    let device = server.client.device("d1").await.unwrap();
+    let sources: Vec<_> = device
+        .field_sources
+        .iter()
+        .map(|(name, from)| (name.as_str(), from.source.as_str(), from.at))
+        .collect();
+    assert_eq!(
+        sources,
+        [
+            ("channel", "device", Some(7)),
+            ("site", "operator", Some(9))
+        ]
+    );
+}
+
+#[tokio::test]
+async fn a_field_devices_report_is_defined_and_listed_through_the_client() {
+    let server = Server::start().await;
+    let client = &server.client;
+
+    assert_eq!(
+        client.create_reported_field("modem", true).await,
+        Ok(Field {
+            on: "device".to_owned(),
+            name: "modem".to_owned(),
+            version: true,
+            reported: true,
+        })
+    );
+    assert_eq!(client.fields().await.unwrap().reported, ["modem"]);
 }

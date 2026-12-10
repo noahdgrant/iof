@@ -196,6 +196,35 @@ pub fn report_delivered(sequence: u32) {
     unsafe { sys::iof_core_report_delivered(sequence) }
 }
 
+/// The value of one field the device reports, which the core keeps reading: its name
+/// and its value are `'static`.
+#[repr(transparent)]
+#[derive(Clone, Copy)]
+pub struct Field(sys::iof_field);
+
+// SAFETY: a Field points only to 'static text that nothing writes.
+unsafe impl Sync for Field {}
+
+impl Field {
+    pub const fn new(name: &'static CStr, value: &'static CStr) -> Self {
+        Field(sys::iof_field {
+            name: name.as_ptr(),
+            value: value.as_ptr(),
+        })
+    }
+}
+
+/// Sets the values of the fields this device reports, replacing all of them; none for an
+/// empty slice. IoF takes a value only for a field an operator has defined as reported by
+/// devices. Call it after each start: the core keeps nothing of them across a restart,
+/// and does not send the values last delivered again. Fails before the agent starts and
+/// for a name given twice.
+pub fn set_fields(fields: &'static [Field]) -> Result<(), Error> {
+    // SAFETY: a Field is an iof_field, and the slice and its text are 'static, as the
+    // core reads them until the next call.
+    result(unsafe { sys::iof_set_fields(fields.as_ptr().cast(), fields.len()) })
+}
+
 /// Why a store call failed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreError {

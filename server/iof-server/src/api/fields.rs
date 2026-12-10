@@ -1,5 +1,5 @@
 //! Custom fields on devices and flags, and groups defined by them (IOF-225, IOF-226,
-//! IOF-237, IOF-238, IOF-240). See `design/fields/v1.md`.
+//! IOF-237, IOF-238, IOF-240). See `design/fields/v3.md`.
 //!
 //! Which devices a field group holds is the database view `group_members`, so nothing here
 //! updates a membership: it follows the values.
@@ -115,6 +115,35 @@ pub(super) async fn of_device(
     Ok(rows.into_iter().collect())
 }
 
+/// Where each value of one device's came from, and when (IOF-261).
+pub(super) async fn sources_of_device(
+    connection: &mut SqliteConnection,
+    project: &str,
+    device: &str,
+) -> Result<serde_json::Map<String, Value>, sqlx::Error> {
+    let rows: Vec<(String, bool, Option<i64>)> = sqlx::query_as(
+        "SELECT f.name, d.reported, f.set_at FROM device_fields f
+         JOIN field_definitions d
+             ON d.project = f.project AND d.target = f.target AND d.name = f.name
+         WHERE f.project = ? AND f.device_id = ?",
+    )
+    .bind(project)
+    .bind(device)
+    .fetch_all(connection)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .map(|(name, reported, at)| {
+            let source = if reported { "device" } else { "operator" };
+            let mut from = json!({"source": source});
+            if let Some(at) = at {
+                from["at"] = json!(at);
+            }
+            (name, from)
+        })
+        .collect())
+}
+
 /// Refuses a caller that does not manage field definitions: they are for the project's
 /// admins (IOF-237), by their role and no permission, and for none limited to groups
 /// (IOF-240) or to its own flags, since removing one reaches every flag or every group.
@@ -148,7 +177,24 @@ async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller
     if !versions.is_empty() {
         listed.insert("versions".to_owned(), json!(versions));
     }
+    let reported = reported_fields(&mut connection, &caller.project).await?;
+    if !reported.is_empty() {
+        listed.insert("reported".to_owned(), json!(reported));
+    }
     Ok(Json(listed).into_response())
+}
+
+/// The device fields of `project` that devices report, by name.
+async fn reported_fields(
+    connection: &mut SqliteConnection,
+    project: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT name FROM field_definitions WHERE project = ? AND reported = 1 ORDER BY name",
+    )
+    .bind(project)
+    .fetch_all(connection)
+    .await
 }
 
 #[derive(Deserialize)]
@@ -159,6 +205,9 @@ struct NewField {
     /// The field holds a version, so conditions may compare it (IOF-258).
     #[serde(default)]
     version: bool,
+    /// Devices report its values, and no operator sets them (IOF-260, IOF-261).
+    #[serde(default)]
+    reported: bool,
 }
 
 async fn create_field(
@@ -178,17 +227,23 @@ async fn create_field(
             "only a device field is marked as a version".to_owned(),
         ));
     }
+    if field.reported && matches!(field.on, Target::Flag) {
+        return Err(Error::BadRequest(
+            "only a device field is reported by devices".to_owned(),
+        ));
+    }
     let on = field.on.as_str();
     let mut transaction = api.begin().await?;
     sqlx::query(
-        "INSERT INTO field_definitions (project, target, name, created_at, version) \
-         VALUES (?, ?, ?, ?, ?)",
+        "INSERT INTO field_definitions (project, target, name, created_at, version, reported) \
+         VALUES (?, ?, ?, ?, ?, ?)",
     )
     .bind(&caller.project)
     .bind(on)
     .bind(&field.name)
     .bind((api.clock)())
     .bind(field.version)
+    .bind(field.reported)
     .execute(&mut *transaction)
     .await
     .map_err(|error| {
@@ -200,6 +255,9 @@ async fn create_field(
     let mut created = json!({"on": on, "name": field.name});
     if field.version {
         created["version"] = json!(true);
+    }
+    if field.reported {
+        created["reported"] = json!(true);
     }
     api.log(&mut transaction, &caller, "create_field", created.clone())
         .await?;
@@ -290,7 +348,7 @@ async fn fitting(
     values: &Values,
 ) -> Result<(), Error> {
     for (name, value) in values {
-        if value.is_empty() || value.chars().any(char::is_control) {
+        if !conditions::is_value(value) {
             return Err(Error::BadRequest(format!(
                 "the value of the field \"{name}\" must be text with no control characters"
             )));
@@ -327,13 +385,54 @@ async fn replace(
     Ok(())
 }
 
+/// Replaces the values an operator set on `device` with `values`. One that stays as it
+/// was keeps its time.
+async fn replace_operator_values(
+    transaction: &mut Transaction<'static, Sqlite>,
+    project: &str,
+    device: &str,
+    values: &Values,
+    now: i64,
+) -> Result<(), Error> {
+    let names: Vec<&String> = values.keys().collect();
+    sqlx::query(
+        "DELETE FROM device_fields
+         WHERE project = ?1 AND device_id = ?2
+           AND name NOT IN (SELECT value FROM json_each(?3))
+           AND name NOT IN (SELECT name FROM field_definitions
+                            WHERE project = ?1 AND target = 'device' AND reported = 1)",
+    )
+    .bind(project)
+    .bind(device)
+    .bind(json!(names).to_string())
+    .execute(&mut **transaction)
+    .await?;
+    for (name, value) in values {
+        sqlx::query(
+            "INSERT INTO device_fields (project, device_id, name, value, set_at)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT (project, device_id, name) DO UPDATE SET
+                 value = excluded.value, set_at = excluded.set_at
+             WHERE value IS NOT excluded.value",
+        )
+        .bind(project)
+        .bind(device)
+        .bind(name)
+        .bind(value)
+        .bind(now)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewValues {
     fields: Values,
 }
 
-/// Replaces a device's values. They decide which devices a field group holds, so this
+/// Replaces the values an operator set on a device; those it reported stay. They decide which devices a field group holds, so this
 /// needs what setting a group's devices needs, and no caller limited to groups (IOF-238).
 async fn set_device_fields(
     State(api): State<Api>,
@@ -352,13 +451,18 @@ async fn set_device_fields(
         &new.fields,
     )
     .await?;
-    replace(
+    let reported = reported_fields(&mut transaction, &caller.project).await?;
+    if let Some(name) = new.fields.keys().find(|name| reported.contains(name)) {
+        return Err(Error::Conflict(format!(
+            "the device field \"{name}\" is reported by devices, so no operator sets it"
+        )));
+    }
+    replace_operator_values(
         &mut transaction,
         &caller.project,
         &id,
         &new.fields,
-        "DELETE FROM device_fields WHERE project = ? AND device_id = ?",
-        "INSERT INTO device_fields (project, device_id, name, value) VALUES (?, ?, ?, ?)",
+        (api.clock)(),
     )
     .await?;
     let detail = json!({"device": id, "fields": new.fields});

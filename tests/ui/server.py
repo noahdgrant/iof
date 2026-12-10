@@ -132,9 +132,9 @@ role = "viewer"
             content = response.read()
         return json.loads(content) if content else None
 
-    def check_in(self, device, declared, states):
-        """Checks `device` in with a full report: the flags it declares, and the state of
-        each flag in `states`, a name to a state value."""
+    def check_in(self, device, declared, states, fields=None):
+        """Checks `device` in with a full report: the flags it declares, the state of
+        each flag in `states`, a name to a state value, and the `fields` it reports."""
         if self._connector_key is None:
             made = self.api("POST", "/v1/keys", {"name": "gateway", "kind": "connector"})
             self._connector_key = made["key"]
@@ -152,6 +152,8 @@ role = "viewer"
             5: reported,
             7: [1],
         }
+        if fields is not None:
+            report[8] = fields
         self.api(
             "POST",
             f"/connector/v1/devices/{urllib.parse.quote(device, safe='')}/check-ins",

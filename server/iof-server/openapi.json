@@ -3202,6 +3202,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "The device field holds a semantic version, which conditions may compare"
+                  },
+                  "reported": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Devices report the device field's values, and no operator sets them"
                   }
                 },
                 "additionalProperties": false
@@ -3360,7 +3365,7 @@
     "/v1/devices/{id}/fields": {
       "put": {
         "operationId": "setDeviceFields",
-        "summary": "Replace the device's custom field values",
+        "summary": "Replace the values operators set on the device; those it reports stay",
         "parameters": [
           {
             "name": "id",
@@ -3397,6 +3402,16 @@
         "responses": {
           "204": {
             "description": "Done"
+          },
+          "409": {
+            "description": "A field named is reported by devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           },
           "400": {
             "description": "The body or a path parameter is malformed",
@@ -5398,6 +5413,13 @@
           "fields": {
             "$ref": "#/components/schemas/Fields",
             "description": "The device's custom field values, left out when it has none"
+          },
+          "field_sources": {
+            "type": "object",
+            "description": "Where each of those values came from, by field name; left out when there are none",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldSource"
+            }
           }
         }
       },
@@ -6144,6 +6166,25 @@
           "minLength": 1
         }
       },
+      "FieldSource": {
+        "type": "object",
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "enum": [
+              "operator",
+              "device"
+            ]
+          },
+          "at": {
+            "type": "integer",
+            "description": "When the value was set, in Unix milliseconds; left out for one set before IoF kept it"
+          }
+        },
+        "additionalProperties": false
+      },
       "Condition": {
         "type": "object",
         "description": "A condition on a device field, or on firmware.version, which only at_least, below and range take. equals, not_equals, at_least and below take value; in and not_in take values; range takes min and max, both in it",
@@ -6236,6 +6277,13 @@
               "$ref": "#/components/schemas/FieldName"
             },
             "description": "The device fields marked as versions; left out when there are none"
+          },
+          "reported": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldName"
+            },
+            "description": "The device fields devices report; left out when there are none"
           }
         }
       },
@@ -6255,6 +6303,10 @@
           "version": {
             "type": "boolean",
             "description": "True for a device field marked as a version; left out otherwise"
+          },
+          "reported": {
+            "type": "boolean",
+            "description": "True for a device field devices report; left out otherwise"
           }
         }
       },

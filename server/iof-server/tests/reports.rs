@@ -29,6 +29,7 @@ fn changes(sequence: u64) -> Report {
         states: Vec::new(),
         refusal: None,
         key_ids: None,
+        fields: None,
     }
 }
 

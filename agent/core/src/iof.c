@@ -56,6 +56,10 @@ enum mark { UNREAD, READ, UNREADABLE };
 /* No call to the firmware is waiting for the flag; else the reason plus one. */
 #define NO_CALL 0
 
+/* The marks of no field values, and of values that can't be told. */
+#define FIELDS_NONE 0u
+#define FIELDS_UNKNOWN 1u
+
 /* What a report carries, item by item: each declared flag's state, then the full
  * report, then the outcome of the last set received, then the states of flags no
  * longer declared, which do not change while the firmware runs. */
@@ -93,6 +97,17 @@ static struct {
     bool refused;
     uint64_t refused_number;
     uint8_t refused_reason;
+    /* The field values the firmware set, which are its memory, and their mark (see
+     * mark_of). Until it sets them, in each boot, no report says anything of them. */
+    const struct iof_field *fields;
+    size_t field_count;
+    bool fields_set;
+    uint32_t fields_mark;
+    /* The mark IoF last took, as stored, which is FIELDS_UNKNOWN while a report that
+     * says other values is out; and that of the takes of the report pending, which is
+     * FIELDS_UNKNOWN when they differ in what they say. */
+    uint32_t fields_delivered, fields_taken;
+    bool fields_carried;
     /* The sequence number of the report pending, until it is delivered. */
     uint32_t sequence;
     /* Changes to each item, and how the report last taken holds it, at which count. */
@@ -139,10 +154,17 @@ static void mark(size_t item)
     st.ready = true;
 }
 
+/* Under the lock: whether the field values wait to be reported: IoF last took others,
+ * or may have. */
+static bool fields_due(void)
+{
+    return st.fields_set && st.fields_mark != st.fields_delivered;
+}
+
 /* Under the lock: whether anything waits to be reported. */
 static bool report_due(void)
 {
-    bool due = st.full_due || st.set_due || st.undeclared_due;
+    bool due = st.full_due || st.set_due || st.undeclared_due || fields_due();
     for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
         due = due || st.records[i].awaiting_report;
     return due;
@@ -388,6 +410,7 @@ int iof_init(const struct iof_config *config)
     st.full_due = held.full_report;
     st.undeclared_due = held.undeclared;
     st.sequence = held.sequence;
+    st.fields_delivered = held.fields;
     /* Only powered-on time counts: from what was saved, and from this start's uptime. */
     st.contact_s = st.contact_saved_s = held.contact_s;
     st.uptime_s = st.p->uptime_s(st.p->ctx);
@@ -560,6 +583,59 @@ void iof_flag_fail(enum iof_flag flag)
         revert(flag, REVERT_FAILURE);
     st.p->unlock(st.p->ctx);
     call_firmware();
+}
+
+/* Whether each field has a name and a value, and no name comes twice. */
+static bool fields_valid(const struct iof_field *fields, size_t count)
+{
+    if (count > 0 && fields == NULL)
+        return false;
+    for (size_t i = 0; i < count; i++) {
+        if (fields[i].name == NULL || fields[i].value == NULL)
+            return false;
+        for (size_t j = 0; j < i; j++)
+            if (strcmp(fields[i].name, fields[j].name) == 0)
+                return false;
+    }
+    return true;
+}
+
+/* A mark that tells one set of values from another, whatever their order: the sum of
+ * each field's 32-bit FNV-1a hash of its name, a zero byte and its value. */
+static uint32_t mark_of(const struct iof_field *fields, size_t count)
+{
+    if (count == 0)
+        return FIELDS_NONE;
+    uint32_t sum = 0;
+    for (size_t i = 0; i < count; i++) {
+        uint32_t hash = 0x811c9dc5u;
+        const char *parts[] = {fields[i].name, fields[i].value};
+        for (size_t part = 0; part < 2; part++) {
+            const char *c = parts[part];
+            do
+                hash = (hash ^ (uint8_t)*c) * 0x01000193u;
+            while (*c++ != '\0');
+        }
+        sum += hash;
+    }
+    return sum > FIELDS_UNKNOWN ? sum : sum + 2;
+}
+
+int iof_set_fields(const struct iof_field *fields, size_t count)
+{
+    if (!started || !fields_valid(fields, count))
+        return IOF_ERR_CONFIG;
+    uint32_t values = mark_of(fields, count);
+    st.p->lock(st.p->ctx);
+    bool changed = !st.fields_set || values != st.fields_mark;
+    st.fields = fields;
+    st.field_count = count;
+    st.fields_set = true;
+    st.fields_mark = values;
+    st.ready = st.ready || (changed && fields_due());
+    st.p->unlock(st.p->ctx);
+    call_firmware();
+    return 0;
 }
 
 #ifdef IOF_CONTACT_LIMIT_S
@@ -776,7 +852,9 @@ static bool put_report(struct writer *w)
     for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
         states += full || st.records[i].awaiting_report;
     bool keys = full || (st.refused && st.refused_reason == IOF_SET_REFUSED_SIGNATURE);
-    put_head(w, 5, 3 + st.rules.holds_set + full + (states > 0) + st.refused + keys);
+    /* A full report with no field values says there are none, so it leaves them out. */
+    bool values = fields_due() || (full && st.fields_set && st.field_count > 0);
+    put_head(w, 5, 3 + st.rules.holds_set + full + (states > 0) + st.refused + keys + values);
     put_uint(w, 0);
     put_head(w, 4, 2);
     put_uint(w, 2); /* the protocol version this agent speaks: [2, 0] */
@@ -826,6 +904,14 @@ static bool put_report(struct writer *w)
         for (size_t k = 0; k < st.rules.key_count; k++)
             put_uint(w, st.rules.keys[k].id);
     }
+    if (values) {
+        put_uint(w, 8);
+        put_head(w, 5, st.field_count);
+        for (size_t i = 0; i < st.field_count; i++) {
+            put_text(w, st.fields[i].name);
+            put_text(w, st.fields[i].value);
+        }
+    }
     return true;
 }
 
@@ -845,11 +931,24 @@ int iof_core_report_take(uint8_t *buf, size_t cap, size_t *len, uint32_t *sequen
     st.p->lock(st.p->ctx);
     int result = IOF_ERR_NO_REPORT;
     struct writer w = {buf, cap, 0};
+    bool says_fields = st.full_due || fields_due();
     if (report_due())
         result = !put_report(&w) ? IOF_ERR_STORE : w.len <= cap ? 0 : IOF_ERR_TOO_SMALL;
+    /* A full report says there are none until the firmware sets them. */
+    uint32_t said = st.fields_set ? st.fields_mark : FIELDS_NONE;
+    bool differs = says_fields && said != st.fields_delivered;
+    /* IoF may take what a report says though no delivery says so, as when the device
+     * restarts first: that is saved before the report leaves. */
+    if (result == 0 && differs && st.fields_delivered != FIELDS_UNKNOWN) {
+        if (iof_store_fields_delivered(FIELDS_UNKNOWN) == IOF_STORE_OK)
+            st.fields_delivered = FIELDS_UNKNOWN;
+        else
+            result = IOF_ERR_STORE;
+    }
     if (result == 0) {
         *len = w.len;
         *sequence = st.sequence;
+        bool retake = st.any_taken;
         /* An item that an earlier take under this sequence number left out is mixed too:
          * the delivery may be of that take. */
         for (size_t item = 0; item < ITEMS; item++) {
@@ -863,6 +962,12 @@ int iof_core_report_take(uint8_t *buf, size_t cap, size_t *len, uint32_t *sequen
             }
         }
         st.any_taken = true;
+        if (says_fields) {
+            /* An earlier take that said nothing of them may be the one delivered. */
+            bool mixed = st.fields_carried ? st.fields_taken != said : retake && differs;
+            st.fields_taken = mixed ? FIELDS_UNKNOWN : said;
+            st.fields_carried = true;
+        }
     }
     st.p->unlock(st.p->ctx);
     return result;
@@ -904,6 +1009,12 @@ void iof_core_report_delivered(uint32_t sequence)
                 }
             }
         }
+        /* A mark that can't be saved leaves the values due, and they are sent again.
+         * One that has not changed is not written. */
+        if (st.fields_carried && st.fields_taken != st.fields_delivered &&
+            iof_store_fields_delivered(st.fields_taken) == IOF_STORE_OK)
+            st.fields_delivered = st.fields_taken;
+        st.fields_carried = false;
         st.any_taken = false;
         st.sequence++;
         /* A sequence number that can't be saved is given again after a restart, which

@@ -161,3 +161,31 @@ def test_groups_built_with_each_condition(ui, seeded):
         expect(built.get_by_role("cell").nth(0)).to_contain_text(f"{words}: {lines}")
         expect(built.get_by_role("cell").nth(2)).to_have_text(members)
         ui.shot(f"group-{name}")
+
+
+def test_a_reported_field(ui, seeded):
+    ui.server.api("POST", "/v1/fields", {"on": "device", "name": "site"})
+    ui.server.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"site": "oslo"}})
+    ui.sign_in()
+    page = ui.page
+
+    ui.visit("Fields")
+    page.get_by_label("On", exact=True).select_option("device")
+    page.get_by_label("name", exact=True).fill("channel")
+    page.get_by_label("reported by devices (device only)").check()
+    ui.shot("define-reported")
+    page.get_by_role("button", name="Review").click()
+    ui.confirm("define-reported", "Define the device field channel, which devices report.")
+    ui.heading("Fields")
+    expect(page.get_by_role("cell", name="channel reported by devices")).to_be_visible()
+    ui.shot("reported-field")
+
+    ui.server.check_in("sensor-1", ["new-ui", "fast-boot"], {}, fields={"channel": "beta"})
+    ui.visit("Devices")
+    page.get_by_role("link", name="sensor-1").click()
+    ui.heading("Device sensor-1")
+    expect(page.get_by_role("main")).to_contain_text("channel=beta from the device, ")
+    expect(page.get_by_role("main")).to_contain_text("site=oslo from an operator, ")
+    # The form changes only what an operator set.
+    expect(page.get_by_label(BOX)).to_have_value("site=oslo")
+    ui.shot("sources-and-set-fields-form")

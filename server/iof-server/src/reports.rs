@@ -139,6 +139,10 @@ pub async fn apply(
                     request_full_report(&mut transaction, project, device_id).await?;
                 }
             }
+            // A full report with no values says the firmware has set none.
+            if report.full.is_some() || report.fields.is_some() {
+                apply_fields(&mut transaction, project, device_id, report, now).await?;
+            }
             for state in &report.states {
                 apply_state(&mut transaction, project, device_id, state).await?;
             }
@@ -257,6 +261,56 @@ async fn update_record(
     .bind(device_id)
     .execute(connection)
     .await?;
+    Ok(())
+}
+
+/// Replaces the device's values of the fields defined as reported by devices with those
+/// the report carries (IOF-260). A value for any other field, or one that is not text a
+/// field holds, is not taken: the rest of the report still counts, as refusing it all
+/// would lose the flags' states. A value already held keeps its time.
+async fn apply_fields(
+    connection: &mut SqliteConnection,
+    project: &str,
+    device_id: &str,
+    report: &Report,
+    now: i64,
+) -> Result<(), ApplyError> {
+    let values: Vec<(&String, &String)> = report
+        .fields
+        .iter()
+        .flatten()
+        .filter(|(_, value)| crate::conditions::is_value(value))
+        .collect();
+    let names: Vec<&String> = values.iter().map(|(name, _)| *name).collect();
+    sqlx::query(
+        "DELETE FROM device_fields
+         WHERE project = ?1 AND device_id = ?2
+           AND name NOT IN (SELECT value FROM json_each(?3))
+           AND name IN (SELECT name FROM field_definitions
+                        WHERE project = ?1 AND target = 'device' AND reported = 1)",
+    )
+    .bind(project)
+    .bind(device_id)
+    .bind(serde_json::to_string(&names).expect("names are JSON"))
+    .execute(&mut *connection)
+    .await?;
+    for (name, value) in values {
+        sqlx::query(
+            "INSERT INTO device_fields (project, device_id, name, value, set_at)
+             SELECT project, ?2, name, ?4, ?5 FROM field_definitions
+             WHERE project = ?1 AND target = 'device' AND name = ?3 AND reported = 1
+             ON CONFLICT (project, device_id, name) DO UPDATE SET
+                 value = excluded.value, set_at = excluded.set_at
+             WHERE value IS NOT excluded.value",
+        )
+        .bind(project)
+        .bind(device_id)
+        .bind(name)
+        .bind(value)
+        .bind(now)
+        .execute(&mut *connection)
+        .await?;
+    }
     Ok(())
 }
 

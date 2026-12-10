@@ -91,6 +91,15 @@ unsafe extern "C" {
 unsafe extern "C" {
     pub fn iof_flag_fail(flag: iof_flag);
 }
+#[repr(C)]
+#[derive(Debug, Copy, Clone)]
+pub struct iof_field {
+    pub name: *const ::core::ffi::c_char,
+    pub value: *const ::core::ffi::c_char,
+}
+unsafe extern "C" {
+    pub fn iof_set_fields(fields: *const iof_field, count: usize) -> ::core::ffi::c_int;
+}
 unsafe extern "C" {
     pub fn iof_app_flag_changed(flag: iof_flag, reason: iof_reason);
 }

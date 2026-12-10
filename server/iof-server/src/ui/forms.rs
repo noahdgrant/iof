@@ -243,15 +243,17 @@ fn plan(fields: &[(String, String)]) -> Result<Planned, String> {
         "field-new" => {
             let (on, name) = (one("on"), one("name"));
             let version = one("version") == "yes";
-            let holds = if version {
-                ", which holds a version"
-            } else {
-                ""
+            let reported = one("reported") == "yes";
+            let holds = match (version, reported) {
+                (true, true) => ", which holds a version devices report",
+                (true, false) => ", which holds a version",
+                (false, true) => ", which devices report",
+                (false, false) => "",
             };
             planned(
                 Method::POST,
                 "/v1/fields".to_owned(),
-                Some(json!({"on": on, "name": name, "version": version})),
+                Some(json!({"on": on, "name": name, "version": version, "reported": reported})),
                 format!("Define the {on} field {name}{holds}."),
                 "/ui/fields",
             )
