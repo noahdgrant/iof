@@ -35,5 +35,9 @@ for project in samples/*/*/test/CMakeLists.txt; do
   cmake --build "$build/$source"
   ctest --test-dir "$build/$source" --output-on-failure --no-tests=error -R '^sample_'
 done
+# The release notes' table of the agent's costs (IOF-288, IOF-289, IOF-290), and its rows
+# for Linux and for the flash writes a day, which need only this computer.
+scripts/test-footprint-table.sh
+scripts/test-footprint.sh linux writes
 # The agent on NuttX's simulator, with mbedTLS checking signatures.
 scripts/test-nuttx.sh

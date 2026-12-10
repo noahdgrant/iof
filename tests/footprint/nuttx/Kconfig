@@ -1,0 +1,21 @@
+config IOF_FOOTPRINT
+	bool "IoF footprint application"
+	default n
+	depends on BUILTIN
+	---help---
+		The program scripts/footprint.sh measures (IOF-288, IOF-289).
+
+config IOF_FOOTPRINT_AGENT
+	bool "Build it with the agent"
+	default n
+	depends on IOF_FOOTPRINT && CRYPTO_MBEDTLS && FS_TMPFS
+
+config IOF_FOOTPRINT_SLOT
+	int "The agent's slot size, in bytes"
+	default 0
+	depends on IOF_FOOTPRINT_AGENT
+
+config IOF_FOOTPRINT_TIME
+	bool "Have it time a signature check"
+	default n
+	depends on IOF_FOOTPRINT_AGENT

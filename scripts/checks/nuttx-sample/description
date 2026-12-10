@@ -1,1 +1,1 @@
-The NuttX sample's firmware for the STM32L476 Discovery kit; needs arm-none-eabi-gcc and the network
+The NuttX sample's firmware for the STM32L476 Discovery kit and the agent's costs on NuttX; needs arm-none-eabi-gcc and the network

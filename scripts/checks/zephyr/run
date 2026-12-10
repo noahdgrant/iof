@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Zephyr package, on native_sim, and the agent's flash and RAM on an emulated
+# The Zephyr package, on native_sim, and the agent's costs on an emulated
 # Cortex-M board. They need a Zephyr workspace: ZEPHYR_BASE's, or else the one
 # scripts/zephyr-workspace.sh makes when given no folder (use_zephyr_workspace in
 # scripts/checks/lib.sh). CI checks them in its own job, the Zephyr job in
@@ -10,8 +10,10 @@ set -euo pipefail
 use_zephyr_workspace || true
 if [ -n "${ZEPHYR_BASE:-}" ]; then
   scripts/check-zephyr.sh
-  # The agent's flash and RAM, which the release workflow publishes (IOF-100).
-  scripts/test-footprint.sh
+  # The agent's costs, which the release workflow publishes (IOF-288, IOF-289): on Zephyr,
+  # and on the chip struct's layers with the SDK's Arm compiler.
+  scripts/test-footprint.sh zephyr
+  scripts/test-footprint.sh freertos threadx baremetal
 elif [ -n "${CI:-}" ]; then
   echo "$(zephyr_workspace_hint), so CI would not check the Zephyr package (see scripts/checks/zephyr/run)" >&2
   exit 1

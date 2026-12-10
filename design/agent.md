@@ -299,7 +299,7 @@ The agent stores the flag set, flag names and states. It receives the device ID 
 - **Real board:** watchdog, lockup and fatal error with a read trial flag (IOF-25), and power cuts that must revert nothing (IOF-26), on the board and rig below (IOF-50).
 
 The hardware tests run on the **STM32L476 Discovery kit**, decided by Noah Grant on 2026-12-04: an STM32L476VG, a Cortex-M4F at 80 MHz with 1 MB flash, 96 KB SRAM1 and 32 KB SRAM2, a hardware RNG and no crypto accelerator. Zephyr 4.3 calls it `stm32l476g_disco`. It has no network of its own, so it runs Ethernet over its USB OTG port (CDC-NCM) to a Raspberry Pi 4, the test controller. The Pi flashes the board and reads its console through the board's ST-Link, runs the device server, and cuts the board's power by switching off its own USB ports. Nothing has to be bought. The end-to-end device builds for the board, and [the hardware tests guide](../docs/hardware-tests.md) says how to set up the rig and run its end-to-end happy path.
-- **Footprint:** flash and RAM measured and published with each release (IOF-100).
+- **Footprint:** each release publishes, for every platform, flash and RAM, the time to check a flag set's signature and the flash writes per day with and without a change (IOF-288, IOF-289, IOF-290). `scripts/footprint.sh` measures them, with signature times from an emulator, a simulator or the measuring computer, and writes counted as the records the core writes to its store; each row of the table says which.
 
 A release is blocked by any partly applied set, any missed revert on the board, or any revert caused by power loss alone.
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tests scripts/release-notes-section.sh, which the release workflow uses to put the
-# agent's flash and RAM (IOF-100) and the flag set sizes (IOF-255) in the release notes:
+# agent's costs (IOF-288) and the flag set sizes (IOF-255) in the release notes:
 # it adds a section, replaces one an earlier run added, and keeps every other part of the
 # notes.
 set -euo pipefail

@@ -14,9 +14,10 @@ name: Release
 # for both architectures. Each architecture builds on a runner of its own, from the
 # Dockerfile, with the same commands a person runs: scripts/release-build.sh and
 # `docker build`. Nothing is released until every earlier release's connector tests pass
-# against this server (IOF-110). It adds the agent's flash and RAM, from
-# scripts/footprint.sh, and the bytes of a flag set for a range of flag counts, from the
-# set_sizes example of iof-protocol, to the release notes (IOF-100, IOF-255). Then, when release-please made the
+# against this server (IOF-110). It adds the agent's flash and RAM, signature check time and
+# flash writes a day on every platform, from scripts/footprint.sh, and the bytes of a flag
+# set for a range of flag counts, from the set_sizes example of iof-protocol, to the
+# release notes (IOF-255, IOF-288, IOF-289, IOF-290). Then, when release-please made the
 # release or a run by hand asks to publish it, it publishes iof-protocol, iof-mcp,
 # iof-server, iof-client, iof-cli and iof-conformance to crates.io at the release's version, the
 # Leshan connector to Maven Central and the ESP-IDF component to the ESP Component
@@ -224,21 +225,26 @@ jobs:
           docker buildx imagetools create -t "$image:$version" \
             "$image:$version-amd64" "$image:$version-arm64"
 
-  footprint:
-    name: Footprint
+  # The agent's costs, a job for each toolchain (scripts/footprint.sh). The Zephyr job's
+  # image in check.yml has the Zephyr SDK, its Arm compiler and its QEMU, which measure
+  # Zephyr and the chip struct's layers.
+  footprint-zephyr:
+    name: Footprint (Zephyr and chips)
     needs: [release-please, release]
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    # The Zephyr job's image in check.yml: the Zephyr SDK and its Python packages.
+    timeout-minutes: 45
     container:
       image: ghcr.io/zephyrproject-rtos/ci@sha256:427a55fe95911ea97aa99fa0aedce95cb5550cbdd74f3525d23e35b2221f2335
       options: --entrypoint /bin/bash
     outputs:
-      section: ${{ steps.measure.outputs.section }}
+      rows: ${{ steps.measure.outputs.rows }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           ref: ${{ needs.release-please.outputs.tag }}
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       # The image has west and Zephyr's Python packages, so the workspace needs no environment.
@@ -248,14 +254,74 @@ jobs:
         id: measure
         run: |
           export ZEPHYR_BASE="$RUNNER_TEMP/zephyr-ws/zephyr"
-          ZEPHYR_SDK_INSTALL_DIR="/opt/toolchains/zephyr-sdk-$(cat "$ZEPHYR_BASE/SDK_VERSION")"
-          export ZEPHYR_SDK_INSTALL_DIR
-          scripts/footprint.sh >"$RUNNER_TEMP/footprint.md"
-          { echo 'section<<END_OF_SECTION'; cat "$RUNNER_TEMP/footprint.md"; echo END_OF_SECTION; } >>"$GITHUB_OUTPUT"
+          for platform in zephyr freertos threadx baremetal; do
+            scripts/footprint.sh "$platform"
+          done >"$RUNNER_TEMP/rows.tsv"
+          { echo 'rows<<END_OF_ROWS'; cat "$RUNNER_TEMP/rows.tsv"; echo END_OF_ROWS; } >>"$GITHUB_OUTPUT"
+
+  footprint-host:
+    name: Footprint (NuttX and Linux)
+    needs: [release-please, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    outputs:
+      rows: ${{ steps.measure.outputs.rows }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
+      # NuttX's compiler, as in the NuttX sample job in check.yml.
+      - name: Cache the Arm GNU Toolchain
+        uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/iof-arm
+          key: arm-gnu-toolchain-${{ runner.os }}-${{ hashFiles('scripts/fetch-arm-toolchain.sh') }}
+      - name: Install the Arm GNU Toolchain
+        timeout-minutes: 8
+        run: scripts/fetch-arm-toolchain.sh ~/.cache/iof-arm "$RUNNER_TEMP/arm-gnu-toolchain" >>"$GITHUB_PATH"
+      - name: Measure the agent
+        id: measure
+        run: |
+          for platform in nuttx linux writes; do
+            scripts/footprint.sh "$platform"
+          done >"$RUNNER_TEMP/rows.tsv"
+          { echo 'rows<<END_OF_ROWS'; cat "$RUNNER_TEMP/rows.tsv"; echo END_OF_ROWS; } >>"$GITHUB_OUTPUT"
+
+  # The ESP-IDF job's image in check.yml, with the libraries its QEMU needs.
+  footprint-esp-idf:
+    name: Footprint (ESP-IDF)
+    needs: [release-please, release]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: espressif/idf@sha256:4317595a911886e04cbc6d731315d5fc2918e510b6733fc7d03381ab2d270082
+      options: --entrypoint /bin/bash
+    outputs:
+      rows: ${{ steps.measure.outputs.rows }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ needs.release-please.outputs.tag }}
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      - name: Install QEMU's libraries
+        timeout-minutes: 12
+        run: scripts/apt-install.sh libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+      - name: Measure the agent
+        id: measure
+        run: |
+          IDF_PATH=/opt/esp/idf scripts/footprint.sh esp-idf >"$RUNNER_TEMP/rows.tsv"
+          { echo 'rows<<END_OF_ROWS'; cat "$RUNNER_TEMP/rows.tsv"; echo END_OF_ROWS; } >>"$GITHUB_OUTPUT"
 
   notes:
     name: Notes
-    needs: [release-please, footprint]
+    needs: [release-please, footprint-zephyr, footprint-host, footprint-esp-idf]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -272,15 +338,18 @@ jobs:
         run: cargo run --locked --quiet -p iof-protocol --example set_sizes >"$RUNNER_TEMP/sizes.md"
       # Each command writes a file of its own, so a failed read of the notes stops the
       # step before it edits them. A section from an earlier run is replaced.
-      - name: Add the agent's flash and RAM and the flag set sizes to the release notes
+      - name: Add the agent's costs and the flag set sizes to the release notes
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ needs.release-please.outputs.tag }}
-          SECTION: ${{ needs.footprint.outputs.section }}
+          ZEPHYR_ROWS: ${{ needs.footprint-zephyr.outputs.rows }}
+          HOST_ROWS: ${{ needs.footprint-host.outputs.rows }}
+          ESP_IDF_ROWS: ${{ needs.footprint-esp-idf.outputs.rows }}
         run: |
           gh release view "$TAG" -R "$REPO" --json body -q .body >"$RUNNER_TEMP/body.md"
-          printf '%s\n' "$SECTION" >"$RUNNER_TEMP/section.md"
+          printf '%s\n' "$ZEPHYR_ROWS" "$HOST_ROWS" "$ESP_IDF_ROWS" >"$RUNNER_TEMP/rows.tsv"
+          scripts/footprint-table.py "$(git rev-parse --short=12 HEAD)" "$RUNNER_TEMP/rows.tsv" >"$RUNNER_TEMP/section.md"
           scripts/release-notes-section.sh "$RUNNER_TEMP/body.md" "$RUNNER_TEMP/section.md" >"$RUNNER_TEMP/footprint-notes.md"
           scripts/release-notes-section.sh "$RUNNER_TEMP/footprint-notes.md" "$RUNNER_TEMP/sizes.md" >"$RUNNER_TEMP/notes.md"
           gh release edit "$TAG" -R "$REPO" --notes-file "$RUNNER_TEMP/notes.md"

@@ -6,5 +6,10 @@ project(iof_footprint)
 
 zephyr_compile_definitions("IOF_FLAGS_HEADER=\"app_flags.h\"")
 zephyr_include_directories(src)
+# scripts/footprint.sh's second build, which times a signature check (IOF-289).
+if(IOF_TIME)
+  zephyr_compile_definitions(IOF_TIME)
+  zephyr_include_directories(common)
+endif()
 
 target_sources(app PRIVATE src/main.c)
