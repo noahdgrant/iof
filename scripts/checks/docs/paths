@@ -25,7 +25,6 @@
 ^agent/zephyr/(Kconfig|src/(ble|lwm2m)\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
 ^docs/assets/quickstart\.gif$
 ^release-please-config\.json$
-^research/spikes/set-size/run\.sh$
 ^scripts/(check|test-check)-docs\.(py|sh)$
 ^scripts/(check|test-check)-release-version\.(py|sh)$
 ^scripts/(check|test-check)-skills\.(py|sh)$

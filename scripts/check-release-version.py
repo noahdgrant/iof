@@ -17,8 +17,8 @@ and a Cargo.toml path dependency or a Cargo.lock package must be named in one of
 file's jsonpaths, a path dependency with its table, so that a release bumps it with the
 rest. Otherwise a release would
 leave it behind, and a released build would report the wrong version, or cargo would
-refuse a lock file that no longer matches. Files under research/spikes/ and build output are not
-released and are skipped.
+refuse a lock file that no longer matches. Build output is not
+released and is skipped.
 
 Usage: check-release-version.py [<repository>]    (default: this repository)
 """
@@ -30,7 +30,7 @@ import sys
 import tomllib
 import xml.etree.ElementTree as ElementTree
 
-SKIPPED = {'.git', 'target', 'node_modules', 'spikes', 'build', 'managed_components'}
+SKIPPED = {'.git', 'target', 'node_modules', 'build', 'managed_components'}
 MARKER = '# x-release-please-version'
 # Each table of dependencies, and what a problem calls one of its entries.
 DEPENDENCY_TABLES = {
