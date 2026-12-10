@@ -6,13 +6,17 @@
 //! that set cannot deliver it (IOF-19, IOF-126). The last set is returned at each
 //! check-in until the device reports holding or refusing it (IOF-113). A set signed with
 //! a key the device's report leaves out is signed again with one it holds (IOF-135).
+//!
+//! A set is written in the protocol version the device last reported, `[1, 0]` before any
+//! report: names for version 1, identifiers for version 2 (IOF-252). See
+//! `design/protocol/v2.md`.
 
 use std::collections::{HashMap, HashSet};
 
 use sha2::{Digest, Sha256};
 use sqlx::{Connection, Row, SqliteConnection, SqlitePool};
 
-use iof_protocol::flag_set::{self, FlagSet, Limit, Version};
+use iof_protocol::flag_set::{self, FlagSet, Limit, Protocol, Version};
 use iof_protocol::report::{RefusalReason, Report};
 
 use crate::reports::{self, ApplyError, Device};
@@ -55,12 +59,13 @@ struct Stored {
     refused: bool,
 }
 
-/// The hash `device_sets` keeps of a set: SHA-256 of its payload numbered 0. The request
-/// for a full report is in it, so comparing the hashes of the same content with and
+/// The hash `device_sets` keeps of a set: SHA-256 of its payload numbered 0, in the
+/// protocol version it was built in. The request for a full report is in it, so comparing the hashes of the same content with and
 /// without the request tells both whether the content changed and whether the stored set
 /// asks for a full report.
-fn content_hash(set: &FlagSet, full_report: bool) -> Vec<u8> {
+fn content_hash(set: &FlagSet, protocol: Protocol, full_report: bool) -> Vec<u8> {
     let unnumbered = FlagSet {
+        protocol,
         number: 0,
         full_report,
         ..set.clone()
@@ -184,17 +189,31 @@ async fn decide(
         .expect("apply creates the device");
     let (flags, killed) = content(&mut transaction, project, &device).await?;
     let requested = device.full_report_requested;
+    let protocol = match device.protocol_version {
+        Some((2.., _)) => Protocol::V2,
+        _ => Protocol::V1,
+    };
     let mut set = FlagSet {
+        protocol,
         device_id: device_id.to_owned(),
         number: 0,
         flags,
         killed,
         full_report: requested,
     };
-    let carrying = content_hash(&set, true);
-    let without = content_hash(&set, false);
+    let carrying = content_hash(&set, protocol, true);
+    let without = content_hash(&set, protocol, false);
     let stored = stored(&mut transaction, project, device_id).await?;
     let unchanged = stored.as_ref().is_some_and(|stored| {
+        // The stored set has this content if it is it in the device's version, or in
+        // version 1, which every agent reads: one that now reads identifiers needs no
+        // message for that alone (IOF-19). Not so once it refused the set of names, as
+        // the same flags by identifier take fewer bytes.
+        let has_content = |full_report| {
+            stored.content_hash == content_hash(&set, protocol, full_report)
+                || !stored.refused
+                    && stored.content_hash == content_hash(&set, Protocol::V1, full_report)
+        };
         // An offered set signed with a key the device does not hold is signed again. A
         // set refused for its content is not: it would be refused again whatever the key.
         let unchanged_content = if requested {
@@ -202,11 +221,11 @@ async fn decide(
             // set is not built again with the same content, which would be refused
             // again: the request waits for the next set the content needs.
             let held = device.held_set == Some(stored.number as u64);
-            stored.content_hash == carrying && !held
+            has_content(true) && !held
         } else {
             // Without a request, a stored set that asks for one is still current: the
             // device's next full report answers it at no cost.
-            stored.content_hash == carrying || stored.content_hash == without
+            has_content(true) || has_content(false)
         };
         unchanged_content && (stored.refused || !stored.signed_with_a_key_not_held(&device))
     });

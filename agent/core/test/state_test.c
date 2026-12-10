@@ -645,7 +645,7 @@ static void test_receive_refusals(void)
 {
     static const uint8_t other_device[] = {0xa5, 0x00, 0x82, 0x01, 0x00, 0x01, 0x61,
                                            0x65, 0x02, 0x0b, 0x03, 0x80, 0x04, 0x80};
-    static const uint8_t version_2[] = {0xa5, 0x00, 0x82, 0x02, 0x00, 0x01, 0x61,
+    static const uint8_t version_3[] = {0xa5, 0x00, 0x82, 0x03, 0x00, 0x01, 0x61,
                                         0x64, 0x02, 0x0b, 0x03, 0x80, 0x04, 0x80};
     new_device("1.0.0");
     CHECK(send_filter(10, 0) == 0);
@@ -657,7 +657,7 @@ static void test_receive_refusals(void)
     CHECK(receive_payload(other_device, sizeof other_device) == 2); /* another device */
     /* The test build stores a set of up to 256 bytes: its 256-byte slot. */
     CHECK(receive_padded(257) == 4); /* too large */
-    CHECK(receive_payload(version_2, sizeof version_2) == 5); /* protocol version */
+    CHECK(receive_payload(version_3, sizeof version_3) == 5); /* protocol version */
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(no_calls());
     restart("1.0.0");

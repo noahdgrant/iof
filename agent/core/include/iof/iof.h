@@ -40,7 +40,8 @@ enum { IOF_ERR_CONFIG = -1, IOF_ERR_STORE = -2 };
  * Flag states). When the boot before crashed while it was starting, every flag reads
  * off for this boot. Fails with IOF_ERR_CONFIG when config, its platform or a field is
  * missing or incomplete, the retained memory is not on a 4-byte boundary or is shorter
- * than IOF_RETAINED_BYTES(IOF_FLAG_COUNT) (iof/platform.h), or a flag's record can't
+ * than IOF_RETAINED_BYTES(IOF_FLAG_COUNT) (iof/platform.h), two declared flags' names
+ * have one identifier, or a flag's record can't
  * fit the storage, or the build sets IOF_READ_MARKS_IN_FLASH and the platform has no
  * in_interrupt; and with IOF_ERR_STORE when the store can't be read or written, a
  * crash's revert can't be saved or, with IOF_READ_MARKS_IN_FLASH, the boot record

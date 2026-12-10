@@ -239,7 +239,7 @@ sudo -u iof iof-server backup /etc/iof/iof.toml "$(sudo -u iof mktemp "/var/lib/
 
 To restore, stop the server and run `sudo -u iof iof-server restore /etc/iof/iof.toml <backup>`. It brings back the state at the time of the backup and loses every later change, kills included.
 
-To upgrade, back up, stop the server, install the new binaries as in step 1, and start it. It applies the new release's migrations as it starts. They only go forward, so going back to the old release means restoring the backup. Upgrading from a release without projects puts everything in the project `default`.
+To upgrade, back up, stop the server, install the new binaries as in step 1, and start it. It applies the new release's migrations as it starts. They only go forward, so going back to the old release means restoring the backup. Upgrade the server before any device takes firmware built with the new release's agent: an older server may not read its reports. Upgrading from a release without projects puts everything in the project `default`.
 
 ## Run it in a container
 

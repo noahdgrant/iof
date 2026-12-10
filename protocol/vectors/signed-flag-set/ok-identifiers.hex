@@ -1,0 +1,15 @@
+# version 2.0: each flag as the identifier of its name; fast-boot, new-radio with a range, low-power retried, old-sensor killed
+# device: dev-1
+# keys: 1
+# held: 1764547100000
+# storage: 512
+# expect: accept
+d2 84 46 a2 01 28 04 41 01 a0 58 3e a5 00 82 02
+00 01 65 64 65 76 2d 31 02 1b 00 00 01 9a d7 35
+84 00 03 83 a1 00 1a 39 7e 43 c2 a2 00 1a cc 31
+f4 4f 01 81 82 83 02 00 00 f6 a2 00 1a 2a be 3b
+cd 02 07 04 81 1a 4c f4 cc df 58 40 5e fc 4b 3b
+46 04 0c cd 85 cc 77 29 08 bd ee 27 f8 a4 13 ed
+ea fd b5 78 0b e5 33 cf b7 e0 44 55 e2 52 d3 4a
+00 f2 7e 95 b2 6a 9b 56 c2 e7 6d 73 b9 89 55 bd
+fa bb fc b1 1b 73 8f 4c f3 45 aa eb

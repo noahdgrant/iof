@@ -263,12 +263,12 @@ static void test_refuses_a_key_or_algorithm_it_does_not_hold(void)
 /* Another major version is refused as such, whatever else the payload holds. */
 static void test_refuses_another_major_version(void)
 {
-    CHECK(check_payload("a5 00 82 02 00 01 61 64 02 06 03 80 04 80") == IOF_SET_REFUSED_VERSION);
+    CHECK(check_payload("a5 00 82 03 00 01 61 64 02 06 03 80 04 80") == IOF_SET_REFUSED_VERSION);
     CHECK(check_payload("a5 00 82 00 07 01 61 64 02 06 03 80 04 80") == IOF_SET_REFUSED_VERSION);
-    /* version 2.0 with key 3 as text and a text key, both malformed in 1.0 */
-    CHECK(check_payload("a3 61 78 01 03 61 78 00 82 02 00") == IOF_SET_REFUSED_VERSION);
+    /* version 3.0 with key 3 as text and a text key, both malformed in 1.0 */
+    CHECK(check_payload("a3 61 78 01 03 61 78 00 82 03 00") == IOF_SET_REFUSED_VERSION);
     /* key 0 found after a text key, which is passed over with its value */
-    CHECK(check_payload("a2 61 61 00 00 82 02 00") == IOF_SET_REFUSED_VERSION);
+    CHECK(check_payload("a2 61 61 00 00 82 03 00") == IOF_SET_REFUSED_VERSION);
     /* a later minor version is read */
     CHECK(check_payload("a5 00 82 01 09 01 61 64 02 06 03 80 04 80") == IOF_SET_ACCEPTED);
 }
@@ -456,6 +456,28 @@ static uint64_t number_of(const char *payload_hex, bool signature_valid,
     return set.number;
 }
 
+/* A flag's identifier is the 32-bit FNV-1a hash of its name (IOF-252): the published
+ * values for "a" and "foobar". */
+static void test_flag_id(void)
+{
+    CHECK(iof_flag_id("a") == 0xe40c292cu);
+    CHECK(iof_flag_id("foobar") == 0xbf9cf968u);
+}
+
+/* At major version 2 a set carries identifiers, matched to the declared names. */
+static void test_set_flag_find_by_identifier(void)
+{
+    /* "a" on, retrying 7; "b" killed */
+    const char *payload = "a5 00 82 02 00 01 61 64 02 06 03 81 a2 00 1a e4 0c 29 2c 02 07"
+                          " 04 81 1a e7 0c 2d e5";
+    struct iof_set_flag a = find(payload, "a", "1.0.0");
+    CHECK(a.listed && !a.killed && a.in_limits && a.has_retry && a.retry == 7);
+    struct iof_set_flag b = find(payload, "b", "1.0.0");
+    CHECK(!b.listed && b.killed);
+    struct iof_set_flag c = find(payload, "c", "1.0.0");
+    CHECK(!c.listed && !c.killed);
+}
+
 /* A refusal of a validly signed set names it by the number under payload key 2, read
  * whatever else the payload holds (IOF-111). */
 static void test_refusal_names_a_signed_number(void)
@@ -464,7 +486,7 @@ static void test_refusal_names_a_signed_number(void)
     CHECK(number_of("a5 00 82 01 00 01 61 65 02 06 03 80 04 80", true, &got) == 6);
     CHECK(got == IOF_SET_REFUSED_DEVICE);
     /* Read past other keys of any type, and from a payload that is otherwise wrong. */
-    CHECK(number_of("a3 61 78 01 00 82 02 00 02 1b 00 00 00 01 00 00 00 00", true, &got) ==
+    CHECK(number_of("a3 61 78 01 00 82 03 00 02 1b 00 00 00 01 00 00 00 00", true, &got) ==
           0x100000000u);
     CHECK(got == IOF_SET_REFUSED_VERSION);
     CHECK(number_of("a1 02 08", true, &got) == 8);
@@ -515,6 +537,8 @@ int main(int argc, char **argv)
     test_set_flag_find_first_entry_counts();
     test_set_flag_find_skips_unknown_keys();
     test_set_flag_find_payload_cut_short();
+    test_flag_id();
+    test_set_flag_find_by_identifier();
     test_refusal_names_a_signed_number();
     test_signature_refusal_names_no_number();
     return failures != 0;

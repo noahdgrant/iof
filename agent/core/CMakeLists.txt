@@ -51,6 +51,18 @@ foreach(build "save_10;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=10" "never;IOF_
   add_test(NAME core_state_${name} COMMAND core_state_${name}_test)
 endforeach()
 
+# A header that lists two flags with one identifier (IOF-253).
+add_executable(core_flag_collision_test test/flag_collision_test.c ${IOF_CORE_SOURCES}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
+target_include_directories(core_flag_collision_test PRIVATE include src test test/firmware
+  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
+  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
+target_compile_definitions(core_flag_collision_test PRIVATE
+  "IOF_FLAGS_HEADER=\"colliding_flags.h\"" ${IOF_TEST_CONTACT} ${IOF_TEST_STORAGE})
+target_link_libraries(core_flag_collision_test PRIVATE zcbor OpenSSL::Crypto Threads::Threads)
+add_test(NAME core_flag_collision COMMAND core_flag_collision_test)
+
 # Reports through the transport's calls, against the shared report vectors.
 add_executable(core_report_test test/report_test.c)
 target_include_directories(core_report_test PRIVATE src)

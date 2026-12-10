@@ -19,7 +19,23 @@
 #
 # The build fails, naming the files, when a name is not a valid flag name (a letter, then
 # letters, digits, `.`, `_` and `-`), when an extension is not a kind, when two flags make
-# the same C name, and when the folder holds no flag.
+# the same C name or have the same identifier, and when the folder holds no flag. A flag's
+# identifier, which a flag set carries in place of its name, is the 32-bit FNV-1a hash of
+# the name (design: protocol v2).
+
+# The identifier of the flag `name`.
+function(iof_flag_hash name out)
+  string(HEX "${name}" hex)
+  string(LENGTH "${hex}" length)
+  set(hash 2166136261)
+  set(at 0)
+  while(at LESS length)
+    string(SUBSTRING "${hex}" ${at} 2 byte)
+    math(EXPR hash "((${hash} ^ 0x${byte}) * 16777619) & 0xffffffff")
+    math(EXPR at "${at} + 2")
+  endwhile()
+  set(${out} ${hash} PARENT_SCOPE)
+endfunction()
 
 function(iof_flags_generate folder header)
   if(NOT IS_DIRECTORY "${folder}")
@@ -54,9 +70,15 @@ function(iof_flags_generate folder header)
     if(ok)
       string(TOUPPER "${name}" id)
       string(REGEX REPLACE "[^A-Z0-9_]" "_" id "${id}")
+      iof_flag_hash("${name}" hash)
       if(DEFINED IOF_FLAG_FILE_${id})
         string(APPEND problems "\n  ${IOF_FLAG_FILE_${id}} and ${entry} both make IOF_FLAG_${id}")
+      elseif(DEFINED IOF_FLAG_HASHED_${hash})
+        math(EXPR hex "${hash}" OUTPUT_FORMAT HEXADECIMAL)
+        string(APPEND problems "\n  ${IOF_FLAG_HASHED_${hash}_FILE} and ${entry}: the flags '${IOF_FLAG_HASHED_${hash}}' and '${name}' have one identifier, ${hex}: rename one")
       else()
+        set(IOF_FLAG_HASHED_${hash} "${name}")
+        set(IOF_FLAG_HASHED_${hash}_FILE "${entry}")
         set(IOF_FLAG_FILE_${id} "${entry}")
         list(APPEND names "${name}")
         set(IOF_FLAG_KIND_${name} "${kind}")

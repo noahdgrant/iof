@@ -381,6 +381,27 @@ async fn a_flag_with_a_used_name_is_refused() {
     );
 }
 
+/// "costarring" and "liquid" share their 32-bit FNV-1a hash (IOF-253).
+#[tokio::test]
+async fn a_flag_whose_identifier_another_has_is_refused_naming_it() {
+    let api = Api::new().await;
+    api.create_flag("costarring").await;
+
+    let (status, body) = api
+        .call(Method::POST, "/v1/flags", Some(json!({"name": "liquid"})))
+        .await;
+
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        body,
+        json!({"error": "the flags \"costarring\" and \"liquid\" have one identifier: choose another name"})
+    );
+    let flags = api
+        .expect(Method::GET, "/v1/flags", None, StatusCode::OK)
+        .await;
+    assert_eq!(flags["flags"].as_array().unwrap().len(), 1);
+}
+
 #[tokio::test]
 async fn a_flag_with_an_empty_name_or_a_value_is_refused() {
     let api = Api::new().await;

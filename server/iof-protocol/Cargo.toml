@@ -17,3 +17,8 @@ test-support = []
 [dev-dependencies]
 iof-protocol = { path = ".", features = ["test-support"] }
 p256 = { version = "0.13.2", features = ["ecdsa"] }
+
+# Prints the release notes' table of flag set sizes; `test` runs its own test of it.
+[[example]]
+name = "set_sizes"
+test = true
