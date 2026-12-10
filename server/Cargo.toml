@@ -6,3 +6,12 @@ members = ["iof-protocol", "iof-mcp", "iof-plugin", "iof-server", "iof-client", 
 edition = "2024"
 license = "Apache-2.0"
 repository = "https://github.com/noahdgrant/iof"
+
+# Full debug information for every crate, wasmtime's above all, makes each test binary
+# hundreds of megabytes. Line tables keep the file and line in a panic from IoF's own code,
+# and dependencies carry none.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
