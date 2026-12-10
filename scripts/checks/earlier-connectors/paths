@@ -4,3 +4,4 @@
 ^protocol/
 ^scripts/(check-earlier-connectors|test-check-earlier-connectors|test-conformance-server-program|conformance-workspaces)\.sh$
 ^server/
+^tests/conformance/

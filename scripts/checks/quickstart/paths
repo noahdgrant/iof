@@ -1,6 +1,8 @@
-# The guide, what runs it, and what the quickstart's image is built from.
+# The guide, what runs it, and what the quickstart's image is built from. .gitattributes keeps
+# the scripts the image runs in LF line endings, which scripts/test-quickstart.sh checks.
 ^Dockerfile$
 ^\.dockerignore$
+^\.gitattributes$
 ^agent/(core|ports/(posix|serial))/
 ^agent/zcbor\.cmake$
 ^connectors/(python|serial)-example/

@@ -3,3 +3,4 @@
 ^connectors/mqtt-example/
 ^protocol/
 ^server/
+^tests/conformance/

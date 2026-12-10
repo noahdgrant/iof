@@ -3,8 +3,9 @@
 # request runs: in a repository made for each case, a change to the files of one part
 # runs that part alone, a change to a file the parts share runs the parts that read it,
 # a change to a list of patterns runs only the parts it concerns and docs, which checks the
-# lists, and a change to how the checks run, to a workflow or to a file no part lists
-# runs every part, as a push does. The parts are those declared under scripts/checks/. A case
+# lists, a change to how the checks run or to a workflow runs every part, as a push does, and
+# a file no pattern matches runs docs, whose check (--unlisted) fails naming it. The parts
+# are those declared under scripts/checks/. A case
 # made with case_ names only the parts in `known`, so a part added later, whatever it reads,
 # changes no case; one that says a change runs these parts and no other names them all.
 set -euo pipefail
@@ -207,7 +208,34 @@ case_ ui-module $'server\npostgres\nui\nconformance\nearlier-connectors\nmqtt-ex
 only ui-tests 'ui' tests/ui/conftest.py tests/ui/requirements.txt
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml
 case_ none-with-part 'protocol' .claude/hooks/x.sh scripts/test-check-schema.sh
-case_ unlisted-file "$every" connectors/leshan/pom.xml some/new/file
+# A file no pattern matches runs docs, which fails naming it, and not every part.
+only unlisted-file 'docs' some/new/file
+case_ unlisted-with-part $'docs\nprotocol' scripts/test-check-schema.sh some/new/file
+# The spikes' code runs no part, and their write-ups, as documents, docs alone.
+only spikes-moved 'docs' spikes/set-size/run.sh research/spikes/set-size/run.sh \
+  research/spikes/set-size/flag-set/Cargo.toml research/spikes/set-size/README.md
+
+# --unlisted, which the docs part runs, names each file of the working tree that no pattern
+# matches, committed or not, and fails. A file `none` matches and a list of patterns need no
+# pattern of their own.
+git clone -q "$work/origin" "$work/unlisted"
+for file in scripts/test-check-schema.sh .claude/settings.json samples/new/app/check-paths \
+  some/new/file; do
+  mkdir -p "$work/unlisted/$(dirname "$file")"
+  echo file >"$work/unlisted/$file"
+done
+commit "$work/unlisted"
+echo untracked >"$work/unlisted/some/untracked"
+status=0
+got="$(cd "$work/unlisted" && "$script" --unlisted 2>&1)" || status=$?
+expect unlisted-fails 1 "$status"
+expect unlisted-names $'some/new/file: no pattern matches it\nsome/untracked: no pattern matches it' \
+  "$(grep ': no pattern matches it$' <<<"$got")"
+grep -q 'shared-paths\.txt' <<<"$got" || expect unlisted-says-where "where a pattern belongs" "$got"
+rm -r "$work/unlisted/some"
+status=0
+got="$(cd "$work/unlisted" && "$script" --unlisted 2>&1)" || status=$?
+expect unlisted-passes "0 " "$status $got"
 
 # Every file a document links to that is not a document runs the docs part, whose link
 # check reads it. A directory is left out, as it goes only with the documents in it.
