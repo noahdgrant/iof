@@ -1,5 +1,5 @@
 # The zcbor the core decodes messages with (design: agent v1), for every build of the core
-# outside Zephyr: agent/CMakeLists.txt and spikes/set-size/report include this file, so
+# outside Zephyr: agent/CMakeLists.txt and research/spikes/set-size/report include this file, so
 # both build with the one release pinned here. The Zephyr package takes Zephyr's own copy.
 # Defines the library zcbor.
 include(FetchContent)

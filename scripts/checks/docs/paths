@@ -26,6 +26,7 @@
 ^agent/zephyr/(Kconfig|src/(ble|lwm2m)\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
 ^docs/assets/quickstart\.gif$
 ^release-please-config\.json$
+^research/spikes/set-size/run\.sh$
 ^scripts/(check|test-check)-docs\.(py|sh)$
 ^scripts/(check|test-check)-release-version\.(py|sh)$
 ^scripts/(check|test-check)-skills\.(py|sh)$
@@ -53,6 +54,5 @@
 ^server/iof-server/src/(plugins(/(host|needs|sandbox))?|api/plugins)\.rs$
 ^server/iof-server/src/(roles|teams|ui|ui/fields|ui/schedules|oidc|people)\.rs$
 ^skills/
-^spikes/set-size/run\.sh$
 ^tests/footprint/iof\.conf$
 ^zephyr/module\.yml$

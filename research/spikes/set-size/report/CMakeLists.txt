@@ -4,7 +4,7 @@ cmake_minimum_required(VERSION 3.16)
 project(set_size_report C)
 set(FLAGS 1 CACHE STRING "Flags the firmware declares")
 
-set(agent ${CMAKE_CURRENT_SOURCE_DIR}/../../../agent)
+set(agent ${CMAKE_CURRENT_SOURCE_DIR}/../../../../agent)
 include(${agent}/core/sources.cmake)
 include(${agent}/zcbor.cmake)
 
