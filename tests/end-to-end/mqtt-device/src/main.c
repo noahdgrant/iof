@@ -3,7 +3,7 @@
  * are the test arguments (-testargs <address> <port>); on a board, such as the hardware
  * tests' (scripts/test-board-mqtt.sh), they are CONFIG_E2E_BROKER_ADDRESS and
  * CONFIG_E2E_BROKER_PORT, reached over Ethernet on the board's USB. Its client ID is its
- * device ID, and its topics are those of the MQTT example connector under the root iof.
+ * device ID, and its topics are those of the MQTT connector under the root iof.
  *
  * Like a firmware, it checks in when the agent says a report is ready and every two
  * seconds, so that a report not delivered goes again and a flag change reaches it, and it

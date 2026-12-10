@@ -1,6 +1,6 @@
 /* The device of the BLE radio test (scripts/test-ble-radio.sh): the agent with its BLE
  * transport (agent/ports/zephyr/src/ble.c) on Zephyr's BLE simulation, `nrf52_bsim`, over a
- * simulated radio. The Zephyr gateway (connectors/ble-gateway-example/zephyr-radio)
+ * simulated radio. The Zephyr gateway (connectors/ble-gateway/zephyr-radio)
  * connects to it there.
  *
  * Like a firmware, the device reaches IoF every few seconds (the policy `ADVERTISE_EVERY`),

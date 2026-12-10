@@ -38,9 +38,9 @@ name: Check
 # comes from Arm's downloads and its archive is cached (scripts/fetch-arm-toolchain.sh).
 #
 # What does download (the script, and Maven runs outside these jobs, local ones included)
-# retries as connectors/leshan/.mvn/maven.config sets, which the phone gateway links to:
-# after a 429 or a 5xx it tries eight more times, waiting 5 seconds longer each time, three
-# minutes in all (scripts/test-maven-retry.sh).
+# retries as connectors/lwm2m-leshan/.mvn/maven.config sets, which the Android BLE gateway
+# links to: after a 429 or a 5xx it tries eight more times, waiting 5 seconds longer each
+# time, three minutes in all (scripts/test-maven-retry.sh).
 
 on:
   pull_request:
@@ -171,9 +171,9 @@ jobs:
       - uses: ./.github/actions/rust-cache/save
 
   # The connectors written in Rust and Python, and the conformance suite they pass against
-  # iof-server (the conformance, earlier-connectors, python-example, mqtt-example and
-  # ble-gateway-example parts). The Earlier connectors job runs each release's connector
-  # tests, which need the tags; this one runs that part's own tests.
+  # iof-server (the conformance, earlier-connectors, tcp, mqtt and ble-gateway parts). The
+  # Earlier connectors job runs each release's connector tests, which need the tags; this
+  # one runs that part's own tests.
   connectors:
     name: Connectors (Rust and Python)
     needs: changed
@@ -190,8 +190,8 @@ jobs:
           paths: |
             server/target
             tests/conformance/target
-            connectors/mqtt-example/target
-            connectors/ble-gateway-example/target
+            connectors/mqtt/target
+            connectors/ble-gateway/target
       # The conformance suite checks each report with the cddl tool.
       - name: Cache cddl
         id: cddl-cache
@@ -204,7 +204,7 @@ jobs:
         run: cargo install cddl --version 0.10.7 --locked
       # The BLE gateway's BlueZ radio, a feature its part builds, links libdbus.
       - name: Install libdbus
-        if: contains(format(' {0} ', needs.changed.outputs.parts), ' ble-gateway-example ')
+        if: contains(format(' {0} ', needs.changed.outputs.parts), ' ble-gateway ')
         timeout-minutes: 12
         run: scripts/apt-install.sh libdbus-1-dev pkg-config
       - name: Cache cargo-deny
@@ -229,8 +229,8 @@ jobs:
       - uses: ./.github/actions/rust-cache/save
 
   # The connectors written in Java, built and tested with Maven: the Leshan connector, and
-  # the phone gateway, which passes the conformance suite against iof-server (the leshan and
-  # phone parts).
+  # the Android BLE gateway, which passes the conformance suite against iof-server (the
+  # lwm2m-leshan and ble-android parts).
   java-connectors:
     name: Connectors (Java)
     needs: changed
@@ -239,29 +239,29 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # The phone gateway's conformance test builds iof-server and the suite.
+      # The Android BLE gateway's conformance test builds iof-server and the suite.
       - uses: ./.github/actions/rust-cache/restore
-        if: contains(format(' {0} ', needs.changed.outputs.parts), ' phone ')
+        if: contains(format(' {0} ', needs.changed.outputs.parts), ' ble-android ')
         with:
           name: java-connectors
           paths: |
             server/target
             tests/conformance/target
       - name: Cache cddl
-        if: contains(format(' {0} ', needs.changed.outputs.parts), ' phone ')
+        if: contains(format(' {0} ', needs.changed.outputs.parts), ' ble-android ')
         id: cddl-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
           path: ~/.cargo/bin/cddl
           key: cddl-0.10.7-${{ runner.os }}
       - name: Install cddl
-        if: contains(format(' {0} ', needs.changed.outputs.parts), ' phone ') && steps.cddl-cache.outputs.cache-hit != 'true'
+        if: contains(format(' {0} ', needs.changed.outputs.parts), ' ble-android ') && steps.cddl-cache.outputs.cache-hit != 'true'
         run: cargo install cddl --version 0.10.7 --locked
       # The JDK both parts build on.
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
-          java-version-file: connectors/leshan/.java-version
+          java-version-file: connectors/lwm2m-leshan/.java-version
       # Maven's cache, as the top of this file says. Not setup-java's `cache: maven`, which
       # saves only what the job happened to download.
       - name: Restore Maven and its repository
@@ -271,7 +271,7 @@ jobs:
           path: |
             ~/.m2/wrapper
             ~/.m2/repository
-          key: maven-check-${{ runner.os }}-${{ hashFiles('connectors/leshan/pom.xml', 'connectors/phone/pom.xml', 'connectors/leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
+          key: maven-check-${{ runner.os }}-${{ hashFiles('connectors/lwm2m-leshan/pom.xml', 'connectors/ble-android/pom.xml', 'connectors/lwm2m-leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
           restore-keys: maven-check-${{ runner.os }}-
       - name: Download what the Maven builds use
         if: steps.maven-cache.outputs.cache-hit != 'true'
@@ -295,7 +295,7 @@ jobs:
           read -ra parts <<<"$PARTS"
           scripts/check.sh --job java-connectors "${parts[@]}"
       - uses: ./.github/actions/rust-cache/save
-        if: contains(format(' {0} ', needs.changed.outputs.parts), ' phone ')
+        if: contains(format(' {0} ', needs.changed.outputs.parts), ' ble-android ')
 
   # The Rust bindings to the agent core and the Embassy sample, which builds the core
   # with arm-none-eabi-gcc, as a firmware does (the rust-agent part of scripts/check.sh).
@@ -495,7 +495,7 @@ jobs:
         run: |
           {
             echo "tools=e2e-build-${{ matrix.scenario }}-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/zephyr-workspace.sh', '**/rust-toolchain.toml', 'scripts/test-end-to-end*.sh', 'scripts/test-ble-*.sh', 'scripts/end-to-end-lib.sh') }}"
-            echo "locks=${{ hashFiles('server/Cargo.lock', 'connectors/ble-gateway-example/Cargo.lock', 'connectors/mqtt-example/Cargo.lock') }}"
+            echo "locks=${{ hashFiles('server/Cargo.lock', 'connectors/ble-gateway/Cargo.lock', 'connectors/mqtt/Cargo.lock') }}"
             echo "sources=${{ hashFiles('agent/**', 'connectors/**', 'protocol/**', 'server/**', 'tests/end-to-end/**', 'zephyr/**') }}"
           } >>"$GITHUB_OUTPUT"
       - name: Restore the builds
@@ -506,8 +506,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             server/target
-            connectors/ble-gateway-example/target
-            connectors/mqtt-example/target
+            connectors/ble-gateway/target
+            connectors/mqtt/target
             build/end-to-end
             build/end-to-end-cache
           key: ${{ steps.build-key.outputs.tools }}-${{ steps.build-key.outputs.locks }}-${{ steps.build-key.outputs.sources }}
@@ -521,7 +521,7 @@ jobs:
         if: startsWith(matrix.scenario, 'lwm2m-')
         with:
           distribution: temurin
-          java-version-file: connectors/leshan/.java-version
+          java-version-file: connectors/lwm2m-leshan/.java-version
       # Maven's cache, as the top of this file says. In this container Java's user.home is
       # not $HOME (/github/home), so Maven is told to keep its repository under $HOME, where
       # the cache looks.
@@ -535,7 +535,7 @@ jobs:
           path: |
             ~/.m2/wrapper
             ~/.m2/repository
-          key: maven-end-to-end-${{ runner.os }}-${{ hashFiles('connectors/leshan/pom.xml', 'connectors/phone/pom.xml', 'connectors/leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
+          key: maven-end-to-end-${{ runner.os }}-${{ hashFiles('connectors/lwm2m-leshan/pom.xml', 'connectors/ble-android/pom.xml', 'connectors/lwm2m-leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
           restore-keys: maven-end-to-end-${{ runner.os }}-
       - name: Download what the Maven builds use
         if: startsWith(matrix.scenario, 'lwm2m-') && steps.maven-cache.outputs.cache-hit != 'true'
@@ -592,8 +592,8 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             server/target
-            connectors/ble-gateway-example/target
-            connectors/mqtt-example/target
+            connectors/ble-gateway/target
+            connectors/mqtt/target
             build/end-to-end
             build/end-to-end-cache
           key: ${{ steps.build-cache.outputs.cache-primary-key }}

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The end-to-end test of the serial example (IOF-82, IOF-83, IOF-146; docs/custom-protocol.md):
 # the agent on native_sim with its serial transport (tests/end-to-end/serial-device), over a
-# pseudo terminal pair to the serial example connector (connectors/serial-example) and
+# pseudo terminal pair to the serial connector (connectors/serial) and
 # iof-server. A relay between the two (tests/end-to-end/serial-relay.py) carries the link.
 #
 # In each case an operator sets the flag e2e-flag off for every device, then the device
@@ -88,7 +88,7 @@ start_link() {
   python3 -I tests/end-to-end/serial-relay.py "$device_port" "$frame" "$mode" >"$dir/relay.log" 2>&1 &
   pids+=($!)
   wait_for "$dir/relay.log" listening "$!"
-  IOF_CONNECTOR_KEY="$connector_key" python3 connectors/serial-example/serial_connector.py \
+  IOF_CONNECTOR_KEY="$connector_key" python3 connectors/serial/serial_connector.py \
     --port "$(sed -n 's/^listening //p' "$dir/relay.log")" --baud 115200 \
     --iof-url "$IOF_SERVER" --retry-ms 100 --retry-max-ms 1000 --timeout-ms 5000 \
     --max-payload-bytes 512 >"$dir/connector.log" 2>&1 &

@@ -1,6 +1,6 @@
 /* The serial example's agent transport for a firmware with no operating system, run from
  * its main loop (docs/custom-protocol.md; IOF-146, IOF-148). It carries flag sets and
- * reports in the frames connectors/serial-example/README.md defines. It knows no chip and
+ * reports in the frames connectors/serial/README.md defines. It knows no chip and
  * no HAL: the firmware gives it a way to write the UART, hands it each byte received and
  * polls it.
  *

@@ -161,12 +161,12 @@ fn connector_from_the_guide_passes() {
     assert_eq!(output.status.code(), Some(0));
 }
 
-/// The Python example connector, written from the protocol design and the OpenAPI
+/// The TCP connector, written from the protocol design and the OpenAPI
 /// document, passes every check through the adapter it ships (IOF-46).
 #[test]
 fn python_example_connector_passes() {
     let adapter = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../connectors/python-example/adapter.py");
+        .join("../../connectors/tcp/adapter.py");
     let output = suite(server(), TIME_LIMIT_MS, &[adapter.to_str().unwrap()]);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
@@ -177,12 +177,12 @@ fn python_example_connector_passes() {
     assert_eq!(output.status.code(), Some(0));
 }
 
-/// The serial example connector, over framed bytes on a pty pair, passes every check through
+/// The serial connector, over framed bytes on a pty pair, passes every check through
 /// the adapter it ships, against an unchanged server (IOF-82, IOF-146).
 #[test]
 fn serial_example_connector_passes() {
     let adapter = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../connectors/serial-example/adapter.py");
+        .join("../../connectors/serial/adapter.py");
     let output = suite(server(), TIME_LIMIT_MS, &[adapter.to_str().unwrap()]);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),

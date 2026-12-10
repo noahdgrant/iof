@@ -11,7 +11,7 @@ The words used here (flag set, report, integrator, connector, device server, che
 
 - The [connector guide](../../docs/connector.md) is the interface: read it whole before writing code.
 - [Connector interface](../../design/protocol/decisions/2026-12-10-reported-field-values.md#connector-interface) in the protocol design is the rule the guide follows. When they seem to differ, the design wins; tell the person.
-- A worked example in the device server's own protocol saves guessing: the [Leshan connector](../../connectors/leshan/README.md) for LwM2M, the [MQTT example](../../connectors/mqtt-example/README.md), or the [Python example](../../connectors/python-example/README.md) for a line protocol.
+- A worked example in the device server's own protocol saves guessing: the [Leshan connector](../../connectors/lwm2m-leshan/README.md) for LwM2M, the [MQTT connector](../../connectors/mqtt/README.md), or the [Python example](../../connectors/tcp/README.md) for a line protocol.
 
 ## 2. Ask the person
 

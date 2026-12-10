@@ -185,7 +185,7 @@ A crash test of your own never sees that mark, so it has to find the crash itsel
 You need three things on the other side:
 
 1. An IoF server and the `iof` tool, from the [install guide](../../docs/install.md).
-2. An Eclipse Leshan server with IoF's [Leshan connector](../../connectors/leshan/README.md) attached, set to the same object ID as the firmware. The connector is a library that you add to your Leshan server.
+2. An Eclipse Leshan server with IoF's [Leshan connector](../../connectors/lwm2m-leshan/README.md) attached, set to the same object ID as the firmware. The connector is a library that you add to your Leshan server.
 3. The firmware, pointed at that server. In the sample that is `CONFIG_APP_LWM2M_SERVER`. The sample connects with no LwM2M security, so set up your own for a real link.
 
 Create the flag under the name your header declares, and turn it on for all devices:

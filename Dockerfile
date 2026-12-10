@@ -52,8 +52,8 @@ COPY agent/zcbor.cmake agent/
 COPY agent/core/ agent/core/
 COPY agent/ports/posix/ agent/ports/posix/
 COPY agent/ports/serial/ agent/ports/serial/
-COPY connectors/python-example/ connectors/python-example/
-COPY connectors/serial-example/ connectors/serial-example/
+COPY connectors/tcp/ connectors/tcp/
+COPY connectors/serial/ connectors/serial/
 COPY samples/linux/serial/ samples/linux/serial/
 # Built here so that a start only compiles the new public key in.
 RUN cmake -S samples/linux/serial -B /opt/sample && cmake --build /opt/sample \

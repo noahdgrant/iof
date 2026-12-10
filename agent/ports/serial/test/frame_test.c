@@ -1,4 +1,4 @@
-/* The serial example's framing (connectors/serial-example/README.md, The serial protocol). Its
+/* The serial example's framing (connectors/serial/README.md, The serial protocol). Its
  * vectors are the same as the connector's tests use, so the two ends agree. */
 #include <string.h>
 

@@ -175,21 +175,21 @@ async fn link_task(mut port: BufferedUart<'static>, mut link: Link<'static>) {
 }
 ```
 
-On the wire ([the serial protocol](../../connectors/serial-example/README.md#the-serial-protocol)):
+On the wire ([the serial protocol](../../connectors/serial/README.md#the-serial-protocol)):
 
 1. The device sends `HELLO` with its device ID, here the chip's unique ID.
 2. Then it sends a report when one is waiting, and otherwise a `CHECKIN` each period. The sample's period is 5 seconds.
-3. The [serial connector](../../connectors/serial-example/README.md) ACKs the frame and calls `iof-server`.
+3. The [serial connector](../../connectors/serial/README.md) ACKs the frame and calls `iof-server`.
 4. When IoF answers with a flag set, the connector sends it as a `SET` frame, and the link gives it to the core with `iof_agent::receive`.
 
 Underneath, the link makes four calls: `receive`, `contact`, `take_report` and `report_delivered`. A transport of your own makes the same ones ([custom protocol guide](../../docs/custom-protocol.md)).
 
 Two things to know before you copy it:
 
-- **`contact` means the connector answered.** The link calls it on the connector's ACK, which [does not say that IoF has the frame](../../connectors/serial-example/README.md#the-serial-protocol).
+- **`contact` means the connector answered.** The link calls it on the connector's ACK, which [does not say that IoF has the frame](../../connectors/serial/README.md#the-serial-protocol).
 - **The signature check blocks.** It runs inside `link.receive`, while the core holds your lock. In the sample that lock is a critical section, so interrupts are masked and no task runs until the check ends. The sample runs the chip at 80 MHz, because on the clock the chip starts on the check takes longer than its watchdog allows ([`main.rs`](../../samples/embassy/serial/src/main.rs)).
 
-The serial link is an example. It has [no device authentication and no encryption](../../connectors/serial-example/README.md). Flag sets are signed, so the core refuses one that was altered on the way. Reports are not signed, so whoever controls a connector can report false status ([protocol security](../../design/protocol.md#security)).
+The serial link is an example. It has [no device authentication and no encryption](../../connectors/serial/README.md). Flag sets are signed, so the core refuses one that was altered on the way. Reports are not signed, so whoever controls a connector can report false status ([protocol security](../../design/protocol.md#security)).
 
 ## Try it on the board
 

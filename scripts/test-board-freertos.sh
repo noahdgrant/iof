@@ -5,7 +5,7 @@
 #
 # This machine builds the sample with the public half of IoF's test key and runs
 # iof-server with that key; the Pi reaches it through `ssh -R`, flashes the board, with its
-# flag store erased, and runs the serial example connector on the ST-Link's serial port,
+# flag store erased, and runs the serial connector on the ST-Link's serial port,
 # which is the board's USART2. The LED is read from the chip: OpenOCD reads the output
 # register of its port while the firmware runs.
 #
@@ -38,7 +38,7 @@ pids=()
 # Stops the connector by a pattern that matches only it: one that matched the remote
 # shell's own command line would kill that shell first.
 cleanup() {
-  [ -z "$remote" ] || ssh "$pi" "pkill -f '^python3 $remote/serial-example/'" || true
+  [ -z "$remote" ] || ssh "$pi" "pkill -f '^python3 $remote/serial/'" || true
   for pid in "${pids[@]}"; do kill "$pid" 2>/dev/null || true; done
   for pid in "${pids[@]}"; do wait "$pid" 2>/dev/null || true; done
   board_remote_remove
@@ -65,7 +65,7 @@ cmake -GNinja -S samples/freertos/serial -B "$out/build" \
   { cat "$out/build.log"; fail "the sample did not build"; }
 
 board_remote_make || fail "cannot reach the Pi at $pi"
-scp -q -r "$out/build/sample.elf" connectors/serial-example connectors/python-example \
+scp -q -r "$out/build/sample.elf" connectors/serial connectors/tcp \
   "$pi:$remote/" || fail "cannot copy the image and the connector to $pi"
 board_erase "$out/erase.log" || { cat "$out/erase.log" >&2; fail "the board was not erased"; }
 
@@ -73,7 +73,7 @@ start_server "$out"
 "$iof" flag new status-led >/dev/null
 "$iof" flag set status-led off >/dev/null
 ssh -o ExitOnForwardFailure=yes -R "127.0.0.1:$http_port:127.0.0.1:$http_port" "$pi" \
-  "IOF_CONNECTOR_KEY=$connector_key exec python3 $remote/serial-example/serial_connector.py \
+  "IOF_CONNECTOR_KEY=$connector_key exec python3 $remote/serial/serial_connector.py \
   --port $console --baud 115200 --iof-url http://127.0.0.1:$http_port --retry-ms 1000 \
   --retry-max-ms 10000 --timeout-ms 10000 --max-payload-bytes 512" >"$out/connector.log" 2>&1 &
 pids+=($!)

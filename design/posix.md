@@ -107,7 +107,7 @@ A Linux or NuttX device already has a client for its device server. The first tr
 
 The transport (`agent/ports/posix/include/iof/mqtt.h`) runs no network code and links no MQTT library. The firmware developer gives it a function that publishes a message at QoS 1, not retained, and passes it what the client receives (`iof_mqtt_receive`) and the broker's PUBACK of a check-in (`iof_mqtt_published`). That keeps it independent of the library, which is the firmware's choice, and testable with a fake client.
 
-The topics are those of the MQTT example connector, `ROOT/<device ID>/check-in`, `flag-set` and `refusal`, with the root the firmware developer names; IoF sets no default (IOF-138). The firmware subscribes its client to the `flag-set` and `refusal` topics on every connection, before it checks in, using `iof_mqtt_flag_set_topic` and `iof_mqtt_refusal_topic`.
+The topics are those of the MQTT connector, `ROOT/<device ID>/check-in`, `flag-set` and `refusal`, with the root the firmware developer names; IoF sets no default (IOF-138). The firmware subscribes its client to the `flag-set` and `refusal` topics on every connection, before it checks in, using `iof_mqtt_flag_set_topic` and `iof_mqtt_refusal_topic`.
 
 - A flag set on the `flag-set` topic goes whole to `iof_core_receive` in the caller's thread, and is server contact. The result is in the next report.
 - A report goes out as a check-in when the firmware calls `iof_mqtt_report_send` (IOF-101). With nothing pending it sends nothing (IOF-19). `iof_mqtt_check_in` sends an empty check-in instead, for a firmware that wants its flag set and has nothing to say; only the firmware's call makes it.

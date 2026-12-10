@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The BLE end-to-end test (IOF-82, IOF-83; design/ble.md, Validation): the agent on
 # native_sim with the BLE transport's rules (tests/end-to-end/ble-device), the BLE gateway
-# (connectors/ble-gateway-example) and iof-server. A simulated gateway board stands where
+# (connectors/ble-gateway) and iof-server. A simulated gateway board stands where
 # the radio would be: it speaks the frames of the Zephyr gateway to the gateway program over
 # a host socket. What no radio is in the loop for: the GATT service and the BlueZ and Zephyr radio
 # code, which design/ble.md says run on hardware or in Zephyr's BLE simulation.
@@ -41,8 +41,8 @@ e2e_dirs ble-gateway
 (cd server && cargo build --locked --quiet --bins)
 iof_server=server/target/debug/iof-server
 iof=server/target/debug/iof
-(cd connectors/ble-gateway-example && cargo build --locked --quiet --bin iof-ble-gateway)
-gateway=connectors/ble-gateway-example/target/debug/iof-ble-gateway
+(cd connectors/ble-gateway && cargo build --locked --quiet --bin iof-ble-gateway)
+gateway=connectors/ble-gateway/target/debug/iof-ble-gateway
 cmake -GNinja -S tests/end-to-end/ble-device -B "$builds/device" -DBOARD=native_sim \
   >"$builds/device-build.log" 2>&1 && cmake --build "$builds/device" >>"$builds/device-build.log" 2>&1 ||
   { cat "$builds/device-build.log"; fail "the device did not build"; }

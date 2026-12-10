@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`agent/ports/zephyr/include/iof/mqtt.h`](../agent/ports/zephyr/include/iof/mqtt.h), [`agent/ports/zephyr/src/mqtt.c`](../agent/ports/zephyr/src/mqtt.c) |
-| Related | [Agent design](agent.md), [protocol design](protocol.md), [MQTT example connector](../connectors/mqtt-example/README.md) |
+| Related | [Agent design](agent.md), [protocol design](protocol.md), [MQTT connector](../connectors/mqtt/README.md) |
 
 ## Summary
 
@@ -17,7 +17,7 @@ The Zephyr package gains an MQTT transport beside the LwM2M one. It rides on the
 
 ## Problem
 
-Until now a device reaches IoF only over LwM2M. A fleet whose devices already hold an MQTT connection would need a second connection and a second server to use IoF. The [MQTT example connector](../connectors/mqtt-example/README.md) shows the server side needs no change (IOF-82); the device side has no transport.
+Until now a device reaches IoF only over LwM2M. A fleet whose devices already hold an MQTT connection would need a second connection and a second server to use IoF. The [MQTT connector](../connectors/mqtt/README.md) shows the server side needs no change (IOF-82); the device side has no transport.
 
 ## Requirements
 
@@ -39,7 +39,7 @@ Until now a device reaches IoF only over LwM2M. A fleet whose devices already ho
 
 - Zephyr 4.3's MQTT library: one `struct mqtt_client` with one event callback, which the application owns. The callback runs with the client's lock released, so it may publish, subscribe and read a payload.
 - The library sends a QoS 1 publish once. It keeps no copy and resends nothing after a reconnection.
-- The topic layout of the MQTT example connector: `ROOT/<device ID>/check-in` and `ROOT/<device ID>/flag-set`, QoS 1, not retained.
+- The topic layout of the MQTT connector: `ROOT/<device ID>/check-in` and `ROOT/<device ID>/flag-set`, QoS 1, not retained.
 
 ## Architecture
 
@@ -128,7 +128,7 @@ The broker's access control decides who can publish to a device's flag set topic
 ## Validation
 
 - `agent/ports/zephyr/tests/mqtt`: the transport against a fake broker on `native_sim`, on MQTT 3.1.1 and 5, with two sets of topic names.
-- `scripts/test-end-to-end-mqtt.sh`: the device on `native_sim`, Mosquitto, the MQTT example connector and `iof-server`, on MQTT 3.1.1 and 5: a flag change reaches the device and its report returns.
+- `scripts/test-end-to-end-mqtt.sh`: the device on `native_sim`, Mosquitto, the MQTT connector and `iof-server`, on MQTT 3.1.1 and 5: a flag change reaches the device and its report returns.
 - `scripts/check-zephyr.sh`: a build with no report size fails.
 - `scripts/test-board-mqtt.sh`: the same path on the hardware-test board through the rig, with the broker on the Raspberry Pi ([hardware tests guide](../docs/hardware-tests.md)).
 

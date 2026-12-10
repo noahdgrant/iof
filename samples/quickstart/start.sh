@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # What the quickstart's container runs (docs/quickstart.md): iof-server, the Linux sample
-# as a simulated device and the serial example connector between them. Every start makes
+# as a simulated device and the serial connector between them. Every start makes
 # new keys, a new database and a new device: for trying IoF only.
 #
 # The container's output is the device's and the connector's; the server's log is
@@ -58,7 +58,7 @@ connector_key="$(iof key new serial connector |
 /opt/sample/iof-linux-sample --pty linux-1 "$dir/state" "$retained" "$dir/tty" &
 pids+=($!)
 wait_until test -L "$dir/tty"
-IOF_CONNECTOR_KEY="$connector_key" python3 /src/connectors/serial-example/serial_connector.py \
+IOF_CONNECTOR_KEY="$connector_key" python3 /src/connectors/serial/serial_connector.py \
   --port "$dir/tty" --baud 115200 --iof-url http://127.0.0.1:8080 --retry-ms 1000 \
   --retry-max-ms 60000 --timeout-ms 10000 --max-payload-bytes 512 &
 pids+=($!)

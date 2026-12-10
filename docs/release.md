@@ -1,6 +1,6 @@
 # Make a release
 
-IoF has one version for the whole repository: the server, the `iof` command (package `iof-cli`), the Rust client for the operator API (`iof-client`), the conformance suite, the Leshan connector, the MQTT example connector and the ESP-IDF component all carry it, and a release tag `vX.Y.Z` names it. [release-please](https://github.com/googleapis/release-please) writes the version and the changelog. A person decides when to release by merging a change request.
+IoF has one version for the whole repository: the server, the `iof` command (package `iof-cli`), the Rust client for the operator API (`iof-client`), the conformance suite, the Leshan connector, the MQTT connector and the ESP-IDF component all carry it, and a release tag `vX.Y.Z` names it. [release-please](https://github.com/googleapis/release-please) writes the version and the changelog. A person decides when to release by merging a change request.
 
 ## How a release is made
 
@@ -27,7 +27,7 @@ Without the `CARGO_REGISTRY_TOKEN` secret, the job publishes nothing, leaves a n
 
 ## What goes to Maven Central
 
-The `Maven Central` job publishes the Leshan connector, its jar, sources and javadoc signed with a GPG key, as `io.github.noahdgrant:iof-connector-leshan` at the release's version. It runs at the same point as the `Crates` job, after every other release step and before the release is published, and only when the release is to be published: a version on Maven Central can never be deleted. `scripts/publish-maven.sh` skips a version Maven Central already has. The `release` profile of `connectors/leshan/pom.xml` adds the sources, the javadoc, the signatures and the upload; a plain build leaves it off.
+The `Maven Central` job publishes the Leshan connector, its jar, sources and javadoc signed with a GPG key, as `io.github.noahdgrant:iof-connector-leshan` at the release's version. It runs at the same point as the `Crates` job, after every other release step and before the release is published, and only when the release is to be published: a version on Maven Central can never be deleted. `scripts/publish-maven.sh` skips a version Maven Central already has. The `release` profile of `connectors/lwm2m-leshan/pom.xml` adds the sources, the javadoc, the signatures and the upload; a plain build leaves it off.
 
 Without any of the four secrets below, the job publishes nothing, leaves a notice in the run's summary and passes, and the release goes out without the connector on Maven Central. To publish it once they exist, run the `Release` workflow by hand with that release's tag and `publish` ticked.
 

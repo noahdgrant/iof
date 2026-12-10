@@ -1,0 +1,9 @@
+# Its conformance test builds iof-server and runs the suite. Its Maven wrapper and JDK are
+# Leshan's, through symlinks.
+^connectors/ble-android/
+^connectors/lwm2m-leshan/(mvnw$|\.mvn/|\.java-version$)
+^protocol/
+^scripts/(test-)?fetch-maven\.sh$
+^scripts/prefetch-maven\.sh$
+^server/
+^tests/conformance/

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The end-to-end test (IOF-47, IOF-49; design/protocol.md, Validation): the agent on
-# native_sim (tests/end-to-end/device), in Queue Mode, against the reference connector on
-# a Leshan server (EndToEnd in connectors/leshan's tests) and iof-server, on LwM2M 1.0 and
+# native_sim (tests/end-to-end/device), in Queue Mode, against the Leshan connector on
+# a Leshan server (EndToEnd in connectors/lwm2m-leshan's tests) and iof-server, on LwM2M 1.0 and
 # 1.1.
 #
 # In each case an operator sets the flag e2e-flag off for every device, then the device
@@ -25,7 +25,7 @@
 # and a device of its own, on ports of its own.
 #
 # Needs ZEPHYR_BASE (a Zephyr 4.3 workspace, see scripts/zephyr-workspace.sh), cargo, the
-# JDK connectors/leshan/.java-version names, and python3. Logs of a failed case are shown,
+# JDK connectors/lwm2m-leshan/.java-version names, and python3. Logs of a failed case are shown,
 # and every case's are kept (scripts/end-to-end-lib.sh, which also names the settings, such
 # as how many cases run at once).
 # Usage: scripts/test-end-to-end.sh [VERSION...], VERSION 1.0 or 1.1, both by default.
@@ -61,13 +61,13 @@ e2e_dirs lwm2m
 iof_server=server/target/debug/iof-server
 iof=server/target/debug/iof
 (
-  cd connectors/leshan
+  cd connectors/lwm2m-leshan
   ../../scripts/fetch-maven.sh . >/dev/null
   ./mvnw --batch-mode --quiet --no-transfer-progress test-compile \
     dependency:build-classpath \
     -Dmdep.includeScope=test -Dmdep.outputFile="$out/classpath"
 )
-classpath="connectors/leshan/target/classes:connectors/leshan/target/test-classes:$(cat "$out/classpath")"
+classpath="connectors/lwm2m-leshan/target/classes:connectors/lwm2m-leshan/target/test-classes:$(cat "$out/classpath")"
 for version in "${versions[@]}"; do
   case $version in
     1.0) extra=() ;;

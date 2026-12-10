@@ -49,7 +49,7 @@ Follow the [connector guide](connector.md): the one call a connector makes, what
 | Agent transport over a Zephyr UART or on FreeRTOS, and its framing | [`agent/ports/serial`](../agent/ports/serial/README.md) | C |
 | FreeRTOS firmware for the STM32L476 Discovery kit | [`samples/freertos/serial`](../samples/freertos/serial/README.md) | C |
 | ESP-IDF firmware for the ESP32, run on QEMU with no board | [`samples/esp-idf/serial`](../samples/esp-idf/serial/README.md) | C |
-| Connector for devices on serial ports, and its adapter | [`connectors/serial-example`](../connectors/serial-example/README.md) | Python |
+| Connector for devices on serial ports, and its adapter | [`connectors/serial`](../connectors/serial/README.md) | Python |
 | The same transport for a main loop with no operating system, in a firmware that lights an LED from a flag | [`samples/baremetal/serial`](../samples/baremetal/serial/README.md) | C |
 | The same protocol in a Linux program, whose greeting changes with a flag, run with no hardware | [`samples/linux/serial`](../samples/linux/serial/README.md) | C |
 | End-to-end test on `native_sim` | `tests/end-to-end/serial-device`, run by `scripts/test-end-to-end-serial.sh` | C, shell |
@@ -79,10 +79,10 @@ On the STM32L476 Discovery kit, the link is USART2, the ST-Link's serial port, t
 
 2. Start `iof-server` with the flag `e2e-flag` created and set off for every device, as `start_server` in `scripts/end-to-end-lib.sh` does, and give the Raspberry Pi its URL, for example with `ssh -R`.
 3. Flash `build-serial/zephyr/zephyr.elf` with OpenOCD, as `scripts/test-board.sh` does.
-4. Copy `connectors/serial-example` and `connectors/python-example` to the Raspberry Pi in that layout, since the connector imports `iof_connector` from the second. There, run the connector on the ST-Link's port. Started over `ssh`, give it `setsid -f` and `ssh -n`, or the session does not return:
+4. Copy `connectors/serial` and `connectors/tcp` to the Raspberry Pi in that layout, since the connector imports `iof_connector` from the second. There, run the connector on the ST-Link's port. Started over `ssh`, give it `setsid -f` and `ssh -n`, or the session does not return:
 
    ```sh
-   IOF_CONNECTOR_KEY=iof_connector_... connectors/serial-example/serial_connector.py \
+   IOF_CONNECTOR_KEY=iof_connector_... connectors/serial/serial_connector.py \
      --port /dev/ttyACM0 --baud 115200 --iof-url http://127.0.0.1:8080 \
      --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 --max-payload-bytes 512
    ```

@@ -36,7 +36,7 @@ repository() {
 }
 
 all='gpg --batch --quiet --import key=KEY
-leshan mvn --batch-mode --no-transfer-progress --settings settings.xml -P release -Dmaven.test.skip=true deploy'
+lwm2m-leshan mvn --batch-mode --no-transfer-progress --settings settings.xml -P release -Dmaven.test.skip=true deploy'
 
 # expect "<case>" "<exit>" "<calls>" "<text the output must hold, or empty>" <version> NAME=value...
 expect() {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs the Maven a connector's stock Maven wrapper pins, trying the download again
 # when it fails on the network, so one dropped download from Maven Central does not fail
-# the checks. connectors/leshan/mvnw stays the stock script, so it can be regenerated.
+# the checks. connectors/lwm2m-leshan/mvnw stays the stock script, so it can be regenerated.
 #
 #   scripts/fetch-maven.sh <dir>    <dir> holds mvnw and .mvn/wrapper/maven-wrapper.properties
 #

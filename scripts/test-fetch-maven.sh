@@ -54,7 +54,7 @@ refused="Connecting to repo.invalid... failed: Connection refused."
 run() {
   rm -rf "$work/connector" "$work/m2" "$work/calls" && mkdir -p "$work/connector/.mvn/wrapper"
   : >"$work/calls"
-  cp connectors/leshan/mvnw "$work/connector/"
+  cp connectors/lwm2m-leshan/mvnw "$work/connector/"
   printf 'distributionUrl=%s\ndistributionSha256Sum=%s\n' "$dist" "$good_sha" \
     >"$work/connector/.mvn/wrapper/maven-wrapper.properties"
   code=0

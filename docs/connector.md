@@ -2,7 +2,7 @@
 
 A connector carries IoF's two messages through the device server your devices already use: the flag set from IoF to a device, and the report from a device to IoF. This guide is for the integrator who writes one, for any device server and any device protocol, with no change to IoF. It covers the one call a connector makes, what to do with each answer, what the device side needs, and how to prove the connector with the conformance suite.
 
-"Connector interface" in the [protocol design](../design/protocol.md#connector-interface) defines the call, its answers and the rules a connector keeps; this guide says how to meet them. The [Leshan connector](../connectors/leshan/README.md) is a worked example for LwM2M. Each release publishes it to Maven Central, so an integrator who runs Leshan adds it to the build instead of building it:
+"Connector interface" in the [protocol design](../design/protocol.md#connector-interface) defines the call, its answers and the rules a connector keeps; this guide says how to meet them. The [Leshan connector](../connectors/lwm2m-leshan/README.md) is a worked example for LwM2M. Each release publishes it to Maven Central, so an integrator who runs Leshan adds it to the build instead of building it:
 
 ```xml
 <dependency>

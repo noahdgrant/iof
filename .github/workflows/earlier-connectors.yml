@@ -5,7 +5,7 @@ name: Earlier connectors
 # that changes what can break an earlier connector
 # (scripts/checks/earlier-connectors/paths); release.yml calls it before it releases. It
 # runs every step whenever it is called, and so needs no script of this commit's from the
-# tag it checks out, which may be older. Docker runs the MQTT example connector's broker.
+# tag it checks out, which may be older. Docker runs the MQTT connector's broker.
 
 on:
   workflow_call:

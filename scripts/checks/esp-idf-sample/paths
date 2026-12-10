@@ -2,7 +2,7 @@
 # check-paths file (scripts/checks/lib.sh).
 ^agent/(core|zcbor\.cmake)
 ^agent/ports/(chip|esp-idf/iof|freertos/(include|src)|serial)/
-^connectors/(python|serial)-example/
+^connectors/(serial|tcp)/
 ^protocol/
 ^scripts/(end-to-end-lib|test-check-esp-idf|test-esp-idf-sample)\.sh$
 ^server/

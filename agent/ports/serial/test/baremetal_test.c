@@ -13,7 +13,7 @@
 #include "iof/serial_frame.h"
 #include "serial.h"
 
-/* The frame types of connectors/serial-example/README.md. */
+/* The frame types of connectors/serial/README.md. */
 enum { HELLO = 0x01, CHECKIN = 0x02, REPORT = 0x03, ACK = 0x81, SET = 0x82, REFUSED = 0x83 };
 
 #define PERIOD_S 10u

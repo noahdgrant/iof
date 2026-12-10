@@ -1,5 +1,5 @@
 /* The sample's link to IoF: the serial protocol of the custom protocol example
- * (connectors/serial-example/README.md), polled from one loop. It frames with
+ * (connectors/serial/README.md), polled from one loop. It frames with
  * agent/ports/serial and does no I/O of its own: the program gives it a way to write
  * the port, hands it what it reads and polls it.
  *

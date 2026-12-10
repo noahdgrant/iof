@@ -1,6 +1,6 @@
 # Serial example transport
 
-An agent transport that carries flag sets and reports over a UART, with framing and a checksum, for a device that has no IP (IOF-83, IOF-146), on Zephyr, on FreeRTOS, with no operating system and in Rust. It is the agent half of the worked example in the [custom protocol guide](../../../docs/custom-protocol.md); the frames, and the connector on the other end of the link, are in the [serial example connector](../../../connectors/serial-example/README.md).
+An agent transport that carries flag sets and reports over a UART, with framing and a checksum, for a device that has no IP (IOF-83, IOF-146), on Zephyr, on FreeRTOS, with no operating system and in Rust. It is the agent half of the worked example in the [custom protocol guide](../../../docs/custom-protocol.md); the frames, and the connector on the other end of the link, are in the [serial connector](../../../connectors/serial/README.md).
 
 It changes nothing in the agent core: it calls the core as [the core's header](../../core/include/iof/core.h) says, and is built into the application beside the core and the operating system's package or port, not into them.
 

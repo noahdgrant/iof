@@ -1,0 +1,4 @@
+^connectors/lwm2m-leshan/
+^scripts/(test-)?fetch-maven\.sh$
+^scripts/prefetch-maven\.sh$
+^scripts/test-maven-retry\.sh$

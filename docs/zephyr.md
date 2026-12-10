@@ -129,7 +129,7 @@ The LwM2M transport, in [`iof/lwm2m.h`](../agent/ports/zephyr/include/iof/lwm2m.
 
 The transport works with a client built for LwM2M 1.0 or 1.1. On 1.1 it sends reports by Send; on 1.0 the server observes the report resource, and the reports go as notifications. The agent checks each flag set on the system work queue, so give that queue's stack room for a signature check.
 
-On the server side, the integrator attaches IoF's [Leshan connector](../connectors/leshan/README.md), configured with your object ID, or writes a connector with the [connector guide](connector.md).
+On the server side, the integrator attaches IoF's [Leshan connector](../connectors/lwm2m-leshan/README.md), configured with your object ID, or writes a connector with the [connector guide](connector.md).
 
 ## 6. Or connect it over BLE
 
@@ -141,7 +141,7 @@ A device with no IP connection reaches IoF through a gateway in radio range. The
 
 The transport serves one gateway at a time. Set `CONFIG_IOF_BLE_REQUIRE_ENCRYPTION=y` to make a gateway pair and bond with the device before it can use the service; without it, anyone in radio range can write the service's Control characteristic, which counts as server contact. The flag sets themselves are signed either way.
 
-On the gateway side, the integrator runs the [BLE gateway](../connectors/ble-gateway-example/README.md) on a Linux computer with BlueZ, or the [Zephyr gateway](../connectors/ble-gateway-example/zephyr-radio/README.md) with the same program on a host.
+On the gateway side, the integrator runs the [BLE gateway](../connectors/ble-gateway/README.md) on a Linux computer with BlueZ, or the [Zephyr gateway](../connectors/ble-gateway/zephyr-radio/README.md) with the same program on a host.
 
 ## 7. Or connect it over MQTT
 
@@ -151,4 +151,4 @@ A fleet whose devices already speak MQTT reaches IoF through its own broker. The
 - passes every event of its client's callback to `iof_mqtt_event`, and skips each one for which it returns true;
 - calls `iof_mqtt_check_in` when its own policy says, such as after `iof_app_report_ready` and at intervals. A flag change reaches the device only after a check-in, so the interval is the same trade of data against delay as the LwM2M update period.
 
-On the server side, the integrator runs a connector such as the [MQTT example](../connectors/mqtt-example/README.md), whose README gives the topics. The device of the MQTT end-to-end test, [`tests/end-to-end/mqtt-device`](../tests/end-to-end/mqtt-device), is a complete application.
+On the server side, the integrator runs a connector such as the [MQTT connector](../connectors/mqtt/README.md), whose README gives the topics. The device of the MQTT end-to-end test, [`tests/end-to-end/mqtt-device`](../tests/end-to-end/mqtt-device), is a complete application.

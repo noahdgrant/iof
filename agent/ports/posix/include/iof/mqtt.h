@@ -2,7 +2,7 @@
  * IOF-62, IOF-138). It uses the application's own MQTT client, whatever library that
  * is, and runs no network code of its own: the application hands it a function that
  * publishes, and passes it what its client receives and acknowledges. The topics are
- * those of the MQTT example connector (connectors/mqtt-example/README.md, "The topics"),
+ * those of the MQTT connector (connectors/mqtt/README.md, "The topics"),
  * under a root the firmware developer names. IoF sets no default topic.
  *
  * The application subscribes its client, at QoS 1, to iof_mqtt_flag_set_topic and

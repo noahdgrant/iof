@@ -77,8 +77,8 @@ fail() { echo "test-board-mqtt: $1" >&2; exit 1; }
 (cd server && cargo build --locked --quiet --bins)
 iof_server=server/target/debug/iof-server
 iof=server/target/debug/iof
-(cd connectors/mqtt-example && cargo build --locked --quiet --bin iof-mqtt-connector)
-connector=connectors/mqtt-example/target/debug/iof-mqtt-connector
+(cd connectors/mqtt && cargo build --locked --quiet --bin iof-mqtt-connector)
+connector=connectors/mqtt/target/debug/iof-mqtt-connector
 for version in "${versions[@]}"; do
   extra=()
   [ "$version" = 3.1.1 ] || extra=(-DEXTRA_CONF_FILE=overlay-5.conf)

@@ -1,6 +1,6 @@
 # A bare metal firmware that turns an LED on from a flag
 
-Firmware with no operating system for the STM32L476 Discovery kit that you can copy: it starts the IoF agent, checks in over the board's serial port through the [serial example connector](../../../connectors/serial-example/README.md), and lights the green LED (LD5) while the flag `green-led` is on (IOF-146, IOF-148, IOF-150). Follow the steps and you turn the LED on with `iof`.
+Firmware with no operating system for the STM32L476 Discovery kit that you can copy: it starts the IoF agent, checks in over the board's serial port through the [serial connector](../../../connectors/serial/README.md), and lights the green LED (LD5) while the flag `green-led` is on (IOF-146, IOF-148, IOF-150). Follow the steps and you turn the LED on with `iof`.
 
 ```mermaid
 flowchart LR
@@ -91,7 +91,7 @@ Give it a connector key of its own, and the ST-Link's serial port, usually `/dev
 ```sh
 export IOF_CONNECTOR_KEY="$(iof key new serial connector |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
-connectors/serial-example/serial_connector.py --port /dev/ttyACM0 --baud 115200 \
+connectors/serial/serial_connector.py --port /dev/ttyACM0 --baud 115200 \
   --iof-url "$IOF_SERVER" --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 \
   --max-payload-bytes 512 2>~/iof-try/connector.log &
 ```
@@ -134,4 +134,4 @@ Turn it off again with `iof flag set green-led off`, and the LED goes out. When 
 - Keep your own public key, and keep the signing key out of the firmware.
 - The chip struct is for this chip. Fill in `struct iof_chip` for yours.
 - The sizes, the limit on time without server contact and the check-in period are this example's choices, in [`CMakeLists.txt`](CMakeLists.txt) and `src/main.c`. Choose yours; the watchdog's period must be longer than your longest pass of the main loop.
-- The serial link has no device authentication and no encryption, as the [serial example connector](../../../connectors/serial-example/README.md) says.
+- The serial link has no device authentication and no encryption, as the [serial connector](../../../connectors/serial/README.md) says.

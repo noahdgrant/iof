@@ -1,5 +1,5 @@
 /* The sample's link to IoF: the serial protocol of the custom protocol example
- * (connectors/serial-example/README.md) over a file descriptor, such as a NuttX serial
+ * (connectors/serial/README.md) over a file descriptor, such as a NuttX serial
  * device the firmware has opened and set to raw bytes. It frames with
  * agent/ports/serial and uses only POSIX, so it knows no board.
  *

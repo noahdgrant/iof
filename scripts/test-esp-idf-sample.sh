@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the ESP-IDF sample (samples/esp-idf/serial; IOF-61, IOF-146) and runs it on QEMU
-# for the ESP32, with no board, against iof-server and the serial example connector, which
+# for the ESP32, with no board, against iof-server and the serial connector, which
 # reads the link's UART as a pseudo terminal.
 #
 # Two builds, each with the public half of IoF's test key:
@@ -137,7 +137,7 @@ start() {
   local tty
   tty="$(sed -n "s|^char device redirected to \(/dev/pts/[0-9]*\) (label serial$uart)\$|\1|p" \
     "$run/qemu.log")"
-  IOF_CONNECTOR_KEY="$connector_key" python3 connectors/serial-example/serial_connector.py \
+  IOF_CONNECTOR_KEY="$connector_key" python3 connectors/serial/serial_connector.py \
     --port "$tty" --baud 115200 --iof-url "$IOF_SERVER" --retry-ms 100 \
     --retry-max-ms 1000 --timeout-ms 5000 --max-payload-bytes 512 >"$run/connector.log" 2>&1 &
   pids+=($!)
