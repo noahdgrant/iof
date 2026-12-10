@@ -6,6 +6,7 @@ set -euo pipefail
   cd server
   cargo fmt --all --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
+  # scripts/checks/postgres/run runs this same cargo test, so it builds nothing again.
   cargo test --workspace --locked
   # The example plugin and the one the tests drive are a workspace of their own, built for
   # WebAssembly. The tests above build them.

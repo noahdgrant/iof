@@ -1,6 +1,6 @@
 # The PostgreSQL part
 
-Run it alone: `scripts/check.sh postgres`. [What holds for every part](../../../docs/agents/how-to-run.md#run-the-check-parts).
+Run it alone: `scripts/check.sh postgres`. [What holds for every part](../../../docs/agents/how-to-run.md#run-the-check-parts). It runs the same `cargo test` as the server part, so after that part it compiles nothing again.
 
 ## Needs
 

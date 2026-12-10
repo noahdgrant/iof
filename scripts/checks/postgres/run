@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The tests of the server, the `iof` tool and the client crate against PostgreSQL, the
-# tests of several server copies among them. It starts PostgreSQL in Docker and removes it
-# after, unless IOF_TEST_POSTGRES names a server to use. CI runs it in the PostgreSQL job in
-# .github/workflows/check.yml, and the Check job does not run this part. Anywhere else in
-# CI, no Docker fails.
+# The tests of the server workspace against PostgreSQL: those of the server, the `iof` tool
+# and the client crate, the tests of several server copies among them. It starts PostgreSQL
+# in Docker and removes it after, unless IOF_TEST_POSTGRES names a server to use. CI runs it
+# in the PostgreSQL job in .github/workflows/check.yml, and the Check job does not run this
+# part. Anywhere else in CI, no Docker fails.
 set -euo pipefail
 if [ -z "${IOF_TEST_POSTGRES:-}" ]; then
   if ! docker info >/dev/null 2>&1; then
@@ -37,7 +37,11 @@ if [ -d /dev/shm ] && [ -w /dev/shm ]; then
   export TMPDIR
   trap 'rm -rf "$TMPDIR"; [ -z "${container:-}" ] || docker rm -f "$container" >/dev/null' EXIT
 fi
+# The same cargo test as scripts/checks/server/run's, with the same selection and flags, so
+# after that part cargo finds every test binary built and compiles nothing again: choosing
+# packages with -p or --exclude can resolve other features for shared crates and build them
+# all again. The workspace's tests that use no database run again too.
 (
   cd server
-  cargo test --locked -p iof-server -p iof-client -p iof-cli
+  cargo test --workspace --locked
 )
