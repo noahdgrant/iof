@@ -31,7 +31,7 @@ class ConformanceTest {
     }
 
     @Test
-    void passesTheConformanceSuite(@TempDir Path logs) throws Exception {
+    void passesTheConformanceSuite(@TempDir Path logs, @TempDir Path stores) throws Exception {
         String server = System.getenv("IOF_CONFORMANCE_SERVER_PROGRAM");
         if (server == null) {
             server = build("../../server", "iof-server");
@@ -59,7 +59,8 @@ class ConformanceTest {
                         "-Xloggc:" + logs.resolve("gc-%p.log"),
                         "-cp",
                         System.getProperty("java.class.path"),
-                        Adapter.class.getName())
+                        Adapter.class.getName(),
+                        stores.toString())
                 .redirectError(ProcessBuilder.Redirect.INHERIT)
                 .start();
 

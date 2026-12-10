@@ -34,7 +34,8 @@ with socket.socket() as unused:
     unused.bind(('127.0.0.1', 0))
     closed = unused.getsockname()[1]
 good = hashlib.sha256(b'tool').hexdigest()
-work = pathlib.Path(tempfile.mkdtemp())
+temporary = tempfile.TemporaryDirectory()  # removed when this program ends, however it ends
+work = pathlib.Path(temporary.name)
 failures = []
 
 def case(name, path, code, requests, content, sha=good, port=server.server_port, said=''):
