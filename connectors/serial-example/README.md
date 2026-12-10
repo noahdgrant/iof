@@ -57,11 +57,11 @@ The latest port that said HELLO for a device gets that device's sets. A set that
 
 ## Conformance
 
-`adapter.py` is the adapter the [conformance suite](../conformance/README.md) drives. It runs the connector and simulates each device as the other end of a pseudo terminal pair. The suite's own tests run it against an unchanged `iof-server`. To run the suite against it yourself, build the suite and the server as the suite's README says under "Run it", then from `connectors/conformance`:
+`adapter.py` is the adapter the [conformance suite](../../tests/conformance/README.md) drives. It runs the connector and simulates each device as the other end of a pseudo terminal pair. The suite's own tests run it against an unchanged `iof-server`. To run the suite against it yourself, build the suite and the server as the suite's README says under "Run it", then from `tests/conformance`:
 
 ```sh
 cargo build --release
-target/release/iof-conformance connector check path/to/iof-server -- ../serial-example/adapter.py
+target/release/iof-conformance connector check path/to/iof-server -- ../../connectors/serial-example/adapter.py
 ```
 
 `python3 -m unittest` in this directory tests the framing and the connector against a fake IoF. `scripts/test-end-to-end-serial.sh` runs the agent's transport against it on `native_sim`.

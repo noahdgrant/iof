@@ -1,6 +1,6 @@
 # Phone gateway library
 
-A Java library that makes an Android app an IoF gateway for devices that reach IoF over Bluetooth Low Energy (IOF-144). The app is then the connector too: it connects to a device in range, carries the device's report to IoF and IoF's flag set to the device, and passes the [conformance suite](../conformance/README.md) against an unchanged server (IOF-82). "The phone" in the [BLE design](../../design/ble/v1.1.md) says how it behaves.
+A Java library that makes an Android app an IoF gateway for devices that reach IoF over Bluetooth Low Energy (IOF-144). The app is then the connector too: it connects to a device in range, carries the device's report to IoF and IoF's flag set to the device, and passes the [conformance suite](../../tests/conformance/README.md) against an unchanged server (IOF-82). "The phone" in the [BLE design](../../design/ble/v1.1.md) says how it behaves.
 
 A phone is often near a device where it has no network. The library holds the device's report until the phone can reach IoF, and the flag set IoF answers with until the device is in range again, across restarts of the app.
 

@@ -28,4 +28,4 @@ A change to the `iof` command, the operator API, the agent or the conformance su
 
 - [`scripts/check-skills.py`](../scripts/check-skills.py), in the docs part, checks each skill's format, and that `iof-firmware` names only calls the agent's headers declare and settings its Kconfig defines, and every setting that has no default.
 - `server/iof-cli/tests/skills.rs`, in the server part, runs every `iof` command in a skill through the command's own parser, and checks every field `iof-operator` reads is in the operator API's OpenAPI document.
-- `integrator_skill_command_passes` in `connectors/conformance/tests/suite.rs`, in the conformance part, runs the suite with the command `iof-integrator` gives, against the suite's stub connector.
+- `integrator_skill_command_passes` in `tests/conformance/tests/suite.rs`, in the conformance part, runs the suite with the command `iof-integrator` gives, against the suite's stub connector.

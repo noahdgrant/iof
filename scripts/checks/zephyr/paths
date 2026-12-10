@@ -1,6 +1,5 @@
 ^agent/
 ^connectors/ble-gateway-example/zephyr-radio/
-^gateways/zephyr/
 ^protocol/
 ^samples/baremetal/
 ^samples/freertos/

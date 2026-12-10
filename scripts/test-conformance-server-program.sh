@@ -17,6 +17,8 @@ chmod +x "$work/iof-server"
 
 for entry in "${conformance_workspaces[@]}"; do
   read -r dir needs args <<<"$entry"
+  # Its directory now; the others it names are earlier releases'.
+  dir=${dir%%|*}
   if [ "$needs" = docker ] && ! docker info >/dev/null 2>&1; then
     echo "$dir not checked: Docker is not running"
     continue

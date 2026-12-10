@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit;
 import org.json.JSONObject;
 
 /**
- * The adapter the connector conformance suite drives (connectors/conformance/README.md): the phone's
+ * The adapter the connector conformance suite drives (tests/conformance/README.md): the phone's
  * gateway against emulated devices, each speaking the IoF GATT service's chunks and opcodes.
  *
  * <p>Its argument is the directory to keep the gateway's store under. Whoever starts the suite

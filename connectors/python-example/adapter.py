@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The adapter the connector conformance suite drives (connectors/conformance/README.md).
+"""The adapter the connector conformance suite drives (tests/conformance/README.md).
 
 It runs the device server and connector from iof_connector.py on a free local port, and
 simulates each device as a TCP client speaking the line protocol in README.md.

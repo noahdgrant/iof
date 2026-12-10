@@ -36,7 +36,7 @@ published() {
 
 # Each package with the directory of its Cargo workspace, dependencies first. Each
 # directory's rust-toolchain.toml picks the toolchain, so cargo runs from there.
-for entry in server:iof-protocol server:iof-mcp server:iof-plugin server:iof-server server:iof-client server:iof-cli connectors/conformance:iof-conformance \
+for entry in server:iof-protocol server:iof-mcp server:iof-plugin server:iof-server server:iof-client server:iof-cli tests/conformance:iof-conformance \
   agent/rust:iof-agent-sys agent/rust:iof-agent; do
   directory="${entry%%:*}"
   name="${entry#*:}"

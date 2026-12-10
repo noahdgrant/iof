@@ -5,7 +5,7 @@
 # it, and always in CI, where the Check job installs it.
 set -euo pipefail
 (
-  cd connectors/ble-gateway
+  cd connectors/ble-gateway-example
   cargo fmt --check
   cargo clippy --all-targets --locked -- -D warnings
   cargo test --locked
@@ -14,7 +14,7 @@ set -euo pipefail
     cargo clippy --all-targets --locked --features bluez -- -D warnings
     cargo deny --locked --config ../../server/deny.toml --all-features check licenses
   elif [ -n "${CI:-}" ]; then
-    echo "libdbus is not installed, so CI would not build the BLE gateway's BlueZ radio (see scripts/checks/ble-gateway/run)" >&2
+    echo "libdbus is not installed, so CI would not build the BLE gateway's BlueZ radio (see scripts/checks/ble-gateway-example/run)" >&2
     exit 1
   else
     echo "BLE gateway's BlueZ radio not built: libdbus is not installed"

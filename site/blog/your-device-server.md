@@ -137,14 +137,14 @@ The [serial connector](../../connectors/serial-example/README.md) is Python with
 
 ## The conformance suite
 
-To test your connector, use the [conformance suite](../../connectors/conformance/README.md). It runs a real, unchanged `iof-server` and plays your devices through an **adapter**, a small program you ship with the connector. The two talk in JSON lines, so your connector can be in any language.
+To test your connector, use the [conformance suite](../../tests/conformance/README.md). It runs a real, unchanged `iof-server` and plays your devices through an **adapter**, a small program you ship with the connector. The two talk in JSON lines, so your connector can be in any language.
 
 The suite and the server are **not on crates.io yet**, so build both from a checkout, with a Rust toolchain. From the top of the repository:
 
 ```sh
 (cd server && cargo build --release -p iof-server)
-(cd connectors/conformance && cargo build --release)
-connectors/conformance/target/release/iof-conformance connector check \
+(cd tests/conformance && cargo build --release)
+tests/conformance/target/release/iof-conformance connector check \
     server/target/release/iof-server -- path/to/your-adapter
 ```
 

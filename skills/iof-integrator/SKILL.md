@@ -29,10 +29,10 @@ A first connector most often breaks the guide's rules on the messages, in [how i
 
 ## 4. Prove it
 
-Write the adapter the [conformance suite](../../connectors/conformance/README.md#the-adapter) drives the connector through, then run the suite against an unchanged `iof-server`, as [step 5 of the guide](../../docs/connector.md#5-prove-it-with-the-conformance-suite) installs them:
+Write the adapter the [conformance suite](../../tests/conformance/README.md#the-adapter) drives the connector through, then run the suite against an unchanged `iof-server`, as [step 5 of the guide](../../docs/connector.md#5-prove-it-with-the-conformance-suite) installs them:
 
 ```sh
 iof-conformance connector check "$(command -v iof-server)" -- path/to/your-adapter
 ```
 
-The [suite's README](../../connectors/conformance/README.md) says what each check tests and what its exit status means. Fix the connector, not the adapter, when a check fails for one of the guide's rules. Add the run to the connector's own tests, as the MQTT example's do.
+The [suite's README](../../tests/conformance/README.md) says what each check tests and what its exit status means. Fix the connector, not the adapter, when a check fails for one of the guide's rules. Add the run to the connector's own tests, as the MQTT example's do.

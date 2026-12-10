@@ -1,4 +1,4 @@
-//! The adapter the connector conformance suite drives (connectors/conformance/README.md).
+//! The adapter the connector conformance suite drives (tests/conformance/README.md).
 //! It runs the gateway in this process against simulated devices, each speaking the IoF GATT
 //! service's chunks and opcodes in memory.
 

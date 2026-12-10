@@ -2,8 +2,8 @@
  * scans for the IoF service, connects to one device at a time, reads its ID, subscribes to
  * its reports, and relays between the radio and a host over the UART the devicetree chosen
  * node `iof,gateway-uart` names, in the frames the design lists. The host program
- * (connectors/ble-gateway, given --board-file) holds the connector key and calls IoF; this
- * board only relays bytes it cannot read.
+ * (connectors/ble-gateway-example, given --board-file) holds the connector key and calls
+ * IoF; this board only relays bytes it cannot read.
  *
  * A host frame that writes to the device is answered with Done once the device has taken
  * the write, or Failed, so the host sends one write at a time. */

@@ -1,4 +1,4 @@
-//! The adapter the connector conformance suite drives (connectors/conformance/README.md).
+//! The adapter the connector conformance suite drives (tests/conformance/README.md).
 //! It runs the connector in this process against the broker it is given, and simulates
 //! each device as an MQTT client of that broker.
 

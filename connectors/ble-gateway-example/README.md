@@ -7,7 +7,7 @@ The program reaches the radio in one of three ways:
 | Radio | Option | What it is |
 |---|---|---|
 | BlueZ | `--bluez` | This computer's Bluetooth adapter, through BlueZ over D-Bus. Needs a build with `--features bluez`, which links libdbus, and `bluetoothd` running |
-| A Zephyr board over TCP | `--board-tcp HOST:PORT` | The [Zephyr gateway](../../gateways/zephyr/README.md)'s frames over a socket, as the end-to-end test and a board behind a serial-to-TCP bridge use them |
+| A Zephyr board over TCP | `--board-tcp HOST:PORT` | The [Zephyr gateway](zephyr-radio/README.md)'s frames over a socket, as the end-to-end test and a board behind a serial-to-TCP bridge use them |
 | A Zephyr board over a serial device | `--board-file PATH` | The same frames over a UART. Set the device raw, at the board's speed, first: the gateway does not |
 
 A phone is the third kind of gateway in the design, with [its own library](../phone/README.md).
@@ -47,6 +47,6 @@ It keeps nothing between connections. The device holds its report until the gate
 cargo test
 ```
 
-The tests run the [conformance suite](../conformance/README.md) against the gateway through `iof-ble-adapter`, whose devices are simulated GATT servers that speak the service's chunks and opcodes in memory (IOF-82); they build `iof-server` from [`server/`](../../server) and run the suite against it, or against the server `IOF_CONFORMANCE_SERVER_PROGRAM` names. They also run the gateway against a stub of IoF's check-in call for each way a contact ends, and the board's frames against a board played by the test. [`scripts/test-ble-end-to-end.sh`](../../scripts/test-ble-end-to-end.sh) runs the agent on `native_sim`, this gateway and the real server together, with a simulated board where the radio would be. [`scripts/test-ble-radio.sh`](../../scripts/test-ble-radio.sh) runs the agent's GATT service and the Zephyr gateway on Zephyr's BLE simulation, with this gateway on the board's UART.
+The tests run the [conformance suite](../../tests/conformance/README.md) against the gateway through `iof-ble-adapter`, whose devices are simulated GATT servers that speak the service's chunks and opcodes in memory (IOF-82); they build `iof-server` from [`server/`](../../server) and run the suite against it, or against the server `IOF_CONFORMANCE_SERVER_PROGRAM` names. They also run the gateway against a stub of IoF's check-in call for each way a contact ends, and the board's frames against a board played by the test. [`scripts/test-ble-end-to-end.sh`](../../scripts/test-ble-end-to-end.sh) runs the agent on `native_sim`, this gateway and the real server together, with a simulated board where the radio would be. [`scripts/test-ble-radio.sh`](../../scripts/test-ble-radio.sh) runs the agent's GATT service and the Zephyr gateway on Zephyr's BLE simulation, with this gateway on the board's UART.
 
 The BlueZ radio, `src/bluez.rs`, builds and lints in CI and runs on hardware only: neither CI nor a development machine has a Bluetooth adapter to give it.

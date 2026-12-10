@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # The BLE radio test (IOF-142, IOF-143, IOF-83; BLE design 1, Validation): the agent with its
 # GATT service (agent/ports/zephyr/src/ble.c, tests/end-to-end/ble-radio-device) and the Zephyr
-# gateway (gateways/zephyr) on Zephyr's BLE simulation, `nrf52_bsim`, over BabbleSim's
-# simulated radio, with the gateway program (connectors/ble-gateway) on the gateway board's
-# UART, which BabbleSim gives as a pseudo-terminal, and the real iof-server. What it does not
-# run is the BlueZ radio, which needs an adapter.
+# gateway (connectors/ble-gateway-example/zephyr-radio) on Zephyr's BLE simulation,
+# `nrf52_bsim`, over BabbleSim's simulated radio, with the gateway program
+# (connectors/ble-gateway-example) on the gateway board's UART, which BabbleSim gives as a
+# pseudo-terminal, and the real iof-server. What it does not run is the BlueZ radio, which
+# needs an adapter.
 #
 # An operator sets the flag e2e-flag off for every device, then the device starts on an
 # empty store, is found by the gateway, takes that set and reports it. Once IoF holds that
@@ -48,9 +49,9 @@ e2e_dirs ble-radio
 (cd server && cargo build --locked --quiet --bins)
 iof_server=$PWD/server/target/debug/iof-server
 iof=$PWD/server/target/debug/iof
-(cd connectors/ble-gateway && cargo build --locked --quiet --bin iof-ble-gateway)
-gateway=$PWD/connectors/ble-gateway/target/debug/iof-ble-gateway
-for app in "device tests/end-to-end/ble-radio-device" "gateway gateways/zephyr"; do
+(cd connectors/ble-gateway-example && cargo build --locked --quiet --bin iof-ble-gateway)
+gateway=$PWD/connectors/ble-gateway-example/target/debug/iof-ble-gateway
+for app in "device tests/end-to-end/ble-radio-device" "gateway connectors/ble-gateway-example/zephyr-radio"; do
   set -- $app
   cmake -GNinja -S "$2" -B "$builds/$1" -DBOARD=nrf52_bsim >"$builds/$1-build.log" 2>&1 &&
     cmake --build "$builds/$1" >>"$builds/$1-build.log" 2>&1 ||

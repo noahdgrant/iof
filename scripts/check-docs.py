@@ -67,7 +67,7 @@ for row in table.group(1).splitlines() if table else []:
 
 # A design has one approved version, so the one it replaces says it is superseded. These
 # add to an earlier version instead of replacing it, which stays approved beside them.
-ADDITIONS = {'design/agent/v1.7.md', 'design/ble/v1.2.md', 'design/mqtt/v1.1.md',
+ADDITIONS = {'design/agent/v1.7.md', 'design/ble/v1.3.md', 'design/mqtt/v1.1.md',
              'design/rust/v1.1.md', 'design/rust/v1.2.md', 'design/rust/v1.3.md'}
 for folder in sorted(root.glob('design/*')):
     approved = sorted(version.name for version in folder.glob('v*.md')

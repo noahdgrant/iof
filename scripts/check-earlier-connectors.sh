@@ -41,12 +41,20 @@ trap 'rm -rf "$work"' EXIT
 export CARGO_TARGET_DIR="$work/target"
 
 # release <tag> <tree>: unpacks the tag into the tree and runs its workspaces' tests
-# against the current server. Fails when any step fails, including a missing workspace.
+# against the current server, each from the first of its directories the tree has. Fails
+# when any step fails, including a missing workspace.
 release() {
   git archive "$1" | tar -x -C "$2" || return 1
-  local entry dir needs args
+  local entry dirs dir place needs args
   for entry in "${conformance_workspaces[@]}"; do
-    read -r dir needs args <<<"$entry"
+    read -r dirs needs args <<<"$entry"
+    dir=${dirs%%|*}
+    for place in ${dirs//|/ }; do
+      if [ -d "$2/$place" ]; then
+        dir=$place
+        break
+      fi
+    done
     if [ "$needs" = docker ] && [ -z "$docker" ]; then
       echo "$dir not run: Docker is not running"
       continue

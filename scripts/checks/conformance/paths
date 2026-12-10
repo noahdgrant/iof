@@ -1,8 +1,6 @@
 # The suite's tests build iof-server and run the Python example connectors. The eval of
 # the integrator's skill runs the suite as the skill says.
 ^connectors/(python|serial)-example/
-^connectors/conformance/
-^connectors/conformance/README\.md$
 ^protocol/
 ^server/
 ^skills/iof-integrator/

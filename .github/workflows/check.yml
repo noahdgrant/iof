@@ -345,8 +345,8 @@ jobs:
         run: |
           {
             echo "tools=e2e-build-${{ matrix.scenario }}-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/zephyr-workspace.sh', '**/rust-toolchain.toml', 'scripts/test-end-to-end*.sh', 'scripts/test-ble-*.sh', 'scripts/end-to-end-lib.sh') }}"
-            echo "locks=${{ hashFiles('server/Cargo.lock', 'connectors/ble-gateway/Cargo.lock', 'connectors/mqtt-example/Cargo.lock') }}"
-            echo "sources=${{ hashFiles('agent/**', 'connectors/**', 'gateways/**', 'protocol/**', 'server/**', 'tests/end-to-end/**', 'zephyr/**') }}"
+            echo "locks=${{ hashFiles('server/Cargo.lock', 'connectors/ble-gateway-example/Cargo.lock', 'connectors/mqtt-example/Cargo.lock') }}"
+            echo "sources=${{ hashFiles('agent/**', 'connectors/**', 'protocol/**', 'server/**', 'tests/end-to-end/**', 'zephyr/**') }}"
           } >>"$GITHUB_OUTPUT"
       - name: Restore the builds
         id: build-cache
@@ -356,7 +356,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             server/target
-            connectors/ble-gateway/target
+            connectors/ble-gateway-example/target
             connectors/mqtt-example/target
             build/end-to-end
             build/end-to-end-cache
@@ -442,7 +442,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             server/target
-            connectors/ble-gateway/target
+            connectors/ble-gateway-example/target
             connectors/mqtt-example/target
             build/end-to-end
             build/end-to-end-cache

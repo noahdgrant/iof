@@ -4,9 +4,11 @@
 # release's against the current server (IOF-110), and
 # scripts/test-conformance-server-program.sh checks that their tests use the iof-server
 # IOF_CONFORMANCE_SERVER_PROGRAM names. Each entry is the workspace's directory, `docker`
-# when its run needs Docker or `-`, then the arguments after `cargo test --locked`.
+# when its run needs Docker or `-`, then the arguments after `cargo test --locked`. A
+# workspace that has moved names its directory, then each it had in earlier releases,
+# separated by `|`: a release's tree is run from the first of them it has.
 # shellcheck disable=SC2034 # used by the scripts that source it
 conformance_workspaces=(
-  "connectors/conformance -"
+  "tests/conformance|connectors/conformance -"
   "connectors/mqtt-example docker --test conformance -- --ignored"
 )

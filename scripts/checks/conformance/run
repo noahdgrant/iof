@@ -5,7 +5,7 @@
 # which need python3.
 set -euo pipefail
 (
-  cd connectors/conformance
+  cd tests/conformance
   cargo fmt --check
   cargo clippy --all-targets --locked -- -D warnings
   cargo test --locked

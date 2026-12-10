@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The adapter the connector conformance suite drives (connectors/conformance/README.md).
+"""The adapter the connector conformance suite drives (tests/conformance/README.md).
 
 It runs the connector from serial_connector.py and simulates each device as the other end
 of a pty pair, speaking the frames README.md defines.
