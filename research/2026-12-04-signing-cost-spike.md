@@ -4,7 +4,7 @@
 
 Date: 2026-12-04. Gives firmware developers the figures to set their flash and RAM budgets (IOF-51, IOF-52), and gives a real board's figures to set beside the emulated board's in the release notes (IOF-100); the release notes themselves are unchanged. Design: [protocol design 1.1](../design/protocol/v1.1.md), whose flag set is a COSE_Sign1 message signed with ECDSA P-256 (ESP256).
 
-Code: the timing application [`tests/signing-time`](../tests/signing-time/), run on the board by [`scripts/measure-board-signing.sh`](../scripts/measure-board-signing.sh), and the size measurement [`spikes/set-size/run.sh`](../spikes/set-size/run.sh).
+Code: the timing application [`tests/signing-time`](../tests/signing-time/), run on the board by [`scripts/measure-board-signing.sh`](../scripts/measure-board-signing.sh), and the size measurement [`research/spikes/set-size/run.sh`](spikes/set-size/run.sh).
 
 ## Question
 
@@ -72,7 +72,7 @@ With p256-m the device passed the end-to-end happy path on the board on LwM2M 1.
 
 ## Flag set and report sizes
 
-Measured with `spikes/set-size/run.sh`. Every flag name is 20 characters, the device ID is 36 (a UUID), and the set number needs 4 bytes. The set lists every flag on, with no killed flags; in the third column each flag also carries one version range, `[1.0.0, open]`. The full report is the one a device sends on its first start, with firmware version `1.2.3` and hardware revision `rev-b`: every declared flag, and every flag's state. The last column is the report after the device takes the set with the ranges: each flag's new state.
+Measured with `research/spikes/set-size/run.sh`. Every flag name is 20 characters, the device ID is 36 (a UUID), and the set number needs 4 bytes. The set lists every flag on, with no killed flags; in the third column each flag also carries one version range, `[1.0.0, open]`. The full report is the one a device sends on its first start, with firmware version `1.2.3` and hardware revision `rev-b`: every declared flag, and every flag's state. The last column is the report after the device takes the set with the ranges: each flag's new state.
 
 | Flags | Signed set | Signed set, a version range on each flag | Full report | Report after the set |
 |---|---|---|---|---|
