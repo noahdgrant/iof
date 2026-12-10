@@ -1,4 +1,4 @@
-# The zcbor the core decodes messages with (design: agent v1), for every build of the core
+# The zcbor the core decodes messages with (design/agent.md), for every build of the core
 # outside Zephyr: agent/CMakeLists.txt includes this file, so every such build uses the one
 # release pinned here. The Zephyr package takes Zephyr's own copy.
 # Defines the library zcbor.

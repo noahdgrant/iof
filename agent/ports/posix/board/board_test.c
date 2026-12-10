@@ -1,5 +1,5 @@
 /* The agent on the POSIX port, driven by scripts/test-board-linux.sh on a real Linux
- * board (design: posix v1; IOF-25, IOF-26, IOF-153, IOF-154). Not part of ctest.
+ * board (design/posix.md; IOF-25, IOF-26, IOF-153, IOF-154). Not part of ctest.
  *
  *   board_test <state dir> <retained file> <crash|power-cut> hold [watchdog]
  *       Starts the agent, takes a flag set that puts new-filter on trial, reads it as on,

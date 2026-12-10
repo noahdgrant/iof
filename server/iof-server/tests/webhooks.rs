@@ -1,5 +1,5 @@
 //! Webhooks: endpoints, the events they get, and the deliveries IoF sends them (IOF-216 to
-//! IOF-220, IOF-240). See `design/webhooks/v1.md`. Receivers listen on a local port, and
+//! IOF-220, IOF-240). See `design/webhooks.md`. Receivers listen on a local port, and
 //! the dispatcher reads a clock each test sets.
 
 #[path = "../../test-support/database.rs"]

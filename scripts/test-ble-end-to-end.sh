@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# The BLE end-to-end test (IOF-82, IOF-83; BLE design 1, Validation): the agent on
+# The BLE end-to-end test (IOF-82, IOF-83; design/ble.md, Validation): the agent on
 # native_sim with the BLE transport's rules (tests/end-to-end/ble-device), the BLE gateway
 # (connectors/ble-gateway-example) and iof-server. A simulated gateway board stands where
 # the radio would be: it speaks the frames of the Zephyr gateway to the gateway program over
 # a host socket. What no radio is in the loop for: the GATT service and the BlueZ and Zephyr radio
-# code, which BLE design 1 says run on hardware or in Zephyr's BLE simulation.
+# code, which design/ble.md says run on hardware or in Zephyr's BLE simulation.
 #
 # An operator sets the flag e2e-flag off for every device, then the device starts on an
 # empty store, reaches IoF through the gateway, takes that set and reports it. Once IoF holds

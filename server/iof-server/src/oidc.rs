@@ -1,5 +1,5 @@
 //! OIDC sign-in for people (IOF-163): the authorization code flow with PKCE, and the checks
-//! IoF makes on the ID token. See "Sign-in" in `design/ui/v1.md`.
+//! IoF makes on the ID token. See "Sign-in" in `design/ui.md`.
 //!
 //! The provider's discovery document and its keys are read at each sign-in, so a provider
 //! that rotates its keys needs nothing from the operator. Those reads change nothing, so a

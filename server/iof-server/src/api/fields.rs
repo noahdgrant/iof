@@ -1,5 +1,5 @@
 //! Custom fields on devices and flags, and groups defined by them (IOF-225, IOF-226,
-//! IOF-237, IOF-238, IOF-240). See `design/fields/v3.md`.
+//! IOF-237, IOF-238, IOF-240). See `design/fields/decisions/2026-12-10-fields-devices-report.md`.
 //!
 //! Which devices a field group holds is the database view `group_members`, so nothing here
 //! updates a membership: it follows the values.

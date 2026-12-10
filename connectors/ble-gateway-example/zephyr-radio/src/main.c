@@ -1,4 +1,4 @@
-/* The Zephyr gateway's radio (design: ble v1, "The gateways"). It is a GATT client: it
+/* The Zephyr gateway's radio (design/ble.md, "The gateways"). It is a GATT client: it
  * scans for the IoF service, connects to one device at a time, reads its ID, subscribes to
  * its reports, and relays between the radio and a host over the UART the devicetree chosen
  * node `iof,gateway-uart` names, in the frames the design lists. The host program

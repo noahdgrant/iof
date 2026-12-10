@@ -1,4 +1,4 @@
-/* The STM32L476 Discovery kit, the board of the hardware tests (agent design 1.5): the
+/* The STM32L476 Discovery kit, the board of the hardware tests (design/agent.md): the
  * flag store and the independent watchdog, as tests/end-to-end/device has them. */
 / {
 	chosen {

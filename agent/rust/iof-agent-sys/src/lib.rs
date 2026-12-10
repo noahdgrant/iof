@@ -1,5 +1,5 @@
 //! Raw bindings to the IoF agent core, the C functions of `agent/core/include/iof/`
-//! (design/rust/v1.1.md). The build script compiles the core with the target's C compiler,
+//! (design/rust-bindings.md). The build script compiles the core with the target's C compiler,
 //! under the firmware's flags and settings from the environment. `iof-agent` is the safe
 //! API over these.
 #![no_std]

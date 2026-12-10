@@ -1,4 +1,4 @@
-# libFuzzer targets for the parsers that read bytes from the network (design: agent v1,
+# libFuzzer targets for the parsers that read bytes from the network (design/agent.md,
 # Testing). agent/CMakeLists.txt builds them, and the core under the sanitizers, when
 # IOF_FUZZ is on; scripts/fuzz.sh runs them.
 # Only the fuzz build, with clang, has these.

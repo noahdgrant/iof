@@ -1,6 +1,6 @@
 # Feature flag systems and IoT / embedded / edge devices
 
-> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof/) and [designs](../design/) say what IoF does now.
+> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof.md) and [designs](../design/) say what IoF does now.
 
 Research date: 2026-11-18. Method: primary sources only (vendor docs, GitHub repos, RFCs, OASIS/OMA specs, regulator documents). Every claim carries a URL. Where only a secondary source was found, the claim is marked **[UNVERIFIED – secondary]**. Where a claim is my own inference, it is marked **[Reasoning]**.
 

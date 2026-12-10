@@ -1,6 +1,6 @@
 //! The routes for decision hooks, and what a flag's change does with their answers. Each
 //! route needs the admin role in the project, not limited to groups (IOF-221, IOF-240),
-//! and none of them is ever asked about. See `design/decision-hooks/v1.1.md`.
+//! and none of them is ever asked about. See `design/decision-hooks.md`.
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};

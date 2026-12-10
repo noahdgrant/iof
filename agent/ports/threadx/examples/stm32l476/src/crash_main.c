@@ -1,5 +1,5 @@
 /* The agent's crash and power-cut tests on ThreadX, on the STM32L476 Discovery kit
- * (IOF-25, IOF-26, IOF-27, IOF-147; design: platforms v1.2), the same tests as
+ * (IOF-25, IOF-26, IOF-27, IOF-147; design/platforms.md), the same tests as
  * tests/board-crash runs on Zephyr, and driven by the same script
  * (scripts/test-board-crashes.sh) through the console. It speaks the same lines: see the
  * comment of tests/board-crash/src/main.c for the start line and the commands.

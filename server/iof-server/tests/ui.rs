@@ -1,6 +1,6 @@
 //! The web UI (IOF-59, IOF-163, IOF-164, IOF-166), driven as a browser drives it: pages,
 //! forms and cookies, with sign-in through a test OIDC provider. Each test has its own
-//! database, clock and provider. See design/ui/v1.1.md.
+//! database, clock and provider. See design/ui.md.
 
 #[path = "support/provider.rs"]
 mod provider;
@@ -1184,7 +1184,7 @@ async fn a_name_with_markup_or_a_slash_is_escaped_and_reaches_its_own_flag() {
     assert_eq!(ui.flag("a/<b>").await["killed"]["by"], "Ann");
 }
 
-// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles/v1.6.md.
+// Roles, teams, owners and access: IOF-171 to IOF-179. See design/roles.md.
 
 impl Ui {
     /// Posts `fields` to `/ui/change` as the person with `cookie`.
@@ -3051,7 +3051,7 @@ async fn a_person_limited_to_groups_cannot_open_a_device_outside_them() {
     );
 }
 
-// Projects: IOF-193, IOF-194, IOF-239. See "In the web UI" in design/projects/v1.md.
+// Projects: IOF-193, IOF-194, IOF-239. See "In the web UI" in design/projects.md.
 
 impl Ui {
     /// The project "lab", whose flag `new-radio` has the name of the default project's,
@@ -3324,7 +3324,7 @@ async fn owning_a_flag_in_one_project_owns_no_flag_of_that_name_in_another() {
 }
 
 // Percentage rollout: IOF-57, IOF-181, IOF-182, IOF-184, IOF-230. The buckets of
-// `new-radio` are 5 for d1 and 17 for d2 (the hash is in design/percentage/v1.md).
+// `new-radio` are 5 for d1 and 17 for d2 (the hash is in design/percentage.md).
 
 /// Reviews a change to `new-radio`, and confirms it when `confirm` is set.
 async fn change_radio(ui: &Ui, cookie: &str, fields: &str, confirm: bool) -> Page {
@@ -3492,7 +3492,7 @@ async fn a_percentage_by_a_role_that_cannot_read_devices_is_confirmed_without_a_
     assert!(!page.body.contains("devices in)"), "{}", page.body);
 }
 
-// Webhooks: IOF-216, IOF-220, IOF-240. See design/webhooks/v1.md.
+// Webhooks: IOF-216, IOF-220, IOF-240. See design/webhooks.md.
 
 #[tokio::test]
 async fn a_new_webhooks_secret_is_shown_once_on_the_page_that_registers_it() {
@@ -3790,7 +3790,7 @@ async fn a_change_that_waited_for_a_hook_needs_the_session_to_still_be_live() {
     }
 }
 
-// Custom fields: IOF-225, IOF-226, IOF-238, IOF-240. See design/fields/v1.md.
+// Custom fields: IOF-225, IOF-226, IOF-238, IOF-240. See design/fields.md.
 
 impl Ui {
     /// The fleet, where "d1" has the device field "site" = "oslo" and `new-radio` the flag
@@ -3830,7 +3830,7 @@ impl Ui {
     }
 }
 
-// Plugins (IOF-198, IOF-199, IOF-207, IOF-230). See design/ui/v1.6.md.
+// Plugins (IOF-198, IOF-199, IOF-207, IOF-230). See design/ui.md.
 
 impl Ui {
     /// Posts the install form of `/ui/plugins` with these fields and this file.

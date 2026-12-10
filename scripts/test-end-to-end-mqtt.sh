@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The MQTT end-to-end test (IOF-62, IOF-137; design: MQTT v1, Validation): the agent on
+# The MQTT end-to-end test (IOF-62, IOF-137; design/mqtt.md, Validation): the agent on
 # native_sim (tests/end-to-end/mqtt-device), Mosquitto, the MQTT example connector
 # (connectors/mqtt-example) and iof-server, on MQTT 3.1.1 and 5.
 #

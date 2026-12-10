@@ -1,4 +1,4 @@
-/* The NuttX reset cause (design: posix v1.2; IOF-25, IOF-26, IOF-153, IOF-154) on a
+/* The NuttX reset cause (design/posix.md; IOF-25, IOF-26, IOF-153, IOF-154) on a
  * boardctl the test answers for, against the stub of NuttX's header. */
 #include <stdio.h>
 #include <sys/boardctl.h>

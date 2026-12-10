@@ -1,15 +1,16 @@
 //! A client for the operator API of an IoF server (IOF-157): flags and their owners, groups,
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
-//! roles and teams (`design/roles/v1.6.md`), webhooks (`design/webhooks/v1.md`), decision
-//! hooks (`design/decision-hooks/v1.1.md`), custom fields and the groups they define
-//! (`design/fields/v3.md`), and the change log. Each method is one route of the API, as
-//! "Operator API" in `design/server/v1.9.md` lists them, and answers with that route's
+//! roles and teams (`design/roles.md`), webhooks (`design/webhooks.md`), decision
+//! hooks (`design/decision-hooks.md`), custom fields and the groups they define
+//! (`design/fields/decisions/2026-12-10-fields-devices-report.md`), and the change log.
+//! Each method is one route of the API, as
+//! "Operator API" in `design/server.md` lists them, and answers with that route's
 //! answer or the API's error as a Rust type. The `iof` command makes every call through it
 //! (IOF-44).
-//! [`Client::request`] calls a route by its path, for `iof mcp` (`design/mcp/v1.md`).
+//! [`Client::request`] calls a route by its path, for `iof mcp` (`design/mcp.md`).
 //!
 //! A call acts in the key's own project, or in the one [`Client::in_project`] names
-//! (`design/projects/v1.md`).
+//! (`design/projects.md`).
 //!
 //! ```no_run
 //! # async fn example() -> Result<(), iof_client::Error> {

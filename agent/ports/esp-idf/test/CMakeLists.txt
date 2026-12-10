@@ -1,4 +1,4 @@
-# The ESP-IDF layer's host test (design: esp-idf v1): the layer's source built against
+# The ESP-IDF layer's host test (design/esp-idf.md): the layer's source built against
 # stand-ins for ESP-IDF's NVS, reset reason, timer and FreeRTOS mutex, with a fake
 # signature check. The mbedTLS calls, and the agent on a real ESP-IDF, are tested by
 # test_app and core_test_app, which scripts/check-esp-idf.sh runs on QEMU.

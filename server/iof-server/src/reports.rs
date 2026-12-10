@@ -1,5 +1,5 @@
 //! Applying the report a check-in carries to the device's record, and retrying reverted
-//! flags. See "Applying a report" in `design/server/v1.1.md`.
+//! flags. See "Applying a report" in `design/server.md`.
 //!
 //! The record keeps one row per device and flag with the state last reported. A reverted
 //! state also writes the row's revert reason and number, the revert record. Later states

@@ -1,7 +1,7 @@
 # What the website is built from, and what builds and tests it.
-# The designs, as a post may link only an Approved version.
+# The decisions, as a post may link only an Accepted one.
+^(design|requirements)/[^/]+/decisions/[^/]+\.md$
 ^README\.md$
-^design/[^/]+/v[^/]*\.md$
 ^docs/[^/]+\.md$
 ^docs/assets/
 ^scripts/(build-site\.(py|sh)|check-site-links\.py|fetch-pinned\.py|test-(build-site|fetch-pinned|site-check)\.sh)$

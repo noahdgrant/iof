@@ -1,4 +1,4 @@
-/* The MQTT transport (design: MQTT v1). */
+/* The MQTT transport (design/mqtt.md). */
 #include "iof/mqtt.h"
 
 #include "iof/core.h"

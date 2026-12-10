@@ -1,6 +1,6 @@
 # Connector conformance suite
 
-The tests a connector must pass to carry flag sets and reports between devices and IoF (IOF-46, IOF-82, IOF-110). The [protocol design](../../design/protocol/v1.1.md) defines what a connector does, in "Connector interface". The suite runs an unchanged `iof-server` and drives your connector through an adapter, a program you ship with the connector, so it works for a connector in any language and over any device protocol.
+The tests a connector must pass to carry flag sets and reports between devices and IoF (IOF-46, IOF-82, IOF-110). The [protocol design](../../design/protocol.md) defines what a connector does, in "Connector interface". The suite runs an unchanged `iof-server` and drives your connector through an adapter, a program you ship with the connector, so it works for a connector in any language and over any device protocol.
 
 ## Run it
 

@@ -1,4 +1,4 @@
-/* The agent on a real ESP-IDF (design: esp-idf v1; IOF-61), run on QEMU by
+/* The agent on a real ESP-IDF (design/esp-idf.md; IOF-61), run on QEMU by
  * scripts/check-esp-idf.sh and on a board the same way. Flag sets signed with the shared
  * test key 1 (protocol/vectors/keys) reach the agent through the FreeRTOS transport, on
  * NVS, mbedTLS and RTC memory. One run is six boots, each ended the way the next stage

@@ -1,5 +1,5 @@
 //! IoF's messages, the flag set and the report, as `protocol/iof.cddl` defines them.
-//! See `design/protocol/v2.1.md`.
+//! See `design/protocol/decisions/2026-12-10-reported-field-values.md`.
 
 pub mod flag_set;
 pub mod report;

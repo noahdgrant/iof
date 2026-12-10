@@ -1,6 +1,6 @@
 //! Projects (IOF-186 to IOF-194): the independent products one install serves. Everything a
 //! project owns names it in the database, and every read and change is made in one project.
-//! See `design/projects/v1.md`.
+//! See `design/projects.md`.
 
 use serde::Serialize;
 use sqlx::AnyConnection;

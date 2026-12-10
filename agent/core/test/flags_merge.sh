@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Two branches that each add a flag file merge with no conflict, and the merged folder
-# makes one header with both flags (design: agent v1.6). Usage: flags_merge.sh <iof_flags.cmake>
+# makes one header with both flags (design/agent.md). Usage: flags_merge.sh <iof_flags.cmake>
 set -euo pipefail
 generator="$1"
 repo="$(mktemp -d)"

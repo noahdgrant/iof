@@ -12,7 +12,7 @@ import java.util.logging.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;
 
-/** The check-in call, as "Connector interface" in design/protocol/v1.2.md defines it. */
+/** The check-in call, as "Connector interface" in design/protocol.md defines it. */
 final class IofClient {
 
     private static final Logger LOG = Logger.getLogger(IofClient.class.getName());

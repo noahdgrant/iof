@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The agent's crash and power-cut tests on a real Linux board (IOF-25, IOF-26, IOF-153,
-# IOF-154; design posix v1), the Raspberry Pi of the hardware tests. The Pi runs the
+# IOF-154; design/posix.md), the Raspberry Pi of the hardware tests. The Pi runs the
 # agent itself, so nothing else is plugged in. docs/hardware-tests.md says how to set up
 # the rig.
 #

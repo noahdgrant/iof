@@ -1,5 +1,5 @@
 //! Getting a component from where it is published, and checking what its publisher signed
-//! (IOF-302, IOF-304). See `design/plugin-sources/v1.md`.
+//! (IOF-302, IOF-304). See `design/plugin-sources.md`.
 //!
 //! Nothing here parses or compiles a component. A refusal names where the component came
 //! from and one reason, and never quotes what was downloaded.

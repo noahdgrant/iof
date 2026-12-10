@@ -1,6 +1,6 @@
 ; IoF messages: the flag set and the report.
-; Design: design/protocol/v2.1.md. Requirements: IOF-36, IOF-108, IOF-109, IOF-136, IOF-252,
-; IOF-260.
+; Design: design/protocol/decisions/2026-12-10-reported-field-values.md.
+; Requirements: IOF-36, IOF-108, IOF-109, IOF-136, IOF-252, IOF-260.
 ;
 ; The flag set is the payload of a COSE_Sign1 message (ESP256, external
 ; authenticated data "iof-flag-set"). The report is unsigned CBOR.

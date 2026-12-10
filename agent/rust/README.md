@@ -1,6 +1,6 @@
 # The IoF agent in Rust firmware
 
-Two `no_std` crates let a Rust firmware use the C agent core, as [the Rust bindings design](../../design/rust/v1.1.md) describes: `iof-agent-sys` builds the core with your target's C compiler and declares its functions, and `iof-agent` is the safe API you use. The [Embassy sample](../../samples/embassy/serial/README.md) runs it on the STM32L476 Discovery kit and checks in with IoF over a serial link, with the transport in [`serial-link`](serial-link/src/lib.rs).
+Two `no_std` crates let a Rust firmware use the C agent core, as [the Rust bindings design](../../design/rust-bindings.md) describes: `iof-agent-sys` builds the core with your target's C compiler and declares its functions, and `iof-agent` is the safe API you use. The [Embassy sample](../../samples/embassy/serial/README.md) runs it on the STM32L476 Discovery kit and checks in with IoF over a serial link, with the transport in [`serial-link`](serial-link/src/lib.rs).
 
 Add the safe API from [crates.io](https://crates.io/crates/iof-agent), which brings `iof-agent-sys` with it.
 
@@ -60,7 +60,7 @@ agent.start()?;
 if iof_agent::is_on(iof_agent::flags::NEW_FILTER) { /* the new behaviour */ }
 ```
 
-On an error every flag stays off. Call `iof_agent::tick()` at intervals, and let your transport call `receive`, `contact`, `take_report` and `report_delivered`. To report facts about the device, call `iof_agent::set_fields` after each start with the values of the [fields devices report](../../design/fields/v3.md).
+On an error every flag stays off. Call `iof_agent::tick()` at intervals, and let your transport call `receive`, `contact`, `take_report` and `report_delivered`. To report facts about the device, call `iof_agent::set_fields` after each start with the values of the [fields devices report](../../design/fields/decisions/2026-12-10-fields-devices-report.md).
 
 ## Run the example
 

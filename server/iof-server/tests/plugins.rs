@@ -1,5 +1,5 @@
 //! Plugins: WebAssembly components the server runs in a sandbox (IOF-196 to IOF-208). See
-//! `design/plugins/v1.2.md`. The plugins are those of `server/plugins` and `support/text.wat`.
+//! `design/plugins.md`. The plugins are those of `server/plugins` and `support/text.wat`.
 
 use axum::http::{Method, StatusCode};
 use serde_json::{Value, json};

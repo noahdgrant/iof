@@ -23,7 +23,7 @@ Decide these first, because the transport and the connector must agree on each:
 
 ## 2. Write the transport
 
-The calls the transport makes into the agent core, and the rules for each, are in "Agent core and transport" in the [protocol design](../design/protocol/v1.2.md#agent-core-and-transport); [`core.h`](../agent/core/include/iof/core.h) says what each returns. In short, the transport:
+The calls the transport makes into the agent core, and the rules for each, are in "Agent core and transport" in the [protocol design](../design/protocol.md#agent-core-and-transport); [`core.h`](../agent/core/include/iof/core.h) says what each returns. In short, the transport:
 
 - gives each whole flag set to the core, and lets the report carry the result;
 - calls the core for server contact whenever your protocol says the device server was reached;

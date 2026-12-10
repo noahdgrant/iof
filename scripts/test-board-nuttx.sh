@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The agent's crash and power-cut tests on a real board running NuttX (IOF-25, IOF-26,
-# IOF-152, IOF-153, IOF-154; design posix v1.2): the STM32L476 Discovery kit, through the
+# IOF-152, IOF-153, IOF-154; design/posix.md): the STM32L476 Discovery kit, through the
 # Raspberry Pi it is plugged into. docs/hardware-tests.md says how to set up the rig.
 #
 # This machine builds NuttX for the board with the agent, the POSIX platform layer, the

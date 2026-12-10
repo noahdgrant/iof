@@ -560,7 +560,7 @@ async fn the_permissions_migration_keeps_each_role_and_session() {
     assert_eq!(count(&mut connection, "sessions").await, 1);
 }
 
-/// A percentage is stored as its text, for all devices or a group (design/percentage/v1.md).
+/// A percentage is stored as its text, for all devices or a group (design/percentage.md).
 #[tokio::test]
 async fn a_setting_holds_a_percentage_for_all_devices_or_a_group_only() {
     let (_dir, mut connection) = migrated().await;
@@ -587,7 +587,8 @@ async fn a_setting_holds_a_percentage_for_all_devices_or_a_group_only() {
     }
 }
 
-/// Custom fields (design/fields/v2.md): the database refuses a value with no definition of
+/// Custom fields (design/fields/decisions/2026-12-09-richer-group-conditions.md): the
+/// database refuses a value with no definition of
 /// its kind, deleting a definition a group's condition uses, and takes values with their
 /// device, flag or definition.
 #[tokio::test]

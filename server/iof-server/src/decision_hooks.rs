@@ -1,6 +1,6 @@
 //! Decision hooks: HTTP services a project's admins register, which IoF asks to allow or
 //! deny a change that can turn a flag on, before it takes effect (IOF-221 to IOF-224). See
-//! `design/decision-hooks/v1.1.md`.
+//! `design/decision-hooks.md`.
 //!
 //! Which changes are asked about, and what a verdict does to one, is the operator API's.
 //! This holds the registrations and asks the questions.

@@ -1,5 +1,5 @@
 #define _POSIX_C_SOURCE 200809L /* strdup, in C99 mode */
-/* The MQTT transport for the POSIX platform layer (design: posix v1, Transports). */
+/* The MQTT transport for the POSIX platform layer (design/posix.md, Transports). */
 #include "iof/mqtt.h"
 
 #include <pthread.h>

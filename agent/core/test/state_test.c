@@ -1,5 +1,5 @@
 /* The flag state machine through the firmware interface and iof_core_receive, on the
- * Linux port (protocol v1.1, Flag states; design: agent v1). One test per row of the
+ * Linux port (design/protocol.md, Flag states; design/agent.md). One test per row of the
  * state table, then version limits, retries, restart flags and crash reverts. The test
  * firmware has a live flag, new-filter, and a restart flag, new-modem. Signatures are
  * checked by a stand-in that accepts every one unless a test says otherwise, so a test
@@ -78,7 +78,7 @@ static int accept_signature(void *ctx, const uint8_t *key, const struct iof_part
 }
 
 /* Writes a start makes before it handles a crash: with read marks in flash, the boot
- * record (design: agent v1.4, Startup). */
+ * record (design/agent.md, Startup). */
 #ifdef IOF_READ_MARKS_IN_FLASH
 #define BOOT_WRITES 1
 #else
@@ -1506,8 +1506,8 @@ static void test_retained_memory_too_small_or_unaligned(void)
 }
 
 #ifdef IOF_READ_MARKS_IN_FLASH
-/* Read marks in flash, for a chip that clears memory on a watchdog reset (design: agent
- * v1.4, Crash detection and read marks). */
+/* Read marks in flash, for a chip that clears memory on a watchdog reset
+ * (design/agent.md, Crash detection and read marks). */
 
 /* A crash that clears retained memory, after which the device runs firmware 1.0.0. */
 static void crash_clearing_memory(void)
@@ -1548,7 +1548,7 @@ static void test_flash_writes_of_a_boot(void)
 /* A crash during a start, once it has saved its boot record, makes the next start
  * publish every flag off for one boot even when the crash clears retained memory, and
  * the reads of the boot whose crash that start was handling still count, after any
- * number of such starts (design: agent v1.4, Startup). */
+ * number of such starts (design/agent.md, Startup). */
 static void test_crash_during_startup_clearing_memory_publishes_every_flag_off(void)
 {
     for (int read = 0; read < 2; read++) {
@@ -1754,7 +1754,7 @@ static void test_a_new_trial_in_the_boot_clears_the_mark(void)
 }
 
 /* A start whose boot number can't be saved fails with every flag off, and the next
- * start that can save it publishes them (design: agent v1.4, Startup). */
+ * start that can save it publishes them (design/agent.md, Startup). */
 static void test_a_boot_number_that_cannot_be_saved(void)
 {
     filter_on_trial_modem_confirmed();

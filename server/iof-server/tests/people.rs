@@ -1,5 +1,5 @@
 //! People who sign in to the web UI: where their role and groups come from (IOF-164),
-//! and their sessions. See "Sign-in" in design/ui/v1.md.
+//! and their sessions. See "Sign-in" in design/ui.md.
 
 #[path = "../../test-support/database.rs"]
 mod test_database;
@@ -369,7 +369,7 @@ async fn changing_a_teams_link_lets_go_the_members_the_old_group_gave() {
     assert_eq!(relinked, []);
 }
 
-// A person's access is per project: IOF-193, IOF-233. See design/projects/v1.md.
+// A person's access is per project: IOF-193, IOF-233. See design/projects.md.
 
 fn entry(provider_group: &str, role: Role, project: &str) -> Mapping {
     Mapping {

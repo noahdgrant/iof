@@ -6,7 +6,7 @@ runner = "probe-rs run --chip STM32L476VGTx"
 rustflags = ["-C", "link-arg=-Tlink.x"]
 
 # The firmware's flags, one file each in flags/, and the agent core's settings
-# (design/rust/v1.1.md, Building the core). IoF chooses none of them.
+# (design/rust-bindings.md, Building the core). IoF chooses none of them.
 [env]
 IOF_FLAGS_DIR = { value = "flags", relative = true }
 # The workspace above sets a list of its own for its tests; this empty value leaves it out.

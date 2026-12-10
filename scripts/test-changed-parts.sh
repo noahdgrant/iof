@@ -195,8 +195,11 @@ only packaged-rust-readme $'docs\nrust-agent' agent/rust/iof-agent/README.md \
 only packaged-esp-idf-readme $'docs\nesp-idf' agent/ports/esp-idf/iof/README.md
 only packaged-client-readme $'docs\nserver' server/iof-client/README.md
 only packaged-suite-readme $'docs\nconformance' tests/conformance/README.md
-only protocol-design $'docs\nsite\ncore' design/protocol/v9.md
-only server-design $'docs\nsite\nserver' design/server/v9.md
+only protocol-design $'docs\ncore' design/protocol.md
+only protocol-decision $'docs\nsite' design/protocol/decisions/2026-01-01-x.md
+only server-design $'docs\nserver' design/server.md
+only server-decision $'docs\nsite\nserver' design/server/decisions/2026-01-01-x.md
+only requirements-decision $'docs\nsite' requirements/iof/decisions/2026-01-01-x.md
 only integrator-skill $'docs\nserver\nconformance' skills/iof-integrator/SKILL.md
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.

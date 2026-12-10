@@ -1,4 +1,4 @@
-# The bare metal layer (design: platforms v1.3), tested on Linux with no operating
+# The bare metal layer (design/platforms.md), tested on Linux with no operating
 # system: a main loop is all it needs.
 # The fuzz build links only the core's parsers, and an operating system's threads gain
 # nothing from a sanitizer.

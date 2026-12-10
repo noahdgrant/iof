@@ -1,6 +1,6 @@
 # IoF (Internet of Flags): roadmap
 
-> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof/) and [designs](../design/) say what IoF does now.
+> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof.md) and [designs](../design/) say what IoF does now.
 
 Date: 2026-11-18. Revised: 2026-12-01 with the answers in section 2. Status: draft for discussion.
 
@@ -170,4 +170,4 @@ MQTT transport, a Rust embedded agent, a Rust LwM2M server, a Linux agent, an Op
 
 ## 7. Next step
 
-The MVP requirements are drafted in [`requirements/iof/v1.md`](../requirements/iof/v1.md), which now holds the decisions in detail (including Apache-2.0 and the lost-contact limit). Next: a design doc.
+The MVP requirements are drafted in [`requirements/iof.md`](../requirements/iof.md), which now holds the decisions in detail (including Apache-2.0 and the lost-contact limit). Next: a design doc.

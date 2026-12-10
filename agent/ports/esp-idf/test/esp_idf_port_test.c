@@ -1,4 +1,4 @@
-/* The ESP-IDF layer (design: esp-idf v1), on the host against stand-ins for NVS, the
+/* The ESP-IDF layer (design/esp-idf.md), on the host against stand-ins for NVS, the
  * reset reason, esp_timer and FreeRTOS's mutex. The calls into mbedTLS are tested on the
  * target (test_app). */
 #include <signal.h>

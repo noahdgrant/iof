@@ -65,7 +65,7 @@ pub struct Config {
     pub plugin_maximum: Maximum,
 }
 
-/// The `[webhooks]` table. See "Turning it on" in `design/webhooks/v1.md`. The operator
+/// The `[webhooks]` table. See "Turning it on" in `design/webhooks.md`. The operator
 /// sets each value; only `allow_http` has a default, the safe one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Webhooks {
@@ -110,7 +110,7 @@ struct WebhooksTable {
 }
 
 /// The `[oidc]` table: the OIDC provider people sign in to the web UI with (IOF-163), and
-/// how their role and groups come from it (IOF-164). See "Sign-in" in `design/ui/v1.md`.
+/// how their role and groups come from it (IOF-164). See "Sign-in" in `design/ui.md`.
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Oidc {

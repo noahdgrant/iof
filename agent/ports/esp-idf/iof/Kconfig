@@ -2,7 +2,7 @@ menu "IoF agent"
 
 # The int settings have no default and no range: Kconfig gives an unset int the low end
 # of its range, or 0, which would be a default. CMakeLists.txt refuses 0 instead, so a
-# firmware that leaves one unset fails to build (design: esp-idf v1).
+# firmware that leaves one unset fails to build (design/esp-idf.md).
 
 config IOF_FLAGS_DIR
 	string "Folder of the firmware's flag files"

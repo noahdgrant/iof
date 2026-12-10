@@ -67,18 +67,6 @@ sed -i "s/^description: .*/description: $long/" "$work/repo/skills/iof-operator/
 check 'a description over 1024 characters' fail 'skills/iof-operator/SKILL.md: description is longer than 1024 characters'
 
 repo
-mkdir -p "$work/repo/design/protocol"
-touch "$work/repo/design/protocol/v1.md" "$work/repo/design/protocol/v1.2.md" "$work/repo/design/protocol/v1.10.md"
-printf '\nSee [design](../../design/protocol/v1.2.md).\n' >>"$work/repo/skills/iof-integrator/SKILL.md"
-check 'a link to a superseded design' fail 'skills/iof-integrator/SKILL.md: links design/protocol/v1.2.md, but the newest is v1.10.md'
-
-repo
-mkdir -p "$work/repo/design/protocol"
-touch "$work/repo/design/protocol/v1.md" "$work/repo/design/protocol/v1.2.md"
-printf '\nSee [design](../../design/protocol/v1.2.md).\n' >>"$work/repo/skills/iof-integrator/SKILL.md"
-check 'a link to the newest design' pass 'skills agree'
-
-repo
 mkdir "$work/repo/skills/empty"
 check 'a folder with no SKILL.md' fail 'skills/empty: no SKILL.md'
 

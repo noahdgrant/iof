@@ -7,7 +7,7 @@ draft = true
 
 Your devices already connect to something: an LwM2M server, an MQTT broker, a gateway, a server of your own. IoF (Internet of Flags) calls that your **device server**, and it sends feature flags through it.
 
-The device gets no added connection and no new server registration. The [requirements](../../requirements/iof/v2.1.md) rule out a device server of IoF's own: devices already talk to one, and a second connection buys nothing. It would still cost something. The [MQTT design](../../design/mqtt/v1.md), for one, turns down a client of IoF's own because it would double the connections, the broker sessions and the keep-alive traffic the fleet pays for.
+The device gets no added connection and no new server registration. The [requirements](../../requirements/iof.md) rule out a device server of IoF's own: devices already talk to one, and a second connection buys nothing. It would still cost something. The [MQTT design](../../design/mqtt.md), for one, turns down a client of IoF's own because it would double the connections, the broker sessions and the keep-alive traffic the fleet pays for.
 
 ## What a connector does
 
@@ -37,7 +37,7 @@ Authorization: Bearer <connector key>
 200 {"flag_set": "<base64>"}  or  200 {}
 ```
 
-That is the whole [connector interface](../../design/protocol/v1.2.md#connector-interface). It has four rules:
+That is the whole [connector interface](../../design/protocol.md#connector-interface). It has four rules:
 
 1. Call at each check-in and for each report.
 2. Keep a report until IoF answers 200 or 400.
@@ -160,12 +160,12 @@ It makes five checks:
 
 A pass is not the whole contract. The suite has no check for the order of one device's reports, or for stopping on 401 or 403. Test those yourself.
 
-The MQTT and serial example connectors pass it in the repository's own tests. **The Leshan connector doesn't run it:** it has no adapter. It is tested against Leshan clients on LwM2M 1.0 and 1.1 with a fake IoF. `scripts/test-end-to-end.sh` also runs it between a Zephyr device on `native_sim` and a real `iof-server`, as the [protocol design's validation](../../design/protocol/v1.2.md#validation) asks.
+The MQTT and serial example connectors pass it in the repository's own tests. **The Leshan connector doesn't run it:** it has no adapter. It is tested against Leshan clients on LwM2M 1.0 and 1.1 with a fake IoF. `scripts/test-end-to-end.sh` also runs it between a Zephyr device on `native_sim` and a real `iof-server`, as the [protocol design's validation](../../design/protocol.md#validation) asks.
 
 ## What it costs you
 
 - **A connector to run.** One comes ready for Leshan. For BLE devices reached through an Android phone, the [phone gateway library](../../connectors/phone/README.md) makes your app the connector. It isn't published to a package repository yet, so you add its sources or build the jar, and no test runs its Android code. For anything else you write one, or adapt an example. IoF includes none for AWS IoT or Azure IoT Hub.
-- **Trust in the connector.** Reports are not signed. Whoever controls a connector or its key can report false status, read any device's flag set, and delay or drop sets, kills included. They can't make or alter a flag set. See [protocol security](../../design/protocol/v1.2.md#security).
+- **Trust in the connector.** Reports are not signed. Whoever controls a connector or its key can report false status, read any device's flag set, and delay or drop sets, kills included. They can't make or alter a flag set. See [protocol security](../../design/protocol.md#security).
 
 ## Try it
 

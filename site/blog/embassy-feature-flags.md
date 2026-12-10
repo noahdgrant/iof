@@ -11,7 +11,7 @@ This post follows the [Embassy sample](../../samples/embassy/serial/README.md) f
 
 ## What is Rust and what is C
 
-There are two `no_std` crates ([the design](../../design/rust/v1.1.md)):
+There are two `no_std` crates ([the design](../../design/rust-bindings.md)):
 
 - `iof-agent-sys` builds the C core with your target's C compiler and declares its functions.
 - `iof-agent` is the safe API over them, and the one you use.
@@ -27,7 +27,7 @@ The core is not rewritten, so the logic that decides what a device runs after a 
 | Counts powered-on time without server contact | Uptime, and the call to `tick` |
 | Builds reports | The transport, and when a report goes |
 
-The core opens no connection and has no timer or task of its own. It also needs a lock from you, and a way to tell whether the caller is in an interrupt. The protocol design sets out [how a set is checked and applied](../../design/protocol/v1.2.md#how-it-works) and [what a transport calls](../../design/protocol/v1.2.md#agent-core-and-transport). The agent design sets out [what the platform must give the core](../../design/agent/v1.6.md#platform-interface).
+The core opens no connection and has no timer or task of its own. It also needs a lock from you, and a way to tell whether the caller is in an interrupt. The protocol design sets out [how a set is checked and applied](../../design/protocol.md#how-it-works) and [what a transport calls](../../design/protocol.md#agent-core-and-transport). The agent design sets out [what the platform must give the core](../../design/agent.md#platform-interface).
 
 ## Add the crates
 
@@ -39,7 +39,7 @@ cargo add --git https://github.com/noahdgrant/iof iof-agent iof-serial-link
 
 `iof-serial-link` is the sample's transport. Leave it out if you write your own.
 
-You also need a C compiler for your target, such as `arm-none-eabi-gcc` with newlib for `thumbv7em-none-eabihf`. The build does not need `libclang`, because the bindings are committed. A test in the repository runs `bindgen` again and fails when they no longer match the core's headers ([bindings](../../design/rust/v1.1.md#bindings)).
+You also need a C compiler for your target, such as `arm-none-eabi-gcc` with newlib for `thumbv7em-none-eabihf`. The build does not need `libclang`, because the bindings are committed. A test in the repository runs `bindgen` again and fails when they no longer match the core's headers ([bindings](../../design/rust-bindings.md#bindings)).
 
 ## Name your flags and settings
 
@@ -55,9 +55,9 @@ IOF_SET_PIECE_SIZE = "128"
 IOF_RECEIVE_BUFFER_SIZE = "1024"
 ```
 
-IoF chooses none of them, and the build stops when one it needs is missing ([building the core](../../design/rust/v1.1.md#building-the-core)). If lost contact must never revert a flag, set `IOF_CONTACT_LIMIT_NEVER` in place of the two contact settings.
+IoF chooses none of them, and the build stops when one it needs is missing ([building the core](../../design/rust-bindings.md#building-the-core)). If lost contact must never revert a flag, set `IOF_CONTACT_LIMIT_NEVER` in place of the two contact settings.
 
-Each flag becomes a constant: `new-led` is `iof_agent::flags::NEW_LED`. A mistyped one does not compile, and you can't make a `Flag` from a number. A `live` flag changes while the firmware runs. A `restart` flag changes at the next start, and the agent never restarts the device itself ([IOF-86](../../requirements/iof/v2.3.md#must-have)).
+Each flag becomes a constant: `new-led` is `iof_agent::flags::NEW_LED`. A mistyped one does not compile, and you can't make a `Flag` from a number. A `live` flag changes while the firmware runs. A `restart` flag changes at the next start, and the agent never restarts the device itself ([IOF-86](../../requirements/iof.md#must-have)).
 
 ## Handle the agent's calls
 
@@ -81,7 +81,7 @@ impl App for Firmware {
 iof_agent::app!(Firmware);
 ```
 
-All three are required. C asks for a restart handler only when you declare a restart flag; the Rust trait always asks, so a firmware can't leave it out ([safe API](../../design/rust/v1.1.md#safe-api)).
+All three are required. C asks for a restart handler only when you declare a restart flag; the Rust trait always asks, so a firmware can't leave it out ([safe API](../../design/rust-bindings.md#safe-api)).
 
 ## Fill in the platform
 
@@ -98,7 +98,7 @@ All three are required. C asks for a restart handler only when you declare a res
 
 You also give the agent `iof_agent::RETAINED_WORDS` words of memory that a reset leaves as it was.
 
-**Mind your panic handler.** A panic is only a crash to IoF if your crash test says so. A software reset is not one in [the sample](../../design/rust/v1.1.md#embassy-example), so its handlers leave a mark first:
+**Mind your panic handler.** A panic is only a crash to IoF if your crash test says so. A software reset is not one in [the sample](../../design/rust-bindings.md#embassy-example), so its handlers leave a mark first:
 
 ```rust
 #[panic_handler]
@@ -109,7 +109,7 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
 
 ## Start it, read, confirm
 
-The agent goes in a static cell, because the core keeps pointers to it for as long as it runs ([safe API](../../design/rust/v1.1.md#safe-api)):
+The agent goes in a static cell, because the core keeps pointers to it for as long as it runs ([safe API](../../design/rust-bindings.md#safe-api)):
 
 ```rust
 let config = Config {
@@ -124,7 +124,7 @@ if agent.start().is_ok() {
 }
 ```
 
-If `start` fails, every flag reads off ([startup](../../design/agent/v1.6.md#startup)). The sample's main loop then does this, with the watchdog and a crash button left out:
+If `start` fails, every flag reads off ([startup](../../design/agent.md#startup)). The sample's main loop then does this, with the watchdog and a crash button left out:
 
 ```rust
 loop {
@@ -139,7 +139,7 @@ loop {
 }
 ```
 
-A flag that has just turned on is **on trial**. A crash or watchdog reset reverts it if the firmware read it as on in that boot. So does `iof_agent::fail`, or too long without server contact once it has been read. The agent design covers [crashes and read marks](../../design/agent/v1.6.md#crash-detection-and-read-marks), [`fail`](../../design/agent/v1.6.md#firmware-interface) and [lost contact](../../design/agent/v1.6.md#lost-contact).
+A flag that has just turned on is **on trial**. A crash or watchdog reset reverts it if the firmware read it as on in that boot. So does `iof_agent::fail`, or too long without server contact once it has been read. The agent design covers [crashes and read marks](../../design/agent.md#crash-detection-and-read-marks), [`fail`](../../design/agent.md#firmware-interface) and [lost contact](../../design/agent.md#lost-contact).
 
 Lighting an LED is an easy thing to confirm. Confirm yours only after the new code has done what could go wrong.
 
@@ -189,7 +189,7 @@ Two things to know before you copy it:
 - **`contact` means the connector answered.** The link calls it on the connector's ACK, which [does not say that IoF has the frame](../../connectors/serial-example/README.md#the-serial-protocol).
 - **The signature check blocks.** It runs inside `link.receive`, while the core holds your lock. In the sample that lock is a critical section, so interrupts are masked and no task runs until the check ends. The sample runs the chip at 80 MHz, because on the clock the chip starts on the check takes longer than its watchdog allows ([`main.rs`](../../samples/embassy/serial/src/main.rs)).
 
-The serial link is an example. It has [no device authentication and no encryption](../../connectors/serial-example/README.md). Flag sets are signed, so the core refuses one that was altered on the way. Reports are not signed, so whoever controls a connector can report false status ([protocol security](../../design/protocol/v1.2.md#security)).
+The serial link is an example. It has [no device authentication and no encryption](../../connectors/serial-example/README.md). Flag sets are signed, so the core refuses one that was altered on the way. Reports are not signed, so whoever controls a connector can report false status ([protocol security](../../design/protocol.md#security)).
 
 ## Try it on the board
 
@@ -203,14 +203,14 @@ The board gets it at its next check-in. `iof device show` then reports `new-led`
 
 ## What has been tested, and what IoF doesn't do
 
-The repository's checks run the agent through the Rust API on a host, with an in-memory store that can cut the power. They run the serial transport against the real core, with the test as the connector. They build the sample for `thumbv7em-none-eabihf`, but don't run it ([validation](../../design/rust/v1.1.md#validation)). A [script runs it on the board](../../docs/hardware-tests.md#run-the-embassy-sample) by hand, and the repository records no result of such a run.
+The repository's checks run the agent through the Rust API on a host, with an in-memory store that can cut the power. They run the serial transport against the real core, with the test as the connector. They build the sample for `thumbv7em-none-eabihf`, but don't run it ([validation](../../design/rust-bindings.md#validation)). A [script runs it on the board](../../docs/hardware-tests.md#run-the-embassy-sample) by hand, and the repository records no result of such a run.
 
 - **No flash or RAM figures for Rust.** [`scripts/footprint.sh`](../../scripts/footprint.sh) measures the agent on Zephyr only, so measure your own build.
 - **No ready-made platform.** For another chip, you write `Platform`.
 - **The one Rust transport is this serial example.** The Zephyr transports for LwM2M, MQTT and BLE are not part of the bindings.
-- **No change before the next check-in.** A kill waits too ([how it works](../../design/protocol/v1.2.md#how-it-works)).
-- **No values.** A flag is on or off ([IOF-65](../../requirements/iof/v2.3.md#wont-have)). A flag can be on for a [percentage](../../design/percentage/v1.md) of devices.
-- **No firmware updates.** IoF turns on behaviour that is already in your firmware ([IOF-69](../../requirements/iof/v2.3.md#wont-have)).
+- **No change before the next check-in.** A kill waits too ([how it works](../../design/protocol.md#how-it-works)).
+- **No values.** A flag is on or off ([IOF-65](../../requirements/iof.md#wont-have)). A flag can be on for a [percentage](../../design/percentage.md) of devices.
+- **No firmware updates.** IoF turns on behaviour that is already in your firmware ([IOF-69](../../requirements/iof.md#wont-have)).
 
 ## Quickstart
 

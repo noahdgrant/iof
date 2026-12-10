@@ -1,5 +1,5 @@
 //! Builds the C agent core with the target's C compiler, under the firmware's flags and
-//! settings, which it reads from the environment (design/rust/v1.1.md, Building the core).
+//! settings, which it reads from the environment (design/rust-bindings.md, Building the core).
 //! It writes the C flags header the core includes and the Rust constants for the same
 //! flags, into OUT_DIR.
 
@@ -55,7 +55,7 @@ fn main() {
         }
         (None, None) => fail(
             "set IOF_FLAGS_DIR to the folder of the firmware's flag files, or IOF_FLAGS to \
-             its flags, such as \"new-filter:live,new-modem:restart\" (design/rust/v1.1.md)",
+             its flags, such as \"new-filter:live,new-modem:restart\" (design/rust-bindings.md)",
         ),
     };
     fs::write(out.join("iof_rust_flags.h"), c_header(&flags)).unwrap();
@@ -133,7 +133,7 @@ fn retained_bytes(flags: usize) -> usize {
 }
 
 /// The C name of a flag: its name in upper case, each character a C name can't hold
-/// turned into `_` (design/agent/v1.6.md).
+/// turned into `_` (design/agent.md).
 fn flag_id(name: &str) -> String {
     name.chars()
         .map(|c| {
@@ -147,7 +147,7 @@ fn flag_id(name: &str) -> String {
 }
 
 /// The identifier of a flag, which a flag set carries in place of its name: the 32-bit
-/// FNV-1a hash of the name (design/protocol/v2.md).
+/// FNV-1a hash of the name (design/protocol/decisions/2026-12-09-flag-identifiers.md).
 fn identifier_of(name: &str) -> u32 {
     name.bytes().fold(0x811c9dc5, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(0x01000193)

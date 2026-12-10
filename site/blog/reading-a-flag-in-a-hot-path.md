@@ -23,7 +23,7 @@ bool iof_flag_is_on(enum iof_flag flag)
         return false;
 #endif
     read_mark[flag] = 1;
-    /* A read is marked only when it returns on (design: agent v1, Crash detection). */
+    /* A read is marked only when it returns on (design/agent.md, Crash detection). */
     retained[WORD_MARKS + flag] = MARK_READ;
     return true;
 }
@@ -35,7 +35,7 @@ Leave `IOF_READ_MARKS_IN_FLASH` aside for now. It is off unless you set it.
 - **A flag that is on** costs the same, plus two stores: a byte, and a word in retained memory.
 - There is no lock, no search by name, no flash and no server contact. The flag is an array index fixed at build time, and the value is already in RAM.
 
-The [agent design](../../design/agent/v1.6.md) says such a read is safe in an interrupt. Before `iof_init` succeeds, every flag reads off.
+The [agent design](../../design/agent.md) says such a read is safe in an interrupt. Before `iof_init` succeeds, every flag reads off.
 
 The repository does not measure how long a read takes, so there is no figure here. If your loop is tight enough to care, time it on your chip.
 

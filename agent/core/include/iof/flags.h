@@ -1,4 +1,4 @@
-/* Declaring the firmware's flags (design: agent v1.6, firmware interface).
+/* Declaring the firmware's flags (design/agent.md, firmware interface).
  *
  * The usual way is a file for each flag, in a folder the build reads, so adding a flag
  * edits no shared list (core/iof_flags.cmake). That build writes the header below and

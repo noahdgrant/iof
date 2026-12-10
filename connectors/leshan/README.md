@@ -1,6 +1,6 @@
 # IoF connector for Eclipse Leshan
 
-The reference connector: it carries flag sets from IoF to devices on an [Eclipse Leshan](https://github.com/eclipse-leshan/leshan) 2.0.0-M18 server, and their reports back to IoF. The [protocol design](../../design/protocol/v1.1.md) defines what it does, in "Connector interface" and "LwM2M transport and reference connector".
+The reference connector: it carries flag sets from IoF to devices on an [Eclipse Leshan](https://github.com/eclipse-leshan/leshan) 2.0.0-M18 server, and their reports back to IoF. The [protocol design](../../design/protocol.md) defines what it does, in "Connector interface" and "LwM2M transport and reference connector".
 
 ## Use it
 

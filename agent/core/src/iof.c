@@ -34,7 +34,7 @@ static void (*volatile restart_pending)(enum iof_flag flag, enum iof_reason reas
 #define REVERT_LOST_CONTACT 3
 
 /* Retained memory, in 4-byte words: a tag and the ID of the flag list that wrote the
- * rest, the startup word, then one read mark per flag (design: agent v1, Crash
+ * rest, the startup word, then one read mark per flag (design/agent.md, Crash
  * detection and read marks). A mark or startup word with any other value than its
  * patterns is unreadable. */
 #define WORD_TAG 0
@@ -86,7 +86,7 @@ static struct {
     /* Each flag's read mark as the boot before left it. */
     uint8_t previous[IOF_FLAG_COUNT];
 
-    /* Reports (protocol v1.2, Report). A flag's change waits in its record's
+    /* Reports (design/protocol.md, Report). A flag's change waits in its record's
      * awaiting_report; these wait in memory, as IoF offers the set again until a
      * report shows its outcome. */
     const char *hardware_revision;
@@ -216,7 +216,7 @@ static void move(size_t i, enum iof_flag_state state, enum iof_reason reason, bo
     st.pending[i] = (uint8_t)(reason + 1);
 }
 
-/* Brings flag `i` in line with `set`, or with no set (protocol v1.1, Flag states). A
+/* Brings flag `i` in line with `set`, or with no set (design/protocol.md, Flag states). A
  * record that fails to save is put right by the next start, which applies the held
  * set again. */
 static void apply(size_t i, const struct iof_set *set)
@@ -297,7 +297,7 @@ static uint32_t list_id(void)
     return h;
 }
 
-/* Startup step 1 (design: agent v1.3, Startup): keeps what the boot before left in
+/* Startup step 1 (design/agent.md, Startup): keeps what the boot before left in
  * retained memory, then marks this start as in progress. Returns whether the boot
  * before was itself still starting.
  * Marks matter only to a crash not yet handled, which `crashed` says: without one they
@@ -325,7 +325,7 @@ static bool read_previous_boot(bool crashed)
 }
 
 #ifdef IOF_READ_MARKS_IN_FLASH
-/* Startup step 2 with read marks in flash (design: agent v1.4, Startup), once the store
+/* Startup step 2 with read marks in flash (design/agent.md, Startup), once the store
  * is loaded and only after a crash: each flag's mark counts when it was written in a
  * boot from `ended.first` to `ended.number`, the boot that ended. Older marks are
  * ignored. If that boot can't be told, every mark is unreadable. */
@@ -340,7 +340,7 @@ static void read_flash_marks(bool boot_known, const struct iof_boot *ended)
 }
 #endif
 
-/* Startup step 3 (design: agent v1.3, Startup), after a crash: reverts each flag that
+/* Startup step 3 (design/agent.md, Startup), after a crash: reverts each flag that
  * was on trial in the boot that crashed and was read as on then (IOF-25). If any mark
  * can't be read, none is trusted and every flag on trial reverts (IOF-133). It comes
  * before step 4, so a flag confirmed then is still confirmed and stays (IOF-27).
@@ -391,7 +391,7 @@ int iof_init(const struct iof_config *config)
     st.hardware_revision = config->hardware_revision;
     retained = st.p->retained;
 
-    /* The startup sequence (design: agent v1.3, Startup). Every flag reads off until it
+    /* The startup sequence (design/agent.md, Startup). Every flag reads off until it
      * ends. Step 1. The crash test is asked here, and acted on at step 3, because only
      * an unhandled crash keeps the marks; asking changes nothing until reset_handled. */
     bool crashed = st.p->reset_was_crash(st.p->ctx);
@@ -496,7 +496,7 @@ int iof_init(const struct iof_config *config)
 /* The first read of flag `flag` on trial in a boot writes its mark to flash, in its
  * record, under the lock, so the read may block. False, having written nothing, when
  * the read runs in an interrupt or the write fails: the read then returns off, so no
- * crash follows a read that went unrecorded (design: agent v1.4, Crash detection and read marks). */
+ * crash follows a read that went unrecorded (design/agent.md, Crash detection and read marks). */
 static bool write_mark(enum iof_flag flag)
 {
     if (st.p->in_interrupt(st.p->ctx))
@@ -526,7 +526,7 @@ bool iof_flag_is_on(enum iof_flag flag)
         return false;
 #endif
     read_mark[flag] = 1;
-    /* A read is marked only when it returns on (design: agent v1, Crash detection). */
+    /* A read is marked only when it returns on (design/agent.md, Crash detection). */
     retained[WORD_MARKS + flag] = MARK_READ;
     return true;
 }

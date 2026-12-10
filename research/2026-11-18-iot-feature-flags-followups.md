@@ -1,6 +1,6 @@
 # IoT feature flags: follow-up research (Zephyr settings, LwM2M, Eclipse Hono and Ditto)
 
-> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof/) and [designs](../design/) say what IoF does now.
+> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof.md) and [designs](../design/) say what IoF does now.
 
 Research date: 2026-11-18. Follows up on `2026-11-18-iot-feature-flags.md` (survey found no IoT-designed feature flag product; device platforms offer only config/OTA mechanisms). This note covers the three items that survey did not review.
 

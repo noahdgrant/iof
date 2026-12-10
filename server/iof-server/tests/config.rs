@@ -260,52 +260,69 @@ fn refuses_an_unknown_key_in_the_signer() {
     assert!(error.contains("unknown field `keyid`"), "{error}");
 }
 
-/// The newest server design: the `design/server/v<major>[.<minor>].md` with the highest
-/// version.
-fn newest_server_design() -> (PathBuf, String) {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design/server");
-    let version = |path: &Path| -> Option<(u32, u32)> {
-        let stem = path
-            .file_name()?
-            .to_str()?
-            .strip_prefix('v')?
-            .strip_suffix(".md")?;
-        let (major, minor) = stem.split_once('.').unwrap_or((stem, "0"));
-        Some((major.parse().ok()?, minor.parse().ok()?))
-    };
-    let newest = std::fs::read_dir(&dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter_map(|path| Some((version(&path)?, path)))
-        .max()
-        .unwrap()
-        .1;
-    let text = std::fs::read_to_string(&newest).unwrap();
-    (newest, text)
+/// The server design, then each decision about it that is Proposed or Accepted, as its
+/// path and text. A decision not yet written into the design holds the keys it adds.
+fn server_designs() -> Vec<(PathBuf, String)> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design");
+    let mut paths = vec![dir.join("server.md")];
+    if let Ok(entries) = std::fs::read_dir(dir.join("server/decisions")) {
+        let mut decisions: Vec<PathBuf> = entries.map(|entry| entry.unwrap().path()).collect();
+        decisions.sort();
+        paths.extend(decisions);
+    }
+    let mut designs = Vec::new();
+    for path in paths {
+        let text = std::fs::read_to_string(&path).unwrap();
+        let rejected = text.contains("\n| Status | Rejected |");
+        let superseded = text.contains("\n| Status | Superseded");
+        if !rejected && !superseded {
+            designs.push((path, text));
+        }
+    }
+    designs
 }
 
-/// The keys the `### Configuration` table names: each `code` word in its first column.
+/// Whether `line` is the heading of a `Configuration` section, at any level.
+fn is_configuration_heading(line: &str) -> bool {
+    line.starts_with('#') && line.trim_start_matches('#').trim() == "Configuration"
+}
+
+/// The keys the `Configuration` table names: each `code` word in its first column. None
+/// when there is no such section.
 fn design_keys(design: &str) -> Vec<String> {
-    let section = design.split("\n### Configuration\n").nth(1).unwrap();
-    let section = section.split("\n#").next().unwrap();
-    section
+    let mut lines = design
         .lines()
+        .skip_while(|line| !is_configuration_heading(line));
+    if lines.next().is_none() {
+        return Vec::new();
+    }
+    lines
+        .take_while(|line| !line.starts_with('#'))
         .filter_map(|line| line.strip_prefix('|'))
         .filter_map(|row| row.split('|').next())
         .flat_map(|cell| cell.split('`').skip(1).step_by(2).map(str::to_owned))
         .collect()
 }
 
-/// Every key the server reads is in the newest server design's configuration table, so
-/// an operator who writes the file from the design can write a file the server takes.
-/// The keys come from the server's own refusal of an unknown key, which lists them all.
+/// Every key the server reads is in the configuration table of the server design or of a
+/// decision proposed for it, so an operator who writes the file from them can write a file
+/// the server takes. The keys come from the server's own refusal of an unknown key, which
+/// lists them all.
 #[test]
 fn every_config_key_is_in_the_design() {
     let refusal = load(&format!("{BASE}insecure_http = true\nnot_a_key = 1\n")).unwrap_err();
     let expected = refusal.split("expected one of ").nth(1).unwrap();
     let read: Vec<&str> = expected.split('`').skip(1).step_by(2).collect();
-    let (design, text) = newest_server_design();
-    let documented = design_keys(&text);
+    let designs = server_designs();
+    let designed = design_keys(&designs[0].1);
+    assert!(!designed.is_empty(), "no table in the design");
+    let mut documented = Vec::new();
+    let mut searched = Vec::new();
+    for (path, text) in &designs {
+        documented.extend(design_keys(text));
+        searched.push(path.display().to_string());
+    }
+    let searched = searched.join(", ");
 
     let missing: Vec<&str> = read
         .iter()
@@ -314,7 +331,7 @@ fn every_config_key_is_in_the_design() {
         .collect();
 
     assert!(read.contains(&"listen"), "keys read: {read:?}");
-    assert_eq!(missing, Vec::<&str>::new(), "not in {}", design.display());
+    assert_eq!(missing, Vec::<&str>::new(), "not in {searched}");
 }
 
 // Sign-in to the web UI: the [oidc] table (IOF-163, IOF-164).
@@ -430,7 +447,7 @@ fn a_plain_http_redirect_url_is_allowed_only_when_the_server_serves_plain_http()
     assert!(config.unwrap().oidc.is_some());
 }
 
-// Projects: IOF-190, IOF-193. See design/projects/v1.md.
+// Projects: IOF-190, IOF-193. See design/projects.md.
 
 #[test]
 fn each_project_but_the_default_one_has_its_own_signer_table() {

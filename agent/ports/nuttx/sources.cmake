@@ -1,5 +1,5 @@
 # The IoF agent's sources for a NuttX build, in the one place a firmware's own
-# CMakeLists.txt and this directory's both read (design: posix v1.2). The firmware names
+# CMakeLists.txt and this directory's both read (design/posix.md). The firmware names
 # its flags header (IOF_FLAGS_HEADER) and sets its contact limit and storage sizes, and
 # adds the compile definition IOF_POSIX_MBEDTLS so that mbedTLS checks signatures.
 #

@@ -1,6 +1,6 @@
 //! The routes that act on the install and not on one project: the projects, the install's
 //! change log and who manages the install (IOF-186, IOF-232, IOF-239). See
-//! `design/projects/v1.md`.
+//! `design/projects.md`.
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};

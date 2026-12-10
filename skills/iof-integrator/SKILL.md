@@ -5,12 +5,12 @@ description: Write an IoF connector that carries flag sets and reports through a
 
 # Write an IoF connector
 
-The words used here (flag set, report, integrator, connector, device server, check-in) mean what the [Terms of the requirements](../../requirements/iof/v1.md#summary) say. The interface is in the [connector guide](../../docs/connector.md); follow it section by section. This page says what to get right and what to ask the person.
+The words used here (flag set, report, integrator, connector, device server, check-in) mean what the [Terms of the requirements](../../requirements/iof.md#terms) say. The interface is in the [connector guide](../../docs/connector.md); follow it section by section. This page says what to get right and what to ask the person.
 
 ## 1. Read before you write
 
 - The [connector guide](../../docs/connector.md) is the interface: read it whole before writing code.
-- [Connector interface](../../design/protocol/v2.1.md#connector-interface) in the protocol design is the rule the guide follows. When they seem to differ, the design wins; tell the person.
+- [Connector interface](../../design/protocol/decisions/2026-12-10-reported-field-values.md#connector-interface) in the protocol design is the rule the guide follows. When they seem to differ, the design wins; tell the person.
 - A worked example in the device server's own protocol saves guessing: the [Leshan connector](../../connectors/leshan/README.md) for LwM2M, the [MQTT example](../../connectors/mqtt-example/README.md), or the [Python example](../../connectors/python-example/README.md) for a line protocol.
 
 ## 2. Ask the person

@@ -1,7 +1,7 @@
 //! The pages for webhooks, for a project's admins: the endpoints with the forms that
 //! register, change and remove them, and each endpoint's latest deliveries (IOF-216,
 //! IOF-220, IOF-230). The API refuses the pages' reads to anyone else. See "In the web UI"
-//! in `design/webhooks/v1.md`.
+//! in `design/webhooks.md`.
 
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri};

@@ -1,4 +1,4 @@
-/* The agent core on the POSIX port, with each way a run can end (design: posix v1;
+/* The agent core on the POSIX port, with each way a run can end (design/posix.md;
  * IOF-25 to IOF-27, IOF-153, IOF-154). A run is a child process that starts the agent,
  * applies a flag set that puts new-filter on trial, and then reads the flag or not and
  * ends one way. The parent starts the agent again on the same files and asks whether

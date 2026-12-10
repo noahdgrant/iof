@@ -1,4 +1,4 @@
-# The ThreadX layer and transport (design: platforms v1.2), tested on ThreadX's Linux
+# The ThreadX layer and transport (design/platforms.md), tested on ThreadX's Linux
 # port, which runs the kernel's threads as threads on Linux. ThreadX is pinned in
 # kernel.cmake, and is downloaded as zcbor is.
 # The fuzz build links only the core's parsers, and an operating system's threads gain

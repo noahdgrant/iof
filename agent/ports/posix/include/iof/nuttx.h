@@ -1,4 +1,4 @@
-/* The POSIX platform layer's NuttX part (design: posix v1.2): the board's reset cause
+/* The POSIX platform layer's NuttX part (design/posix.md): the board's reset cause
  * from NuttX's boardctl. Builds only on NuttX, with CONFIG_BOARDCTL_RESET_CAUSE. */
 #ifndef IOF_NUTTX_H
 #define IOF_NUTTX_H

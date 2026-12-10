@@ -1,5 +1,5 @@
 //! The build script stops a firmware's build that names its flags or settings wrongly,
-//! with a message that says what to fix (design/rust/v1.1.md, Building the core). Each
+//! with a message that says what to fix (design/rust-bindings.md, Building the core). Each
 //! test builds this crate as a firmware would, with cargo, in a target directory of its
 //! own.
 

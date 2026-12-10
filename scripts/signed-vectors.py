@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Makes and checks the signed flag set vectors in protocol/vectors/signed-flag-set.
 
-A vector is a COSE_Sign1 flag set in hex (design/protocol/v1.1.md), signed with
+A vector is a COSE_Sign1 flag set in hex (design/protocol.md), signed with
 a test key from protocol/vectors/keys (published, so never for a real
 device). Its `#` header gives the device it is delivered to and the outcome
 the agent core must reach:

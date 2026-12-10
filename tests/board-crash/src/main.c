@@ -1,5 +1,5 @@
 /* The agent's crash and power-cut tests on the board of the hardware tests (IOF-25,
- * IOF-26, IOF-27, IOF-50; agent design 1.4, Crash detection and read marks), the
+ * IOF-26, IOF-27, IOF-50; design/agent.md, Crash detection and read marks), the
  * STM32L476 Discovery kit. scripts/test-board-crashes.sh drives it through its console.
  *
  * Each start prints "crash: start reset=<causes> flag-a=<state> flag-b=<state>", the

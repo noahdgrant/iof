@@ -1,5 +1,5 @@
 //! Upgrading a data file from before projects moves everything in it into the default
-//! project (IOF-192). See "Upgrading" in `design/projects/v1.md`.
+//! project (IOF-192). See "Upgrading" in `design/projects.md`.
 
 use std::path::Path;
 use std::sync::Arc;

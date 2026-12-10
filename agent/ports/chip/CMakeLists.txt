@@ -1,4 +1,4 @@
-# The chip layer (design: platforms v1): the struct a firmware developer fills in for a
+# The chip layer (design/platforms.md): the struct a firmware developer fills in for a
 # chip, joined with an operating system's lock and clock into the core's platform.
 add_library(iof_chip src/chip.c)
 target_include_directories(iof_chip PUBLIC include)

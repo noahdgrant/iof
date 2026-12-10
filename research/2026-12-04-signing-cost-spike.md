@@ -1,8 +1,8 @@
 # Spike: signing cost and set size on a Cortex-M board
 
-> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof/) and [designs](../design/) say what IoF does now.
+> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof.md) and [designs](../design/) say what IoF does now.
 
-Date: 2026-12-04. Gives firmware developers the figures to set their flash and RAM budgets (IOF-51, IOF-52), and gives a real board's figures to set beside the emulated board's in the release notes (IOF-100); the release notes themselves are unchanged. Design: [protocol design 1.1](../design/protocol/v1.1.md), whose flag set is a COSE_Sign1 message signed with ECDSA P-256 (ESP256).
+Date: 2026-12-04. Gives firmware developers the figures to set their flash and RAM budgets (IOF-51, IOF-52), and gives a real board's figures to set beside the emulated board's in the release notes (IOF-100); the release notes themselves are unchanged. Design: [protocol design 1.1](../design/protocol.md), whose flag set is a COSE_Sign1 message signed with ECDSA P-256 (ESP256).
 
 Code: the timing application [`tests/signing-time`](../tests/signing-time/), run on the board by [`scripts/measure-board-signing.sh`](../scripts/measure-board-signing.sh). The size measurement is not kept in the repository; it is in the history at commit `d022321`, under `research/spikes/set-size`.
 

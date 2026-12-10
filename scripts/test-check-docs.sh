@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# Tests scripts/check-docs.py. Each case writes a small repository with requirements v1
-# and v2, then checks the checker passes it, or fails it naming the problem. Then the real
-# repository must pass.
+# Tests scripts/check-docs.py. Each case writes a small repository with living requirements
+# and one living design, then checks the checker passes it, or fails it naming the problem.
+# Then the real repository must pass.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 failures=0
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# No case compares with a base commit unless it makes one.
+export IOF_DOCS_BASE=
 
-# repo: writes into $work/repo a repository whose v1 defines IOF-1 and whose approved v2,
-# which the README links, defines IOF-2, and whose platform table has one row.
+# repo: writes into $work/repo a repository whose requirements define IOF-1 and IOF-2,
+# whose design x cites IOF-1, whose README links both, and whose platform table has one row.
 repo() {
   rm -rf "$work/repo"
-  mkdir -p "$work/repo/requirements/iof" "$work/repo/design/x"
-  printf '| Status | Superseded |\n\n| ID | Requirement |\n|---|---|\n| IOF-1 | One. |\n' \
-    >"$work/repo/requirements/iof/v1.md"
-  printf '| Status | Approved |\n\n| ID | Requirement |\n|---|---|\n| IOF-1 | One. |\n| IOF-2 | Two. |\n' \
-    >"$work/repo/requirements/iof/v2.md"
-  printf '# Design\n\nAnswers IOF-1.\n' >"$work/repo/design/x/v1.md"
-  printf '# R\n\n[Requirements](requirements/iof/v2.md)\n' >"$work/repo/README.md"
+  mkdir -p "$work/repo/requirements" "$work/repo/design"
+  printf '# Requirements\n\n| ID | Requirement |\n|---|---|\n| IOF-1 | One. |\n| IOF-2 | Two. |\n' \
+    >"$work/repo/requirements/iof.md"
+  printf '# Design\n\nAnswers IOF-1.\n' >"$work/repo/design/x.md"
+  printf '# R\n\n[Requirements](requirements/iof.md) and [design](design/x.md)\n' >"$work/repo/README.md"
   mkdir -p "$work/repo/samples/linux/serial"
   platforms '| Linux | [Sample](samples/linux/serial) |'
 }
@@ -28,6 +28,21 @@ platforms() {
   sed -i '/^| Platform /,$d' "$work/repo/README.md"
   printf '%s\n' '| Platform | Start here |' '|---|---|' "$@" '' 'After the table.' \
     >>"$work/repo/README.md"
+}
+
+# decision <path under design/x/decisions> <status>: writes a decision about design x.
+decision() {
+  mkdir -p "$work/repo/design/x/decisions"
+  printf '# A decision\n\n| | |\n|---|---|\n| Status | %s |\n| Date | 2026-12-10 |\n\nAnswers IOF-2.\n' "$2" \
+    >"$work/repo/design/x/decisions/$1"
+}
+
+# commit: makes the repository a git repository with one commit, and compares with it.
+commit() {
+  git -C "$work/repo" init -q
+  git -C "$work/repo" add -A
+  git -C "$work/repo" -c user.name=test -c user.email=test@example.com commit -qm base
+  IOF_DOCS_BASE=$(git -C "$work/repo" rev-parse HEAD)
 }
 
 # check <case> <want pass|fail> <text the output must contain>
@@ -41,55 +56,102 @@ check() {
     echo "$name: output lacks '$expected'"; cat "$work/out"
     failures=$((failures + 1))
   fi
+  IOF_DOCS_BASE=
 }
 
 repo
-check 'every cited ID is defined' pass 'documents agree: 2 requirements, 4 documents'
+check 'every cited ID is defined' pass 'documents agree: 2 requirements, 3 documents, 0 decisions'
 
 repo
-printf 'Answers IOF-2.\n' >>"$work/repo/design/x/v1.md"
-check 'an ID only v2 defines' pass 'documents agree: 2 requirements, 4 documents'
+printf 'Answers IOF-999.\n' >>"$work/repo/design/x.md"
+check 'an ID the requirements do not define' fail 'design/x.md: cites IOF-999, which requirements/iof.md does not define'
 
 repo
-printf 'Answers IOF-999.\n' >>"$work/repo/design/x/v1.md"
-check 'an ID no version defines' fail 'design/x/v1.md: cites IOF-999, which no requirements version defines'
+printf '[Gone](../gone.md)\n' >>"$work/repo/design/x.md"
+check 'a link that does not resolve' fail 'design/x.md: link to ../gone.md does not resolve'
 
 repo
-printf '[Gone](../gone.md)\n' >>"$work/repo/design/x/v1.md"
-check 'a link that does not resolve' fail 'design/x/v1.md: link to ../gone.md does not resolve'
+decision 2026-12-10-a-topic.md Accepted
+printf '[Decision](design/x/decisions/2026-12-10-a-topic.md)\n' >>"$work/repo/README.md"
+check 'the README links a decision' fail 'README.md: links design/x/decisions/2026-12-10-a-topic.md, not a living document'
 
 repo
-printf '[Moved](../../agent/gone.c)\n' >>"$work/repo/design/x/v1.md"
-printf '# Design\n' >"$work/repo/design/x/v1.10.md"
-check 'a link to moved code from a version a later one follows' pass 'documents agree'
-
-repo
-printf '[Moved](../../agent/gone.c)\n' >>"$work/repo/design/x/v1.md"
-printf '# Design\n' >"$work/repo/design/x/v0.9.md"
-check 'a link to moved code from the latest version' fail 'design/x/v1.md: link to ../../agent/gone.c does not resolve'
-
-repo
-printf '[Gone](../y/v1.md)\n' >>"$work/repo/design/x/v1.md"
+mkdir -p "$work/repo/design/x"
 printf '# Design\n' >"$work/repo/design/x/v2.md"
-check 'a link to a design from a version a later one follows' fail 'design/x/v1.md: link to ../y/v1.md does not resolve'
+check 'a copy of a design as a version' fail 'design/x/v2.md: neither a living document'
 
 repo
-printf '[Old](requirements/iof/v1.md)\n' >>"$work/repo/README.md"
-check 'the README links a version not approved' fail 'README.md: links requirements/iof/v1.md, whose Status is not Approved'
+printf '# Changes\n' >"$work/repo/design/x/changelog.md"
+check 'a changelog beside a design' fail 'design/x/changelog.md: neither a living document'
 
 repo
-printf '| Status | Approved |\n' >>"$work/repo/design/x/v1.md"
-printf '| Status | Approved |\n' >"$work/repo/design/x/v2.md"
-check 'a design with two approved versions' fail 'design/x: more than one version is Approved: v1.md, v2.md'
+decision 2026-12-10-a-topic.md Proposed
+mkdir -p "$work/repo/requirements/iof/decisions"
+cp "$work/repo/design/x/decisions/2026-12-10-a-topic.md" "$work/repo/requirements/iof/decisions/2026-12-09-b.md"
+check 'decisions about a design and the requirements' pass 'documents agree: 2 requirements, 5 documents, 2 decisions'
 
 repo
-mkdir -p "$work/repo/design/rust"
-printf '| Status | Approved |\n' >"$work/repo/design/rust/v1.md"
-printf '| Status | Approved |\n' >"$work/repo/design/rust/v1.1.md"
-check 'an approved version that only adds to another' pass 'documents agree: 2 requirements, 6 documents'
+decision 2026-12-10-a-topic.md 'Superseded by [the next one](2026-12-11-next.md)'
+decision 2026-12-11-next.md Accepted
+check 'a decision another supersedes' pass '2 decisions'
 
 repo
-platforms '| Linux | [Sample](samples/linux/serial) |' '| Zephyr | [Guide](requirements/iof/v2.md) |'
+decision a-topic.md Accepted
+check 'a decision named without a date' fail 'design/x/decisions/a-topic.md: not named by a date and a topic'
+
+repo
+decision 2026-13-40-a-topic.md Accepted
+check 'a decision named by no real date' fail 'design/x/decisions/2026-13-40-a-topic.md: not named by a date and a topic'
+
+repo
+decision 2026-12-10.md Accepted
+check 'a decision named by a date and no topic' fail 'design/x/decisions/2026-12-10.md: not named by a date and a topic'
+
+repo
+decision 2026-12-10-A_Topic.md Accepted
+check 'a decision whose topic is not lowercase words' fail 'design/x/decisions/2026-12-10-A_Topic.md: not named by a date and a topic'
+
+repo
+decision 2026-12-10-a-topic.md Accepted
+sed -i '/^| Status /d' "$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+check 'a decision with no Status' fail 'design/x/decisions/2026-12-10-a-topic.md: needs one Status row'
+
+repo
+decision 2026-12-10-a-topic.md Approved
+check 'a decision with a Status of no known kind' fail 'design/x/decisions/2026-12-10-a-topic.md: needs one Status row'
+
+repo
+decision 2026-12-10-a-topic.md Accepted
+commit
+printf 'More.\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+check 'an Accepted decision edited' fail 'design/x/decisions/2026-12-10-a-topic.md: an Accepted decision is edited beyond its Status'
+
+repo
+decision 2026-12-10-a-topic.md Accepted
+commit
+sed -i 's/^| Status | Accepted |$/| Status | Superseded by [the next one](2026-12-11-next.md) |/' \
+  "$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+decision 2026-12-11-next.md Accepted
+check 'an Accepted decision whose Status alone changes' pass '2 decisions'
+
+repo
+decision 2026-12-10-a-topic.md Accepted
+commit
+rm "$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+check 'an Accepted decision removed' fail 'design/x/decisions/2026-12-10-a-topic.md: an Accepted decision is removed'
+
+repo
+decision 2026-12-10-a-topic.md Proposed
+commit
+printf 'More.\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+sed -i 's/^| Status | Proposed |$/| Status | Accepted |/' "$work/repo/design/x/decisions/2026-12-10-a-topic.md"
+check 'a Proposed decision edited and accepted' pass '1 decisions'
+
+repo
+check 'no base commit' pass 'edits to Accepted decisions are not checked'
+
+repo
+platforms '| Linux | [Sample](samples/linux/serial) |' '| Zephyr | [Guide](requirements/iof.md) |'
 check 'a platform with no sample' fail 'README.md: the platform table row Zephyr links no sample under samples/'
 
 repo
@@ -99,7 +161,7 @@ check 'a link to a folder of samples, not to one' fail 'README.md: the platform 
 
 repo
 printf 'x\n' >"$work/repo/samples/linux/serial/README.md"
-platforms '| Linux | [Guide](requirements/iof/v2.md) and [sample](samples/linux/serial/README.md) |'
+platforms '| Linux | [Guide](requirements/iof.md) and [sample](samples/linux/serial/README.md) |'
 check 'a sample linked by its README, beside a guide' pass 'documents agree'
 
 repo
@@ -107,9 +169,10 @@ platforms
 check 'a platform table with no rows' fail 'README.md: no platform table'
 
 repo
-printf '# R\n\n[Requirements](requirements/iof/v2.md)\n' >"$work/repo/README.md"
+printf '# R\n\n[Requirements](requirements/iof.md)\n' >"$work/repo/README.md"
 check 'no platform table' fail 'README.md: no platform table'
 
+unset IOF_DOCS_BASE
 python3 scripts/check-docs.py >"$work/out" 2>&1 || { echo 'the repository:'; cat "$work/out"; failures=$((failures + 1)); }
 
 if [ "$failures" -ne 0 ]; then

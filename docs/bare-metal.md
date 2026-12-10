@@ -1,6 +1,6 @@
 # Run the agent with no operating system
 
-This guide is for the firmware developer who runs the IoF agent from a main loop, with no RTOS (IOF-148). It says what the firmware gives the agent, when to call it, how long a call can take and what an interrupt may do. The [platforms design](../design/platforms/v1.3.md) says why.
+This guide is for the firmware developer who runs the IoF agent from a main loop, with no RTOS (IOF-148). It says what the firmware gives the agent, when to call it, how long a call can take and what an interrupt may do. The [platforms design](../design/platforms.md) says why.
 
 [`samples/baremetal/serial`](../samples/baremetal/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on.
 

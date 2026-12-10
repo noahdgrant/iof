@@ -1,5 +1,5 @@
 //! The agent's crash and power-cut test firmware, in Rust on Embassy, for the board of the
-//! hardware tests (IOF-25, IOF-26, IOF-27; design/rust/v1.1.md, Embassy sample; design/rust/v1.3.md). It is
+//! hardware tests (IOF-25, IOF-26, IOF-27; design/rust-bindings.md, Embassy sample). It is
 //! tests/board-crash in Rust, and scripts/test-board-crashes.sh drives it through the
 //! same console and the same lines, so one script tests both.
 //!

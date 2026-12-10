@@ -5,7 +5,7 @@ description: Add the IoF agent to a Zephyr application and put new behaviour beh
 
 # Add the IoF agent to Zephyr firmware
 
-The words used here (flag set, report, firmware developer, device server, check-in, on trial, live flag, restart flag) mean what the [Terms of the requirements](../../requirements/iof/v1.md#summary) say. The steps are in the [Zephyr guide](../../docs/zephyr.md); follow it section by section, and read each header it links for the exact calls. This page says what to get right and what to ask the person.
+The words used here (flag set, report, firmware developer, device server, check-in, on trial, live flag, restart flag) mean what the [Terms of the requirements](../../requirements/iof.md#terms) say. The steps are in the [Zephyr guide](../../docs/zephyr.md); follow it section by section, and read each header it links for the exact calls. This page says what to get right and what to ask the person.
 
 ## 1. Add IoF to the build
 

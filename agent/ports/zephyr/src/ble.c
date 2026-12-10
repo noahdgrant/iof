@@ -1,4 +1,4 @@
-/* The BLE transport (design: ble v1). The rules are in ble_link.c; this file is the GATT
+/* The BLE transport (design/ble.md). The rules are in ble_link.c; this file is the GATT
  * service, advertising and the connection around them. */
 #include "iof/ble.h"
 

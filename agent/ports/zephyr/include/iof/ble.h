@@ -1,4 +1,4 @@
-/* The BLE transport of the Zephyr package (design: ble v1; IOF-83, IOF-142 to IOF-144). It
+/* The BLE transport of the Zephyr package (design/ble.md; IOF-83, IOF-142 to IOF-144). It
  * uses the application's own Bluetooth stack: the application calls bt_enable, and the
  * transport adds one GATT service, which a gateway in radio range uses to carry flag sets
  * and reports (the design's "The service"):

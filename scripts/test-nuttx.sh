@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The agent on NuttX's simulator (IOF-152, IOF-153, IOF-154; design/posix/v1.2.md): builds
+# The agent on NuttX's simulator (IOF-152, IOF-153, IOF-154; design/posix.md): builds
 # NuttX with the agent core, the POSIX platform layer and mbedTLS from agent/ports/nuttx,
 # runs its tests in the simulator, and fails unless each prints that it passed.
 #

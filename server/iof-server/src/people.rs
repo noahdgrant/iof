@@ -1,5 +1,5 @@
 //! People who sign in to the web UI (IOF-163, IOF-164), their sessions, and sign-ins under
-//! way. See "Sign-in" in `design/ui/v1.md`.
+//! way. See "Sign-in" in `design/ui.md`.
 //!
 //! A person is known by the issuer and subject of their ID token. A person with a live
 //! session is a caller like an operator key, with a role and groups, so the operator API

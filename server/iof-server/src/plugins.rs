@@ -1,6 +1,6 @@
 //! Plugins: WebAssembly components the server runs in a sandbox, installed and granted by
 //! install admins (IOF-196 to IOF-208, IOF-231, IOF-234, IOF-239, IOF-241). See
-//! `design/plugins/v1.2.md`.
+//! `design/plugins.md`.
 //!
 //! This holds what is installed, in the database, and [`Plugins`] runs it: `sandbox` makes
 //! each call and `host` answers what a call asks of the server. A plugin's operations are

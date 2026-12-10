@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Checks the agent skills under skills/: each is a folder holding a SKILL.md in the Agent
-Skills format, whose front matter names the folder and says when to use it. A skill links
-only the newest version of a design. It is also the
+Skills format, whose front matter names the folder and says when to use it. It is also the
 eval of the firmware developer's skill, skills/iof-firmware: every name of the agent's C
 interface it gives as code is declared in a header under agent/core/include or
 agent/ports/zephyr/include, every CONFIG_IOF_ setting it gives is one agent/ports/zephyr/Kconfig
@@ -44,18 +43,6 @@ for folder in skills:
         problems.append(f'{path}: front matter has no description')
     elif len(fields['description']) > 1024:
         problems.append(f'{path}: description is longer than 1024 characters')
-
-def newest_design(folder):
-    """The highest version file of a design folder, such as v1.2.md."""
-    versions = {tuple(int(n) for n in re.findall(r'\d+', f.stem)): f.name for f in folder.glob('v*.md')}
-    return versions[max(versions)] if versions else None
-
-
-for page in sorted((root / 'skills').rglob('*.md')):
-    for design, version in re.findall(r'design/(\w+)/(v[\d.]+\.md)', page.read_text()):
-        newest = newest_design(root / 'design' / design)
-        if newest and version != newest:
-            problems.append(f'{page}: links design/{design}/{version}, but the newest is {newest}')
 
 firmware = root / 'skills/iof-firmware/SKILL.md'
 if firmware.is_file():

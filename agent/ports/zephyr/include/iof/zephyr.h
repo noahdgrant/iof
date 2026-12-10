@@ -1,4 +1,4 @@
-/* The Zephyr platform layer of the agent (design: agent v1, Zephyr package).
+/* The Zephyr platform layer of the agent (design/agent.md, Zephyr package).
  *
  * It needs, from the firmware developer:
  * - the devicetree chosen node `iof,partition`, naming the flash partition IoF stores

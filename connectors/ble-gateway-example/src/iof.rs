@@ -1,4 +1,4 @@
-//! The check-in call, as "Connector interface" in design/protocol/v1.2.md defines it.
+//! The check-in call, as "Connector interface" in design/protocol.md defines it.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;

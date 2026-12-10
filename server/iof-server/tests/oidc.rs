@@ -1,5 +1,5 @@
 //! OIDC sign-in (IOF-163): the provider calls and the checks on the ID token, against a
-//! test provider. See "Sign-in" in design/ui/v1.md.
+//! test provider. See "Sign-in" in design/ui.md.
 
 #[path = "support/provider.rs"]
 mod provider;

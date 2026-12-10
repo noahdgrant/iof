@@ -1,6 +1,6 @@
 # BLE gateway
 
-An IoF connector, in Rust, for devices that reach IoF over Bluetooth Low Energy. The gateway is the device server and the connector in one program: it finds devices that advertise IoF's GATT service, connects to each, calls IoF's check-in call for what the device sends, as "Connector interface" in the [protocol design](../../design/protocol/v1.2.md) says, and writes IoF's answer back. The [BLE design](../../design/ble/v1.1.md) gives the service, the chunks and the contact. It shows that a device protocol with no IP needs no change to IoF or to the connector interface (IOF-82), and the agent's side, in [`agent/ports/zephyr/src/ble.c`](../../agent/ports/zephyr/src/ble.c), needs no change to the agent's core (IOF-83).
+An IoF connector, in Rust, for devices that reach IoF over Bluetooth Low Energy. The gateway is the device server and the connector in one program: it finds devices that advertise IoF's GATT service, connects to each, calls IoF's check-in call for what the device sends, as "Connector interface" in the [protocol design](../../design/protocol.md) says, and writes IoF's answer back. The [BLE design](../../design/ble.md) gives the service, the chunks and the contact. It shows that a device protocol with no IP needs no change to IoF or to the connector interface (IOF-82), and the agent's side, in [`agent/ports/zephyr/src/ble.c`](../../agent/ports/zephyr/src/ble.c), needs no change to the agent's core (IOF-83).
 
 The program reaches the radio in one of three ways:
 
@@ -39,7 +39,7 @@ It keeps nothing between connections. The device holds its report until the gate
 
 ## The boards' frames
 
-`src/stream.rs` has the frames the Zephyr gateway relays, and `design/ble/v1.1.md` lists them. The gateway tells a board to write one chunk at a time, and waits for the board to say Done or Failed before the next, so the board needs no buffer for a flag set.
+`src/stream.rs` has the frames the Zephyr gateway relays, and `design/ble.md` lists them. The gateway tells a board to write one chunk at a time, and waits for the board to say Done or Failed before the next, so the board needs no buffer for a flag set.
 
 ## Test it
 

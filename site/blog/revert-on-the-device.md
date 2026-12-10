@@ -9,7 +9,7 @@ A new behaviour can break the device that runs it. It can crash it in a loop, ha
 
 So in IoF (Internet of Flags) the device makes that call itself. A flag that has just turned on is **on trial**. The firmware ends the trial by confirming the flag. Until it does, the device can revert it, with no help from the server.
 
-This post follows one flag through its life. The [agent design](../../design/agent/v1.6.md) and the [protocol design](../../design/protocol/v1.2.md) are the sources for what the device does, and the [server design](../../design/server/v1.10.md) for what the server does.
+This post follows one flag through its life. The [agent design](../../design/agent.md) and the [protocol design](../../design/protocol.md) are the sources for what the device does, and the [server design](../../design/server.md) for what the server does.
 
 ```mermaid
 stateDiagram-v2
@@ -184,7 +184,7 @@ This is also why a flag is on or off and carries no other value. There is always
 - **The rest of the fleet.** One device's revert changes nothing on another. IoF doesn't halt a rollout from device reports by itself.
 - **Proof of reports.** Flag sets are signed, reports are not. The server trusts the connector that delivers them.
 
-The [requirements](../../requirements/iof/v2.1.md) list what IoF must do and what it leaves out.
+The [requirements](../../requirements/iof.md) list what IoF must do and what it leaves out.
 
 ## Try it
 

@@ -135,7 +135,7 @@ When you are done, press Ctrl-C in the second terminal, which ends the connector
 - Keep your own public key, and keep the signing key off the device.
 - Put the state folder on storage that survives a power cut, and the retained file on a RAM file system that only your program writes, such as a folder of its own under `/run`. Run one copy of the program on each state folder.
 - Stop it with SIGINT or SIGTERM, as a service manager does. A run that ends any other way counts as a crash at the next start, which reverts the flags on trial that were read.
-- `src/main.c` says what a restart of the computer counts as when nothing names its cause. Choose for your board, and see the [POSIX design](../../../design/posix/v1.2.md). The program feeds no watchdog; add one for your board.
+- `src/main.c` says what a restart of the computer counts as when nothing names its cause. Choose for your board, and see the [POSIX design](../../../design/posix.md). The program feeds no watchdog; add one for your board.
 - The sizes, the limit on time without server contact and the check-in period are this example's choices, in [`CMakeLists.txt`](CMakeLists.txt) and `src/main.c`. Choose yours.
 - On a real serial port, drop `--pty` and give the port, such as `/dev/ttyS1`. The program does not open a port again once it is gone.
 - The serial link has no device authentication and no encryption, as the [serial example connector](../../../connectors/serial-example/README.md) says.

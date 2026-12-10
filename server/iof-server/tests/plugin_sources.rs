@@ -1,5 +1,5 @@
 //! Installing a plugin from an `https` URL, and publisher signatures (IOF-302, IOF-304,
-//! IOF-309 to IOF-313). See `design/plugin-sources/v1.md`. The source is a local HTTPS
+//! IOF-309 to IOF-313). See `design/plugin-sources.md`. The source is a local HTTPS
 //! server, and the keys are made for each test in place of IoF's.
 
 use std::path::PathBuf;

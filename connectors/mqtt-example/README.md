@@ -1,6 +1,6 @@
 # MQTT example connector
 
-An IoF connector, in Rust, for devices that speak MQTT through a broker. The broker and the connector together are the device server: devices publish their check-ins to the broker, the connector takes them from it and calls IoF's check-in call for each, as "Connector interface" in the [protocol design](../../design/protocol/v1.1.md) says, and publishes IoF's answer back to the device. It shows that a device protocol other than LwM2M needs no change to IoF or to the connector interface (IOF-82). It is an example, not a device server to put in front of a fleet: it connects to the broker without TLS or a password, and it leaves device authentication to the broker.
+An IoF connector, in Rust, for devices that speak MQTT through a broker. The broker and the connector together are the device server: devices publish their check-ins to the broker, the connector takes them from it and calls IoF's check-in call for each, as "Connector interface" in the [protocol design](../../design/protocol.md) says, and publishes IoF's answer back to the device. It shows that a device protocol other than LwM2M needs no change to IoF or to the connector interface (IOF-82). It is an example, not a device server to put in front of a fleet: it connects to the broker without TLS or a password, and it leaves device authentication to the broker.
 
 ## Run it
 

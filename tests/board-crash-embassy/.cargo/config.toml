@@ -5,7 +5,7 @@ target = "thumbv7em-none-eabihf"
 runner = "probe-rs run --chip STM32L476VGTx"
 rustflags = ["-C", "link-arg=-Tlink.x"]
 
-# The test firmware's flags and the agent core's settings (design/rust/v1.1.md, Building
+# The test firmware's flags and the agent core's settings (design/rust-bindings.md, Building
 # the core), those of tests/board-crash.
 [env]
 IOF_FLAGS = "flag-a:live,flag-b:live"

@@ -1,6 +1,6 @@
 # Python example connector
 
-A device server for a plain TCP line protocol, with an IoF connector in it, in Python with only the standard library. Devices connect to it, and it calls IoF's check-in call for each check-in and each report, as "Connector interface" in the [protocol design](../../design/protocol/v1.1.md) says (IOF-46). It is an example of a connector for a device protocol other than LwM2M, not a device server to put in front of a fleet: the line protocol has no device authentication and no encryption.
+A device server for a plain TCP line protocol, with an IoF connector in it, in Python with only the standard library. Devices connect to it, and it calls IoF's check-in call for each check-in and each report, as "Connector interface" in the [protocol design](../../design/protocol.md) says (IOF-46). It is an example of a connector for a device protocol other than LwM2M, not a device server to put in front of a fleet: the line protocol has no device authentication and no encryption.
 
 ## Run it
 

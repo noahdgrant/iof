@@ -1,7 +1,7 @@
 //! The page for decision hooks, for a project's admins: each hook with the forms that
 //! change and remove it, and the form that registers one (IOF-221, IOF-230). The API
 //! refuses the page's read to anyone else. See "In the web UI" in
-//! `design/decision-hooks/v1.1.md`.
+//! `design/decision-hooks.md`.
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};

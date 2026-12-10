@@ -1,4 +1,4 @@
-/* The STM32L476's struct iof_chip, filled in with ST's HAL (design: platforms v1;
+/* The STM32L476's struct iof_chip, filled in with ST's HAL (design/platforms.md;
  * IOF-149, IOF-150). This is the worked example of the chip struct: a firmware developer
  * copies it and changes what their chip needs. */
 #ifndef CHIP_STM32L476_H

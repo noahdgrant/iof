@@ -1,13 +1,22 @@
 #!/usr/bin/env python3
 """Checks the repository's documents agree: every requirement ID a document under design/
-or requirements/ cites is one some requirements/iof/v*.md defines, every relative link
-resolves (but one to code from a design version a later version follows), the README links
-only approved versions, each row of its platform table links a sample, and no design has
-two approved versions. Prints each problem and exits 1, or prints a count and exits 0. scripts/test-check-docs.sh tests it.
+or requirements/ cites is one requirements/iof.md defines, every relative link resolves,
+the README links each design and the requirements by its living document, each row of its
+platform table links a sample, design/ and requirements/ hold only living documents and
+decisions, and each decision is named by a date and a topic, has a Status, and is not
+edited once Accepted but for its Status. Prints each problem and exits 1, or prints a
+count and exits 0. scripts/test-check-docs.sh tests it.
+
+A living document is design/<area>.md or requirements/<name>.md, edited in place. A
+decision, an ADR, is design/<area>/decisions/<date>-<topic>.md, or the same under
+requirements/<name>/. Whether an Accepted decision was edited is checked against a base
+commit: the one IOF_DOCS_BASE names, none when it is set but empty, the pull request's
+base branch in CI (GITHUB_BASE_REF, fetched from origin), or else where HEAD left
+origin/main. Without one, that check is skipped, and says so.
 
 Usage: check-docs.py [root]
 """
-import os, pathlib, re, runpy, sys
+import datetime, os, pathlib, re, runpy, subprocess, sys
 
 # Check the repository at the directory given, or the current one.
 here = pathlib.Path(__file__).resolve().parent
@@ -16,43 +25,34 @@ os.chdir(sys.argv[1] if len(sys.argv) > 1 else '.')
 # The documents and their links, as scripts/doc-links.py finds them.
 doc_links = runpy.run_path(str(here / 'doc-links.py'))
 root = pathlib.Path('.')
-# An ID is never renumbered or reused, so one any version defines is known.
-known = {cited for version in root.glob('requirements/iof/v*.md')
-         for cited in re.findall(r'^\| (IOF-\d+) \|', version.read_text(), re.M)}
-problems = []
+STATUS = re.compile(r'^\| Status \| (.*) \|$', re.M)
+# What a decision's Status may be. A decision that replaces another sets the other's to
+# "Superseded by" and a link to it.
+STATUSES = re.compile(r'Proposed|Accepted|Rejected|Superseded by \[[^\]]+\]\([^)]+\)')
+LIVING = re.compile(r'(design|requirements)/[^/]+\.md')
+DECISION = re.compile(r'(design|requirements)/[^/]+/decisions/[^/]+\.md')
+NAME = re.compile(r'(\d{4}-\d{2}-\d{2})-[a-z0-9]+(-[a-z0-9]+)*\.md')
+
+# An ID is never renumbered or reused, so the requirements keep every one they defined.
+requirements = root / 'requirements/iof.md'
+known = set(re.findall(r'^\| (IOF-\d+) \|', requirements.read_text(), re.M)) if requirements.exists() else set()
+problems = [] if known else ['requirements/iof.md: defines no requirement']
 
 documents = doc_links['documents'](root)
-
-
-def numbers(path):
-    """The numbers in a design version's name, v1.10.md as (1, 10), or None for another file."""
-    match = re.fullmatch(r'v(\d+(?:\.\d+)*)', path.stem)
-    return tuple(int(n) for n in match.group(1).split('.')) if match else None
-
-
-def followed(path):
-    """Whether path is a version of a design that a later version of it follows."""
-    if len(path.parts) != 3 or path.parts[0] != 'design' or numbers(path) is None:
-        return False
-    return any((numbers(other) or ()) > numbers(path) for other in path.parent.glob('v*.md'))
-
-
 for path in documents:
     if path.parts[0] in ('design', 'requirements'):
         for cited in sorted(set(re.findall(r'IOF-\d+', path.read_text()))):
             if cited not in known:
-                problems.append(f'{path}: cites {cited}, which no requirements version defines')
+                problems.append(f'{path}: cites {cited}, which requirements/iof.md does not define')
     for target, linked in doc_links['links'](path):
-        # An approved version is frozen, so it can't follow code that moves; the later
-        # version names the new place. Its links to other documents must still resolve.
-        if linked.exists() or (followed(path) and linked.parts[0] not in ('design', 'requirements')):
-            continue
-        problems.append(f'{path}: link to {target} does not resolve')
+        if not linked.exists():
+            problems.append(f'{path}: link to {target} does not resolve')
 
-# The README links the approved version of each design and of the requirements.
+# The README links a design or the requirements by its living document, which holds what
+# is decided, not by a decision.
 for target in re.findall(r'\]\(((?:design|requirements)/[^)\s#]+)', (root / 'README.md').read_text()):
-    if (root / target).exists() and not re.search(r'^\| Status \| Approved \|$', (root / target).read_text(), re.M):
-        problems.append(f'README.md: links {target}, whose Status is not Approved')
+    if not LIVING.fullmatch(target):
+        problems.append(f'README.md: links {target}, not a living document such as design/<area>.md')
 
 # Each platform in the README's table has a sample, samples/<platform>/<transport>, and
 # its row links it. The table runs from its header to the next line that is not a row.
@@ -65,18 +65,82 @@ for row in table.group(1).splitlines() if table else []:
         problems.append(f'README.md: the platform table row {row.split("|")[1].strip()} '
                         'links no sample under samples/')
 
-# A design has one approved version, so the one it replaces says it is superseded. These
-# add to an earlier version instead of replacing it, which stays approved beside them.
-ADDITIONS = {'design/agent/v1.7.md', 'design/ble/v1.3.md', 'design/mqtt/v1.1.md',
-             'design/rust/v1.1.md', 'design/rust/v1.2.md', 'design/rust/v1.3.md'}
-for folder in sorted(root.glob('design/*')):
-    approved = sorted(version.name for version in folder.glob('v*.md')
-                      if version.as_posix() not in ADDITIONS
-                      and re.search(r'^\| Status \| Approved \|$', version.read_text(), re.M))
-    if len(approved) > 1:
-        problems.append(f'{folder}: more than one version is Approved: {", ".join(approved)}')
+# A change to a design is an edit to its living document and, for a decision, a new file:
+# nothing is copied to make a version, so two changes to one area don't take the same name.
+decisions = []
+for folder in ('design', 'requirements'):
+    for path in sorted((root / folder).rglob('*')):
+        name = path.relative_to(root).as_posix()
+        if path.is_dir():
+            continue
+        if DECISION.fullmatch(name):
+            decisions.append(path)
+        elif not LIVING.fullmatch(name):
+            problems.append(f'{name}: neither a living document, {folder}/<name>.md, '
+                            f'nor a decision, {folder}/<name>/decisions/<date>-<topic>.md')
+
+for path in decisions:
+    name = path.relative_to(root).as_posix()
+    named = NAME.fullmatch(path.name)
+    try:
+        dated = bool(named) and datetime.date.fromisoformat(named.group(1))
+    except ValueError:
+        dated = False
+    if not dated:
+        problems.append(f'{name}: not named by a date and a topic, such as 2026-12-10-plugin-install-from-url.md')
+    status = STATUS.findall(path.read_text())
+    if len(status) != 1 or not STATUSES.fullmatch(status[0]):
+        problems.append(f'{name}: needs one Status row, "| Status | <status> |", of Proposed, Accepted, '
+                        'Rejected or Superseded by a link to the decision that replaces it')
+
+
+def git(*args):
+    """What git prints, or None when it fails."""
+    run = subprocess.run(['git', *args], capture_output=True, text=True)
+    return run.stdout if run.returncode == 0 else None
+
+
+def base_commit():
+    """The commit an Accepted decision is compared with, or None."""
+    if 'IOF_DOCS_BASE' in os.environ:
+        return os.environ['IOF_DOCS_BASE'] or None
+    branch = os.environ.get('GITHUB_BASE_REF')
+    if branch:
+        if git('fetch', '-q', '--depth=1', 'origin', branch) is None:
+            problems.append(f'cannot fetch the base branch {branch} from origin, to compare the decisions with')
+            return None
+        return git('rev-parse', 'FETCH_HEAD').strip()
+    found = git('merge-base', 'HEAD', 'origin/main')
+    return found.strip() if found else None
+
+
+def without_status(text):
+    return STATUS.sub('', text)
+
+
+# A decision is frozen once Accepted: only its Status changes, as when a later decision
+# supersedes it.
+base = base_commit()
+if base is None:
+    print('docs: no base commit, so edits to Accepted decisions are not checked')
+else:
+    listed = git('ls-tree', '-r', '--name-only', base, '--', 'design', 'requirements')
+    if listed is None:
+        problems.append(f'cannot read the decisions at the base commit {base}')
+    for name in (listed or '').split():
+        if not DECISION.fullmatch(name):
+            continue
+        before = git('show', f'{base}:{name}') or ''
+        if STATUS.findall(before) != ['Accepted']:
+            continue
+        path = root / name
+        if not path.exists():
+            problems.append(f'{name}: an Accepted decision is removed; supersede it with a new one instead')
+        elif without_status(path.read_text()) != without_status(before):
+            problems.append(f'{name}: an Accepted decision is edited beyond its Status; '
+                            'write a new decision that supersedes it instead')
 
 if problems:
     print('\n'.join(problems))
     sys.exit(1)
-print(f'documents agree: {len(known)} requirements, {len(documents)} documents')
+print(f'documents agree: {len(known)} requirements, {len(documents)} documents, {len(decisions)} decisions')

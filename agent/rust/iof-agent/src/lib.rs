@@ -1,4 +1,4 @@
-//! The IoF agent for Rust firmware: a safe API over the C agent core (design/rust/v1.1.md).
+//! The IoF agent for Rust firmware: a safe API over the C agent core (design/rust-bindings.md).
 //!
 //! The firmware names its flags and the core's settings in its `.cargo/config.toml`
 //! (see `iof-agent-sys`), implements [`Platform`] for its device and [`App`] for its
@@ -234,7 +234,7 @@ pub enum StoreError {
     Failed,
 }
 
-/// Everything the agent needs from the device (design: agent v1.4, Platform interface).
+/// Everything the agent needs from the device (design/agent.md, Platform interface).
 ///
 /// The core calls it from the firmware's tasks and, with `IOF_READ_MARKS_IN_FLASH`,
 /// from interrupts, so each method takes `&self` and a platform with state keeps it
@@ -365,7 +365,7 @@ impl<P: Platform> Agent<P> {
         }
     }
 
-    /// Starts the agent (design: agent v1.4, Startup): loads the held set, reverts what a
+    /// Starts the agent (design/agent.md, Startup): loads the held set, reverts what a
     /// crash calls for and publishes the flags. On an error every flag stays off.
     pub fn start(&'static mut self) -> Result<(), Error> {
         self.config.platform = &self.platform;

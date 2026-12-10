@@ -14,7 +14,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Logger;
 
 /**
- * A phone as an IoF gateway (design/ble/v1.1.md, "The phone"). The app calls {@link #contact} for
+ * A phone as an IoF gateway (design/ble.md, "The phone"). The app calls {@link #contact} for
  * each device it connects to and {@link #sync} when the phone gets a network. The gateway holds a
  * device's report until IoF takes it, and IoF's answer until the device is in range.
  *

@@ -1,4 +1,4 @@
-# The IoF agent's tests on NuttX (design: posix v1.2), built into NuttX as builtin
+# The IoF agent's tests on NuttX (design/posix.md), built into NuttX as builtin
 # programs. Link this directory into apps/external of a NuttX apps tree;
 # scripts/test-nuttx.sh does that and runs the programs on the simulator, and
 # scripts/test-board-nuttx.sh builds the board test for the STM32L476 Discovery kit.

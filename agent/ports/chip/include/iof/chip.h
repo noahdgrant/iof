@@ -1,5 +1,5 @@
 /* The chip struct, which a firmware developer fills in for a chip on an operating
- * system with no driver model: FreeRTOS, ThreadX or bare metal (design: platforms v1).
+ * system with no driver model: FreeRTOS, ThreadX or bare metal (design/platforms.md).
  * IoF ships no drivers for it. An operating system's layer adds a lock, a clock and
  * the way it stops interrupts, and iof_chip_platform joins them into the core's
  * platform interface (IOF-149). */
