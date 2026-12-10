@@ -99,14 +99,16 @@ selects() {
     failures=$((failures + 1))
   fi
 }
-every="$(scripts/changed-parts.sh "")"
 selects "any file of the sample" core "$sample/src/other.c"
 selects "a file one of its patterns names" $'docs\ncore' "$sample/src/main.c"
-selects "its patterns stop at its directory" "$every" samples/scratch/other/src/main.c
+# A file no pattern matches runs docs, which names it and fails.
+selects "its patterns stop at its directory" docs samples/scratch/other/src/main.c
 selects "its check-paths" $'docs\ncore' "$sample/check-paths"
 git reset -q --hard "$base"
-if [ "$(scripts/changed-parts.sh "$added")" != "$every" ]; then
-  echo "FAIL removing a sample runs every part"
+# Removing a sample runs docs and the parts its check-paths named.
+got="$(scripts/changed-parts.sh "$added")"
+if [ "$got" != $'docs\ncore' ]; then
+  printf 'FAIL removing a sample runs docs and its parts: got\n%s\n' "$got"
   failures=$((failures + 1))
 fi
 
