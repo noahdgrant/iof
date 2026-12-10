@@ -1,5 +1,5 @@
-# The agent with no operating system on the STM32L476 Discovery kit (IOF-148; design:
-# platforms v1.3): an example that runs it from a main loop, which is also the crash test
+# The agent with no operating system on the STM32L476 Discovery kit (IOF-148;
+# design/platforms.md): an example that runs it from a main loop, which is also the crash test
 # application that scripts/test-board-crashes.sh runs on the board. The chip struct is
 # the FreeRTOS example's, unchanged, with its store, its HAL settings, its linker script
 # and its toolchain file.

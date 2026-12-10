@@ -1,9 +1,9 @@
 //! `iof`, the operator's command-line tool (IOF-44). It has one command for each route of
 //! the operator API, and makes each call through the `iof-client` crate, so the command,
-//! the crate and the API can't drift: see "Operator API" in `design/server/v1.10.md` and
-//! `design/rust/v1.md`. What a command prints is the route's answer, described by the
+//! the crate and the API can't drift: see "Operator API" in `design/server.md` and
+//! `design/rust-client.md`. What a command prints is the route's answer, described by the
 //! server's OpenAPI document (`iof api show`). `iof mcp` is the exception: it serves those
-//! routes to an AI agent as MCP tools (`design/mcp/v1.md`).
+//! routes to an AI agent as MCP tools (`design/mcp.md`).
 
 use std::path::PathBuf;
 

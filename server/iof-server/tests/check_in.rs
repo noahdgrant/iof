@@ -695,7 +695,7 @@ async fn a_report_naming_another_device_is_invalid_and_records_nothing() {
 }
 
 // Percentage rollout: IOF-57, IOF-180 to IOF-183. The bucket of `d` is 82 for the flag
-// `a` and 4 for the flag `b` (the hash is in design/percentage/v1.md).
+// `a` and 4 for the flag `b` (the hash is in design/percentage.md).
 
 /// IOF-183: the set a percentage that takes the device in gives is the set `on` gives, so
 /// a device and the protocol see no difference. IOF-182: lowering the percentage past the

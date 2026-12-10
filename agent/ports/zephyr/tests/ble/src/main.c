@@ -1,4 +1,4 @@
-/* The BLE transport's rules without a radio (design: ble v1; IOF-83), against the real
+/* The BLE transport's rules without a radio (design/ble.md; IOF-83), against the real
  * agent core on native_sim: the chunks of a flag set and of a report, the control
  * opcodes, and server contact. The core's own tests are unchanged. */
 #include <errno.h>

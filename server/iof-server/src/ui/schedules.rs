@@ -2,7 +2,7 @@
 //! that pause, resume and stop it, and the form that starts one (IOF-210, IOF-213,
 //! IOF-230). It is offered only where the rollout schedules plugin is on, and the API holds
 //! each change to what setting the flag needs (IOF-236). See "In the web UI" in
-//! `design/rollout-schedules/v1.md`.
+//! `design/rollout-schedules.md`.
 
 use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode, Uri};

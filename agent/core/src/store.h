@@ -1,6 +1,6 @@
 /* The agent's storage: the held flag set in two slots switched by one commit record,
  * a record per flag matched by name, and reconciling those records at every start
- * (design: agent v1, Storage; IOF-16, IOF-17, IOF-51, IOF-52). Inside the core: the
+ * (design/agent.md, Storage; IOF-16, IOF-17, IOF-51, IOF-52). Inside the core: the
  * firmware does not call it.
  *
  * The firmware developer sets three sizes as build macros, and IoF has no default
@@ -23,7 +23,7 @@
 #include "flag_set.h"
 #include "iof/platform.h"
 
-/* A flag's state, numbered as in the report (protocol v1.1). A flag with no record is off. */
+/* A flag's state, numbered as in the report (design/protocol.md). A flag with no record is off. */
 enum iof_flag_state {
     IOF_STATE_OFF = 0,
     IOF_STATE_TRIAL = 1,
@@ -112,8 +112,8 @@ enum iof_store_result iof_store_start(const struct iof_store_config *config,
                                       struct iof_held *held);
 
 /* After a start: returns each confirmed record written by another firmware version to
- * trial, with no read mark, and updates `records` (as filled by the start) for the declared ones (design:
- * agent v1, Startup step 4; IOF-29). Running it again gives the same result, and a
+ * trial, with no read mark, and updates `records` (as filled by the start) for the declared ones
+ * (design/agent.md, Startup step 4; IOF-29). Running it again gives the same result, and a
  * power cut during it is finished by the next start that runs it. */
 enum iof_store_result iof_store_new_version(struct iof_flag_record *records);
 
@@ -130,7 +130,7 @@ enum iof_store_result iof_store_flag_write(size_t flag, const struct iof_flag_re
 size_t iof_store_set_max(void);
 
 /* Gives the next revert number and saves it, so that no number is given twice, across
- * restarts too (protocol v1.1, Flag states). The first is 1. On IOF_STORE_ERR_IO the
+ * restarts too (design/protocol.md, Flag states). The first is 1. On IOF_STORE_ERR_IO the
  * number is still given and not given again until a restart, but it may be given again
  * after one. A damaged counter is cleared with the rest of the store at start. */
 enum iof_store_result iof_store_next_revert(uint32_t *number);
@@ -171,8 +171,8 @@ enum iof_store_result iof_store_undeclared_next(size_t *k, struct iof_undeclared
  * a reverted one stays, no longer awaiting, and any other is dropped. */
 enum iof_store_result iof_store_undeclared_reported(void);
 
-/* Read marks in flash, for a build that sets IOF_READ_MARKS_IN_FLASH (design: agent
- * v1.4, Crash detection and read marks). Each mark is kept in its flag's record, as
+/* Read marks in flash, for a build that sets IOF_READ_MARKS_IN_FLASH
+ * (design/agent.md, Crash detection and read marks). Each mark is kept in its flag's record, as
  * iof_flag_record.read_boot; the boot record says which boot it was written in. */
 struct iof_boot {
     /* The boot's number. */

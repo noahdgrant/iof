@@ -1,5 +1,5 @@
 //! The IoF agent in a Rust firmware on Embassy, on the STM32L476 Discovery kit
-//! (design/rust/v1.1.md, Embassy sample). It checks in with IoF over a serial link, on
+//! (design/rust-bindings.md, Embassy sample). It checks in with IoF over a serial link, on
 //! USART2, the ST-Link's serial port, and lights the green LED while the flag `new-led` is
 //! on; README.md runs it. It confirms the flag once the LED is lit, and sends each report
 //! when the agent says one is ready, and again every few seconds until it is delivered.

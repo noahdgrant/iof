@@ -1,4 +1,4 @@
-/* The rules of the BLE transport that need no radio (design: ble v1, "Chunks", "Control
+/* The rules of the BLE transport that need no radio (design/ble.md, "Chunks", "Control
  * opcodes" and "One contact"), apart from Zephyr so that a test can drive them without a
  * Bluetooth stack. ble.c calls it from the stack's callbacks, under one lock. */
 #ifndef IOF_BLE_LINK_H

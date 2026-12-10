@@ -1,4 +1,4 @@
-/* The ThreadX layer of the agent and its transport (design: platforms v1.2; IOF-147).
+/* The ThreadX layer of the agent and its transport (design/platforms.md; IOF-147).
  *
  * It needs, from the firmware developer:
  * - a struct iof_chip for the chip (iof/chip.h), kept for as long as the agent runs;

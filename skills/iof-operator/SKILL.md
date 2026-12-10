@@ -5,7 +5,7 @@ description: Turn IoF flags on and off with the `iof` command, as an IoF operato
 
 # Operate IoF with `iof`
 
-The words used here (flag set, report, operator, device server, check-in, on trial, reverted, retry) mean what the [Terms of the requirements](../../requirements/iof/v1.md#summary) say.
+The words used here (flag set, report, operator, device server, check-in, on trial, reverted, retry) mean what the [Terms of the requirements](../../requirements/iof.md#terms) say.
 
 ## Before you start
 
@@ -13,7 +13,7 @@ The words used here (flag set, report, operator, device server, check-in, on tri
 
 `iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the role or group it needed; exit 2 means `iof` could not run.
 
-A key has a role and may be limited to groups and to the flags it owns (the [roles design](../../design/roles/v1.6.md)). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.
+A key has a role and may be limited to groups and to the flags it owns (the [roles design](../../design/roles.md)). When a command is refused for a permission, group or ownership, tell the person; do not look for another key.
 
 A project may have [decision hooks](../../docs/decision-hooks.md), which can refuse a change that would turn a flag on. When one does, tell the person its reason; do not get the same effect another way, and do not change or remove the hook. A hook can be a [plugin](../../docs/plugins.md): do not turn it off or change its grant to get past it.
 
@@ -27,7 +27,7 @@ iof mcp
 
 ## Projects
 
-An install can serve several independent products, each a [project](../../design/projects/v1.md). Every command here works in one: that of the key, or the one `--project` or `IOF_PROJECT` names. "All devices" and a kill mean all devices of that project.
+An install can serve several independent products, each a [project](../../design/projects.md). Every command here works in one: that of the key, or the one `--project` or `IOF_PROJECT` names. "All devices" and a kill mean all devices of that project.
 
 ```sh
 iof project list
@@ -47,9 +47,9 @@ iof flag set dark-mode 10% --group beta
 iof flag limit dark-mode --firmware-range 2.1.0.. --hardware B
 ```
 
-With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/v1.12.md#resolving-a-devices-flags). Suggest a small group before all devices.
+With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/decisions/2026-12-09-postgresql-and-several-copies.md#resolving-a-devices-flags). Suggest a small group before all devices.
 
-A percentage such as `10%` turns the flag on for that share of all devices, or of a group, and off for the rest ([percentage rollout](../../design/percentage/v1.md)). Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag list` shows how many are in, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.
+A percentage such as `10%` turns the flag on for that share of all devices, or of a group, and off for the rest ([percentage rollout](../../design/percentage.md)). Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag list` shows how many are in, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.
 
 ## Kill switch
 
@@ -74,7 +74,7 @@ iof device report sensor-17
 
 ## Custom fields
 
-A device or a flag can carry [custom fields](../../design/fields/v3.md), and a group can hold the devices whose fields meet its conditions instead of a list.
+A device or a flag can carry [custom fields](../../design/fields/decisions/2026-12-10-fields-devices-report.md), and a group can hold the devices whose fields meet its conditions instead of a list.
 
 ```sh
 iof field list

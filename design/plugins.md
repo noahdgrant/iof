@@ -1,0 +1,221 @@
+# Plugins: WebAssembly components the server runs in a sandbox
+
+| | |
+|---|---|
+| Author | Noah Grant |
+| Team | IoF |
+| Reviewers | Noah Grant: every decision, above all what a grant holds and what a failure does |
+| Kind | Proposal |
+| Google Doc | None yet |
+| Requirements | [IoF requirements](../requirements/iof.md) |
+| Code | [`plugins.rs`](../server/iof-server/src/plugins.rs), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`plugins/sandbox.rs`](../server/iof-server/src/plugins/sandbox.rs), [`plugins/host.rs`](../server/iof-server/src/plugins/host.rs), [`plugins/needs.rs`](../server/iof-server/src/plugins/needs.rs), [`plugin.wit`](../server/iof-plugin/wit/plugin.wit), [`iof-plugin`](../server/iof-plugin), [the example](../server/plugins/example) |
+| Related | [Server design](server.md); [roles design](roles.md); [web UI design](ui.md); [rollout schedules design](rollout-schedules.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [projects design](projects.md); [plugin guide](../docs/plugins.md) |
+
+Approved by Noah Grant's decisions of 2026-12-08 and 2026-12-09.
+
+## Summary
+
+An install admin installs **plugins**: WebAssembly components on a published interface, which `iof-server` runs with Wasmtime. A plugin does only what it is granted. Its operations are the operator API's own routes, checked against its grant, logged under its name and put to decision hooks. It can be a decision hook itself. A plugin declares the memory and time one call needs, and is held to them unless an install admin gives others, within a maximum the install may set. A plugin that traps, errs, runs too long or passes its memory limit is stopped and shown as failed, with which limit and by how much, and the server goes on serving check-ins. Each call is a fresh instance, so what a plugin keeps, it keeps in the storage it is granted.
+
+## Problem
+
+The requirements ask for a small core, with optional features as plugins that operators turn on and off (IOF-196, IOF-197), written in any language that builds to a component, and held to what they are granted. A plugin runs inside the server that signs every flag set, so a fault in one must not stop check-ins or turn a flag on.
+
+## Requirements
+
+### Goals
+
+- IOF-196: components on a versioned interface, proven with plugins in two languages.
+- IOF-198, IOF-199, IOF-208: installed and turned on and off from the configuration file, `iof` and the web UI; off until turned on.
+- IOF-200, IOF-231, IOF-234, IOF-239: only install admins install, grant and remove; a plugin has only its grant.
+- IOF-241, which replaces IOF-201: a plugin declares its limits, an install admin may override and cap them, and what a plugin used is shown.
+- IOF-202, IOF-203: a failure stops the plugin, is shown, and makes no change.
+- IOF-204, IOF-205, IOF-206: changes logged under the plugin's name and put to decision hooks; a plugin as a hook.
+- IOF-207, IOF-230: settings and status shown in `iof` and the web UI.
+- IOF-236: a plugin offers actions that operators of a project call, held to the access the action says it needs.
+- IOF-216: a plugin's events reach webhooks.
+- IOF-232: installing and changing plugins is in the install's change log.
+
+### Non-goals
+
+- **Any plugin on by default** (IOF-208): the one that ships, [rollout schedules](rollout-schedules.md), is off until an install admin turns it on, so a new or upgraded install runs none.
+- **Pages of a plugin's own:** settings and status are all it shows (IOF-207).
+- **A registry** to fetch plugins from: the operator gives the server the file.
+
+## Constraints
+
+- The server holds one database connection, which check-ins take turns on. Nothing holds it while a plugin's code runs.
+- IoF sets no default where a wrong one is unsafe: a hook's rule is required, and IoF sets no maximum. A wrong limit is not unsafe: too low stops the plugin, which makes no change, and too high is bounded by the maximum the install sets.
+
+## Design
+
+### The interface
+
+[`plugin.wit`](../server/iof-plugin/wit/plugin.wit) is the package `iof:plugin`, with a version, which is 0.2.0 since actions were added. A plugin exports `describe`, `start`, `on-event`, `on-timer`, `decide`, `act` and `status`, and may import `host`. The server compiles against the same file. A change that breaks a built plugin is a new major version of the package.
+
+| Export | Called |
+|---|---|
+| `describe` | At install, with nothing granted, for a summary, the settings it takes and its actions |
+| `start` | Once after the plugin is turned on, and after its grant, limits or settings change |
+| `on-event` | For each event it receives, as the JSON a [webhook](webhooks.md) is sent |
+| `on-timer` | When a timer it set is due |
+| `decide` | Before a change that can turn a flag on, if it is a hook. It may only read |
+| `act` | When an operator calls one of its actions, as [below](#actions) |
+| `status` | After `start`, `on-event`, `on-timer` and `act`, in the same instance, for the lines to show |
+
+Each call is a new instance. A hung or broken instance is thrown away with its memory, and a plugin that is a hook on its own change can be asked while it waits for that change.
+
+[`iof-plugin`](../server/iof-plugin) is the Rust crate: a trait with the exports and one macro.
+
+### The grant
+
+An install admin replaces a plugin's whole grant at once. What it leaves out is not granted, and a new plugin has nothing.
+
+| Field | Lets the plugin |
+|---|---|
+| `projects` | act in these projects, and hear their events |
+| `role`, `groups`, `own_flags` | call the operator API in each of them as a key with that access would. Without a role it calls nothing |
+| `events` | receive these of the [webhook events](webhooks.md) |
+| `storage_bytes` | keep keys and values, up to this many bytes in all |
+| `clock` | read the time and set timers |
+| `hosts` | send HTTP requests to these `host` or `host:port` |
+| `decision_hook` | be asked about changes in its projects, with `on_no_answer` of `allow` or `deny` |
+
+The projects, roles and groups named must exist, in every project named. A role a plugin holds can't be deleted. Only an install admin grants, who holds every permission in every project, so no grant exceeds its giver (IOF-234), and no field of a grant can make a plugin an install admin.
+
+A plugin has no other access to the machine. It is given WASI with no file, directory, environment variable, argument or socket, and clocks that stand still unless it has the clock. A request goes to a granted host only, over `http` or `https`, follows no redirect, may not set its own `Host` header, and its answer is read up to the plugin's memory limit.
+
+### Operations
+
+`host.call(project, method, path, body)` serves an operator API route inside the server, as the web UI does for a person. So a plugin can do nothing the API can't, and every route's checks, change log entry, webhook event and decision hooks apply (IOF-204, IOF-205). The change log names the plugin, with `by_kind` `plugin`. A flag a plugin makes is its own, so a plugin is a kind of [flag owner](roles.md).
+
+The grant is read again at each call of a host function, so a plugin turned off or changed while one runs can do nothing more with it.
+
+### Events and timers
+
+An event is queued for each plugin that is on, has not failed, and is granted both its project and its type, in the transaction of what it tells of. A plugin is not sent the events it caused. `host.emit` sends an event of type `plugin.<name>.<event>`, which webhooks and plugins that chose `plugin` receive.
+
+A dispatcher looks each second for plugins with work: `start`, then queued events in order, then due timers, one call at a time for each plugin and each plugin beside the others. A queued event or timer is removed once its call returns, so a server that stops in between runs it again.
+
+Turning a plugin off, or changing its grant, drops its waiting events and timers. Its storage stays until it is removed.
+
+### Limits and failure
+
+A plugin is held to `memory_bytes` and `call_timeout_ms`. Memory counts the instance's linear memories and tables. The time counts one call, not including what its operations wait for in the server, such as a decision hook.
+
+**Named.** The plugin is installed under the name it declares, so installing takes no name. `--as <name>` for the `iof` tool, `name` in a `[[plugins]]` entry and the page's name field install it under another, such as a second copy with other grants or settings. A name already installed is refused as a conflict that names the plugin there, by the fingerprint of its component, and suggests another name; there is no other way to update a plugin than the configuration file, which takes up a new file for an entry's name as before. An entry with no `name` is installed under the declared one, and two entries that come to one name are refused.
+
+**Declared.** Only the plugin's author knows what it needs, so the component says. It carries a custom section named `iof:plugin-needs` holding JSON, `{"name": "watch", "memory_bytes": 67108864, "call_timeout_ms": 500}`: a name that is valid for a plugin, and both numbers above 0, and nothing else. The server reads it from the bytes, at the top of the component or inside a core module in it, before it compiles or runs anything. One that has none, has two, or cannot be read is refused, and the message says how to declare. The `export!` macro of the [`iof-plugin`](../server/iof-plugin) crate writes it for a Rust plugin, from a string literal and two number literals; a plugin in another language adds the section in its build. It is not in the WIT interface, so the interface stays 0.2.0.
+
+**Overridden.** Installing takes no numbers. An install admin may give either limit in place of the declared one, at install and later with `iof plugin limit` or the web UI, and a `[[plugins]]` entry may carry `memory_bytes` or `call_timeout_ms`. A limit left out is the declared one, so setting limits again with one left out returns it. What is stored is the limit in force, and the declared needs beside it.
+
+**Capped.** An install admin may set a maximum for any plugin in the configuration file's `[plugin_maximum]` table, `memory_bytes` and `call_timeout_ms`, each optional. IoF sets none. A plugin whose limit in force, declared or overridden, passes a maximum is refused at install and when its limits change, with a message naming the limit and both values and whether the plugin declares it. At each start the server writes the table into the database and records `set_plugin_maximum` in the install's change log, as `configuration`, when it changed. A maximum does not stop a plugin already installed, whose limits stay until they change; a `[[plugins]]` entry that would take a new file or limits over it can't be applied and stops the server from starting, as any such entry does.
+
+**Used.** After each call, successful or not, the server keeps the most memory the instance held and the call's own time in milliseconds, rounded up so a call that ran at all is 1, and shows the largest of each as `used`, with `peak_memory_bytes` and `slowest_call_ms`. They count calls since the plugin was last turned on or changed, because a change of limits or grant makes the old figures about another plugin; a call that began before the change records nothing.
+
+A plugin **fails** when a call traps, returns an error, runs past its time or is refused memory. It is stopped: shown as `failed` with why and when, and for a limit, which one and by how much: "it passed its memory limit of 4194304 bytes by 1048576 bytes" is the memory it asked to hold less the limit, and "it ran past its time limit of 200 ms by 12 ms" is its own time when the server stopped it less the limit, its waiting events and timers dropped, and not run again, a restart of the server included, until an install admin turns it on again or changes its grant, limits or settings. A failure makes no change of its own (IOF-203): what the call had already done through the API stays done and logged.
+
+Wasmtime runs each call on a thread of its own, off the threads that serve requests, and interrupts it by epoch when its time is up. A call that is waiting rather than computing is dropped.
+
+### Decision hooks
+
+A plugin granted `decision_hook` and turned on is asked beside the project's [HTTP hooks](decision-hooks.md), with the same question and the same effect: one denial refuses the change. Its `decide` may call `GET` routes and send requests to its hosts, and may change nothing.
+
+While it has failed, its `on_no_answer` rule stands for its answer (IOF-206). Turning it off, removing it or taking the grant away makes it a hook no more. Each project's change log records `add_plugin_hook` and `remove_plugin_hook`. A hook's `call_timeout_ms`, declared or overridden, must be under the server's request timeout, and a plugin over it is refused as a hook at grant and when turned on, with both values.
+
+### Actions
+
+A plugin's own work for an operator, such as starting a schedule, needs a way in that is not the install admin's settings. `describe` lists the plugin's **actions**, each with a name, a description and what it `needs`:
+
+| Needs | The caller must |
+|---|---|
+| `reading` | hold `devices.read` |
+| `setting-a-flag` | be allowed to set the flag the request's `flag` names, for the group its `group` names or for all devices without one, as the routes that set a flag need it: `flags.set` and the group, or `flags.set-all` and no limit to groups, and the flag among those a caller limited to its own flags owns |
+
+`POST /v1/plugins/{name}/actions/{action}` calls one, in the project the `IoF-Project` header names, with the action's own JSON as the body. It is the one plugin route that is not for install admins alone and works in a project. The server checks that the plugin is on, has not failed and is granted the project, then holds the caller to the action's `needs`, and only then calls `act` with `{"action", "project", "by", "by_kind", "groups", "body"}`, where `groups` is the device groups the caller is limited to, or null. An action that shows what the project holds shows a limited caller only what those groups reach (IOF-161). The answer is the JSON `act` returns; an answer that is not JSON stops the plugin. A connector's key has no role and is refused.
+
+`act` returning an error is a refusal, answered 400 with its words, and does not stop the plugin. A trap, a limit passed or an answer that is not JSON stops it as any other call does, and the caller gets 409. An action that needs `setting-a-flag` is recorded in the project's change log as `plugin_action` with the plugin, the action, the flag and the group, under the caller's name; what the plugin then changes is its own, logged under its name and put to decision hooks as any plugin's change is.
+
+The server does one call of a plugin at a time, so an action never reads what an event or a timer is writing: the actions, `start`, events and timers of one plugin take turns.
+
+The plugin must check what its request means, since the server checked only the caller's access to the flag. A plugin that makes a change with an action does so with its own role and limits, which may be less than the caller's, and never more than its grant.
+
+### Settings and status
+
+`describe` also lists settings, each with a name, a description and a kind: `text`, `number` or `boolean`. Settings are replaced all at once, each checked against that list. `status` returns lines of a label and a value, which the server keeps and shows. Neither is secret from an install admin; the change log records the names of the settings given and not their values.
+
+### Installing
+
+`POST /v1/plugins` takes a name and the component, and optionally either limit. The server reads the declaration, checks the limits against the maximum, compiles the component and calls `describe` under those limits before it stores anything. The component is held in the database, so a backup holds the plugins.
+
+A `[[plugins]]` entry of the configuration file names a plugin and its file, and optionally either limit and `enabled`. At each start the server installs it, or takes up a new file or new limits, and sets `enabled` if the entry has it. A limit the entry leaves out is the declared one, of a new file too. A new plugin is off without it. Removing an entry leaves the plugin installed. An entry that can't be applied stops the server from starting. Grants and settings are not in the file.
+
+### State
+
+| Table | Holds |
+|---|---|
+| `plugins` | Name, component, the limits in force and the declared needs, what its calls used, whether on, grant, settings, description, status and failure |
+| `plugin_maximum` | The one row of the install's maximum, with a NULL for none |
+| `plugin_storage` | Each plugin's keys and values |
+| `plugin_events`, `plugin_timers` | What waits for each plugin |
+
+### Operator API
+
+Each route but the action route needs an install admin and ignores the `IoF-Project` header.
+
+| Route | Does |
+|---|---|
+| `GET /v1/plugins`, `GET /v1/plugins/{name}` | Each plugin's state, failure, grant, limits, declared needs, usage, settings, actions and status |
+| `POST /v1/plugins`, `DELETE /v1/plugins/{name}` | Install, remove |
+| `PUT /v1/plugins/{name}/enabled` | Turn on or off |
+| `PUT /v1/plugins/{name}/grant`, `.../limits`, `.../settings` | Replace each. Limits take either, and one left out is the declared one |
+| `POST /v1/plugins/{name}/actions/{action}` | Call an action: any caller the action's `needs` lets in, in a project |
+
+The install's change log gains `install_plugin`, `update_plugin`, `remove_plugin`, `set_plugin_enabled`, `set_plugin_grant`, `set_plugin_limits`, `set_plugin_settings` and `set_plugin_maximum`. Entries the configuration file made name `configuration`.
+
+`iof plugin` has `list`, `show`, `install`, `remove`, `enable`, `disable`, `grant`, `limit`, `set` and `act`; `install` and `limit` take `--memory` and `--call-timeout` and no numbers otherwise. The web UI pages are in the [web UI design](ui.md), and its Plugins page shows what a plugin "asks for 64 MiB and 500 ms per call", the limits in force, and what its calls used; its install form takes the same overrides, left empty for the declared limits.
+
+## Alternatives considered
+
+- **Numbers at install, as version 1.1 had.** The install admin can't know them and a wrong one is no safer than the author's, so the question went to the one who can answer it.
+- **IoF choosing the limits, or a default.** The right numbers depend on the plugin, so a fixed value is wrong for most; the install's maximum is the bound IoF offers instead, and sets none.
+- **A file beside the component, or a function the component exports.** A second file can be lost or swapped, and a function can only be called in an instance that needs limits to run. A section is in the one file, and is read without running it.
+- **The maximum as a setting changed through the API.** Settings of the install, such as lifting a kill, are in the configuration file, and so is this. Its record is written when the server starts.
+
+- **Native libraries or child processes:** neither holds a plugin to a grant without an operating system's help, which differs by platform.
+- **One long-lived instance for each plugin:** faster, and keeps state in memory, but a trap leaves it unusable, a hang blocks every later call, and a hook on the plugin's own change would deadlock.
+- **`wasi:http`:** the standard way out to the network. One function of our own is smaller to check against the named hosts, and the interface can gain `wasi:http` later.
+- **Actions as settings.** Settings are the install admin's, and a schedule is made by whoever may set the flag, a person with no say over the install.
+- **A caller's access checked by the plugin.** It can't see roles and limits, and each plugin would check differently. An action says what it needs and the server checks it once.
+- **An API of its own for plugins:** a second way to change IoF, which would drift from the routes that check roles, log and ask hooks.
+
+## Security
+
+A declaration is the plugin's own word, and a malicious component can claim anything. It is only a request: the maximum bounds it, an install admin sees it before turning the plugin on, and a call past it is stopped. The server reads it from the bytes with a bounded scan (nesting is limited, and every length is checked against what is left), and refuses one that is missing, repeated, malformed or has a field it does not know, so nothing in it is read as anything but two numbers. A new file taken up from the configuration changes the declared needs at once, so the maximum is checked again then.
+
+A plugin is untrusted code, and so is what it says: names it gives are checked, and its summary, status, log lines and denial reasons lose control characters and are cut short before they are kept or shown. Pages escape them. The sandbox is Wasmtime's, and a fault in Wasmtime is a fault in the sandbox, so the server's dependency is kept current.
+
+An action's request is the caller's, so a plugin treats `body` as untrusted input, and the server limits its answer to what the plugin's memory holds.
+
+A plugin with a role and a host can send what it reads to that host. That is what granting both means.
+
+A plugin's memory limit bounds one call. Calls of one plugin run beside each other only as decision hooks, one for each change waiting. CPU is bounded for each call and not in total: a plugin with work always queued keeps one core busy.
+
+## Validation
+
+`server/iof-server/tests/plugin_needs.rs` installs each way with no numbers, with an override, with no declaration, over a maximum and over the request timeout as a hook, and reads what calls used and why a plugin was stopped; `src/plugins/needs.rs` tests the scan. `server/iof-server/tests/plugins.rs` runs the example plugin, a test plugin that does what its settings say, and a plugin written by hand in WebAssembly text against a server: each grant with and without it, each way of failing with check-ins running, hooks under both rules, and the configuration file; and each action's access, its refusals, a plugin that refuses an action and one that crashes on it. The `iof` and web UI tests install and manage a plugin. The [rollout schedules design](rollout-schedules.md) has the tests of the plugin that uses actions.
+
+## Rollout and back-out
+
+Version 1.2 adds migration 0012: the declared needs and usage columns, and the maximum's table. A plugin installed before it has the limits it was given as its declared needs, and a component that declares nothing still runs, but installing it again is refused. Components declare with the `export!` macro, which the example and rollout schedules plugins do; one built with it loads on a server without this version, since Wasmtime ignores a custom section, though that server asks for numbers.
+
+Migration 0011 adds the tables above, and lets the change logs and flag owners name a plugin. A new or upgraded install runs no plugin. Backing out is turning plugins off or removing them; an older server needs the database restored from before the upgrade. Version 1.1 changed the interface to 0.2.0, which adds the `act` export and the `actions` of a description, so a component built for 0.1.0 does not load; none was released.
+
+## Open questions
+
+None.
+
+## References
+
+- [WebAssembly Component Model](https://component-model.bytecodealliance.org/)
+- [Wasmtime](https://docs.wasmtime.dev/)

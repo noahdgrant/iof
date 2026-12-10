@@ -1,5 +1,5 @@
 /* libFuzzer targets for the flag set check, the parser of bytes from the network
- * (design: agent v1, Testing). CMakeLists.txt builds this file twice:
+ * (design/agent.md, Testing). CMakeLists.txt builds this file twice:
  *
  *   fuzz_envelope  the input is a whole signed flag set.
  *   fuzz_payload   the input is the payload of a well-formed envelope, so every input

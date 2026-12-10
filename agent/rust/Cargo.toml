@@ -1,4 +1,4 @@
-# The Rust bindings to the C agent core (design/rust/v1.1.md) and the serial example's
+# The Rust bindings to the C agent core (design/rust-bindings.md) and the serial example's
 # transport on them: its own Cargo workspace, on the toolchain server/rust-toolchain.toml
 # pins. .cargo/config.toml sets the test firmware's flags and settings for the tests here.
 # The Embassy sample, samples/embassy/serial, is a workspace of its own, built for the

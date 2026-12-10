@@ -1,5 +1,5 @@
 //! Rollout schedules, the plugin shipped with the server (IOF-209 to IOF-215, IOF-235,
-//! IOF-236). See `design/rollout-schedules/v1.md`. The plugin is the component of
+//! IOF-236). See `design/rollout-schedules.md`. The plugin is the component of
 //! `server/plugins/rollout-schedules`, run by a server whose clock each test sets. Devices
 //! report through `reports::apply`, as a connector's check-in would.
 

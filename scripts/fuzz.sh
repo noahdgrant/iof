@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fuzzes one parser of the flag set for a fixed time (design: agent v1, Testing).
+# Fuzzes one parser of the flag set for a fixed time (design/agent.md, Testing).
 #
 #   scripts/fuzz.sh <envelope|payload> <seconds> [crash directory]
 #

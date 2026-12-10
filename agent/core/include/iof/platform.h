@@ -1,5 +1,5 @@
 /* The platform interface: everything the agent core needs from the device.
- * The core calls only these members; a port supplies them (design: agent v1). */
+ * The core calls only these members; a port supplies them (design/agent.md). */
 #ifndef IOF_PLATFORM_H
 #define IOF_PLATFORM_H
 

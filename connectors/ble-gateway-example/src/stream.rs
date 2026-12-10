@@ -1,6 +1,6 @@
 //! A radio on the far side of a byte stream: the Zephyr gateway's board, which does the
 //! GATT client's work and relays chunks to this program in frames, as "The gateways" in
-//! design/ble/v1.md says. The stream is a UART, or a socket in tests.
+//! design/ble.md says. The stream is a UART, or a socket in tests.
 
 use std::sync::Arc;
 use std::time::Duration;

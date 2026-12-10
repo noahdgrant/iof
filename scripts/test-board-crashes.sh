@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The agent's crash and power-cut tests on the board of the hardware tests (IOF-25,
-# IOF-26, IOF-27, IOF-50; agent design 1.4, Crash detection and read marks), the
+# IOF-26, IOF-27, IOF-50; design/agent.md, Crash detection and read marks), the
 # STM32L476 Discovery kit, through the Raspberry Pi it is plugged into.
 # docs/hardware-tests.md says how to set up the rig.
 #
@@ -24,16 +24,16 @@
 # flag-b still on trial (IOF-27). It prints PASS or FAIL for each case, and a failed case
 # shows the board's console. It leaves the board powered and nothing running on the Pi.
 #
-# A third form runs the same cases on FreeRTOS (IOF-60, design: platforms v1): the example
+# A third form runs the same cases on FreeRTOS (IOF-60, design/platforms.md): the example
 # of the chip struct in agent/ports/freertos/examples/stm32l476, built with
 # arm-none-eabi-gcc, or the compiler IOF_ARM_PREFIX names. A fatal error there ends in
 # iof_freertos_record_fatal, which has the watchdog reset the device. "threadx" runs them
-# on ThreadX the same way (IOF-147, design: platforms v1.2), with the application in
+# on ThreadX the same way (IOF-147, design/platforms.md), with the application in
 # agent/ports/threadx/examples/stm32l476. "baremetal" runs them with no operating system
-# (IOF-148, design: platforms v1.3), with the application in
+# (IOF-148, design/platforms.md), with the application in
 # agent/ports/baremetal/examples/stm32l476. A last form, "rust",
 # runs the Rust bindings' Embassy firmware of the same test
-# (tests/board-crash-embassy, design/rust/v1.1.md), with read marks in
+# (tests/board-crash-embassy, design/rust-bindings.md), with read marks in
 # retained memory; it needs cargo and arm-none-eabi-gcc.
 #
 # The Zephyr forms need ZEPHYR_BASE (a Zephyr 4.3 workspace, see

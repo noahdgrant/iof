@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The BLE radio test (IOF-142, IOF-143, IOF-83; BLE design 1, Validation): the agent with its
+# The BLE radio test (IOF-142, IOF-143, IOF-83; design/ble.md, Validation): the agent with its
 # GATT service (agent/ports/zephyr/src/ble.c, tests/end-to-end/ble-radio-device) and the Zephyr
 # gateway (connectors/ble-gateway-example/zephyr-radio) on Zephyr's BLE simulation,
 # `nrf52_bsim`, over BabbleSim's simulated radio, with the gateway program

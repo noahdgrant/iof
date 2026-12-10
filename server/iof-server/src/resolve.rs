@@ -1,5 +1,5 @@
 //! Works out one flag on one device. See "Resolving a device's flags" in
-//! `design/server/v1.9.md`.
+//! `design/server.md`.
 
 use sha2::{Digest, Sha256};
 
@@ -31,7 +31,7 @@ pub fn percentage(text: &str) -> Option<u8> {
 /// the first eight bytes of SHA-256 over the flag name's length, the name and the device
 /// ID, modulo 100, and the device is in when it is below `share`. So raising a percentage
 /// keeps every device already in (IOF-181). Changing this moves devices of rollouts under
-/// way: see `design/percentage/v1.md`.
+/// way: see `design/percentage.md`.
 pub fn takes_in(flag: &str, device: &str, share: u8) -> bool {
     let mut hash = Sha256::new();
     hash.update((flag.len() as u32).to_be_bytes());

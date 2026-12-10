@@ -1,5 +1,5 @@
 //! A plugin declares the memory and time it needs, and installing takes no numbers
-//! (IOF-241). See `design/plugins/v1.2.md`. The plugins are those of `server/plugins`,
+//! (IOF-241). See `design/plugins.md`. The plugins are those of `server/plugins`,
 //! which declare 64 MiB and 500 ms (the example) and 32 MiB and 5000 ms (the probe), and
 //! `support/text.wat`, which declares 1 MiB and 1000 ms.
 

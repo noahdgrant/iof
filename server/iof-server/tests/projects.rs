@@ -1,6 +1,6 @@
 //! Projects: one install serves independent products, and nothing done in one reaches
 //! another (IOF-186 to IOF-190, IOF-193, IOF-231 to IOF-233, IOF-239). See
-//! `design/projects/v1.md`. The calls go through the server's own routes.
+//! `design/projects.md`. The calls go through the server's own routes.
 
 #[path = "../../test-support/database.rs"]
 mod test_database;

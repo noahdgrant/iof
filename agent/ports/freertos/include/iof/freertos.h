@@ -1,4 +1,4 @@
-/* The FreeRTOS layer of the agent and its transport (design: platforms v1; IOF-60).
+/* The FreeRTOS layer of the agent and its transport (design/platforms.md; IOF-60).
  *
  * It needs, from the firmware developer:
  * - a struct iof_chip for the chip (iof/chip.h), kept for as long as the agent runs;

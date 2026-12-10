@@ -1,5 +1,5 @@
 # The agent on FreeRTOS on the STM32L476 Discovery kit: the worked example of the chip
-# struct (IOF-150; design: platforms v1) and the crash test application built on it
+# struct (IOF-150; design/platforms.md) and the crash test application built on it
 # (scripts/test-board-crashes.sh runs it on the board).
 #
 #   cmake -GNinja -S agent/ports/freertos/examples/stm32l476 -B build \

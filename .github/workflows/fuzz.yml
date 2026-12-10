@@ -1,7 +1,7 @@
 name: Fuzz
 
 # Fuzzes the parsers of the flag set, the bytes a device takes from the network, with
-# scripts/fuzz.sh (design: agent v1, Testing): the signature envelope and the payload,
+# scripts/fuzz.sh (design/agent.md, Testing): the signature envelope and the payload,
 # each for FUZZ_SECONDS. A crash, a sanitizer finding or a hang fails the job, and the
 # input that caused it is uploaded as an artifact.
 

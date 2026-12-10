@@ -1479,7 +1479,7 @@ async fn the_document_is_served_to_an_operator() {
 }
 
 // Roles and group scope: IOF-233, IOF-120, IOF-158 to IOF-162. See "Each route" in
-// design/roles/v1.6.md.
+// design/roles.md.
 
 /// The callers the role table calls each route with, and the letter that stands for each:
 /// viewer, operator and admin for every device, the same limited to the group "lab", and
@@ -2968,7 +2968,7 @@ fn the_check_finds_an_answer_that_does_not_fit() {
     );
 }
 
-// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles/v1.6.md.
+// Custom roles: IOF-171, IOF-172, IOF-175. See design/roles.md.
 
 /// The permission each row of the role table needs, or `None` where any role may call it.
 fn needs(method: &Method, route: &str) -> Option<&'static str> {
@@ -3016,7 +3016,7 @@ fn needs(method: &Method, route: &str) -> Option<&'static str> {
     })
 }
 
-/// Every permission, as design/roles/v1.6.md lists them.
+/// Every permission, as design/roles.md lists them.
 const PERMISSIONS: [&str; 17] = [
     "devices.read",
     "change-log.read",
@@ -4121,7 +4121,7 @@ async fn a_person_mapped_to_a_role_that_does_not_exist_is_refused() {
     );
 }
 
-// Percentage rollout: IOF-57, IOF-180 to IOF-185. See design/percentage/v1.md.
+// Percentage rollout: IOF-57, IOF-180 to IOF-185. See design/percentage.md.
 
 const ALL: &str = "/v1/flags/new_ui/settings/all";
 const LAB: &str = "/v1/flags/new_ui/settings/groups/lab";

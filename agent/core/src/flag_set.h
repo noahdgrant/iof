@@ -1,4 +1,5 @@
-/* Checking a received flag set (design: agent v1, Security; protocol v2, Flag set).
+/* Checking a received flag set (design/agent.md, Security; Flag set in
+ * design/protocol/decisions/2026-12-09-flag-identifiers.md).
  * Inside the core: the firmware does not call it. */
 #ifndef IOF_FLAG_SET_H
 #define IOF_FLAG_SET_H
@@ -68,7 +69,7 @@ struct iof_set_flag {
 };
 
 /* Fills `flag` with what `set`, accepted by iof_set_check and its payload still in
- * place, says about the flag `name` on firmware `version` (protocol v1.1, Flag set). A
+ * place, says about the flag `name` on firmware `version` (design/protocol.md, Flag set). A
  * limit given as text matches only that exact version; a range matches only a version
  * of three dot-separated runs of digits, each end included. When the set lists a name
  * twice, the first entry counts. Returns false, with nothing listed, if the payload

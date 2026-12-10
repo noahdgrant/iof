@@ -1,5 +1,5 @@
 /* The agent with no operating system, run from one main loop on the STM32L476 Discovery
- * kit (IOF-148; design: platforms v1.3), as the agent's crash and power-cut tests
+ * kit (IOF-148; design/platforms.md), as the agent's crash and power-cut tests
  * (IOF-25, IOF-26, IOF-27): the same tests as tests/board-crash runs on Zephyr, and
  * driven by the same script (scripts/test-board-crashes.sh) through the console. It
  * speaks the same lines: see the comment of tests/board-crash/src/main.c for the start

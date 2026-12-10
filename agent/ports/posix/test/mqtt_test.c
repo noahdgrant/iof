@@ -1,5 +1,5 @@
 /* The MQTT transport on the POSIX port, with a fake MQTT client and the real agent core
- * (design: posix v1, Transports; IOF-62, IOF-138, IOF-19, IOF-101). The fake records what
+ * (design/posix.md, Transports; IOF-62, IOF-138, IOF-19, IOF-101). The fake records what
  * the transport publishes; the test plays the broker and the connector. */
 #define _GNU_SOURCE
 #include <dirent.h>

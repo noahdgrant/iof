@@ -1,5 +1,5 @@
 //! The gateway's contact with a simulated device, against a stub of IoF's check-in call,
-//! one test per way a contact can end (design/ble/v1.md, "One contact").
+//! one test per way a contact can end (design/ble.md, "One contact").
 
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

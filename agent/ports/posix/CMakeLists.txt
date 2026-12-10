@@ -1,4 +1,4 @@
-# The POSIX platform layer for Linux and NuttX (design: posix v1.2). It guards state
+# The POSIX platform layer for Linux and NuttX (design/posix.md). It guards state
 # with a POSIX mutex and checks signatures with OpenSSL's libcrypto, or with mbedTLS
 # (-DIOF_POSIX_CRYPTO=mbedtls), the library NuttX carries. NuttX's own build
 # (nuttx/Makefile) takes the same sources and defines IOF_POSIX_MBEDTLS.

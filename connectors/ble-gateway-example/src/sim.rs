@@ -1,5 +1,5 @@
 //! Simulated devices: the device's side of the IoF GATT service in memory, speaking the
-//! chunks and opcodes of design/ble/v1.md, and a radio that connects them to a gateway.
+//! chunks and opcodes of design/ble.md, and a radio that connects them to a gateway.
 //! The conformance adapter and the tests use them; the framing is the real framing.
 
 use std::collections::HashMap;

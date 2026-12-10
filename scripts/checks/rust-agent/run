@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The Rust bindings to the agent core, its own Cargo workspace on the server's toolchain:
 # their tests, which need libclang for bindgen, check the bindings against the core's
-# headers and run the agent on a platform written in Rust (design/rust/v1.1.md). The
+# headers and run the agent on a platform written in Rust (design/rust-bindings.md). The
 # published crates would pass `cargo publish --dry-run`, and a firmware builds from what
 # they would upload (scripts/test-rust-agent-package.sh). Then the
 # Embassy sample and its crash test firmware, built for their board with

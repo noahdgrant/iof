@@ -4,4 +4,8 @@ Run it alone: `scripts/check.sh docs`. [What holds for every part](../../../docs
 
 ## Needs
 
-- bash, `git`, `flock`, `curl` and Python 3.11 or later. No network, Docker or Rust build.
+- bash, `git`, `flock`, `curl` and Python 3.11 or later. No Docker or Rust build, and no network but in CI, which fetches the base branch (below).
+
+## The base commit
+
+An Accepted decision under `design/` or `requirements/` may change only its Status, so the part compares each one with a base commit: where HEAD left `origin/main`, or in CI the pull request's base branch, which it fetches. `IOF_DOCS_BASE=<commit>` names another, and `IOF_DOCS_BASE=` with no value skips that comparison. Without `origin/main` it skips it and says so.

@@ -1,6 +1,6 @@
 # Run the hardware tests
 
-The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller. [Agent design 1.5](../design/agent/v1.6.md) says why. This guide sets up the rig and runs these tests:
+The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery kit, which Zephyr 4.3 calls `stm32l476g_disco`. A Raspberry Pi 4 is the test controller. The [agent design](../design/agent.md) says why. This guide sets up the rig and runs these tests:
 
 <!-- sorted:start -->
 - [Board test](#3-run-the-board-test), the end-to-end happy path over LwM2M: [`scripts/test-board.sh`](../scripts/test-board.sh)
@@ -127,7 +127,7 @@ It builds `tests/board-crash-embassy` with `cargo` and `arm-none-eabi-gcc`, and 
 
 Give the script forms after the Pi to run only them: `retained` and `flash` are the two Zephyr forms above, `rust` is the Rust bindings' firmware above, `threadx` and `baremetal` run them on ThreadX and with no operating system (below), and `freertos` runs the same five cases on FreeRTOS (IOF-60), such as `scripts/test-board-crashes.sh pi@raspberrypi freertos`. It needs no Zephyr workspace, only `arm-none-eabi-gcc` on the `PATH`, or the prefix of another Arm compiler in `IOF_ARM_PREFIX`, such as `arm-zephyr-eabi-`. Without a form, the script runs `retained`, `flash`, `freertos`, `threadx` and `baremetal`.
 
-The FreeRTOS form builds [`agent/ports/freertos/examples/stm32l476`](../agent/ports/freertos/examples/stm32l476), the worked example of the chip struct (IOF-150, [platforms design](../design/platforms/v1.3.md)), with the crash test application in its `crash_main.c`. The application speaks the same console lines as the Zephyr one, so the script's cases and what each must report are the same, with one difference: a fatal error ends in `iof_freertos_record_fatal`, which has the watchdog reset the device, so `fatal` always reports a watchdog reset.
+The FreeRTOS form builds [`agent/ports/freertos/examples/stm32l476`](../agent/ports/freertos/examples/stm32l476), the worked example of the chip struct (IOF-150, [platforms design](../design/platforms.md)), with the crash test application in its `crash_main.c`. The application speaks the same console lines as the Zephyr one, so the script's cases and what each must report are the same, with one difference: a fatal error ends in `iof_freertos_record_fatal`, which has the watchdog reset the device, so `fatal` always reports a watchdog reset.
 
 The example is the file `src/chip_stm32l476.c`. It fills `struct iof_chip` with ST's HAL:
 

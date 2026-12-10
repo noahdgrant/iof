@@ -1,6 +1,6 @@
 //! Custom fields on devices and flags, and groups defined by them (IOF-225, IOF-226,
 //! IOF-237, IOF-238, IOF-240): through the operator API, and in the flag sets a check-in
-//! builds. See `design/fields/v1.md`.
+//! builds. See `design/fields.md`.
 
 #[path = "../../test-support/database.rs"]
 mod test_database;

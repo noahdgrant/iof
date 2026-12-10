@@ -1,4 +1,4 @@
-/* The LwM2M transport (protocol v1.1, LwM2M transport and reference connector). */
+/* The LwM2M transport (design/protocol.md, LwM2M transport and reference connector). */
 #include "iof/lwm2m.h"
 
 #include "iof/core.h"

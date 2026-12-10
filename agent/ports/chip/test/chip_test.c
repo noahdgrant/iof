@@ -1,4 +1,4 @@
-/* The chip layer (design: platforms v1, The chip struct): a complete struct becomes a
+/* The chip layer (design/platforms.md, The chip struct): a complete struct becomes a
  * platform whose functions reach the developer's code with the struct's ctx, and a
  * struct with a required member missing is refused. */
 #include <string.h>

@@ -1145,7 +1145,7 @@ async fn teams_are_made_renamed_given_members_listed_and_removed() {
     assert_eq!(server.client.teams().await, Ok(Teams { teams: vec![] }));
 }
 
-// Projects: IOF-194. See design/projects/v1.md.
+// Projects: IOF-194. See design/projects.md.
 
 impl Server {
     /// A client that holds a new install admin key named `name`.

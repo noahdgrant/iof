@@ -1,5 +1,5 @@
 //! Sending the queue: each delivery is signed with its endpoint's secret (IOF-217) and
-//! retried with a doubling wait (IOF-219). See "A delivery" in `design/webhooks/v1.md`.
+//! retried with a doubling wait (IOF-219). See "A delivery" in `design/webhooks.md`.
 //!
 //! The database connection, which every request takes in turn, is held to read and write
 //! the queue and never while a receiver is called, so no receiver delays a change or a

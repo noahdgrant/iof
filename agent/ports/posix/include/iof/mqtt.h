@@ -1,4 +1,4 @@
-/* The MQTT transport for the POSIX platform layer (design: posix v1, Transports;
+/* The MQTT transport for the POSIX platform layer (design/posix.md, Transports;
  * IOF-62, IOF-138). It uses the application's own MQTT client, whatever library that
  * is, and runs no network code of its own: the application hands it a function that
  * publishes, and passes it what its client receives and acknowledges. The topics are

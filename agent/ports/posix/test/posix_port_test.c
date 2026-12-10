@@ -1,6 +1,6 @@
 /* The POSIX port through the platform interface: records kept in files, retained memory
- * that outlives a process, and the decision whether the last run crashed (design:
- * posix v1; IOF-16, IOF-17, IOF-25, IOF-26, IOF-133, IOF-153, IOF-154). A crash is made
+ * that outlives a process, and the decision whether the last run crashed
+ * (design/posix.md; IOF-16, IOF-17, IOF-25, IOF-26, IOF-133, IOF-153, IOF-154). A crash is made
  * as it happens on a device where it can be: a child process that dies abnormally, or a
  * second boot ID. A power cut is a start after an unclean end with the board's cause
  * "power on", and a kernel panic or a watchdog reset one with that cause. */

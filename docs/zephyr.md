@@ -1,6 +1,6 @@
 # Add IoF to a Zephyr application
 
-This guide is for the firmware developer who adds the IoF agent to a Zephyr application, from the line in its `west.yml` to a device that takes flag sets through the application's LwM2M client. The [agent design](../design/agent/v1.6.md) says how the agent works; this guide says what the application gives it.
+This guide is for the firmware developer who adds the IoF agent to a Zephyr application, from the line in its `west.yml` to a device that takes flag sets through the application's LwM2M client. The [agent design](../design/agent.md) says how the agent works; this guide says what the application gives it.
 
 Two complete applications follow these steps:
 
@@ -133,7 +133,7 @@ On the server side, the integrator attaches IoF's [Leshan connector](../connecto
 
 ## 6. Or connect it over BLE
 
-A device with no IP connection reaches IoF through a gateway in radio range. The BLE transport, in [`iof/ble.h`](../agent/ports/zephyr/include/iof/ble.h), adds one GATT service to your application's own Bluetooth stack; the [BLE design](../design/ble/v1.1.md) gives the service. Set `CONFIG_BT_PERIPHERAL=y` and `CONFIG_IOF_BLE=y`, and set `CONFIG_IOF_BLE_REPORT_SIZE`, the largest report the transport sends. Your application:
+A device with no IP connection reaches IoF through a gateway in radio range. The BLE transport, in [`iof/ble.h`](../agent/ports/zephyr/include/iof/ble.h), adds one GATT service to your application's own Bluetooth stack; the [BLE design](../design/ble.md) gives the service. Set `CONFIG_BT_PERIPHERAL=y` and `CONFIG_IOF_BLE=y`, and set `CONFIG_IOF_BLE_REPORT_SIZE`, the largest report the transport sends. Your application:
 
 - calls `bt_enable`, then `iof_ble_init` with the device ID it gave `iof_init`;
 - calls `iof_ble_advertise` with advertising parameters of its own when its policy says the device should reach IoF. A gateway that sees the advertisement connects, and the device sends its pending report, or a message of no bytes when it has none. That is how often a flag change can reach it, so it is the same trade of battery against delay as the LwM2M update period;
@@ -145,7 +145,7 @@ On the gateway side, the integrator runs the [BLE gateway](../connectors/ble-gat
 
 ## 7. Or connect it over MQTT
 
-A fleet whose devices already speak MQTT reaches IoF through its own broker. The MQTT transport, in [`iof/mqtt.h`](../agent/ports/zephyr/include/iof/mqtt.h), uses your application's own Zephyr MQTT client, on MQTT 3.1.1 or 5, whichever it connects with; the [MQTT design](../design/mqtt/v1.md) says how. Set `CONFIG_MQTT_LIB=y` and `CONFIG_IOF_MQTT=y`, and set `CONFIG_IOF_MQTT_REPORT_SIZE`, the largest report the transport sends. Your application:
+A fleet whose devices already speak MQTT reaches IoF through its own broker. The MQTT transport, in [`iof/mqtt.h`](../agent/ports/zephyr/include/iof/mqtt.h), uses your application's own Zephyr MQTT client, on MQTT 3.1.1 or 5, whichever it connects with; the [MQTT design](../design/mqtt.md) says how. Set `CONFIG_MQTT_LIB=y` and `CONFIG_IOF_MQTT=y`, and set `CONFIG_IOF_MQTT_REPORT_SIZE`, the largest report the transport sends. Your application:
 
 - calls `iof_mqtt_init` before the client connects, with the client, the check-in and flag set topics, for which IoF has no default, and a packet identifier it keeps for the transport;
 - passes every event of its client's callback to `iof_mqtt_event`, and skips each one for which it returns true;

@@ -1,5 +1,5 @@
 //! The committed bindings, src/bindings.rs, match the core's headers: bindgen run again
-//! gives the same file (design/rust/v1.1.md, Bindings). After a change to a header, write
+//! gives the same file (design/rust-bindings.md, Bindings). After a change to a header, write
 //! them again with
 //!
 //!     IOF_WRITE_BINDINGS=1 cargo test -p iof-agent-sys --test bindings

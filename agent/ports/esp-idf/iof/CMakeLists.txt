@@ -1,5 +1,5 @@
 # The agent core as the ESP-IDF component "iof", with the ESP-IDF platform layer and the
-# FreeRTOS transport (design: esp-idf v1.1). ESP-IDF names a component after its folder. The
+# FreeRTOS transport (design/esp-idf.md). ESP-IDF names a component after its folder. The
 # core, the chip layer and the transport are built from their own folders, unchanged: in
 # the package of the ESP Component Registry from the copy in its agent/ folder
 # (scripts/pack-esp-idf-component.sh), and in a checkout of the repository from agent/.
@@ -62,7 +62,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     IOF_FREERTOS_TICK_S=${CONFIG_IOF_TRANSPORT_TICK_S}
     IOF_FREERTOS_REPORT_SIZE=${CONFIG_IOF_REPORT_SIZE})
   # The firmware's flags: its own header, or the header written from its flag files
-  # (design: agent v1.6).
+  # (design/agent.md).
   if(CONFIG_IOF_FLAGS_DIR)
     include(${iof_agent}/core/iof_flags.cmake)
     get_filename_component(iof_flags_folder "${CONFIG_IOF_FLAGS_DIR}" ABSOLUTE

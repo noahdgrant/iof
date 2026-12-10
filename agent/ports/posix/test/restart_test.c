@@ -1,5 +1,5 @@
 /* The POSIX port on a system that has neither fork nor a boot ID, as NuttX has none
- * (design: posix v1.2; IOF-25, IOF-26, IOF-133, IOF-152, IOF-153, IOF-154). The death of
+ * (design/posix.md; IOF-25, IOF-26, IOF-133, IOF-152, IOF-153, IOF-154). The death of
  * a process is a port freed without iof_posix_shutdown; a restart of the board is the
  * boot marker removed and the retained memory filled with the garbage a chip powers up
  * with. The agent core runs on the port, with a flag on trial. This test uses only calls

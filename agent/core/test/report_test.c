@@ -1,5 +1,6 @@
 /* Reports through iof_core_report_take and iof_core_report_delivered, on the Linux port
- * (protocol v2, Report; design: agent v1). The test firmware has a live flag,
+ * (Report in design/protocol/decisions/2026-12-09-flag-identifiers.md; design/agent.md).
+ * The test firmware has a live flag,
  * new-filter, and a restart flag, new-modem; the device is "d" on hardware "r1" and
  * holds key 1. Signatures are checked by a stand-in that accepts every one unless a
  * test says otherwise. Takes the path of protocol/vectors/report. */

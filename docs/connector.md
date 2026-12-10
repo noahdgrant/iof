@@ -2,7 +2,7 @@
 
 A connector carries IoF's two messages through the device server your devices already use: the flag set from IoF to a device, and the report from a device to IoF. This guide is for the integrator who writes one, for any device server and any device protocol, with no change to IoF. It covers the one call a connector makes, what to do with each answer, what the device side needs, and how to prove the connector with the conformance suite.
 
-"Connector interface" in the [protocol design](../design/protocol/v1.1.md#connector-interface) defines the call, its answers and the rules a connector keeps; this guide says how to meet them. The [Leshan connector](../connectors/leshan/README.md) is a worked example for LwM2M. Each release publishes it to Maven Central, so an integrator who runs Leshan adds it to the build instead of building it:
+"Connector interface" in the [protocol design](../design/protocol.md#connector-interface) defines the call, its answers and the rules a connector keeps; this guide says how to meet them. The [Leshan connector](../connectors/leshan/README.md) is a worked example for LwM2M. Each release publishes it to Maven Central, so an integrator who runs Leshan adds it to the build instead of building it:
 
 ```xml
 <dependency>
@@ -59,7 +59,7 @@ IoF has not seen `sensor-17` before, so it answers `200` with a flag set that tu
 
 ## 3. Act on the answer
 
-The table of answers and the four rules a connector keeps are in [Connector interface](../design/protocol/v1.1.md#connector-interface). Read them first; what follows is how to keep them, and why each one holds.
+The table of answers and the four rules a connector keeps are in [Connector interface](../design/protocol.md#connector-interface). Read them first; what follows is how to keep them, and why each one holds.
 
 - **On 200,** pass the flag set, if the answer holds one, to the device while it is reachable: decode the base64 and send the bytes as they are. Don't keep a set to pass on later: the next check-in fetches the current one.
 - **On 400,** tell the device, or the adapter that plays it, that IoF refused its report, and never send that report again: it will be refused every time.
@@ -73,7 +73,7 @@ IoF answers each check-in within the server's request timeout, which its operato
 
 ## 4. The device side
 
-On the device, the IoF agent's transport carries the same two messages over your device protocol: it hands each flag set to the agent's core, takes the report the core has ready, and tells the core when the device server acknowledged it. "Agent core and transport" in the [protocol design](../design/protocol/v1.1.md) gives the calls. For LwM2M, the Zephyr package's transport and the Leshan connector already agree on an object; for any other protocol, choose how the bytes travel, such as a topic or a resource of your own, and write the transport and the connector to match. A large flag set may arrive in pieces, and the transport passes it to the core only when it is whole. For LwM2M, a connector that writes a flag set block-wise also gives the set's whole size in Size1 on the first block; the rule and its reason are in "LwM2M transport and reference connector" in the [draft protocol design 1.2](../design/protocol/v1.2.md#lwm2m-transport-and-reference-connector). The Leshan connector gives Size1 through Californium's block-wise layer.
+On the device, the IoF agent's transport carries the same two messages over your device protocol: it hands each flag set to the agent's core, takes the report the core has ready, and tells the core when the device server acknowledged it. "Agent core and transport" in the [protocol design](../design/protocol.md) gives the calls. For LwM2M, the Zephyr package's transport and the Leshan connector already agree on an object; for any other protocol, choose how the bytes travel, such as a topic or a resource of your own, and write the transport and the connector to match. A large flag set may arrive in pieces, and the transport passes it to the core only when it is whole. For LwM2M, a connector that writes a flag set block-wise also gives the set's whole size in Size1 on the first block; the rule and its reason are in "LwM2M transport and reference connector" in the [protocol design](../design/protocol.md#lwm2m-transport-and-reference-connector). The Leshan connector gives Size1 through Californium's block-wise layer.
 
 ## 5. Prove it with the conformance suite
 

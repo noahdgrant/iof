@@ -1,6 +1,6 @@
 //! Permissions, roles and the two limits on a caller (IOF-68, IOF-158 to IOF-162, IOF-171
 //! to IOF-175): what a caller may do, for which devices and on which flags. See
-//! `design/roles/v1.6.md`, "Permissions and roles", "Each route" and "Refusals".
+//! `design/roles.md`, "Permissions and roles", "Each route" and "Refusals".
 //!
 //! Each check returns the refusal sentence, which names what was needed and what the
 //! caller has. A check of a permission or a group runs before the route reads what it

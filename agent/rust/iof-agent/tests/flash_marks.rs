@@ -1,6 +1,6 @@
 //! The agent built with `IOF_READ_MARKS_IN_FLASH`, which writes a flag's read mark to
 //! flash in the flag's first read on trial and so can't do it in an interrupt
-//! (design/rust/v1.1.md, Building the core). The core's switches are chosen when it is
+//! (design/rust-bindings.md, Building the core). The core's switches are chosen when it is
 //! built, so `it_runs_in_a_build_with_read_marks_in_flash` runs the other tests of this
 //! file, which are ignored in a plain run, in a build of their own.
 

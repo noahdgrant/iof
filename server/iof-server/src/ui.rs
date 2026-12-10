@@ -1,5 +1,5 @@
 //! The web UI for operators (IOF-59, IOF-166): HTML pages rendered by the server, with one
-//! stylesheet and no JavaScript, under `/ui`. See `design/ui/v1.8.md`.
+//! stylesheet and no JavaScript, under `/ui`. See `design/ui.md`.
 //!
 //! People sign in with OIDC (IOF-163); see `oidc` and `people`. Every page reads, and every
 //! change is made, by calling the operator API's own routes in this process as the person

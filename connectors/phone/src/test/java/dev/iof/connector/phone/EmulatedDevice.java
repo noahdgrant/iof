@@ -12,7 +12,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
 /**
- * A device's side of the IoF GATT service in memory, as design/ble/v1.1.md says: it notifies its
+ * A device's side of the IoF GATT service in memory, as design/ble.md says: it notifies its
  * pending report (or no bytes) when a gateway subscribes, takes a flag set in chunks and refuses a
  * bad one as an ATT error would, and takes the control opcodes. It keeps its state across
  * connections. The chunks are written here from the design, not with the library's code.

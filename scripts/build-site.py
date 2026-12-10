@@ -9,7 +9,7 @@ A relative link to another published document goes to its page, a picture is cop
 the site, and a link to any other file goes to it on GitHub. A post marked as a draft is
 checked like any other and then left out, unless --drafts is given. Prints the base URL
 the site is built for. Exits 1, saying why, on a link that does not resolve, a link to a
-draft, a post's link to a version of a design that is not Approved, front matter it does not
+draft, a post's link to a decision of a design that is not Accepted, front matter it does not
 know, or a README without the home page's sections.
 """
 import argparse
@@ -30,8 +30,8 @@ KINDS = {str: 'text', datetime.date: 'a date, such as 2026-01-31', bool: 'true o
 # A fenced block or an inline code span, where a link is only text.
 CODE = re.compile(r'(^[ \t]*(`{3,}|~{3,}).*?^[ \t]*\2[`~]*[ \t]*$|(?<!`)(`+)(?!`)(?:(?!\n\n).)+?(?<!`)\3(?!`))', re.M | re.S)
 LINK = re.compile(r'\]\(([^)\s]+)\)')
-DESIGN = re.compile(r'design/[^/]+/v[^/]*\.md')
-APPROVED = re.compile(r'^\| Status \| Approved \|$', re.M)
+DECISION = re.compile(r'(design|requirements)/[^/]+/decisions/[^/]+\.md')
+ACCEPTED = re.compile(r'^\| Status \| Accepted \|$', re.M)
 
 
 class Refused(Exception):
@@ -59,9 +59,9 @@ class Site:
         if not file.exists():
             raise Refused(f'{source}: link to {link} does not resolve')
         name = str(linked)
-        # A post states what IoF does, so it takes that from no design still open to change.
-        if source.startswith('site/blog/') and DESIGN.fullmatch(name) and not APPROVED.search(file.read_text()):
-            raise Refused(f'{source}: links {name}, which is not Approved')
+        # A post states what IoF does, so it takes that from no decision still open to change.
+        if source.startswith('site/blog/') and DECISION.fullmatch(name) and not ACCEPTED.search(file.read_text()):
+            raise Refused(f'{source}: links {name}, which is not Accepted')
         if name in self.hidden and publish:
             raise Refused(f'{source}: links the draft {name}, which is not published')
         if name in self.pages:

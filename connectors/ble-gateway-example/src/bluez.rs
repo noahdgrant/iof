@@ -18,7 +18,7 @@ use crate::frame::{Control, Reassembler, chunks, payload_for_mtu};
 use crate::gateway::{LinkError, Peripheral, Radio};
 use crate::iof::log;
 
-/// The IoF service and its characteristics (design/ble/v1.md, "The service").
+/// The IoF service and its characteristics (design/ble.md, "The service").
 pub const SERVICE: Uuid = Uuid::from_u128(0x6f1f0001_5a3c_4c1e_9b7a_2d4e8c0a1f00);
 const DEVICE_ID: Uuid = Uuid::from_u128(0x6f1f0002_5a3c_4c1e_9b7a_2d4e8c0a1f00);
 const FLAG_SET: Uuid = Uuid::from_u128(0x6f1f0003_5a3c_4c1e_9b7a_2d4e8c0a1f00);

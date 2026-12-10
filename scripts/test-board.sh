@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The end-to-end happy path on the board of the hardware tests (IOF-50; agent design 1.5),
+# The end-to-end happy path on the board of the hardware tests (IOF-50; design/agent.md),
 # the STM32L476 Discovery kit, through the Raspberry Pi it is plugged into, on LwM2M 1.0
 # and 1.1. docs/hardware-tests.md says how to set up the rig.
 #

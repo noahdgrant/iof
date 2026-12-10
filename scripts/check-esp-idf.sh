@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds the agent as an ESP-IDF component and runs its tests on QEMU for the ESP32, which
-# needs no board (IOF-61; design: esp-idf v1):
+# needs no board (IOF-61; design/esp-idf.md):
 # - agent/ports/esp-idf/test_app, the agent on the ESP-IDF layer: boots ended by a panic,
 #   the task watchdog, esp_restart and a power cut, which here is stopping QEMU and
 #   starting it again on the same flash;

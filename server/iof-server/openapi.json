@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Projects, flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, plugins and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects/v1.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles/v1.5.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
+    "description": "Projects, flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, plugins and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
   },
   "security": [
     {
@@ -4103,7 +4103,7 @@
       "post": {
         "operationId": "createDecisionHook",
         "summary": "Register a decision hook; the answer holds its signing secret, this once",
-        "description": "IoF asks each of the project's hooks before a change that can turn a flag on takes effect: see design/decision-hooks/v1.1.md.",
+        "description": "IoF asks each of the project's hooks before a change that can turn a flag on takes effect: see design/decision-hooks.md.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -6324,7 +6324,7 @@
           "device.set_refused",
           "plugin"
         ],
-        "description": "An event a webhook can choose; plugin stands for every plugin.<name>. See design/webhooks/v1.md"
+        "description": "An event a webhook can choose; plugin stands for every plugin.<name>. See design/webhooks.md"
       },
       "Webhook": {
         "type": "object",

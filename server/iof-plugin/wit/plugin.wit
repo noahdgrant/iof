@@ -1,5 +1,5 @@
 // The IoF plugin interface, version 0.2.0 (IOF-196). A plugin is a WebAssembly component
-// of the world `plugin`. See docs/plugins.md and design/plugins/v1.md.
+// of the world `plugin`. See docs/plugins.md and design/plugins.md.
 //
 // The server makes a new instance for each call it makes, so nothing a plugin keeps in
 // memory lasts to the next: what must last goes in its storage.

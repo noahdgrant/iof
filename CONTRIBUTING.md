@@ -28,8 +28,8 @@ The rules for the code and the repository are in [AGENTS.md](AGENTS.md) and the 
 
 ## Requirements and designs
 
-What IoF must do is in [`requirements/`](requirements/iof/v2.5.md), and how it does it in [`design/`](design/). An approved version is frozen: to change one, write its next version and a line in the `changelog.md` beside it, as [AGENTS.md](AGENTS.md) says.
+What IoF must do is in the [requirements](requirements/iof.md), and how it does it in one design per area under [`design/`](design/), such as the [server design](design/server.md). Change one by editing it in place, and record each decision in a dated file under the design's `decisions/` folder, as [AGENTS.md](AGENTS.md) says.
 
 ## Words to use
 
-Use the terms defined in the [requirements](requirements/iof/v1.md#summary), such as flag set, report, operator and connector, in code, docs and issues.
+Use the terms defined in the [requirements](requirements/iof.md#terms), such as flag set, report, operator and connector, in code, docs and issues.

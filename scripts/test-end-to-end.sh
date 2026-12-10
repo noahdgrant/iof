@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The end-to-end test (IOF-47, IOF-49; protocol design 1.1, Validation): the agent on
+# The end-to-end test (IOF-47, IOF-49; design/protocol.md, Validation): the agent on
 # native_sim (tests/end-to-end/device), in Queue Mode, against the reference connector on
 # a Leshan server (EndToEnd in connectors/leshan's tests) and iof-server, on LwM2M 1.0 and
 # 1.1.

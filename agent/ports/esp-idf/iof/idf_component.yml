@@ -4,7 +4,7 @@ version: "0.2.0" # x-release-please-version
 description: "IoF (Internet of Flags): signed on/off feature flags for IoT devices, with revert on the device"
 url: "https://github.com/noahdgrant/iof"
 repository: "https://github.com/noahdgrant/iof.git"
-documentation: "https://github.com/noahdgrant/iof/blob/main/design/esp-idf/v1.1.md"
+documentation: "https://github.com/noahdgrant/iof/blob/main/design/esp-idf.md"
 issues: "https://github.com/noahdgrant/iof/issues"
 license: "Apache-2.0"
 targets:

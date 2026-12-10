@@ -2,7 +2,7 @@
 //! limits and settings, and the forms that install, change and remove one (IOF-198,
 //! IOF-199, IOF-207, IOF-230), and the publishers whose signatures are trusted (IOF-309,
 //! IOF-312). The API refuses the pages' reads to anyone else. See "Pages" in
-//! `design/ui/v1.6.md`.
+//! `design/ui.md`.
 
 use axum::extract::{Multipart, Path, State};
 use axum::http::{HeaderMap, StatusCode, Uri};

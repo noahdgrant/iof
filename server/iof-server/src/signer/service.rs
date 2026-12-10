@@ -1,5 +1,5 @@
 //! The service signer: a signing service the operator runs, so the key never reaches IoF
-//! (IOF-134). The calls are in "Signer" in `design/server/v1.1.md`.
+//! (IOF-134). The calls are in "Signer" in `design/server.md`.
 
 use std::time::Duration;
 

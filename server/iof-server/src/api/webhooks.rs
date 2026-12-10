@@ -1,6 +1,6 @@
 //! The routes for webhook endpoints and their deliveries (IOF-216, IOF-220). Each needs
 //! the admin role in the project, not limited to groups (IOF-240). See "Operator API" in
-//! `design/webhooks/v1.md`.
+//! `design/webhooks.md`.
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};

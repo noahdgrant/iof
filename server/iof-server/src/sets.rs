@@ -1,5 +1,5 @@
 //! A check-in and the flag set it returns. See "What happens at a check-in" in
-//! `design/server/v1.1.md`.
+//! `design/server.md`.
 //!
 //! A set is built and signed only when the content resolution gives differs from the
 //! content of the last set built for the device, or when a full report is requested and
@@ -9,7 +9,7 @@
 //!
 //! A set is written in the protocol version the device last reported, `[1, 0]` before any
 //! report: names for version 1, identifiers for version 2 (IOF-252). See
-//! `design/protocol/v2.md`.
+//! `design/protocol/decisions/2026-12-09-flag-identifiers.md`.
 
 use std::collections::{HashMap, HashSet};
 

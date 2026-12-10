@@ -1,5 +1,5 @@
 /* The port's signature check, on whichever crypto library the port is built with:
- * OpenSSL on Linux, mbedTLS on NuttX (design: posix v1.2; IOF-36). It uses only calls
+ * OpenSSL on Linux, mbedTLS on NuttX (design/posix.md; IOF-36). It uses only calls
  * NuttX has, so scripts/test-nuttx.sh runs it on NuttX's simulator. */
 #include <stdio.h>
 #include <string.h>

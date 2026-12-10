@@ -1,6 +1,6 @@
 //! The routes that manage plugins. A plugin is part of the install and not of one project,
 //! so each route needs an install admin (IOF-198, IOF-199, IOF-239). See
-//! `design/plugins/v1.2.md`.
+//! `design/plugins.md`.
 
 use std::collections::BTreeMap;
 

@@ -14,7 +14,7 @@ if(CONFIG_IOF)
   if(CONFIG_IOF_MQTT)
     zephyr_library_sources(src/mqtt.c)
   endif()
-  # The flags, declared as files, become the header IOF_FLAGS_HEADER names (design: agent v1.6).
+  # The flags, declared as files, become the header IOF_FLAGS_HEADER names (design/agent.md).
   if(CONFIG_IOF_FLAGS_DIR)
     include(${CMAKE_CURRENT_LIST_DIR}/../../core/iof_flags.cmake)
     get_filename_component(iof_flags_folder "${CONFIG_IOF_FLAGS_DIR}" ABSOLUTE
@@ -51,7 +51,7 @@ if(CONFIG_IOF)
     message(FATAL_ERROR "Set CONFIG_IOF_LWM2M_OBJECT_ID to an LwM2M object ID from 1 to 65534")
   endif()
 
-  # Kconfig settings become the core's build settings (design: agent v1).
+  # Kconfig settings become the core's build settings (design/agent.md).
   zephyr_compile_definitions(
     IOF_RECEIVE_BUFFER_SIZE=${CONFIG_IOF_RECEIVE_BUFFER_SIZE}
     IOF_SET_SLOT_SIZE=${CONFIG_IOF_SET_SLOT_SIZE}

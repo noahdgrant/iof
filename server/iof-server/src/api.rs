@@ -1,11 +1,11 @@
 //! The operator API, version 1: JSON over HTTP(S), described by `openapi.json` beside this
 //! crate's manifest and served at `/v1/openapi.json`. See "Operator API" in
-//! `design/server/v1.md`.
+//! `design/server.md`.
 //!
 //! Every route needs a live operator key as a bearer token. A missing, unknown or revoked
 //! key gets 401 and a connector key gets 403 (IOF-120). The web UI calls the same routes in
 //! this process as the person signed in (`router_as`), with no key. Each route then checks the
-//! caller's permissions, groups and flag limit, as "Each route" in `design/roles/v1.6.md`
+//! caller's permissions, groups and flag limit, as "Each route" in `design/roles.md`
 //! says, and refuses with 403 and what it needed (IOF-162). Each change runs in one transaction with its entry in the
 //! change log, which names the key and the time (IOF-42). Errors are
 //! `{"error": "<sentence>"}`.
@@ -13,13 +13,13 @@
 //! Every route acts in one project, named by the `IoF-Project` header or else the key's
 //! own, and reads and changes nothing of another (IOF-187). The project routes and the
 //! install's change log act on the install, so they ignore the header. See
-//! `design/projects/v1.md`.
+//! `design/projects.md`.
 //!
 //! A change to a flag that can turn it on is first put to the project's decision hooks,
-//! which may refuse it (IOF-221). See `design/decision-hooks/v1.1.md`.
+//! which may refuse it (IOF-221). See `design/decision-hooks.md`.
 //!
 //! A change to a flag also queues its webhook event in the change's own transaction, and
-//! nothing here sends it (IOF-216). See `design/webhooks/v1.md`.
+//! nothing here sends it (IOF-216). See `design/webhooks.md`.
 
 use std::sync::Arc;
 

@@ -86,7 +86,7 @@ zephyr_compile_definitions("IOF_FLAGS_HEADER=\"app_flags.h\"")
 zephyr_include_directories(src)
 ```
 
-A mistyped `IOF_FLAG_...` fails the build. A live flag changes while the firmware runs. A restart flag changes at the next start. The agent never restarts the device itself ([IOF-86](../../requirements/iof/v2.1.md#must-have)), so a firmware with a restart flag defines `iof_app_restart_pending` and chooses when ([firmware interface](../../design/agent/v1.6.md#firmware-interface)).
+A mistyped `IOF_FLAG_...` fails the build. A live flag changes while the firmware runs. A restart flag changes at the next start. The agent never restarts the device itself ([IOF-86](../../requirements/iof.md#must-have)), so a firmware with a restart flag defines `iof_app_restart_pending` and chooses when ([firmware interface](../../design/agent.md#firmware-interface)).
 
 ## Start the agent
 
@@ -115,7 +115,7 @@ iof_init(&config);
 
 Three things to get right:
 
-- **The key.** A flag set that isn't signed with a key in your firmware changes nothing ([IOF-36](../../requirements/iof/v2.1.md#must-have)). The sample's `operator_key.inc` holds a test key whose private half is public. Replace it with [your operator's public key](../../docs/install.md#3-make-the-signing-key).
+- **The key.** A flag set that isn't signed with a key in your firmware changes nothing ([IOF-36](../../requirements/iof.md#must-have)). The sample's `operator_key.inc` holds a test key whose private half is public. Replace it with [your operator's public key](../../docs/install.md#3-make-the-signing-key).
 - **The device ID.** With the Leshan connector it must be the LwM2M endpoint name. The sample uses the hardware ID in hex for both.
 - **The crash test.** `iof_zephyr_platform` returns `-ENOTSUP` on a chip that reports neither a watchdog nor a lockup reset cause. You then supply `reset_was_crash` and `reset_handled`, or the agent doesn't start and every flag reads off. The sample's stand-in for `native_sim` never finds a crash. Don't copy it to a board.
 
@@ -166,7 +166,7 @@ A flag that has just turned on is **on trial**. While it is, the device turns it
 - your firmware calls `iof_flag_fail`, or
 - the device passes its limit on time without server contact, having read the flag.
 
-After a crash, if the device can't tell which flags were read, it reverts every flag on trial. The agent design covers [crashes](../../design/agent/v1.6.md#crash-detection-and-read-marks) and [lost contact](../../design/agent/v1.6.md#lost-contact). Confirming ends the trial, and a later crash no longer reverts the flag ([IOF-27](../../requirements/iof/v2.1.md#must-have)). So confirm only after the new code has done the thing that could go wrong.
+After a crash, if the device can't tell which flags were read, it reverts every flag on trial. The agent design covers [crashes](../../design/agent.md#crash-detection-and-read-marks) and [lost contact](../../design/agent.md#lost-contact). Confirming ends the trial, and a later crash no longer reverts the flag ([IOF-27](../../requirements/iof.md#must-have)). So confirm only after the new code has done the thing that could go wrong.
 
 For a crash to count, run your chip's watchdog to catch hangs, and mark a fatal error before you restart:
 
@@ -195,7 +195,7 @@ iof flag new new-greeting
 iof flag set new-greeting on
 ```
 
-The device gets the change at its [next check-in](../../design/server/v1.10.md#what-happens-at-a-check-in). A sleeping device gets it when it wakes. Then see what the device says:
+The device gets the change at its [next check-in](../../design/server.md#what-happens-at-a-check-in). A sleeping device gets it when it wakes. Then see what the device says:
 
 ```sh
 iof device list
@@ -204,7 +204,7 @@ iof device show <the ID iof device list printed>
 
 Once the firmware has confirmed it, `new-greeting` shows `"state": "confirmed"` and `"pending": false`.
 
-`iof flag set` also takes `--device` or `--group`. `iof flag kill new-greeting` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, kills and reverts combine](../../design/server/v1.10.md#resolving-a-devices-flags).
+`iof flag set` also takes `--device` or `--group`. `iof flag kill new-greeting` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, kills and reverts combine](../../design/server.md#resolving-a-devices-flags).
 
 ## What it costs in flash and RAM
 
@@ -236,8 +236,8 @@ The repository's checks build the LwM2M sample for `native_sim`, from its `west.
 ## What it doesn't do
 
 - **Reach a device before its next check-in.** A kill waits too.
-- **Carry values.** A flag is on or off ([IOF-65](../../requirements/iof/v2.1.md#wont-have)).
-- **Update firmware.** IoF turns on behaviour that is already in it ([IOF-69](../../requirements/iof/v2.1.md#wont-have)).
+- **Carry values.** A flag is on or off ([IOF-65](../../requirements/iof.md#wont-have)).
+- **Update firmware.** IoF turns on behaviour that is already in it ([IOF-69](../../requirements/iof.md#wont-have)).
 
 Not on LwM2M? The guide also covers [BLE](../../docs/zephyr.md#6-or-connect-it-over-ble) and [MQTT](../../docs/zephyr.md#7-or-connect-it-over-mqtt). Both transports are newer than v0.1.0, so that tag has neither.
 

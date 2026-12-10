@@ -1,5 +1,5 @@
-/* The bare metal layer of the agent: no operating system, one main loop (design:
- * platforms v1.3; IOF-148). docs/bare-metal.md says when to call the agent, what each
+/* The bare metal layer of the agent: no operating system, one main loop
+ * (design/platforms.md; IOF-148). docs/bare-metal.md says when to call the agent, what each
  * call costs and what an interrupt may do.
  *
  * It needs, from the firmware developer:

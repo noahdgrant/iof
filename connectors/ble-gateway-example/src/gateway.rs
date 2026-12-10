@@ -1,5 +1,5 @@
 //! A contact between a gateway and a device, and the loop that runs one for each device
-//! the radio connects, as "One contact" in design/ble/v1.md says.
+//! the radio connects, as "One contact" in design/ble.md says.
 
 use std::collections::HashSet;
 use std::fmt;

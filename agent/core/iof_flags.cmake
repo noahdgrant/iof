@@ -1,4 +1,4 @@
-# Declaring the firmware's flags as files (design: agent v1.6; IOF-4, IOF-85, IOF-131).
+# Declaring the firmware's flags as files (design/agent.md; IOF-4, IOF-85, IOF-131).
 #
 # Each flag is one file in a folder. The file's name is the flag's name and its extension
 # is the kind: `new-filter.live` is a live flag called "new-filter", `new-modem.restart`
@@ -21,7 +21,7 @@
 # letters, digits, `.`, `_` and `-`), when an extension is not a kind, when two flags make
 # the same C name or have the same identifier, and when the folder holds no flag. A flag's
 # identifier, which a flag set carries in place of its name, is the 32-bit FNV-1a hash of
-# the name (design: protocol v2).
+# the name (design/protocol/decisions/2026-12-09-flag-identifiers.md).
 
 # The identifier of the flag `name`.
 function(iof_flag_hash name out)

@@ -1,4 +1,4 @@
-/* The LwM2M transport of the Zephyr package (protocol v1.1, LwM2M transport and reference
+/* The LwM2M transport of the Zephyr package (design/protocol.md, LwM2M transport and reference
  * connector; IOF-84, IOF-123). It uses the application's own LwM2M client.
  *
  * It adds one object, CONFIG_IOF_LWM2M_OBJECT_ID, and creates its instance 0:

@@ -1,6 +1,6 @@
 # Plugins
 
-A plugin adds to what an IoF server does. It is a [WebAssembly component](https://component-model.bytecodealliance.org/) the server runs in a sandbox. This guide says what a plugin may do, then builds, installs and grants the example in [`server/plugins/example`](../server/plugins/example). The [plugins design](../design/plugins/v1.2.md) has the whole behaviour.
+A plugin adds to what an IoF server does. It is a [WebAssembly component](https://component-model.bytecodealliance.org/) the server runs in a sandbox. This guide says what a plugin may do, then builds, installs and grants the example in [`server/plugins/example`](../server/plugins/example). The [plugins design](../design/plugins.md) has the whole behaviour.
 
 ## What a plugin may do
 
@@ -140,7 +140,7 @@ This one counts the events it receives, and after a kill asks each device of the
 
 ## Rollout schedules
 
-IoF ships one plugin, `rollout-schedules`. It gives a flag's [percentage rollout](../design/percentage/v1.md) ordered steps, each a percentage and a wait. It sets the first step when you start the schedule. It sets each next step once the step's wait is over and the share of its devices you named have confirmed the flag. A schedule can also pause when more devices than a limit you set have reverted the flag. The [design](../design/rollout-schedules/v1.md) has the whole behaviour.
+IoF ships one plugin, `rollout-schedules`. It gives a flag's [percentage rollout](../design/percentage.md) ordered steps, each a percentage and a wait. It sets the first step when you start the schedule. It sets each next step once the step's wait is over and the share of its devices you named have confirmed the flag. A schedule can also pause when more devices than a limit you set have reverted the flag. The [design](../design/rollout-schedules.md) has the whole behaviour.
 
 It is off until an install admin installs, grants and enables it, under the name `rollout-schedules`; until then nothing about schedules appears in the web UI, the API or `iof`. Each release has the component, `iof-plugin-rollout-schedules-<version>.wasm`, and its checksum as release assets. To build it yourself:
 

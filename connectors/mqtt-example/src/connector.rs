@@ -1,5 +1,5 @@
 //! The connector: it calls IoF's check-in call for each check-in, one device's calls in
-//! order and one at a time, as "Connector interface" in design/protocol/v1.1.md says, and
+//! order and one at a time, as "Connector interface" in design/protocol.md says, and
 //! hands IoF's answers to whoever passes them on to the device.
 
 use std::collections::{HashMap, HashSet, VecDeque};

@@ -1,4 +1,4 @@
-/* The firmware interface of the agent (design: agent v1). The build names the
+/* The firmware interface of the agent (design/agent.md). The build names the
  * firmware's flag header as IOF_FLAGS_HEADER; see iof/flags.h. */
 #ifndef IOF_IOF_H
 #define IOF_IOF_H
@@ -33,10 +33,10 @@ struct iof_config {
 /* iof_init and iof_core_receive return 0 or one of these. */
 enum { IOF_ERR_CONFIG = -1, IOF_ERR_STORE = -2 };
 
-/* Starts the agent (design: agent v1.3, Startup): loads the held set and the flag
+/* Starts the agent (design/agent.md, Startup): loads the held set and the flag
  * states; after a crash, which the platform's crash test reports, reverts each flag on
  * trial that was read as on in the boot that crashed, or every one if that can't be
- * told; and publishes the values firmware reads, restart flags included (protocol v1.1,
+ * told; and publishes the values firmware reads, restart flags included (design/protocol.md,
  * Flag states). When the boot before crashed while it was starting, every flag reads
  * off for this boot. Fails with IOF_ERR_CONFIG when config, its platform or a field is
  * missing or incomplete, the retained memory is not on a 4-byte boundary or is shorter
@@ -54,7 +54,7 @@ int iof_init(const struct iof_config *config);
  * A restart flag keeps the value it had at start until the next start. When the build
  * sets IOF_READ_MARKS_IN_FLASH, the first read of a flag on trial in a boot writes its
  * read mark to flash and may block; in an interrupt, or when the write fails, it writes
- * nothing and returns off, and a later read tries again (design: agent v1.4). */
+ * nothing and returns off, and a later read tries again (design/agent.md). */
 bool iof_flag_is_on(enum iof_flag flag);
 
 /* The firmware's verdict on a flag on trial. Ignored unless the flag is on trial, and

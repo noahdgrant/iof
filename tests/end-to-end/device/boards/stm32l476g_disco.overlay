@@ -1,4 +1,4 @@
-/* The STM32L476 Discovery kit, the board of the hardware tests (agent design 1.5). Zephyr
+/* The STM32L476 Discovery kit, the board of the hardware tests (design/agent.md). Zephyr
  * turns on only its console, RTC, LEDs and joystick: this adds the flag store, the
  * watchdog, the RNG and Ethernet over its USB OTG port (CDC-NCM). USB takes 48 MHz from MSI
  * locked to the board's 32.768 kHz crystal, as Zephyr's disco_l475_iot1 does. */

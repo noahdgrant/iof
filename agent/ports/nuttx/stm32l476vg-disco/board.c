@@ -1,5 +1,5 @@
 /* What NuttX 13.1.1 lacks on the STM32L476 Discovery kit, filled in by the firmware
- * (design: posix v1.2; IOF-25, IOF-26, IOF-152, IOF-153, IOF-154): the reset cause, read
+ * (design/posix.md; IOF-25, IOF-26, IOF-152, IOF-153, IOF-154): the reset cause, read
  * from RCC_CSR, which the board does not answer through boardctl; a mark that an assertion
  * made the reset; and a board_reset the board does not define. It also mounts where the
  * agent keeps its state and its boot marker on this board. Builds only on that board. */

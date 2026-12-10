@@ -5,7 +5,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 
-/** The chunks of the GATT service, as "Chunks" in design/ble/v1.1.md defines them. */
+/** The chunks of the GATT service, as "Chunks" in design/ble.md defines them. */
 final class Frames {
 
     private static final int FIRST = 1;

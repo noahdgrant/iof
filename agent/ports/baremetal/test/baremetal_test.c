@@ -1,4 +1,4 @@
-/* The bare metal layer on Linux, with no operating system (design: platforms v1.3;
+/* The bare metal layer on Linux, with no operating system (design/platforms.md;
  * IOF-148). The chip is the Linux port's in-memory store with a signature check that
  * accepts every signature, so a test can send any set. It counts the signature checks
  * and the store writes, which docs/bare-metal.md states for each call. The tests run in

@@ -527,7 +527,7 @@ static void damage(struct device *d, uint32_t id, uint32_t other, enum damage ho
 }
 
 /* Any damaged record leaves every flag off and asks for a full report, and the
- * store is cleared so that later starts do too (IOF-16, design: agent v1, Failure
+ * store is cleared so that later starts do too (IOF-16, design/agent.md, Failure
  * modes). */
 static void test_a_damaged_record_leaves_every_flag_off(void)
 {
@@ -1077,7 +1077,7 @@ static void test_contact_seconds(void)
     iof_linux_free(d.port);
 }
 
-/* The boot record of read marks in flash (design: agent v1.4, Crash detection and read
+/* The boot record of read marks in flash (design/agent.md, Crash detection and read
  * marks) survives a restart and a clearing for other damage; a missing or damaged one is
  * unknown. */
 static void test_boot_record(void)

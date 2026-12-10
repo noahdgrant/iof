@@ -11,7 +11,7 @@ config IOF_TESTS
 		Builds the IoF agent core and its POSIX platform layer for NuttX, with
 		mbedTLS checking signatures, and the programs iof_restart_test,
 		iof_mqtt_test and iof_verify_test, which scripts/test-nuttx.sh runs on
-		the simulator (design: posix v1.2). A firmware builds the same sources
+		the simulator (design/posix.md). A firmware builds the same sources
 		from sources.cmake with its own flags header and settings.
 
 config IOF_BOARD_TEST
@@ -21,4 +21,4 @@ config IOF_BOARD_TEST
 	---help---
 		Builds the agent as IOF_TESTS does, and the program iof_board_test, which
 		scripts/test-board-nuttx.sh runs on the board: five ways a run ends, and
-		whether a flag on trial reverts (design: posix v1.2).
+		whether a flag on trial reverts (design/posix.md).

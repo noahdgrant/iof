@@ -1,5 +1,5 @@
 //! Webhook endpoints and what they are told (IOF-216 to IOF-220). See
-//! `design/webhooks/v1.md`.
+//! `design/webhooks.md`.
 //!
 //! An event is written to each subscribed endpoint's queue in the transaction of what
 //! caused it, so it is neither lost nor made for a change that did not happen. Sending is

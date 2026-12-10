@@ -8,7 +8,7 @@
 | [`iof-firmware`](iof-firmware/SKILL.md) | Firmware developer | Adding the Zephyr agent, the settings IoF gives no default, reading and confirming a flag, `iof_record_fatal`, and how signatures are checked |
 | [`iof-integrator`](iof-integrator/SKILL.md) | Integrator | Writing a connector and passing the conformance suite |
 
-Each skill points to the [install guide](../docs/install.md), the [Zephyr guide](../docs/zephyr.md), the [connector guide](../docs/connector.md) and the Terms of the [requirements](../requirements/iof/v1.md#summary) instead of repeating them, so a skill says what to do and the guides say how.
+Each skill points to the [install guide](../docs/install.md), the [Zephyr guide](../docs/zephyr.md), the [connector guide](../docs/connector.md) and the Terms of the [requirements](../requirements/iof.md#terms) instead of repeating them, so a skill says what to do and the guides say how.
 
 ## Install
 

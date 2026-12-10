@@ -1,5 +1,5 @@
 //! Chunks and control opcodes of the IoF GATT service, as "Chunks" and "Control opcodes" in
-//! design/ble/v1.md define them.
+//! design/ble.md define them.
 
 const FIRST: u8 = 0b01;
 const LAST: u8 = 0b10;

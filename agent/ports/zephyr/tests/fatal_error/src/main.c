@@ -1,4 +1,4 @@
-/* A fatal error with read marks in flash (agent design v1.4, Crash detection and read
+/* A fatal error with read marks in flash (design/agent.md, Crash detection and read
  * marks), raised through Zephyr's fatal error handler on a chip that clears memory on a
  * watchdog reset.
  *

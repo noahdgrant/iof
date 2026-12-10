@@ -1,7 +1,7 @@
 //! `iof mcp`: the MCP server on stdin and stdout (IOF-227). Its tools come from the
 //! server's own OpenAPI document, so an `iof` older than the server still offers the
 //! server's actions, and each call is made with the operator's key (IOF-228). See
-//! `design/mcp/v1.md`.
+//! `design/mcp.md`.
 
 use iof_client::Client;
 use iof_mcp::{Answer, Backend, Call, Server};

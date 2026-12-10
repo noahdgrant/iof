@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The C agent core: no Zephyr in it, its calls as the newest protocol design lists
+# The C agent core: no Zephyr in it, its calls as the protocol design lists
 # them, then a plain build and test on Linux, of the agent and of the samples that name this
 # part (scripts/checks/lib.sh).
 set -euo pipefail

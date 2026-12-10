@@ -1,4 +1,4 @@
-/* The FreeRTOS layer and transport on FreeRTOS's POSIX port (design: platforms v1;
+/* The FreeRTOS layer and transport on FreeRTOS's POSIX port (design/platforms.md;
  * IOF-60). The chip is the Linux port's in-memory store with a signature check that
  * accepts every signature, so a test can send any set. The tests run in one task on the
  * scheduler, in order: the transport is started once and runs until the process exits,

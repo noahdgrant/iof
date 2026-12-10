@@ -2,7 +2,7 @@
 //! its OpenAPI document, so a new route is a new tool with no change here. A tool call
 //! becomes one call of that route through a [`Backend`], which carries the key: the API
 //! alone decides what the key may do (IOF-228) and writes the change log (IOF-229). See
-//! `design/mcp/v1.md`.
+//! `design/mcp.md`.
 
 use std::future::Future;
 use std::sync::Arc;

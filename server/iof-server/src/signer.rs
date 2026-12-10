@@ -1,5 +1,5 @@
 //! The signer: it lists the key IDs it holds and signs bytes with one of them.
-//! See "Signer" in `design/server/v1.1.md`.
+//! See "Signer" in `design/server.md`.
 
 mod file;
 mod service;

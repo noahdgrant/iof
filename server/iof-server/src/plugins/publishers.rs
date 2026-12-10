@@ -1,4 +1,4 @@
-//! The publishers an install admin trusts (IOF-309). See `design/plugin-sources/v1.md`.
+//! The publishers an install admin trusts (IOF-309). See `design/plugin-sources.md`.
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;

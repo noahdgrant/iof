@@ -1,7 +1,8 @@
 //! The page of the custom field definitions, and how the other pages show and take values,
 //! one `name=value` a line, and a group's conditions, one a line (IOF-225, IOF-230,
 //! IOF-256). See "In `iof-client`, `iof` and
-//! the web UI" in `design/fields/v3.md`. Its forms post to `/ui/change`; see `forms`.
+//! the web UI" in `design/fields/decisions/2026-12-10-fields-devices-report.md`. Its forms
+//! post to `/ui/change`; see `forms`.
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};

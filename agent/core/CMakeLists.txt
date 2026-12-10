@@ -170,7 +170,7 @@ iof_build_test(slot_too_many_pieces "#error \"A slot of IOF_SET_SLOT_SIZE bytes 
 
 iof_build_test(declared_flag "" -fsyntax-only ${iof_test_flags} -DFLAG=IOF_FLAG_NEW_FILTER
   ${iof_firmware}/reads_flag.c)
-# Flags declared as files (design: agent v1.6): the header the generator writes from a
+# Flags declared as files (design/agent.md): the header the generator writes from a
 # folder builds, a restart flag in it is a restart flag, and each refusal is tested.
 include(iof_flags.cmake)
 set(iof_flag_files_out ${CMAKE_CURRENT_BINARY_DIR}/flag-files)

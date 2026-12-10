@@ -1,6 +1,6 @@
 //! Rollout schedules (IOF-209 to IOF-215, IOF-235, IOF-236): the first plugin shipped with
 //! `iof-server`. A schedule moves a percentage rollout through ordered steps, each a
-//! percentage and a wait. See `design/rollout-schedules/v1.md`.
+//! percentage and a wait. See `design/rollout-schedules.md`.
 //!
 //! The server makes a new instance for each call, so everything a schedule is lives in the
 //! plugin's storage, one key for each schedule, and a call reads it first. The server runs

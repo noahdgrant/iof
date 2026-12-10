@@ -1099,7 +1099,7 @@ fn team_commands_and_flag_ownership() {
     assert_eq!(server.ok(&["team", "list"]), json!({"teams": []}));
 }
 
-// Projects: IOF-194. See design/projects/v1.md.
+// Projects: IOF-194. See design/projects.md.
 
 impl Server {
     /// A new install admin key.

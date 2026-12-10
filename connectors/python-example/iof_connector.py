@@ -3,7 +3,7 @@
 
 Devices connect over TCP and speak the line protocol README.md defines. For each check-in
 and each report, the connector calls IoF's check-in call and passes back to the device
-the flag set IoF answers, as "Connector interface" in design/protocol/v1.1.md says.
+the flag set IoF answers, as "Connector interface" in design/protocol.md says.
 It uses only the Python standard library.
 """
 

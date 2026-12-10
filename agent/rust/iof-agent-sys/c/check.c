@@ -1,5 +1,5 @@
 /* Checks, on the firmware's own target, what the Rust bindings assume of the core
- * (design/rust/v1.1.md, Bindings). A failure stops the build. */
+ * (design/rust-bindings.md, Bindings). A failure stops the build. */
 #include "iof/core.h"
 
 /* The bindings declare each enum the core passes by value as an unsigned int. */

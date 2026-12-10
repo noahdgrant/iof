@@ -1,5 +1,5 @@
 # Tests iof_flags.cmake: the header it writes from a folder of flag files, and each
-# refusal (design: agent v1.6). Run with cmake -P, given GENERATOR (iof_flags.cmake) and
+# refusal (design/agent.md). Run with cmake -P, given GENERATOR (iof_flags.cmake) and
 # WORK (a scratch folder).
 
 # generate(<case> <file>...): a folder of those empty files; sets output and failed.

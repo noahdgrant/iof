@@ -1,5 +1,5 @@
 /* The POSIX platform layer: the platform interface on a POSIX system such as Linux or
- * NuttX (design: posix v1.2). Records are files in a directory the firmware developer
+ * NuttX (design/posix.md). Records are files in a directory the firmware developer
  * names, retained memory is a file mapped into the process, and signatures are checked
  * with OpenSSL 3 libcrypto, or with mbedTLS 3 where the build defines IOF_POSIX_MBEDTLS. */
 #ifndef IOF_POSIX_PORT_H

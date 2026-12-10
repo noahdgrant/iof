@@ -17,7 +17,7 @@
 #include <unistd.h>
 
 /* Signatures are checked with OpenSSL 3, or with mbedTLS 3 when the build defines
- * IOF_POSIX_MBEDTLS, as it does on NuttX (design: posix v1.2). */
+ * IOF_POSIX_MBEDTLS, as it does on NuttX (design/posix.md). */
 #ifdef IOF_POSIX_MBEDTLS
 #include <mbedtls/bignum.h>
 #include <mbedtls/ecdsa.h>

@@ -1,5 +1,5 @@
 /* The agent's crash and power-cut tests on a real board running NuttX: the STM32L476
- * Discovery kit (design: posix v1.2; IOF-25, IOF-26, IOF-152, IOF-153, IOF-154), driven by
+ * Discovery kit (design/posix.md; IOF-25, IOF-26, IOF-152, IOF-153, IOF-154), driven by
  * scripts/test-board-nuttx.sh through the board's console. It is the system's first
  * program. Each start it mounts tmpfs for the boot marker and the flash's last 64 KB as a
  * littlefs for the agent's state, starts the independent watchdog and the agent in a task,

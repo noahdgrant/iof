@@ -1,8 +1,8 @@
 # Spike: a private LwM2M object through Leshan in Queue Mode
 
-> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof/) and [designs](../design/) say what IoF does now.
+> **Historical record.** This is a dated record of research done while IoF was planned, kept because approved requirements and designs cite it. It is not maintained and may be out of date: the [requirements](../requirements/iof.md) and [designs](../design/) say what IoF does now.
 
-Date: 2026-12-02. Answers IOF-84 and IOF-123 for the [protocol design 1.1](../design/protocol/v1.1.md), section "LwM2M transport and reference connector". The code it ran is not kept in the repository; it is in the history at commit `d022321`, under `research/spikes/lwm2m-queue-mode`.
+Date: 2026-12-02. Answers IOF-84 and IOF-123 for the [protocol design 1.1](../design/protocol.md), section "LwM2M transport and reference connector". The code it ran is not kept in the repository; it is in the history at commit `d022321`, under `research/spikes/lwm2m-queue-mode`.
 
 ## Question
 

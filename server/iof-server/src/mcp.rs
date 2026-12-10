@@ -1,7 +1,7 @@
 //! The MCP server at `/mcp`, over Streamable HTTP (IOF-227). A tool call becomes a request
 //! to the operator API's own routes, in this process, with the caller's `Authorization`
 //! and `IoF-Project` headers, so a key can do here exactly what it can do there, and each
-//! change is in the change log under its name (IOF-228, IOF-229). See `design/mcp/v1.md`.
+//! change is in the change log under its name (IOF-228, IOF-229). See `design/mcp.md`.
 
 use axum::Router;
 use axum::body::Body;

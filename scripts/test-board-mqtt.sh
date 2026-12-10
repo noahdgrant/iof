@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The MQTT end-to-end test on the board of the hardware tests (IOF-62, IOF-137, IOF-50; MQTT
-# design v1, Validation), the STM32L476 Discovery kit, through the Raspberry Pi it is
+# The MQTT end-to-end test on the board of the hardware tests (IOF-62, IOF-137, IOF-50;
+# design/mqtt.md, Validation), the STM32L476 Discovery kit, through the Raspberry Pi it is
 # plugged into, on MQTT 3.1.1 and 5. docs/hardware-tests.md says how to set up the rig.
 #
 # This machine builds the device (tests/end-to-end/mqtt-device), iof-server and the MQTT

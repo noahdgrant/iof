@@ -6,7 +6,7 @@ import java.time.Duration;
 import java.util.UUID;
 
 /**
- * One connected device, as a GATT client sees IoF's service (design/ble/v1.1.md, "The service").
+ * One connected device, as a GATT client sees IoF's service (design/ble.md, "The service").
  * An app gives {@link PhoneGateway#contact} one of these over its platform's Bluetooth API. The
  * Android one is {@code AndroidGattLink}.
  */
