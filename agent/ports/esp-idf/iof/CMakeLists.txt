@@ -72,6 +72,12 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC
       "IOF_FLAGS_HEADER=\"${CONFIG_IOF_FLAGS_HEADER}\"")
   endif()
+  # The core refuses a negative one, and a condition with no save interval.
+  foreach(setting IOF_CONFIRM_AFTER_S IOF_CONFIRM_AFTER_BOOTS IOF_CONFIRM_SAVE_S)
+    if(NOT "${CONFIG_${setting}}" MATCHES "^0?$")
+      target_compile_definitions(${COMPONENT_LIB} PUBLIC ${setting}=${CONFIG_${setting}})
+    endif()
+  endforeach()
   if(CONFIG_IOF_CONTACT_LIMIT_NEVER)
     target_compile_definitions(${COMPONENT_LIB} PUBLIC IOF_CONTACT_LIMIT_NEVER)
   else()

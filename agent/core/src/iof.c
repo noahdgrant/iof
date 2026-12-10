@@ -23,6 +23,24 @@
 #endif
 #endif
 
+/* A condition on which the agent confirms a flag itself (IOF-292): for every flag, as
+ * these two settings, or for one flag, as its file says (IOF_FLAG_CONFIRMS, written with
+ * the flag header). IoF supplies no default. */
+#if defined(IOF_CONFIRM_AFTER_S) && IOF_CONFIRM_AFTER_S <= 0
+#error "IOF_CONFIRM_AFTER_S must be more than 0"
+#endif
+#if defined(IOF_CONFIRM_AFTER_BOOTS) && IOF_CONFIRM_AFTER_BOOTS <= 0
+#error "IOF_CONFIRM_AFTER_BOOTS must be more than 0"
+#endif
+#if defined(IOF_CONFIRM_AFTER_S) || defined(IOF_CONFIRM_AFTER_BOOTS) || defined(IOF_FLAG_CONFIRMS)
+#define IOF_CONFIRMS
+#if !defined(IOF_CONFIRM_SAVE_S)
+#error "Define IOF_CONFIRM_SAVE_S, how often in seconds the time a flag's condition counts is saved"
+#elif IOF_CONFIRM_SAVE_S <= 0
+#error "IOF_CONFIRM_SAVE_S must be more than 0"
+#endif
+#endif
+
 /* Each restart flag's handler, stored by iof_init. The store is volatile so that no
  * optimiser or removal of unused sections drops it: a firmware that starts the agent
  * with a restart flag and no iof_app_restart_pending fails to link (IOF-106). */
@@ -85,6 +103,13 @@ static struct {
     uint32_t uptime_s;
     /* Each flag's read mark as the boot before left it. */
     uint8_t previous[IOF_FLAG_COUNT];
+#ifdef IOF_CONFIRMS
+    /* The seconds of each flag's condition that its record in the store holds. */
+    uint32_t ran_saved_s[IOF_FLAG_COUNT];
+    /* The boot before read the flag on, in the trial and under the version it is now
+     * on, so that boot counts even if it ended before a tick. */
+    bool read_before[IOF_FLAG_COUNT];
+#endif
 
     /* Reports (design/protocol.md, Report). A flag's change waits in its record's
      * awaiting_report; these wait in memory, as IoF offers the set again until a
@@ -187,6 +212,14 @@ static void move(size_t i, enum iof_flag_state state, enum iof_reason reason, bo
     bool was_on = is_on(r->state);
     r->state = state;
     r->awaiting_report = true;
+    r->by_condition = false;
+    r->counting = false;
+    r->ran_s = 0;
+    r->boots = 0;
+    r->late_trial = false;
+#ifdef IOF_CONFIRMS
+    st.ran_saved_s[i] = 0;
+#endif
     mark(i);
     if (state != IOF_STATE_REVERTED) {
         r->revert_reason = 0;
@@ -195,6 +228,13 @@ static void move(size_t i, enum iof_flag_state state, enum iof_reason reason, bo
     if (state == IOF_STATE_TRIAL) {
         r->read_since_on = false;
         read_mark[i] = 0;
+#ifdef IOF_CONFIRMS
+        /* No read of the boot before was in a trial that starts now. A restart flag's
+         * mark of this boot may be of the trial before. */
+        if (!started)
+            st.read_before[i] = false;
+        r->late_trial = started && iof_flag_table[i].kind == IOF_RESTART;
+#endif
 #ifdef IOF_READ_MARKS_IN_FLASH
         /* As in retained memory below: a live flag's new trial counts only reads from
          * now, and a restart flag's only reads of this boot. */
@@ -320,6 +360,9 @@ static bool read_previous_boot(bool crashed)
         uint32_t m = retained[WORD_MARKS + i];
         st.previous[i] = !crashed ? UNREAD : !ours ? UNREADABLE : m == MARK_READ ? READ
                                            : m == MARK_UNREAD ? UNREAD : UNREADABLE;
+#if defined(IOF_CONFIRMS) && !defined(IOF_READ_MARKS_IN_FLASH)
+        st.read_before[i] = !crashed && ours && m == MARK_READ;
+#endif
         if (!crashed)
             retained[WORD_MARKS + i] = MARK_UNREAD;
         else if (!ours)
@@ -344,6 +387,128 @@ static void read_flash_marks(bool boot_known, const struct iof_boot *ended)
         st.previous[i] = !boot_known                                 ? UNREADABLE
                          : b >= ended->first && b <= ended->number ? READ
                                                                      : UNREAD;
+    }
+}
+#endif
+
+/* Under the lock, or during a start: confirms flag `i`, on trial, saying whether its
+ * condition did. A record that can't be saved leaves the flag on trial. */
+static void confirm(size_t i, bool by_condition)
+{
+    struct iof_flag_record confirmed = st.records[i];
+    confirmed.state = IOF_STATE_CONFIRMED;
+    confirmed.awaiting_report = true;
+    confirmed.by_condition = by_condition;
+    confirmed.counting = false;
+    confirmed.ran_s = 0;
+    confirmed.boots = 0;
+    if (iof_store_flag_write(i, &confirmed) != IOF_STORE_OK)
+        return;
+    st.records[i] = confirmed;
+    mark(i);
+#ifdef IOF_READ_MARKS_IN_FLASH
+    mark_due[i] = 0;
+#endif
+}
+
+#ifdef IOF_CONFIRMS
+/* What a flag's condition asks; 0 asks nothing. */
+struct condition {
+    uint32_t after_s, after_boots;
+};
+
+#ifdef IOF_FLAG_CONFIRMS
+#define OWN_CONDITION_(id, seconds, boots) [IOF_FLAG_##id] = {seconds, boots},
+static const struct condition own_conditions[IOF_FLAG_COUNT] = {
+    IOF_FLAG_CONFIRMS(OWN_CONDITION_)};
+#endif
+
+/* Flag `i`'s condition: its own when it has one, which wins whole over that of every
+ * flag. */
+static struct condition condition_of(size_t i)
+{
+#ifdef IOF_FLAG_CONFIRMS
+    if (own_conditions[i].after_s != 0 || own_conditions[i].after_boots != 0)
+        return own_conditions[i];
+#else
+    (void)i;
+#endif
+    struct condition all = {0, 0};
+#ifdef IOF_CONFIRM_AFTER_S
+    all.after_s = IOF_CONFIRM_AFTER_S;
+#endif
+#ifdef IOF_CONFIRM_AFTER_BOOTS
+    all.after_boots = IOF_CONFIRM_AFTER_BOOTS;
+#endif
+    return all;
+}
+
+/* Whether the condition `c` holds for what `r` has counted. Nothing holds for a flag
+ * that never read on: its new behaviour never ran. */
+static bool holds(const struct condition *c, const struct iof_flag_record *r)
+{
+    return r->counting && (c->after_s != 0 || c->after_boots != 0) && r->ran_s >= c->after_s &&
+           r->boots >= c->after_boots;
+}
+
+/* Startup, once the held set has applied: the boot before counts for each flag it ran
+ * in, if it ended with no crash and was not still starting, and a crash starts the count
+ * of boots again. It ran in a flag if a tick found it read, or if it left a mark of a
+ * read. A flag whose condition then holds is confirmed. */
+static void count_boot(bool crashed, bool previous_starting)
+{
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
+        struct condition c = condition_of(i);
+        struct iof_flag_record counted = st.records[i];
+        st.ran_saved_s[i] = counted.ran_s;
+        bool counts_boots = counted.state == IOF_STATE_TRIAL && c.after_boots != 0;
+        counted.late_trial = false;
+        if (counts_boots && crashed) {
+            counted.boots = 0;
+        } else if (counts_boots && !previous_starting &&
+                   (counted.counting || (st.read_before[i] && !st.records[i].late_trial))) {
+            counted.counting = true;
+            if (counted.boots < UINT32_MAX)
+                counted.boots++;
+        }
+        if ((counted.boots != st.records[i].boots || counted.counting != st.records[i].counting ||
+             counted.late_trial != st.records[i].late_trial) &&
+            iof_store_flag_write(i, &counted) == IOF_STORE_OK)
+            st.records[i] = counted;
+        if (counts_boots && holds(&c, &st.records[i]))
+            confirm(i, true);
+    }
+}
+
+/* Under the lock, at a tick `passed` seconds after the one before: adds them to flag
+ * `i`'s time, if it is on trial and counting, or starts counting once it has read on.
+ * The time is saved every IOF_CONFIRM_SAVE_S, so less than that is lost at a restart. */
+static void count_tick(size_t i, uint32_t passed)
+{
+    struct condition c = condition_of(i);
+    struct iof_flag_record *r = &st.records[i];
+    /* A restart flag that reads off waits for its restart. */
+    if (r->state != IOF_STATE_TRIAL || !value[i] || (c.after_s == 0 && c.after_boots == 0))
+        return;
+    bool starts = !r->counting;
+    if (starts && !read_mark[i])
+        return;
+    struct iof_flag_record counted = *r;
+    counted.counting = true;
+    if (!starts && c.after_s != 0)
+        counted.ran_s = passed > UINT32_MAX - r->ran_s ? UINT32_MAX : r->ran_s + passed;
+    if (holds(&c, &counted)) {
+        r->ran_s = counted.ran_s; /* kept should the confirmation not save */
+        confirm(i, true);
+    } else if (starts || counted.ran_s - st.ran_saved_s[i] >= IOF_CONFIRM_SAVE_S) {
+        if (iof_store_flag_write(i, &counted) == IOF_STORE_OK) {
+            *r = counted;
+            st.ran_saved_s[i] = counted.ran_s;
+        } else if (!starts) {
+            r->ran_s = counted.ran_s; /* saved at a later tick */
+        }
+    } else {
+        *r = counted;
     }
 }
 #endif
@@ -406,7 +571,15 @@ int iof_init(const struct iof_config *config)
     bool previous_starting = read_previous_boot(crashed);
 
     /* Step 2. */
-    struct iof_store_config store = {st.p, &st.rules, st.version, names, IOF_FLAG_COUNT};
+    bool conditions = false;
+#ifdef IOF_CONFIRMS
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
+        struct condition c = condition_of(i);
+        conditions = conditions || c.after_s != 0 || c.after_boots != 0;
+    }
+#endif
+    struct iof_store_config store = {st.p,  &st.rules,      st.version,
+                                     names, IOF_FLAG_COUNT, conditions};
     struct iof_held held;
     enum iof_store_result loaded = iof_store_start(&store, st.records, &held);
     if (loaded == IOF_STORE_ERR_CONFIG)
@@ -444,6 +617,11 @@ int iof_init(const struct iof_config *config)
                     : ended.done             ? ended.number
                                              : ended.first;
     st.boot.done = false;
+#ifdef IOF_CONFIRMS
+    /* A mark in flash outlasts a power cut, so it tells of the boot that read it. */
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
+        st.read_before[i] = !crashed && boot_known && st.records[i].read_boot == ended.number;
+#endif
     if (iof_store_boot_save(&st.boot) != IOF_STORE_OK)
         return IOF_ERR_STORE;
 #endif
@@ -461,13 +639,22 @@ int iof_init(const struct iof_config *config)
     }
 
     /* Step 4 (IOF-29). */
-    if (iof_store_new_version(st.records) != IOF_STORE_OK)
+    bool updated[IOF_FLAG_COUNT] = {false};
+    if (iof_store_new_version(st.records, updated) != IOF_STORE_OK)
         return IOF_ERR_STORE;
+#ifdef IOF_CONFIRMS
+    for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
+        if (updated[i])
+            st.read_before[i] = false;
+#endif
 
     /* Step 5. The held set applies again, under the version now running, so version
      * limits hold with no server contact (IOF-80) and a cut apply is finished. */
     for (size_t i = 0; i < IOF_FLAG_COUNT; i++)
         apply(i, held.holds_set ? &held.set : NULL);
+#ifdef IOF_CONFIRMS
+    count_boot(crashed, previous_starting);
+#endif
 
     /* Step 6, and step 5's publishing: reads return off until step 6 completes, so the
      * values are published after it and no read of this boot is lost to the clearing.
@@ -554,18 +741,8 @@ void iof_flag_confirm(enum iof_flag flag)
         return;
     st.p->lock(st.p->ctx);
     /* A restart flag that reads off waits for its restart: its new behaviour never ran. */
-    if (on_trial(flag) && value[flag]) {
-        struct iof_flag_record confirmed = st.records[flag];
-        confirmed.state = IOF_STATE_CONFIRMED;
-        confirmed.awaiting_report = true;
-        if (iof_store_flag_write(flag, &confirmed) == IOF_STORE_OK) {
-            st.records[flag] = confirmed;
-            mark(flag);
-#ifdef IOF_READ_MARKS_IN_FLASH
-            mark_due[flag] = 0;
-#endif
-        }
-    }
+    if (on_trial(flag) && value[flag])
+        confirm(flag, false);
     st.p->unlock(st.p->ctx);
     call_firmware();
 }
@@ -663,15 +840,19 @@ static void save_count(void)
 
 void iof_core_tick(void)
 {
-#ifdef IOF_CONTACT_LIMIT_S
+#if defined(IOF_CONTACT_LIMIT_S) || defined(IOF_CONFIRMS)
     if (!started)
         return;
     st.p->lock(st.p->ctx);
     uint32_t now = st.p->uptime_s(st.p->ctx);
-    st.contact_s += now - st.uptime_s;
+    uint32_t passed = now - st.uptime_s;
     st.uptime_s = now;
+#ifdef IOF_CONTACT_LIMIT_S
+    st.contact_s += passed;
     save_count();
+#endif
     for (size_t i = 0; i < IOF_FLAG_COUNT; i++) {
+#ifdef IOF_CONTACT_LIMIT_S
         struct iof_flag_record *r = &st.records[i];
         if (r->state != IOF_STATE_TRIAL)
             continue;
@@ -683,6 +864,12 @@ void iof_core_tick(void)
         }
         if (st.contact_s > IOF_CONTACT_LIMIT_S && (r->read_since_on || read_mark[i]))
             revert(i, REVERT_LOST_CONTACT);
+#endif
+#ifdef IOF_CONFIRMS
+        /* After lost contact: a condition replaces the confirm call and no other
+         * safety (IOF-293). */
+        count_tick(i, passed);
+#endif
     }
     st.p->unlock(st.p->ctx);
     call_firmware();
@@ -795,12 +982,14 @@ static void put_bool(struct writer *w, bool value)
     put_head(w, 7, value ? 21 : 20);
 }
 
-/* A flag's state = {0: name, 1: state, ? 2: true, ? 3: reason, ? 4: revert number}. */
+/* A flag's state = {0: name, 1: state, ? 2: true, ? 3: reason, ? 4: revert number,
+ * ? 5: true}. */
 static void put_state(struct writer *w, const uint8_t *name, size_t name_len,
                       const struct iof_flag_record *r, bool waiting)
 {
     bool reverted = r->state == IOF_STATE_REVERTED;
-    put_head(w, 5, 2 + waiting + 2 * reverted);
+    bool by_condition = r->state == IOF_STATE_CONFIRMED && r->by_condition;
+    put_head(w, 5, 2 + waiting + 2 * reverted + by_condition);
     put_uint(w, 0);
     put_text_n(w, name, name_len);
     put_uint(w, 1);
@@ -814,6 +1003,10 @@ static void put_state(struct writer *w, const uint8_t *name, size_t name_len,
         put_uint(w, r->revert_reason);
         put_uint(w, 4);
         put_uint(w, r->revert_number);
+    }
+    if (by_condition) {
+        put_uint(w, 5);
+        put_bool(w, true);
     }
 }
 

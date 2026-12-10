@@ -224,7 +224,7 @@ SQLite tables, created by forward-only migrations:
 | `field_definitions`, `device_fields`, `flag_fields`, `group_matches` | Custom fields, their values, and the groups they define |
 | `group_members` (a view) | Who is in each group, listed or matched |
 | `devices` | ID, first and last check-in, firmware and hardware versions, protocol version, key IDs, report sequence, take number and a digest of the last report, held set number, declared flags |
-| `device_flags` | Latest reported state per device and flag, waiting for restart, reason, revert number |
+| `device_flags` | Latest reported state per device and flag, waiting for restart, whether its condition confirmed it, reason, revert number |
 | `retries` | Revert numbers being retried |
 | `device_sets` | Last set built per device: number, content hash (of the payload numbered 0, full-report request included), bytes, key ID, refusal reason |
 | `projects` | Names and when made |

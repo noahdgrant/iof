@@ -81,6 +81,18 @@ static void before(void *fixture)
 
 ZTEST_SUITE(iof_tick, NULL, NULL, before, NULL, NULL);
 
+#ifdef IOF_CONFIRM_AFTER_S
+/* With a condition and no contact limit, the package still ticks the core, which confirms
+ * the read flag: a failure is then ignored. The unread one stays on trial. */
+ZTEST(iof_tick, test_read_flag_is_confirmed_by_its_condition)
+{
+	k_sleep(K_SECONDS(10));
+	iof_flag_fail(IOF_FLAG_F00);
+	zassert_true(iof_flag_is_on(IOF_FLAG_F00));
+	iof_flag_fail(IOF_FLAG_F29);
+	zassert_false(iof_flag_is_on(IOF_FLAG_F29));
+}
+#else
 ZTEST(iof_tick, test_read_flag_on_trial_reverts_without_contact)
 {
 	k_sleep(K_SECONDS(9));
@@ -104,3 +116,4 @@ ZTEST(iof_tick, test_time_without_contact_adds_up_across_a_restart)
 	k_sleep(K_SECONDS(9));
 	zassert_equal(reverts, 1);
 }
+#endif

@@ -70,6 +70,8 @@ pub struct DeviceFlag {
     pub name: String,
     pub state: FlagState,
     pub waiting_for_restart: bool,
+    /// The agent confirmed it by the firmware developer's condition (IOF-294).
+    pub confirmed_by_condition: bool,
     pub revert_reason: Option<RevertReason>,
     pub revert_number: Option<u64>,
     /// The revert number an operator's retry clears.
@@ -515,11 +517,13 @@ async fn apply_state(
     };
     sqlx::query(
         "INSERT INTO device_flags
-             (device_id, flag, state, waiting_for_restart, revert_reason, revert_number, project)
-         VALUES ($1, $2, $3, $4, $5, $6, $8)
+             (device_id, flag, state, waiting_for_restart, revert_reason, revert_number, project,
+              confirmed_by_condition)
+         VALUES ($1, $2, $3, $4, $5, $6, $8, $9)
          ON CONFLICT (project, device_id, flag) DO UPDATE SET
              state = excluded.state,
              waiting_for_restart = excluded.waiting_for_restart,
+             confirmed_by_condition = excluded.confirmed_by_condition,
              revert_reason = CASE WHEN $7 THEN excluded.revert_reason ELSE device_flags.revert_reason END,
              revert_number = CASE WHEN $7 THEN excluded.revert_number ELSE device_flags.revert_number END",
     )
@@ -531,6 +535,9 @@ async fn apply_state(
     .bind(revert)
     .bind(is_reverted)
     .bind(project)
+    .bind(i64::from(
+        state.state == FlagState::Confirmed && state.confirmed_by_condition,
+    ))
     .execute(&mut *connection)
     .await?;
     let ended: Option<i64> = sqlx::query_scalar(
@@ -659,6 +666,7 @@ pub async fn device(
     };
     let rows = sqlx::query(
         "SELECT f.flag, f.state, f.waiting_for_restart, f.revert_reason, f.revert_number,
+             f.confirmed_by_condition,
              r.revert_number AS retry
          FROM device_flags f
          LEFT JOIN retries r ON r.project = f.project AND r.device_id = f.device_id
@@ -681,6 +689,7 @@ pub async fn device(
                 name: row.get("flag"),
                 state,
                 waiting_for_restart: row.get::<Bit, _>("waiting_for_restart").0,
+                confirmed_by_condition: row.get::<Bit, _>("confirmed_by_condition").0,
                 revert_reason: row
                     .get::<Option<String>, _>("revert_reason")
                     .map(|reason| revert_reason_from(&reason)),

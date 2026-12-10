@@ -2,7 +2,14 @@
 #
 # Each flag is one file in a folder. The file's name is the flag's name and its extension
 # is the kind: `new-filter.live` is a live flag called "new-filter", `new-modem.restart`
-# a restart flag. The file may be empty or say in a comment what the flag is for.
+# a restart flag. The file may be empty or say in a comment what the flag is for. It may
+# also state the condition on which the agent confirms the flag itself
+# (design/agent.md, Confirming by condition), as either or both of the lines
+#
+#   confirm-after-seconds 86400
+#   confirm-after-boots 3
+#
+# Every other line is blank or starts with `#`.
 #
 #   iof_declare_flags(<target> <folder>)
 #
@@ -17,7 +24,11 @@
 # only writes the header; run alone with
 # `cmake -DIOF_FLAGS_FOLDER=<folder> -DIOF_FLAGS_HEADER_OUT=<header> -P iof_flags.cmake`.
 #
-# The build fails, naming the files, when a name is not a valid flag name (a letter, then
+# A condition goes into the header as IOF_FLAG_CONFIRMS(X), one X(C_NAME, seconds, boots)
+# for each flag that states one, 0 for what it does not state.
+#
+# The build fails, naming the files, when a line is not a comment or one of those two,
+# when a name is not a valid flag name (a letter, then
 # letters, digits, `.`, `_` and `-`), when an extension is not a kind, when two flags make
 # the same C name or have the same identifier, and when the folder holds no flag. A flag's
 # identifier, which a flag set carries in place of its name, is the 32-bit FNV-1a hash of
@@ -35,6 +46,41 @@ function(iof_flag_hash name out)
     math(EXPR at "${at} + 2")
   endwhile()
   set(${out} ${hash} PARENT_SCOPE)
+endfunction()
+
+# The condition the flag file `path` states: seconds and boots, 0 for each it does not,
+# and a line of `problems` for each line it can't take.
+function(iof_flag_condition path entry out_seconds out_boots problems_var)
+  set(seconds 0)
+  set(boots 0)
+  set(problems "${${problems_var}}")
+  file(READ "${path}" text)
+  # A ';' or a bracket in a comment must not split or join CMake's list of lines.
+  string(REGEX REPLACE "[][;]" "." text "${text}")
+  string(REGEX REPLACE "\r?\n" ";" lines "${text}")
+  foreach(line IN LISTS lines)
+    string(STRIP "${line}" line)
+    if(line STREQUAL "" OR line MATCHES "^#")
+      continue()
+    endif()
+    if(NOT line MATCHES "^confirm-after-(seconds|boots)[ \t]+([1-9][0-9]*)$")
+      string(APPEND problems "\n  ${entry}: '${line}' is not 'confirm-after-seconds <n>', 'confirm-after-boots <n>' with n above 0, or a # comment")
+      continue()
+    endif()
+    set(what "${CMAKE_MATCH_1}")
+    set(count "${CMAKE_MATCH_2}")
+    string(LENGTH "${count}" digits)
+    if(digits GREATER 10 OR count GREATER 4294967295)
+      string(APPEND problems "\n  ${entry}: confirm-after-${what} is more than 4294967295")
+    elseif(NOT ${what} EQUAL 0)
+      string(APPEND problems "\n  ${entry}: confirm-after-${what} is stated twice")
+    else()
+      set(${what} ${count})
+    endif()
+  endforeach()
+  set(${out_seconds} ${seconds} PARENT_SCOPE)
+  set(${out_boots} ${boots} PARENT_SCOPE)
+  set(${problems_var} "${problems}" PARENT_SCOPE)
 endfunction()
 
 function(iof_flags_generate folder header)
@@ -83,6 +129,14 @@ function(iof_flags_generate folder header)
         list(APPEND names "${name}")
         set(IOF_FLAG_KIND_${name} "${kind}")
         set(IOF_FLAG_ID_${name} "${id}")
+        if(NOT IS_DIRECTORY "${folder}/${entry}")
+          iof_flag_condition("${folder}/${entry}" "${entry}"
+            IOF_FLAG_SECONDS_${name} IOF_FLAG_BOOTS_${name} problems)
+          if(depends)
+            # The glob sees a file come or go; this sees its condition change.
+            set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${folder}/${entry}")
+          endif()
+        endif()
       endif()
     endif()
   endforeach()
@@ -103,6 +157,15 @@ function(iof_flags_generate folder header)
     endif()
     string(APPEND text " \\\n    X(${IOF_FLAG_ID_${name}}, \"${name}\", ${kind})")
   endforeach()
+  set(conditions)
+  foreach(name IN LISTS names)
+    if(IOF_FLAG_SECONDS_${name} OR IOF_FLAG_BOOTS_${name})
+      string(APPEND conditions " \\\n    X(${IOF_FLAG_ID_${name}}, ${IOF_FLAG_SECONDS_${name}}u, ${IOF_FLAG_BOOTS_${name}}u)")
+    endif()
+  endforeach()
+  if(conditions)
+    string(APPEND text "\n\n#define IOF_FLAG_CONFIRMS(X)${conditions}")
+  endif()
   string(APPEND text "\n\nIOF_DEFINE_FLAGS(IOF_GENERATED_FLAGS)\n")
 
   # Leave the file alone when nothing changed, so that the build does not start over.

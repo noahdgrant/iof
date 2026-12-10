@@ -5767,6 +5767,7 @@
           "resolution",
           "level",
           "state",
+          "confirmed_by_condition",
           "waiting_for_restart",
           "revert_reason",
           "revert_number",
@@ -5808,6 +5809,10 @@
               null
             ],
             "description": "The state the device last reported"
+          },
+          "confirmed_by_condition": {
+            "type": "boolean",
+            "description": "The device's agent confirmed the flag by the firmware developer's condition, not on the firmware's word"
           },
           "waiting_for_restart": {
             "type": "boolean"

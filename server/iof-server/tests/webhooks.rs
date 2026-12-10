@@ -418,6 +418,7 @@ fn state(name: &str, state: FlagState, revert_number: Option<u64>) -> State {
         waiting_for_restart: false,
         revert_reason: revert_number.map(|_| RevertReason::Reset),
         revert_number,
+        confirmed_by_condition: false,
     }
 }
 

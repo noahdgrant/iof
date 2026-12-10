@@ -439,6 +439,7 @@ async fn no_change_made_in_one_project_changes_what_another_reads() {
             waiting_for_restart: false,
             revert_reason: Some(RevertReason::Failure),
             revert_number: Some(1),
+            confirmed_by_condition: false,
         };
         install.report(project, "d1", vec![reverted]).await;
         let role = Some(json!({"name": "rollout", "permissions": ["flags.set"]}));
@@ -989,6 +990,7 @@ fn reverted(number: u64) -> State {
         waiting_for_restart: false,
         revert_reason: Some(RevertReason::Failure),
         revert_number: Some(number),
+        confirmed_by_condition: false,
     }
 }
 
@@ -999,6 +1001,7 @@ fn confirmed(name: &str) -> State {
         waiting_for_restart: false,
         revert_reason: None,
         revert_number: None,
+        confirmed_by_condition: false,
     }
 }
 

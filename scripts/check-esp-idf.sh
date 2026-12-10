@@ -139,6 +139,17 @@ must_fail "Set only one of CONFIG_IOF_FLAGS_DIR and CONFIG_IOF_FLAGS_HEADER" \
 must_fail "Set CONFIG_IOF_RETAINED_SIZE to a multiple of 4" CONFIG_IOF_RETAINED_SIZE=66
 must_fail "IOF_CONTACT_SAVE_S must be shorter than IOF_CONTACT_LIMIT_S" \
   CONFIG_IOF_CONTACT_SAVE_S=3600
+# A condition to confirm on (IOF-292) reaches the core, which asks for a save interval.
+for setting in IOF_CONFIRM_AFTER_S IOF_CONFIRM_AFTER_BOOTS; do
+  must_fail "Define IOF_CONFIRM_SAVE_S" "CONFIG_$setting=60"
+done
+configure_with CONFIG_IOF_CONFIRM_AFTER_S=60 CONFIG_IOF_CONFIRM_AFTER_BOOTS=3 \
+  CONFIG_IOF_CONFIRM_SAVE_S=10 || {
+  cut -c1-300 "$work/build.log" >&2
+  echo "scripts/check-esp-idf.sh: did not build with a condition to confirm on" >&2
+  exit 1
+}
+echo "PASS the build with a condition to confirm on"
 must_fail "undefined reference to \`iof_app_restart_pending'" \
   'CONFIG_IOF_FLAGS_HEADER="restart_flags.h"'
 

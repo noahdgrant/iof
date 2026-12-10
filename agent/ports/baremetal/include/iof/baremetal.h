@@ -7,8 +7,8 @@
  * - a count of milliseconds since the start, wrapping at 32 bits, which the main loop
  *   passes to iof_baremetal_poll;
  * - the build settings IOF_BAREMETAL_TICK_S (seconds between the iof_core_tick calls
- *   iof_baremetal_poll makes, shorter than IOF_CONTACT_SAVE_S). IoF has no default for
- *   it, nor for IOF_RECEIVE_BUFFER_SIZE, which also bounds a flag set here;
+ *   iof_baremetal_poll makes, shorter than IOF_CONTACT_SAVE_S, and than
+ *   IOF_CONFIRM_SAVE_S when a flag has a condition). IoF has no default for it, nor for IOF_RECEIVE_BUFFER_SIZE, which also bounds a flag set here;
  * - the firmware interface of iof/iof.h: IOF_FLAGS_HEADER (or iof_declare_flags), iof_app_flag_changed,
  *   iof_app_report_ready, and iof_app_restart_pending for a restart flag.
  *

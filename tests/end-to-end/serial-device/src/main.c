@@ -5,7 +5,8 @@
  *
  * Like a firmware, it sends the pending report when the agent says one is ready, and
  * again until it is delivered, and confirms its flag once it runs with it on (a build
- * with E2E_NEVER_CONFIRMS leaves it on trial). It logs
+ * with E2E_NEVER_CONFIRMS leaves it on trial). It runs its other flag, soaked, which it
+ * has no confirm call for: its file states a condition. It logs
  * "e2e: state flag=<on|off> report=<pending|none>" each time that changes, which the test
  * reads. */
 #include <errno.h>
@@ -116,6 +117,8 @@ int main(void)
 	 * report is never taken behind the transport's back. */
 	while (true) {
 		bool on = iof_flag_is_on(IOF_FLAG_E2E_FLAG);
+
+		(void)iof_flag_is_on(IOF_FLAG_SOAKED);
 		bool pending = iof_serial_report_send() != IOF_ERR_NO_REPORT;
 
 		if (first || on != was_on || pending != was_pending) {

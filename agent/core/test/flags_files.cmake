@@ -67,6 +67,53 @@ expect_header(sorted [[#include "iof/flags.h"
 IOF_DEFINE_FLAGS(IOF_GENERATED_FLAGS)
 ]] new-modem.restart new-filter.live a.b.live)
 
+# A flag file may state a condition to confirm on (IOF-292): seconds, boots or both.
+function(expect_condition case content expected)
+  set(folder ${WORK}/${case})
+  file(REMOVE_RECURSE ${folder})
+  file(WRITE ${folder}/a.live "${content}")
+  execute_process(
+    COMMAND ${CMAKE_COMMAND} -DIOF_FLAGS_FOLDER=${folder}
+      -DIOF_FLAGS_HEADER_OUT=${WORK}/${case}.h -P ${GENERATOR}
+    RESULT_VARIABLE status ERROR_VARIABLE error)
+  if(NOT status EQUAL 0)
+    message(FATAL_ERROR "${case}: the generator failed: ${error}")
+  endif()
+  file(READ ${WORK}/${case}.h text)
+  if(expected STREQUAL "" AND text MATCHES "IOF_FLAG_CONFIRMS")
+    message(FATAL_ERROR "${case}: wrote a condition:\n${text}")
+  elseif(NOT expected STREQUAL "")
+    string(FIND "${text}" "#define IOF_FLAG_CONFIRMS(X) \\\n    ${expected}\n" at)
+    if(at EQUAL -1)
+      message(FATAL_ERROR "${case}: wrote\n${text}\nwithout ${expected}")
+    endif()
+  endif()
+endfunction()
+
+expect_condition(seconds "# Soaks; a day [really]\nconfirm-after-seconds 86400\n" "X(A, 86400u, 0u)")
+expect_condition(boots "confirm-after-boots 3" "X(A, 0u, 3u)")
+expect_condition(both "\r\n  confirm-after-boots 3 \r\nconfirm-after-seconds\t60\r\n" "X(A, 60u, 3u)")
+expect_condition(none "# confirm-after-boots 3\n\n" "")
+
+function(expect_content_refusal case content pattern)
+  set(folder ${WORK}/${case})
+  file(REMOVE_RECURSE ${folder})
+  file(WRITE ${folder}/a.live "${content}")
+  execute_process(
+    COMMAND ${CMAKE_COMMAND} -DIOF_FLAGS_FOLDER=${folder}
+      -DIOF_FLAGS_HEADER_OUT=${WORK}/${case}.h -P ${GENERATOR}
+    RESULT_VARIABLE status ERROR_VARIABLE error)
+  if(status EQUAL 0 OR NOT error MATCHES "${pattern}")
+    message(FATAL_ERROR "${case}: expected a refusal matching ${pattern}, got ${status}: ${error}")
+  endif()
+endfunction()
+
+expect_content_refusal(mistyped "confirm_after_boots 3\n" "a\\.live: 'confirm_after_boots 3' is not")
+expect_content_refusal(zero "confirm-after-boots 0\n" "a\\.live: 'confirm-after-boots 0' is not")
+expect_content_refusal(not_a_number "confirm-after-seconds 1h\n" "a\\.live: 'confirm-after-seconds 1h' is not")
+expect_content_refusal(too_large "confirm-after-seconds 4294967296\n" "more than 4294967295")
+expect_content_refusal(twice "confirm-after-boots 1\nconfirm-after-boots 2\n" "stated twice")
+
 expect_refusal(same_identifier "a-b\\.live and a_b\\.live both make IOF_FLAG_A_B"
   a-b.live a_b.live)
 expect_refusal(same_name_two_kinds "a\\.live and a\\.restart both make IOF_FLAG_A"

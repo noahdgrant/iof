@@ -706,6 +706,10 @@ pub struct DeviceFlag {
     /// The state the device last reported: `off`, `on_trial`, `confirmed` or `reverted`.
     pub state: Option<String>,
     pub waiting_for_restart: bool,
+    /// The device's agent confirmed the flag by the firmware developer's condition, not
+    /// on the firmware's word. A server that does not say gives false.
+    #[serde(default)]
+    pub confirmed_by_condition: bool,
     /// `reset`, `failure` or `lost_contact`.
     pub revert_reason: Option<String>,
     pub revert_number: Option<u64>,

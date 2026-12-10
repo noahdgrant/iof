@@ -5,8 +5,8 @@
  * - Eclipse ThreadX, with TX_TIMER_TICKS_PER_SECOND saying the real tick rate, and the
  *   build settings IOF_THREADX_THREAD_STACK_BYTES (the transport thread's stack, in
  *   bytes), IOF_THREADX_TICK_S (seconds between the transport thread's iof_core_tick
- *   calls, shorter than IOF_CONTACT_SAVE_S and more often than the 32-bit tick count
- *   wraps) and IOF_THREADX_REPORT_SIZE (the largest report, in bytes). IoF has no
+ *   calls, shorter than IOF_CONTACT_SAVE_S, and than IOF_CONFIRM_SAVE_S when a flag has
+ *   a condition, and more often than the 32-bit tick count wraps) and IOF_THREADX_REPORT_SIZE (the largest report, in bytes). IoF has no
  *   default for them, nor for IOF_RECEIVE_BUFFER_SIZE, which also bounds a flag set
  *   here;
  * - the firmware interface of iof/iof.h: IOF_FLAGS_HEADER, iof_app_flag_changed,

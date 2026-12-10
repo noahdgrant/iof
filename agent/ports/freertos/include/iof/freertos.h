@@ -6,7 +6,8 @@
  *   configUSE_MUTEXES and message buffers (configUSE_STREAM_BUFFERS), and the build
  *   settings IOF_FREERTOS_TASK_STACK_WORDS (the transport task's stack, in words),
  *   IOF_FREERTOS_TICK_S (seconds between the transport task's iof_core_tick calls,
- *   shorter than IOF_CONTACT_SAVE_S and more often than the tick count wraps) and
+ *   shorter than IOF_CONTACT_SAVE_S, and than IOF_CONFIRM_SAVE_S when a flag has a
+ *   condition, and more often than the tick count wraps) and
  *   IOF_FREERTOS_REPORT_SIZE (the largest report, in bytes). IoF has no default for
  *   them, nor for IOF_RECEIVE_BUFFER_SIZE, which also bounds a flag set here;
  * - the firmware interface of iof/iof.h: IOF_FLAGS_HEADER, iof_app_flag_changed,

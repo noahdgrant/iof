@@ -58,8 +58,9 @@ config IOF_SET_PIECE_SIZE
 	  A flag set is stored in pieces of this size, each one record that adds
 	  13 bytes, so the piece size plus 13 must fit one record of the store.
 	  Each flag's record must fit in one piece: its name plus the firmware
-	  version plus 11 bytes. A firmware update that makes it smaller treats
-	  the stored set and flag records as damaged. The firmware developer
+	  version plus 11 bytes, 4 more with IOF_READ_MARKS_IN_FLASH and 8 more
+	  when any flag has a condition. A firmware update that makes it smaller
+	  treats the stored set and flag records as damaged. The firmware developer
 	  sets it; there is no default.
 
 config IOF_CONTACT_LIMIT_NEVER
@@ -84,6 +85,35 @@ config IOF_CONTACT_SAVE_S
 	  half of this, on the system work queue. There is no default.
 
 endif
+
+# A condition on which the agent confirms a flag itself, for every flag
+# (design/agent.md, Confirming by condition). A flag's own file states one for it alone.
+# 0 states nothing, so it stands for unset: IoF chooses no condition.
+
+config IOF_CONFIRM_AFTER_S
+	int "Powered-on seconds on trial before the agent confirms a flag"
+	default 0
+	help
+	  The agent confirms a flag that has read on and been on for this long. It
+	  holds for each flag whose file states no condition. 0, as when
+	  unset, states none.
+
+config IOF_CONFIRM_AFTER_BOOTS
+	int "Boots with no crash before the agent confirms a flag"
+	default 0
+	help
+	  The agent confirms a flag after this many boots that ended with no crash,
+	  from the one it first read on in. With IOF_CONFIRM_AFTER_S too, both must
+	  hold. It holds for each flag whose file states no condition. 0, as when
+	  unset, states none.
+
+config IOF_CONFIRM_SAVE_S
+	int "Seconds between saves of the time a condition counts"
+	default 0
+	help
+	  Needed when any flag has a condition. Time since the last save is lost at
+	  a restart. The agent ticks every half of this, or of
+	  IOF_CONTACT_SAVE_S when that is shorter. Set it above 0 for a condition.
 
 config IOF_READ_MARKS_IN_FLASH
 	bool "Keep read marks in flash"

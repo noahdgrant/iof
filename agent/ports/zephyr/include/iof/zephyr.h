@@ -12,9 +12,10 @@
  * - the device's hardware revision in iof_config, which iof_init requires.
  *
  * It calls iof_core_tick (iof/core.h) itself, so neither the firmware nor a transport
- * does: on the system work queue, from boot at intervals of half CONFIG_IOF_CONTACT_SAVE_S,
- * unless the build sets CONFIG_IOF_CONTACT_LIMIT_NEVER. A flag reverted for lost contact
- * calls the firmware's callbacks there. */
+ * does: on the system work queue, from boot at intervals of half the shorter of
+ * CONFIG_IOF_CONTACT_SAVE_S and CONFIG_IOF_CONFIRM_SAVE_S. It ticks nothing when the build
+ * sets CONFIG_IOF_CONTACT_LIMIT_NEVER and states no CONFIG_IOF_CONFIRM_SAVE_S. A flag
+ * reverted for lost contact calls the firmware's callbacks there. */
 #ifndef IOF_ZEPHYR_H
 #define IOF_ZEPHYR_H
 

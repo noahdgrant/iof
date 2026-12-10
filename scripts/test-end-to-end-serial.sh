@@ -19,6 +19,10 @@
 # fails the test. The cases after the first run side by side, each with a server, a device,
 # a relay and a connector of its own.
 #
+# One more case turns on both of the device's flags: e2e-flag, which the firmware confirms,
+# and soaked, which it has no confirm call for and the agent confirms by the condition in
+# its flag file (IOF-292, IOF-294). The API and the CLI must both say which was which.
+#
 # A last case runs a device with a short limit on time without server contact, which never
 # confirms its flag (IOF-32). The flag stays on trial for longer than the limit while the
 # link works, and the device turns it off once the connector is stopped.
@@ -163,9 +167,54 @@ lost_contact_case() {
   echo "PASS lost contact: the flag on trial went off with the link cut"
 }
 
-# link_case <frame>-<drop|corrupt> or lost-contact
+# confirmed_as <file>: whether the device in that file runs both flags confirmed, soaked by
+# its condition and e2e-flag not.
+confirmed_as() {
+  python3 -I -c '
+import json, sys
+flags = {f["name"]: (f["state"], f["confirmed_by_condition"])
+         for f in json.load(open(sys.argv[1]))["flags"]}
+want = {"e2e-flag": ("confirmed", False), "soaked": ("confirmed", True)}
+sys.exit(0 if flags == want else 1)
+' "$1"
+}
+
+# api_get <path>: prints what the API answers there. The CI image has no curl.
+api_get() {
+  python3 -I -c '
+import os, sys, urllib.request
+request = urllib.request.Request(os.environ["IOF_SERVER"] + sys.argv[1],
+                                 headers={"Authorization": "Bearer " + os.environ["IOF_KEY"]})
+sys.stdout.write(urllib.request.urlopen(request, timeout=10).read().decode())
+' "$1"
+}
+
+# both_confirmed <dir>: whether the CLI and the API each say so.
+both_confirmed() {
+  "$iof" device show dev-1 >"$1/device.json" 2>/dev/null && confirmed_as "$1/device.json" &&
+    api_get /v1/devices/dev-1 >"$1/api.json" &&
+    confirmed_as "$1/api.json"
+}
+
+condition_case() {
+  local dir="$cases/condition" deadline
+  start_link "$dir" "$builds/device" 0 drop
+  deadline=$((SECONDS + case_limit))
+  until_by "$deadline" device_says "$dir" 'flag=off report=none' ||
+    failed "$dir" "condition: the first report was not delivered within ${case_limit}s"
+  "$iof" flag new soaked >/dev/null
+  "$iof" flag set soaked on >/dev/null
+  "$iof" flag set e2e-flag on >/dev/null
+  until_by "$deadline" both_confirmed "$dir" ||
+    failed "$dir" "condition: IoF did not show soaked confirmed by its condition within ${case_limit}s"
+  stop_all
+  echo "PASS condition: soaked was confirmed by its condition, e2e-flag by the firmware"
+}
+
+# link_case <frame>-<drop|corrupt>, condition or lost-contact
 link_case() {
   case $1 in
+    condition) condition_case ;;
     lost-contact) lost_contact_case ;;
     *) frame_case "$1" ;;
   esac
@@ -173,4 +222,4 @@ link_case() {
 
 links=()
 for frame in $(seq 1 "$count"); do links+=("$frame-drop" "$frame-corrupt"); done
-side_by_side link link_case "${links[@]}" lost-contact
+side_by_side link link_case "${links[@]}" condition lost-contact

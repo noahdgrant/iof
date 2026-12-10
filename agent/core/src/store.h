@@ -9,8 +9,9 @@
  *   IOF_SET_PIECE_SIZE       bytes of set in each stored record. Each record adds 13
  *                            bytes, so the piece size plus 13 must fit one record of
  *                            the store (store_record_max). A flag's name plus the
- *                            firmware version plus 11 bytes, 15 with read marks in
- *                            flash, must fit in one piece
+ *                            firmware version plus 11 bytes, 4 more with read marks in
+ *                            flash and 8 more when a flag has a condition, must fit in
+ *                            one piece
  *   IOF_RECEIVE_BUFFER_SIZE  RAM bytes that hold a whole set
  * The store keeps one copy of its state, as the agent is one per device. */
 #ifndef IOF_STORE_H
@@ -41,6 +42,17 @@ struct iof_flag_record {
     /* The number of the boot in which the flag's read mark was written, or 0 for none.
      * Stored only by a build that sets IOF_READ_MARKS_IN_FLASH. */
     uint32_t read_boot;
+    /* While on trial under a condition: the flag has read on in this trial, under the
+     * running firmware, so the condition counts. */
+    bool counting;
+    /* What the condition has counted since: powered-on seconds, and boots that ended
+     * with no crash. */
+    uint32_t ran_s, boots;
+    /* Confirmed by its condition, not by the firmware. */
+    bool by_condition;
+    /* A restart flag's trial that began after its boot's start: that boot's reads may
+     * be of the trial before, so they start no count. */
+    bool late_trial;
 };
 
 /* What the store functions return. */
@@ -71,6 +83,8 @@ struct iof_store_config {
     /* The names of the flags the firmware declares, in its order. */
     const char *const *flags;
     size_t flag_count;
+    /* Some flag has a condition, so a record may also hold what it counted. */
+    bool conditions;
 };
 
 /* What the device holds after a start. */
@@ -115,10 +129,13 @@ enum iof_store_result iof_store_start(const struct iof_store_config *config,
                                       struct iof_held *held);
 
 /* After a start: returns each confirmed record written by another firmware version to
- * trial, with no read mark, and updates `records` (as filled by the start) for the declared ones
- * (design/agent.md, Startup step 4; IOF-29). Running it again gives the same result, and a
+ * trial, with no read mark, has each condition count again from nothing, and updates
+ * `records` (as filled by the start) for the declared ones (design/agent.md, Startup step
+ * 4; IOF-29). With conditions, each declared flag on trial is stamped with the running
+ * version too, and `updated`, one entry per declared flag, is set for each that another
+ * version had written: no read under that version counts. Running it again gives the same result, and a
  * power cut during it is finished by the next start that runs it. */
-enum iof_store_result iof_store_new_version(struct iof_flag_record *records);
+enum iof_store_result iof_store_new_version(struct iof_flag_record *records, bool *updated);
 
 /* Stores a set that passed its check, with its number: writes it to the slot not in
  * use, then the commit record. A power cut leaves the old set or the new one. */

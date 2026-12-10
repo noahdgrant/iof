@@ -20,6 +20,8 @@ static const struct store_build main_build = {
 };
 
 static bool signature_valid = true;
+/* The flags iof_store_new_version found written by another version. */
+static bool updated[8];
 
 static int verify_p256(void *ctx, const uint8_t *key, const struct iof_part *parts, size_t count,
                        const uint8_t *signature)
@@ -51,7 +53,7 @@ static enum iof_store_result start_on(const struct store_build *b, struct device
                                       size_t count, struct iof_flag_record *records,
                                       struct iof_held *held)
 {
-    struct iof_store_config config = {&d->platform, &rules, version, flags, count};
+    struct iof_store_config config = {&d->platform, &rules, version, flags, count, false};
     return b->start(&config, records, held);
 }
 
@@ -139,14 +141,14 @@ static bool records_equal(const struct iof_flag_record *a, const struct iof_flag
            a->awaiting_report == b->awaiting_report && a->read_boot == b->read_boot;
 }
 
-static const struct iof_flag_record off = {IOF_STATE_OFF, 0, 0, false, false, 0};
-static const struct iof_flag_record trial = {IOF_STATE_TRIAL, 0, 0, false, false, 0};
-static const struct iof_flag_record trial_read = {IOF_STATE_TRIAL, 0, 0, true, false, 0};
-static const struct iof_flag_record confirmed = {IOF_STATE_CONFIRMED, 0, 0, false, false, 0};
-static const struct iof_flag_record confirmed_awaiting = {IOF_STATE_CONFIRMED, 0, 0, false, true, 0};
-static const struct iof_flag_record trial_awaiting = {IOF_STATE_TRIAL, 0, 0, false, true, 0};
-static const struct iof_flag_record reverted = {IOF_STATE_REVERTED, 2, 7, true, false, 0};
-static const struct iof_flag_record reverted_awaiting = {IOF_STATE_REVERTED, 1, 3, false, true, 0};
+static const struct iof_flag_record off = {IOF_STATE_OFF, 0, 0, false, false, 0, false, 0, 0, false, false};
+static const struct iof_flag_record trial = {IOF_STATE_TRIAL, 0, 0, false, false, 0, false, 0, 0, false, false};
+static const struct iof_flag_record trial_read = {IOF_STATE_TRIAL, 0, 0, true, false, 0, false, 0, 0, false, false};
+static const struct iof_flag_record confirmed = {IOF_STATE_CONFIRMED, 0, 0, false, false, 0, false, 0, 0, false, false};
+static const struct iof_flag_record confirmed_awaiting = {IOF_STATE_CONFIRMED, 0, 0, false, true, 0, false, 0, 0, false, false};
+static const struct iof_flag_record trial_awaiting = {IOF_STATE_TRIAL, 0, 0, false, true, 0, false, 0, 0, false, false};
+static const struct iof_flag_record reverted = {IOF_STATE_REVERTED, 2, 7, true, false, 0, false, 0, 0, false, false};
+static const struct iof_flag_record reverted_awaiting = {IOF_STATE_REVERTED, 1, 3, false, true, 0, false, 0, 0, false, false};
 
 /* First start: no set, every flag off, a full report due. */
 static void test_first_start_holds_nothing(void)
@@ -292,7 +294,7 @@ static void look(struct device *d, const char *const *names, size_t count,
 {
     iof_linux_power_on(d->port);
     CHECK(start(d, "2.0.0", names, count, records, held) == IOF_STORE_OK);
-    CHECK(iof_store_new_version(records) == IOF_STORE_OK);
+    CHECK(iof_store_new_version(records, updated) == IOF_STORE_OK);
 }
 
 static const char *const mix_names[] = {
@@ -323,7 +325,7 @@ static void test_reconcile_rules(void)
     iof_linux_power_on(d.port);
     CHECK(start(&d, "2.0.0", mix_declared, 3, records, &held) == IOF_STORE_OK);
     CHECK(records_equal(&records[0], &confirmed));
-    CHECK(iof_store_new_version(records) == IOF_STORE_OK);
+    CHECK(iof_store_new_version(records, updated) == IOF_STORE_OK);
     CHECK(records_equal(&records[0], &trial));
     CHECK(records_equal(&records[1], &trial_read));
     CHECK(records_equal(&records[2], &reverted));
@@ -334,6 +336,47 @@ static void test_reconcile_rules(void)
             printf("%s: state %d\n", mix_names[i], (int)records[i].state);
         CHECK(records_equal(&records[i], mix_after[i]));
     }
+    iof_linux_free(d.port);
+}
+
+/* With conditions, a declared flag on trial or confirmed that another version wrote is
+ * stamped with the running one and said to be updated, once. */
+static void test_a_new_version_stamps_records_under_conditions(void)
+{
+    static const char *const names[] = {"on-trial", "confirmed", "reverted"};
+    static const struct iof_flag_record *const written[] = {&trial, &confirmed, &reverted};
+    struct device d;
+    struct iof_flag_record records[3];
+    struct iof_held held;
+    device_new(&d, 128);
+    write_records(&d, names, 3, written);
+    struct iof_store_config config = {&d.platform, &rules, "2.0.0", names, 3, true};
+    for (int start_number = 0; start_number < 2; start_number++) {
+        iof_linux_power_on(d.port);
+        memset(updated, 0, sizeof updated);
+        CHECK(iof_store_start(&config, records, &held) == IOF_STORE_OK);
+        CHECK(iof_store_new_version(records, updated) == IOF_STORE_OK);
+        bool first = start_number == 0;
+        CHECK(updated[0] == first && updated[1] == first && !updated[2]);
+        CHECK(records[0].state == IOF_STATE_TRIAL && records[1].state == IOF_STATE_TRIAL);
+        CHECK(records[2].state == IOF_STATE_REVERTED);
+    }
+    iof_linux_free(d.port);
+}
+
+/* A flag record with a condition keeps eight more bytes, which must fit in a piece: 11
+ * bytes, a 5-byte version and a 48-byte name fill a 64-byte one. */
+static void test_a_condition_needs_room_in_its_record(void)
+{
+    static const char *const long_name[] = {"nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn"};
+    struct device d;
+    struct iof_flag_record records[1];
+    struct iof_held held;
+    device_new(&d, 128);
+    struct iof_store_config config = {&d.platform, &rules, "1.0.0", long_name, 1, true};
+    CHECK(iof_store_start(&config, records, &held) == IOF_STORE_ERR_CONFIG);
+    config.conditions = false;
+    CHECK(iof_store_start(&config, records, &held) == IOF_STORE_OK);
     iof_linux_free(d.port);
 }
 
@@ -358,13 +401,13 @@ static void test_reconcile_is_idempotent_across_power_cuts(void)
             enum iof_store_result result = start(&d, "2.0.0", mix_declared, 3, records, &held);
             bool loaded = result == IOF_STORE_OK;
             if (loaded)
-                result = iof_store_new_version(records);
+                result = iof_store_new_version(records, updated);
             if (!iof_linux_power_is_cut(d.port)) {
                 CHECK(result == IOF_STORE_OK);
                 /* Again, with any write cutting the power: there is none. */
                 iof_linux_cut_power_at_write(d.port, 1, false);
                 CHECK(start(&d, "2.0.0", mix_declared, 3, records, &held) == IOF_STORE_OK);
-                CHECK(iof_store_new_version(records) == IOF_STORE_OK);
+                CHECK(iof_store_new_version(records, updated) == IOF_STORE_OK);
                 CHECK(!iof_linux_power_is_cut(d.port));
                 done = true;
                 iof_linux_free(d.port);
@@ -689,7 +732,7 @@ static const struct bad_field bad_fields[] = {
     {"commit gives set number 8 for set 9", 0x0001, 5, 8, 8},
     {"an empty piece", 0x1000, 0, 0, 0},
     {"flag state 4", 0x8000, 0, 1, 4},
-    {"flag mark bit 4", 0x8000, 1, 1, 4},
+    {"flag mark bit 32", 0x8000, 1, 1, 32},
     {"flag name length one too long", 0x8000, 14, 2, 11},
 };
 
@@ -813,7 +856,7 @@ static void test_rewriting_an_undeclared_record_under_a_longer_version(void)
     for (int i = 0; i < 2; i++) {
         iof_linux_power_on(d.port);
         CHECK(start(&d, "2.0.0-rc1", NULL, 0, NULL, &held) == IOF_STORE_OK);
-        CHECK(iof_store_new_version(NULL) == IOF_STORE_OK);
+        CHECK(iof_store_new_version(NULL, NULL) == IOF_STORE_OK);
     }
     iof_linux_power_on(d.port);
     CHECK(start(&d, "1.0.0", names, 2, records, &held) == IOF_STORE_OK);
@@ -851,8 +894,8 @@ static void test_refuses_what_it_cannot_store(void)
     bool found = true;
     CHECK(iof_store_undeclared_next(&k, &u, &found) == IOF_STORE_ERR_CONFIG && !found);
     CHECK(iof_store_undeclared_reported() == IOF_STORE_ERR_CONFIG);
-    CHECK(iof_store_new_version(records) == IOF_STORE_ERR_CONFIG);
-    struct iof_store_config config = {NULL, &rules, "1.0.0", NULL, 0};
+    CHECK(iof_store_new_version(records, updated) == IOF_STORE_ERR_CONFIG);
+    struct iof_store_config config = {NULL, &rules, "1.0.0", NULL, 0, false};
     CHECK(iof_store_start(&config, records, &held) == IOF_STORE_ERR_CONFIG);
     config.platform = &d.platform;
     config.rules = NULL;
@@ -1132,7 +1175,7 @@ static void test_read_marks_in_flag_records(void)
     }
     device_new(&d, 128);
     CHECK(start_on(&marks_in_flash, &d, "1.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
-    struct iof_flag_record marked = {IOF_STATE_TRIAL, 0, 0, false, true, 4000000000u};
+    struct iof_flag_record marked = {IOF_STATE_TRIAL, 0, 0, false, true, 4000000000u, false, 0, 0, false, false};
     CHECK(marks_in_flash.flag_write(4096, &marked) == IOF_STORE_OK);
     iof_linux_power_on(d.port);
     CHECK(start_on(&marks_in_flash, &d, "1.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
@@ -1150,12 +1193,12 @@ static void test_read_marks_in_flag_records(void)
     CHECK(records_equal(&records[4096], &marked));
 
     /* A confirmed flag returned to trial by a new firmware version loses its mark. */
-    struct iof_flag_record confirmed_marked = {IOF_STATE_CONFIRMED, 0, 0, false, false, 5};
+    struct iof_flag_record confirmed_marked = {IOF_STATE_CONFIRMED, 0, 0, false, false, 5, false, 0, 0, false, false};
     CHECK(marks_in_flash.flag_write(0, &confirmed_marked) == IOF_STORE_OK);
     iof_linux_power_on(d.port);
     CHECK(start(&d, "2.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
     CHECK(records[0].read_boot == 5);
-    CHECK(iof_store_new_version(records) == IOF_STORE_OK);
+    CHECK(iof_store_new_version(records, updated) == IOF_STORE_OK);
     CHECK(records[0].state == IOF_STATE_TRIAL && records[0].read_boot == 0);
     iof_linux_free(d.port);
 
@@ -1177,6 +1220,8 @@ int main(void)
     test_refuses_a_set_larger_than_a_slot();
     test_flag_records_survive_a_reordered_list();
     test_reconcile_rules();
+    test_a_new_version_stamps_records_under_conditions();
+    test_a_condition_needs_room_in_its_record();
     test_reconcile_is_idempotent_across_power_cuts();
     test_undeclared_records_until_reported();
     test_a_damaged_record_leaves_every_flag_off();

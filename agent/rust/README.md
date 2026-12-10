@@ -36,7 +36,7 @@ IOF_SET_PIECE_SIZE = "128"
 IOF_RECEIVE_BUFFER_SIZE = "1024"
 ```
 
-The flags are sorted by name, so two branches that each add a flag file never conflict. The build stops, naming the files, when a name is not a letter followed by letters, digits, `.`, `_` and `-`, when an extension is not a kind, or when two names make one constant, such as `a-b` and `a_b`, or have the same identifier, the 32-bit hash that a flag set carries in place of the name. A firmware that prefers a list sets `IOF_FLAGS = "new-filter:live,new-modem:restart"` instead, and never both.
+The flags are sorted by name, so two branches that each add a flag file never conflict. The build stops, naming the files, when a name is not a letter followed by letters, digits, `.`, `_` and `-`, when an extension is not a kind, or when two names make one constant, such as `a-b` and `a_b`, or have the same identifier, the 32-bit hash that a flag set carries in place of the name. A flag's file may state a condition on which the agent confirms it, `confirm-after-seconds 86400`, `confirm-after-boots 3` or both, and `IOF_CONFIRM_AFTER_S` and `IOF_CONFIRM_AFTER_BOOTS` state one for every flag whose file states none; a build with any condition sets `IOF_CONFIRM_SAVE_S`, how often in seconds the counted time is saved. The [agent design](../../design/agent.md#confirming-by-condition) says what counts. A firmware that prefers a list sets `IOF_FLAGS = "new-filter:live,new-modem:restart"` instead, and never both.
 
 `IOF_CONTACT_LIMIT_NEVER` and `IOF_READ_MARKS_IN_FLASH` turn on with any value but empty. The design's Building the core section says what each one means. Each flag becomes a constant: `new-filter` is `iof_agent::flags::NEW_FILTER`.
 
