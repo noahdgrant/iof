@@ -3910,8 +3910,8 @@ async fn a_field_change_says_what_it_does_and_a_line_that_is_not_a_field_is_refu
             "&quot;site&quot; is not name=value",
         ),
         (
-            "action=group-match&group=north&match=site%3Da%0Asite%3Db",
-            "give the field site once",
+            "action=group-match&group=north&match=site",
+            "&quot;site&quot; is not a condition",
         ),
     ] {
         let page = ui.post_change(&cookie, fields).await;
@@ -3938,6 +3938,49 @@ async fn a_role_that_cannot_read_devices_still_sets_fields_and_matches_by_name()
     contains(&groups, "value=\"group-match\"");
     contains(&devices, "value=\"device-fields\"");
     assert!(!devices.body.contains("<table"), "{}", devices.body);
+}
+
+/// IOF-256 to IOF-258: conditions are typed one a line, read back that way, and any of
+/// them may be enough; a field is marked as a version when it is made.
+#[tokio::test]
+async fn the_pages_take_conditions_and_a_version_field_and_show_them_back() {
+    let ui = Ui::new().await;
+    ui.labelled().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let defined = ui
+        .confirm(
+            &cookie,
+            "action=field-new&on=device&name=modem&version=yes",
+            "Define the device field modem, which holds a version.",
+        )
+        .await;
+    assert_eq!(defined, "/ui/fields");
+    let fields = ui.get("/ui/fields", &[&cookie]).await;
+    contains(
+        &fields,
+        "<td>device</td><td>modem <small>version</small></td>",
+    );
+    contains(&fields, "<td>device</td><td>site</td>");
+
+    ui.confirm(
+        &cookie,
+        "action=group-match&group=north&combine=any&match=site+not+in+oslo,bergen%0D%0Amodem%3E%3D2.0.0",
+        "Define the group north by: site not in oslo,bergen; modem&gt;=2.0.0. It holds the \
+         devices that meet any of these",
+    )
+    .await;
+
+    let groups = ui.get("/ui/groups", &[&cookie]).await;
+    contains(
+        &groups,
+        "match any: site not in oslo,bergen; modem&gt;=2.0.0",
+    );
+    contains(
+        &groups,
+        ">\nsite not in oslo,bergen\nmodem&gt;=2.0.0</textarea>",
+    );
+    contains(&groups, "<option value=\"any\" selected>");
 }
 
 /// The fields of the confirmation a review page offers.

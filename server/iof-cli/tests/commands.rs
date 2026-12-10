@@ -1488,6 +1488,69 @@ fn a_field_command_that_does_not_fit_changes_nothing() {
 }
 
 #[test]
+fn group_match_takes_conditions_any_of_them_and_a_field_marked_as_a_version() {
+    let server = Server::start();
+    server.device("pump-3");
+    server.ok(&["group", "new", "north"]);
+    server.ok(&["field", "new", "device", "site"]);
+
+    assert_eq!(
+        server.ok(&["field", "new", "device", "modem", "--as-version"]),
+        json!({"on": "device", "name": "modem", "version": true})
+    );
+    assert_eq!(
+        server.ok(&["field", "list"]),
+        json!({"device": ["modem", "site"], "flag": [], "versions": ["modem"]})
+    );
+    server.ok(&["device", "fields", "pump-3", "modem=2.1.0", "site=bergen"]);
+    server.ok(&[
+        "group",
+        "match",
+        "north",
+        "site in oslo,bergen",
+        "site not in oslo",
+    ]);
+    assert_eq!(
+        server.ok(&["group", "list"])["groups"][0],
+        json!({"name": "north", "created_at": NOW, "devices": ["pump-3"],
+               "conditions": [{"field": "site", "op": "in", "values": ["oslo", "bergen"]},
+                              {"field": "site", "op": "not_in", "values": ["oslo"]}]})
+    );
+    server.ok(&[
+        "group",
+        "match",
+        "north",
+        "--any",
+        "site!=oslo",
+        "modem>=2.0.0",
+    ]);
+
+    assert_eq!(
+        server.ok(&["group", "list"])["groups"][0],
+        json!({"name": "north", "created_at": NOW, "devices": ["pump-3"], "any": true,
+               "conditions": [{"field": "site", "op": "not_equals", "value": "oslo"},
+                              {"field": "modem", "op": "at_least", "value": "2.0.0"}]})
+    );
+
+    for (args, why, code) in [
+        (
+            &["field", "new", "flag", "release", "--as-version"][..],
+            "iof: only a device field is marked as a version\n",
+            2,
+        ),
+        (
+            &["group", "match", "north", "site>=1.0.0"][..],
+            "iof: the server refused the request (400): the field \"site\" is not marked as a version\n",
+            1,
+        ),
+    ] {
+        let output = server.iof(args);
+        assert_eq!(output.status.code(), Some(code), "{args:?}");
+        assert_eq!(stderr(&output), why);
+    }
+}
+
+#[test]
 fn plugin_commands_install_grant_set_show_and_remove_a_plugin() {
     let server = Server::start();
     let admin = server.install_admin();

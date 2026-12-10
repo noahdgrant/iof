@@ -1,5 +1,6 @@
-//! The page of the custom field definitions, and how the other pages show and take values:
-//! one `name=value` a line (IOF-225, IOF-226, IOF-230). See "In `iof-client`, `iof` and
+//! The page of the custom field definitions, and how the other pages show and take values,
+//! one `name=value` a line, and a group's conditions, one a line (IOF-225, IOF-230,
+//! IOF-256). See "In `iof-client`, `iof` and
 //! the web UI" in `design/fields/v1.md`. Its forms post to `/ui/change`; see `forms`.
 
 use axum::extract::State;
@@ -7,8 +8,9 @@ use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::Response;
 use serde_json::{Map, Value};
 
-use super::forms::{form, input, table, textarea};
+use super::forms::{checkbox, form, input, table, textarea};
 use super::{Session, Ui, escape, items, page};
+use crate::conditions::Condition;
 use crate::roles;
 
 /// The `name=value` of each member of a JSON object, not escaped. A value that is not
@@ -63,12 +65,22 @@ pub(super) fn parsed(text: &str) -> Result<Map<String, Value>, String> {
     Ok(values)
 }
 
+/// The conditions of a group as the API shows it, one line each, not escaped: those of its
+/// `match` or of its `conditions`. A group that lists its devices has none.
+pub(super) fn condition_lines(group: &Value) -> Vec<String> {
+    let listed = items(&group["conditions"])
+        .filter_map(|object| Condition::given(object.clone()).ok())
+        .map(|condition| condition.line());
+    lines(&group["match"]).into_iter().chain(listed).collect()
+}
+
 /// The form that makes a field definition.
 fn new_form(session: &Session) -> String {
     let inputs = format!(
         "<select name=\"on\" aria-label=\"On\"><option value=\"device\">device</option>\
-         <option value=\"flag\">flag</option></select> {}",
-        input("name", "name", "")
+         <option value=\"flag\">flag</option></select> {} {}",
+        input("name", "name", ""),
+        checkbox("version", "yes", "holds a version (device only)", false)
     );
     form(session, "field-new", &[], &inputs, "Review")
 }
@@ -100,7 +112,16 @@ pub(super) async fn fields_page(State(ui): State<Ui>, headers: HeaderMap, uri: U
             } else {
                 String::new()
             };
-            format!("<tr><td>{on}</td><td>{}</td>{remove}</tr>", escape(name))
+            let version = on == "device" && items(&listed["versions"]).any(|v| v == name);
+            let mark = if version {
+                " <small>version</small>"
+            } else {
+                ""
+            };
+            format!(
+                "<tr><td>{on}</td><td>{}{mark}</td>{remove}</tr>",
+                escape(name)
+            )
         })
         .collect();
     let mut body = if rows.is_empty() {

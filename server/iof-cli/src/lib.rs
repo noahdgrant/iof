@@ -9,8 +9,8 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
-    Access, Client, FieldTarget, Fields, FirmwareLimit, Limits, OnNoAnswer, Party, PluginGrant,
-    PluginHook, Scope, Setting, TeamLink,
+    Access, Client, Condition, FieldTarget, Fields, FirmwareLimit, Limits, OnNoAnswer, Party,
+    PluginGrant, PluginHook, Scope, Setting, TeamLink,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -250,8 +250,16 @@ pub enum FieldVerb {
     #[command(after_help = "Example:\n  iof field list")]
     List,
     /// Define a field of devices or of flags, as a project's admin
-    #[command(after_help = "Example:\n  iof field new device site")]
-    New { on: FieldOn, name: String },
+    #[command(
+        after_help = "Example:\n  iof field new device site\n  iof field new device modem --as-version"
+    )]
+    New {
+        on: FieldOn,
+        name: String,
+        /// The device field holds a semantic version, which conditions may compare
+        #[arg(long)]
+        as_version: bool,
+    },
     /// Remove a field and its values, as a project's admin. One a group's match uses stays
     #[command(after_help = "Example:\n  iof field remove device site --yes")]
     Remove {
@@ -311,13 +319,24 @@ pub enum GroupVerb {
     /// Replace the group's devices. With none, the group is emptied
     #[command(after_help = "Example:\n  iof group set beta sensor-17 sensor-18")]
     Set { name: String, devices: Vec<String> },
-    /// Define the group by fields: it holds the devices that have every value given. With
-    /// none and --yes, the match is removed and the group is empty
-    #[command(after_help = "Example:\n  iof group match north site=oslo tier=beta")]
+    /// Define the group by conditions on fields: it holds the devices that meet all of
+    /// them, or any one with --any. A condition is name=value, name!=value, "name in a,b",
+    /// "name not in a,b", "name>=1.2.0", "name<2.0.0" or "name range 1.2.0..2.0.0", where
+    /// the name is a device field, or firmware.version for a version comparison. A device
+    /// with no value for a field meets no condition on it. With none and --yes, the match
+    /// is removed and the group is empty
+    #[command(
+        after_help = "Example:\n  iof group match north site=oslo tier=beta\n  \
+                      iof group match new --any 'firmware.version>=2.3.0' 'site not in oslo,bergen'\n\n\
+                      Quote a condition with a space, < or >, which a shell reads otherwise."
+    )]
     Match {
         name: String,
-        #[arg(value_name = "NAME=VALUE", value_parser = field)]
-        terms: Vec<(String, String)>,
+        #[arg(value_name = "CONDITION")]
+        conditions: Vec<String>,
+        /// One condition is enough; otherwise a device must meet them all
+        #[arg(long)]
+        any: bool,
         /// Confirm removing the match, when no value is given
         #[arg(long)]
         yes: bool,
@@ -1087,12 +1106,19 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.set_group_devices(name, devices).await?;
                 Ok(None)
             }
-            GroupVerb::Match { name, terms, yes } => {
+            GroupVerb::Match {
+                name,
+                conditions,
+                any,
+                yes,
+            } => {
                 confirmed(
-                    *yes || !terms.is_empty(),
+                    *yes || !conditions.is_empty(),
                     format!("removes the match of group \"{name}\", which then holds no device"),
                 )?;
-                client.set_group_match(name, &values(terms)?).await?;
+                let lines: Vec<Condition> =
+                    conditions.iter().cloned().map(Condition::Line).collect();
+                client.set_group_conditions(name, &lines, *any).await?;
                 Ok(None)
             }
         },
@@ -1122,7 +1148,17 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         },
         Noun::Field(verb) => match verb {
             FieldVerb::List => printed(client.fields().await?),
-            FieldVerb::New { on, name } => printed(client.create_field((*on).into(), name).await?),
+            FieldVerb::New {
+                on,
+                name,
+                as_version,
+            } => match (on, as_version) {
+                (FieldOn::Device, true) => printed(client.create_version_field(name).await?),
+                (FieldOn::Flag, true) => Err(Error::CannotRun(
+                    "only a device field is marked as a version".to_owned(),
+                )),
+                (_, false) => printed(client.create_field((*on).into(), name).await?),
+            },
             FieldVerb::Remove { on, name, yes } => {
                 let target = FieldTarget::from(*on);
                 let what = match on {

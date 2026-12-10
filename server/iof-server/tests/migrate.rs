@@ -95,8 +95,8 @@ fn creates_the_database_with_every_table_in_the_design() {
             "flag_limits",
             "flag_owners",
             "flags",
+            "group_conditions",
             "group_devices",
-            "group_matches",
             "groups",
             "install_log",
             "kills",
@@ -203,4 +203,61 @@ fn reports_a_database_it_cannot_create() {
         "stderr: {}",
         stderr(&output)
     );
+}
+
+/// A group defined by fields before conditions had operators holds the same devices after.
+#[tokio::test]
+async fn a_match_of_before_becomes_conditions_that_each_equal_a_value() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("iof.db");
+    let mut connection = iof_server::database::open(&path).await.unwrap();
+    let mut before = sqlx::migrate!();
+    before.migrations = before
+        .iter()
+        .filter(|migration| migration.version <= 12)
+        .cloned()
+        .collect();
+    before.run(&mut connection).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO devices (id, first_check_in, last_check_in) VALUES ('d1', 1, 1), ('d2', 1, 1);
+         INSERT INTO groups (name, created_at) VALUES ('north', 1);
+         INSERT INTO field_definitions (project, target, name, created_at)
+             VALUES ('default', 'device', 'site', 1), ('default', 'device', 'tier', 1);
+         INSERT INTO device_fields (device_id, name, value)
+             VALUES ('d1', 'site', 'oslo'), ('d1', 'tier', 'beta'), ('d2', 'site', 'oslo');
+         INSERT INTO group_matches (group_name, name, value)
+             VALUES ('north', 'tier', 'beta'), ('north', 'site', 'oslo');",
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
+
+    iof_server::database::migrate(&path).await.unwrap();
+
+    let conditions: Vec<(i64, String, String, String)> = sqlx::query_as(
+        "SELECT position, name, op, operands FROM group_conditions ORDER BY position",
+    )
+    .fetch_all(&mut connection)
+    .await
+    .unwrap();
+    let equals = |position, name: &str, operands: &str| {
+        (
+            position,
+            name.to_owned(),
+            "equals".to_owned(),
+            operands.to_owned(),
+        )
+    };
+    assert_eq!(
+        conditions,
+        [
+            equals(1, "site", "[\"oslo\"]"),
+            equals(2, "tier", "[\"beta\"]")
+        ]
+    );
+    let members: Vec<String> = sqlx::query_scalar("SELECT device_id FROM group_members")
+        .fetch_all(&mut connection)
+        .await
+        .unwrap();
+    assert_eq!(members, ["d1"]);
 }

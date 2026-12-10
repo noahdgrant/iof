@@ -30,10 +30,16 @@ fn members_form(session: &Session, group: Option<&str>, members: &[&str]) -> Str
     }
 }
 
-/// The form that defines a group by fields: `group`, filled with its `terms`, or a group
-/// the person names.
-fn match_form(session: &Session, group: Option<&str>, terms: &Value) -> String {
-    let boxed = fields::boxed("match", terms);
+/// The form that defines a group by fields: `group`, filled with its `conditions` and
+/// whether `any` of them is enough, or a group the person names.
+fn match_form(session: &Session, group: Option<&str>, conditions: &[String], any: bool) -> String {
+    let lines: Vec<&str> = conditions.iter().map(String::as_str).collect();
+    let selected = if any { " selected" } else { "" };
+    let boxed = format!(
+        "{} <select name=\"combine\" aria-label=\"Combine\"><option value=\"all\">all of them\
+         </option><option value=\"any\"{selected}>any of them</option></select>",
+        textarea("match", "condition, one a line", &lines)
+    );
     match group {
         Some(group) => form(
             session,
@@ -88,8 +94,9 @@ pub(super) async fn groups_page(State(ui): State<Ui>, headers: HeaderMap, uri: U
                 let members: Vec<&str> =
                     items(&group["devices"]).filter_map(Value::as_str).collect();
                 let shown: Vec<String> = members.iter().map(|device| escape(device)).collect();
-                let terms = &group["match"];
-                let matched = terms.is_object();
+                let conditions = fields::condition_lines(group);
+                let any = group["any"] == true;
+                let matched = !conditions.is_empty();
                 // A group lists devices or is defined by fields, so it is offered the
                 // forms for what it is, and an empty one both.
                 let change = if manages {
@@ -98,14 +105,18 @@ pub(super) async fn groups_page(State(ui): State<Ui>, headers: HeaderMap, uri: U
                         forms.push_str(&members_form(&session, Some(name), &members));
                     }
                     if matched || members.is_empty() {
-                        forms.push_str(&match_form(&session, Some(name), terms));
+                        forms.push_str(&match_form(&session, Some(name), &conditions, any));
                     }
                     format!("<td>{forms}</td>")
                 } else {
                     String::new()
                 };
                 let defined = if matched {
-                    format!("<br><small>match: {}</small>", fields::shown(terms, ", "))
+                    let words = if any { "match any" } else { "match" };
+                    format!(
+                        "<br><small>{words}: {}</small>",
+                        escape(&conditions.join("; "))
+                    )
                 } else {
                     String::new()
                 };
@@ -142,7 +153,7 @@ pub(super) async fn groups_page(State(ui): State<Ui>, headers: HeaderMap, uri: U
             body.push_str("<h2>A group's devices</h2>");
             body.push_str(&members_form(&session, None, &[]));
             body.push_str("<h2>A group's match</h2>");
-            body.push_str(&match_form(&session, None, &Value::Null));
+            body.push_str(&match_form(&session, None, &[], false));
         }
     }
     page(StatusCode::OK, "Groups", Some(&session), &body)

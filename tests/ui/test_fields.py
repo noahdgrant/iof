@@ -3,6 +3,7 @@ its devices."""
 from playwright.sync_api import expect
 
 BOX = "name=value, one a line"
+CONDITIONS = "condition, one a line"
 
 
 def define(ui, on, name):
@@ -73,7 +74,7 @@ def test_a_field_group(ui, seeded):
     page = ui.page
 
     ui.visit("Groups")
-    ui.row("north").get_by_label(BOX).fill("site=oslo")
+    ui.row("north").get_by_label(CONDITIONS).fill("site=oslo")
     ui.row("north").get_by_role("button", name="Set match").click()
     ui.confirm("match", "Define the group north by: site=oslo.")
     ui.heading("Groups")
@@ -111,3 +112,52 @@ def test_a_field_group(ui, seeded):
     ui.visit("Groups")
     expect(north.get_by_role("cell").nth(2)).to_have_text("sensor-1")
     ui.shot("member-left")
+
+
+def test_groups_built_with_each_condition(ui, seeded):
+    ui.server.api("POST", "/v1/fields", {"on": "device", "name": "site"})
+    ui.server.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"site": "oslo"}})
+    ui.server.api("PUT", "/v1/devices/sensor-2/fields", {"fields": {"site": "bergen"}})
+    ui.sign_in()
+    page = ui.page
+
+    ui.visit("Fields")
+    page.get_by_label("On", exact=True).select_option("device")
+    page.get_by_label("name", exact=True).fill("modem")
+    page.get_by_label("holds a version (device only)").check()
+    page.get_by_role("button", name="Review").click()
+    ui.confirm("define-version", "Define the device field modem, which holds a version.")
+    ui.heading("Fields")
+    expect(page.get_by_role("cell", name="modem version")).to_be_visible()
+    ui.shot("version-field")
+    ui.server.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"site": "oslo", "modem": "2.0.0-rc.1"}})
+    ui.server.api("PUT", "/v1/devices/sensor-2/fields", {"fields": {"site": "bergen", "modem": "2.0.0"}})
+
+    # Each group is named for the condition that builds it, with the members it gets.
+    groups = [
+        ("equals", "site=oslo", "all", "sensor-1"),
+        ("not-equals", "site!=oslo", "all", "sensor-2"),
+        ("in-list", "site in oslo,bergen", "all", "sensor-1, sensor-2"),
+        ("not-in-list", "site not in bergen,tromso", "all", "sensor-1"),
+        ("at-least", "modem>=2.0.0", "all", "sensor-2"),
+        ("below", "modem<2.0.0", "all", "sensor-1"),
+        ("range", "modem range 1.0.0..2.0.0", "all", "sensor-1, sensor-2"),
+        ("all-of", "site=oslo\nmodem>=2.0.0", "all", "—"),
+        ("any-of", "site=oslo\nmodem>=2.0.0", "any", "sensor-1, sensor-2"),
+    ]
+    for name, _, _, _ in groups:
+        ui.server.api("POST", "/v1/groups", {"name": name})
+    for name, conditions, combine, members in groups:
+        ui.visit("Groups")
+        row = page.locator("tbody tr").filter(has=page.get_by_role("cell", name=name, exact=True))
+        row.get_by_label(CONDITIONS).fill(conditions)
+        row.get_by_label("Combine").select_option(combine)
+        row.get_by_role("button", name="Set match").click()
+        lines = conditions.replace("\n", "; ")
+        ui.confirm(f"match-{name}", f"Define the group {name} by: {lines}.", f"meet {combine} of these")
+        ui.heading("Groups")
+        built = page.locator("tbody tr").filter(has_text=f"{name}match")
+        words = "match any" if combine == "any" else "match"
+        expect(built.get_by_role("cell").nth(0)).to_contain_text(f"{words}: {lines}")
+        expect(built.get_by_role("cell").nth(2)).to_have_text(members)
+        ui.shot(f"group-{name}")

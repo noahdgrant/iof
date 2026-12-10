@@ -976,3 +976,376 @@ async fn fields_of_one_project_are_unseen_in_another() {
             .is_none()
     );
 }
+
+impl Fleet {
+    /// Makes `group` and defines it by `conditions`, all of which must hold unless `any`.
+    async fn meeting(&self, group: &str, conditions: Value, any: bool) {
+        self.done(Method::POST, "/v1/groups", json!({"name": group}))
+            .await;
+        self.done(
+            Method::PUT,
+            &format!("/v1/groups/{group}/match"),
+            json!({"conditions": conditions, "any": any}),
+        )
+        .await;
+    }
+
+    /// Checks `device` in with the firmware version `version`.
+    async fn reports_firmware(&self, device: &str, version: &str) {
+        sqlx::query("UPDATE devices SET firmware_version = ? WHERE id = ?")
+            .bind(version)
+            .bind(device)
+            .execute(&self.pool)
+            .await
+            .unwrap();
+    }
+}
+
+/// A fleet with "d1" at `site` = oslo, "d2" at `site` = bergen and "d3" with no site.
+async fn sited() -> Fleet {
+    let fleet = Fleet::new().await;
+    fleet.check_in("d3").await;
+    fleet.define("device", "site").await;
+    fleet.device_fields("d1", json!({"site": "oslo"})).await;
+    fleet.device_fields("d2", json!({"site": "bergen"})).await;
+    fleet
+}
+
+/// IOF-256, IOF-259: each condition, and a device with no value matches none of them.
+#[tokio::test]
+async fn each_condition_on_a_field_holds_its_devices_and_never_one_with_no_value() {
+    let fleet = sited().await;
+    let site = |op: &str, operand: Value| {
+        let mut condition = json!({"field": "site", "op": op});
+        let key = if operand.is_array() {
+            "values"
+        } else {
+            "value"
+        };
+        condition[key] = operand;
+        json!([condition])
+    };
+
+    for (group, conditions, members) in [
+        ("eq", site("equals", json!("oslo")), json!(["d1"])),
+        ("ne", site("not_equals", json!("oslo")), json!(["d2"])),
+        (
+            "in",
+            site("in", json!(["oslo", "bergen"])),
+            json!(["d1", "d2"]),
+        ),
+        (
+            "not-in",
+            site("not_in", json!(["bergen", "tromso"])),
+            json!(["d1"]),
+        ),
+    ] {
+        fleet.meeting(group, conditions, false).await;
+        assert_eq!(fleet.members(group).await, members, "{group}");
+    }
+}
+
+/// IOF-257: all of the conditions, or any of them.
+#[tokio::test]
+async fn a_group_holds_the_devices_that_meet_all_or_any_of_its_conditions() {
+    let fleet = sited().await;
+    fleet.define("device", "tier").await;
+    fleet
+        .device_fields("d1", json!({"site": "oslo", "tier": "beta"}))
+        .await;
+    fleet.device_fields("d3", json!({"tier": "beta"})).await;
+    let conditions = json!(["site=oslo", "tier=beta"]);
+
+    fleet.meeting("all", conditions.clone(), false).await;
+    fleet.meeting("any", conditions, true).await;
+    fleet
+        .meeting("none", json!(["site=tromso", "tier!=beta"]), true)
+        .await;
+
+    assert_eq!(fleet.members("all").await, json!(["d1"]));
+    assert_eq!(fleet.members("any").await, json!(["d1", "d3"]));
+    assert_eq!(fleet.members("none").await, json!([]));
+}
+
+/// IOF-258: semantic version order, pre-releases included, on the firmware version and on a
+/// field marked as a version. What is not a semantic version matches no comparison.
+#[tokio::test]
+async fn version_conditions_compare_by_semantic_version_order() {
+    let fleet = Fleet::new().await;
+    let versions = [
+        ("d1", "2.2.9"),
+        ("d2", "2.3.0-rc.2"),
+        ("d3", "2.3.0-rc.10"),
+        ("d4", "2.3.0"),
+        ("d5", "2.3.0+build.7"),
+        ("d6", "2.10.0"),
+        ("d7", "nightly"),
+        ("d8", "2.3"),
+    ];
+    for (device, _) in versions {
+        fleet.check_in(device).await;
+    }
+    fleet.check_in("d9").await;
+    fleet
+        .done(
+            Method::POST,
+            "/v1/fields",
+            json!({"on": "device", "name": "modem", "version": true}),
+        )
+        .await;
+    for (device, version) in versions {
+        fleet.reports_firmware(device, version).await;
+        fleet.device_fields(device, json!({"modem": version})).await;
+    }
+    sqlx::query("UPDATE devices SET firmware_version = NULL WHERE id = 'd9'")
+        .execute(&fleet.pool)
+        .await
+        .unwrap();
+
+    for (number, (condition, members)) in [
+        (">=2.3.0", json!(["d4", "d5", "d6"])),
+        ("<2.3.0", json!(["d1", "d2", "d3"])),
+        (">=2.3.0-rc.10", json!(["d3", "d4", "d5", "d6"])),
+        ("<2.3.0-rc.10", json!(["d1", "d2"])),
+        (" range 2.3.0-rc.2..2.3.0", json!(["d2", "d3", "d4", "d5"])),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for field in ["firmware.version", "modem"] {
+            let group = format!("{number}-{field}");
+            fleet
+                .meeting(&group, json!([format!("{field}{condition}")]), false)
+                .await;
+            assert_eq!(fleet.members(&group).await, members, "{field}{condition}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_group_reads_back_as_a_match_or_as_its_conditions_and_so_does_the_log() {
+    let fleet = Fleet::new().await;
+    fleet.define("device", "site").await;
+    fleet.meeting("plain", json!(["site=oslo"]), false).await;
+    fleet
+        .meeting(
+            "mixed",
+            json!([
+                "site not in oslo, bergen",
+                {"field": "firmware.version", "op": "range", "min": "1.0.0", "max": "2.0.0"},
+            ]),
+            true,
+        )
+        .await;
+    fleet
+        .meeting("twice", json!(["site=oslo", "site=bergen"]), false)
+        .await;
+
+    let listed = fleet.read("/v1/groups").await;
+    let shown: Vec<Value> = listed["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| {
+            let mut group = group.as_object().unwrap().clone();
+            group.retain(|key, _| !["created_at", "devices"].contains(&key.as_str()));
+            Value::Object(group)
+        })
+        .collect();
+    let mixed = json!([
+        {"field": "site", "op": "not_in", "values": ["oslo", "bergen"]},
+        {"field": "firmware.version", "op": "range", "min": "1.0.0", "max": "2.0.0"},
+    ]);
+    let twice = json!([
+        {"field": "site", "op": "equals", "value": "oslo"},
+        {"field": "site", "op": "equals", "value": "bergen"},
+    ]);
+    assert_eq!(
+        shown,
+        [
+            json!({"name": "mixed", "conditions": mixed, "any": true}),
+            json!({"name": "plain", "match": {"site": "oslo"}}),
+            json!({"name": "twice", "conditions": twice}),
+        ]
+    );
+    let log = fleet.read("/v1/change-log").await;
+    let logged: Vec<&Value> = log["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["action"] == "set_group_match")
+        .map(|entry| &entry["detail"])
+        .collect();
+    assert_eq!(
+        logged,
+        [
+            &json!({"group": "plain", "match": {"site": "oslo"}}),
+            &json!({"group": "mixed", "conditions": mixed, "any": true}),
+            &json!({"group": "twice", "conditions": twice}),
+        ]
+    );
+
+    // No conditions removes them, and leaves nothing of "any".
+    fleet
+        .done(
+            Method::PUT,
+            "/v1/groups/mixed/match",
+            json!({"conditions": [], "any": true}),
+        )
+        .await;
+    let listed = fleet.read("/v1/groups").await;
+    assert!(listed["groups"][0].get("conditions").is_none());
+    assert!(listed["groups"][0].get("any").is_none());
+}
+
+#[tokio::test]
+async fn a_field_marked_as_a_version_is_listed_so_and_stays_while_a_condition_uses_it() {
+    let fleet = Fleet::new().await;
+    fleet.define("device", "site").await;
+    let marked = fleet
+        .done(
+            Method::POST,
+            "/v1/fields",
+            json!({"on": "device", "name": "modem", "version": true}),
+        )
+        .await;
+    assert_eq!(
+        marked,
+        json!({"on": "device", "name": "modem", "version": true})
+    );
+    assert_eq!(
+        fleet.read("/v1/fields").await,
+        json!({"device": ["modem", "site"], "flag": [], "versions": ["modem"]})
+    );
+    fleet
+        .meeting("old", json!(["modem<2.0.0", "modem!=1.0.0"]), false)
+        .await;
+    fleet
+        .answers(
+            Method::DELETE,
+            "/v1/fields/device/modem",
+            Value::Null,
+            StatusCode::CONFLICT,
+            "the device field \"modem\" defines the groups \"old\": change their match first",
+        )
+        .await;
+    fleet
+        .answers(
+            Method::POST,
+            "/v1/fields",
+            json!({"on": "flag", "name": "release", "version": true}),
+            StatusCode::BAD_REQUEST,
+            "only a device field is marked as a version",
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn a_condition_that_does_not_fit_is_refused_and_changes_nothing() {
+    let fleet = Fleet::new().await;
+    fleet.define("device", "site").await;
+    fleet.meeting("oslo", json!(["site=oslo"]), false).await;
+    let one = |condition: Value| json!({"conditions": [condition]});
+    let shape = "a condition's op is equals, not_equals, at_least or below with a value, in or \
+                 not_in with values, or range with min and max";
+
+    for (body, status, why) in [
+        (
+            json!({}),
+            StatusCode::BAD_REQUEST,
+            "give match or conditions, and not both",
+        ),
+        (
+            json!({"match": {}, "conditions": []}),
+            StatusCode::BAD_REQUEST,
+            "give match or conditions, and not both",
+        ),
+        (
+            one(json!("site")),
+            StatusCode::BAD_REQUEST,
+            "\"site\" is not a condition: give name=value, name!=value, name in a,b, name not \
+             in a,b, name>=version, name<version or name range MIN..MAX",
+        ),
+        (
+            one(json!("=oslo")),
+            StatusCode::BAD_REQUEST,
+            "\"=oslo\" is not a condition: give name=value, name!=value, name in a,b, name not \
+             in a,b, name>=version, name<version or name range MIN..MAX",
+        ),
+        (
+            one(json!({"field": "site", "op": "like", "value": "o"})),
+            StatusCode::BAD_REQUEST,
+            shape,
+        ),
+        (
+            one(json!({"field": "site", "op": "in", "value": "oslo"})),
+            StatusCode::BAD_REQUEST,
+            shape,
+        ),
+        (
+            one(json!({"field": "site", "op": "not_in", "values": []})),
+            StatusCode::BAD_REQUEST,
+            "list at least one value of the field \"site\"",
+        ),
+        (
+            one(json!({"field": "site", "op": "in", "values": ["a,b"]})),
+            StatusCode::BAD_REQUEST,
+            "a listed value of the field \"site\" has no comma and no space at either end",
+        ),
+        (
+            one(json!("site!=")),
+            StatusCode::BAD_REQUEST,
+            "the value of the field \"site\" must be text with no control characters",
+        ),
+        (
+            one(json!("firmware.version=1.0.0")),
+            StatusCode::BAD_REQUEST,
+            "firmware.version is only compared: with >=, < or a range",
+        ),
+        (
+            one(json!("firmware.version>=1.0")),
+            StatusCode::BAD_REQUEST,
+            "\"1.0\" is not a semantic version",
+        ),
+        (
+            one(json!("firmware.version range 2.0.0..1.0.0")),
+            StatusCode::BAD_REQUEST,
+            "the range 2.0.0 to 1.0.0 has its ends the wrong way round",
+        ),
+        (
+            one(json!("site>=1.0.0")),
+            StatusCode::BAD_REQUEST,
+            "the field \"site\" is not marked as a version",
+        ),
+        // The first condition fits, so a later refusal must undo what it replaced.
+        (
+            json!({"conditions": ["site=bergen", "tier!=beta"]}),
+            StatusCode::NOT_FOUND,
+            "no device field is named \"tier\"",
+        ),
+    ] {
+        fleet
+            .answers(Method::PUT, "/v1/groups/oslo/match", body, status, why)
+            .await;
+    }
+    let (status, answer) = fleet
+        .call_as(
+            &fleet.alice,
+            Method::PUT,
+            "/v1/groups/oslo/match",
+            Some(one(json!({"field": "site"}))),
+        )
+        .await;
+    assert_eq!(
+        (status, answer),
+        (
+            StatusCode::BAD_REQUEST,
+            json!({"error": "a condition does not fit: missing field `op`"})
+        )
+    );
+
+    assert_eq!(
+        fleet.read("/v1/groups").await["groups"][0]["match"],
+        json!({"site": "oslo"})
+    );
+}

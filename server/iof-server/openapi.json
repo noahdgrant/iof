@@ -3197,6 +3197,11 @@
                   },
                   "name": {
                     "$ref": "#/components/schemas/FieldName"
+                  },
+                  "version": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "The device field holds a semantic version, which conditions may compare"
                   }
                 },
                 "additionalProperties": false
@@ -3523,7 +3528,8 @@
     "/v1/groups/{group}/match": {
       "put": {
         "operationId": "setGroupMatch",
-        "summary": "Define the group by fields: it holds the devices that have every value given. An empty match removes it",
+        "summary": "Define the group by conditions on its devices' fields. Give match, for fields that each equal a value, or conditions; either one empty removes them",
+        "description": "A device with no value for a field meets no condition on it, not_equals and not_in included. Versions are compared by semantic version order, pre-releases included, and a value that is not a semantic version meets no comparison.",
         "parameters": [
           {
             "name": "group",
@@ -3544,12 +3550,32 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": [
-                  "match"
+                "oneOf": [
+                  {
+                    "required": [
+                      "match"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "conditions"
+                    ]
+                  }
                 ],
                 "properties": {
                   "match": {
                     "$ref": "#/components/schemas/Fields"
+                  },
+                  "conditions": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/GivenCondition"
+                    }
+                  },
+                  "any": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "One condition is enough; otherwise a device must meet them all"
                   }
                 },
                 "additionalProperties": false
@@ -5627,7 +5653,18 @@
           },
           "match": {
             "$ref": "#/components/schemas/Fields",
-            "description": "For a group defined by fields, the values a device must have to be in it. Left out for a group that lists its devices"
+            "description": "For a group whose conditions are that different fields each equal a value, all of which must hold: those values. Left out for any other group"
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            },
+            "description": "For a group defined by fields in any other way, its conditions, in the order given"
+          },
+          "any": {
+            "type": "boolean",
+            "description": "True when one condition is enough; left out when all must hold"
           }
         }
       },
@@ -5909,6 +5946,62 @@
           "minLength": 1
         }
       },
+      "Condition": {
+        "type": "object",
+        "description": "A condition on a device field, or on firmware.version, which only at_least, below and range take. equals, not_equals, at_least and below take value; in and not_in take values; range takes min and max, both in it",
+        "required": [
+          "field",
+          "op"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_.-]+$"
+          },
+          "op": {
+            "enum": [
+              "equals",
+              "not_equals",
+              "in",
+              "not_in",
+              "at_least",
+              "below",
+              "range"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "minLength": 1
+          },
+          "values": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "None holds a comma or has a space at either end"
+          },
+          "min": {
+            "type": "string"
+          },
+          "max": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "GivenCondition": {
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "One line: name=value, name!=value, name in a,b, name not in a,b, name>=version, name<version or name range MIN..MAX"
+          },
+          {
+            "$ref": "#/components/schemas/Condition"
+          }
+        ]
+      },
       "FieldTarget": {
         "enum": [
           "device",
@@ -5938,6 +6031,13 @@
             "items": {
               "$ref": "#/components/schemas/FieldName"
             }
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldName"
+            },
+            "description": "The device fields marked as versions; left out when there are none"
           }
         }
       },
@@ -5953,6 +6053,10 @@
           },
           "name": {
             "$ref": "#/components/schemas/FieldName"
+          },
+          "version": {
+            "type": "boolean",
+            "description": "True for a device field marked as a version; left out otherwise"
           }
         }
       },

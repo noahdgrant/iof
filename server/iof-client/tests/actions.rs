@@ -9,12 +9,12 @@ use serde_json::{Value, json};
 use sqlx::SqlitePool;
 
 use iof_client::{
-    Access, ChangeLog, Client, CreatedKey, DecisionHook, Delivery, Device, DeviceFlag, Devices,
-    Entry, Error, Field, FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagDetail, Flags,
-    Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits, ListedLimits, Member, OnNoAnswer,
-    Owner, Party, PartyKind, People, Person, PluginGrant, PluginHook, Project, Refusal, Retried,
-    Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, Team, TeamLink, Teams,
-    Webhook,
+    Access, ChangeLog, Client, Condition, CreatedKey, DecisionHook, Delivery, Device, DeviceFlag,
+    Devices, Entry, Error, Field, FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagDetail,
+    Flags, Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits, ListedLimits, Member,
+    OnNoAnswer, Owner, Party, PartyKind, People, Person, PluginGrant, PluginHook, Project, Refusal,
+    Retried, Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, Team, TeamLink,
+    Teams, Webhook,
 };
 #[path = "../../iof-server/tests/support/component.rs"]
 mod support;
@@ -842,6 +842,8 @@ async fn flags_and_groups_list_what_the_server_holds() {
         Ok(Groups {
             groups: vec![GroupDetail {
                 terms: BTreeMap::new(),
+                conditions: Vec::new(),
+                any: false,
                 name: "pumps".to_owned(),
                 created_at: NOW,
                 devices: vec!["pump-3".to_owned()],
@@ -1445,6 +1447,7 @@ async fn fields_are_defined_set_matched_and_removed() {
         Ok(Field {
             on: "device".to_owned(),
             name: "site".to_owned(),
+            version: false,
         })
     );
     client
@@ -1456,6 +1459,7 @@ async fn fields_are_defined_set_matched_and_removed() {
         Ok(FieldDefinitions {
             device: vec!["site".to_owned()],
             flag: vec!["ticket".to_owned()],
+            versions: Vec::new(),
         })
     );
     assert_eq!(client.set_device_fields("pump-3", &oslo).await, Ok(()));
@@ -1484,6 +1488,56 @@ async fn fields_are_defined_set_matched_and_removed() {
             "delete_field",
             json!({"on": "device", "name": "site", "values_removed": 1})
         )
+    );
+}
+
+#[tokio::test]
+async fn conditions_and_a_version_field_are_set_and_read_through_the_client() {
+    let server = Server::start().await;
+    let client = &server.client;
+    client.create_group("north").await.unwrap();
+
+    assert_eq!(
+        client.create_version_field("modem").await,
+        Ok(Field {
+            on: "device".to_owned(),
+            name: "modem".to_owned(),
+            version: true,
+        })
+    );
+    assert_eq!(client.fields().await.unwrap().versions, ["modem"]);
+    let line = |line: &str| Condition::Line(line.to_owned());
+    assert_eq!(
+        client
+            .set_group_conditions(
+                "north",
+                &[line("modem range 1.0.0..2.0.0"), line("modem not in 1.5.0")],
+                true,
+            )
+            .await,
+        Ok(())
+    );
+
+    let group = client.groups().await.unwrap().groups.remove(0);
+    let range = Condition::Parts {
+        field: "modem".to_owned(),
+        op: "range".to_owned(),
+        value: None,
+        values: None,
+        min: Some("1.0.0".to_owned()),
+        max: Some("2.0.0".to_owned()),
+    };
+    let left_out = Condition::Parts {
+        field: "modem".to_owned(),
+        op: "not_in".to_owned(),
+        value: None,
+        values: Some(vec!["1.5.0".to_owned()]),
+        min: None,
+        max: None,
+    };
+    assert_eq!(
+        (group.terms, group.conditions, group.any),
+        (BTreeMap::new(), vec![range, left_out], true)
     );
 }
 

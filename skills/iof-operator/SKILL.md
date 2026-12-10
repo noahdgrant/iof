@@ -74,7 +74,7 @@ iof device report sensor-17
 
 ## Custom fields
 
-A device or a flag can carry [custom fields](../../design/fields/v1.md), and a group can hold the devices whose fields match instead of a list.
+A device or a flag can carry [custom fields](../../design/fields/v2.md), and a group can hold the devices whose fields meet its conditions instead of a list.
 
 ```sh
 iof field list
@@ -84,9 +84,14 @@ iof device fields sensor-17 site=oslo
 iof flag fields dark-mode ticket=UI-12
 iof group new oslo
 iof group match oslo site=oslo
+iof field new device modem --as-version
+iof group new upgraded
+iof group match upgraded --any 'firmware.version>=2.3.0' 'modem range 1.0.0..2.0.0'
 ```
 
-`iof device fields`, `iof flag fields` and `iof group match` replace every value; read what is there first (`fields` on a device or flag, `match` on a group) and give the ones that stay. With none they remove all, and need `--yes`. Changing a device's values, or a match, moves devices in and out of groups, which can turn a flag on or off, so say which before you do it. Only a project's admin runs `iof field new` and `iof field remove`.
+A condition is `name=value`, `name!=value`, `name in a,b`, `name not in a,b`, `name>=version`, `name<version` or `name range MIN..MAX`; quote one with a space, `<` or `>`. A group holds the devices that meet all of its conditions, or any with `--any`, and a device with no value for a field meets none on it, `!=` and `not in` included. Versions are compared by semantic version order, only on `firmware.version` and on a field made with `--as-version`.
+
+`iof device fields`, `iof flag fields` and `iof group match` replace every value; read what is there first (`fields` on a device or flag; `match`, or `conditions` and `any`, on a group) and give the ones that stay. With none they remove all, and need `--yes`. Changing a device's values, or a match, moves devices in and out of groups, which can turn a flag on or off, so say which before you do it. Only a project's admin runs `iof field new` and `iof field remove`.
 
 ## Why a device refused a set or reverted a flag
 
