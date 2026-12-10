@@ -5,11 +5,14 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 failures=0
+# Holds every case's directory, so one left by a case that stops the script goes too.
+cases="$(mktemp -d)"
+trap 'rm -rf "$cases"' EXIT
 
 # check <case> <want pass|fail> <licence, or "" for none> [text the output must contain]
 check() {
   local name=$1 want=$2 licence=$3 text=${4:-} work got
-  work=$(mktemp -d)
+  work=$(mktemp -d -p "$cases")
   mkdir "$work/src"
   : >"$work/src/lib.rs"
   printf '[package]\nname = "licence-case"\nversion = "0.1.0"\nedition = "2024"\n' >"$work/Cargo.toml"

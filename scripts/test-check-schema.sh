@@ -4,11 +4,14 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 failures=0
+# Holds every case's directory, so one left by a case that stops the script goes too.
+cases="$(mktemp -d)"
+trap 'rm -rf "$cases"' EXIT
 
 # check <case> <want pass|fail> <shell command that changes the copy> [text the output must contain]
 check() {
   local name=$1 want=$2 change=$3 text=${4:-} work got
-  work=$(mktemp -d)
+  work=$(mktemp -d -p "$cases")
   cp -r protocol scripts "$work"
   (cd "$work" && git init -q && eval "$change")
   if (cd "$work" && scripts/check-schema.sh >"$work/output" 2>&1); then got=pass; else got=fail; fi

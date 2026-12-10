@@ -2,6 +2,7 @@
  * (design: posix v1, Transports; IOF-62, IOF-138, IOF-19, IOF-101). The fake records what
  * the transport publishes; the test plays the broker and the connector. */
 #define _GNU_SOURCE
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -64,14 +65,15 @@ static uint8_t report_buf[512];
 static struct iof_mqtt_config mqtt_config = {fake_publish, NULL, "fleet/iof", "d", report_buf,
                                              sizeof report_buf};
 
-static char dir[64], state_dir[96], retained_path[96];
+static char dir[256], state_dir[272], retained_path[272];
 static struct iof_platform platform;
 static const uint8_t point[65] = {0x04};
 static const struct iof_key key_1 = {1, point};
 
 static struct iof_posix *start(void)
 {
-    snprintf(dir, sizeof dir, "/tmp/iof-mqtt-XXXXXX");
+    const char *tmp = getenv("TMPDIR");
+    snprintf(dir, sizeof dir, "%s/iof-mqtt-XXXXXX", tmp != NULL && tmp[0] != '\0' ? tmp : "/tmp");
     CHECK(mkdtemp(dir) != NULL);
     snprintf(state_dir, sizeof state_dir, "%s/state", dir);
     snprintf(retained_path, sizeof retained_path, "%s/retained", dir);
@@ -93,10 +95,28 @@ static struct iof_posix *start(void)
     return port;
 }
 
+/* Not system("rm -rf"): the NuttX image has no shell command for it. */
+static void remove_dir(void)
+{
+    DIR *d = opendir(state_dir);
+    struct dirent *e;
+    while (d != NULL && (e = readdir(d)) != NULL) {
+        char path[600];
+        snprintf(path, sizeof path, "%s/%s", state_dir, e->d_name);
+        unlink(path);
+    }
+    if (d != NULL)
+        closedir(d);
+    rmdir(state_dir);
+    unlink(retained_path);
+    CHECK(rmdir(dir) == 0);
+}
+
 static void stop(struct iof_posix *port)
 {
     iof_mqtt_close();
     iof_posix_free(port);
+    remove_dir();
 }
 
 /* Set 10 for device "d", which lists new-filter, wrapped as a signed message. */

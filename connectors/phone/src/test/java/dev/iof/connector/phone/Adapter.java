@@ -9,16 +9,18 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
-import java.util.Comparator;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.Stream;
 import org.json.JSONObject;
 
 /**
  * The adapter the connector conformance suite drives (connectors/conformance/README.md): the phone's
  * gateway against emulated devices, each speaking the IoF GATT service's chunks and opcodes.
+ *
+ * <p>Its argument is the directory to keep the gateway's store under. Whoever starts the suite
+ * removes it: the suite kills an adapter as soon as it has answered, or on a failed check without
+ * asking it to stop, so an adapter cannot clean up after itself.
  */
 public final class Adapter {
 
@@ -30,7 +32,7 @@ public final class Adapter {
     private PhoneGateway gateway;
 
     public static void main(String[] args) throws Exception {
-        Path store = Files.createTempDirectory("iof-phone-adapter");
+        Path store = Files.createTempDirectory(Path.of(args[0]), "adapter");
         Adapter adapter = new Adapter();
         BufferedReader requests = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
         for (String line = requests.readLine(); line != null; line = requests.readLine()) {
@@ -60,11 +62,6 @@ public final class Adapter {
             System.out.flush();
             if (op.equals("stop")) {
                 break;
-            }
-        }
-        try (Stream<Path> files = Files.walk(store)) {
-            for (Path file : files.sorted(Comparator.reverseOrder()).toArray(Path[]::new)) {
-                Files.deleteIfExists(file);
             }
         }
         System.exit(0);
