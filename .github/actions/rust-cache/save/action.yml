@@ -1,0 +1,19 @@
+name: Save a Rust build
+description: >-
+  On a push to main, saves what ./.github/actions/rust-cache/restore restored, as the job's
+  builds left it, unless the restore found the exact key. Runs as the job's last step, so a
+  job that failed saves nothing.
+
+runs:
+  using: composite
+  steps:
+    - name: Record the sources the build is of
+      if: github.event_name == 'push' && env.IOF_RUST_CACHE_HIT != 'true'
+      shell: bash
+      run: scripts/cache-mtimes.py save "$IOF_RUST_CACHE_RECORD"
+    - name: Save the build
+      if: github.event_name == 'push' && env.IOF_RUST_CACHE_HIT != 'true'
+      uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+      with:
+        path: ${{ env.IOF_RUST_CACHE_PATHS }}
+        key: ${{ env.IOF_RUST_CACHE_KEY }}

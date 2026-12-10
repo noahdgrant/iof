@@ -6,8 +6,8 @@
 # they would upload (scripts/test-rust-agent-package.sh). Then the
 # Embassy sample and its crash test firmware, built for their board with
 # arm-none-eabi-gcc, as a firmware builds the core. CI checks them in its own job, the
-# Rust agent job in .github/workflows/check.yml, and the Check job does not run this
-# part. Anywhere else in CI, no arm-none-eabi-gcc fails.
+# Rust agent job in .github/workflows/check.yml. Anywhere else in CI, no
+# arm-none-eabi-gcc fails.
 set -euo pipefail
 (
   cd agent/rust

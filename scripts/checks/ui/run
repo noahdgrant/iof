@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # The web UI in a real browser (tests/ui): Chromium drives the pages of an iof-server built
 # here, and every state the tests reach is saved as a screenshot under tests/ui/screenshots.
-# CI runs it in the Web UI job in .github/workflows/check.yml, and the Check job does not
-# run this part.
+# CI runs it in the Web UI job in .github/workflows/check.yml.
 #
 # Playwright and the tests' other packages are installed from tests/ui/requirements.txt into
 # a virtual environment of their own, kept under IOF_UI_TOOLS (~/.cache/iof-ui) for each

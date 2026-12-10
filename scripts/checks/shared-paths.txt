@@ -7,6 +7,7 @@
 # no pattern, nor does a part's how-to-run.md: scripts/changed-parts.sh says what they run.
 
 # How the checks run and how they are chosen.
+all ^\.github/actions/
 all ^\.github/workflows/
 all ^\.nightshift/check$
 all ^scripts/check\.sh$

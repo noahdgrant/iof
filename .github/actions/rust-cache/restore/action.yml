@@ -1,0 +1,66 @@
+name: Restore a Rust build
+description: >-
+  Restores what a job's Rust builds made, as the last push to main saved it for that job:
+  cargo's registry and the target folders the job names. Says where and how to build, and
+  sets what ./.github/actions/rust-cache/save, the job's last step, saves on a push to main.
+
+# The key holds the job's name, the runner's image, the Rust toolchain files and these
+# actions, which no older cache may differ in; then the Cargo.lock files; then the commit's
+# tree. Without the exact key the newest cache with the same lock files, or else the same
+# first part, is restored, and cargo builds what changed: scripts/cache-mtimes.py tells it
+# which files did, by content. A change request restores only, so it cannot push main's
+# caches out of the repository's cache, and a check passes the same with no cache.
+
+inputs:
+  name:
+    description: The cache's name, the job's id, which no other job's cache has
+    required: true
+  paths:
+    description: The target folders the job's builds write, one a line, from the repository's root
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Without debug information and incremental builds, target folders are small enough to
+    # cache.
+    - name: Say where and how to build
+      shell: bash
+      env:
+        NAME: ${{ inputs.name }}
+        TARGETS: ${{ inputs.paths }}
+      run: |
+        record="$HOME/.cache/iof-rust-cache/mtimes.json"
+        digest() { sha256sum | cut -c1-16; }
+        tools="rust-$NAME-${ImageOS:-$RUNNER_OS}-$(git ls-files -s -- '*rust-toolchain.toml' .github/actions/rust-cache | digest)"
+        locks="$(git ls-files -s -- '*Cargo.lock' | digest)"
+        {
+          echo "CARGO_INCREMENTAL=0"
+          echo "CARGO_PROFILE_DEV_DEBUG=0"
+          echo "IOF_RUST_CACHE_RECORD=$record"
+          echo "IOF_RUST_CACHE_TOOLS=$tools"
+          echo "IOF_RUST_CACHE_LOCKS=$locks"
+          echo "IOF_RUST_CACHE_KEY=$tools-$locks-$(git rev-parse 'HEAD^{tree}')"
+          echo "IOF_RUST_CACHE_PATHS<<IOF_RUST_CACHE_PATHS_END"
+          echo "${CARGO_HOME:-$HOME/.cargo}/registry"
+          echo "${CARGO_HOME:-$HOME/.cargo}/git"
+          dirname "$record"
+          sed '/^[[:space:]]*$/d' <<<"$TARGETS"
+          echo "IOF_RUST_CACHE_PATHS_END"
+        } >>"$GITHUB_ENV"
+    - name: Restore the build
+      id: restore
+      uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+      with:
+        path: ${{ env.IOF_RUST_CACHE_PATHS }}
+        key: ${{ env.IOF_RUST_CACHE_KEY }}
+        restore-keys: |
+          ${{ env.IOF_RUST_CACHE_TOOLS }}-${{ env.IOF_RUST_CACHE_LOCKS }}-
+          ${{ env.IOF_RUST_CACHE_TOOLS }}-
+    - name: Give unchanged files the times of the cached build
+      shell: bash
+      env:
+        HIT: ${{ steps.restore.outputs.cache-hit }}
+      run: |
+        echo "IOF_RUST_CACHE_HIT=$HIT" >>"$GITHUB_ENV"
+        scripts/cache-mtimes.py restore "$IOF_RUST_CACHE_RECORD"

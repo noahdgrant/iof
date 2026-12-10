@@ -2,8 +2,8 @@
 # The server image, built from the Dockerfile and run as an operator runs it, the
 # release archive scripts/release-build.sh packs from the same build, and the install and
 # connector guides, followed on a clean machine with that archive. They need
-# Docker. CI checks them in its own job, the Image job in .github/workflows/check.yml, and
-# the Check job does not run this part. Anywhere else in CI, no Docker fails.
+# Docker. CI checks them in its own job, the Image job in .github/workflows/check.yml.
+# Anywhere else in CI, no Docker fails.
 set -euo pipefail
 if docker info >/dev/null 2>&1; then
   scripts/check-image.sh

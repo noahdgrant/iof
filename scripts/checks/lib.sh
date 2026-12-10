@@ -12,8 +12,9 @@
 #                how to run it alone; docs/agents/how-to-run.md says what holds for every part
 #   run          what it runs: a bash script, run from the repository's root. A part with
 #                none is another workflow's, which check.sh does not have.
-#   job          only when a CI job of its own runs it instead of the Check job: that job's
-#                id in its workflow, which CI skips when none of its parts is to run
+#   job          the id, in its workflow, of the CI job that runs it, which CI skips when
+#                none of its parts is to run. Parts that build the same Rust workspace
+#                share a job, so that it builds once.
 #
 # A sample declares which parts read it in a file of its own,
 # samples/<platform>/<name>/check-paths, so that adding a sample edits no part: one part and

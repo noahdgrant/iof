@@ -10,4 +10,4 @@ Run it alone: `scripts/check.sh earlier-connectors`. [What holds for every part]
 - The release tags: `git fetch --tags`.
 - Docker running, for the releases' MQTT tests. Without it they are not run.
 
-`IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE`, set to the name of what runs them, leaves the releases' tests out; CI's Check job sets it.
+`IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE`, set to the name of what runs them, leaves the releases' tests out; CI's Connectors (Rust and Python) job sets it.
