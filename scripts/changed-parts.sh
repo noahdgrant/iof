@@ -125,7 +125,7 @@ if "$unlisted"; then
     [[ "$file" =~ $lists ]] || choose "$file" || missing+=("$file")
   done < <(git -C "$top" ls-files -z --cached --others --exclude-standard)
   [ ${#missing[@]} -gt 0 ] || exit 0
-  printf '%s: no pattern matches it\n' "${missing[@]}" >&2
+  printf '%s: no pattern matches it\n' "${missing[@]}" | LC_ALL=C sort >&2
   cat >&2 <<'EOF'
 Give each file a pattern (scripts/checks/lib.sh says how): in scripts/checks/<part>/paths of
 each part that reads it, in the check-paths of the sample it belongs to

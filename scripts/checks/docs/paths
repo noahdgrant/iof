@@ -24,7 +24,7 @@
 ^agent/ports/posix/include/iof/(mqtt|posix_port)\.h$
 ^agent/ports/serial/(include/iof/serial_frame|zephyr/serial|baremetal/serial)\.h$
 ^agent/ports/serial/freertos/serial\.h$
-^agent/ports/zephyr/(Kconfig|src/(ble|lwm2m)\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
+^agent/ports/zephyr/(Kconfig|src/(ble|lwm2m|mqtt)\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
 ^agent/rust/serial-link/src/lib\.rs$
 ^docs/assets/quickstart\.gif$
 ^release-please-config\.json$
