@@ -1,6 +1,6 @@
 /* The sample's link to IoF: the serial protocol of the custom protocol example
  * (connectors/serial-example/README.md), polled from one loop. It frames with
- * agent/examples/serial and does no I/O of its own: the program gives it a way to write
+ * agent/ports/serial and does no I/O of its own: the program gives it a way to write
  * the port, hands it what it reads and polls it.
  *
  * It says HELLO, then sends the report serial_link_report_send took, and a CHECKIN when

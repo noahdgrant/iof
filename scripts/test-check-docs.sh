@@ -59,6 +59,21 @@ printf '[Gone](../gone.md)\n' >>"$work/repo/design/x/v1.md"
 check 'a link that does not resolve' fail 'design/x/v1.md: link to ../gone.md does not resolve'
 
 repo
+printf '[Moved](../../agent/gone.c)\n' >>"$work/repo/design/x/v1.md"
+printf '# Design\n' >"$work/repo/design/x/v1.10.md"
+check 'a link to moved code from a version a later one follows' pass 'documents agree'
+
+repo
+printf '[Moved](../../agent/gone.c)\n' >>"$work/repo/design/x/v1.md"
+printf '# Design\n' >"$work/repo/design/x/v0.9.md"
+check 'a link to moved code from the latest version' fail 'design/x/v1.md: link to ../../agent/gone.c does not resolve'
+
+repo
+printf '[Gone](../y/v1.md)\n' >>"$work/repo/design/x/v1.md"
+printf '# Design\n' >"$work/repo/design/x/v2.md"
+check 'a link to a design from a version a later one follows' fail 'design/x/v1.md: link to ../y/v1.md does not resolve'
+
+repo
 printf '[Old](requirements/iof/v1.md)\n' >>"$work/repo/README.md"
 check 'the README links a version not approved' fail 'README.md: links requirements/iof/v1.md, whose Status is not Approved'
 

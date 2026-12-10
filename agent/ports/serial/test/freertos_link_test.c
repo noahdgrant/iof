@@ -1,4 +1,4 @@
-/* The serial example's FreeRTOS transport (agent/examples/serial/freertos), on FreeRTOS's
+/* The serial example's FreeRTOS transport (agent/ports/serial/freertos), on FreeRTOS's
  * POSIX port (IOF-60, IOF-146). The test is the other end of the link: it reads the
  * frames the link writes and hands back the connector's, as the serial port's interrupt
  * or a task that reads the port would. iof_core_contact is wrapped by the linker to count server contacts. The tests run

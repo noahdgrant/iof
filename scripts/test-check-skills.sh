@@ -11,12 +11,12 @@ trap 'rm -rf "$work"' EXIT
 # repo: writes into $work/repo skills that agree with the agent's header and Kconfig.
 repo() {
   rm -rf "$work/repo"
-  mkdir -p "$work/repo/agent/core/include/iof" "$work/repo/agent/zephyr/include/iof"
+  mkdir -p "$work/repo/agent/core/include/iof" "$work/repo/agent/ports/zephyr/include/iof"
   printf 'bool iof_flag_is_on(int flag);\n#define IOF_RETAINED_BYTES(n) (n)\n' \
     >"$work/repo/agent/core/include/iof/iof.h"
-  printf 'void iof_record_fatal(void);\n' >"$work/repo/agent/zephyr/include/iof/zephyr.h"
+  printf 'void iof_record_fatal(void);\n' >"$work/repo/agent/ports/zephyr/include/iof/zephyr.h"
   printf 'menuconfig IOF\n\tbool "IoF"\n\nif IOF\n\nconfig IOF_SIZE\n\tint "Size"\n\thelp\n\t  There is no default.\n\nconfig IOF_LATER\n\tint "Later"\n\tdefault 4\n\nendif\n' \
-    >"$work/repo/agent/zephyr/Kconfig"
+    >"$work/repo/agent/ports/zephyr/Kconfig"
   for name in iof-operator iof-integrator; do
     mkdir -p "$work/repo/skills/$name"
     printf -- '---\nname: %s\ndescription: Use it.\n---\n\n# Skill\n' "$name" >"$work/repo/skills/$name/SKILL.md"
@@ -87,15 +87,15 @@ rm -r "$work/repo/skills"
 check 'no skills' fail 'skills/: no skill'
 
 repo
-sed -i 's/void iof_record_fatal/void iof_record_crash/' "$work/repo/agent/zephyr/include/iof/zephyr.h"
+sed -i 's/void iof_record_fatal/void iof_record_crash/' "$work/repo/agent/ports/zephyr/include/iof/zephyr.h"
 check 'a function the agent no longer has' fail 'skills/iof-firmware/SKILL.md: `iof_record_fatal` is declared in no header of the agent'
 
 repo
-sed -i 's/config IOF_SIZE/config IOF_BYTES/' "$work/repo/agent/zephyr/Kconfig"
-check 'a setting Kconfig no longer has' fail 'skills/iof-firmware/SKILL.md: `CONFIG_IOF_SIZE` is no setting of agent/zephyr/Kconfig'
+sed -i 's/config IOF_SIZE/config IOF_BYTES/' "$work/repo/agent/ports/zephyr/Kconfig"
+check 'a setting Kconfig no longer has' fail 'skills/iof-firmware/SKILL.md: `CONFIG_IOF_SIZE` is no setting of agent/ports/zephyr/Kconfig'
 
 repo
-printf '\nconfig IOF_NEW\n\tint "New"\n' >>"$work/repo/agent/zephyr/Kconfig"
+printf '\nconfig IOF_NEW\n\tint "New"\n' >>"$work/repo/agent/ports/zephyr/Kconfig"
 check 'a setting with no default the skill does not name' fail 'skills/iof-firmware/SKILL.md: does not name CONFIG_IOF_NEW, which has no default'
 
 python3 scripts/check-skills.py >"$work/out" 2>&1 || { echo 'the repository:'; cat "$work/out"; failures=$((failures + 1)); }

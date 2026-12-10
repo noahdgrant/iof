@@ -1,6 +1,6 @@
 /* The sample's link to IoF: the serial protocol of the custom protocol example
  * (connectors/serial-example/README.md) on a ThreadX thread, over the ThreadX port's
- * transport. It frames with agent/examples/serial, and knows no chip: the firmware gives
+ * transport. It frames with agent/ports/serial, and knows no chip: the firmware gives
  * it a way to write the UART and hands it each byte received.
  *
  * The thread says HELLO, then sends the pending report as soon as one waits, and a

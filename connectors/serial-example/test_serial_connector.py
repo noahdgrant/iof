@@ -14,7 +14,7 @@ from unittest import mock
 import serial_connector as sc
 from test_connector import FakeIoF, Stderr, KEY, WAIT_S
 
-# The frames connectors/serial-example/README.md defines, and agent/examples/serial's
+# The frames connectors/serial-example/README.md defines, and agent/ports/serial's
 # test uses the same bytes.
 CHECKIN_5 = bytes.fromhex("7e020500008258")
 REPORT_5_AB = bytes.fromhex("7e030500026162f938")

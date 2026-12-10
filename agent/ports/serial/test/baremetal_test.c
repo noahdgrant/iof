@@ -1,4 +1,4 @@
-/* The serial example's main loop transport (agent/examples/serial/baremetal) with the
+/* The serial example's main loop transport (agent/ports/serial/baremetal) with the
  * real core and bare metal layer, on Linux (IOF-146, IOF-148). The test is the other end
  * of the link: it reads the frames the transport writes and hands it the connector's,
  * byte by byte. The chip is the Linux port's in-memory store, with a signature check that

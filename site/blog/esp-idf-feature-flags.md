@@ -119,7 +119,7 @@ static void agent_start(void)
 
 You also define two callbacks. `iof_app_report_ready` says a report is waiting, and your firmware decides when to send it. `iof_app_flag_changed` says a live flag turned on or off.
 
-The agent does not open a connection. The component includes a [FreeRTOS transport](../../agent/ports/freertos/include/iof/freertos.h), and you supply the link under it. The sample uses the [serial example](../../agent/examples/serial/README.md) over UART, and a [connector](../../connectors/serial-example/README.md) on the other end passes flag sets and reports between the device and IoF. For a link of your own, see the [custom protocol guide](../../docs/custom-protocol.md).
+The agent does not open a connection. The component includes a [FreeRTOS transport](../../agent/ports/freertos/include/iof/freertos.h), and you supply the link under it. The sample uses the [serial example](../../agent/ports/serial/README.md) over UART, and a [connector](../../connectors/serial-example/README.md) on the other end passes flag sets and reports between the device and IoF. For a link of your own, see the [custom protocol guide](../../docs/custom-protocol.md).
 
 ## Read it, then confirm it
 

@@ -22,7 +22,7 @@ file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/key-1-public.inc "${bytes}")
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 # The serial example's transport and framing, which the core and package do not include.
-set(serial ${CMAKE_CURRENT_SOURCE_DIR}/../../../agent/examples/serial)
+set(serial ${CMAKE_CURRENT_SOURCE_DIR}/../../../agent/ports/serial)
 target_sources(app PRIVATE src/main.c ${serial}/zephyr/serial.c ${serial}/src/serial_frame.c)
 target_include_directories(app PRIVATE ${serial}/zephyr ${serial}/include)
 # The lost-contact case needs a flag that stays on trial.

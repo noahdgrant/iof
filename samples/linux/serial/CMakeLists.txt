@@ -31,12 +31,12 @@ add_executable(iof-linux-sample
   src/serial_link.c
   ${IOF_CORE_SOURCES}
   ${iof_root}/agent/ports/posix/src/posix_port.c
-  ${iof_root}/agent/examples/serial/src/serial_frame.c)
+  ${iof_root}/agent/ports/serial/src/serial_frame.c)
 target_include_directories(iof-linux-sample PRIVATE
   src
   ${iof_root}/agent/core/include
   ${iof_root}/agent/ports/posix/include
-  ${iof_root}/agent/examples/serial/include)
+  ${iof_root}/agent/ports/serial/include)
 target_compile_definitions(iof-linux-sample PRIVATE ${iof_settings})
 # The flags are the files of flags/.
 iof_declare_flags(iof-linux-sample ${CMAKE_CURRENT_LIST_DIR}/flags)

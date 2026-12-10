@@ -1,6 +1,6 @@
 # BLE gateway
 
-An IoF connector, in Rust, for devices that reach IoF over Bluetooth Low Energy. The gateway is the device server and the connector in one program: it finds devices that advertise IoF's GATT service, connects to each, calls IoF's check-in call for what the device sends, as "Connector interface" in the [protocol design](../../design/protocol/v1.2.md) says, and writes IoF's answer back. The [BLE design](../../design/ble/v1.1.md) gives the service, the chunks and the contact. It shows that a device protocol with no IP needs no change to IoF or to the connector interface (IOF-82), and the agent's side, in [`agent/zephyr/src/ble.c`](../../agent/zephyr/src/ble.c), needs no change to the agent's core (IOF-83).
+An IoF connector, in Rust, for devices that reach IoF over Bluetooth Low Energy. The gateway is the device server and the connector in one program: it finds devices that advertise IoF's GATT service, connects to each, calls IoF's check-in call for what the device sends, as "Connector interface" in the [protocol design](../../design/protocol/v1.2.md) says, and writes IoF's answer back. The [BLE design](../../design/ble/v1.1.md) gives the service, the chunks and the contact. It shows that a device protocol with no IP needs no change to IoF or to the connector interface (IOF-82), and the agent's side, in [`agent/ports/zephyr/src/ble.c`](../../agent/ports/zephyr/src/ble.c), needs no change to the agent's core (IOF-83).
 
 The program reaches the radio in one of three ways:
 

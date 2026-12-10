@@ -1,5 +1,5 @@
 /* The device of the BLE end-to-end test (scripts/test-ble-end-to-end.sh): the agent and the
- * BLE transport's rules (agent/zephyr/src/ble_link.c) on native_sim, with a simulated
+ * BLE transport's rules (agent/ports/zephyr/src/ble_link.c) on native_sim, with a simulated
  * gateway board where the radio would be. The board plays the Zephyr gateway's side of the
  * frames in design/ble/v1.md: it listens on the host port given as the first test argument
  * (-testargs <port>), and the gateway program connects to it as it does to a real board.

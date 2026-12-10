@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 fn main() {
     let serial =
-        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../examples/serial");
+        PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../ports/serial");
     let source = serial.join("src/serial_frame.c");
     println!("cargo:rerun-if-changed={}", source.display());
     println!(

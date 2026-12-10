@@ -4,6 +4,7 @@ Newest first. Each entry names the version it changed.
 
 | Date | Version | Change | By |
 |---|---|---|---|
+| 2026-12-10 | 1.7 | The Zephyr package is in `agent/ports/zephyr` and the serial transport in `agent/ports/serial`, beside the other ports. Version 1.6 still holds otherwise. | Noah Grant |
 | 2026-12-09 | 1.6 | Approved by Noah Grant. | Noah Grant |
 | 2026-12-09 | 1.5 | Approved by Noah Grant. | Noah Grant |
 | 2026-12-09 | 1.6 | Each flag is a file of its own in a folder, `new-filter.live` or `new-modem.restart`, and a generator run by the build writes the flag header from the folder, sorted by name, so two branches that each add a flag never conflict. The build fails, naming the files, for an invalid name, an extension that is not a kind, two flags that make one C name and an empty folder. The core's CMake, the Zephyr package, the ESP-IDF component and the Rust bindings each take the folder, and the hand-written X-macro still builds. This answers IOF-4, IOF-85 and IOF-131. Draft, awaiting approval. | Noah Grant |

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The BLE radio test (IOF-142, IOF-143, IOF-83; BLE design 1, Validation): the agent with its
-# GATT service (agent/zephyr/src/ble.c, tests/end-to-end/ble-radio-device) and the Zephyr
+# GATT service (agent/ports/zephyr/src/ble.c, tests/end-to-end/ble-radio-device) and the Zephyr
 # gateway (gateways/zephyr) on Zephyr's BLE simulation, `nrf52_bsim`, over BabbleSim's
 # simulated radio, with the gateway program (connectors/ble-gateway) on the gateway board's
 # UART, which BabbleSim gives as a pseudo-terminal, and the real iof-server. What it does not

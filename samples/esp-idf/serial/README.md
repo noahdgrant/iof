@@ -145,6 +145,6 @@ Where step 5 speaks of the LED, the console prints `status-led: on` and `status-
 | [`sdkconfig.defaults`](sdkconfig.defaults) | The agent's sizes, the limit on time without server contact (IoF has no default for them), the LED, the link's UART and the watchdog |
 | `EXTRA_COMPONENT_DIRS` in [`CMakeLists.txt`](CMakeLists.txt) | The path to your checkout of IoF, once the sample is outside it |
 | [`iof/esp_idf.h`](../../../agent/ports/esp-idf/iof/include/iof/esp_idf.h) | The storage, reset reason and signature check come from ESP-IDF; replace any of them there |
-| [`serial.h`](../../../agent/examples/serial/freertos/serial.h) | The transport over the serial link. For another link, such as one over Wi-Fi, write one on [`iof/freertos.h`](../../../agent/ports/freertos/include/iof/freertos.h) ([custom protocol guide](../../../docs/custom-protocol.md)) |
+| [`serial.h`](../../../agent/ports/serial/freertos/serial.h) | The transport over the serial link. For another link, such as one over Wi-Fi, write one on [`iof/freertos.h`](../../../agent/ports/freertos/include/iof/freertos.h) ([custom protocol guide](../../../docs/custom-protocol.md)) |
 
 `scripts/test-esp-idf-sample.sh` runs the sample on QEMU against the server and the connector.

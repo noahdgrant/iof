@@ -4,7 +4,7 @@ Skills format, whose front matter names the folder and says when to use it. A sk
 only the newest version of a design. It is also the
 eval of the firmware developer's skill, skills/iof-firmware: every name of the agent's C
 interface it gives as code is declared in a header under agent/core/include or
-agent/zephyr/include, every CONFIG_IOF_ setting it gives is one agent/zephyr/Kconfig
+agent/ports/zephyr/include, every CONFIG_IOF_ setting it gives is one agent/ports/zephyr/Kconfig
 defines, and it names every number setting of that file that has no default, so a setting
 added without one is one the skill asks the firmware developer for. The evals of the other
 skills are tests of the commands they use: server/iof-cli/tests/skills.rs and
@@ -60,16 +60,16 @@ for page in sorted((root / 'skills').rglob('*.md')):
 firmware = root / 'skills/iof-firmware/SKILL.md'
 if firmware.is_file():
     text = firmware.read_text()
-    headers = ' '.join(p.read_text() for d in ('agent/core/include', 'agent/zephyr/include')
+    headers = ' '.join(p.read_text() for d in ('agent/core/include', 'agent/ports/zephyr/include')
                        for p in sorted((root / d).rglob('*.h')))
     declared = set(re.findall(r'\b\w+\b', headers))
-    kconfig = (root / 'agent/zephyr/Kconfig').read_text()
+    kconfig = (root / 'agent/ports/zephyr/Kconfig').read_text()
     settings = set(re.findall(r'^(?:menu)?config (\w+)', kconfig, re.M))
     for span in spans(text):
         if re.fullmatch(r'(iof|IOF)_\w+', span) and span not in declared:
             problems.append(f'{firmware}: `{span}` is declared in no header of the agent')
         elif re.fullmatch(r'CONFIG_IOF\w*', span) and span[len('CONFIG_'):] not in settings:
-            problems.append(f'{firmware}: `{span}` is no setting of agent/zephyr/Kconfig')
+            problems.append(f'{firmware}: `{span}` is no setting of agent/ports/zephyr/Kconfig')
     named = {span for span in spans(text)}
     for block in re.split(r'^(?=(?:menu)?config )', kconfig, flags=re.M):
         setting = re.match(r'(?:menu)?config (\w+)', block)

@@ -14,21 +14,21 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
-app=agent/zephyr/tests/platform
+app=agent/ports/zephyr/tests/platform
 # Twister renames an outdir that exists, so it gets one inside the temporary folder.
 out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
-python3 "$ZEPHYR_BASE/scripts/twister" --testsuite-root agent/zephyr/tests \
+python3 "$ZEPHYR_BASE/scripts/twister" --testsuite-root agent/ports/zephyr/tests \
   --platform native_sim --platform mps2/an385 --outdir "$out/twister" --inline-logs
 
 failures=0
 
-# The fatal error test (agent/zephyr/tests/fatal_error) on native_sim, which has no
+# The fatal error test (agent/ports/zephyr/tests/fatal_error) on native_sim, which has no
 # watchdog, so this plays it. The device must stop in its fatal error handler: one that
 # prints more, or ends, within the watchdog's period fails. It is then stopped and started
 # again on the same flash, after a watchdog reset.
 fatal="$out/fatal_error"
-if ! { cmake -GNinja -S agent/zephyr/tests/fatal_error -B "$fatal" -DBOARD=native_sim &&
+if ! { cmake -GNinja -S agent/ports/zephyr/tests/fatal_error -B "$fatal" -DBOARD=native_sim &&
   cmake --build "$fatal"; } >"$fatal.log" 2>&1; then
   cat "$fatal.log"
   exit 1
@@ -367,7 +367,7 @@ must_fail no_chosen_partition '#error "Set the devicetree chosen node iof,partit
   -- -DDTC_OVERLAY_FILE="$out/no_chosen.overlay"
 
 # The LwM2M transport's settings, in the application that uses it (IOF-102).
-app=agent/zephyr/tests/lwm2m
+app=agent/ports/zephyr/tests/lwm2m
 for setting in IOF_LWM2M_OBJECT_ID IOF_LWM2M_REPORT_SIZE; do
   message="Set CONFIG_$setting to a whole number above 0"
   must_fail "no_$setting" "$message" "CONFIG_$setting"
@@ -377,7 +377,7 @@ must_fail object_id_past_16_bits "Set CONFIG_IOF_LWM2M_OBJECT_ID to an LwM2M obj
   CONFIG_IOF_LWM2M_OBJECT_ID=65535
 
 # The MQTT transport's setting, in the application that uses it.
-app=agent/zephyr/tests/mqtt
+app=agent/ports/zephyr/tests/mqtt
 must_fail no_IOF_MQTT_REPORT_SIZE "Set CONFIG_IOF_MQTT_REPORT_SIZE to a whole number above 0" \
   CONFIG_IOF_MQTT_REPORT_SIZE
 must_fail zero_IOF_MQTT_REPORT_SIZE "Set CONFIG_IOF_MQTT_REPORT_SIZE to a whole number above 0" \

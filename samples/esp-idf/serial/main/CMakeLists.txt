@@ -8,7 +8,7 @@ idf_component_register(
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
   # The serial example's transport and framing, from the same checkout as the component.
   idf_component_get_property(iof_dir iof COMPONENT_DIR)
-  set(serial ${iof_dir}/../../../examples/serial)
+  set(serial ${iof_dir}/../../serial)
   target_sources(${COMPONENT_LIB} PRIVATE
     ${serial}/freertos/serial.c ${serial}/src/serial_frame.c)
   # shim/ gives the transport's "queue.h" the name ESP-IDF has it under; the component's

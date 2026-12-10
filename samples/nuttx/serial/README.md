@@ -8,7 +8,7 @@ The board reaches IoF through the [serial example connector](../../../connectors
 |---|---|
 | `src/main.c` | The application, and the system's first program: starts the agent and the link, runs the LED, confirms the flag, feeds the watchdog |
 | `flags/` | Its one flag, a file |
-| `src/serial_link.[ch]` | The link to the connector over a serial device, on the [serial framing](../../../agent/examples/serial/README.md). It uses only POSIX, and `test/link_test.c` tests it on Linux |
+| `src/serial_link.[ch]` | The link to the connector over a serial device, on the [serial framing](../../../agent/ports/serial/README.md). It uses only POSIX, and `test/link_test.c` tests it on Linux |
 | `src/operator_key.inc` | The public key flag sets must be signed with |
 | `CMakeLists.txt`, `Kconfig` | The application as NuttX builds it, with the agent's settings |
 

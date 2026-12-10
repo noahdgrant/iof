@@ -52,7 +52,7 @@ add_executable(app
   ${iof_root}/agent/ports/chip/src/chip.c
   ${iof_root}/agent/ports/threadx/src/threadx_port.c
   ${iof_root}/agent/ports/threadx/src/threadx_transport.c
-  ${iof_root}/agent/examples/serial/src/serial_frame.c
+  ${iof_root}/agent/ports/serial/src/serial_frame.c
   ${chip}/src/chip_stm32l476.c ${chip}/src/store_log.c
   ${iof_root}/agent/ports/threadx/examples/stm32l476/src/tx_low_level.c
   ${stm32_startup})
@@ -60,7 +60,7 @@ target_include_directories(app PRIVATE
   src
   ${iof_root}/agent/core/include ${iof_root}/agent/ports/chip/include
   ${iof_root}/agent/ports/threadx/include ${iof_root}/agent/ports/chip/src
-  ${iof_root}/agent/examples/serial/include)
+  ${iof_root}/agent/ports/serial/include)
 target_compile_definitions(app PRIVATE ${iof_settings})
 # The flags are the files of flags/.
 iof_declare_flags(app ${CMAKE_CURRENT_LIST_DIR}/flags)
