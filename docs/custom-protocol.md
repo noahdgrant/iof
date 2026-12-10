@@ -39,7 +39,7 @@ Follow the [connector guide](connector.md): the one call a connector makes, what
 
 ## 4. Prove both
 
-- **The connector** passes the [connector conformance suite](../connectors/conformance/README.md) against an unchanged `iof-server`, through an adapter you ship with it. The adapter plays the devices over your protocol.
+- **The connector** passes the [connector conformance suite](../tests/conformance/README.md) against an unchanged `iof-server`, through an adapter you ship with it. The adapter plays the devices over your protocol.
 - **The transport** is tested against your connector and `iof-server` with the device's real build, on an emulated link where you can. Drop and damage each message in turn, so that every retry in the transport runs.
 
 ## The worked example: a serial link

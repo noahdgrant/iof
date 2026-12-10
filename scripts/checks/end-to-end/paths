@@ -1,12 +1,10 @@
 ^agent/
 ^agent/ports/zephyr/
 ^connectors/ble-gateway-example/
-^connectors/ble-gateway/
 ^connectors/leshan/
 ^connectors/mqtt-example/
 ^connectors/python-example/
 ^connectors/serial-example/
-^gateways/zephyr/
 ^protocol/
 ^scripts/(test-end-to-end|test-end-to-end-mqtt|test-end-to-end-serial|test-ble-end-to-end|test-ble-radio|end-to-end-lib|zephyr-workspace|fetch-maven|prefetch-maven)\.sh$
 ^scripts/cache-mtimes\.py$

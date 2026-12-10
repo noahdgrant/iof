@@ -291,11 +291,11 @@ else
   failures=$((failures + 1))
 fi
 
-# The Zephyr gateway's radio (gateways/zephyr), a GATT client, builds on native_sim and on
-# the nRF52840 DK, whose UART it relays frames over.
+# The Zephyr gateway's radio (connectors/ble-gateway-example/zephyr-radio), a GATT client,
+# builds on native_sim and on the nRF52840 DK, whose UART it relays frames over.
 for board in native_sim nrf52840dk/nrf52840; do
   gateway="$out/gateway-${board%%/*}"
-  if { cmake -GNinja -S gateways/zephyr -B "$gateway" -DBOARD="$board" &&
+  if { cmake -GNinja -S connectors/ble-gateway-example/zephyr-radio -B "$gateway" -DBOARD="$board" &&
     cmake --build "$gateway"; } >"$gateway.log" 2>&1; then
     echo "PASS build_gateway_${board%%/*}"
   else
@@ -309,8 +309,8 @@ done
 for setting in IOF_GATEWAY_STEP_TIMEOUT_MS IOF_GATEWAY_MAX_FRAME IOF_GATEWAY_RX_BUFFER_SIZE; do
   name="gateway_no_$setting"
   conf="$out/$name.conf"
-  sed "/^CONFIG_$setting=/d" gateways/zephyr/prj.conf >"$conf"
-  if cmake -GNinja -S gateways/zephyr -B "$out/$name" -DBOARD=native_sim -DCONF_FILE="$conf" \
+  sed "/^CONFIG_$setting=/d" connectors/ble-gateway-example/zephyr-radio/prj.conf >"$conf"
+  if cmake -GNinja -S connectors/ble-gateway-example/zephyr-radio -B "$out/$name" -DBOARD=native_sim -DCONF_FILE="$conf" \
     >"$out/$name.log" 2>&1; then
     echo "FAIL build_$name: built, but should fail"
     failures=$((failures + 1))

@@ -67,7 +67,7 @@ flowchart LR
 
 <!-- sorted:end -->
 
-**Integrator:** the [connector guide](docs/connector.md) connects your device server to IoF, and the [conformance suite](connectors/conformance/README.md) tests the result.
+**Integrator:** the [connector guide](docs/connector.md) connects your device server to IoF, and the [conformance suite](tests/conformance/README.md) tests the result.
 
 If your devices speak a protocol of your own, the [custom protocol guide](docs/custom-protocol.md) covers both the device and the device server. [Agent skills](skills/README.md) teach a coding agent the work of each of these three.
 
@@ -77,8 +77,8 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 
 | Protocol | On the device | At the device server | How far it's taken | Start here |
 |---|---|---|---|---|
-| A protocol of your own | You write the transport. The FreeRTOS and ThreadX ports carry messages to the core, so there you write only the link | You write the connector | Guide only, with the serial link as its worked example. The [conformance suite](connectors/conformance/README.md) tests your connector | [Custom protocol guide](docs/custom-protocol.md) |
-| BLE through a Linux or Zephyr gateway | Agent transport on Zephyr only | [BLE gateway](connectors/ble-gateway/README.md), itself the device server, on BlueZ or with a [Zephyr board](gateways/zephyr/README.md) as its radio | Example. Conformance suite, and end-to-end tests on `native_sim` and on Zephyr's simulated radio. No test runs the BlueZ radio, and no run on a real radio is recorded | [Zephyr guide](docs/zephyr.md#6-or-connect-it-over-ble) and [gateway](connectors/ble-gateway/README.md) |
+| A protocol of your own | You write the transport. The FreeRTOS and ThreadX ports carry messages to the core, so there you write only the link | You write the connector | Guide only, with the serial link as its worked example. The [conformance suite](tests/conformance/README.md) tests your connector | [Custom protocol guide](docs/custom-protocol.md) |
+| BLE through a Linux or Zephyr gateway | Agent transport on Zephyr only | [BLE gateway](connectors/ble-gateway-example/README.md), itself the device server, on BlueZ or with a [Zephyr board](connectors/ble-gateway-example/zephyr-radio/README.md) as its radio | Example. Conformance suite, and end-to-end tests on `native_sim` and on Zephyr's simulated radio. No test runs the BlueZ radio, and no run on a real radio is recorded | [Zephyr guide](docs/zephyr.md#6-or-connect-it-over-ble) and [gateway](connectors/ble-gateway-example/README.md) |
 | BLE through a phone | The same Zephyr transport | [Phone gateway library](connectors/phone/README.md) in an Android app, which is the connector. None for iOS | Library with an example app. Conformance suite on emulated devices, but no end-to-end test with the agent. No test runs the Android code, and no run on a phone is recorded | [Phone gateway](connectors/phone/README.md) |
 | LwM2M 1.0 and 1.1 | Agent transport on Zephyr only | [Leshan connector](connectors/leshan/README.md) in an Eclipse Leshan server | Reference connector. Its own tests, not the conformance suite, and an end-to-end test on `native_sim`. [Has passed](research/2026-12-04-signing-cost-spike.md) on the STM32L476 Discovery kit with LwM2M 1.1 | [Zephyr guide](docs/zephyr.md#5-connect-it-to-the-lwm2m-client) and [connector](connectors/leshan/README.md) |
 | MQTT 3.1.1 and 5 | Agent transport on Zephyr, and [one for Linux and NuttX](agent/ports/posix/include/iof/mqtt.h), tested with a fake client and not yet against a broker | [MQTT connector](connectors/mqtt-example/README.md) with a broker such as Mosquitto | Example. Conformance suite and an end-to-end test on `native_sim`, both through Mosquitto. It has a [board test](docs/hardware-tests.md#4-run-the-mqtt-board-test), with no result recorded | [Zephyr guide](docs/zephyr.md#7-or-connect-it-over-mqtt) and [connector](connectors/mqtt-example/README.md) |
@@ -107,7 +107,7 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
   - [Custom fields](design/fields/v1.md): labels on devices and flags, and groups defined by them.
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.
   - [Rust bindings](design/rust/v1.1.md): how Rust firmware uses the C agent core, and [where its sample lives](design/rust/v1.3.md).
-  - [BLE](design/ble/v1.1.md): reaching devices with no IP through a gateway, and [where the agent's transport lives](design/ble/v1.2.md).
+  - [BLE](design/ble/v1.1.md): reaching devices with no IP through a gateway, and [where the agent's transport and the gateways live](design/ble/v1.3.md).
   - [MQTT](design/mqtt/v1.md): the agent's MQTT transport and its connector, and [where the transport lives](design/mqtt/v1.1.md).
   - [Platforms](design/platforms/v1.3.md): the chip struct and the bare metal, FreeRTOS and ThreadX layers.
   - [POSIX](design/posix/v1.2.md): the platform layer for Linux and NuttX.

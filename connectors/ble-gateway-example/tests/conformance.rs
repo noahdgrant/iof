@@ -33,7 +33,7 @@ fn build(workspace: &str, bin: &str) -> PathBuf {
 fn passes_the_conformance_suite() {
     let server = std::env::var_os("IOF_CONFORMANCE_SERVER_PROGRAM")
         .map_or_else(|| build("../../server", "iof-server"), PathBuf::from);
-    let suite = build("../conformance", "iof-conformance");
+    let suite = build("../../tests/conformance", "iof-conformance");
     let output = Command::new(suite)
         .args(["connector", "check"])
         .arg(server)

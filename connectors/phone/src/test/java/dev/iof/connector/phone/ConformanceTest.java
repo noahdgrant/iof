@@ -37,7 +37,7 @@ class ConformanceTest {
             server = build("../../server", "iof-server");
         }
         Process suite = new ProcessBuilder(
-                        build("../conformance", "iof-conformance"),
+                        build("../../tests/conformance", "iof-conformance"),
                         "connector",
                         "check",
                         server,

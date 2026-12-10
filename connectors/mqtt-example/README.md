@@ -64,7 +64,7 @@ It does not follow redirects, so the key goes only to `--iof-url`. Check-ins wai
 
 ## Conformance
 
-`iof-mqtt-adapter` is the adapter the [conformance suite](../conformance/README.md) drives. It runs the connector in its own process against the broker given by `--broker`, and simulates each device as an MQTT client of that broker. The suite runs its checks at the same time, each with its own adapter, so each adapter puts its topics under a root of its own. To run the suite yourself, start a broker, build the suite and the server as the suite's README says under "Run it", then from this directory:
+`iof-mqtt-adapter` is the adapter the [conformance suite](../../tests/conformance/README.md) drives. It runs the connector in its own process against the broker given by `--broker`, and simulates each device as an MQTT client of that broker. The suite runs its checks at the same time, each with its own adapter, so each adapter puts its topics under a root of its own. To run the suite yourself, start a broker, build the suite and the server as the suite's README says under "Run it", then from this directory:
 
 ```sh
 docker run --detach --rm --publish 127.0.0.1:1883:1883 eclipse-mosquitto:2.0.22 mosquitto -c /mosquitto-no-auth.conf
@@ -79,4 +79,4 @@ cargo test
 cargo test --test conformance --test device_server -- --ignored
 ```
 
-The first tests the connector against a fake IoF, how it handles each packet from the broker, and the program's refusals. The second needs Docker. Its `device_server` tests start Mosquitto, by digest, in a container. They check that check-ins published while the connector is away wait at the broker and reach IoF in order, and that a check-in larger than `--max-packet-bytes` does not hold up the next. Its `conformance` test builds `iof-server` from [`server/`](../../server) and the suite from [`connectors/conformance`](../conformance), starts Mosquitto, by digest, in a container, and runs the suite against the connector through its adapter. `scripts/check.sh` runs both, the second when Docker is running and always in CI, with `cargo fmt`, `cargo clippy` and the licence check.
+The first tests the connector against a fake IoF, how it handles each packet from the broker, and the program's refusals. The second needs Docker. Its `device_server` tests start Mosquitto, by digest, in a container. They check that check-ins published while the connector is away wait at the broker and reach IoF in order, and that a check-in larger than `--max-packet-bytes` does not hold up the next. Its `conformance` test builds `iof-server` from [`server/`](../../server) and the suite from [`tests/conformance`](../../tests/conformance), starts Mosquitto, by digest, in a container, and runs the suite against the connector through its adapter. `scripts/check.sh` runs both, the second when Docker is running and always in CI, with `cargo fmt`, `cargo clippy` and the licence check.

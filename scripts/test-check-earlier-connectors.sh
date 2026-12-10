@@ -3,8 +3,9 @@
 # and a fake docker on PATH. The fake `cargo test` passes or fails as the release's
 # workspace says: with no release it passes and says so; it builds the server into
 # server/target whatever CARGO_TARGET_DIR says; it runs every release's workspaces
-# against that server, the Docker one only with Docker, and names each release that
-# fails, a release without a workspace included; and in CI without Docker it fails.
+# against that server, the Docker one only with Docker, and a moved one from where the
+# release has it; it names each release that fails, a release without a workspace
+# included; and in CI without Docker it fails.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 work="$(mktemp -d)"
@@ -54,26 +55,27 @@ run yes ""
 grep -qx "No release yet, so there are no earlier connector tests to run" "$work/out" ||
   fail "with no release it printed: $(cat "$work/out")"
 
-# release <tag> <conformance: pass, fail or none> <mqtt-example: pass or fail>
+# release <tag> <conformance: pass, fail or none> <mqtt-example: pass or fail> [the
+# suite's directory, tests/conformance when not given]
 release() {
-  rm -rf "$repo/connectors"
+  rm -rf "$repo/connectors" "$repo/tests"
   mkdir -p "$repo/connectors/mqtt-example"
   echo "$3" >"$repo/connectors/mqtt-example/outcome"
   if [ "$2" != none ]; then
-    mkdir "$repo/connectors/conformance"
-    echo "$2" >"$repo/connectors/conformance/outcome"
+    mkdir -p "$repo/${4:-tests/conformance}"
+    echo "$2" >"$repo/${4:-tests/conformance}/outcome"
   fi
-  git -C "$repo" add -A connectors
+  git -C "$repo" add -A .
   commit "$1"
   git -C "$repo" tag "$1"
 }
-release v0.1.0 pass pass
-release v0.2.0 fail pass
+release v0.1.0 pass pass connectors/conformance
+release v0.2.0 fail pass connectors/conformance
 release v0.3.0 none pass
 release v0.10.0 pass fail
 release v0.11.0 pass pass
 # The current tree fails, so a pass shows each release ran from its own tree.
-echo fail >"$repo/connectors/conformance/outcome"
+echo fail >"$repo/tests/conformance/outcome"
 echo fail >"$repo/connectors/mqtt-example/outcome"
 
 # With Docker: each release's workspaces run, and every broken release is named.
@@ -86,6 +88,10 @@ grep -qx "Releases whose connector tests fail against the current server: v0.2.0
   fail "the failure did not name v0.2.0, v0.3.0 and v0.10.0: $(cat "$work/err")"
 grep -qx "1/connectors/mqtt-example test --locked --test conformance -- --ignored" "$work/log" ||
   fail "v0.1.0's MQTT example connector did not run its conformance test: $(cat "$work/log")"
+grep -qx "1/connectors/conformance test --locked" "$work/log" ||
+  fail "v0.1.0's suite did not run from where that release has it: $(cat "$work/log")"
+grep -qx "5/tests/conformance test --locked" "$work/log" ||
+  fail "v0.11.0's suite did not run from tests/conformance: $(cat "$work/log")"
 
 # Without Docker, outside CI: the Docker workspace is skipped, so v0.10.0 passes.
 run "" ""

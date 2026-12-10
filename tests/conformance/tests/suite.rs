@@ -165,7 +165,8 @@ fn connector_from_the_guide_passes() {
 /// document, passes every check through the adapter it ships (IOF-46).
 #[test]
 fn python_example_connector_passes() {
-    let adapter = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../python-example/adapter.py");
+    let adapter = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../connectors/python-example/adapter.py");
     let output = suite(server(), TIME_LIMIT_MS, &[adapter.to_str().unwrap()]);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),
@@ -180,7 +181,8 @@ fn python_example_connector_passes() {
 /// the adapter it ships, against an unchanged server (IOF-82, IOF-146).
 #[test]
 fn serial_example_connector_passes() {
-    let adapter = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../serial-example/adapter.py");
+    let adapter = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../connectors/serial-example/adapter.py");
     let output = suite(server(), TIME_LIMIT_MS, &[adapter.to_str().unwrap()]);
     assert_eq!(
         String::from_utf8_lossy(&output.stdout),

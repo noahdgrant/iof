@@ -8,7 +8,7 @@ agent/ports/zephyr/include, every CONFIG_IOF_ setting it gives is one agent/port
 defines, and it names every number setting of that file that has no default, so a setting
 added without one is one the skill asks the firmware developer for. The evals of the other
 skills are tests of the commands they use: server/iof-cli/tests/skills.rs and
-connectors/conformance/tests/suite.rs. Prints each problem and exits 1, or prints a count
+tests/conformance/tests/suite.rs. Prints each problem and exits 1, or prints a count
 and exits 0. scripts/test-check-skills.sh tests it.
 
 Usage: check-skills.py [root]

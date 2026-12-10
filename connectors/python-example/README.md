@@ -57,11 +57,11 @@ It does not follow redirects, so the key goes only to `--iof-url`. Reports wait 
 
 ## Conformance
 
-`adapter.py` is the adapter the [conformance suite](../conformance/README.md) drives. It runs the connector on a free local port and simulates each device as a TCP client. The suite's own tests run it against an unchanged `iof-server`. To run the suite against it yourself, build the suite and the server as the suite's README says under "Run it", then from `connectors/conformance`:
+`adapter.py` is the adapter the [conformance suite](../../tests/conformance/README.md) drives. It runs the connector on a free local port and simulates each device as a TCP client. The suite's own tests run it against an unchanged `iof-server`. To run the suite against it yourself, build the suite and the server as the suite's README says under "Run it", then from `tests/conformance`:
 
 ```sh
 cargo build --release
-target/release/iof-conformance connector check path/to/iof-server -- ../python-example/adapter.py
+target/release/iof-conformance connector check path/to/iof-server -- ../../connectors/python-example/adapter.py
 ```
 
 `python3 -m unittest` in this directory tests the device server and connector against a fake IoF.

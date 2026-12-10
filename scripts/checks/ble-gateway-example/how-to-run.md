@@ -1,6 +1,6 @@
-# The ble-gateway part
+# The ble-gateway-example part
 
-Run it alone: `scripts/check.sh ble-gateway`. [What holds for every part](../../../docs/agents/how-to-run.md#run-the-check-parts).
+Run it alone: `scripts/check.sh ble-gateway-example`. [What holds for every part](../../../docs/agents/how-to-run.md#run-the-check-parts).
 
 ## Needs
 

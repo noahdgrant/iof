@@ -77,7 +77,7 @@ On the device, the IoF agent's transport carries the same two messages over your
 
 ## 5. Prove it with the conformance suite
 
-The [connector conformance suite](../connectors/conformance/README.md) checks the rules above against an unchanged `iof-server`. It runs your connector through an adapter, a small program you ship with it, that plays the devices: it starts your connector against a URL and key the suite gives it, makes simulated devices send reports, and says what each device received. The suite's README gives the adapter's JSON lines and every check.
+The [connector conformance suite](../tests/conformance/README.md) checks the rules above against an unchanged `iof-server`. It runs your connector through an adapter, a small program you ship with it, that plays the devices: it starts your connector against a URL and key the suite gives it, makes simulated devices send reports, and says what each device received. The suite's README gives the adapter's JSON lines and every check.
 
 With a Rust toolchain, install the suite and `iof-server` from crates.io and run the suite against your adapter:
 
@@ -92,8 +92,8 @@ Or build both from a checkout of the repository, with the Rust toolchain it pins
 <!-- guide-test: skip, the suite's own tests run it against a connector written from this guide -->
 ```sh
 (cd server && cargo build --release --bin iof-server)
-(cd connectors/conformance && cargo build --release)
-connectors/conformance/target/release/iof-conformance connector check \
+(cd tests/conformance && cargo build --release)
+tests/conformance/target/release/iof-conformance connector check \
   server/target/release/iof-server -- path/to/your-adapter
 ```
 

@@ -141,7 +141,7 @@ A device with no IP connection reaches IoF through a gateway in radio range. The
 
 The transport serves one gateway at a time. Set `CONFIG_IOF_BLE_REQUIRE_ENCRYPTION=y` to make a gateway pair and bond with the device before it can use the service; without it, anyone in radio range can write the service's Control characteristic, which counts as server contact. The flag sets themselves are signed either way.
 
-On the gateway side, the integrator runs the [BLE gateway](../connectors/ble-gateway/README.md) on a Linux computer with BlueZ, or the [Zephyr gateway](../gateways/zephyr/README.md) with the same program on a host.
+On the gateway side, the integrator runs the [BLE gateway](../connectors/ble-gateway-example/README.md) on a Linux computer with BlueZ, or the [Zephyr gateway](../connectors/ble-gateway-example/zephyr-radio/README.md) with the same program on a host.
 
 ## 7. Or connect it over MQTT
 
