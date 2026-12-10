@@ -1,8 +1,7 @@
 # What the sample is built from and runs against. The sample names this part in its own
 # check-paths file (scripts/checks/lib.sh).
 ^agent/(core|zcbor\.cmake)
-^agent/examples/serial/
-^agent/ports/(chip|esp-idf/iof|freertos/(include|src))/
+^agent/ports/(chip|esp-idf/iof|freertos/(include|src)|serial)/
 ^connectors/(python|serial)-example/
 ^protocol/
 ^scripts/(end-to-end-lib|test-check-esp-idf|test-esp-idf-sample)\.sh$

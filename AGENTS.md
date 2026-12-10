@@ -14,7 +14,7 @@ IoF (Internet of Flags) turns new firmware behaviour on and off on IoT devices. 
 - **No one's employer appears here.** Nothing in this repository, its issues, commits or pull requests may name the owner's employer or its products, hardware, documents or accounts. Describe a first-party fact generically or leave it out.
 - **The consumer decides.** A value that depends on a product, such as a timeout, a size, a storage budget or an object ID, is set by the firmware developer or the operator. IoF sets no fixed maximum on flags or devices, and no default where a wrong default would be unsafe.
 - **No estimates.** Do not write durations or numbers of people in issues, documents or commits.
-- **The agent core has no Zephyr.** Nothing in `agent/core` uses a Zephyr include, a `CONFIG_` option or a kernel call. Zephyr belongs in `agent/zephyr`, which depends on the core and never the reverse.
+- **The agent core has no Zephyr.** Nothing in `agent/core` uses a Zephyr include, a `CONFIG_` option or a kernel call. Zephyr belongs in `agent/ports/zephyr`, which depends on the core and never the reverse.
 - **Messages are defined once.** The flag set and the report are defined in `protocol/iof.cddl`. The Rust and C code is each checked against that file and the shared test vectors in `protocol/`.
 - **Off is the safe state.** When IoF cannot tell what a device should run, the device runs with the flag off.
 - **Flags are on or off.** They enable new behaviour and carry no other value.

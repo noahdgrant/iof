@@ -1,7 +1,7 @@
 # The sample, what it is built from, and what it runs against. Its link's test uses the
 # core's test port.
 ^agent/(CMakeLists\.txt|zcbor\.cmake)$
-^agent/(core|ports/posix|examples/serial)/
+^agent/(core|ports/(posix|serial))/
 ^agent/ports/linux/
 ^connectors/(python|serial)-example/
 ^protocol/

@@ -38,7 +38,7 @@ Run `west update`. West registers IoF as a Zephyr module through the [`zephyr/mo
 
 Turn the agent on with `CONFIG_IOF=y`. It needs `CONFIG_FLASH=y`, `CONFIG_FLASH_MAP=y` and `CONFIG_FLASH_PAGE_LAYOUT`, which a flash driver that has a page layout turns on by default.
 
-The settings below have no default, because the right value depends on your product. The build stops, naming the setting, when one is missing or not a whole number above 0. [`agent/zephyr/Kconfig`](../agent/zephyr/Kconfig) holds each one's help.
+The settings below have no default, because the right value depends on your product. The build stops, naming the setting, when one is missing or not a whole number above 0. [`agent/ports/zephyr/Kconfig`](../agent/ports/zephyr/Kconfig) holds each one's help.
 
 | Setting | What it decides | What you weigh |
 |---|---|---|
@@ -75,7 +75,7 @@ The agent tells a crash from a power loss by the reset cause, through `hwinfo`: 
 
 ## 4. Declare flags, start the agent and read a flag
 
-The firmware's interface is in [`agent/core/include/iof`](../agent/core/include/iof) and the Zephyr package's in [`agent/zephyr/include/iof`](../agent/zephyr/include/iof).
+The firmware's interface is in [`agent/core/include/iof`](../agent/core/include/iof) and the Zephyr package's in [`agent/ports/zephyr/include/iof`](../agent/ports/zephyr/include/iof).
 
 **Declare the flags** as files, one for each, in a folder of your application, such as `flags/`. A file's name is the name the operator gives the flag in IoF, and its extension is the kind, `live` or `restart`; the file may be empty or say what the flag is for:
 
@@ -101,7 +101,7 @@ A live flag changes while the firmware runs. A restart flag changes at the next 
 
 **Start the agent** early in `main`, before the LwM2M client:
 
-1. Fill a `struct iof_platform` with `iof_zephyr_platform` from [`iof/zephyr.h`](../agent/zephyr/include/iof/zephyr.h). When it returns `-ENOTSUP`, your chip reports neither a watchdog nor a lockup reset cause, so set `reset_was_crash` and `reset_handled` to a crash test of your own. Until you do, the agent does not start and every flag reads off.
+1. Fill a `struct iof_platform` with `iof_zephyr_platform` from [`iof/zephyr.h`](../agent/ports/zephyr/include/iof/zephyr.h). When it returns `-ENOTSUP`, your chip reports neither a watchdog nor a lockup reset cause, so set `reset_was_crash` and `reset_handled` to a crash test of your own. Until you do, the agent does not start and every flag reads off.
 2. Call `iof_init` with a `struct iof_config`: the platform, the device ID, your firmware's version and the device's hardware revision, and the operator's public keys. The device ID must be the one the connector gives IoF; with the Leshan connector it is the LwM2M endpoint name. The install guide shows how the operator [prints the public key](install.md#3-make-the-signing-key) and its ID, as a `struct iof_key` of [`iof/key.h`](../agent/core/include/iof/key.h) holds them. List two keys to rotate them with a firmware update.
 
 **Read a flag** with `iof_flag_is_on(IOF_FLAG_<NAME>)`. It reads off before `iof_init`, when `iof_init` fails, and until a valid flag set turns it on, and it needs no server contact. A flag turned on is on trial: once the behaviour behind it has run and works, call `iof_flag_confirm`; when it fails, call `iof_flag_fail`, which turns it off.
@@ -122,7 +122,7 @@ A watchdog or lockup reset needs nothing from the firmware. A power loss or a re
 
 ## 5. Connect it to the LwM2M client
 
-The LwM2M transport, in [`iof/lwm2m.h`](../agent/zephyr/include/iof/lwm2m.h), adds IoF's object to your application's own client; it opens no connection of its own. Your application:
+The LwM2M transport, in [`iof/lwm2m.h`](../agent/ports/zephyr/include/iof/lwm2m.h), adds IoF's object to your application's own client; it opens no connection of its own. Your application:
 
 - passes every event of its registration callback to `iof_lwm2m_rd_event`, and every event of its observe callback to `iof_lwm2m_observe_event`, the two callbacks it gives `lwm2m_rd_client_start`;
 - calls `iof_lwm2m_report_send` when its own policy says to send a report, such as after `iof_app_report_ready`. A report that is not delivered stays pending, so call it again later, for example after the next registration update.
@@ -133,7 +133,7 @@ On the server side, the integrator attaches IoF's [Leshan connector](../connecto
 
 ## 6. Or connect it over BLE
 
-A device with no IP connection reaches IoF through a gateway in radio range. The BLE transport, in [`iof/ble.h`](../agent/zephyr/include/iof/ble.h), adds one GATT service to your application's own Bluetooth stack; the [BLE design](../design/ble/v1.1.md) gives the service. Set `CONFIG_BT_PERIPHERAL=y` and `CONFIG_IOF_BLE=y`, and set `CONFIG_IOF_BLE_REPORT_SIZE`, the largest report the transport sends. Your application:
+A device with no IP connection reaches IoF through a gateway in radio range. The BLE transport, in [`iof/ble.h`](../agent/ports/zephyr/include/iof/ble.h), adds one GATT service to your application's own Bluetooth stack; the [BLE design](../design/ble/v1.1.md) gives the service. Set `CONFIG_BT_PERIPHERAL=y` and `CONFIG_IOF_BLE=y`, and set `CONFIG_IOF_BLE_REPORT_SIZE`, the largest report the transport sends. Your application:
 
 - calls `bt_enable`, then `iof_ble_init` with the device ID it gave `iof_init`;
 - calls `iof_ble_advertise` with advertising parameters of its own when its policy says the device should reach IoF. A gateway that sees the advertisement connects, and the device sends its pending report, or a message of no bytes when it has none. That is how often a flag change can reach it, so it is the same trade of battery against delay as the LwM2M update period;
@@ -145,7 +145,7 @@ On the gateway side, the integrator runs the [BLE gateway](../connectors/ble-gat
 
 ## 7. Or connect it over MQTT
 
-A fleet whose devices already speak MQTT reaches IoF through its own broker. The MQTT transport, in [`iof/mqtt.h`](../agent/zephyr/include/iof/mqtt.h), uses your application's own Zephyr MQTT client, on MQTT 3.1.1 or 5, whichever it connects with; the [MQTT design](../design/mqtt/v1.md) says how. Set `CONFIG_MQTT_LIB=y` and `CONFIG_IOF_MQTT=y`, and set `CONFIG_IOF_MQTT_REPORT_SIZE`, the largest report the transport sends. Your application:
+A fleet whose devices already speak MQTT reaches IoF through its own broker. The MQTT transport, in [`iof/mqtt.h`](../agent/ports/zephyr/include/iof/mqtt.h), uses your application's own Zephyr MQTT client, on MQTT 3.1.1 or 5, whichever it connects with; the [MQTT design](../design/mqtt/v1.md) says how. Set `CONFIG_MQTT_LIB=y` and `CONFIG_IOF_MQTT=y`, and set `CONFIG_IOF_MQTT_REPORT_SIZE`, the largest report the transport sends. Your application:
 
 - calls `iof_mqtt_init` before the client connects, with the client, the check-in and flag set topics, for which IoF has no default, and a packet identifier it keeps for the transport;
 - passes every event of its client's callback to `iof_mqtt_event`, and skips each one for which it returns true;

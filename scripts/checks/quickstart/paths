@@ -1,7 +1,7 @@
 # The guide, what runs it, and what the quickstart's image is built from.
 ^Dockerfile$
 ^\.dockerignore$
-^agent/(core|ports/posix|examples/serial)/
+^agent/(core|ports/(posix|serial))/
 ^agent/zcbor\.cmake$
 ^connectors/(python|serial)-example/
 ^docs/assets/(logo-light|logo-dark)\.svg$

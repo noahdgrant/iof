@@ -51,7 +51,7 @@ WORKDIR /src
 COPY agent/zcbor.cmake agent/
 COPY agent/core/ agent/core/
 COPY agent/ports/posix/ agent/ports/posix/
-COPY agent/examples/serial/ agent/examples/serial/
+COPY agent/ports/serial/ agent/ports/serial/
 COPY connectors/python-example/ connectors/python-example/
 COPY connectors/serial-example/ connectors/serial-example/
 COPY samples/linux/serial/ samples/linux/serial/

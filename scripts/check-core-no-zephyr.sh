@@ -5,7 +5,7 @@
 # Every file is scanned, whatever its name, and Zephyr build files (Kconfig, .conf,
 # .overlay, west.yml, module.yml) fail by name. It also fails when the directory is
 # missing or empty, or when grep itself fails, so that it never passes unscanned.
-# Zephyr belongs in agent/zephyr.
+# Zephyr belongs in agent/ports/zephyr.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 dir="${1:-agent/core}"
@@ -20,7 +20,7 @@ fi
 zephyr_files="$(find "$dir" -type f \( -name 'Kconfig*' -o -name '*.conf' -o -name '*.overlay' -o -name 'west.yml' -o -name 'module.yml' \) -print)"
 if [ -n "$zephyr_files" ]; then
   echo "$zephyr_files" >&2
-  echo "$dir must not hold Zephyr build files: move them to agent/zephyr" >&2
+  echo "$dir must not hold Zephyr build files: move them to agent/ports/zephyr" >&2
   exit 1
 fi
 headers='zephyr[/.]|kernel\.h|autoconf\.h|sys/|drivers/|logging/|posix/|device\.h|devicetree\.h|init\.h|toolchain\.h'
@@ -29,7 +29,7 @@ pattern="$pattern|\\bCONFIG_[A-Z0-9_]+|\\b(k_|K_|z_|Z_|sys_)[A-Za-z0-9_]+|\\b(LO
 status=0
 grep -rnIE "$pattern" "$dir" || status=$?
 case "$status" in
-  0) echo "$dir must not use Zephyr: move that code to agent/zephyr" >&2; exit 1 ;;
+  0) echo "$dir must not use Zephyr: move that code to agent/ports/zephyr" >&2; exit 1 ;;
   1) echo "$dir has no Zephyr" ;;
   *) echo "grep failed on $dir (status $status)" >&2; exit 1 ;;
 esac

@@ -23,5 +23,5 @@ target_include_directories(app PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
 # The BLE transport's rules need no Bluetooth stack, so this device builds them in
 # beside the agent and stands a simulated gateway board in for the radio.
-target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../agent/zephyr/src)
-target_sources(app PRIVATE src/main.c ../../../agent/zephyr/src/ble_link.c)
+target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../../agent/ports/zephyr/src)
+target_sources(app PRIVATE src/main.c ../../../agent/ports/zephyr/src/ble_link.c)

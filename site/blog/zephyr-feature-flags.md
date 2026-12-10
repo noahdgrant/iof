@@ -139,7 +139,7 @@ static void observe_event(enum lwm2m_observe_event event, struct lwm2m_obj_path 
 }
 ```
 
-Give both to `lwm2m_rd_client_start`. Then call `iof_lwm2m_report_send` when your own policy says to send a report. A report that isn't delivered stays pending, so call it again later. The transport works with LwM2M 1.0 or 1.1 ([`iof/lwm2m.h`](../../agent/zephyr/include/iof/lwm2m.h)).
+Give both to `lwm2m_rd_client_start`. Then call `iof_lwm2m_report_send` when your own policy says to send a report. A report that isn't delivered stays pending, so call it again later. The transport works with LwM2M 1.0 or 1.1 ([`iof/lwm2m.h`](../../agent/ports/zephyr/include/iof/lwm2m.h)).
 
 ## Read it, then confirm it
 
@@ -221,7 +221,7 @@ Measured with [`scripts/footprint.sh`](../../scripts/footprint.sh), which builds
 
 Each build sets the receive buffer to the slot size, so the core's receive buffer, and RAM with it, grows too. Flag set storage is on top of the flash column. It is only the two slots: your partition also holds a record per flag, other records and NVS's overhead.
 
-**The LwM2M transport is not in these figures.** Nor is your LwM2M client, or any stack you enlarge. [The transport](../../agent/zephyr/src/lwm2m.c) has buffers of its own. Add these to the RAM column:
+**The LwM2M transport is not in these figures.** Nor is your LwM2M client, or any stack you enlarge. [The transport](../../agent/ports/zephyr/src/lwm2m.c) has buffers of its own. Add these to the RAM column:
 
 - `CONFIG_IOF_RECEIVE_BUFFER_SIZE` bytes, once more. The transport collects the flag set in its own buffer, separate from the core's.
 - `CONFIG_LWM2M_COAP_BLOCK_SIZE` bytes, for the piece of a flag set being written.

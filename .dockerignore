@@ -5,7 +5,7 @@
 !agent/zcbor.cmake
 !agent/core/
 !agent/ports/posix/
-!agent/examples/serial/
+!agent/ports/serial/
 !connectors/python-example/
 !connectors/serial-example/
 !samples/linux/serial/

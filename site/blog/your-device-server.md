@@ -133,7 +133,7 @@ The worked example answers them for a serial link:
 
 Take care over the acknowledgement. Once your device server acknowledges a report, the agent drops it, and the connector holds the only copy.
 
-The [serial connector](../../connectors/serial-example/README.md) is Python with only the standard library. The [agent transport](../../agent/examples/serial/README.md) is there for Zephyr, FreeRTOS, bare metal and Rust. Like the MQTT one, it is an example: the link has no device authentication and no encryption.
+The [serial connector](../../connectors/serial-example/README.md) is Python with only the standard library. The [agent transport](../../agent/ports/serial/README.md) is there for Zephyr, FreeRTOS, bare metal and Rust. Like the MQTT one, it is an example: the link has no device authentication and no encryption.
 
 ## The conformance suite
 

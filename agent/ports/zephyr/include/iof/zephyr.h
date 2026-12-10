@@ -4,7 +4,7 @@
  * - the devicetree chosen node `iof,partition`, naming the flash partition IoF stores
  *   flags in. Its size is the agent's flash budget, and records are at most one of
  *   its erase pages less NVS's overhead;
- * - every setting in agent/zephyr/Kconfig that has no default, such as the retained
+ * - every setting in agent/ports/zephyr/Kconfig that has no default, such as the retained
  *   memory, storage and receive buffer sizes and the contact limit;
  * - its flag list, named to the build as IOF_FLAGS_HEADER (see iof/flags.h),
  *   iof_app_flag_changed, iof_app_report_ready, and iof_app_restart_pending when it

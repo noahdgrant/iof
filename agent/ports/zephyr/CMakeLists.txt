@@ -1,8 +1,8 @@
 if(CONFIG_IOF)
   zephyr_library_named(iof)
-  include(${CMAKE_CURRENT_LIST_DIR}/../core/sources.cmake)
+  include(${CMAKE_CURRENT_LIST_DIR}/../../core/sources.cmake)
   zephyr_library_sources(${IOF_CORE_SOURCES} src/platform.c)
-  zephyr_include_directories(include ${CMAKE_CURRENT_LIST_DIR}/../core/include)
+  zephyr_include_directories(include ${CMAKE_CURRENT_LIST_DIR}/../../core/include)
   if(CONFIG_IOF_LWM2M)
     zephyr_library_sources(src/lwm2m.c)
     # A private LwM2M object needs Zephyr's internal LwM2M headers.
@@ -16,7 +16,7 @@ if(CONFIG_IOF)
   endif()
   # The flags, declared as files, become the header IOF_FLAGS_HEADER names (design: agent v1.6).
   if(CONFIG_IOF_FLAGS_DIR)
-    include(${CMAKE_CURRENT_LIST_DIR}/../core/iof_flags.cmake)
+    include(${CMAKE_CURRENT_LIST_DIR}/../../core/iof_flags.cmake)
     get_filename_component(iof_flags_folder "${CONFIG_IOF_FLAGS_DIR}" ABSOLUTE
       BASE_DIR "${APPLICATION_SOURCE_DIR}")
     iof_flags_generate("${iof_flags_folder}" ${CMAKE_CURRENT_BINARY_DIR}/iof_flags/iof_flags.h)
@@ -43,7 +43,7 @@ if(CONFIG_IOF)
   endif()
   foreach(setting ${settings})
     if(NOT "${CONFIG_${setting}}" MATCHES "^[1-9][0-9]*$")
-      message(FATAL_ERROR "Set CONFIG_${setting} to a whole number above 0: IoF has no default for it (see agent/zephyr/Kconfig)")
+      message(FATAL_ERROR "Set CONFIG_${setting} to a whole number above 0: IoF has no default for it (see agent/ports/zephyr/Kconfig)")
     endif()
   endforeach()
   # LwM2M uses 65535 for no ID.

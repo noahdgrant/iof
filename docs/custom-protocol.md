@@ -46,7 +46,7 @@ Follow the [connector guide](connector.md): the one call a connector makes, what
 
 | Piece | Folder | Language |
 |---|---|---|
-| Agent transport over a Zephyr UART or on FreeRTOS, and its framing | [`agent/examples/serial`](../agent/examples/serial/README.md) | C |
+| Agent transport over a Zephyr UART or on FreeRTOS, and its framing | [`agent/ports/serial`](../agent/ports/serial/README.md) | C |
 | FreeRTOS firmware for the STM32L476 Discovery kit | [`samples/freertos/serial`](../samples/freertos/serial/README.md) | C |
 | ESP-IDF firmware for the ESP32, run on QEMU with no board | [`samples/esp-idf/serial`](../samples/esp-idf/serial/README.md) | C |
 | Connector for devices on serial ports, and its adapter | [`connectors/serial-example`](../connectors/serial-example/README.md) | Python |

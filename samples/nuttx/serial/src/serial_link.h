@@ -1,7 +1,7 @@
 /* The sample's link to IoF: the serial protocol of the custom protocol example
  * (connectors/serial-example/README.md) over a file descriptor, such as a NuttX serial
  * device the firmware has opened and set to raw bytes. It frames with
- * agent/examples/serial and uses only POSIX, so it knows no board.
+ * agent/ports/serial and uses only POSIX, so it knows no board.
  *
  * The firmware calls serial_link_step from its main loop. The link says HELLO, then sends
  * the pending report as soon as one waits (the sample's report policy, IOF-101), and a

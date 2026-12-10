@@ -37,7 +37,6 @@ target_link_libraries(iof_core PUBLIC iof_test_support)
 # Every other directory the build adds. One a build has no use for returns at the top of its
 # own CMakeLists.txt.
 # sorted:start
-add_subdirectory(examples/serial)
 add_subdirectory(fuzz)
 add_subdirectory(ports/baremetal)
 add_subdirectory(ports/chip)
@@ -45,5 +44,6 @@ add_subdirectory(ports/esp-idf/test)
 add_subdirectory(ports/freertos)
 add_subdirectory(ports/linux)
 add_subdirectory(ports/posix)
+add_subdirectory(ports/serial)
 add_subdirectory(ports/threadx)
 # sorted:end

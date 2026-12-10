@@ -68,9 +68,9 @@ target_include_directories(store_test PRIVATE examples/stm32l476/src)
 target_link_libraries(store_test PRIVATE iof_core iof_test_support)
 add_test(NAME stm32l476_store COMMAND store_test)
 
-# The serial example's FreeRTOS transport (agent/examples/serial), with the test as the
+# The serial example's FreeRTOS transport (agent/ports/serial), with the test as the
 # other end of the link. The wrap counts its server contacts.
-set(iof_serial ${CMAKE_CURRENT_SOURCE_DIR}/../../examples/serial)
+set(iof_serial ${CMAKE_CURRENT_SOURCE_DIR}/../serial)
 set(iof_serial_settings IOF_SERIAL_TASK_STACK_WORDS=8192 IOF_SERIAL_RX_QUEUE_BYTES=2048)
 add_executable(freertos_link_test ${iof_serial}/test/freertos_link_test.c
   ${iof_serial}/freertos/serial.c)
