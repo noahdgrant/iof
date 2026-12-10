@@ -364,7 +364,10 @@ pub(super) async fn device_page(
             },
         ),
         ("Declared flags IoF lacks", list(&device["unknown_flags"])),
-        ("Fields", fields::shown(&device["fields"], "<br>")),
+        (
+            "Fields",
+            fields::sourced(&device["fields"], &device["field_sources"]),
+        ),
     ];
     let facts: String = facts
         .iter()
@@ -403,7 +406,8 @@ pub(super) async fn device_page(
     );
     let hidden = [("device", id.as_str())];
     if sets_fields(&session) {
-        body.push_str(&values_form(&session, Some(&id), &device["fields"]));
+        let set = fields::operators(&device["fields"], &device["field_sources"]);
+        body.push_str(&values_form(&session, Some(&id), &set));
     }
     if roles::has(&session.caller, Permission::DevicesRequestReport) {
         body.push_str(&form(

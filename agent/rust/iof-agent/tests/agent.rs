@@ -231,6 +231,27 @@ fn a_report_is_taken_until_it_is_delivered() {
 }
 
 #[test]
+fn field_values_set_by_the_firmware_are_reported() {
+    use iof_agent::Field;
+    static FIELDS: [Field; 1] = [Field::new(c"channel", c"beta")];
+    static TWICE: [Field; 2] = [Field::new(c"channel", c"a"), Field::new(c"channel", c"b")];
+    let _serial = serial();
+    let device = Device::new();
+    assert_eq!(iof_agent::set_fields(&TWICE), Err(Error::Config));
+    device.start().unwrap();
+    let mut buf = [0; 512];
+    let first = iof_agent::take_report(&mut buf).unwrap();
+    iof_agent::report_delivered(first.sequence);
+
+    assert_eq!(iof_agent::set_fields(&TWICE), Err(Error::Config));
+    iof_agent::set_fields(&FIELDS).unwrap();
+
+    let Report { len, .. } = iof_agent::take_report(&mut buf).unwrap();
+    // Key 8: {"channel": "beta"}.
+    assert!(buf[..len].ends_with(b"\x08\xa1\x67channel\x64beta"));
+}
+
+#[test]
 fn a_start_whose_store_fails_leaves_every_flag_off() {
     let _serial = serial();
     let device = Device::new();

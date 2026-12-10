@@ -305,6 +305,7 @@ impl Ui {
             states,
             refusal: None,
             key_ids: Some(vec![1]),
+            fields: None,
         };
         let mut connection = self.pool.acquire().await.unwrap();
         reports::apply(&mut connection, "default", id, Some(&report), START)
@@ -3900,7 +3901,10 @@ async fn each_page_shows_fields_and_matches_and_its_forms_start_with_them() {
     contains(&flags, "ticket=RF&amp;12</small>");
     contains(&flags, ">\nticket=RF&amp;12</textarea>");
     contains(&devices, ">d1</a><br><small>site=&lt;oslo&gt;</small></td>");
-    contains(&device, "<dt>Fields</dt><dd>site=&lt;oslo&gt;</dd>");
+    contains(
+        &device,
+        "<dt>Fields</dt><dd>site=&lt;oslo&gt; <small>from an operator, ",
+    );
     contains(&device, ">\nsite=&lt;oslo&gt;</textarea>");
     contains(&groups, "match: site=&lt;oslo&gt;");
     contains(&groups, ">\nsite=&lt;oslo&gt;</textarea>");
@@ -3923,6 +3927,48 @@ async fn each_page_shows_fields_and_matches_and_its_forms_start_with_them() {
     };
     assert_eq!(offered("group-devices"), ["lab"]);
     assert_eq!(offered("group-match"), ["north"]);
+}
+
+#[tokio::test]
+async fn a_reported_field_is_marked_shown_with_its_source_and_left_out_of_the_form() {
+    let ui = Ui::new().await;
+    ui.labelled().await;
+    ui.api(
+        Method::POST,
+        "/v1/fields",
+        Some(json!({"on": "device", "name": "channel", "reported": true})),
+    )
+    .await;
+    let mut connection = ui.pool.acquire().await.unwrap();
+    sqlx::query(
+        "INSERT INTO device_fields (project, device_id, name, value, set_at) \
+         VALUES ('default', 'd1', 'channel', 'beta', 0)",
+    )
+    .execute(&mut *connection)
+    .await
+    .unwrap();
+    drop(connection);
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let device = ui.get("/ui/devices/d1", &[&cookie]).await;
+    let fields = ui.get("/ui/fields", &[&cookie]).await;
+
+    contains(
+        &device,
+        "channel=beta <small>from the device, 1970-01-01 00:00:00 UTC</small>",
+    );
+    contains(&device, "site=&lt;oslo&gt; <small>from an operator, ");
+    contains(&device, ">\nsite=&lt;oslo&gt;</textarea>");
+    contains(
+        &fields,
+        "<td>device</td><td>channel <small>reported by devices</small></td>",
+    );
+    ui.confirm(
+        &cookie,
+        "action=field-new&on=device&name=tier&reported=yes",
+        "Define the device field tier, which devices report.",
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -4046,6 +4092,12 @@ async fn the_pages_take_conditions_and_a_version_field_and_show_them_back() {
         "<td>device</td><td>modem <small>version</small></td>",
     );
     contains(&fields, "<td>device</td><td>site</td>");
+    ui.confirm(
+        &cookie,
+        "action=field-new&on=device&name=boot&version=yes&reported=yes",
+        "Define the device field boot, which holds a version devices report.",
+    )
+    .await;
 
     ui.confirm(
         &cookie,

@@ -63,6 +63,22 @@ bool iof_flag_is_on(enum iof_flag flag);
 void iof_flag_confirm(enum iof_flag flag);
 void iof_flag_fail(enum iof_flag flag);
 
+/* The value of one field the device reports. */
+struct iof_field {
+    const char *name;
+    const char *value;
+};
+
+/* Sets the values of the fields this device reports, replacing all of them; none when
+ * `count` is 0. IoF takes a value only for a field an operator has defined as reported
+ * by devices, and only one that is not empty and has no control character. The array
+ * and its text must stay as they are until a later call returns. The core keeps nothing
+ * of them across a restart, so call this after each iof_init, before the first report is
+ * taken when it can be; the values last delivered are not sent again (IOF-19), in any
+ * order. Returns 0, or IOF_ERR_CONFIG before iof_init succeeds, for a missing array,
+ * name or value, and for a name given twice, which change nothing. */
+int iof_set_fields(const struct iof_field *fields, size_t count);
+
 /* The firmware defines this. The agent calls it when a live flag turns on or off while
  * the firmware runs, with the reason, after the change is published and outside the
  * agent's lock, so it may call the agent. */

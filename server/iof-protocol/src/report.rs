@@ -5,6 +5,7 @@
 //! the message sizes an allocation, an unknown key's value is skipped without recursion,
 //! and anything the schema refuses, or that this version cannot read, is an error.
 
+use std::collections::BTreeMap;
 use std::fmt;
 
 use minicbor::Decoder;
@@ -31,6 +32,9 @@ pub struct Report {
     pub refusal: Option<Refusal>,
     /// The key IDs the firmware holds.
     pub key_ids: Option<Vec<u64>>,
+    /// Every field value the firmware has set, by field name, when the report carries
+    /// them: empty when it has none left.
+    pub fields: Option<BTreeMap<String, String>>,
 }
 
 /// What only a full report carries.
@@ -132,6 +136,7 @@ fn report(d: &mut Decoder) -> Result<Report, DecodeError> {
     let mut states = None;
     let mut refused = None;
     let mut key_ids = None;
+    let mut field_values = None;
     map(d, |d, key| match key {
         0 => set(&mut version, key, pair(d)?),
         1 => set(&mut device_id, key, text(d)?),
@@ -141,6 +146,7 @@ fn report(d: &mut Decoder) -> Result<Report, DecodeError> {
         5 => set(&mut states, key, array(d, state)?),
         6 => set(&mut refused, key, refusal(d)?),
         7 => set(&mut key_ids, key, array(d, |d| Ok(d.u64()?))?),
+        8 => set(&mut field_values, key, values(d)?),
         _ => {
             d.skip()?;
             Ok(())
@@ -162,6 +168,7 @@ fn report(d: &mut Decoder) -> Result<Report, DecodeError> {
         states: states.unwrap_or_default(),
         refusal: refused,
         key_ids,
+        fields: field_values,
     })
 }
 
@@ -241,6 +248,35 @@ fn refusal(d: &mut Decoder) -> Result<Refusal, DecodeError> {
         other => return Err(invalid(format!("refusal reason {other} is not defined"))),
     };
     Ok(Refusal { set, reason })
+}
+
+/// Reads a map of text by text, of definite or indefinite length, refusing a name that
+/// appears twice. The map grows with the entries actually read.
+fn values(d: &mut Decoder) -> Result<BTreeMap<String, String>, DecodeError> {
+    let mut values = BTreeMap::new();
+    let mut entry = |d: &mut Decoder| {
+        let name = text(d)?;
+        if values.contains_key(&name) {
+            return Err(invalid(format!("the field {name:?} appears twice")));
+        }
+        let value = text(d)?;
+        values.insert(name, value);
+        Ok(())
+    };
+    match d.map()? {
+        Some(length) => {
+            for _ in 0..length {
+                entry(d)?;
+            }
+        }
+        None => {
+            while d.datatype()? != Type::Break {
+                entry(d)?;
+            }
+            d.skip()?;
+        }
+    }
+    Ok(values)
 }
 
 /// Reads a map with unsigned keys, of definite or indefinite length, calling `entry` with

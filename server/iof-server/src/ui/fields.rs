@@ -1,7 +1,7 @@
 //! The page of the custom field definitions, and how the other pages show and take values,
 //! one `name=value` a line, and a group's conditions, one a line (IOF-225, IOF-230,
 //! IOF-256). See "In `iof-client`, `iof` and
-//! the web UI" in `design/fields/v1.md`. Its forms post to `/ui/change`; see `forms`.
+//! the web UI" in `design/fields/v3.md`. Its forms post to `/ui/change`; see `forms`.
 
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, Uri};
@@ -32,6 +32,46 @@ pub(super) fn shown(values: &Value, between: &str) -> String {
     } else {
         listed.join(between)
     }
+}
+
+/// The values of a device as its page shows them, each with where it came from and when
+/// (IOF-261), or a dash for none.
+pub(super) fn sourced(values: &Value, sources: &Value) -> String {
+    let listed: Vec<String> = values
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(name, value)| {
+            let source = &sources[name.as_str()];
+            let from = if source["source"] == "device" {
+                "from the device"
+            } else {
+                "from an operator"
+            };
+            let at = source["at"]
+                .as_i64()
+                .map_or(String::new(), |at| format!(", {}", super::time(at)));
+            let value = value.as_str().unwrap_or_default();
+            let line = escape(&format!("{name}={value}"));
+            format!("{line} <small>{from}{at}</small>")
+        })
+        .collect();
+    if listed.is_empty() {
+        "—".to_owned()
+    } else {
+        listed.join("<br>")
+    }
+}
+
+/// The values of a device an operator set, which are those its form changes.
+pub(super) fn operators(values: &Value, sources: &Value) -> Value {
+    let set = values
+        .as_object()
+        .into_iter()
+        .flatten()
+        .filter(|(name, _)| sources[name.as_str()]["source"] != "device")
+        .map(|(name, value)| (name.clone(), value.clone()));
+    Value::Object(set.collect())
 }
 
 /// The values in small type under a name in a table, or nothing for none.
@@ -76,9 +116,15 @@ pub(super) fn condition_lines(group: &Value) -> Vec<String> {
 
 /// The form that makes a field definition.
 fn new_form(session: &Session) -> String {
+    let reported = checkbox(
+        "reported",
+        "yes",
+        "reported by devices (device only)",
+        false,
+    );
     let inputs = format!(
         "<select name=\"on\" aria-label=\"On\"><option value=\"device\">device</option>\
-         <option value=\"flag\">flag</option></select> {} {}",
+         <option value=\"flag\">flag</option></select> {} {} {reported}",
         input("name", "name", ""),
         checkbox("version", "yes", "holds a version (device only)", false)
     );
@@ -112,12 +158,14 @@ pub(super) async fn fields_page(State(ui): State<Ui>, headers: HeaderMap, uri: U
             } else {
                 String::new()
             };
-            let version = on == "device" && items(&listed["versions"]).any(|v| v == name);
-            let mark = if version {
-                " <small>version</small>"
-            } else {
-                ""
-            };
+            let marked = |list: &str| on == "device" && items(&listed[list]).any(|v| v == name);
+            let mut mark = String::new();
+            if marked("versions") {
+                mark.push_str(" <small>version</small>");
+            }
+            if marked("reported") {
+                mark.push_str(" <small>reported by devices</small>");
+            }
             format!(
                 "<tr><td>{on}</td><td>{}{mark}</td>{remove}</tr>",
                 escape(name)

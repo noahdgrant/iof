@@ -23,6 +23,7 @@ fn minimal() -> Report {
         states: Vec::new(),
         refusal: None,
         key_ids: None,
+        fields: None,
     }
 }
 
@@ -117,4 +118,34 @@ fn each_refusal_carries_its_set_its_reason_and_the_held_set() {
         };
         assert_eq!(decode(&read(name)).unwrap(), expected, "{name}");
     }
+}
+
+#[test]
+fn field_values_are_read_by_name_and_an_empty_map_says_there_are_none() {
+    let with = |fields: &[(&str, &str)]| Report {
+        version: (2, 0),
+        fields: Some(
+            fields
+                .iter()
+                .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                .collect(),
+        ),
+        ..minimal()
+    };
+    assert_eq!(
+        decode(&read("ok-fields.hex")).unwrap(),
+        with(&[("modem", "2.0.0"), ("site", "oslo")])
+    );
+    assert_eq!(decode(&read("ok-fields-none.hex")).unwrap(), with(&[]));
+}
+
+#[test]
+fn a_field_named_twice_is_refused() {
+    // {0: [2, 0], 1: "d", 2: 1, 8: {"a": "x", "a": "y"}}
+    let report = [
+        0xa4, 0x00, 0x82, 0x02, 0x00, 0x01, 0x61, 0x64, 0x02, 0x01, 0x08, 0xa2, 0x61, 0x61, 0x61,
+        0x78, 0x61, 0x61, 0x61, 0x79,
+    ];
+    let error = decode(&report).unwrap_err().to_string();
+    assert_eq!(error, "malformed report: the field \"a\" appears twice");
 }

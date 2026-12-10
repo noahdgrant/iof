@@ -7,14 +7,18 @@ use std::sync::Arc;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
+use base64::Engine;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
 use sqlx::SqlitePool;
 use tower::ServiceExt;
 
+use iof_protocol::flag_set::flag_id;
 use iof_protocol::report::{Declared, Full, Report};
 use iof_protocol::vectors::{self, open_sign1};
 use iof_server::config::SignerConfig;
 use iof_server::roles::{Access, Role};
+use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
 use iof_server::{api, database, keys, sets};
 
@@ -192,16 +196,21 @@ impl Fleet {
         )
     }
 
-    /// Checks `device` in with a full report and returns the names its set lists on.
-    async fn check_in(&self, device: &str) -> Vec<String> {
+    /// The server's signer, holding the shared test key 1.
+    fn signer(&self) -> Signer {
         let key = self.dir.path().join("signing.pem");
         std::fs::copy(vectors::path("keys/key-1-private.pem"), &key).unwrap();
         std::fs::set_permissions(&key, std::fs::Permissions::from_mode(0o600)).unwrap();
-        let signer = Signer::open(&SignerConfig::File {
+        Signer::open(&SignerConfig::File {
             path: key,
             key_id: 1,
         })
-        .unwrap();
+        .unwrap()
+    }
+
+    /// Checks `device` in with a full report and returns the names its set lists on.
+    async fn check_in(&self, device: &str) -> Vec<String> {
+        let signer = self.signer();
         let report = Report {
             version: (1, 0),
             device_id: device.to_owned(),
@@ -218,6 +227,7 @@ impl Fleet {
             states: Vec::new(),
             refusal: None,
             key_ids: Some(vec![1]),
+            fields: None,
         };
         let message = sets::check_in(
             &self.pool,
@@ -1347,5 +1357,349 @@ async fn a_condition_that_does_not_fit_is_refused_and_changes_nothing() {
     assert_eq!(
         fleet.read("/v1/groups").await["groups"][0]["match"],
         json!({"site": "oslo"})
+    );
+}
+
+// Fields a device reports (IOF-260 to IOF-262).
+
+/// A full report of `device` as the connector carries it, protocol version [2, 0], which
+/// declares `new-radio`, with `fields` under key 8.
+fn encoded(device: &str, fields: &[(&str, &str)]) -> Vec<u8> {
+    let mut e = minicbor::Encoder::new(Vec::new());
+    e.map(5).unwrap();
+    e.u8(0)
+        .unwrap()
+        .array(2)
+        .unwrap()
+        .u8(2)
+        .unwrap()
+        .u8(0)
+        .unwrap();
+    e.u8(1).unwrap().str(device).unwrap();
+    e.u8(2).unwrap().u8(1).unwrap();
+    e.u8(4).unwrap().map(3).unwrap();
+    e.u8(0).unwrap().str("1.0.0").unwrap();
+    e.u8(1).unwrap().str("A").unwrap();
+    e.u8(2).unwrap().array(1).unwrap().array(2).unwrap();
+    e.str("new-radio").unwrap().bool(false).unwrap();
+    e.u8(8).unwrap().map(fields.len() as u64).unwrap();
+    for (name, value) in fields {
+        e.str(name).unwrap().str(value).unwrap();
+    }
+    e.into_writer()
+}
+
+impl Fleet {
+    /// Checks `device` in through the connector's route with `report` and the bearer
+    /// `token`, and returns the status and the answer.
+    async fn connector_check_in(
+        &self,
+        device: &str,
+        token: &str,
+        report: &[u8],
+    ) -> (StatusCode, Value) {
+        let signer = self.signer();
+        let router = routes(Arc::new(App::new(self.pool.clone(), signer)), false);
+        let body = json!({"report": BASE64.encode(report)}).to_string();
+        let request = Request::post(format!("/connector/v1/devices/{device}/check-ins"))
+            .header("authorization", format!("Bearer {token}"))
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let response = router.oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn connector(&self) -> String {
+        let body = json!({"name": "lwm2m", "kind": "connector"});
+        let created = self.done(Method::POST, "/v1/keys", body).await;
+        created["key"].as_str().unwrap().to_owned()
+    }
+
+    async fn define_reported(&self, name: &str) {
+        let body = json!({"on": "device", "name": name, "reported": true});
+        self.done(Method::POST, "/v1/fields", body).await;
+    }
+
+    /// Applies a report of `device` at `now`: a full one when `full`, carrying `fields`
+    /// when given.
+    async fn reports(
+        &self,
+        device: &str,
+        sequence: u64,
+        full: bool,
+        fields: Option<&[(&str, &str)]>,
+        now: i64,
+    ) {
+        let report = Report {
+            version: (2, 0),
+            device_id: device.to_owned(),
+            sequence,
+            held_set: None,
+            full: full.then(|| Full {
+                firmware_version: "1.0.0".to_owned(),
+                hardware_revision: "A".to_owned(),
+                declared: vec![Declared {
+                    name: "new-radio".to_owned(),
+                    restart: false,
+                }],
+            }),
+            states: Vec::new(),
+            refusal: None,
+            key_ids: None,
+            fields: fields.map(|fields| {
+                fields
+                    .iter()
+                    .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
+                    .collect()
+            }),
+        };
+        let signer = self.signer();
+        sets::check_in(
+            &self.pool,
+            Some(&signer),
+            "default",
+            device,
+            Some(&report),
+            now,
+        )
+        .await
+        .unwrap();
+    }
+
+    /// The values of `device`, and where each came from; null for none.
+    async fn values_of(&self, device: &str) -> (Value, Value) {
+        let shown = self.read(&format!("/v1/devices/{device}")).await;
+        (shown["fields"].clone(), shown["field_sources"].clone())
+    }
+}
+
+#[tokio::test]
+async fn a_value_a_connector_reports_joins_the_device_to_a_group_and_turns_its_flag_on() {
+    let fleet = Fleet::new().await;
+    fleet.define_reported("channel").await;
+    fleet.matching("beta", json!({"channel": "beta"})).await;
+    fleet.set("groups/beta", "on").await;
+    let connector = fleet.connector().await;
+
+    let report = encoded("d1", &[("channel", "beta")]);
+    let (status, answer) = fleet.connector_check_in("d1", &connector, &report).await;
+    assert_eq!(status, StatusCode::OK);
+    // No flag here is killed, so the set carries `new-radio` only when it lists it on.
+    // A set of protocol version [2, 0] carries a flag as its identifier, a CBOR uint32.
+    let message = BASE64.decode(answer["flag_set"].as_str().unwrap()).unwrap();
+    let (_, payload, _) = open_sign1(&message);
+    let id = flag_id("new-radio").to_be_bytes();
+    assert!(
+        payload
+            .windows(5)
+            .any(|bytes| bytes[0] == 0x1a && bytes[1..] == id)
+    );
+
+    let (fields, sources) = fleet.values_of("d1").await;
+    assert_eq!(fields, json!({"channel": "beta"}));
+    assert_eq!(sources["channel"]["source"], "device");
+    assert!(sources["channel"]["at"].as_i64().unwrap() > NOW);
+    assert_eq!(fleet.members("beta").await, json!(["d1"]));
+    assert_eq!(
+        fleet.resolves("d1").await,
+        ("on".to_owned(), json!("group"))
+    );
+}
+
+#[tokio::test]
+async fn only_a_connector_key_gives_a_report() {
+    let fleet = Fleet::new().await;
+    fleet.define_reported("channel").await;
+    let report = encoded("d1", &[("channel", "beta")]);
+    for (token, status) in [
+        ("", StatusCode::UNAUTHORIZED),
+        ("wrong", StatusCode::UNAUTHORIZED),
+        (fleet.alice.as_str(), StatusCode::FORBIDDEN),
+    ] {
+        let (answered, _) = fleet.connector_check_in("d1", token, &report).await;
+        assert_eq!(answered, status);
+    }
+    assert_eq!(fleet.values_of("d1").await, (Value::Null, Value::Null));
+}
+
+#[tokio::test]
+async fn a_report_sets_only_fields_defined_as_reported_and_only_text_values() {
+    let fleet = Fleet::new().await;
+    for name in ["channel", "empty", "control"] {
+        fleet.define_reported(name).await;
+    }
+    fleet.define("device", "site").await;
+    fleet.device_fields("d1", json!({"site": "oslo"})).await;
+    fleet
+        .reports(
+            "d1",
+            2,
+            true,
+            Some(&[
+                ("channel", "beta"),
+                ("site", "bergen"),
+                ("nobody", "x"),
+                ("empty", ""),
+                ("control", "a\nb"),
+            ]),
+            NOW + 5,
+        )
+        .await;
+    assert_eq!(
+        fleet.values_of("d1").await,
+        (
+            json!({"channel": "beta", "site": "oslo"}),
+            json!({
+                "channel": {"source": "device", "at": NOW + 5},
+                "site": {"source": "operator", "at": NOW},
+            })
+        )
+    );
+}
+
+#[tokio::test]
+async fn an_operator_cannot_set_a_reported_field_and_keeps_its_value_when_replacing() {
+    let fleet = Fleet::new().await;
+    fleet.define_reported("channel").await;
+    fleet.define("device", "site").await;
+    fleet
+        .reports("d1", 2, true, Some(&[("channel", "beta")]), NOW)
+        .await;
+    fleet
+        .answers(
+            Method::PUT,
+            "/v1/devices/d1/fields",
+            json!({"fields": {"channel": "stable"}}),
+            StatusCode::CONFLICT,
+            "the device field \"channel\" is reported by devices, so no operator sets it",
+        )
+        .await;
+    fleet.device_fields("d1", json!({"site": "oslo"})).await;
+    assert_eq!(
+        fleet.values_of("d1").await.0,
+        json!({"channel": "beta", "site": "oslo"})
+    );
+    fleet.device_fields("d1", json!({})).await;
+    assert_eq!(fleet.values_of("d1").await.0, json!({"channel": "beta"}));
+}
+
+#[tokio::test]
+async fn an_operator_value_set_again_keeps_its_time_and_a_changed_one_takes_a_new_one() {
+    let fleet = Fleet::new().await;
+    fleet.define("device", "site").await;
+    fleet.device_fields("d1", json!({"site": "oslo"})).await;
+    // As though it was set before the server's clock reads now.
+    sqlx::query("UPDATE device_fields SET set_at = ?")
+        .bind(NOW - 5)
+        .execute(&fleet.pool)
+        .await
+        .unwrap();
+
+    fleet.device_fields("d1", json!({"site": "oslo"})).await;
+    assert_eq!(fleet.values_of("d1").await.1["site"]["at"], NOW - 5);
+
+    fleet.device_fields("d1", json!({"site": "bergen"})).await;
+    assert_eq!(fleet.values_of("d1").await.1["site"]["at"], NOW);
+}
+
+#[tokio::test]
+async fn a_report_replaces_the_reported_values_and_one_without_them_changes_nothing() {
+    let fleet = Fleet::new().await;
+    fleet.define_reported("channel").await;
+    fleet.define_reported("modem").await;
+    fleet.define("device", "site").await;
+    fleet.device_fields("d1", json!({"site": "oslo"})).await;
+
+    let both: &[(&str, &str)] = &[("channel", "beta"), ("modem", "2.0.0")];
+    fleet.reports("d1", 2, true, Some(both), NOW + 1).await;
+    // A changes-only report with no field values keeps them.
+    fleet.reports("d1", 3, false, None, NOW + 2).await;
+    assert_eq!(
+        fleet.values_of("d1").await.0,
+        json!({"channel": "beta", "modem": "2.0.0", "site": "oslo"})
+    );
+    // One with them replaces them all; a value it repeats keeps its time.
+    fleet
+        .reports("d1", 4, false, Some(&[("channel", "beta")]), NOW + 3)
+        .await;
+    assert_eq!(
+        fleet.values_of("d1").await,
+        (
+            json!({"channel": "beta", "site": "oslo"}),
+            json!({
+                "channel": {"source": "device", "at": NOW + 1},
+                "site": {"source": "operator", "at": NOW},
+            })
+        )
+    );
+    fleet
+        .reports("d1", 5, false, Some(&[("channel", "dev")]), NOW + 4)
+        .await;
+    // An older changes-only report is ignored.
+    fleet
+        .reports("d1", 2, false, Some(&[("channel", "old")]), NOW + 5)
+        .await;
+    let (fields, sources) = fleet.values_of("d1").await;
+    assert_eq!(fields, json!({"channel": "dev", "site": "oslo"}));
+    assert_eq!(sources["channel"]["at"], NOW + 4);
+    fleet.reports("d1", 6, false, Some(&[]), NOW + 6).await;
+    assert_eq!(fleet.values_of("d1").await.0, json!({"site": "oslo"}));
+    // A full report with none says the firmware has set none.
+    fleet
+        .reports("d1", 7, false, Some(&[("channel", "dev")]), NOW + 7)
+        .await;
+    fleet.reports("d1", 8, true, None, NOW + 8).await;
+    assert_eq!(fleet.values_of("d1").await.0, json!({"site": "oslo"}));
+}
+
+#[tokio::test]
+async fn a_reported_version_is_compared_as_a_version() {
+    let fleet = Fleet::new().await;
+    let body = json!({"on": "device", "name": "modem", "reported": true, "version": true});
+    fleet.done(Method::POST, "/v1/fields", body).await;
+    fleet
+        .done(Method::POST, "/v1/groups", json!({"name": "new-modems"}))
+        .await;
+    fleet
+        .done(
+            Method::PUT,
+            "/v1/groups/new-modems/match",
+            json!({"conditions": ["modem>=2.0.0"]}),
+        )
+        .await;
+    fleet
+        .reports("d1", 2, true, Some(&[("modem", "10.0.0")]), NOW)
+        .await;
+    fleet
+        .reports("d2", 2, true, Some(&[("modem", "1.9.0")]), NOW)
+        .await;
+    assert_eq!(fleet.members("new-modems").await, json!(["d1"]));
+}
+
+#[tokio::test]
+async fn a_field_is_defined_as_reported_only_for_devices_and_listed_as_such() {
+    let fleet = Fleet::new().await;
+    fleet
+        .answers(
+            Method::POST,
+            "/v1/fields",
+            json!({"on": "flag", "name": "channel", "reported": true}),
+            StatusCode::BAD_REQUEST,
+            "only a device field is reported by devices",
+        )
+        .await;
+    fleet.define("device", "site").await;
+    fleet.define_reported("channel").await;
+    assert_eq!(
+        fleet.read("/v1/fields").await,
+        json!({"device": ["channel", "site"], "flag": [], "reported": ["channel"]})
     );
 }

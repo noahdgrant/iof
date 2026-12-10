@@ -20,6 +20,7 @@
 #define iof_store_full_report_due JOIN(BUILD_NAME, full_report_due)
 #define iof_store_undeclared_next JOIN(BUILD_NAME, undeclared_next)
 #define iof_store_undeclared_reported JOIN(BUILD_NAME, undeclared_reported)
+#define iof_store_fields_delivered JOIN(BUILD_NAME, fields_delivered)
 #define iof_store_boot JOIN(BUILD_NAME, boot)
 #define iof_store_boot_save JOIN(BUILD_NAME, boot_save)
 

@@ -435,6 +435,7 @@ fn report(sequence: u64, full: bool, states: Vec<State>) -> Report {
         states,
         refusal: None,
         key_ids: None,
+        fields: None,
     }
 }
 

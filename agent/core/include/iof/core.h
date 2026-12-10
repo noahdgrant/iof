@@ -1,4 +1,4 @@
-/* What the transport calls in the agent core (protocol v2, Agent core and transport). */
+/* What the transport calls in the agent core (protocol v2.1, Agent core and transport). */
 #ifndef IOF_CORE_H
 #define IOF_CORE_H
 
@@ -34,18 +34,21 @@ void iof_core_contact(void);
 enum { IOF_ERR_NO_REPORT = -3, IOF_ERR_TOO_SMALL = -4 };
 
 /* Writes the pending report into `buf`, up to `cap` bytes, sets `*len` to its length
- * and `*sequence` to its sequence number (protocol v2, Report). It is a full report on
+ * and `*sequence` to its sequence number (protocol v2.1, Report). It is a full report on
  * first start, after a firmware version change and when a set asked for one, across
  * restarts until one is delivered; otherwise it carries the flags that changed, and
- * either carries the changes to flags the firmware no longer declares. A refusal
+ * either carries the changes to flags the firmware no longer declares. The field values
+ * set with iof_set_fields go whole, in a report taken after they changed and in a full
+ * report. A refusal
  * carries the reason, the key IDs the firmware holds when the reason is the signature,
  * and the refused set's number when its signature was valid, else 0. Each change stays
  * pending, and later ones join it, until a report holding it is delivered, so a second
  * take before delivery gives the same sequence number with every change so far.
  * Returns 0; IOF_ERR_NO_REPORT when nothing is waiting, so the link carries nothing
  * (IOF-19); IOF_ERR_TOO_SMALL when the report does not fit and IOF_ERR_STORE when the
- * store can't be read, both of which change nothing; and IOF_ERR_CONFIG before iof_init
- * succeeds. */
+ * store can't be read, or can't first save that field values other than IoF last took
+ * are leaving, both of which change nothing a report carries; and IOF_ERR_CONFIG before
+ * iof_init succeeds. */
 int iof_core_report_take(uint8_t *buf, size_t cap, size_t *len, uint32_t *sequence);
 
 /* The device server acknowledged the report with this sequence number. What it carried

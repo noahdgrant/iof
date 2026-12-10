@@ -133,6 +133,7 @@ fn full(sequence: u64, held: Option<u64>) -> Report {
         states: Vec::new(),
         refusal: None,
         key_ids: Some(vec![1]),
+        fields: None,
     }
 }
 

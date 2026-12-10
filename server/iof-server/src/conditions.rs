@@ -12,6 +12,11 @@ use serde_json::{Map, Value, json};
 /// field's name holds a `.`.
 pub const FIRMWARE_VERSION: &str = "firmware.version";
 
+/// Whether a field can hold `value`: text that is not empty and has no control character.
+pub fn is_value(value: &str) -> bool {
+    !value.is_empty() && !value.chars().any(char::is_control)
+}
+
 /// The name of the database's collation of semantic versions: see `version_order`.
 pub const COLLATION: &str = "iof_semver";
 

@@ -86,6 +86,10 @@ struct iof_held {
     uint32_t sequence;
     /* Some record of a flag no longer declared awaits its report. */
     bool undeclared;
+    /* The mark of the field values IoF last took, as iof_store_fields_delivered saved
+     * it: 0 if never saved, and 1, which no values have, when it can't be told, as
+     * when it is damaged. */
+    uint32_t fields;
     /* Powered-on seconds without server contact, as last saved: 0 if never saved, and
      * after a start that fails or finds the counter damaged. */
     uint32_t contact_s;
@@ -144,6 +148,10 @@ enum iof_store_result iof_store_full_report_due(void);
  * it also saves the running firmware version as reported, so that the next start
  * finds no full report due. */
 enum iof_store_result iof_store_report_delivered(uint32_t next_sequence, bool full);
+
+/* A delivered report carried field values, or was full with none: saves their mark,
+ * which the next start gives in iof_held.fields. */
+enum iof_store_result iof_store_fields_delivered(uint32_t mark);
 
 /* The record of a flag no longer declared that awaits its report. `name` points into
  * the store's buffer and holds until the next store call. */

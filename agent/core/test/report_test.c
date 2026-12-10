@@ -885,6 +885,283 @@ static void test_init_needs_the_hardware_revision(void)
     iof_linux_free(port);
 }
 
+/* The field values the firmware sets are reported by name when they change, and in every
+ * full report that has any (IOF-260). The same values again send nothing (IOF-19). */
+static void test_field_values_are_reported_when_they_change(const char *dir)
+{
+    static const struct iof_field two[] = {{"site", "oslo"}, {"modem", "2.0.0"}};
+    static const struct iof_field swapped[] = {{"modem", "2.0.0"}, {"site", "oslo"}};
+    new_device();
+    deliver_first_report();
+    CHECK(iof_set_fields(two, 2) == 0);
+    CHECK(ready_once());
+    CHECK(load_vector(dir, "ok-fields"));
+    CHECK(took(1));
+    iof_core_report_delivered(1);
+    CHECK(nothing_to_take());
+    CHECK(iof_set_fields(swapped, 2) == 0);
+    CHECK(not_ready());
+    CHECK(nothing_to_take());
+
+    /* After a restart, nothing is said until the firmware sets them, and the same
+     * values again are not sent. */
+    restart("1.0");
+    CHECK(nothing_to_take());
+    CHECK(iof_set_fields(two, 2) == 0);
+    CHECK(not_ready());
+    CHECK(nothing_to_take());
+
+    CHECK(iof_set_fields(NULL, 0) == 0);
+    CHECK(ready_once());
+    report_head(4, 2);
+    w("08 a0");
+    CHECK(took(2));
+    iof_core_report_delivered(2);
+    CHECK(nothing_to_take());
+    iof_linux_free(port);
+}
+
+static void test_a_full_report_carries_the_field_values(void)
+{
+    static const struct iof_field site[] = {{"site", "oslo"}};
+    new_device();
+    deliver_first_report();
+    CHECK(iof_set_fields(site, 1) == 0);
+    iof_core_report_delivered(1); /* nothing was taken */
+    CHECK(receive_set(7, NULL, 0, true) == 0);
+    report_head(8, 1);
+    w("03 07");
+    full_part("1.0");
+    w("05 82");
+    state("new-filter", 0);
+    state("new-modem", 0);
+    w("07 81 01 08 a1");
+    wt("site");
+    wt("oslo");
+    CHECK(took(1));
+    iof_core_report_delivered(1);
+    CHECK(nothing_to_take());
+    iof_linux_free(port);
+}
+
+/* A full report taken before the firmware set its values says it has none, so they
+ * are reported again once set. */
+static void test_values_a_full_report_left_out_are_sent_again(void)
+{
+    static const struct iof_field site[] = {{"site", "oslo"}};
+    new_device();
+    deliver_first_report();
+    CHECK(iof_set_fields(site, 1) == 0);
+    uint8_t got[512];
+    size_t len;
+    uint32_t seq;
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    iof_core_report_delivered(seq);
+    restart("1.1");
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    iof_core_report_delivered(seq);
+    ready_calls = 0;
+    CHECK(iof_set_fields(site, 1) == 0);
+    CHECK(ready_once());
+    report_head(4, 3);
+    w("08 a1");
+    wt("site");
+    wt("oslo");
+    CHECK(took(3));
+    iof_linux_free(port);
+}
+
+/* A value changed after the report was taken stays pending, even one changed back to
+ * what was last delivered; and when two takes of one report held different values, the
+ * values are sent again, after a restart too. */
+static void test_a_value_changed_after_the_take_stays_pending(void)
+{
+    static const struct iof_field a[] = {{"site", "a"}};
+    static const struct iof_field b[] = {{"site", "b"}};
+    uint8_t got[512];
+    size_t len;
+    uint32_t seq;
+    new_device();
+    deliver_first_report();
+    CHECK(iof_set_fields(a, 1) == 0);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    iof_core_report_delivered(1);
+    CHECK(iof_set_fields(b, 1) == 0);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    CHECK(iof_set_fields(a, 1) == 0);
+    iof_core_report_delivered(2); /* the server now has b */
+    report_head(4, 3);
+    w("08 a1");
+    wt("site");
+    wt("a");
+    CHECK(took(3));
+    CHECK(iof_set_fields(b, 1) == 0);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    iof_core_report_delivered(3); /* which of a and b arrived can't be told */
+    restart("1.0");
+    CHECK(iof_set_fields(b, 1) == 0);
+    report_head(4, 4);
+    w("08 a1");
+    wt("site");
+    wt("b");
+    CHECK(took(4));
+    iof_linux_free(port);
+}
+
+/* A delivery whose values can't be saved as reported sends them again. */
+static void test_field_values_that_cannot_be_saved_are_sent_again(void)
+{
+    static const struct iof_field site[] = {{"site", "a"}};
+    uint8_t got[512];
+    size_t len;
+    uint32_t seq;
+    new_device();
+    deliver_first_report();
+    CHECK(iof_set_fields(site, 1) == 0);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    iof_linux_cut_power_at_write(port, 1, false);
+    iof_core_report_delivered(1);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    iof_linux_free(port);
+}
+
+/* A report taken without the values, then taken again with them before the delivery,
+ * may arrive as it first was, so the values are sent again. */
+static void test_values_a_retake_added_are_sent_again(void)
+{
+    static const struct iof_field b[] = {{"site", "b"}};
+    uint8_t got[512];
+    size_t len;
+    uint32_t seq;
+    new_device();
+    deliver_first_report();
+    CHECK(receive_set(7, filter, 1, false) == 0);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    CHECK(iof_set_fields(b, 1) == 0);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    iof_core_report_delivered(1); /* which take arrived can't be told */
+    report_head(5, 2);
+    w("03 07 08 a1");
+    wt("site");
+    wt("b");
+    CHECK(took(2));
+    iof_linux_free(port);
+}
+
+/* IoF may have taken values sent before a restart that no delivery acknowledged, so the
+ * values it took before them are sent again. */
+static void test_values_sent_before_a_restart_are_not_taken_as_undelivered(void)
+{
+    static const struct iof_field a[] = {{"site", "a"}};
+    static const struct iof_field b[] = {{"site", "b"}};
+    uint8_t got[512];
+    size_t len;
+    uint32_t seq;
+    new_device();
+    deliver_first_report();
+    CHECK(iof_set_fields(a, 1) == 0);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    iof_core_report_delivered(seq);
+    CHECK(iof_set_fields(b, 1) == 0);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    restart("1.0");
+    CHECK(iof_set_fields(a, 1) == 0);
+    CHECK(ready_once());
+    report_head(4, 2);
+    w("08 a1");
+    wt("site");
+    wt("a");
+    CHECK(took(2));
+    iof_linux_free(port);
+}
+
+/* A report whose values can't first be saved as unacknowledged is not given out. */
+static void test_values_are_not_sent_unless_that_is_saved(void)
+{
+    static const struct iof_field site[] = {{"site", "a"}};
+    uint8_t got[512];
+    size_t len;
+    uint32_t seq;
+    new_device();
+    deliver_first_report();
+    CHECK(iof_set_fields(site, 1) == 0);
+    iof_linux_cut_power_at_write(port, 1, false);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == IOF_ERR_STORE);
+    iof_core_report_delivered(1); /* nothing was taken */
+    restart("1.0");
+    CHECK(iof_set_fields(site, 1) == 0);
+    report_head(4, 1);
+    w("08 a1");
+    wt("site");
+    wt("a");
+    CHECK(took(1));
+    iof_linux_free(port);
+}
+
+/* The writes and deletes of the store since the count was cleared. */
+static unsigned writes;
+static struct iof_platform counted;
+
+static int count_write(void *ctx, uint32_t id, const void *data, size_t len)
+{
+    writes++;
+    return counted.store_write(ctx, id, data, len);
+}
+
+static int count_delete(void *ctx, uint32_t id)
+{
+    writes++;
+    return counted.store_delete(ctx, id);
+}
+
+/* The writes of a take and a delivery of a full report with changed field values and one
+ * flag record, within what docs/bare-metal.md allows: 1, and 3 with 2 for the record. */
+static void test_the_writes_of_a_report_with_field_values(void)
+{
+    static const struct iof_field site[] = {{"site", "a"}};
+    uint8_t got[512];
+    size_t len;
+    uint32_t seq;
+    new_device();
+    deliver_first_report();
+    counted = platform;
+    platform.store_write = count_write;
+    platform.store_delete = count_delete;
+    restart("1.0");
+    CHECK(receive_set(7, filter, 1, true) == 0);
+    CHECK(iof_set_fields(site, 1) == 0);
+    writes = 0;
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    CHECK(writes == 1);
+    writes = 0;
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    CHECK(writes == 0);
+    iof_core_report_delivered(seq);
+    /* The field values' mark, the sequence number, the version and the flag record. */
+    CHECK(writes == 4);
+    iof_linux_free(port);
+}
+
+static void test_set_fields_refuses_what_it_cannot_report(void)
+{
+    static const struct iof_field twice[] = {{"site", "a"}, {"site", "b"}};
+    static const struct iof_field no_name[] = {{NULL, "a"}};
+    static const struct iof_field no_value[] = {{"site", NULL}};
+    new_device();
+    deliver_first_report();
+    CHECK(iof_set_fields(twice, 2) == IOF_ERR_CONFIG);
+    CHECK(iof_set_fields(no_name, 1) == IOF_ERR_CONFIG);
+    CHECK(iof_set_fields(no_value, 1) == IOF_ERR_CONFIG);
+    CHECK(iof_set_fields(NULL, 1) == IOF_ERR_CONFIG);
+    CHECK(not_ready());
+    CHECK(nothing_to_take());
+    iof_linux_power_on(port);
+    struct iof_config config = {&platform, "d", "1.0", NULL, &key_1, 1};
+    CHECK(iof_init(&config) == IOF_ERR_CONFIG);
+    CHECK(iof_set_fields(NULL, 0) == IOF_ERR_CONFIG);
+    iof_linux_free(port);
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 2) {
@@ -913,5 +1190,15 @@ int main(int argc, char **argv)
     test_take_fails_without_changing_anything();
     test_no_report_without_a_change();
     test_init_needs_the_hardware_revision();
+    test_field_values_are_reported_when_they_change(argv[1]);
+    test_a_full_report_carries_the_field_values();
+    test_values_a_full_report_left_out_are_sent_again();
+    test_a_value_changed_after_the_take_stays_pending();
+    test_field_values_that_cannot_be_saved_are_sent_again();
+    test_values_a_retake_added_are_sent_again();
+    test_values_sent_before_a_restart_are_not_taken_as_undelivered();
+    test_values_are_not_sent_unless_that_is_saved();
+    test_the_writes_of_a_report_with_field_values();
+    test_set_fields_refuses_what_it_cannot_report();
     return failures != 0;
 }

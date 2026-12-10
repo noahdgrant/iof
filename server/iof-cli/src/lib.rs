@@ -254,7 +254,7 @@ pub enum FieldVerb {
     List,
     /// Define a field of devices or of flags, as a project's admin
     #[command(
-        after_help = "Example:\n  iof field new device site\n  iof field new device modem --as-version"
+        after_help = "Example:\n  iof field new device site\n  iof field new device modem --as-version\n  iof field new device channel --reported"
     )]
     New {
         on: FieldOn,
@@ -262,6 +262,9 @@ pub enum FieldVerb {
         /// The device field holds a semantic version, which conditions may compare
         #[arg(long)]
         as_version: bool,
+        /// Devices report the device field, and no operator sets it
+        #[arg(long)]
+        reported: bool,
     },
     /// Remove a field and its values, as a project's admin. One a group's match uses stays
     #[command(after_help = "Example:\n  iof field remove device site --yes")]
@@ -1195,6 +1198,18 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 on,
                 name,
                 as_version,
+                reported,
+            } if *reported => match on {
+                FieldOn::Device => printed(client.create_reported_field(name, *as_version).await?),
+                FieldOn::Flag => Err(Error::CannotRun(
+                    "only a device field is reported by devices".to_owned(),
+                )),
+            },
+            FieldVerb::New {
+                on,
+                name,
+                as_version,
+                reported: _,
             } => match (on, as_version) {
                 (FieldOn::Device, true) => printed(client.create_version_field(name).await?),
                 (FieldOn::Flag, true) => Err(Error::CannotRun(

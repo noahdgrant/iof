@@ -71,6 +71,7 @@ mod tests {
                     states: Vec::new(),
                     refusal: None,
                     key_ids: Some(vec![key_id]),
+                    fields: None,
                 }
             );
             let result = validate("report", &bytes);

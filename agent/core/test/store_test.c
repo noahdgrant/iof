@@ -844,6 +844,7 @@ static void test_refuses_what_it_cannot_store(void)
     CHECK(iof_store_save_set((const uint8_t *)"x", 1, 1) == IOF_STORE_ERR_CONFIG);
     CHECK(iof_store_flag_write(0, &confirmed) == IOF_STORE_ERR_CONFIG);
     CHECK(iof_store_report_delivered(1, true) == IOF_STORE_ERR_CONFIG);
+    CHECK(iof_store_fields_delivered(7) == IOF_STORE_ERR_CONFIG);
     CHECK(iof_store_full_report_due() == IOF_STORE_ERR_CONFIG);
     size_t k = 0;
     struct iof_undeclared u;
@@ -942,6 +943,29 @@ static void test_revert_numbers(void)
     CHECK(iof_store_next_revert(&n) == IOF_STORE_ERR_IO);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_ERR_IO);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_ERR_CONFIG);
+    iof_linux_free(d.port);
+}
+
+/* The mark of the field values delivered is given at the next start: 0 when none was
+ * saved, and 1 when it is damaged, which clears nothing. */
+static void test_fields_mark(void)
+{
+    struct device d;
+    struct iof_held held;
+    struct iof_flag_record records[1];
+    device_new(&d, 128);
+    CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
+    CHECK(held.fields == 0);
+    CHECK(iof_store_fields_delivered(4000000000u) == IOF_STORE_OK);
+    iof_linux_power_on(d.port);
+    CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
+    CHECK(held.fields == 4000000000u);
+    iof_linux_power_on(d.port);
+    damage(&d, 0x0007, 0x0007, FLIP_BYTE);
+    CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
+    CHECK(held.fields == 1);
+    iof_linux_cut_power_at_write(d.port, 1, false);
+    CHECK(iof_store_fields_delivered(7) == IOF_STORE_ERR_IO);
     iof_linux_free(d.port);
 }
 
@@ -1169,6 +1193,7 @@ int main(void)
     test_revert_numbers();
     test_contact_seconds();
     test_report_sequence_and_version();
+    test_fields_mark();
     test_boot_record();
     test_read_marks_in_flag_records();
     return failures != 0;

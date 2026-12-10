@@ -60,7 +60,7 @@ agent.start()?;
 if iof_agent::is_on(iof_agent::flags::NEW_FILTER) { /* the new behaviour */ }
 ```
 
-On an error every flag stays off. Call `iof_agent::tick()` at intervals, and let your transport call `receive`, `contact`, `take_report` and `report_delivered`.
+On an error every flag stays off. Call `iof_agent::tick()` at intervals, and let your transport call `receive`, `contact`, `take_report` and `report_delivered`. To report facts about the device, call `iof_agent::set_fields` after each start with the values of the [fields devices report](../../design/fields/v3.md).
 
 ## Run the example
 

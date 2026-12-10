@@ -21,14 +21,17 @@ fn minimal() -> Report {
         states: Vec::new(),
         refusal: None,
         key_ids: None,
+        fields: None,
     }
 }
 
 #[test]
 fn maps_arrays_and_text_of_indefinite_length_are_read() {
-    // {_ 0: [1, 0], 1: (_ "d"), 2: 1, 5: [_ {0: "a", 1: 3, 2: true, 3: 2, 4: 5}] }
+    // {_ 0: [1, 0], 1: (_ "d"), 2: 1, 5: [_ {0: "a", 1: 3, 2: true, 3: 2, 4: 5}],
+    //    8: {_ "s": (_ "o")} }
     let report = decode(&bytes(
-        "bf 00 82 01 00 01 7f 61 64 ff 02 01 05 9f a5 00 61 61 01 03 02 f5 03 02 04 05 ff ff",
+        "bf 00 82 01 00 01 7f 61 64 ff 02 01 05 9f a5 00 61 61 01 03 02 f5 03 02 04 05 ff \
+         08 bf 61 73 7f 61 6f ff ff ff",
     ))
     .unwrap();
     let expected = Report {
@@ -39,6 +42,7 @@ fn maps_arrays_and_text_of_indefinite_length_are_read() {
             revert_reason: Some(RevertReason::Failure),
             revert_number: Some(5),
         }],
+        fields: Some([("s".to_owned(), "o".to_owned())].into()),
         ..minimal()
     };
     assert_eq!(report, expected);

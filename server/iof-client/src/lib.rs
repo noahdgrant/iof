@@ -2,7 +2,7 @@
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
 //! roles and teams (`design/roles/v1.6.md`), webhooks (`design/webhooks/v1.md`), decision
 //! hooks (`design/decision-hooks/v1.1.md`), custom fields and the groups they define
-//! (`design/fields/v1.md`), and the change log. Each method is one route of the API, as
+//! (`design/fields/v3.md`), and the change log. Each method is one route of the API, as
 //! "Operator API" in `design/server/v1.9.md` lists them, and answers with that route's
 //! answer or the API's error as a Rust type. The `iof` command makes every call through it
 //! (IOF-44).
@@ -236,6 +236,9 @@ pub struct FieldDefinitions {
     /// The device fields marked as versions.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub versions: Vec<String>,
+    /// The device fields devices report, which no operator sets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reported: Vec<String>,
 }
 
 /// A field, as defined.
@@ -247,6 +250,19 @@ pub struct Field {
     /// The field holds a version, so conditions may compare it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub version: bool,
+    /// Devices report its values, and no operator sets them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reported: bool,
+}
+
+/// Where a device's value of a field came from, and when.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FieldSource {
+    /// `operator` or `device`.
+    pub source: String,
+    /// Unix milliseconds. None for a value set before IoF kept the time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
 }
 
 /// What an owner of a flag or a member of a team is. A team's members are keys and people;
@@ -569,6 +585,9 @@ pub struct Device {
     /// The device's custom field values.
     #[serde(default, skip_serializing_if = "Fields::is_empty")]
     pub fields: Fields,
+    /// Where each of those values came from, by field name.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub field_sources: std::collections::BTreeMap<String, FieldSource>,
 }
 
 /// The last flag set the device refused.
@@ -1162,6 +1181,14 @@ impl Client {
     /// project's admin.
     pub async fn create_version_field(&self, name: &str) -> Result<Field, Error> {
         let body = json!({"on": FieldTarget::Device, "name": name, "version": true});
+        self.answer(Method::POST, &["fields"], Some(body)).await
+    }
+
+    /// Defines a device field that devices report and no operator sets, as a project's
+    /// admin. With `version`, conditions may compare it.
+    pub async fn create_reported_field(&self, name: &str, version: bool) -> Result<Field, Error> {
+        let body = json!({"on": FieldTarget::Device, "name": name, "version": version,
+                          "reported": true});
         self.answer(Method::POST, &["fields"], Some(body)).await
     }
 
