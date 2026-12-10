@@ -58,12 +58,12 @@ flowchart LR
 |---|---|
 | Bare metal, with no operating system | [Guide](docs/bare-metal.md) and [sample](samples/baremetal/serial/README.md) |
 | ESP-IDF | [Sample](samples/esp-idf/serial/README.md) |
+| Embassy, in Rust | [Rust guide](agent/rust/README.md) and [sample](samples/embassy/serial/README.md) |
 | FreeRTOS | [Sample](samples/freertos/serial/README.md) |
 | Linux | [Sample](samples/linux/serial/README.md), which needs no hardware |
 | NuttX | [Sample](samples/nuttx/serial/README.md) |
-| Rust | [Guide](agent/rust/README.md) and [Embassy example](agent/rust/examples/stm32l476-disco/README.md) |
 | ThreadX | [Sample](samples/threadx/serial/README.md) |
-| Zephyr | [Guide](docs/zephyr.md) |
+| Zephyr | [Guide](docs/zephyr.md) and [sample](samples/zephyr/lwm2m) |
 
 <!-- sorted:end -->
 
@@ -106,7 +106,7 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
   - [MCP server](design/mcp/v1.md): the operator API as tools for AI agents.
   - [Custom fields](design/fields/v1.md): labels on devices and flags, and groups defined by them.
   - [Rust client](design/rust/v1.md): the crate for the operator API, which `iof` uses.
-  - [Rust bindings](design/rust/v1.1.md): how Rust firmware uses the C agent core.
+  - [Rust bindings](design/rust/v1.1.md): how Rust firmware uses the C agent core, and [where its sample lives](design/rust/v1.3.md).
   - [BLE](design/ble/v1.1.md): reaching devices with no IP through a gateway.
   - [MQTT](design/mqtt/v1.md): the agent's MQTT transport and its connector.
   - [Platforms](design/platforms/v1.3.md): the chip struct and the bare metal, FreeRTOS and ThreadX layers.

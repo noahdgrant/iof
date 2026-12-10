@@ -725,7 +725,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "iof-agent-example-stm32l476-disco-crash"
+name = "iof-agent-sys"
+version = "0.2.0"
+dependencies = [
+ "cc",
+]
+
+[[package]]
+name = "iof-board-crash-embassy"
 version = "0.2.0"
 dependencies = [
  "cortex-m",
@@ -744,13 +751,6 @@ dependencies = [
  "sequential-storage",
  "sha2",
  "static_cell",
-]
-
-[[package]]
-name = "iof-agent-sys"
-version = "0.2.0"
-dependencies = [
- "cc",
 ]
 
 [[package]]

@@ -9,7 +9,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
 # repo: writes into $work/repo a repository whose v1 defines IOF-1 and whose approved v2,
-# which the README links, defines IOF-2.
+# which the README links, defines IOF-2, and whose platform table has one row.
 repo() {
   rm -rf "$work/repo"
   mkdir -p "$work/repo/requirements/iof" "$work/repo/design/x"
@@ -19,6 +19,15 @@ repo() {
     >"$work/repo/requirements/iof/v2.md"
   printf '# Design\n\nAnswers IOF-1.\n' >"$work/repo/design/x/v1.md"
   printf '# R\n\n[Requirements](requirements/iof/v2.md)\n' >"$work/repo/README.md"
+  mkdir -p "$work/repo/samples/linux/serial"
+  platforms '| Linux | [Sample](samples/linux/serial) |'
+}
+
+# platforms <row>...: gives the README a platform table of those rows, then text after it.
+platforms() {
+  sed -i '/^| Platform /,$d' "$work/repo/README.md"
+  printf '%s\n' '| Platform | Start here |' '|---|---|' "$@" '' 'After the table.' \
+    >>"$work/repo/README.md"
 }
 
 # check <case> <want pass|fail> <text the output must contain>
@@ -63,6 +72,28 @@ mkdir -p "$work/repo/design/rust"
 printf '| Status | Approved |\n' >"$work/repo/design/rust/v1.md"
 printf '| Status | Approved |\n' >"$work/repo/design/rust/v1.1.md"
 check 'an approved version that only adds to another' pass 'documents agree: 2 requirements, 6 documents'
+
+repo
+platforms '| Linux | [Sample](samples/linux/serial) |' '| Zephyr | [Guide](requirements/iof/v2.md) |'
+check 'a platform with no sample' fail 'README.md: the platform table row Zephyr links no sample under samples/'
+
+repo
+mkdir -p "$work/repo/samples/zephyr"
+platforms '| Zephyr | [Samples](samples/zephyr) |'
+check 'a link to a folder of samples, not to one' fail 'README.md: the platform table row Zephyr links no sample under samples/'
+
+repo
+printf 'x\n' >"$work/repo/samples/linux/serial/README.md"
+platforms '| Linux | [Guide](requirements/iof/v2.md) and [sample](samples/linux/serial/README.md) |'
+check 'a sample linked by its README, beside a guide' pass 'documents agree'
+
+repo
+platforms
+check 'a platform table with no rows' fail 'README.md: no platform table'
+
+repo
+printf '# R\n\n[Requirements](requirements/iof/v2.md)\n' >"$work/repo/README.md"
+check 'no platform table' fail 'README.md: no platform table'
 
 python3 scripts/check-docs.py >"$work/out" 2>&1 || { echo 'the repository:'; cat "$work/out"; failures=$((failures + 1)); }
 

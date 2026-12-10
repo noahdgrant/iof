@@ -1,8 +1,8 @@
-# Embassy example: an LED turned on from IoF
+# Embassy sample: an LED turned on from IoF
 
 A Rust firmware on Embassy for the STM32L476 Discovery kit that checks in with IoF over a serial link and lights the green LED (LD5) while the flag `new-led` is on (IOF-146, IOF-156). Copy it as the start of your own firmware.
 
-The board talks over its ST-Link's USB serial port (USART2) to the [serial example connector](../../../../connectors/serial-example/README.md), which talks to `iof-server`. The firmware uses the [Rust bindings](../../README.md) and the [Rust serial transport](../../serial-link/src/lib.rs).
+The board talks over its ST-Link's USB serial port (USART2) to the [serial example connector](../../../connectors/serial-example/README.md), which talks to `iof-server`. The firmware uses the [Rust bindings](../../../agent/rust/README.md) and the [Rust serial transport](../../../agent/rust/serial-link/src/lib.rs).
 
 ## What you need
 
@@ -10,7 +10,7 @@ The board talks over its ST-Link's USB serial port (USART2) to the [serial examp
 - On that machine: `git`, Rust through [`rustup`](https://rustup.rs), `arm-none-eabi-gcc` with newlib, `openocd` (or [`probe-rs`](https://probe.rs)), `openssl` and `python3`.
 - The network, the first time: `cargo` downloads the toolchain and the crates.
 
-The steps run everything on one machine, and the server serves plain HTTP on `127.0.0.1`. That is for this trial only: the [install guide](../../../../docs/install.md) sets up a server for real devices.
+The steps run everything on one machine, and the server serves plain HTTP on `127.0.0.1`. That is for this trial only: the [install guide](../../../docs/install.md) sets up a server for real devices.
 
 ## 1. Build IoF
 
@@ -69,14 +69,14 @@ The last command prints the connector's key, once. Keep it for step 4.
 `IOF_OPERATOR_KEY` names the public key the firmware accepts flag sets from. The build stops without it.
 
 ```sh
-(cd agent/rust/examples/stm32l476-disco &&
+(cd samples/embassy/serial &&
   rustup target add thumbv7em-none-eabihf &&
   IOF_OPERATOR_KEY="$demo/operator-key.bin" cargo build --release --locked)
 openocd -f board/stm32l4discovery.cfg \
-  -c "program agent/rust/examples/stm32l476-disco/target/thumbv7em-none-eabihf/release/iof-agent-example-stm32l476-disco verify reset exit"
+  -c "program samples/embassy/serial/target/thumbv7em-none-eabihf/release/iof-sample-embassy-serial verify reset exit"
 ```
 
-With `probe-rs`, `cargo run --release` in the example's folder, with `IOF_OPERATOR_KEY` set, builds, flashes and stays attached.
+With `probe-rs`, `cargo run --release` in the sample's folder, with `IOF_OPERATOR_KEY` set, builds, flashes and stays attached.
 
 The agent keeps its state in the last 64 KB of the chip's flash, from `0x080F0000`. A board that ran another IoF firmware there starts clean after `openocd -f board/stm32l4discovery.cfg -c 'init; reset halt; stm32l4x mass_erase 0; shutdown'`, which erases all of the flash; flash again afterwards.
 
@@ -121,6 +121,6 @@ Stop the connector and the server with `kill %2 %1`.
 | [`src/main.rs`](src/main.rs) | The behaviour behind each flag, and when it is confirmed; the firmware version, hardware revision, device ID and key ID; the check-in period, ACK timeout, report retry and largest report; the clock, pins and watchdog |
 | [`src/platform.rs`](src/platform.rs) | Storage, retained memory, reset cause and the signature check, for your chip |
 | [`memory.x`](memory.x) | Your chip's memory, less what the store takes |
-| [`serial-link`](../../serial-link/src/lib.rs) | The transport over the serial link. For another link, write one that calls the core as it does ([custom protocol guide](../../../../docs/custom-protocol.md)) |
+| [`serial-link`](../../../agent/rust/serial-link/src/lib.rs) | The transport over the serial link. For another link, write one that calls the core as it does ([custom protocol guide](../../../docs/custom-protocol.md)) |
 
-The checks build this example on every change, and `scripts/test-board-embassy.sh` runs it on the board of the [hardware tests](../../../../docs/hardware-tests.md).
+The checks build this sample on every change, and `scripts/test-board-embassy.sh` runs it on the board of the [hardware tests](../../../docs/hardware-tests.md).

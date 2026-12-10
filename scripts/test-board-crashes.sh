@@ -33,7 +33,7 @@
 # (IOF-148, design: platforms v1.3), with the application in
 # agent/ports/baremetal/examples/stm32l476. A last form, "rust",
 # runs the Rust bindings' Embassy firmware of the same test
-# (agent/rust/examples/stm32l476-disco-crash, design/rust/v1.1.md), with read marks in
+# (tests/board-crash-embassy, design/rust/v1.1.md), with read marks in
 # retained memory; it needs cargo and arm-none-eabi-gcc.
 #
 # The Zephyr forms need ZEPHYR_BASE (a Zephyr 4.3 workspace, see
@@ -101,14 +101,14 @@ fail() { echo "test-board-crashes: $1" >&2; exit 1; }
 . scripts/end-to-end-lib.sh
 
 # The application in each form, copied to a new folder on the Pi.
-rust_crash=agent/rust/examples/stm32l476-disco-crash
+rust_crash=tests/board-crash-embassy
 for form in "${forms[@]}"; do
   mkdir -p "$out/images/$form"
   if [ "$form" = rust ]; then
     (cd "$rust_crash" && cargo build --release --locked --target-dir "$out/build-rust") \
       >"$out/build-$form.log" 2>&1 ||
       { cat "$out/build-$form.log"; fail "the Rust application did not build"; }
-    cp "$out/build-rust/thumbv7em-none-eabihf/release/iof-agent-example-stm32l476-disco-crash" \
+    cp "$out/build-rust/thumbv7em-none-eabihf/release/iof-board-crash-embassy" \
       "$out/images/$form/image.elf"
     continue
   fi

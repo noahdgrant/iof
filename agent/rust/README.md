@@ -1,6 +1,6 @@
 # The IoF agent in Rust firmware
 
-Two `no_std` crates let a Rust firmware use the C agent core, as [the Rust bindings design](../../design/rust/v1.1.md) describes: `iof-agent-sys` builds the core with your target's C compiler and declares its functions, and `iof-agent` is the safe API you use. The [Embassy example](examples/stm32l476-disco/README.md) runs it on the STM32L476 Discovery kit and checks in with IoF over a serial link, with the transport in [`serial-link`](serial-link/src/lib.rs).
+Two `no_std` crates let a Rust firmware use the C agent core, as [the Rust bindings design](../../design/rust/v1.1.md) describes: `iof-agent-sys` builds the core with your target's C compiler and declares its functions, and `iof-agent` is the safe API you use. The [Embassy sample](../../samples/embassy/serial/README.md) runs it on the STM32L476 Discovery kit and checks in with IoF over a serial link, with the transport in [`serial-link`](serial-link/src/lib.rs).
 
 Add the safe API from [crates.io](https://crates.io/crates/iof-agent), which brings `iof-agent-sys` with it.
 
@@ -64,7 +64,7 @@ On an error every flag stays off. Call `iof_agent::tick()` at intervals, and let
 
 ## Run the example
 
-[Its README](examples/stm32l476-disco/README.md) goes from nothing to an LED that `iof` turns on.
+[Its README](../../samples/embassy/serial/README.md) goes from nothing to an LED that `iof` turns on.
 
 ## When a core header changes
 
@@ -78,4 +78,4 @@ The serial transport's bindings to the C framing's header are checked the same w
 
 ## Crash and power-cut tests on the board
 
-[`examples/stm32l476-disco-crash`](examples/stm32l476-disco-crash) is the example's platform with a test firmware on top: it takes a signed flag set, then ends its boot as the board's console tells it to. `scripts/test-board-crashes.sh <pi> rust` runs the crash and power-cut cases on the kit through the Raspberry Pi ([hardware tests guide](../../docs/hardware-tests.md)).
+[`tests/board-crash-embassy`](../../tests/board-crash-embassy) is the sample's platform with a test firmware on top: it takes a signed flag set, then ends its boot as the board's console tells it to. `scripts/test-board-crashes.sh <pi> rust` runs the crash and power-cut cases on the kit through the Raspberry Pi ([hardware tests guide](../../docs/hardware-tests.md)).

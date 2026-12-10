@@ -1,5 +1,5 @@
 //! The agent's platform on the STM32L476 Discovery kit, filled in in Rust
-//! (design/rust/v1.1.md, Embassy example).
+//! (design/rust/v1.1.md, Embassy sample).
 
 use core::cell::{RefCell, UnsafeCell};
 use core::mem::MaybeUninit;

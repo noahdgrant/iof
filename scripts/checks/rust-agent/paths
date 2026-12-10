@@ -11,3 +11,4 @@
 ^scripts/test-rust-agent-package\.sh$
 ^server/deny\.toml$
 ^server/rust-toolchain\.toml$
+^tests/board-crash-embassy/

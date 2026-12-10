@@ -1,5 +1,5 @@
 //! The agent's crash and power-cut test firmware, in Rust on Embassy, for the board of the
-//! hardware tests (IOF-25, IOF-26, IOF-27; design/rust/v1.1.md, Embassy example). It is
+//! hardware tests (IOF-25, IOF-26, IOF-27; design/rust/v1.1.md, Embassy sample; design/rust/v1.3.md). It is
 //! tests/board-crash in Rust, and scripts/test-board-crashes.sh drives it through the
 //! same console and the same lines, so one script tests both.
 //!
@@ -19,9 +19,9 @@
 #![no_std]
 #![no_main]
 
-// The platform is the example's, filled in in Rust: its store, retained memory, reset
+// The platform is the sample's, filled in in Rust: its store, retained memory, reset
 // cause and signature check.
-#[path = "../../stm32l476-disco/src/platform.rs"]
+#[path = "../../../samples/embassy/serial/src/platform.rs"]
 mod platform;
 
 use core::fmt::{self, Write as _};

@@ -5,7 +5,7 @@ The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery
 <!-- sorted:start -->
 - [Board test](#3-run-the-board-test), the end-to-end happy path over LwM2M: [`scripts/test-board.sh`](../scripts/test-board.sh)
 - [Crash tests](#5-run-the-crash-tests), crashes and power cuts on Zephyr, FreeRTOS, ThreadX, no operating system and Rust: [`scripts/test-board-crashes.sh`](../scripts/test-board-crashes.sh)
-- [Embassy example](#run-the-embassy-example), flags over the serial link light an LED: [`scripts/test-board-embassy.sh`](../scripts/test-board-embassy.sh)
+- [Embassy sample](#run-the-embassy-sample), flags over the serial link light an LED: [`scripts/test-board-embassy.sh`](../scripts/test-board-embassy.sh)
 - [FreeRTOS sample](#run-the-freertos-sample), flags over the serial link light an LED: [`scripts/test-board-freertos.sh`](../scripts/test-board-freertos.sh)
 - [Linux crash tests](#run-the-linux-crash-tests), on the Pi itself: [`scripts/test-board-linux.sh`](../scripts/test-board-linux.sh)
 - [MQTT board test](#4-run-the-mqtt-board-test), the same path as the board test over MQTT: [`scripts/test-board-mqtt.sh`](../scripts/test-board-mqtt.sh)
@@ -121,7 +121,7 @@ To run the same cases on the Rust bindings' firmware instead, name it after the 
 scripts/test-board-crashes.sh pi@raspberrypi rust
 ```
 
-It builds `agent/rust/examples/stm32l476-disco-crash` with `cargo` and `arm-none-eabi-gcc`, and needs no Zephyr workspace. That firmware prints the same lines, and only the form with read marks in retained memory exists for it, so it runs the five cases once.
+It builds `tests/board-crash-embassy` with `cargo` and `arm-none-eabi-gcc`, and needs no Zephyr workspace. That firmware prints the same lines, and only the form with read marks in retained memory exists for it, so it runs the five cases once.
 
 ### The same tests on FreeRTOS
 
@@ -149,9 +149,9 @@ The build downloads the FreeRTOS kernel, ST's HAL and device files and Arm's CMS
 
 `scripts/test-board-crashes.sh pi@raspberrypi baremetal` runs the five cases from a main loop (IOF-148), with what the FreeRTOS form needs. It builds [`agent/ports/baremetal/examples/stm32l476`](../agent/ports/baremetal/examples/stm32l476): the same chip struct with the bare metal layer ([guide](bare-metal.md)). What each case must report is what it is on FreeRTOS: a fatal error ends in `iof_baremetal_record_fatal`, so `fatal` reports a watchdog reset. `scripts/check-zephyr.sh` builds this example too.
 
-## Run the Embassy example
+## Run the Embassy sample
 
-The [Embassy example](../agent/rust/examples/stm32l476-disco/README.md) is a Rust firmware that checks in with IoF over the ST-Link's serial port and lights the board's green LED from a flag. On the Linux machine, from the repository's root:
+The [Embassy sample](../samples/embassy/serial/README.md) is a Rust firmware that checks in with IoF over the ST-Link's serial port and lights the board's green LED from a flag. On the Linux machine, from the repository's root:
 
 ```sh
 scripts/test-board-embassy.sh pi@raspberrypi

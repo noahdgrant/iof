@@ -1,16 +1,17 @@
 [package]
-name = "iof-agent-example-stm32l476-disco-crash"
+name = "iof-sample-embassy-serial"
 version = "0.2.0"
 edition = "2024"
 license = "Apache-2.0"
-description = "The crash and power-cut test firmware of the hardware tests, in Rust on Embassy, for the STM32L476 Discovery kit"
+description = "The IoF agent in a Rust firmware on Embassy, on the STM32L476 Discovery kit"
 publish = false
 
 # Its own workspace, built for the board's target, which .cargo/config.toml names.
 [workspace]
 
 [dependencies]
-iof-agent = { path = "../../iof-agent", version = "0.2.0" }
+iof-agent = { path = "../../../agent/rust/iof-agent", version = "0.2.0" }
+iof-serial-link = { path = "../../../agent/rust/serial-link", version = "0.2.0" }
 cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7.5"
 critical-section = "1.2.0"
@@ -20,7 +21,6 @@ embassy-futures = "0.1.2"
 embassy-stm32 = { version = "0.6.0", features = ["stm32l476vg", "time-driver-any", "unstable-pac"] }
 embassy-sync = "0.8.0"
 embassy-time = "0.5.1"
-embedded-io = "0.7.1"
 embedded-io-async = "0.7.0"
 p256 = { version = "0.13.2", default-features = false, features = ["ecdsa"] }
 sequential-storage = "8.0.2"
