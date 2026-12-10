@@ -155,7 +155,7 @@ jobs:
           read -ra parts <<<"$PARTS"
           scripts/check.sh "${parts[@]}"
 
-  # The Rust bindings to the agent core and their Embassy example, which builds the core
+  # The Rust bindings to the agent core and the Embassy sample, which builds the core
   # with arm-none-eabi-gcc, as a firmware does (the rust-agent part of scripts/check.sh).
   rust-agent:
     name: Rust agent
@@ -165,7 +165,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      # The example's C compiler, and libclang for the bindings test's bindgen.
+      # The sample's C compiler, and libclang for the bindings test's bindgen.
       - name: Cache the Arm GNU Toolchain
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:

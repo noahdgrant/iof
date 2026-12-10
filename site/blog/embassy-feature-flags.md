@@ -1,13 +1,13 @@
 +++
 title = "Feature flags in Rust firmware on Embassy"
 date = 2026-12-08
-description = "The Rust bindings to IoF's C agent core, what you write in Rust, and how the Embassy example checks in over a serial link."
+description = "The Rust bindings to IoF's C agent core, what you write in Rust, and how the Embassy sample checks in over a serial link."
 draft = true
 +++
 
 IoF (Internet of Flags) lets you ship new firmware behaviour switched off, then turn it on for the devices you choose. Its device agent core is written in C. A Rust firmware uses that same core through bindings.
 
-This post follows the [Embassy example](../../agent/rust/examples/stm32l476-disco/README.md) for the STM32L476 Discovery kit. It lights the green LED while the flag `new-led` is on, and it checks in with IoF over the ST-Link's serial port.
+This post follows the [Embassy sample](../../samples/embassy/serial/README.md) for the STM32L476 Discovery kit. It lights the green LED while the flag `new-led` is on, and it checks in with IoF over the ST-Link's serial port.
 
 ## What is Rust and what is C
 
@@ -37,13 +37,13 @@ IoF's v0.1.0 release came before the Rust bindings, so take them from git:
 cargo add --git https://github.com/noahdgrant/iof iof-agent iof-serial-link
 ```
 
-`iof-serial-link` is the example's transport. Leave it out if you write your own.
+`iof-serial-link` is the sample's transport. Leave it out if you write your own.
 
 You also need a C compiler for your target, such as `arm-none-eabi-gcc` with newlib for `thumbv7em-none-eabihf`. The build does not need `libclang`, because the bindings are committed. A test in the repository runs `bindgen` again and fails when they no longer match the core's headers ([bindings](../../design/rust/v1.1.md#bindings)).
 
 ## Name your flags and settings
 
-The core takes its flags and settings when it is compiled. You set them in `.cargo/config.toml`. These are the [example's](../../agent/rust/examples/stm32l476-disco/.cargo/config.toml), which show the shape and are not advice:
+The core takes its flags and settings when it is compiled. You set them in `.cargo/config.toml`. These are the [sample's](../../samples/embassy/serial/.cargo/config.toml), which show the shape and are not advice:
 
 ```toml
 [env]
@@ -61,7 +61,7 @@ Each flag becomes a constant: `new-led` is `iof_agent::flags::NEW_LED`. A mistyp
 
 ## Handle the agent's calls
 
-Implement `App` and name it once. This is the example's:
+Implement `App` and name it once. This is the sample's:
 
 ```rust
 static REPORT_READY: AtomicBool = AtomicBool::new(false);
@@ -87,7 +87,7 @@ All three are required. C asks for a restart handler only when you declare a res
 
 `iof_agent::Platform` is what the core needs from your device. Every method takes `&self`, and the trait needs `Sync`:
 
-| Method | In the example's [`platform.rs`](../../agent/rust/examples/stm32l476-disco/src/platform.rs) |
+| Method | In the sample's [`platform.rs`](../../samples/embassy/serial/src/platform.rs) |
 |---|---|
 | `store_read`, `store_write`, `store_delete`, `store_record_max` | A `sequential-storage` map on the last 64 KB of flash |
 | `verify_p256` | RustCrypto's `p256`, fed the signed message part by part |
@@ -98,7 +98,7 @@ All three are required. C asks for a restart handler only when you declare a res
 
 You also give the agent `iof_agent::RETAINED_WORDS` words of memory that a reset leaves as it was.
 
-**Mind your panic handler.** A panic is only a crash to IoF if your crash test says so. A software reset is not one in [the example](../../design/rust/v1.1.md#embassy-example), so its handlers leave a mark first:
+**Mind your panic handler.** A panic is only a crash to IoF if your crash test says so. A software reset is not one in [the sample](../../design/rust/v1.1.md#embassy-example), so its handlers leave a mark first:
 
 ```rust
 #[panic_handler]
@@ -124,7 +124,7 @@ if agent.start().is_ok() {
 }
 ```
 
-If `start` fails, every flag reads off ([startup](../../design/agent/v1.6.md#startup)). The example's main loop then does this, with the watchdog and a crash button left out:
+If `start` fails, every flag reads off ([startup](../../design/agent/v1.6.md#startup)). The sample's main loop then does this, with the watchdog and a crash button left out:
 
 ```rust
 loop {
@@ -147,7 +147,7 @@ Lighting an LED is an easy thing to confirm. Confirm yours only after the new co
 
 The core has no transport. [`serial-link`](../../agent/rust/serial-link/src/lib.rs) is one, written in Rust. It frames the link with the same C code as the other serial transports, and it knows no chip and no executor. Your firmware gives it each byte, writes the frames it returns, and says when a report goes.
 
-The example does that in one Embassy task, cut down here:
+The sample does that in one Embassy task, cut down here:
 
 ```rust
 #[embassy_executor::task]
@@ -178,7 +178,7 @@ async fn link_task(mut port: BufferedUart<'static>, mut link: Link<'static>) {
 On the wire ([the serial protocol](../../connectors/serial-example/README.md#the-serial-protocol)):
 
 1. The device sends `HELLO` with its device ID, here the chip's unique ID.
-2. Then it sends a report when one is waiting, and otherwise a `CHECKIN` each period. The example's period is 5 seconds.
+2. Then it sends a report when one is waiting, and otherwise a `CHECKIN` each period. The sample's period is 5 seconds.
 3. The [serial connector](../../connectors/serial-example/README.md) ACKs the frame and calls `iof-server`.
 4. When IoF answers with a flag set, the connector sends it as a `SET` frame, and the link gives it to the core with `iof_agent::receive`.
 
@@ -187,13 +187,13 @@ Underneath, the link makes four calls: `receive`, `contact`, `take_report` and `
 Two things to know before you copy it:
 
 - **`contact` means the connector answered.** The link calls it on the connector's ACK, which [does not say that IoF has the frame](../../connectors/serial-example/README.md#the-serial-protocol).
-- **The signature check blocks.** It runs inside `link.receive`, while the core holds your lock. In the example that lock is a critical section, so interrupts are masked and no task runs until the check ends. The example runs the chip at 80 MHz, because on the clock the chip starts on the check takes longer than its watchdog allows ([`main.rs`](../../agent/rust/examples/stm32l476-disco/src/main.rs)).
+- **The signature check blocks.** It runs inside `link.receive`, while the core holds your lock. In the sample that lock is a critical section, so interrupts are masked and no task runs until the check ends. The sample runs the chip at 80 MHz, because on the clock the chip starts on the check takes longer than its watchdog allows ([`main.rs`](../../samples/embassy/serial/src/main.rs)).
 
 The serial link is an example. It has [no device authentication and no encryption](../../connectors/serial-example/README.md). Flag sets are signed, so the core refuses one that was altered on the way. Reports are not signed, so whoever controls a connector can report false status ([protocol security](../../design/protocol/v1.2.md#security)).
 
 ## Try it on the board
 
-The [example's README](../../agent/rust/examples/stm32l476-disco/README.md) goes from a clone to a lit LED: make a signing key, start `iof-server`, build with your public key in `IOF_OPERATOR_KEY`, flash and start the connector. Then:
+The [sample's README](../../samples/embassy/serial/README.md) goes from a clone to a lit LED: make a signing key, start `iof-server`, build with your public key in `IOF_OPERATOR_KEY`, flash and start the connector. Then:
 
 ```sh
 iof flag set new-led on
@@ -203,7 +203,7 @@ The board gets it at its next check-in. `iof device show` then reports `new-led`
 
 ## What has been tested, and what IoF doesn't do
 
-The repository's checks run the agent through the Rust API on a host, with an in-memory store that can cut the power. They run the serial transport against the real core, with the test as the connector. They build the example for `thumbv7em-none-eabihf`, but don't run it ([validation](../../design/rust/v1.1.md#validation)). A [script runs it on the board](../../docs/hardware-tests.md#run-the-embassy-example) by hand, and the repository records no result of such a run.
+The repository's checks run the agent through the Rust API on a host, with an in-memory store that can cut the power. They run the serial transport against the real core, with the test as the connector. They build the sample for `thumbv7em-none-eabihf`, but don't run it ([validation](../../design/rust/v1.1.md#validation)). A [script runs it on the board](../../docs/hardware-tests.md#run-the-embassy-sample) by hand, and the repository records no result of such a run.
 
 - **No flash or RAM figures for Rust.** [`scripts/footprint.sh`](../../scripts/footprint.sh) measures the agent on Zephyr only, so measure your own build.
 - **No ready-made platform.** For another chip, you write `Platform`.

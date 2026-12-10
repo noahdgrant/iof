@@ -4,7 +4,7 @@
 # headers and run the agent on a platform written in Rust (design/rust/v1.1.md). The
 # published crates would pass `cargo publish --dry-run`, and a firmware builds from what
 # they would upload (scripts/test-rust-agent-package.sh). Then the
-# Embassy example and its crash test firmware, built for their board with
+# Embassy sample and its crash test firmware, built for their board with
 # arm-none-eabi-gcc, as a firmware builds the core. CI checks them in its own job, the
 # Rust agent job in .github/workflows/check.yml, and the Check job does not run this
 # part. Anywhere else in CI, no arm-none-eabi-gcc fails.
@@ -19,7 +19,7 @@ set -euo pipefail
 )
 scripts/test-rust-agent-package.sh
 if command -v arm-none-eabi-gcc >/dev/null; then
-  # The example's firmware accepts flag sets from the key its build is given: here the
+  # The sample's firmware accepts flag sets from the key its build is given: here the
   # public half of IoF's test key, from its hex file less the comment lines.
   mkdir -p agent/rust/target
   python3 -I -c 'import sys
@@ -27,35 +27,35 @@ lines = [line for line in open(sys.argv[1]) if not line.startswith("#")]
 open(sys.argv[2], "wb").write(bytes.fromhex("".join("".join(lines).split())))' \
     protocol/vectors/keys/key-1-public.hex agent/rust/target/operator-key.bin
   export IOF_OPERATOR_KEY="$PWD/agent/rust/target/operator-key.bin"
-  # The example, and the crash test firmware of the hardware tests.
-  for example in stm32l476-disco stm32l476-disco-crash; do
+  # The sample, and the crash test firmware of the hardware tests.
+  for firmware in samples/embassy/serial tests/board-crash-embassy; do
     (
-      cd "agent/rust/examples/$example"
+      cd "$firmware"
       rustup target add thumbv7em-none-eabihf
       cargo fmt --check
       cargo clippy --release --locked -- -D warnings
       cargo build --release --locked
-      cargo deny --locked --config ../../../../server/deny.toml check licenses
+      cargo deny --locked --config "$OLDPWD/server/deny.toml" check licenses
     )
   done
-  # The example's build stops with no key, with a file of the wrong length, and with 65
+  # The sample's build stops with no key, with a file of the wrong length, and with 65
   # bytes that do not start as an uncompressed point does.
   head -c 65 /dev/zero >agent/rust/target/not-a-point.bin
   not_a_point="$PWD/agent/rust/target/not-a-point.bin"
   (
-    cd agent/rust/examples/stm32l476-disco
+    cd samples/embassy/serial
     for key in "" "$PWD/memory.x" "$not_a_point"; do
       if output="$(IOF_OPERATOR_KEY="$key" cargo build --release --locked 2>&1)" ||
         ! grep -q IOF_OPERATOR_KEY <<<"$output"; then
-        echo "the Embassy example's build did not refuse IOF_OPERATOR_KEY='$key':" >&2
+        echo "the Embassy sample's build did not refuse IOF_OPERATOR_KEY='$key':" >&2
         echo "$output" >&2
         exit 1
       fi
     done
   )
 elif [ -n "${CI:-}" ]; then
-  echo "arm-none-eabi-gcc is not installed, so CI would not build the Rust agent's Embassy example (see scripts/checks/rust-agent/run)" >&2
+  echo "arm-none-eabi-gcc is not installed, so CI would not build the Rust agent's Embassy sample (see scripts/checks/rust-agent/run)" >&2
   exit 1
 else
-  echo "Rust agent's Embassy example not built: arm-none-eabi-gcc is not installed"
+  echo "Rust agent's Embassy sample not built: arm-none-eabi-gcc is not installed"
 fi

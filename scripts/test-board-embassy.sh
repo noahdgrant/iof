@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# The Embassy example (agent/rust/examples/stm32l476-disco) on the board of the hardware
+# The Embassy sample (samples/embassy/serial) on the board of the hardware
 # tests (IOF-146, IOF-156), the STM32L476 Discovery kit, through the Raspberry Pi it is
 # plugged into. docs/hardware-tests.md says how to set up the rig.
 #
-# This machine builds the example with the public half of IoF's test key and runs
+# This machine builds the sample with the public half of IoF's test key and runs
 # iof-server with that key; the Pi reaches it through `ssh -R`, flashes the board, with its
 # flag store erased, and runs the serial example connector on the ST-Link's serial port,
 # which is the board's USART2. The LED is read from the chip: OpenOCD reads the output
@@ -57,15 +57,15 @@ python3 -I -c 'import sys
 lines = [line for line in open(sys.argv[1]) if not line.startswith("#")]
 open(sys.argv[2], "wb").write(bytes.fromhex("".join("".join(lines).split())))' \
   protocol/vectors/keys/key-1-public.hex "$out/operator-key.bin"
-example=agent/rust/examples/stm32l476-disco
+sample=samples/embassy/serial
 # From its own folder, whose .cargo/config.toml and toolchain file cargo reads.
-(cd "$example" && IOF_OPERATOR_KEY="$out/operator-key.bin" CARGO_TARGET_DIR="$out/build" \
+(cd "$sample" && IOF_OPERATOR_KEY="$out/operator-key.bin" CARGO_TARGET_DIR="$out/build" \
   cargo build --release --locked) >"$out/build.log" 2>&1 ||
-  { cat "$out/build.log"; fail "the example did not build"; }
-cp "$out/build/thumbv7em-none-eabihf/release/iof-agent-example-stm32l476-disco" "$out/example.elf"
+  { cat "$out/build.log"; fail "the sample did not build"; }
+cp "$out/build/thumbv7em-none-eabihf/release/iof-sample-embassy-serial" "$out/sample.elf"
 
 board_remote_make || fail "cannot reach the Pi at $pi"
-scp -q -r "$out/example.elf" connectors/serial-example connectors/python-example \
+scp -q -r "$out/sample.elf" connectors/serial-example connectors/python-example \
   "$pi:$remote/" || fail "cannot copy the image and the connector to $pi"
 board_erase "$out/erase.log" || { cat "$out/erase.log" >&2; fail "the board was not erased"; }
 
@@ -78,7 +78,7 @@ ssh -o ExitOnForwardFailure=yes -R "127.0.0.1:$http_port:127.0.0.1:$http_port" "
   --retry-max-ms 10000 --timeout-ms 10000 --max-payload-bytes 512" >"$out/connector.log" 2>&1 &
 pids+=($!)
 wait_for "$out/connector.log" serving "$!"
-board_flash "$remote/example.elf" "$out/flash.log" || { cat "$out/flash.log" >&2; fail "the board was not flashed"; }
+board_flash "$remote/sample.elf" "$out/flash.log" || { cat "$out/flash.log" >&2; fail "the board was not flashed"; }
 
 # led_is <0|1>: whether the LED's pin is driven low or high.
 led_is() {
