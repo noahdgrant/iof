@@ -20,7 +20,7 @@ The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery
 - The STM32L476 Discovery kit (32L476GDISCOVERY).
 - A Raspberry Pi 4 on Raspberry Pi OS 11, that you reach with `ssh` without a password, and where your user runs `sudo` without a password, as the `pi` user does.
 - Two USB cables: USB-A to mini-B, and USB-A to micro-B. The micro-B one must carry data, not only power.
-- A Linux machine to run the script on, with a Zephyr 4.3 workspace (`scripts/zephyr-workspace.sh`, then set `ZEPHYR_BASE`), the Zephyr SDK, `cargo`, the JDK that `connectors/leshan/.java-version` names, and `python3`. It may be behind NAT: the Pi reaches it through `ssh -R`.
+- A Linux machine to run the script on, with a Zephyr 4.3 workspace (`scripts/zephyr-workspace.sh`, then set `ZEPHYR_BASE`), the Zephyr SDK, `cargo`, the JDK that `connectors/lwm2m-leshan/.java-version` names, and `python3`. It may be behind NAT: the Pi reaches it through `ssh -R`.
 
 ## 1. Connect the board
 
@@ -65,7 +65,7 @@ For each version the script:
 
 1. builds the end-to-end device (`tests/end-to-end/device`) for the board, iof-server and the Leshan connector's `EndToEnd`, and runs iof-server on this machine with the flag `e2e-flag` off for every device;
 2. erases all of the board's flash, its flag store with it (the 64 KB partition at 0x080f0000), so the device starts fresh;
-3. starts on the Pi the Leshan server with the reference connector, `socat` from UDP port 5683 on the board's link to it, and one reader of the board's console;
+3. starts on the Pi the Leshan server with the Leshan connector, `socat` from UDP port 5683 on the board's link to it, and one reader of the board's console;
 4. flashes the device with OpenOCD and starts it.
 
 It prints `PASS` or `FAIL` for each step: the first set reaches IoF at registration with the flag off, then the flag turned on is run and confirmed, as IoF and the board both say. A failed step shows the logs of the board, Leshan and iof-server. The script exits non-zero when a step fails, and stops what it started on the Pi when it ends.
@@ -84,7 +84,7 @@ Name `3.1.1` or `5` after the destination to run one MQTT version; both run by d
 
 For each version the script:
 
-1. builds the MQTT end-to-end device (`tests/end-to-end/mqtt-device`) for the board, iof-server and the MQTT example connector, and runs iof-server on this machine with the flag `e2e-flag` off for every device;
+1. builds the MQTT end-to-end device (`tests/end-to-end/mqtt-device`) for the board, iof-server and the MQTT connector, and runs iof-server on this machine with the flag `e2e-flag` off for every device;
 2. erases all of the board's flash, as in step 3;
 3. starts on the Pi Mosquitto, which listens on the Pi's own loopback, `socat` from TCP port 18830, which takes only the board's link, to it, and one reader of the board's console; and on this machine the connector, which reaches Mosquitto through `ssh -L`;
 4. flashes the device with OpenOCD and starts it, once the connector's subscription stands.
@@ -157,7 +157,7 @@ The [Embassy sample](../samples/embassy/serial/README.md) is a Rust firmware tha
 scripts/test-board-embassy.sh pi@raspberrypi
 ```
 
-It needs `cargo`, `arm-none-eabi-gcc` with newlib and `python3` on this machine, and OpenOCD and `python3` on the Pi; the board's Ethernet is not used. The script runs `iof-server` here and the serial example connector on the Pi, then checks that the flag turned on lights the LED and is reported confirmed, and that turned off it darkens it. As with the board test, close any terminal open on `/dev/ttyACM0` first.
+It needs `cargo`, `arm-none-eabi-gcc` with newlib and `python3` on this machine, and OpenOCD and `python3` on the Pi; the board's Ethernet is not used. The script runs `iof-server` here and the serial connector on the Pi, then checks that the flag turned on lights the LED and is reported confirmed, and that turned off it darkens it. As with the board test, close any terminal open on `/dev/ttyACM0` first.
 
 ## Run the FreeRTOS sample
 
@@ -167,7 +167,7 @@ It needs `cargo`, `arm-none-eabi-gcc` with newlib and `python3` on this machine,
 scripts/test-board-freertos.sh pi@raspberrypi
 ```
 
-It needs `cargo`, `arm-none-eabi-gcc` and `python3` on this machine, and OpenOCD and `python3` on the Pi. It builds the sample with IoF's test key, runs `iof-server` here, erases and flashes the board, and runs the [serial example connector](../connectors/serial-example/README.md) on the Pi. It prints `PASS` or `FAIL` for each step: the device checks in with `status-led` off and the LED dark; the flag turned on lights the LED and IoF shows it confirmed; the flag turned off darkens it. The LED is read from the chip with OpenOCD. Close any terminal open on `/dev/ttyACM0` first.
+It needs `cargo`, `arm-none-eabi-gcc` and `python3` on this machine, and OpenOCD and `python3` on the Pi. It builds the sample with IoF's test key, runs `iof-server` here, erases and flashes the board, and runs the [serial connector](../connectors/serial/README.md) on the Pi. It prints `PASS` or `FAIL` for each step: the device checks in with `status-led` off and the LED dark; the flag turned on lights the LED and IoF shows it confirmed; the flag turned off darkens it. The LED is read from the chip with OpenOCD. Close any terminal open on `/dev/ttyACM0` first.
 
 ## Run the ThreadX sample
 
@@ -177,7 +177,7 @@ The [ThreadX sample](../samples/threadx/serial/README.md) is a whole firmware th
 scripts/test-board-threadx.sh pi@raspberrypi
 ```
 
-It needs `cargo`, `cmake`, `ninja`, `python3` and `arm-none-eabi-gcc` (or `IOF_ARM_PREFIX`) on this machine, and OpenOCD and `python3` on the Pi; the board's Ethernet is not used. The script runs `iof-server` here and the serial example connector on the Pi, then checks that the flag turned on lights the LED and is reported confirmed, and that turned off it darkens it. As with the board test, close any terminal open on `/dev/ttyACM0` first.
+It needs `cargo`, `cmake`, `ninja`, `python3` and `arm-none-eabi-gcc` (or `IOF_ARM_PREFIX`) on this machine, and OpenOCD and `python3` on the Pi; the board's Ethernet is not used. The script runs `iof-server` here and the serial connector on the Pi, then checks that the flag turned on lights the LED and is reported confirmed, and that turned off it darkens it. As with the board test, close any terminal open on `/dev/ttyACM0` first.
 
 ## Run the NuttX sample
 

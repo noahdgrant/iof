@@ -5,7 +5,7 @@
 #
 # This machine runs iof-server with the flag green-led; the Pi reaches it through `ssh -R`,
 # so this machine may be behind NAT. The Pi flashes the board, whose flash is erased first,
-# and runs the serial example connector on the ST-Link's serial port. The green LED is read
+# and runs the serial connector on the ST-Link's serial port. The green LED is read
 # from the chip's GPIO with OpenOCD.
 #
 # It passes three steps: the device checks in with the flag off and the LED dark; the
@@ -89,17 +89,17 @@ board_sample_test() {
   iof_server=server/target/debug/iof-server
   iof=server/target/debug/iof
 
-  # The image and the connector, which imports the Python example connector beside it.
+  # The image and the connector, which imports the TCP connector beside it.
   board_remote_make || fail "cannot reach the Pi at $pi"
   scp -q "$1" "$pi:$remote/app.elf" &&
-    scp -q -r connectors/serial-example connectors/python-example "$pi:$remote/" ||
+    scp -q -r connectors/serial connectors/tcp "$pi:$remote/" ||
     fail "cannot copy the image and the connector to $pi"
 
   board_erase "$out/erase.log" || failed "the board was not erased"
   start_server "$out"
   "$iof" flag new green-led >/dev/null
   ssh -o ExitOnForwardFailure=yes -R "127.0.0.1:$http_port:127.0.0.1:$http_port" "$pi" \
-    "IOF_CONNECTOR_KEY=$connector_key exec python3 $remote/serial-example/serial_connector.py \
+    "IOF_CONNECTOR_KEY=$connector_key exec python3 $remote/serial/serial_connector.py \
       --port $console --baud 115200 --iof-url http://127.0.0.1:$http_port \
       --retry-ms 1000 --retry-max-ms 10000 --timeout-ms 10000 --max-payload-bytes 512" \
     >"$out/connector.log" 2>&1 &

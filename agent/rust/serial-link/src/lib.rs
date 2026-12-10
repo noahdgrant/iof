@@ -1,6 +1,6 @@
 //! The serial example's agent transport for Rust firmware (docs/custom-protocol.md;
 //! IOF-146, IOF-156). It carries flag sets and reports in the frames
-//! connectors/serial-example/README.md defines, with the C framing every platform's
+//! connectors/serial/README.md defines, with the C framing every platform's
 //! transport uses, and calls the core as the C transports do.
 //!
 //! It knows no chip and no executor: the firmware hands it each byte received, writes

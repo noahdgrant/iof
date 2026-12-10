@@ -187,7 +187,7 @@ Each connector calls the server with a connector key of its own, which works onl
 iof key new leshan connector
 ```
 
-Give the `key` it prints to whoever runs the connector: the [Leshan connector](../connectors/leshan/README.md), or one written with the [connector guide](connector.md). `iof key revoke <id> --yes` stops a key working.
+Give the `key` it prints to whoever runs the connector: the [Leshan connector](../connectors/lwm2m-leshan/README.md), or one written with the [connector guide](connector.md). `iof key revoke <id> --yes` stops a key working.
 
 ## Projects
 

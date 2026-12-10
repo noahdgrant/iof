@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The connector conformance suite, its own Cargo workspace on the same toolchain. Its tests
 # build iof-server from server/ and run the suite against its stub connector and against
-# a connector written from docs/connector.md and the Python example connector (IOF-46),
+# a connector written from docs/connector.md and the TCP connector (IOF-46),
 # which need python3.
 set -euo pipefail
 (

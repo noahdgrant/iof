@@ -5,7 +5,7 @@
 ^\.gitattributes$
 ^agent/(core|ports/(posix|serial))/
 ^agent/zcbor\.cmake$
-^connectors/(python|serial)-example/
+^connectors/(serial|tcp)/
 ^docs/assets/(logo-light|logo-dark)\.svg$
 ^docs/assets/favicon\.ico$
 ^docs/quickstart\.md$

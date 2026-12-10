@@ -1,5 +1,0 @@
-# Its conformance test builds iof-server and runs the suite.
-^connectors/mqtt-example/
-^protocol/
-^server/
-^tests/conformance/

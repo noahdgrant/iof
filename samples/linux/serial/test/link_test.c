@@ -1,5 +1,5 @@
 /* The sample's serial link (IOF-146, IOF-151). The test is the connector: it takes the
- * frames the link writes and answers them, as connectors/serial-example/README.md says.
+ * frames the link writes and answers them, as connectors/serial/README.md says.
  * The clock is the test's, the store is the Linux test port's and every signature is
  * accepted. The link is started once and the tests run in order. */
 #include <stdbool.h>

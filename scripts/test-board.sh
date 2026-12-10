@@ -6,7 +6,7 @@
 # This machine builds the device (tests/end-to-end/device), iof-server and the Leshan
 # connector's EndToEnd, and runs iof-server; the Pi reaches it through `ssh -R`, so this
 # machine may be behind NAT. The Pi flashes the board, reads its console and runs Leshan
-# with the reference connector, and socat brings the board's datagrams to it on the
+# with the Leshan connector, and socat brings the board's datagrams to it on the
 # board's USB link, where the Pi is 192.168.7.1.
 #
 # For each version an operator sets the flag e2e-flag off for every device, and the board
@@ -18,7 +18,7 @@
 # step shows the logs and ends that version.
 #
 # Needs ZEPHYR_BASE (a Zephyr 4.3 workspace, see scripts/zephyr-workspace.sh), cargo, the
-# JDK connectors/leshan/.java-version names, python3, and ssh to the Pi without a password.
+# JDK connectors/lwm2m-leshan/.java-version names, python3, and ssh to the Pi without a password.
 # Usage: scripts/test-board.sh <pi> [VERSION...], <pi> an ssh destination such as
 # pi@raspberrypi, VERSION 1.0 or 1.1, both by default. Exits 0 when every step passes.
 set -euo pipefail
@@ -74,12 +74,12 @@ fail() { echo "test-board: $1" >&2; exit 1; }
 iof_server=server/target/debug/iof-server
 iof=server/target/debug/iof
 (
-  cd connectors/leshan
+  cd connectors/lwm2m-leshan
   ./mvnw --batch-mode --quiet --no-transfer-progress test-compile \
     dependency:copy-dependencies \
     -DincludeScope=test -DoutputDirectory="$out/connector/lib"
 )
-cp -r connectors/leshan/target/classes connectors/leshan/target/test-classes "$out/connector/"
+cp -r connectors/lwm2m-leshan/target/classes connectors/lwm2m-leshan/target/test-classes "$out/connector/"
 for version in "${versions[@]}"; do
   extra=()
   [ "$version" = 1.0 ] || extra=(-DEXTRA_CONF_FILE=overlay-1.1.conf)

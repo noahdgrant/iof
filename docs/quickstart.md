@@ -1,6 +1,6 @@
 # Quickstart: change a device with a flag, with no hardware
 
-Run IoF on your computer, turn a flag on, and watch a simulated device change what it does. The device is the [Linux sample](../samples/linux/serial/README.md), a real program with the IoF agent in it, which reaches the server through the [serial example connector](../connectors/serial-example/README.md) over a pseudo terminal.
+Run IoF on your computer, turn a flag on, and watch a simulated device change what it does. The device is the [Linux sample](../samples/linux/serial/README.md), a real program with the IoF agent in it, which reaches the server through the [serial connector](../connectors/serial/README.md) over a pseudo terminal.
 
 ```mermaid
 flowchart LR

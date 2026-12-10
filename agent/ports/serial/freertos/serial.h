@@ -1,7 +1,7 @@
 /* The serial example's agent transport on FreeRTOS (docs/custom-protocol.md; IOF-60,
  * IOF-146): the link of ../zephyr/serial.h, on the FreeRTOS layer's transport
  * (iof/freertos.h), whose task gives each flag set to the core and calls iof_core_tick
- * with the link up or down. It carries the frames connectors/serial-example/README.md
+ * with the link up or down. It carries the frames connectors/serial/README.md
  * defines and drives no hardware: the firmware writes the bytes out and hands in the
  * bytes that arrive.
  *

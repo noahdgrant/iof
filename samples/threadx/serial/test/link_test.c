@@ -1,6 +1,6 @@
 /* The sample's serial link on ThreadX's Linux port (IOF-146, IOF-147). The test's thread
  * is the connector: it takes the frames the link writes and answers them byte by byte, as
- * connectors/serial-example/README.md says. The chip is the Linux port's in-memory store
+ * connectors/serial/README.md says. The chip is the Linux port's in-memory store
  * with a signature check that accepts every signature. The link is started once and the
  * tests run in order. */
 #include <stdbool.h>

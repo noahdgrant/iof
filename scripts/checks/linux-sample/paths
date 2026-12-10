@@ -3,7 +3,7 @@
 ^agent/(CMakeLists\.txt|zcbor\.cmake)$
 ^agent/(core|ports/(posix|serial))/
 ^agent/ports/linux/
-^connectors/(python|serial)-example/
+^connectors/(serial|tcp)/
 ^protocol/
 ^samples/linux/
 ^scripts/(test-linux-sample|end-to-end-lib)\.sh$

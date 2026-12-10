@@ -17,7 +17,7 @@ import sys
 import threading
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..",
-                                "connectors", "serial-example"))
+                                "connectors", "serial"))
 import serial_connector as sc  # noqa: E402
 
 lock = threading.Lock()

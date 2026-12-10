@@ -1,6 +1,6 @@
 //! The serial transport against the real core, on iof-agent's test platform, with this
 //! file as the connector at the other end of the link
-//! (connectors/serial-example/README.md, The serial protocol). The literal frames are the
+//! (connectors/serial/README.md, The serial protocol). The literal frames are the
 //! ones the connector's own framing, in Python, writes; the C framing is what the
 //! transport sends and reads them with.
 

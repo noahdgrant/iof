@@ -314,7 +314,7 @@ jobs:
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         with:
           distribution: temurin
-          java-version-file: connectors/leshan/.java-version
+          java-version-file: connectors/lwm2m-leshan/.java-version
       - name: Publish the Leshan connector to Maven Central
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}

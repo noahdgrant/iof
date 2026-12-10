@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The MQTT end-to-end test (IOF-62, IOF-137; design/mqtt.md, Validation): the agent on
-# native_sim (tests/end-to-end/mqtt-device), Mosquitto, the MQTT example connector
-# (connectors/mqtt-example) and iof-server, on MQTT 3.1.1 and 5.
+# native_sim (tests/end-to-end/mqtt-device), Mosquitto, the MQTT connector
+# (connectors/mqtt) and iof-server, on MQTT 3.1.1 and 5.
 #
 # In each case an operator sets the flag e2e-flag off for every device, then the device
 # starts on an empty store, checks in, takes that set and reports it. Once IoF holds that
@@ -52,8 +52,8 @@ fi
 (cd server && cargo build --locked --quiet --bins)
 iof_server=server/target/debug/iof-server
 iof=server/target/debug/iof
-(cd connectors/mqtt-example && cargo build --locked --quiet --bin iof-mqtt-connector)
-connector=connectors/mqtt-example/target/debug/iof-mqtt-connector
+(cd connectors/mqtt && cargo build --locked --quiet --bin iof-mqtt-connector)
+connector=connectors/mqtt/target/debug/iof-mqtt-connector
 for version in "${versions[@]}"; do
   case $version in
     3.1.1) extra=() ;;

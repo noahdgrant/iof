@@ -2,7 +2,7 @@
 
 Firmware for the STM32L476 Discovery kit on Eclipse ThreadX that checks in with IoF over its serial port and lights the green LED (LD5) while the flag `green-led` is on (IOF-146, IOF-147, IOF-150). Copy it to start a firmware of your own.
 
-The board reaches IoF through the [serial example connector](../../../connectors/serial-example/README.md), on the ST-Link's serial port, so one USB cable is all it needs.
+The board reaches IoF through the [serial connector](../../../connectors/serial/README.md), on the ST-Link's serial port, so one USB cable is all it needs.
 
 | File | What it is |
 |---|---|
@@ -89,7 +89,7 @@ openocd -f board/stm32l4discovery.cfg -c 'program build-threadx/app.elf verify r
 In a second terminal, with the key from step 1. The ST-Link's serial port is usually `/dev/ttyACM0`; nothing else may have it open.
 
 ```sh
-IOF_CONNECTOR_KEY=iof_connector_... connectors/serial-example/serial_connector.py \
+IOF_CONNECTOR_KEY=iof_connector_... connectors/serial/serial_connector.py \
   --port /dev/ttyACM0 --baud 115200 --iof-url http://127.0.0.1:8080 \
   --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 --max-payload-bytes 512
 ```

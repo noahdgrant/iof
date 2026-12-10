@@ -50,12 +50,12 @@ IoF never pushes. A change, a kill included, waits for the device's next check-i
 
 ## LwM2M, with Leshan
 
-The reference connector is for [Eclipse Leshan](https://github.com/eclipse-leshan/leshan) 2.0.0-M18, which is a milestone release of Leshan. It is a Java library that you attach to your own Leshan server.
+The Leshan connector is for [Eclipse Leshan](https://github.com/eclipse-leshan/leshan) 2.0.0-M18, which is a milestone release of Leshan. It is a Java library that you attach to your own Leshan server.
 
-It is **not on Maven Central yet**, so build it from a checkout of the repository, with the JDK that `connectors/leshan/.java-version` names:
+It is **not on Maven Central yet**, so build it from a checkout of the repository, with the JDK that `connectors/lwm2m-leshan/.java-version` names:
 
 ```sh
-cd connectors/leshan
+cd connectors/lwm2m-leshan
 ./mvnw install
 ```
 
@@ -93,11 +93,11 @@ Three things to know before you rely on it:
 - Reports that IoF hasn't answered are held in memory. A restart of your Leshan server loses them.
 - When IoF refuses the connector key, the connector logs an error and stops calling. Call `resume` with a client that has a good key.
 
-The [connector's README](../../connectors/leshan/README.md) has the rest.
+The [connector's README](../../connectors/lwm2m-leshan/README.md) has the rest.
 
 ## MQTT
 
-For a fleet on MQTT, the broker and a connector together are the device server. The [MQTT example connector](../../connectors/mqtt-example/README.md), written in Rust, uses three topics per device, under a root you name:
+For a fleet on MQTT, the broker and a connector together are the device server. The [MQTT connector](../../connectors/mqtt/README.md), written in Rust, uses three topics per device, under a root you name:
 
 | Topic | Who publishes | Payload |
 |---|---|---|
@@ -133,7 +133,7 @@ The worked example answers them for a serial link:
 
 Take care over the acknowledgement. Once your device server acknowledges a report, the agent drops it, and the connector holds the only copy.
 
-The [serial connector](../../connectors/serial-example/README.md) is Python with only the standard library. The [agent transport](../../agent/ports/serial/README.md) is there for Zephyr, FreeRTOS, bare metal and Rust. Like the MQTT one, it is an example: the link has no device authentication and no encryption.
+The [serial connector](../../connectors/serial/README.md) is Python with only the standard library. The [agent transport](../../agent/ports/serial/README.md) is there for Zephyr, FreeRTOS, bare metal and Rust. Like the MQTT one, it is an example: the link has no device authentication and no encryption.
 
 ## The conformance suite
 
@@ -160,11 +160,11 @@ It makes five checks:
 
 A pass is not the whole contract. The suite has no check for the order of one device's reports, or for stopping on 401 or 403. Test those yourself.
 
-The MQTT and serial example connectors pass it in the repository's own tests. **The Leshan connector doesn't run it:** it has no adapter. It is tested against Leshan clients on LwM2M 1.0 and 1.1 with a fake IoF. `scripts/test-end-to-end.sh` also runs it between a Zephyr device on `native_sim` and a real `iof-server`, as the [protocol design's validation](../../design/protocol.md#validation) asks.
+The MQTT and serial connectors pass it in the repository's own tests. **The Leshan connector doesn't run it:** it has no adapter. It is tested against Leshan clients on LwM2M 1.0 and 1.1 with a fake IoF. `scripts/test-end-to-end.sh` also runs it between a Zephyr device on `native_sim` and a real `iof-server`, as the [protocol design's validation](../../design/protocol.md#validation) asks.
 
 ## What it costs you
 
-- **A connector to run.** One comes ready for Leshan. For BLE devices reached through an Android phone, the [phone gateway library](../../connectors/phone/README.md) makes your app the connector. It isn't published to a package repository yet, so you add its sources or build the jar, and no test runs its Android code. For anything else you write one, or adapt an example. IoF includes none for AWS IoT or Azure IoT Hub.
+- **A connector to run.** One comes ready for Leshan. For BLE devices reached through an Android phone, the [Android BLE gateway library](../../connectors/ble-android/README.md) makes your app the connector. It isn't published to a package repository yet, so you add its sources or build the jar, and no test runs its Android code. For anything else you write one, or adapt an example. IoF includes none for AWS IoT or Azure IoT Hub.
 - **Trust in the connector.** Reports are not signed. Whoever controls a connector or its key can report false status, read any device's flag set, and delay or drop sets, kills included. They can't make or alter a flag set. See [protocol security](../../design/protocol.md#security).
 
 ## Try it

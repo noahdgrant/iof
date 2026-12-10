@@ -1,6 +1,6 @@
 /* The NuttX sample's serial link with the real core on Linux (IOF-146, IOF-152). The test
  * is the other end of a socket pair, which stands for the serial device: it reads the
- * frames the link writes and answers as connectors/serial-example/README.md says. The
+ * frames the link writes and answers as connectors/serial/README.md says. The
  * clock is the test's, and the platform the Linux port's in-memory store, with a
  * signature check that accepts every signature. */
 #include <signal.h>
@@ -16,7 +16,7 @@
 #include "iof/serial_frame.h"
 #include "serial_link.h"
 
-/* The frame types of connectors/serial-example/README.md. */
+/* The frame types of connectors/serial/README.md. */
 enum { HELLO = 0x01, CHECKIN = 0x02, REPORT = 0x03, ACK = 0x81, SET = 0x82, REFUSED = 0x83 };
 
 #define PERIOD_S 10u

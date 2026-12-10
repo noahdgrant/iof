@@ -220,6 +220,8 @@ A connector must:
 
 The device ID is the string the firmware gives the agent. It must equal the ID in the URL.
 
+The connectors IoF includes live under `connectors/`, each in a folder named `<protocol>-<implementation>`, or for the protocol alone where it has one implementation, such as `lwm2m-leshan`, `ble-android` or `mqtt`. Every one is an example for an integrator to copy or adapt, so no name marks one as an example or as the one to run.
+
 #### Agent core and transport
 
 | Call | Direction | Meaning |
@@ -277,6 +279,8 @@ No existing data moves.
 **IoF pushes sets to the device server.** Faster for devices that stay connected. It lost because every delivery requirement is "at the next check-in", and push needs a route into each device server.
 
 **One LwM2M resource per flag**, as the follow-up research suggested. Readable with standard tools. It lost because it ties flags to LwM2M and has no single signed unit to apply whole.
+
+**Connector folders named by language, or ending in `-example`.** A folder such as `python-example` or `mqtt-example` said what to copy. It lost because the serial connector is Python too, so the language told the two apart by nothing, and every connector is one to copy, so the suffix said nothing either.
 
 **Flags identified by number.** Smaller messages. It lost because a mistyped number controls the wrong flag.
 

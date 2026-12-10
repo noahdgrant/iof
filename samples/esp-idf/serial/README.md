@@ -2,7 +2,7 @@
 
 An ESP-IDF firmware for the ESP32 that checks in with IoF over a serial link, and lights an LED while the flag `status-led` is on (IOF-61, IOF-146). Copy it as the start of your own firmware.
 
-The board talks over its USB serial port (UART0) to the [serial example connector](../../../connectors/serial-example/README.md), which talks to `iof-server`. It needs no Wi-Fi.
+The board talks over its USB serial port (UART0) to the [serial connector](../../../connectors/serial/README.md), which talks to `iof-server`. It needs no Wi-Fi.
 
 The checks build this sample and run it on QEMU for the ESP32, which does not emulate the LED. **These steps have not been run on a real board yet.**
 
@@ -83,7 +83,7 @@ The agent keeps its state in the `iof` namespace of the default NVS partition. A
 Close any terminal or `idf.py monitor` open on the port first: two readers split its bytes.
 
 ```sh
-IOF_CONNECTOR_KEY=iof_connector_... connectors/serial-example/serial_connector.py \
+IOF_CONNECTOR_KEY=iof_connector_... connectors/serial/serial_connector.py \
   --port /dev/ttyUSB0 --baud 115200 --iof-url "$IOF_SERVER" \
   --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 --max-payload-bytes 512 \
   2>"$demo/connector.log" &

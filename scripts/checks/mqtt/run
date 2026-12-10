@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# The MQTT connector, its own Cargo workspace on the same toolchain. Its test that
+# runs the conformance suite against it (IOF-82), and its test of its side of the broker,
+# start a Mosquitto broker in Docker, so they run when Docker is running and always in CI,
+# where the Connectors (Rust and Python) job has Docker.
+set -euo pipefail
+(
+  cd connectors/mqtt
+  cargo fmt --check
+  cargo clippy --all-targets --locked -- -D warnings
+  cargo test --locked
+  cargo deny --locked --config ../../server/deny.toml check licenses
+  if docker info >/dev/null 2>&1; then
+    cargo test --locked --test conformance --test device_server -- --ignored
+  elif [ -n "${CI:-}" ]; then
+    echo "Docker is not running, so CI would not run the MQTT connector's Docker tests (see scripts/checks/mqtt/run)" >&2
+    exit 1
+  else
+    echo "MQTT connector's Docker tests not run: Docker is not running"
+  fi
+)

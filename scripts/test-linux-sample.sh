@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds and tests the Linux sample (samples/linux/serial; IOF-146, IOF-151): its serial
 # link's tests, then the program itself, with no hardware, over a pseudo terminal to the
-# serial example connector and iof-server.
+# serial connector and iof-server.
 #
 # End to end, an operator turns the flag new-greeting on and then off: the program's
 # greeting changes each time, and IoF shows the flag confirmed, then off, with nothing
@@ -91,7 +91,7 @@ start_sample() {
   wait_for "$run/$1.log" 'the link is ready' "$sample_pid"
 }
 start_sample sample
-IOF_CONNECTOR_KEY="$connector_key" python3 connectors/serial-example/serial_connector.py \
+IOF_CONNECTOR_KEY="$connector_key" python3 connectors/serial/serial_connector.py \
   --port "$run/tty" --baud 115200 --iof-url "$IOF_SERVER" --retry-ms 100 \
   --retry-max-ms 1000 --timeout-ms 5000 --max-payload-bytes 512 >"$run/connector.log" 2>&1 &
 pids+=($!)
@@ -160,7 +160,7 @@ lab_key="$("$iof" --project lab key new serial connector |
 sample_pid=$!
 pids+=("$sample_pid")
 wait_for "$other/sample.log" 'the link is ready' "$sample_pid"
-IOF_CONNECTOR_KEY="$lab_key" python3 connectors/serial-example/serial_connector.py \
+IOF_CONNECTOR_KEY="$lab_key" python3 connectors/serial/serial_connector.py \
   --port "$other/tty" --baud 115200 --iof-url "$IOF_SERVER" --retry-ms 100 \
   --retry-max-ms 1000 --timeout-ms 5000 --max-payload-bytes 512 >"$other/connector.log" 2>&1 &
 pids+=($!)
@@ -182,8 +182,8 @@ python3 -I - "$sample" "$out" <<'PY' || fail "the program did not run on a port 
 import atexit, os, pty, select, signal, subprocess, sys, time
 
 sample, out = sys.argv[1], sys.argv[2]
-sys.path.append(os.path.join(os.getcwd(), "connectors", "serial-example"))
-sys.path.append(os.path.join(os.getcwd(), "connectors", "python-example"))
+sys.path.append(os.path.join(os.getcwd(), "connectors", "serial"))
+sys.path.append(os.path.join(os.getcwd(), "connectors", "tcp"))
 import serial_connector as sc
 
 master, slave = pty.openpty()

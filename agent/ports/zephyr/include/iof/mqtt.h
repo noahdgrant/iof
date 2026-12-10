@@ -1,6 +1,6 @@
 /* The MQTT transport of the Zephyr package (design/mqtt.md; IOF-62, IOF-137, IOF-138).
  * It uses the application's own Zephyr MQTT client, on MQTT 3.1.1 or 5, whichever the
- * application connects with, and the topics of the MQTT example connector.
+ * application connects with, and the topics of the MQTT connector.
  *
  * - It subscribes to the flag set topic at QoS 1 on each accepted CONNACK, unless the
  *   broker kept the session and has granted this subscription since iof_mqtt_init. So

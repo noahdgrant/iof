@@ -1,6 +1,6 @@
 # A Linux program that changes its greeting from a flag
 
-A program for a Linux device that you can copy: it starts the IoF agent on the [POSIX platform layer](../../../agent/ports/posix), checks in over a serial link through the [serial example connector](../../../connectors/serial-example/README.md), and greets the new way while the flag `new-greeting` is on (IOF-146, IOF-151). It needs no hardware: the serial link is a pseudo terminal on your own computer.
+A program for a Linux device that you can copy: it starts the IoF agent on the [POSIX platform layer](../../../agent/ports/posix), checks in over a serial link through the [serial connector](../../../connectors/serial/README.md), and greets the new way while the flag `new-greeting` is on (IOF-146, IOF-151). It needs no hardware: the serial link is a pseudo terminal on your own computer.
 
 ```mermaid
 flowchart LR
@@ -88,7 +88,7 @@ Back in the first terminal, once the program runs. Give the connector a key of i
 ```sh
 export IOF_CONNECTOR_KEY="$(iof key new serial connector |
   python3 -c 'import json, sys; print(json.load(sys.stdin)["key"])')"
-connectors/serial-example/serial_connector.py --port ~/iof-try/tty --baud 115200 \
+connectors/serial/serial_connector.py --port ~/iof-try/tty --baud 115200 \
   --iof-url "$IOF_SERVER" --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 \
   --max-payload-bytes 512 2>~/iof-try/connector.log &
 ```
@@ -138,4 +138,4 @@ When you are done, press Ctrl-C in the second terminal, which ends the connector
 - `src/main.c` says what a restart of the computer counts as when nothing names its cause. Choose for your board, and see the [POSIX design](../../../design/posix.md). The program feeds no watchdog; add one for your board.
 - The sizes, the limit on time without server contact and the check-in period are this example's choices, in [`CMakeLists.txt`](CMakeLists.txt) and `src/main.c`. Choose yours.
 - On a real serial port, drop `--pty` and give the port, such as `/dev/ttyS1`. The program does not open a port again once it is gone.
-- The serial link has no device authentication and no encryption, as the [serial example connector](../../../connectors/serial-example/README.md) says.
+- The serial link has no device authentication and no encryption, as the [serial connector](../../../connectors/serial/README.md) says.

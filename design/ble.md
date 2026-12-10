@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`agent/ports/zephyr/src/ble.c`](../agent/ports/zephyr/src/ble.c); [`connectors/ble-gateway-example`](../connectors/ble-gateway-example/README.md); [`connectors/ble-gateway-example/zephyr-radio`](../connectors/ble-gateway-example/zephyr-radio/README.md); [`connectors/phone`](../connectors/phone/README.md) |
+| Code | [`agent/ports/zephyr/src/ble.c`](../agent/ports/zephyr/src/ble.c); [`connectors/ble-gateway`](../connectors/ble-gateway/README.md); [`connectors/ble-gateway/zephyr-radio`](../connectors/ble-gateway/zephyr-radio/README.md); [`connectors/ble-android`](../connectors/ble-android/README.md) |
 | Related | [Protocol design](protocol.md); [Agent design](agent.md) |
 
 ## Summary
@@ -125,9 +125,9 @@ All three speak the service above and make the connector interface's check-in ca
 | Zephyr | On a host computer, which holds the connector key. The Zephyr board is the radio | A Zephyr application is the GATT client and relays chunks to the host over a byte stream (a UART, or a socket in tests) |
 | Phone | In the phone's app, through a library | The phone's Bluetooth API, behind an interface the app or the library's Android binding fills in |
 
-**Linux.** The gateway program, `connectors/ble-gateway-example`, finds devices advertising the service, connects to each, and runs the contact above. Its operator gives it IoF's URL and its connector key, the retry waits, the timeout and the linger. It handles one contact per device at a time and several devices at once.
+**Linux.** The gateway program, `connectors/ble-gateway`, finds devices advertising the service, connects to each, and runs the contact above. Its operator gives it IoF's URL and its connector key, the retry waits, the timeout and the linger. It handles one contact per device at a time and several devices at once.
 
-**Zephyr.** The Zephyr gateway's radio, `connectors/ble-gateway-example/zephyr-radio`, is a GATT client. It scans for the service, connects, reads Device ID, subscribes to Report, and relays between the radio and a byte stream in frames: a 16-bit big-endian length of what follows, a type, and a body.
+**Zephyr.** The Zephyr gateway's radio, `connectors/ble-gateway/zephyr-radio`, is a GATT client. It scans for the service, connects, reads Device ID, subscribes to Report, and relays between the radio and a byte stream in frames: a 16-bit big-endian length of what follows, a type, and a body.
 
 | Type | Direction | Body |
 |---|---|---|
@@ -144,7 +144,7 @@ The host sends one frame of type 129 or 130 at a time and waits for Done or Fail
 
 ### The phone
 
-`connectors/phone` is a Java library (Java 8 language level, so any Android app can use it, in Java or Kotlin). It has two parts: the gateway, which uses no Android API and so is tested in CI against emulated GATT peers; and `AndroidGattLink`, which fills in the gateway's `GattLink` interface with Android's Bluetooth API. The app scans for the service, connects, and gives the link to the gateway. The check-in call is the library's only network use.
+`connectors/ble-android` is a Java library (Java 8 language level, so any Android app can use it, in Java or Kotlin). It has two parts: the gateway, which uses no Android API and so is tested in CI against emulated GATT peers; and `AndroidGattLink`, which fills in the gateway's `GattLink` interface with Android's Bluetooth API. The app scans for the service, connects, and gives the link to the gateway. The check-in call is the library's only network use.
 
 A phone differs from the other gateways in one way: it can be in range of a device with no way to IoF, and reach IoF only after it has left. So it holds, on the phone's storage, for each device:
 
@@ -174,7 +174,9 @@ The device holds nothing new: the pending report is the core's, and whether one 
 
 ## Alternatives considered
 
-**The gateway in `connectors/ble-gateway` and the Zephyr radio in `gateways/zephyr`.** It lost because the gateway is a connector to copy, not one to run as it is, so its folder ends in `-example` as the other example connectors' do, and only the gateway program uses the Zephyr radio, so the radio sits inside it rather than in a top-level folder of its own.
+**The Zephyr radio in `gateways/zephyr`.** It lost because only the gateway program uses the Zephyr radio, so the radio sits inside `connectors/ble-gateway` rather than in a top-level folder of its own.
+
+**The gateways in `connectors/ble-gateway-example` and `connectors/phone`.** It lost because every connector is one to copy, so an `-example` suffix says nothing, and `phone` says neither what the library carries nor where it runs. The folders are named for the protocol and the implementation, as the [protocol design](protocol.md) says under "Connector interface".
 
 **Write the flag set to a Flag Set characteristic with a long write.** One call for the gateway. It lost because the stack must hold the whole set before it hands anything to the transport, and whether a long write is cut off at the end of the message differs by stack.
 
@@ -182,7 +184,7 @@ The device holds nothing new: the pending report is the core's, and whether one 
 
 **L2CAP connection-oriented channels.** A byte stream with flow control and no chunks. It lost because phones' support differs, and it is another thing every gateway has to get right.
 
-**The gateway keeps a queue of reports.** The MQTT example connector does. It lost because a BLE device that is in range is the one that holds the report, and the device keeps it until Delivered, so a queue would repeat that state in a place that loses it at a restart.
+**The gateway keeps a queue of reports.** The MQTT connector does. It lost because a BLE device that is in range is the one that holds the report, and the device keeps it until Delivered, so a queue would repeat that state in a place that loses it at a restart.
 
 **The Zephyr gateway calls IoF itself.** One program fewer. It lost because it puts the connector key on a board that has no safe place for it, and needs an HTTPS client and its certificates on the board.
 

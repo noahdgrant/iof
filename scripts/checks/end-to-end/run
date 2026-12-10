@@ -8,7 +8,7 @@
 #                         over BabbleSim's simulated radio (IOF-142, IOF-143)
 #   serial                the serial example, dropping and damaging each frame in turn
 #                         (IOF-82, IOF-83)
-#   mqtt                  the agent, Mosquitto, the MQTT example connector and the server, on
+#   mqtt                  the agent, Mosquitto, the MQTT connector and the server, on
 #                         MQTT 3.1.1 and 5 (IOF-62, IOF-137), when mosquitto is on PATH or
 #                         Docker is running
 #

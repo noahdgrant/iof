@@ -12,7 +12,7 @@
 # nothing, prints a notice for the workflow's summary and passes, so the release still
 # goes out. A version Maven Central has already is skipped, so a repeated run is safe.
 # IOF_MAVEN_REPOSITORY names the repository to ask (default: Maven Central) and IOF_MAVEN
-# the Maven command to run, from connectors/leshan (default: ./mvnw).
+# the Maven command to run, from connectors/lwm2m-leshan (default: ./mvnw).
 # Exits 2 with no version, otherwise as the first command that fails.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -51,7 +51,7 @@ cat >"$work/settings.xml" <<'XML'
   </servers>
 </settings>
 XML
-cd connectors/leshan
+cd connectors/lwm2m-leshan
 if [ -z "${IOF_MAVEN:-}" ]; then
   ../../scripts/fetch-maven.sh .
 fi

@@ -17,7 +17,7 @@
 #include "iof/serial_frame.h"
 #include "serial.h"
 
-/* The frame types of connectors/serial-example/README.md. */
+/* The frame types of connectors/serial/README.md. */
 #define HELLO 0x01
 #define CHECKIN 0x02
 #define REPORT 0x03

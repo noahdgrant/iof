@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the retry settings in connectors/leshan/.mvn/maven.config with the Maven the wrapper
+# Tests the retry settings in connectors/lwm2m-leshan/.mvn/maven.config with the Maven the wrapper
 # pins, against a repository on this computer that answers as Maven Central does when it
 # throttles: Maven outlasts eight refusals and gives up at the ninth. Only the wait between
 # tries is shortened. It needs the JDK, and the wrapper's Maven (scripts/fetch-maven.sh).
@@ -47,7 +47,7 @@ PY
 
 # A project with the connector's Maven settings, whose parent only that repository has.
 mkdir -p "$work/project/.mvn"
-cp connectors/leshan/.mvn/maven.config "$work/project/.mvn/"
+cp connectors/lwm2m-leshan/.mvn/maven.config "$work/project/.mvn/"
 cat >"$work/project/pom.xml" <<'XML'
 <project><modelVersion>4.0.0</modelVersion>
   <parent><groupId>t</groupId><artifactId>parent</artifactId><version>1</version><relativePath/></parent>
@@ -68,7 +68,7 @@ run() {
     "$(cat "$work/port")" >"$work/settings.xml"
   code=0
   # Without MAVEN_ARGS, which CI sets to keep the checks' builds offline.
-  out="$(env -u MAVEN_ARGS connectors/leshan/mvnw --batch-mode -f "$work/project/pom.xml" \
+  out="$(env -u MAVEN_ARGS connectors/lwm2m-leshan/mvnw --batch-mode -f "$work/project/pom.xml" \
     -s "$work/settings.xml" -Dmaven.repo.local="$work/local" \
     -Daether.connector.http.retryHandler.interval=1 validate 2>&1)" || code=$?
   kill "$server" && wait "$server" 2>/dev/null || true

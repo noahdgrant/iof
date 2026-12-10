@@ -1,4 +1,4 @@
-# The serial example's framing, portable C, and its test (connectors/serial-example/README.md).
+# The serial example's framing, portable C, and its test (connectors/serial/README.md).
 add_library(iof_serial_frame src/serial_frame.c)
 target_include_directories(iof_serial_frame PUBLIC include)
 

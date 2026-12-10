@@ -1,4 +1,4 @@
-/* The framing of the serial example's link (connectors/serial-example/README.md, The
+/* The framing of the serial example's link (connectors/serial/README.md, The
  * serial protocol). Portable C with no operating system, so a port to any chip uses it.
  *
  * A frame is 0x7E, then type, number, the payload's length (2 bytes, big-endian), the

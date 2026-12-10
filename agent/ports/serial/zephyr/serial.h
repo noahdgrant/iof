@@ -1,6 +1,6 @@
 /* An agent transport over a UART, as an example of one for a protocol of your own
  * (docs/custom-protocol.md; IOF-83, IOF-146). It carries flag sets and reports in the
- * frames connectors/serial-example/README.md defines, and calls the agent core as
+ * frames connectors/serial/README.md defines, and calls the agent core as
  * agent/core/include/iof/core.h says, with no change to the core.
  *
  * The firmware developer sets, before the build includes serial.c:

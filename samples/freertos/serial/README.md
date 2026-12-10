@@ -2,7 +2,7 @@
 
 A FreeRTOS firmware for the STM32L476 Discovery kit that checks in with IoF over a serial link and lights the green LED (LD5) while the flag `status-led` is on (IOF-60, IOF-146, IOF-150). Copy it as the start of your own firmware.
 
-The board talks over its ST-Link's USB serial port (USART2) to the [serial example connector](../../../connectors/serial-example/README.md), which talks to `iof-server`.
+The board talks over its ST-Link's USB serial port (USART2) to the [serial connector](../../../connectors/serial/README.md), which talks to `iof-server`.
 
 ## What you need
 
@@ -79,7 +79,7 @@ The agent keeps its state in the last 64 KB of the chip's flash, from `0x080F000
 ## 4. Start the connector
 
 ```sh
-IOF_CONNECTOR_KEY=iof_connector_... connectors/serial-example/serial_connector.py \
+IOF_CONNECTOR_KEY=iof_connector_... connectors/serial/serial_connector.py \
   --port /dev/ttyACM0 --baud 115200 --iof-url "$IOF_SERVER" \
   --retry-ms 1000 --retry-max-ms 60000 --timeout-ms 10000 --max-payload-bytes 512 \
   2>"$demo/connector.log" &

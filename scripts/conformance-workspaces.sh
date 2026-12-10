@@ -10,5 +10,5 @@
 # shellcheck disable=SC2034 # used by the scripts that source it
 conformance_workspaces=(
   "tests/conformance|connectors/conformance -"
-  "connectors/mqtt-example docker --test conformance -- --ignored"
+  "connectors/mqtt|connectors/mqtt-example docker --test conformance -- --ignored"
 )

@@ -55,12 +55,13 @@ run yes ""
 grep -qx "No release yet, so there are no earlier connector tests to run" "$work/out" ||
   fail "with no release it printed: $(cat "$work/out")"
 
-# release <tag> <conformance: pass, fail or none> <mqtt-example: pass or fail> [the
-# suite's directory, tests/conformance when not given]
+# release <tag> <conformance: pass, fail or none> <MQTT connector: pass or fail> [the
+# suite's directory, tests/conformance when not given] [the MQTT connector's directory,
+# connectors/mqtt when not given]
 release() {
   rm -rf "$repo/connectors" "$repo/tests"
-  mkdir -p "$repo/connectors/mqtt-example"
-  echo "$3" >"$repo/connectors/mqtt-example/outcome"
+  mkdir -p "$repo/${5:-connectors/mqtt}"
+  echo "$3" >"$repo/${5:-connectors/mqtt}/outcome"
   if [ "$2" != none ]; then
     mkdir -p "$repo/${4:-tests/conformance}"
     echo "$2" >"$repo/${4:-tests/conformance}/outcome"
@@ -69,14 +70,14 @@ release() {
   commit "$1"
   git -C "$repo" tag "$1"
 }
-release v0.1.0 pass pass connectors/conformance
-release v0.2.0 fail pass connectors/conformance
+release v0.1.0 pass pass connectors/conformance connectors/mqtt-example
+release v0.2.0 fail pass connectors/conformance connectors/mqtt-example
 release v0.3.0 none pass
 release v0.10.0 pass fail
 release v0.11.0 pass pass
 # The current tree fails, so a pass shows each release ran from its own tree.
 echo fail >"$repo/tests/conformance/outcome"
-echo fail >"$repo/connectors/mqtt-example/outcome"
+echo fail >"$repo/connectors/mqtt/outcome"
 
 # With Docker: each release's workspaces run, and every broken release is named.
 run yes ""
@@ -87,7 +88,9 @@ $(verdicts)"
 grep -qx "Releases whose connector tests fail against the current server: v0.2.0 v0.3.0 v0.10.0" "$work/err" ||
   fail "the failure did not name v0.2.0, v0.3.0 and v0.10.0: $(cat "$work/err")"
 grep -qx "1/connectors/mqtt-example test --locked --test conformance -- --ignored" "$work/log" ||
-  fail "v0.1.0's MQTT example connector did not run its conformance test: $(cat "$work/log")"
+  fail "v0.1.0's MQTT connector did not run from where that release has it: $(cat "$work/log")"
+grep -qx "5/connectors/mqtt test --locked --test conformance -- --ignored" "$work/log" ||
+  fail "v0.11.0's MQTT connector did not run from connectors/mqtt: $(cat "$work/log")"
 grep -qx "1/connectors/conformance test --locked" "$work/log" ||
   fail "v0.1.0's suite did not run from where that release has it: $(cat "$work/log")"
 grep -qx "5/tests/conformance test --locked" "$work/log" ||
@@ -100,8 +103,10 @@ expected="$(printf '%s\n' 'pass v0.1.0' 'fail v0.2.0' 'fail v0.3.0' 'pass v0.10.
 [ "$(verdicts)" = "$expected" ] || fail "without Docker the verdicts were:
 $(verdicts)"
 grep -qx "connectors/mqtt-example not run: Docker is not running" "$work/out" ||
-  fail "without Docker it did not say the MQTT example connector was skipped"
-! grep -q mqtt-example "$work/log" || fail "without Docker the MQTT example connector ran"
+  fail "without Docker it did not say v0.1.0's MQTT connector was skipped"
+grep -qx "connectors/mqtt not run: Docker is not running" "$work/out" ||
+  fail "without Docker it did not say v0.11.0's MQTT connector was skipped"
+! grep -q connectors/mqtt "$work/log" || fail "without Docker the MQTT connector ran"
 
 # Without Docker in CI: it fails before running any release.
 run "" true

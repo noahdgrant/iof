@@ -9,7 +9,7 @@ Run it alone: `scripts/check.sh end-to-end`. [What holds for every part](../../.
 - A C compiler that builds 32-bit programs, for `native_sim` (`gcc-multilib` on Debian and Ubuntu).
 - For `ble`, BabbleSim built in the workspace (`scripts/zephyr-workspace.sh` builds it).
 - Rust, through rustup, and `python3`.
-- For `lwm2m-1.0` and `lwm2m-1.1`: The JDK release `connectors/leshan/.java-version` names, from any vendor. Another release fails the part, so set `JAVA_HOME` to it and put `$JAVA_HOME/bin` on `PATH`. On Ubuntu it is under `/usr/lib/jvm/`. Also `unzip`, `wget` or `curl`, and the network on the first run, for Maven.
+- For `lwm2m-1.0` and `lwm2m-1.1`: The JDK release `connectors/lwm2m-leshan/.java-version` names, from any vendor. Another release fails the part, so set `JAVA_HOME` to it and put `$JAVA_HOME/bin` on `PATH`. On Ubuntu it is under `/usr/lib/jvm/`. Also `unzip`, `wget` or `curl`, and the network on the first run, for Maven.
 - For `mqtt`, `mosquitto` on `PATH`, or Docker running, which Mosquitto then runs in. Without either, that scenario is not run.
 
 Without `ZEPHYR_BASE` the part passes and runs nothing.
