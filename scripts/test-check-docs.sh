@@ -81,6 +81,7 @@ printf '# Design\n' >"$work/repo/design/x/v2.md"
 check 'a copy of a design as a version' fail 'design/x/v2.md: neither a living document'
 
 repo
+mkdir -p "$work/repo/design/x"
 printf '# Changes\n' >"$work/repo/design/x/changelog.md"
 check 'a changelog beside a design' fail 'design/x/changelog.md: neither a living document'
 
