@@ -21,10 +21,11 @@ endforeach()
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/key-1-public.inc "${bytes}")
 target_include_directories(app PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 
-# The serial example's transport and framing, which the core and package do not include.
-set(serial ${CMAKE_CURRENT_SOURCE_DIR}/../../../agent/ports/serial)
-target_sources(app PRIVATE src/main.c ${serial}/zephyr/serial.c ${serial}/src/serial_frame.c)
-target_include_directories(app PRIVATE ${serial}/zephyr ${serial}/include)
+# The serial example's transport and framing, which the package does not build. Their
+# headers are on the package's include path.
+set(agent ${CMAKE_CURRENT_SOURCE_DIR}/../../../agent)
+target_sources(app PRIVATE src/main.c ${agent}/ports/zephyr/src/serial.c
+  ${agent}/core/src/serial_frame.c)
 # The lost-contact case needs a flag that stays on trial.
 if(E2E_NEVER_CONFIRMS)
   target_compile_definitions(app PRIVATE E2E_NEVER_CONFIRMS)

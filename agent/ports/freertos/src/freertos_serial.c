@@ -1,6 +1,6 @@
-/* The serial example's transport on FreeRTOS (serial.h). One task owns the link: it alone
- * writes to the port, decodes what arrives and waits for each frame's ACK. */
-#include "serial.h"
+/* The serial example's transport on FreeRTOS (iof/freertos_serial.h). One task owns the
+ * link: it alone writes to the port, decodes what arrives and waits for each frame's ACK. */
+#include "iof/freertos_serial.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -13,10 +13,10 @@
 #include "iof/serial_frame.h"
 
 #ifndef IOF_SERIAL_TASK_STACK_WORDS
-#error "Define IOF_SERIAL_TASK_STACK_WORDS, the link task's stack in words (see serial.h)"
+#error "Define IOF_SERIAL_TASK_STACK_WORDS, the link task's stack in words (see iof/freertos_serial.h)"
 #endif
 #ifndef IOF_SERIAL_RX_QUEUE_BYTES
-#error "Define IOF_SERIAL_RX_QUEUE_BYTES, the received bytes that can wait (see serial.h)"
+#error "Define IOF_SERIAL_RX_QUEUE_BYTES, the received bytes that can wait (see iof/freertos_serial.h)"
 #endif
 
 /* Device to connector, and connector to device. */

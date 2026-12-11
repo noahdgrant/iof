@@ -15,7 +15,7 @@ flowchart LR
 | [`flags/`](flags) | The firmware's flags, one file each |
 | `src/operator_key.inc` | The public key the firmware accepts flag sets from |
 | `src/verify.c` | The signature check, with SHA-256 and p256-m from Mbed TLS ([`mbedtls.cmake`](mbedtls.cmake)) |
-| [`agent/ports/serial/baremetal`](../../../agent/ports/serial/README.md) | The transport the main loop polls |
+| [`agent/ports/baremetal`](../../../agent/ports/baremetal/README.md), `src/baremetal_serial.c` | The transport the main loop polls |
 | [`agent/ports/freertos/examples/stm32l476`](../../../agent/ports/freertos/examples/stm32l476) | The chip struct, its flash store and the linker script, which this firmware uses unchanged |
 
 [Run the agent with no operating system](../../../docs/bare-metal.md) says what the main loop must do and why.

@@ -1,7 +1,7 @@
 # What the sample is built from and runs against. The sample names this part in its own
 # check-paths file (scripts/checks/lib.sh).
 ^agent/(core|(download|zcbor)\.cmake)
-^agent/ports/(chip|esp-idf/iof|freertos/(include|src)|serial)/
+^agent/ports/(chip|esp-idf/iof|freertos/(include|src))/
 ^connectors/(serial|tcp)/
 ^protocol/
 ^scripts/(end-to-end-lib|test-check-esp-idf|test-esp-idf-sample)\.sh$

@@ -46,11 +46,11 @@ Follow the [connector guide](connector.md): the one call a connector makes, what
 
 | Piece | Folder | Language |
 |---|---|---|
-| Agent transport over a Zephyr UART or on FreeRTOS, and its framing | [`agent/ports/serial`](../agent/ports/serial/README.md) | C |
+| Agent transport over a Zephyr UART or on FreeRTOS, and its framing | [Serial example transport](../design/agent.md#serial-example-transport): a transport in each of [`agent/ports/zephyr`](../agent/ports/zephyr/README.md) and [`agent/ports/freertos`](../agent/ports/freertos/README.md), and the framing in `agent/core` | C |
 | FreeRTOS firmware for the STM32L476 Discovery kit | [`samples/freertos/serial`](../samples/freertos/serial/README.md) | C |
 | ESP-IDF firmware for the ESP32, run on QEMU with no board | [`samples/esp-idf/serial`](../samples/esp-idf/serial/README.md) | C |
 | Connector for devices on serial ports, and its adapter | [`connectors/serial`](../connectors/serial/README.md) | Python |
-| The same transport for a main loop with no operating system, in a firmware that lights an LED from a flag | [`samples/baremetal/serial`](../samples/baremetal/serial/README.md) | C |
+| The same transport for a main loop with no operating system, in [`agent/ports/baremetal`](../agent/ports/baremetal/README.md), and a firmware on it that lights an LED from a flag | [`samples/baremetal/serial`](../samples/baremetal/serial/README.md) | C |
 | The same protocol in a Linux program, whose greeting changes with a flag, run with no hardware | [`samples/linux/serial`](../samples/linux/serial/README.md) | C |
 | End-to-end test on `native_sim` | `tests/end-to-end/serial-device`, run by `scripts/test-end-to-end-serial.sh` | C, shell |
 
@@ -62,7 +62,7 @@ Its choices, for the questions in step 1:
 - **Acknowledgement:** one frame at a time, each answered by an ACK with its number. The connector sends the ACK after it has queued the check-in or report.
 - **Naming:** a HELLO frame with the device ID comes first, and again after a frame gets no ACK.
 
-The frames are defined in the connector's README, and the transport's behaviour in its own.
+The frames are defined in the connector's README, and the transport's behaviour in the [agent design](../design/agent.md#serial-example-transport).
 
 `scripts/test-end-to-end-serial.sh` runs the agent on `native_sim`, with its serial link a pair of pseudo terminals, against the connector and `iof-server`. A relay between the two drops each frame in turn, and passes each in turn with a bit changed, and the flag change must still reach the device and its confirmation reach IoF. It needs a Zephyr workspace, as the [Zephyr guide](zephyr.md) describes.
 

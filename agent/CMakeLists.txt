@@ -43,7 +43,6 @@ add_subdirectory(ports/esp-idf/test)
 add_subdirectory(ports/freertos)
 add_subdirectory(ports/linux)
 add_subdirectory(ports/posix)
-add_subdirectory(ports/serial)
 add_subdirectory(ports/threadx)
 # sorted:end
 # The libFuzzer targets are a test of the core, so they live outside agent/; only the

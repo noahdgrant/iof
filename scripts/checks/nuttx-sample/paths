@@ -1,8 +1,7 @@
-# The firmware builds the core, the POSIX layer, the board glue and the serial framing.
+# The firmware builds the core, with its serial framing, the POSIX layer and the board glue.
 ^agent/core/
 ^agent/download\.cmake$
 ^agent/ports/(nuttx|posix)/
-^agent/ports/serial/(include|src)/
 ^agent/zcbor\.cmake$
 ^scripts/(build-nuttx-sample|nuttx-lib)\.sh$
 ^scripts/(fetch-arm-toolchain\.sh|fetch-pinned\.py)$

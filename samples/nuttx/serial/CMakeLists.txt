@@ -23,17 +23,16 @@ if(CONFIG_IOF_SAMPLE_SERIAL)
 
   nuttx_add_library(iof_sample_agent)
   target_sources(iof_sample_agent PRIVATE ${IOF_NUTTX_SOURCES}
-    ${iof_root}/agent/ports/serial/src/serial_frame.c)
+    ${iof_root}/agent/core/src/serial_frame.c)
   target_include_directories(iof_sample_agent PRIVATE ${IOF_NUTTX_INCLUDES}
-    ${iof_root}/agent/ports/serial/include ${sample}/src ${iof_flags_dir})
+    ${sample}/src ${iof_flags_dir})
   target_compile_definitions(iof_sample_agent PRIVATE ${iof_settings})
   target_link_libraries(iof_sample_agent PUBLIC mbedtls)
 
   nuttx_add_application(
     NAME iof_sample
     SRCS src/main.c src/serial_link.c ${board}/board.c
-    INCLUDE_DIRECTORIES ${IOF_NUTTX_INCLUDES} ${iof_root}/agent/ports/serial/include
-                        ${sample}/src ${iof_flags_dir} ${board}
+    INCLUDE_DIRECTORIES ${IOF_NUTTX_INCLUDES} ${sample}/src ${iof_flags_dir} ${board}
     DEFINITIONS ${iof_settings}
     DEPENDS iof_sample_agent)
 endif()

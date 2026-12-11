@@ -6,7 +6,6 @@
 !agent/zcbor.cmake
 !agent/core/
 !agent/ports/posix/
-!agent/ports/serial/
 !connectors/tcp/
 !connectors/serial/
 !samples/linux/serial/

@@ -5,6 +5,16 @@ add_library(iof_core ${IOF_CORE_SOURCES})
 target_include_directories(iof_core PUBLIC include)
 target_link_libraries(iof_core PRIVATE zcbor)
 
+# The serial example's framing (connectors/serial/README.md): portable C that the serial
+# transports of the ports and samples frame their link with. It is not one of the core's
+# sources, so a firmware builds it only beside a transport that uses it.
+add_library(iof_serial_frame src/serial_frame.c)
+target_include_directories(iof_serial_frame PUBLIC include)
+
+add_executable(serial_frame_test test/serial_frame_test.c)
+target_link_libraries(serial_frame_test PRIVATE iof_serial_frame iof_test_support)
+add_test(NAME serial_frame COMMAND serial_frame_test)
+
 add_executable(core_platform_test test/platform_test.c)
 target_link_libraries(core_platform_test PRIVATE iof_core iof_test_support)
 add_test(NAME core_platform COMMAND core_platform_test)

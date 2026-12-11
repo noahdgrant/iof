@@ -3,7 +3,7 @@
  * frames connectors/serial/README.md defines, and calls the agent core as
  * agent/core/include/iof/core.h says, with no change to the core.
  *
- * The firmware developer sets, before the build includes serial.c:
+ * The firmware developer sets, before the build includes src/serial.c:
  * - IOF_SERIAL_RECEIVE_SIZE: the most bytes of flag set it takes. Match
  *   CONFIG_IOF_RECEIVE_BUFFER_SIZE;
  * - IOF_SERIAL_REPORT_SIZE: the most bytes of report it sends.

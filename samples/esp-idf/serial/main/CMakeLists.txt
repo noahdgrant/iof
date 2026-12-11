@@ -6,17 +6,17 @@ idf_component_register(
 # idf.py reads this file once only to learn what the component requires, when there is no
 # library yet to set anything on.
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
-  # The serial example's transport and framing, from the same checkout as the component.
+  # The serial example's transport and framing, from the same checkout as the component,
+  # whose include path has their headers.
   idf_component_get_property(iof_dir iof COMPONENT_DIR)
-  set(serial ${iof_dir}/../../serial)
+  set(agent ${iof_dir}/../../..)
   target_sources(${COMPONENT_LIB} PRIVATE
-    ${serial}/freertos/serial.c ${serial}/src/serial_frame.c)
+    ${agent}/ports/freertos/src/freertos_serial.c ${agent}/core/src/serial_frame.c)
   # shim/ gives the transport's "queue.h" the name ESP-IDF has it under; the component's
   # own shim gives it the other FreeRTOS headers.
-  target_include_directories(${COMPONENT_LIB} PRIVATE
-    ${serial}/include ${serial}/freertos ${CMAKE_CURRENT_LIST_DIR}/shim)
+  target_include_directories(${COMPONENT_LIB} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/shim)
 
-  # The serial transport's sizes (serial.h); IoF has no default for them.
+  # The serial transport's sizes (iof/freertos_serial.h); IoF has no default for them.
   target_compile_definitions(${COMPONENT_LIB} PRIVATE
     IOF_SERIAL_TASK_STACK_WORDS=4096 IOF_SERIAL_RX_QUEUE_BYTES=256)
 

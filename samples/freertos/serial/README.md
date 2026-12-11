@@ -116,6 +116,6 @@ Stop the connector and the server with `kill %2 %1`.
 | `iof_settings` in [`CMakeLists.txt`](CMakeLists.txt) | The agent's sizes, the stacks and the limit on time without server contact. IoF has no default for them |
 | [`src/verify_p256.c`](src/verify_p256.c) | The signature check, in software here. A chip with an accelerator uses it |
 | [`chip_stm32l476.c`](../../../agent/ports/freertos/examples/stm32l476/src/chip_stm32l476.c) | The [chip struct](../../../agent/ports/chip/include/iof/chip.h): storage, retained memory, reset cause and watchdog, for your chip |
-| [`serial.h`](../../../agent/ports/serial/freertos/serial.h) | The transport over the serial link. For another link, write one on [`iof/freertos.h`](../../../agent/ports/freertos/include/iof/freertos.h) ([custom protocol guide](../../../docs/custom-protocol.md)) |
+| [`iof/freertos_serial.h`](../../../agent/ports/freertos/include/iof/freertos_serial.h) | The transport over the serial link. For another link, write one on [`iof/freertos.h`](../../../agent/ports/freertos/include/iof/freertos.h) ([custom protocol guide](../../../docs/custom-protocol.md)) |
 
 The checks build this sample on every change, and `scripts/test-board-freertos.sh` runs it on the board of the [hardware tests](../../../docs/hardware-tests.md).

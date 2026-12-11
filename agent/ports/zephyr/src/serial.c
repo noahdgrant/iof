@@ -1,5 +1,5 @@
-/* The agent transport over a UART (serial.h). */
-#include "serial.h"
+/* The agent transport over a UART (iof/serial.h). */
+#include "iof/serial.h"
 
 #include "iof/core.h"
 #include "iof/serial_frame.h"
@@ -14,10 +14,10 @@
 #include <zephyr/sys/ring_buffer.h>
 
 #ifndef IOF_SERIAL_RECEIVE_SIZE
-#error "Define IOF_SERIAL_RECEIVE_SIZE: IoF has no default for it (see serial.h)"
+#error "Define IOF_SERIAL_RECEIVE_SIZE: IoF has no default for it (see iof/serial.h)"
 #endif
 #ifndef IOF_SERIAL_REPORT_SIZE
-#error "Define IOF_SERIAL_REPORT_SIZE: IoF has no default for it (see serial.h)"
+#error "Define IOF_SERIAL_REPORT_SIZE: IoF has no default for it (see iof/serial.h)"
 #endif
 
 LOG_MODULE_REGISTER(iof_serial, LOG_LEVEL_INF);

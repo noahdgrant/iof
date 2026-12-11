@@ -19,6 +19,16 @@ add_test(NAME baremetal COMMAND baremetal_test)
 # A fatal error call that never reached the watchdog would hang.
 set_tests_properties(baremetal PROPERTIES TIMEOUT 120)
 
+# The serial example's main loop transport (src/baremetal_serial.c), with the test as the
+# other end of the link.
+add_executable(serial_baremetal_test test/serial_test.c src/baremetal_serial.c)
+target_include_directories(serial_baremetal_test PRIVATE ../../core/src)
+target_compile_definitions(serial_baremetal_test PRIVATE IOF_SERIAL_REPORT_SIZE=256)
+target_compile_options(serial_baremetal_test PRIVATE -Wno-unused-function)
+target_link_libraries(serial_baremetal_test PRIVATE iof_serial_frame iof_baremetal iof_linux
+  iof_test_support)
+add_test(NAME serial_baremetal COMMAND serial_baremetal_test)
+
 # The layer's build settings have no default: each missing one stops the build.
 set(iof_baremetal_syntax ${CMAKE_C_COMPILER} -std=c99 -fsyntax-only -Wall -Wextra -Werror
   -I${CMAKE_CURRENT_SOURCE_DIR}/include -I${CMAKE_CURRENT_SOURCE_DIR}/../chip/include

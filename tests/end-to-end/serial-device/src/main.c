@@ -1,5 +1,5 @@
 /* The device of the serial end-to-end test (scripts/test-end-to-end-serial.sh): the agent
- * and the serial example's transport (agent/ports/serial), with a connector on the
+ * and the serial example's transport (iof/serial.h), with a connector on the
  * other end of the UART the chosen node iof,serial names. On native_sim that UART is a
  * pseudo terminal whose path the device prints. Its device ID is "dev-1".
  *
@@ -18,7 +18,7 @@
 #include "iof/core.h"
 #include "iof/iof.h"
 #include "iof/zephyr.h"
-#include "serial.h"
+#include "iof/serial.h"
 
 LOG_MODULE_REGISTER(e2e, LOG_LEVEL_INF);
 
