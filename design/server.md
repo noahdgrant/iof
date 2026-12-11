@@ -118,7 +118,7 @@ Sets are built only when a device checks in, never in bulk. A kill therefore cos
 
 **Choosing the key** follows the [protocol design](protocol.md) and IOF-135: the newest key ID that the signer offers and the device has reported holding.
 
-**Applying a report:** a changes-only report older than the last one recorded is ignored. A sequence gap, or a check-in from a device with no record, makes IoF ask for a full report. A full report replaces the device's record. Reported states update the device's flag rows. A reverted state creates a revert record, which resolution step 5 reads. A retry ends when the device reports that flag in any state other than reverted for that revert number.
+**Applying a report:** a report that repeats the last one recorded is ignored, as is a changes-only report older than it, by its sequence number and then its take number. The server keeps that take number and a digest of the report with the device's record. A sequence gap, or a check-in from a device with no record, makes IoF ask for a full report. A full report replaces the device's record, unless it is older than the last one recorded and holds no newer set. An older report can still add key IDs and record a refusal, so that a reset device is sent a set it accepts; webhooks are told only of what the record took. The [protocol design](protocol.md#over-a-poor-link) gives the rules for late and repeated reports (IOF-280, IOF-281). Reported states update the device's flag rows. A reverted state creates a revert record, which resolution step 5 reads. A retry ends when the device reports that flag in any state other than reverted for that revert number.
 
 ### Webhooks
 
@@ -223,7 +223,7 @@ SQLite tables, created by forward-only migrations:
 | `groups`, `group_devices` | Group names and listed members |
 | `field_definitions`, `device_fields`, `flag_fields`, `group_matches` | Custom fields, their values, and the groups they define |
 | `group_members` (a view) | Who is in each group, listed or matched |
-| `devices` | ID, first and last check-in, firmware and hardware versions, protocol version, key IDs, report sequence, held set number, declared flags |
+| `devices` | ID, first and last check-in, firmware and hardware versions, protocol version, key IDs, report sequence, take number and a digest of the last report, held set number, declared flags |
 | `device_flags` | Latest reported state per device and flag, waiting for restart, reason, revert number |
 | `retries` | Revert numbers being retried |
 | `device_sets` | Last set built per device: number, content hash (of the payload numbered 0, full-report request included), bytes, key ID, refusal reason |

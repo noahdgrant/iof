@@ -1,5 +1,5 @@
 ; IoF messages: the flag set and the report.
-; Design: design/protocol/decisions/2026-12-10-reported-field-values.md.
+; Design: design/protocol.md, and design/protocol/decisions/2026-12-10-reported-field-values.md.
 ; Requirements: IOF-36, IOF-108, IOF-109, IOF-136, IOF-252, IOF-260.
 ;
 ; The flag set is the payload of a COSE_Sign1 message (ESP256, external
@@ -66,6 +66,8 @@ report = {
   ? 7: [* uint],                   ; key IDs the firmware holds: in a full report, and with reason 1
   ? 8: {* tstr => tstr},           ; every field value the firmware has set, by field name: in a
                                    ; full report that has any, and when they change
+  ? 9: uint,                       ; take number: of two reports under one sequence number, the
+                                   ; one with the higher was taken later
   * uint => any,
 }
 

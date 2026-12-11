@@ -209,7 +209,7 @@ The device holds nothing new: the pending report is the core's, and whether one 
 | A gateway runs out of range | No connect | Nothing changes on either side | One device |
 | A phone cannot reach IoF | The check-in call fails | It holds the check-in and the report, and sends them at the next sync or contact | Devices that phone meets |
 | The app is removed or the phone lost | None | What it held is gone. The device still has every report it was not told was delivered. A report IoF had not taken goes at a later contact | Devices that phone met |
-| A device delivers newer reports through another gateway while a phone holds an older one | None, until the device next sends the phone a message | A sync before then sends the older report. IoF takes it if it is a full report, or changes only with the last sequence number, and shows the older firmware version and states until the device's next full report | One device |
+| A device delivers newer reports through another gateway while a phone holds an older one | None, until the device next sends the phone a message | A sync before then sends the older report. IoF ignores it, as [Over a poor link](protocol.md#over-a-poor-link) says. An agent that sends no take number is the exception, for a report under the last sequence number: IoF applies it and may show older states | One device |
 | A flag is killed after a phone fetched a set that turns it on | None on the phone | A phone with no network may write the older set, until the age the app set. The device gets the kill at its next contact with IoF reachable | Devices that phone meets |
 
 ## Privacy

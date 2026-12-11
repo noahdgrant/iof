@@ -90,6 +90,9 @@ struct iof_held {
      * it: 0 if never saved, and 1, which no values have, when it can't be told, as
      * when it is damaged. */
     uint32_t fields;
+    /* The boot number iof_store_take_boot last saved: 0 if never saved, and UINT32_MAX
+     * when it is damaged. */
+    uint32_t take_boot;
     /* Powered-on seconds without server contact, as last saved: 0 if never saved, and
      * after a start that fails or finds the counter damaged. */
     uint32_t contact_s;
@@ -148,6 +151,10 @@ enum iof_store_result iof_store_full_report_due(void);
  * it also saves the running firmware version as reported, so that the next start
  * finds no full report due. */
 enum iof_store_result iof_store_report_delivered(uint32_t next_sequence, bool full);
+
+/* A report is about to leave for the first time in this boot: saves the boot's number
+ * among those that took one, which the next start gives in iof_held.take_boot. */
+enum iof_store_result iof_store_take_boot(uint32_t number);
 
 /* A delivered report carried field values, or was full with none: saves their mark,
  * which the next start gives in iof_held.fields. */

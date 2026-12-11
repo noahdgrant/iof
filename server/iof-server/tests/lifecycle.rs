@@ -54,6 +54,7 @@ fn full(device: &str, firmware: &str, flags: &[&str], on: &[&str]) -> Report {
         refusal: None,
         key_ids: Some(vec![1]),
         fields: None,
+        take: None,
     }
 }
 

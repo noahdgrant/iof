@@ -135,6 +135,8 @@ async fn every_table_has_the_columns_in_the_design() {
                 "declared_flags",
                 "full_report_requested",
                 "project",
+                "report_take",
+                "report_digest",
             ],
         ),
         (

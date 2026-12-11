@@ -56,7 +56,7 @@ Nothing in the agent waits for a link, a server or a timer: every call but `iof_
 | `iof_core_contact` | None | 1, and only when the saved time is not already zero |
 | `iof_flag_confirm` | None | 1 |
 | `iof_flag_fail` | None | 2 |
-| `iof_core_report_take` | None | 1, and only when the report says field values other than IoF last took |
+| `iof_core_report_take` | None | 1 at the first report of a boot, and 1 when the report says field values other than IoF last took |
 | `iof_core_report_delivered` | None | 2, 1 more when the report said field values other than IoF last took, and 2 for each flag record it carried |
 | `iof_flag_is_on` | None | None. With `IOF_READ_MARKS_IN_FLASH`, 1 at the first read of a trial flag in a boot |
 

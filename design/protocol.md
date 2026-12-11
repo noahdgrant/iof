@@ -35,6 +35,7 @@ Nothing is built yet. The bytes a device accepts are the hardest thing to change
 - IOF-85, IOF-88, IOF-89, IOF-105, IOF-107: reports and sets carry enough to run restart flags and name why a change is waiting.
 - IOF-111, IOF-112: a refusal is reported with its reason.
 - IOF-126: an operator's request for a full report travels in the next flag set.
+- IOF-279 to IOF-282: over a link that delays, reorders, duplicates and drops messages, a device ends on the last set, late reports change nothing, and the docs say what is guaranteed.
 - IOF-108 to IOF-110: messages and the connector interface are versioned.
 - IOF-47, IOF-84, IOF-101 to IOF-103: an LwM2M transport and a reference connector, with the object ID and report timing chosen by the consumer.
 - IOF-120: connector keys reach the check-in call and nothing else.
@@ -181,6 +182,8 @@ report = {
   ? 5: [* state],                  ; every flag if full, otherwise changed ones
   ? 6: [set: uint, reason: uint],  ; set 0 unless its signature was valid; 1 signature, 2 device, 3 older, 4 too large, 5 version, 6 malformed
   ? 7: [* uint],                   ; key IDs the firmware holds: in a full report, and with reason 1
+  ? 9: uint,                       ; take number: of two reports under one sequence number, the
+                                   ; one with the higher was taken later
 }
 full = { 0: tstr, 1: tstr, 2: [* [name: tstr, restart: bool]] }   ; firmware version, hardware revision, declared flags
 state = {
@@ -192,7 +195,34 @@ state = {
 }
 ```
 
-A device sends a full report on first start, after a firmware version change and when a set asks for one, and keeps it due across restarts until one is delivered. A request in a set is saved before the set, so no power cut leaves the set held and the request lost; a device that cannot save the request does not take the set. This addition came before the first release, so the version stays `[1, 0]`. Otherwise it sends changes. Changes stay pending, and accumulate, until the transport confirms delivery of a report that carried them. That includes the change of a flag the running firmware no longer declares, such as a revert before a firmware update removed the flag. A gap in sequence numbers makes IoF ask for a full report. IoF ignores a changes-only report older than the last one it recorded, and accepts any full report.
+A device sends a full report on first start, after a firmware version change and when a set asks for one, and keeps it due across restarts until one is delivered. A request in a set is saved before the set, so no power cut leaves the set held and the request lost; a device that cannot save the request does not take the set. This addition came before the first release, so the version stays `[1, 0]`. Otherwise it sends changes. Changes stay pending, and accumulate, until the transport confirms delivery of a report that carried them. That includes the change of a flag the running firmware no longer declares, such as a revert before a firmware update removed the flag. A gap in sequence numbers makes IoF ask for a full report. [Over a poor link](#over-a-poor-link) says how IoF applies reports that come late or twice.
+
+#### Over a poor link
+
+A link may delay, reorder, repeat and lose messages for any length of time. One thing is asked of it: a transport calls `iof_core_report_delivered()` only once the report is where it can't be lost, which is with the device server and its connector (see [Connector interface](#connector-interface)). A report gains one key, the take number (9), and IoF's rules for reports change. An older server ignores the key, and an older agent sends none, so the version stays `[2, 0]`.
+
+**The take number.** The agent sends a report again under the same sequence number until it is told it arrived. A take that says something else than an earlier one under that number has a higher take number, restarts included, and one that says the same in the same boot is the same bytes. The core makes it from a number for the boot, one higher than that of the last boot that took a report, and a count of the takes in this boot that said something new (`boot << 16 | count`). The boot's number is saved before its first report leaves, one write for each boot that reports, and a take that can't save it fails. When the saved number is damaged, that boot's reports carry no take number.
+
+| A message that is | Does |
+|---|---|
+| A set lost, however many times | Offered again at each check-in until the device holds or refuses it |
+| A set older than the one held | Refused as older; nothing changes |
+| The held set again | Changes nothing, and is reported (IOF-114) |
+| A report lost before the device heard it arrived | Taken again, under the same number, with every change since and a higher take number if it says more |
+| The last recorded report again | Ignored: it answers no request made since |
+| A changes-only report older than the last recorded | Ignored |
+| A full report older than the last recorded, with no newer set held | Ignored; from number 0, a full report is asked for and its key IDs are added to the record |
+| An older report refusing the current set, while a full report is asked for | Its key IDs are recorded, and the refusal, one on signature only if they leave out the set's key; nothing else of the report |
+| A full report older than the last recorded, holding a set newer than the recorded one | Applied: the device started its numbers again |
+| A report with the same number as the last and a lower take number | Taken before the last: treated as an older report |
+| Any other report with the same number as the last | Applied, except that a changes-only one takes no flag out of reverted |
+| A number skipped | IoF asks for a full report |
+
+**A device that starts its numbers again.** A factory reset, or a sequence number that can't be read, makes the device report in full from 0. That report holds no newer set, so it reads as a late copy of the device's first report: IoF applies nothing and asks for a full report. The set that carries the request has a new number, so the full report that answers it holds a set newer than the recorded one and is applied. A late copy of the first report therefore costs one request, and changes no version or state.
+
+The set that carries the request must be one the device accepts, and its firmware may hold other keys than the record does (IOF-135). So IoF adds the key IDs of that report from 0 to the recorded ones, which widens what it may sign with and still picks the newest key the signer offers. When the device refuses the set, its report is numbered below the recorded one too. IoF takes from it the refusal and the key IDs, only while it asks for a full report, and only when it refuses the current set: by number, or on signature, which names set 0, from a device that holds no set. A refusal on signature may be a late copy about an earlier set, so IoF marks the current set refused only when the keys it lists leave out the one that set is signed with. A late copy of a signature refusal taken before the device's keys changed can still put old key IDs on record, and mark the set refused if the signer offers none of them, until the device's next report that lists its keys.
+
+**An agent that sends no take number.** Of two takes under one number IoF can't tell which is the older, so it applies each as it arrives, and only an exact repeat of the last is ignored. A flag that changed between the takes is sent again under the next number, which puts IoF right, unless the device restarted between them. No changes-only report takes a flag out of reverted without a retry. A full one can change the state shown, but the revert record stays, so IoF still leaves the flag off.
 
 #### Connector interface
 
@@ -229,7 +259,7 @@ The connectors IoF includes live under `connectors/`, each in a folder named `<p
 | `iof_core_receive(buf, len)` | Transport to core | A whole flag set arrived. The transport reassembles it |
 | `iof_core_contact()` | Transport to core | Server contact succeeded; restarts the contact limit |
 | `iof_core_tick()` | Platform to core | Called at intervals the platform chooses; counts powered-on time without server contact |
-| `iof_core_report_take(buf, cap, len, sequence)` | Transport to core | Write the pending report into `buf`, up to `cap` bytes, with its length and sequence number. Returns `IOF_ERR_NO_REPORT` when nothing waits, `IOF_ERR_TOO_SMALL` when it does not fit and `IOF_ERR_STORE` when the store can't be read |
+| `iof_core_report_take(buf, cap, len, sequence)` | Transport to core | Write the pending report into `buf`, up to `cap` bytes, with its length and sequence number; it carries a take number. Returns `IOF_ERR_NO_REPORT` when nothing waits, `IOF_ERR_TOO_SMALL` when it does not fit and `IOF_ERR_STORE` when the store can't be read or can't save the boot's take number |
 | `iof_core_report_delivered(sequence)` | Transport to core | The device server acknowledged it |
 
 The core signals when a report is ready. The firmware chooses when the transport takes and sends it.
@@ -264,8 +294,8 @@ The version is `[major, minor]`, starting at `[1, 0]`. An addition raises the mi
 
 | Where | Holds |
 |---|---|
-| Device | The held set, flag states and revert numbers, which flags were read, powered-on time since contact, report sequence and pending changes, two public keys |
-| IoF server | The last set number, the signing key if held as a file, the key IDs each device reported, each device's last set, held number, report sequence, declared flags, versions and flag states |
+| Device | The held set, flag states and revert numbers, which flags were read, powered-on time since contact, report sequence and pending changes, the boot number of the last report taken, two public keys |
+| IoF server | The last set number, the signing key if held as a file, the key IDs each device reported, each device's last set, held number, report sequence, take number and a digest of the last report, declared flags, versions and flag states |
 | Connector | Reports not yet accepted |
 
 No existing data moves.
@@ -322,7 +352,7 @@ No existing data moves.
 | Server stops observing, or never observes (1.0) | IoF shows changes pending | Report stays pending until the next registration | Devices of that server |
 | Server sets a maximum notify period (1.0) | Reports arrive on a timer | Extra data on the link | Devices of that server |
 | Report exceeds one CoAP message without block-wise transfer | The send fails on the device; IoF shows changes pending | Report stays pending until the build enables it | Builds with many flags |
-| Duplicate or concurrent check-ins | Repeated number or sequence | Same set returned; older changes ignored | One device |
+| Duplicate or concurrent check-ins | Repeated number or sequence | Same set returned; older and repeated reports ignored | One device |
 | Newer server, older agent | Version in the report | IoF builds that version | None expected |
 | IoF signs with a key the device doesn't hold | Refusal for signature, with the device's key list | IoF signs again with a key the device holds. If none matches, IoF offers no set and shows the operator the refusal | One device |
 | The signer is unreachable | The signing call fails | IoF keeps serving its last sets. New changes, **kills included**, wait for the signer | All devices |

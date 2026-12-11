@@ -439,6 +439,7 @@ fn report(sequence: u64, full: bool, states: Vec<State>) -> Report {
         refusal: None,
         key_ids: None,
         fields: None,
+        take: None,
     }
 }
 
@@ -485,6 +486,33 @@ async fn a_device_report_makes_an_event_only_when_a_state_is_new() {
         json!({"device": "d1", "flag": "new-radio", "reason": "reset", "revert_number": 1})
     );
     assert_eq!(got[2].body["data"]["revert_number"], 2);
+}
+
+/// IOF-280: an agent that sends no take number can deliver an older take last. The record
+/// keeps the flag reverted, so webhooks are not told it was confirmed.
+#[tokio::test]
+async fn a_late_state_the_record_refuses_makes_no_event() {
+    let install = Install::new().await;
+    let devices = receiver(200).await;
+    install
+        .endpoint(
+            "default",
+            &devices.uri(),
+            &["device.flag_confirmed", "device.flag_reverted"],
+        )
+        .await;
+    let on_trial = state("new-radio", FlagState::OnTrial, None);
+    let reverted = state("new-radio", FlagState::Reverted, Some(1));
+    let confirmed = state("new-radio", FlagState::Confirmed, None);
+
+    install.report(report(1, true, vec![on_trial])).await;
+    install.report(report(2, false, vec![reverted])).await;
+    install.report(report(2, false, vec![confirmed])).await;
+    for _ in 0..2 {
+        install.at(0).await;
+    }
+
+    assert_eq!(types(&got(&devices).await), ["device.flag_reverted"]);
 }
 
 #[tokio::test]
@@ -560,6 +588,58 @@ async fn a_refused_set_makes_one_event_for_each_new_refusal() {
         json!({"device": "d1", "set": 7, "reason": "too_large"})
     );
     assert_eq!(got[1].body["data"]["reason"], "signature");
+}
+
+/// A reset device numbers its reports from 0 again, so its refusal is taken from a report
+/// older than the one on record.
+#[tokio::test]
+async fn a_reset_device_s_refusal_makes_one_event() {
+    let install = Install::new().await;
+    let refusals = receiver(200).await;
+    install
+        .endpoint("default", &refusals.uri(), &["device.set_refused"])
+        .await;
+    install.report(report(5, true, vec![])).await;
+    sqlx::query(
+        "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id)
+         VALUES ('d1', 7, $1, $1, 1)",
+    )
+    .bind(vec![0u8])
+    .execute(&install.pool)
+    .await
+    .unwrap();
+    // Asks for a full report, which is when an older report's refusal is taken.
+    install.report(report(0, true, vec![])).await;
+    // May be a late copy about an earlier set, as the device holds the key of this one.
+    let unnumbered = Report {
+        key_ids: Some(vec![1]),
+        refusal: Some(Refusal {
+            set: 0,
+            reason: RefusalReason::Signature,
+        }),
+        ..report(1, false, vec![])
+    };
+    let numbered = Report {
+        refusal: Some(Refusal {
+            set: 7,
+            reason: RefusalReason::TooLarge,
+        }),
+        ..report(2, false, vec![])
+    };
+
+    install.report(unnumbered).await;
+    install.report(numbered.clone()).await;
+    install.report(numbered).await;
+    for _ in 0..3 {
+        install.at(0).await;
+    }
+
+    let got = got(&refusals).await;
+    assert_eq!(types(&got), ["device.set_refused"]);
+    assert_eq!(
+        got[0].body["data"],
+        json!({"device": "d1", "set": 7, "reason": "too_large"})
+    );
 }
 
 // Retries: IOF-219, IOF-218.

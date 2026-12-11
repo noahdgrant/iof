@@ -60,4 +60,5 @@
 ^server/iof-server/src/(roles|teams|ui|ui/fields|ui/schedules|oidc|people)\.rs$
 ^skills/
 ^tests/footprint/iof\.conf$
+^tests/poor-link/device/tests/link\.rs$
 ^zephyr/module\.yml$

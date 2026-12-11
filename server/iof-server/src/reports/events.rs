@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use serde_json::json;
 use sqlx::AnyConnection;
 
-use iof_protocol::report::{FlagState, Report};
+use iof_protocol::report::{FlagState, State};
 
 use super::{revert_reason_text, state_text};
 use crate::webhooks;
@@ -57,16 +57,17 @@ pub(super) async fn before(
     })
 }
 
-/// Queues the events of a report that has been applied.
+/// Queues the events of a report that has been applied: of the flag states the record
+/// took, and of a refusal new to it.
 pub(super) async fn emit(
     connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
-    report: &Report,
+    states: &[&State],
     mut before: Before,
     now: i64,
 ) -> Result<(), sqlx::Error> {
-    for state in &report.states {
+    for state in states {
         let revert = state.revert_number.and_then(|n| i64::try_from(n).ok());
         // Kept as the report goes on, so a flag it names twice is told once.
         let was = before.flags.insert(

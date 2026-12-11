@@ -110,6 +110,14 @@ static struct {
     bool fields_carried;
     /* The sequence number of the report pending, until it is delivered. */
     uint32_t sequence;
+    /* What orders the takes under one sequence number (design/protocol.md, Over a poor
+     * link): this boot's number among those that took a report, 0 when it can't be
+     * told; whether it is saved; how many takes in this boot said something new; and the
+     * hash of what the last one said. */
+    uint32_t take_boot;
+    bool take_boot_saved;
+    uint16_t takes;
+    uint32_t take_said;
     /* Changes to each item, and how the report last taken holds it, at which count. */
     uint32_t changes[ITEMS], taken_at[ITEMS];
     uint8_t taken[ITEMS];
@@ -410,6 +418,8 @@ int iof_init(const struct iof_config *config)
     st.full_due = held.full_report;
     st.undeclared_due = held.undeclared;
     st.sequence = held.sequence;
+    /* A damaged number, UINT32_MAX, gives 0 for this boot, which is then saved. */
+    st.take_boot = held.take_boot + 1;
     st.fields_delivered = held.fields;
     /* Only powered-on time counts: from what was saved, and from this start's uptime. */
     st.contact_s = st.contact_saved_s = held.contact_s;
@@ -854,7 +864,9 @@ static bool put_report(struct writer *w)
     bool keys = full || (st.refused && st.refused_reason == IOF_SET_REFUSED_SIGNATURE);
     /* A full report with no field values says there are none, so it leaves them out. */
     bool values = fields_due() || (full && st.fields_set && st.field_count > 0);
-    put_head(w, 5, 3 + st.rules.holds_set + full + (states > 0) + st.refused + keys + values);
+    bool take = st.take_boot != 0;
+    put_head(w, 5, 3 + st.rules.holds_set + full + (states > 0) + st.refused + keys + values +
+                       take);
     put_uint(w, 0);
     put_head(w, 4, 2);
     put_uint(w, 2); /* the protocol version this agent speaks: [2, 0] */
@@ -915,6 +927,27 @@ static bool put_report(struct writer *w)
     return true;
 }
 
+/* Under the lock: appends the take number, key 9, which put_report counted, to the
+ * report written: one higher than the last take's when this one says something else
+ * (design/protocol.md, Over a poor link). A report that did not fit is only measured. */
+static void put_take(struct writer *w)
+{
+    if (st.take_boot == 0)
+        return;
+    uint32_t said = 0x811c9dc5u; /* FNV-1a */
+    for (size_t i = 0; i < w->len && i < w->cap; i++)
+        said = (said ^ w->buf[i]) * 0x01000193u;
+    uint16_t takes = st.takes;
+    if (takes == 0 || (said != st.take_said && takes < UINT16_MAX))
+        takes++;
+    put_uint(w, 9);
+    put_uint(w, (uint64_t)st.take_boot << 16 | takes);
+    if (w->len <= w->cap) {
+        st.takes = takes;
+        st.take_said = said;
+    }
+}
+
 /* Under the lock: whether item `item` waits to be reported. */
 static bool item_due(size_t item)
 {
@@ -932,8 +965,14 @@ int iof_core_report_take(uint8_t *buf, size_t cap, size_t *len, uint32_t *sequen
     int result = IOF_ERR_NO_REPORT;
     struct writer w = {buf, cap, 0};
     bool says_fields = st.full_due || fields_due();
-    if (report_due())
-        result = !put_report(&w) ? IOF_ERR_STORE : w.len <= cap ? 0 : IOF_ERR_TOO_SMALL;
+    if (report_due()) {
+        if (!put_report(&w)) {
+            result = IOF_ERR_STORE;
+        } else {
+            put_take(&w);
+            result = w.len <= cap ? 0 : IOF_ERR_TOO_SMALL;
+        }
+    }
     /* A full report says there are none until the firmware sets them. */
     uint32_t said = st.fields_set ? st.fields_mark : FIELDS_NONE;
     bool differs = says_fields && said != st.fields_delivered;
@@ -942,6 +981,14 @@ int iof_core_report_take(uint8_t *buf, size_t cap, size_t *len, uint32_t *sequen
     if (result == 0 && differs && st.fields_delivered != FIELDS_UNKNOWN) {
         if (iof_store_fields_delivered(FIELDS_UNKNOWN) == IOF_STORE_OK)
             st.fields_delivered = FIELDS_UNKNOWN;
+        else
+            result = IOF_ERR_STORE;
+    }
+    /* A boot's number is saved before its first report leaves, so that every later
+     * boot takes under a higher one. */
+    if (result == 0 && !st.take_boot_saved) {
+        if (iof_store_take_boot(st.take_boot) == IOF_STORE_OK)
+            st.take_boot_saved = true;
         else
             result = IOF_ERR_STORE;
     }

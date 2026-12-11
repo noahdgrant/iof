@@ -247,8 +247,8 @@ fn field_values_set_by_the_firmware_are_reported() {
     iof_agent::set_fields(&FIELDS).unwrap();
 
     let Report { len, .. } = iof_agent::take_report(&mut buf).unwrap();
-    // Key 8: {"channel": "beta"}.
-    assert!(buf[..len].ends_with(b"\x08\xa1\x67channel\x64beta"));
+    // Key 8: {"channel": "beta"}, then key 9: the second take of the first boot.
+    assert!(buf[..len].ends_with(b"\x08\xa1\x67channel\x64beta\x09\x1a\x00\x01\x00\x02"));
 }
 
 #[test]

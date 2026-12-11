@@ -117,14 +117,28 @@ static void wt(const char *s)
     text(want, &want_len, s);
 }
 
-/* Takes the pending report: it is `want` with sequence number `sequence`. */
+/* The take number of the report `took` last matched. */
+static uint64_t take_number;
+
+/* Takes the pending report: it is `want` with sequence number `sequence`, followed by a
+ * take number (key 9), which is kept in `take_number`. */
 static bool took(uint32_t sequence)
 {
     uint8_t got[512];
     size_t len = 0;
     uint32_t seq = 0xffffffffu;
     int rc = iof_core_report_take(got, sizeof got, &len, &seq);
-    bool ok = rc == 0 && seq == sequence && len == want_len && memcmp(got, want, len) == 0;
+    bool ok = rc == 0 && seq == sequence && len > want_len + 1 &&
+              memcmp(got, want, want_len) == 0 && got[want_len] == 0x09;
+    /* The take number is a CBOR unsigned integer that ends the report. */
+    if (ok) {
+        uint8_t head = got[want_len + 1];
+        size_t bytes = head < 24 ? 0 : (size_t)1 << (head - 24);
+        ok = head < 28 && len == want_len + 2 + bytes;
+        take_number = head < 24 ? head : 0;
+        for (size_t i = 0; ok && i < bytes; i++)
+            take_number = take_number << 8 | got[want_len + 2 + i];
+    }
     if (!ok) {
         printf("took rc %d sequence %u, %zu bytes:", rc, (unsigned)seq, len);
         for (size_t i = 0; i < len; i++)
@@ -147,7 +161,8 @@ static bool nothing_to_take(void)
  * `entries`, then the sequence number. */
 static void report_head(unsigned entries, uint32_t sequence)
 {
-    want_len += cbor_head(want + want_len, 5, entries);
+    /* And the take number, which `took` checks. */
+    want_len += cbor_head(want + want_len, 5, entries + 1);
     w("00 82 02 00 01 61 64 02");
     want_len += cbor_head(want + want_len, 0, sequence);
 }
@@ -369,7 +384,8 @@ static void test_full_report_asked_for_survives_a_power_cut(void)
                 state("new-filter", 1);
                 state("new-modem", 0);
                 w("07 81 01");
-                bool full = seq == 1 && len == want_len && memcmp(got, want, len) == 0;
+                /* Then the take number. */
+                bool full = seq == 1 && len > want_len && memcmp(got, want, want_len) == 0;
                 want_len = 0;
                 if (!full)
                     printf("power cut at write %u (completes %d): set 7 held, report not full\n",
@@ -734,7 +750,11 @@ static bool load_vector(const char *dir, const char *name)
         w(line);
     }
     fclose(f);
-    return want_len > 0;
+    if (want_len == 0)
+        return false;
+    /* One more entry in the vector's map head: the take number, which `took` checks. */
+    want[0]++;
+    return true;
 }
 
 /* Set 8 for device "d" listing nothing, with key 6 holding zero bytes enough that the
@@ -1115,8 +1135,9 @@ static int count_delete(void *ctx, uint32_t id)
     return counted.store_delete(ctx, id);
 }
 
-/* The writes of a take and a delivery of a full report with changed field values and one
- * flag record, within what docs/bare-metal.md allows: 1, and 3 with 2 for the record. */
+/* The writes of the first take of a boot and a delivery of a full report with changed field
+ * values and one flag record, within what docs/bare-metal.md allows: 2, and 3 with 2 for
+ * the record. */
 static void test_the_writes_of_a_report_with_field_values(void)
 {
     static const struct iof_field site[] = {{"site", "a"}};
@@ -1133,13 +1154,115 @@ static void test_the_writes_of_a_report_with_field_values(void)
     CHECK(iof_set_fields(site, 1) == 0);
     writes = 0;
     CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
-    CHECK(writes == 1);
+    /* The field values' mark and the boot's take number. */
+    CHECK(writes == 2);
     writes = 0;
     CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
     CHECK(writes == 0);
     iof_core_report_delivered(seq);
     /* The field values' mark, the sequence number, the version and the flag record. */
     CHECK(writes == 4);
+    iof_linux_free(port);
+}
+
+/* A take that says something else than the one before it has a higher number, so IoF can
+ * tell which of two reports under one sequence number is the older, a restart between them
+ * included; one that says the same is the same bytes. The first take of a boot saves one
+ * value for this, and later takes none (design/protocol.md, Over a poor link). */
+static void test_a_take_that_says_something_new_has_a_higher_number(void)
+{
+    uint8_t got[512];
+    size_t len;
+    uint32_t seq;
+    new_device();
+    counted = platform;
+    platform.store_write = count_write;
+    platform.store_delete = count_delete;
+    restart("1.0");
+    writes = 0;
+    CHECK(iof_core_report_take(got, 20, &len, &seq) == IOF_ERR_TOO_SMALL);
+    CHECK(writes == 0);
+    for (int i = 0; i < 2; i++) {
+        report_head(6, 0);
+        full_part("1.0");
+        w("05 82");
+        state("new-filter", 0);
+        state("new-modem", 0);
+        w("07 81 01");
+        CHECK(took(0));
+        CHECK(take_number == 0x10001);
+    }
+    CHECK(writes == 1);
+    CHECK(receive_set(7, filter, 1, false) == 0);
+    report_head(7, 0);
+    w("03 07");
+    full_part("1.0");
+    w("05 82");
+    state("new-filter", 1);
+    state("new-modem", 0);
+    w("07 81 01");
+    CHECK(took(0));
+    CHECK(take_number == 0x10002);
+    restart("1.0");
+    report_head(7, 0);
+    w("03 07");
+    full_part("1.0");
+    w("05 82");
+    state("new-filter", 1);
+    state("new-modem", 0);
+    w("07 81 01");
+    CHECK(took(0));
+    CHECK(take_number == 0x20001);
+    iof_linux_free(port);
+}
+
+/* A take whose boot number can't be saved fails, as a later boot could then take under a
+ * number no higher than it. */
+static void test_a_take_number_that_cannot_be_saved(void)
+{
+    uint8_t got[512];
+    size_t len;
+    uint32_t seq;
+    new_device();
+    iof_linux_cut_power_at_write(port, 1, false);
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == IOF_ERR_STORE);
+    restart("1.0");
+    report_head(6, 0);
+    full_part("1.0");
+    w("05 82");
+    state("new-filter", 0);
+    state("new-modem", 0);
+    w("07 81 01");
+    CHECK(took(0));
+    CHECK(take_number == 0x10001);
+    iof_linux_free(port);
+}
+
+/* When the saved boot number can't be read, which boot this is can't be told: its
+ * reports carry no take number, and IoF takes them as it takes an older agent's. The
+ * next boot numbers its takes again. */
+static void test_a_damaged_take_number(void)
+{
+    uint8_t got[512];
+    size_t len;
+    uint32_t seq;
+    new_device();
+    CHECK(platform.store_write(platform.ctx, 0x0008u, "x", 1) == 0);
+    restart("1.0");
+    report_head(6, 0);
+    /* `report_head` counts the take number, which this report does not have. */
+    want[0]--;
+    full_part("1.0");
+    w("05 82");
+    state("new-filter", 0);
+    state("new-modem", 0);
+    w("07 81 01");
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    CHECK(len == want_len && memcmp(got, want, len) == 0);
+    want_len = 0;
+    restart("1.0");
+    CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
+    CHECK(got[0] == want[0] + 1);
     iof_linux_free(port);
 }
 
@@ -1201,5 +1324,8 @@ int main(int argc, char **argv)
     test_values_are_not_sent_unless_that_is_saved();
     test_the_writes_of_a_report_with_field_values();
     test_set_fields_refuses_what_it_cannot_report();
+    test_a_take_that_says_something_new_has_a_higher_number();
+    test_a_take_number_that_cannot_be_saved();
+    test_a_damaged_take_number();
     return failures != 0;
 }

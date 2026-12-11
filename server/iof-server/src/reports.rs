@@ -8,6 +8,7 @@
 //! retry for that revert clears it.
 
 use crate::database::Bit;
+use sha2::{Digest, Sha256};
 use sqlx::{Acquire, AnyConnection, Row};
 
 mod events;
@@ -23,8 +24,8 @@ pub enum Outcome {
     NoReport,
     /// The report updated the record.
     Recorded,
-    /// A changes-only report older than the last one recorded, so nothing in it was used.
-    /// The sequence rule is stated on `apply`.
+    /// A report older than the last one recorded, or that one again, so nothing in it was
+    /// used. The sequence rules are stated on `apply`.
     Ignored,
 }
 
@@ -81,11 +82,20 @@ pub struct DeviceFlag {
 /// Applies a check-in from `device_id` of `project` at `now` (Unix milliseconds), with the report it
 /// carries, in one transaction.
 ///
-/// A device ID not yet known is created (IOF-12). A full report is always accepted and
-/// replaces the record. A changes-only report older than the last one is ignored; one
-/// that repeats the last sequence number is applied. One that skips a sequence number,
-/// or comes from a device with no full report on file, is applied and IoF asks for a
-/// full report; so does a check-in without a report from a device with no record.
+/// A device ID not yet known is created (IOF-12). A report that repeats the one last
+/// recorded is ignored. A report is older than the last one when its sequence number is
+/// lower, or the same with a lower take number. A full report replaces the record,
+/// unless it is older than the last report and holds no newer set than the record: it is
+/// then a late copy and is ignored. A device that lost its store cannot be told from a
+/// late copy of its first report, so for sequence number 0 IoF also asks for a full
+/// report, which holds the newer set that carried the request, and adds the report's
+/// key IDs to the record, so the set can be signed with one of them. While a full report
+/// is asked for, an older report's refusal of the device's set is recorded, with the key
+/// IDs it lists: see `take_refusal`. A changes-only report
+/// older than the last one is ignored; one that repeats the last sequence number, from
+/// an agent that sends no take number or taken later, is applied, except that it takes no flag out of reverted. One that skips a sequence
+/// number, or comes from a device with no full report on file, is applied and IoF asks
+/// for a full report; so does a check-in without a report from a device with no record.
 pub async fn apply(
     connection: &mut AnyConnection,
     project: &str,
@@ -111,12 +121,19 @@ pub async fn apply(
     .bind(project)
     .execute(&mut *transaction)
     .await?;
-    let last: Option<i64> =
-        sqlx::query_scalar("SELECT report_sequence FROM devices WHERE project = $1 AND id = $2")
-            .bind(project)
-            .bind(device_id)
-            .fetch_one(&mut *transaction)
-            .await?;
+    let (last, last_held, last_take, last_digest): (
+        Option<i64>,
+        Option<i64>,
+        Option<i64>,
+        Option<Vec<u8>>,
+    ) = sqlx::query_as(
+        "SELECT report_sequence, held_set, report_take, report_digest FROM devices
+         WHERE project = $1 AND id = $2",
+    )
+    .bind(project)
+    .bind(device_id)
+    .fetch_one(&mut *transaction)
+    .await?;
     let outcome = match report {
         None => {
             if last.is_none() {
@@ -125,14 +142,37 @@ pub async fn apply(
             Outcome::NoReport
         }
         Some(report) => {
+            // Decoded reports differ in this text exactly when they differ, and one is
+            // only compared with the last, so a change of format after an upgrade costs
+            // one report applied again.
+            let digest = Sha256::digest(format!("{report:?}")).to_vec();
+            if last_digest.as_ref() == Some(&digest) {
+                transaction.commit().await?;
+                return Ok(Outcome::Ignored);
+            }
+            let take = optional(report.take, "take number")?;
             let sequence = number(report.sequence, "report sequence")?;
+            let held = optional(report.held_set, "held set number")?;
+            let taken_before = take.zip(last_take).is_some_and(|(take, last)| take < last);
+            let older =
+                last.is_some_and(|last| sequence < last || (sequence == last && taken_before));
+            // Set numbers only rise, so a set above the recorded one was issued since:
+            // the report is newer than the record, whatever its sequence number.
+            let newer_set = held.is_some_and(|held| last_held.is_none_or(|last| held > last));
+            if older && !(report.full.is_some() && newer_set) {
+                if report.full.is_some() && sequence == 0 {
+                    request_full_report(&mut transaction, project, device_id).await?;
+                    add_key_ids(&mut transaction, project, device_id, report).await?;
+                }
+                let outcome =
+                    take_refusal(&mut transaction, project, device_id, report, now).await?;
+                transaction.commit().await?;
+                return Ok(outcome);
+            }
             // Read before the report replaces them, to tell what is new to webhooks.
             let before = events::before(&mut transaction, project, device_id).await?;
             if report.full.is_some() {
                 replace_record(&mut transaction, project, device_id, report).await?;
-            } else if last.is_some_and(|last| sequence < last) {
-                transaction.commit().await?;
-                return Ok(Outcome::Ignored);
             } else {
                 update_record(&mut transaction, project, device_id, report).await?;
                 // `sequence >= last` here, and both fit in an i64, so this cannot overflow.
@@ -140,14 +180,35 @@ pub async fn apply(
                     request_full_report(&mut transaction, project, device_id).await?;
                 }
             }
+            sqlx::query(
+                "UPDATE devices SET report_take = $1, report_digest = $2
+                 WHERE project = $3 AND id = $4",
+            )
+            .bind(take)
+            .bind(digest)
+            .bind(project)
+            .bind(device_id)
+            .execute(&mut *transaction)
+            .await?;
             // A full report with no values says the firmware has set none.
             if report.full.is_some() || report.fields.is_some() {
                 apply_fields(&mut transaction, project, device_id, report, now).await?;
             }
+            let mut accepted = Vec::new();
             for state in &report.states {
+                // A reverted flag leaves that state only by a retry (IOF-30), so without
+                // one a changes-only report that says otherwise was taken before the
+                // revert and arrives late.
+                if report.full.is_none()
+                    && state.state != FlagState::Reverted
+                    && reverted_without_retry(&mut transaction, project, device_id, &state.name)
+                        .await?
+                {
+                    continue;
+                }
                 apply_state(&mut transaction, project, device_id, state).await?;
+                accepted.push(state);
             }
-            let held = optional(report.held_set, "held set number")?;
             // A set the device holds was not refused: a refusal recorded against it came
             // from a delivery that failed or a message someone else wrote.
             sqlx::query(
@@ -160,29 +221,148 @@ pub async fn apply(
             .execute(&mut *transaction)
             .await?;
             if let Some(refusal) = report.refusal {
-                // A refusal on signature names set 0, as the device does not trust the
-                // number of a set whose signature failed: it is taken to be the current set,
-                // unless the same report holds that set.
-                let any_number = refusal.set == 0 && refusal.reason == RefusalReason::Signature;
-                sqlx::query(
-                    "UPDATE device_sets SET refusal_reason = $1
-                     WHERE project = $2 AND device_id = $3 AND (($4 AND number IS DISTINCT FROM $5) OR number = $6)",
-                )
-                .bind(refusal_text(refusal.reason))
-                .bind(project)
-                .bind(device_id)
-                .bind(any_number)
-                .bind(held)
-                .bind(number(refusal.set, "refused set number")?)
-                .execute(&mut *transaction)
-                .await?;
+                record_refusal(&mut transaction, project, device_id, refusal, held).await?;
             }
-            events::emit(&mut transaction, project, device_id, report, before, now).await?;
+            events::emit(&mut transaction, project, device_id, &accepted, before, now).await?;
             Outcome::Recorded
         }
     };
     transaction.commit().await?;
     Ok(outcome)
+}
+
+/// Marks the device's set refused: the one `refusal` names, unless the report holds it.
+/// A refusal on signature names set 0, as the device does not trust the number of a set
+/// whose signature failed: it is taken to be the current set.
+async fn record_refusal(
+    connection: &mut AnyConnection,
+    project: &str,
+    device_id: &str,
+    refusal: Refusal,
+    held: Option<i64>,
+) -> Result<(), ApplyError> {
+    let any_number = refusal.set == 0 && refusal.reason == RefusalReason::Signature;
+    sqlx::query(
+        "UPDATE device_sets SET refusal_reason = $1
+         WHERE project = $2 AND device_id = $3 AND (($4 AND number IS DISTINCT FROM $5) OR number = $6)",
+    )
+    .bind(refusal_text(refusal.reason))
+    .bind(project)
+    .bind(device_id)
+    .bind(any_number)
+    .bind(held)
+    .bind(number(refusal.set, "refused set number")?)
+    .execute(connection)
+    .await?;
+    Ok(())
+}
+
+/// Takes the refusal of an older report, and the key IDs it lists, and nothing else of
+/// it. A device that started its numbers again refuses its set under a number already
+/// passed, and IoF could not otherwise sign one it accepts (IOF-135). Only while a full
+/// report is asked for, and only a refusal of the current set: by its number, or on
+/// signature from a device that holds no set. A refusal on signature names no set, so it
+/// may be a late copy of one of an earlier set: the current set is marked refused only
+/// when the keys listed leave out the one it is signed with.
+async fn take_refusal(
+    connection: &mut AnyConnection,
+    project: &str,
+    device_id: &str,
+    report: &Report,
+    now: i64,
+) -> Result<Outcome, ApplyError> {
+    let Some(refusal) = report.refusal else {
+        return Ok(Outcome::Ignored);
+    };
+    let unnumbered =
+        refusal.set == 0 && refusal.reason == RefusalReason::Signature && report.held_set.is_none();
+    let current: Option<(i64, i64)> = sqlx::query_as(
+        "SELECT s.number, s.key_id FROM device_sets s
+         JOIN devices d ON d.project = s.project AND d.id = s.device_id
+         WHERE s.project = $1 AND s.device_id = $2 AND d.full_report_requested = 1
+             AND s.number IS DISTINCT FROM d.held_set",
+    )
+    .bind(project)
+    .bind(device_id)
+    .fetch_optional(&mut *connection)
+    .await?;
+    let Some((_, key)) = current.filter(|&(number, _)| unnumbered || number as u64 == refusal.set)
+    else {
+        return Ok(Outcome::Ignored);
+    };
+    let before = events::before(connection, project, device_id).await?;
+    sqlx::query(
+        "UPDATE devices SET key_ids = coalesce($1, key_ids) WHERE project = $2 AND id = $3",
+    )
+    .bind(key_ids(report))
+    .bind(project)
+    .bind(device_id)
+    .execute(&mut *connection)
+    .await?;
+    let holds_key = report
+        .key_ids
+        .as_ref()
+        .is_none_or(|ids| ids.contains(&(key as u64)));
+    if !(unnumbered && holds_key) {
+        let held = optional(report.held_set, "held set number")?;
+        record_refusal(connection, project, device_id, refusal, held).await?;
+        events::emit(connection, project, device_id, &[], before, now).await?;
+    }
+    Ok(Outcome::Recorded)
+}
+
+/// Adds the report's key IDs to those on record, which only widens what IoF may sign
+/// with: the newest key its signer offers is still the one picked (IOF-135).
+async fn add_key_ids(
+    connection: &mut AnyConnection,
+    project: &str,
+    device_id: &str,
+    report: &Report,
+) -> Result<(), ApplyError> {
+    let Some(added) = &report.key_ids else {
+        return Ok(());
+    };
+    let recorded: Option<String> =
+        sqlx::query_scalar("SELECT key_ids FROM devices WHERE project = $1 AND id = $2")
+            .bind(project)
+            .bind(device_id)
+            .fetch_one(&mut *connection)
+            .await?;
+    let mut ids: Vec<u64> = recorded.map_or_else(Vec::new, |text| {
+        serde_json::from_str(&text).expect("key IDs are JSON")
+    });
+    for id in added {
+        if !ids.contains(id) {
+            ids.push(*id);
+        }
+    }
+    sqlx::query("UPDATE devices SET key_ids = $1 WHERE project = $2 AND id = $3")
+        .bind(serde_json::to_string(&ids).expect("a list of numbers is JSON"))
+        .bind(project)
+        .bind(device_id)
+        .execute(connection)
+        .await?;
+    Ok(())
+}
+
+/// Whether the record shows `flag` reverted on the device, with no retry of it.
+async fn reverted_without_retry(
+    connection: &mut AnyConnection,
+    project: &str,
+    device_id: &str,
+    flag: &str,
+) -> Result<bool, ApplyError> {
+    let found: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM device_flags f WHERE project = $1 AND device_id = $2 AND flag = $3
+             AND state = 'reverted' AND NOT EXISTS (SELECT 1 FROM retries r
+                 WHERE r.project = f.project AND r.device_id = f.device_id AND r.flag = f.flag)",
+    )
+    .bind(project)
+    .bind(device_id)
+    .bind(flag)
+    .fetch_optional(connection)
+    .await?;
+    Ok(found.is_some())
 }
 
 async fn request_full_report(

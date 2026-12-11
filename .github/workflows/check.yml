@@ -127,7 +127,8 @@ jobs:
           scripts/check.sh --job agent-core "${parts[@]}"
 
   # The Rust code under server/: fmt, clippy, tests against SQLite, licences and a publish
-  # dry run (the server part).
+  # dry run (the server part), and the agent core against iof-server over a poor link (the
+  # poor-link part).
   server:
     name: Server
     needs: changed
@@ -146,6 +147,7 @@ jobs:
           paths: |
             server/target
             server/plugins/target
+            tests/poor-link/device/target
       - name: Cache cargo-deny
         id: cargo-deny-cache
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
@@ -159,7 +161,11 @@ jobs:
         with:
           python-version: '3.12'
       - name: Check the server
-        run: scripts/check.sh server
+        env:
+          PARTS: ${{ needs.changed.outputs.parts }}
+        run: |
+          read -ra parts <<<"$PARTS"
+          scripts/check.sh --job server "${parts[@]}"
       - uses: ./.github/actions/rust-cache/save
 
   # The Linux sample, built and run end to end with iof-server and the serial connector (the

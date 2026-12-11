@@ -60,6 +60,8 @@
         { "type": "toml", "path": "tests/board-crash-embassy/Cargo.toml", "jsonpath": "$.package.version" },
         { "type": "toml", "path": "tests/board-crash-embassy/Cargo.toml", "jsonpath": "$.dependencies['iof-agent'].version" },
         { "type": "toml", "path": "tests/board-crash-embassy/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'iof-board-crash-embassy' || @.name.value == 'iof-agent' || @.name.value == 'iof-agent-sys')].version" },
+        { "type": "toml", "path": "tests/poor-link/device/Cargo.toml", "jsonpath": "$.package.version" },
+        { "type": "toml", "path": "tests/poor-link/device/Cargo.lock", "jsonpath": "$.package[?(@.name.value == 'iof-poor-link-tests' || @.name.value == 'iof-agent' || @.name.value == 'iof-agent-sys')].version" },
         { "type": "pom", "path": "connectors/lwm2m-leshan/pom.xml" },
         { "type": "pom", "path": "connectors/ble-android/pom.xml" },
         { "type": "generic", "path": "agent/ports/esp-idf/iof/idf_component.yml" },

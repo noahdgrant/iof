@@ -3,7 +3,8 @@
 or requirements/ cites is one requirements/iof.md defines, every relative link resolves,
 the README links a design or the requirements by its living document or its folder, not
 by a decision, each row of its platform table links a sample, every sample has a
-README.md, design/ and requirements/
+README.md, each guarantee in docs/poor-links.md names a test that
+exists, design/ and requirements/
 hold only living documents and decisions, every route of the operator API is in a table of
 the server or roles design and every webhook event in the webhooks design, and each decision is named by a date and a
 topic, has a Status, and is not edited once Accepted but for its Status. Prints each
@@ -100,6 +101,25 @@ if webhooks.is_file():
         if not re.search(rf'^\| `{re.escape(event)}(`|\.<name>`) \|', text, re.M):
             problems.append(f'design/webhooks.md: no row for the event {event}, '
                             f'which {webhooks.as_posix()} offers')
+
+# Each guarantee docs/poor-links.md states names the tests that show it (IOF-282), so a
+# test renamed or removed does not leave one shown by nothing.
+guarantees = root / 'docs/poor-links.md'
+if guarantees.exists():
+    link_tests = root / 'tests/poor-link/device/tests/link.rs'
+    tests = set(re.findall(r'#\[test\]\nfn (\w+)', link_tests.read_text())) if link_tests.exists() else set()
+    table = re.search(r'^\| Guarantee \| Shown by \|\n\|[-|]+\|\n((?:\|.*\n)+)', guarantees.read_text(), re.M)
+    if not table:
+        problems.append(f'{guarantees}: no guarantee table, headed "| Guarantee | Shown by |"')
+    for row in table.group(1).splitlines() if table else []:
+        guarantee, shown = (cell.strip() for cell in row.split('|')[1:3])
+        named = re.findall(r'`(\w+)`', shown)
+        if not named:
+            problems.append(f'{guarantees}: the guarantee "{guarantee}" names no test')
+        for name in named:
+            if name not in tests:
+                problems.append(f'{guarantees}: the guarantee "{guarantee}" names `{name}`, '
+                                f'which is no test in {link_tests}')
 
 # A change to a design is an edit to its living document and, for a decision, a new file:
 # nothing is copied to make a version, so two changes to one area don't take the same name.

@@ -33,6 +33,7 @@ fn changes(sequence: u64) -> Report {
         refusal: None,
         key_ids: None,
         fields: None,
+        take: None,
     }
 }
 
@@ -208,22 +209,89 @@ async fn a_full_report_drops_flags_it_does_not_list_and_fields_it_lacks() {
     assert_eq!(device.key_ids, None);
 }
 
+/// A full report of `a` in `reported`, from a device that holds set `held`.
+fn full_holding(sequence: u64, reported: FlagState, held: Option<u64>) -> Report {
+    Report {
+        held_set: held,
+        ..full(sequence, vec![state("a", reported)])
+    }
+}
+
 #[tokio::test]
-async fn any_full_report_is_accepted_even_with_a_lower_sequence() {
+async fn an_older_full_report_is_a_late_copy_and_is_ignored() {
     let (_dir, mut connection) = migrated().await;
     send(
         &mut connection,
-        &full(9, vec![state("a", FlagState::OnTrial)]),
+        &full_holding(9, FlagState::OnTrial, Some(8)),
     )
     .await;
 
-    // A factory-reset device starts its sequence again at 0.
-    let outcome = send(&mut connection, &full(0, vec![state("a", FlagState::Off)])).await;
+    for held in [Some(8), Some(7), None] {
+        let outcome = send(&mut connection, &full_holding(4, FlagState::Off, held)).await;
+        assert_eq!(outcome, Outcome::Ignored);
+    }
 
-    assert_eq!(outcome, Outcome::Recorded);
     let device = record(&mut connection).await;
-    assert_eq!(device.report_sequence, Some(0));
-    assert_eq!(device.flags, vec![flag("a", FlagState::Off)]);
+    assert_eq!(device.report_sequence, Some(9));
+    assert_eq!(device.held_set, Some(8));
+    assert_eq!(device.flags, vec![flag("a", FlagState::OnTrial)]);
+    assert!(!device.full_report_requested);
+}
+
+/// A factory-reset device starts its sequence again at 0, as a late copy of its first
+/// report would read.
+#[tokio::test]
+async fn an_older_first_report_is_ignored_and_a_full_report_is_asked_for() {
+    let (_dir, mut connection) = migrated().await;
+    send(
+        &mut connection,
+        &full_holding(9, FlagState::OnTrial, Some(8)),
+    )
+    .await;
+
+    let outcome = send(&mut connection, &full_holding(0, FlagState::Off, None)).await;
+
+    assert_eq!(outcome, Outcome::Ignored);
+    let device = record(&mut connection).await;
+    assert_eq!(device.flags, vec![flag("a", FlagState::OnTrial)]);
+    assert!(device.full_report_requested);
+}
+
+#[tokio::test]
+async fn an_older_full_report_holding_a_newer_set_is_accepted() {
+    // The recorded device holds a set, or none that IoF heard of.
+    for recorded in [Some(8), None] {
+        let (_dir, mut connection) = migrated().await;
+        send(
+            &mut connection,
+            &full_holding(9, FlagState::OnTrial, recorded),
+        )
+        .await;
+
+        let outcome = send(&mut connection, &full_holding(1, FlagState::Off, Some(9))).await;
+
+        assert_eq!(outcome, Outcome::Recorded);
+        let device = record(&mut connection).await;
+        assert_eq!(device.report_sequence, Some(1));
+        assert_eq!(device.flags, vec![flag("a", FlagState::Off)]);
+    }
+}
+
+#[tokio::test]
+async fn a_changes_only_report_takes_no_flag_out_of_reverted() {
+    let (_dir, mut connection) = migrated().await;
+    send(
+        &mut connection,
+        &full(1, vec![reverted("a", RevertReason::Reset, 3)]),
+    )
+    .await;
+    let mut before_the_revert = changes(1);
+    before_the_revert.states = vec![state("a", FlagState::OnTrial)];
+
+    send(&mut connection, &before_the_revert).await;
+
+    let flags = record(&mut connection).await.flags;
+    assert_eq!(flags[0].state, FlagState::Reverted);
 }
 
 #[tokio::test]
@@ -391,8 +459,9 @@ async fn a_revert_record_outlives_a_factory_reset() {
     )
     .await;
 
-    // The reset device has lost its own record, and reports the flag off.
-    send(&mut connection, &full(0, vec![state("a", FlagState::Off)])).await;
+    // The reset device has lost its own record, and reports the flag off, holding the
+    // set that asked it for a full report.
+    send(&mut connection, &full_holding(0, FlagState::Off, Some(8))).await;
 
     let device = record(&mut connection).await;
     assert_eq!(
@@ -795,6 +864,53 @@ async fn a_refusal_of_another_set_is_not_recorded() {
     assert_eq!(record(&mut connection).await.refusal, None);
 }
 
+/// A repeat of the report last recorded says nothing new, so it answers no request made
+/// since it was first heard.
+#[tokio::test]
+async fn a_repeated_report_is_ignored() {
+    let (_dir, mut connection) = migrated().await;
+    let report = full(1, vec![state("a", FlagState::OnTrial)]);
+    send(&mut connection, &report).await;
+    run(
+        &mut connection,
+        "UPDATE devices SET full_report_requested = 1",
+    )
+    .await;
+
+    let outcome = send(&mut connection, &report).await;
+
+    assert_eq!(outcome, Outcome::Ignored);
+    assert!(record(&mut connection).await.full_report_requested);
+}
+
+/// Under one sequence number, a report taken before the one recorded is ignored, and one
+/// taken after it is applied.
+#[tokio::test]
+async fn take_numbers_order_reports_under_one_sequence_number() {
+    let (_dir, mut connection) = migrated().await;
+    let taken = |take: u64, reported: FlagState| Report {
+        states: vec![state("a", reported)],
+        take: Some(take),
+        ..changes(2)
+    };
+    send(&mut connection, &full(1, Vec::new())).await;
+    send(&mut connection, &taken(0x20001, FlagState::OnTrial)).await;
+
+    let older = send(&mut connection, &taken(0x10002, FlagState::Off)).await;
+    assert_eq!(older, Outcome::Ignored);
+    assert_eq!(
+        record(&mut connection).await.flags,
+        vec![flag("a", FlagState::OnTrial)]
+    );
+
+    let newer = send(&mut connection, &taken(0x20002, FlagState::Confirmed)).await;
+    assert_eq!(newer, Outcome::Recorded);
+    assert_eq!(
+        record(&mut connection).await.flags,
+        vec![flag("a", FlagState::Confirmed)]
+    );
+}
+
 #[tokio::test]
 async fn a_report_naming_another_device_is_refused_and_changes_nothing() {
     let (_dir, mut connection) = migrated().await;
@@ -833,6 +949,38 @@ async fn a_number_beyond_what_the_database_holds_is_refused_and_changes_nothing(
     assert_eq!(device.report_sequence, Some(1));
     assert_eq!(device.last_check_in, 100);
     assert_eq!(device.flags, vec![flag("a", FlagState::OnTrial)]);
+}
+
+#[tokio::test]
+async fn an_older_first_report_with_no_key_ids_leaves_those_on_record() {
+    let (_dir, mut connection) = migrated().await;
+    send(&mut connection, &full(1, Vec::new())).await;
+    let first = Report {
+        key_ids: None,
+        ..full(0, Vec::new())
+    };
+
+    send(&mut connection, &first).await;
+
+    assert_eq!(record(&mut connection).await.key_ids, Some(vec![1, 2]));
+}
+
+#[tokio::test]
+async fn a_take_number_beyond_what_the_database_holds_is_refused_and_changes_nothing() {
+    let (_dir, mut connection) = migrated().await;
+    send(&mut connection, &full(1, Vec::new())).await;
+    let report = Report {
+        take: Some(u64::MAX),
+        states: vec![state("a", FlagState::OnTrial)],
+        ..changes(2)
+    };
+
+    let result = apply(&mut connection, "default", "d", Some(&report), 200).await;
+
+    assert!(matches!(result, Err(ApplyError::Invalid(_))), "{result:?}");
+    let device = record(&mut connection).await;
+    assert_eq!(device.report_sequence, Some(1));
+    assert_eq!(device.flags, Vec::new());
 }
 
 #[tokio::test]

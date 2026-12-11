@@ -21,6 +21,7 @@
 #define ID_REPORTED 0x0005u
 #define ID_BOOT 0x0006u
 #define ID_FIELDS 0x0007u
+#define ID_TAKE 0x0008u
 #define ID_SLOT(slot) (0x1000u + 0x3000u * (uint32_t)(slot))
 #define ID_FLAG 0x8000u
 
@@ -55,8 +56,9 @@
 
 /* A counter's body: for the revert counter the last revert number given, for the
  * contact counter the powered-on seconds since server contact, for the sequence counter
- * the sequence number of the next report, and for the fields counter the mark of the
- * field values IoF last took. The reported record's body is the firmware
+ * the sequence number of the next report, for the fields counter the mark of the field
+ * values IoF last took, and for the take counter the last boot number a report was
+ * taken in. The reported record's body is the firmware
  * version that the last delivered full report came from. */
 #define COUNTER_LEN 4u
 
@@ -464,6 +466,9 @@ enum iof_store_result iof_store_start(const struct iof_store_config *config,
          * that is then due is taken at any sequence number. */
         if (!load_counter(ID_SEQUENCE, &held->sequence))
             held->full_report = true;
+        /* Boot numbers that can't be read start again: 0 says so. */
+        if (!load_counter(ID_TAKE, &held->take_boot))
+            held->take_boot = UINT32_MAX;
         /* A mark that can't be read has the values sent again. */
         if (!load_counter(ID_FIELDS, &held->fields))
             held->fields = 1;
@@ -588,6 +593,13 @@ enum iof_store_result iof_store_report_delivered(uint32_t next_sequence, bool fu
     if (!write_record(ID_REPORTED, version_len))
         return IOF_STORE_ERR_IO;
     return IOF_STORE_OK;
+}
+
+enum iof_store_result iof_store_take_boot(uint32_t number)
+{
+    if (st.p == NULL)
+        return IOF_STORE_ERR_CONFIG;
+    return write_counter(ID_TAKE, number) ? IOF_STORE_OK : IOF_STORE_ERR_IO;
 }
 
 enum iof_store_result iof_store_fields_delivered(uint32_t mark)
