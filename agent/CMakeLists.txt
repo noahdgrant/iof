@@ -10,7 +10,7 @@ enable_testing()
 
 # The fuzz build (scripts/fuzz.sh): clang, with every target built under AddressSanitizer
 # and UBSan, and any sanitizer finding stopping the run.
-option(IOF_FUZZ "Build the libFuzzer targets in fuzz/ (clang only)" OFF)
+option(IOF_FUZZ "Build the libFuzzer targets in tests/fuzz (clang only)" OFF)
 if(IOF_FUZZ)
   add_compile_options(-fsanitize=fuzzer-no-link,address,undefined -fno-sanitize-recover=all)
   add_link_options(-fsanitize=address,undefined)
@@ -37,7 +37,6 @@ target_link_libraries(iof_core PUBLIC iof_test_support)
 # Every other directory the build adds. One a build has no use for returns at the top of its
 # own CMakeLists.txt.
 # sorted:start
-add_subdirectory(fuzz)
 add_subdirectory(ports/baremetal)
 add_subdirectory(ports/chip)
 add_subdirectory(ports/esp-idf/test)
@@ -47,3 +46,8 @@ add_subdirectory(ports/posix)
 add_subdirectory(ports/serial)
 add_subdirectory(ports/threadx)
 # sorted:end
+# The libFuzzer targets are a test of the core, so they live outside agent/; only the
+# fuzz build adds them. Their binaries land in fuzz/ under the build directory.
+if(IOF_FUZZ)
+  add_subdirectory(../tests/fuzz fuzz)
+endif()

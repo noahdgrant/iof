@@ -3,9 +3,9 @@
 #
 #   scripts/fuzz.sh <envelope|payload> <seconds> [crash directory]
 #
-# Builds the target in agent/fuzz with clang, AddressSanitizer and UBSan, seeds it with
+# Builds the target in tests/fuzz with clang, AddressSanitizer and UBSan, seeds it with
 # the shared test vectors (signed-flag-set for envelope, flag-set for payload) and the
-# inputs under agent/fuzz/regressions/<target>, then runs it. A crash, a sanitizer
+# inputs under tests/fuzz/regressions/<target>, then runs it. A crash, a sanitizer
 # finding or an input that takes longer than IOF_FUZZ_INPUT_TIMEOUT_S exits non-zero
 # and leaves that input in the crash directory. IOF_FUZZ_BUILD names the build
 # directory (default: $TMPDIR/iof-fuzz), which keeps the grown corpus and, by default,
@@ -44,7 +44,7 @@ for vector in sorted(src.glob('*.hex')):
     lines = [l for l in vector.read_text().splitlines() if not l.startswith('#')]
     (out / vector.stem).write_bytes(bytes.fromhex(''.join(lines)))
 PY
-regressions="agent/fuzz/regressions/$target"
+regressions="tests/fuzz/regressions/$target"
 [ -d "$regressions" ] || regressions=""
 
 # The corpus libFuzzer grows comes first; the seeds and regressions are only read.

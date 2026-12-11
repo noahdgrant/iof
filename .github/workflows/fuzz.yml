@@ -52,7 +52,7 @@ jobs:
           CC: clang-18
           TARGET: ${{ matrix.target }}
         run: scripts/fuzz.sh "$TARGET" "$FUZZ_SECONDS" "$RUNNER_TEMP/crashes"
-      # Commit an input found here under agent/fuzz/regressions/<target> with its fix.
+      # Commit an input found here under tests/fuzz/regressions/<target> with its fix.
       - name: Upload the failing input
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

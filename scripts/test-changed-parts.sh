@@ -136,7 +136,7 @@ case_ tcp $'conformance\ntcp\nend-to-end' connectors/tcp/adapter.py
 case_ serial $'conformance\ntcp\nend-to-end' connectors/serial/adapter.py
 case_ server $'server\npostgres\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nimage\nend-to-end' \
   server/iof-server/src/main.rs
-case_ fuzz-target $'core\nzephyr\nend-to-end\nfuzz' agent/fuzz/flag_set_fuzz.c
+case_ fuzz-target 'fuzz' tests/fuzz/flag_set_fuzz.c
 case_ fuzz-script 'fuzz' scripts/fuzz.sh
 # Jobs of many parts install with it, so a change to it must run in each of them.
 case_ apt-install "$every" scripts/apt-install.sh
