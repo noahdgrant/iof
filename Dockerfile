@@ -21,7 +21,7 @@
 FROM rust:1.95.0-alpine3.22@sha256:064dfc925d68d1a63f4fd2871bd7dc6e6ea56692989a487185855d62885d90aa AS build
 WORKDIR /src/server
 # The web UI embeds the logo and favicon through the crate's assets link to docs/assets.
-COPY docs/assets/ /src/docs/assets/
+COPY docs/assets/logo-light.svg docs/assets/logo-dark.svg docs/assets/favicon.ico /src/docs/assets/
 COPY server/ ./
 # The target cache outlives a build and is shared by every checkout on the machine. Cargo
 # rebuilds a crate only for a source newer than its artifact, and COPY keeps a file's time,

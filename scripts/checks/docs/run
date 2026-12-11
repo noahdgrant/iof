@@ -6,6 +6,9 @@ python3 scripts/check-docs.py
 # Every file has a pattern that chooses the parts a change to it runs. A file with none runs
 # this part alone (scripts/changed-parts.sh), so it fails here instead of running them all.
 scripts/changed-parts.sh --unlisted
+# The patterns cover what the code shows each part reads, as far as the code can tell.
+python3 scripts/check-path-edges.py
+scripts/test-check-path-edges.sh
 # Which parts IOF_CHECK_SKIP leaves to CI.
 scripts/test-check-skip.sh
 # A part is added by its directory under scripts/checks/ alone.

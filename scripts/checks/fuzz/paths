@@ -1,6 +1,10 @@
-# The parsers of the flag set, built from the core, and their seeds.
+# The parsers of the flag set, built from the core, and their seeds, in the agent's build,
+# which configures every port's directory, and the workflow that runs them.
+^\.github/workflows/fuzz\.yml$
+^agent/(download|zcbor)\.cmake$
 ^agent/CMakeLists\.txt$
 ^agent/core/
+^agent/ports/([^/]+|esp-idf/test)/CMakeLists\.txt$
 ^agent/test-support/
 ^protocol/vectors/
 ^scripts/fuzz\.sh$

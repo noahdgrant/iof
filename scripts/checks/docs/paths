@@ -7,14 +7,21 @@
 # component's publish test packs with. The tests of how a part is declared, of which
 # parts IOF_CHECK_SKIP leaves to CI, and of how the parts find the JDK and Zephyr. The operator
 # API's routes, which the designs' tables must hold. .gitignore, which says which untracked files
-# scripts/changed-parts.sh --unlisted reads.
+# scripts/changed-parts.sh --unlisted reads. How the parts are chosen: .nightshift/check, the
+# test of the choice, and the check of the lists against the code, with the build files it
+# reads the edges from as text: the Cargo manifests, the CMakeLists.txt files and the
+# Dockerfile. The website's workflow, which a document links to.
+(^|/)CMakeLists\.txt$
 (^|/)Cargo\.(toml|lock)$
 (^|/)idf_component\.yml$
 (^|/)pom\.xml$
 \.md$
+^Dockerfile$
 ^LICENSE$
 ^NOTICE$
+^\.github/workflows/site\.yml$
 ^\.gitignore$
+^\.nightshift/check$
 ^\.release-please-manifest\.json$
 ^agent/(core|ports/zephyr)/include/
 ^agent/core/include/iof/(core|key|flags|iof|platform)\.h$
@@ -29,6 +36,7 @@
 ^release-please-config\.json$
 ^samples/quickstart/(compose\.yaml|iof|start\.sh)$
 ^scripts/(check|test-check)-docs\.(py|sh)$
+^scripts/(check|test-check)-path-edges\.(py|sh)$
 ^scripts/(check|test-check)-release-version\.(py|sh)$
 ^scripts/(check|test-check)-skills\.(py|sh)$
 ^scripts/(doc-links\.py|test-doc-links\.sh)$
@@ -43,6 +51,7 @@
 ^scripts/check-earlier-connectors\.sh$
 ^scripts/footprint\.sh$
 ^scripts/pack-esp-idf-component\.sh$
+^scripts/test-changed-parts\.sh$
 ^scripts/test-check-(parts|skip|tools)\.sh$
 ^scripts/test-end-to-end-drops\.sh$
 ^scripts/test-end-to-end-scenarios\.sh$

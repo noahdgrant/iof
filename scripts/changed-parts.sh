@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Prints the parts of the checks a change request runs, one per line, in their order: each
 # part declared under scripts/checks/ with a pattern in its paths file that matches a file
-# changed between the base commit and HEAD, or a pattern for it in a sample's check-paths
-# file (scripts/checks/lib.sh, which also says what a Markdown file runs). A changed list of
-# patterns runs no pattern's parts: a part's paths file runs that part, a sample's check-paths
-# the parts it names before and after the change, and either runs docs, which checks the
-# lists. A part's how-to-run.md runs docs alone, which checks its links. A file an `all`
-# pattern of scripts/checks/shared-paths.txt matches runs every part, and so does an empty or
-# missing base commit, as on a push. A file no pattern matches runs docs alone, which fails
-# naming it (--unlisted below), so that a file added or moved without a pattern fails fast.
+# changed between the base commit and HEAD, and no pattern of its own that leaves the file
+# out, or a pattern for it in a sample's check-paths file (scripts/checks/lib.sh, which also
+# says what a Markdown file runs). A file of a part's own directory runs that part and docs,
+# which checks how a part is declared, and its how-to-run.md runs docs alone, which checks its
+# links. A changed sample's check-paths runs no pattern's parts: it runs the parts it names
+# before and after the change, and docs, which checks the lists. A file an `all` pattern of
+# scripts/checks/shared-paths.txt matches runs every part, and so does an empty or missing
+# base commit, as on a push. A file no pattern matches runs docs alone, which fails naming it
+# (--unlisted below), so that a file added or moved without a pattern fails fast.
 # It fetches the base commit from origin when the clone lacks it, as a shallow one does.
 # The parts are scripts/check.sh's and those of other workflows; CI runs only those it prints. With
 # --worktree it compares the base commit with the working tree instead of HEAD, untracked
@@ -22,8 +23,13 @@
 # With --unlisted it prints instead, on stderr, each file of the working tree that no pattern
 # matches, untracked ones included, and where a pattern for it belongs. The docs part runs it.
 #
+# With --readers it reads paths from stdin, one a line, which need not exist, and prints for
+# each a line `<path><TAB><owner>` for every owner of a pattern that matches it: a part, `all`
+# or `none`. scripts/check-path-edges.py checks the lists against the code with it.
+#
 #   scripts/changed-parts.sh [--worktree | --outputs] [base commit]
 #   scripts/changed-parts.sh --unlisted
+#   scripts/changed-parts.sh --readers <paths
 #
 # Exits 0 when it prints the parts or --unlisted finds no file, 1 when --unlisted finds one,
 # and 2 when it cannot read the changes, or a part or a sample's check-paths is badly declared,
@@ -34,21 +40,28 @@ checks="$(dirname "$0")/checks"
 . "$checks/lib.sh"
 # shellcheck source=scripts/retry.sh
 . "$(dirname "$0")/retry.sh"
-worktree=false outputs=false unlisted=false
+worktree=false outputs=false unlisted=false readers=false
 case "${1:-}" in
   --worktree) worktree=true; shift ;;
   --outputs) outputs=true; shift ;;
   --unlisted) unlisted=true; shift ;;
+  --readers) readers=true; shift ;;
 esac
 base="${1:-}"
 
 declared="$(parts_in "$checks")"
-# A pattern matches what follows its prefix in a file's path, which must start with it.
-parts=() patterns=() owners=() prefixes=()
+# A pattern matches what follows its prefix in a file's path, which must start with it. A
+# pattern that starts with ! leaves out of its part the files it matches, whatever the part's
+# other patterns match: those are the part's `unread` ones.
+parts=() patterns=() owners=() prefixes=() unread=() unread_owners=() unread_prefixes=()
 for part in $declared; do
   parts+=("$part")
   while read -r pattern || [ -n "$pattern" ]; do
     [ -z "$pattern" ] || [[ "$pattern" == '#'* ]] && continue
+    if [[ "$pattern" == '!'* ]]; then
+      unread_owners+=("$part") unread+=("${pattern#!}") unread_prefixes+=("")
+      continue
+    fi
     owners+=("$part") patterns+=("$pattern") prefixes+=("")
   done <"$checks/$part/paths"
 done
@@ -71,6 +84,10 @@ for list in "$root"/samples/*/*/check-paths; do
     if [ -z "$pattern" ]; then
       echo "$sample: '$owner' has no pattern" >&2
       exit 2
+    fi
+    if [[ "$pattern" == '!'* ]]; then
+      unread_owners+=("$owner") unread+=("${pattern#!}") unread_prefixes+=("${sample%check-paths}")
+      continue
     fi
     owners+=("$owner") patterns+=("$pattern") prefixes+=("${sample%check-paths}")
   done <"$list"
@@ -96,6 +113,17 @@ print_parts() {
 }
 every() { print_parts "${parts[@]}"; exit 0; }
 
+# leaves_out <part> <file>: a pattern of the part leaves the file out of it.
+leaves_out() {
+  local j rest
+  for j in "${!unread[@]}"; do
+    [[ "${unread_owners[$j]}" == "$1" && "$2" == "${unread_prefixes[$j]}"* ]] || continue
+    rest=${2#"${unread_prefixes[$j]}"}
+    [[ "$rest" =~ ${unread[$j]} ]] && return 0
+  done
+  return 1
+}
+
 declare -A run=()
 # choose <file>: marks in `run` the owner of each pattern that matches the file, `all` and
 # `none` among them; with --unlisted it stops at the first. Fails when none matches.
@@ -107,7 +135,8 @@ choose() {
       continue
     fi
     rest=${1#"${prefixes[$i]}"}
-    if [[ "$1" == "${prefixes[$i]}"* && "$rest" =~ ${patterns[$i]} ]]; then
+    if [[ "$1" == "${prefixes[$i]}"* && "$rest" =~ ${patterns[$i]} ]] &&
+      ! leaves_out "${owners[$i]}" "$1"; then
       ! "$unlisted" || return 0
       found=0
       run[${owners[$i]}]=1
@@ -116,11 +145,21 @@ choose() {
   return "$found"
 }
 
+if "$readers"; then
+  while IFS= read -r file || [ -n "$file" ]; do
+    [ -n "$file" ] || continue
+    run=()
+    choose "$file" || true
+    for owner in "${!run[@]}"; do printf '%s\t%s\n' "$file" "$owner"; done
+  done
+  exit 0
+fi
+
 top="$(git rev-parse --show-toplevel)"
 if "$unlisted"; then
-  # A part's paths and how-to-run.md, and a sample's check-paths, need no pattern: what they
+  # The files of a part's directory, and a sample's check-paths, need no pattern: what they
   # run is said below.
-  lists='^(scripts/checks/[^/]+/(paths|how-to-run\.md)|samples/[^/]+/[^/]+/check-paths)$'
+  lists='^(scripts/checks/[^/]+/.+|samples/[^/]+/[^/]+/check-paths)$'
   missing=()
   while IFS= read -r -d '' file; do
     # A file deleted from the working tree but not yet from the index is not there.
@@ -155,11 +194,10 @@ committed() { ! git cat-file -e "$1" 2>/dev/null || git show "$1"; }
 unmatched=false
 while IFS= read -r file; do
   [ -n "$file" ] || continue
-  if [[ "$file" =~ ^scripts/checks/([^/]+)/paths$ ]]; then
-    run[${BASH_REMATCH[1]}]=1 run[docs]=1
-    continue
-  fi
-  if [[ "$file" =~ ^scripts/checks/[^/]+/how-to-run\.md$ ]]; then
+  # A part's own files: its run script, its paths and the rest of its declaration. A part
+  # that is gone has none to run.
+  if [[ "$file" =~ ^scripts/checks/([^/]+)/(.+)$ ]]; then
+    [ "${BASH_REMATCH[2]}" = how-to-run.md ] || run[${BASH_REMATCH[1]}]=1
     run[docs]=1
     continue
   fi

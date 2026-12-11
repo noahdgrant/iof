@@ -1,3 +1,4 @@
+!^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 ^Dockerfile$
 ^LICENSE$
 ^NOTICE$

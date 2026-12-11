@@ -1,8 +1,10 @@
 # What the sample is built from and runs against. The sample names this part in its own
 # check-paths file (scripts/checks/lib.sh).
+!^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 ^agent/(core|(download|zcbor)\.cmake)
 ^agent/ports/(chip|esp-idf/iof|freertos/(include|src))/
 ^connectors/(serial|tcp)/
+^docs/assets/(favicon\.ico|logo-(dark|light)\.svg)$
 ^protocol/
 ^scripts/(end-to-end-lib|test-check-esp-idf|test-esp-idf-sample)\.sh$
 ^server/

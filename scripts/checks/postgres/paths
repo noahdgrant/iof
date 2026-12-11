@@ -1,3 +1,9 @@
-# What the server, its command-line tool and its client crate are built and tested from.
+# What the server, its command-line tool and its client crate are built and tested from: the
+# server part's tests, with what they read (scripts/checks/server/paths says which).
+^design/server(\.md|/decisions/[^/]+\.md)$
+^docs/assets/(favicon\.ico|logo-(dark|light)\.svg)$
+^docs/mcp\.md$
 ^protocol/
 ^server/
+^skills/
+^skills/.*\.md$
