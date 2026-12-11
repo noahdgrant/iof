@@ -181,6 +181,14 @@ impl Server {
         }
     }
 
+    /// Waits until it has said it does the timed work. It may say so before it says it is
+    /// serving, while `start` reads to that line, so the line may already have been read.
+    fn wait_to_own(&mut self) {
+        if !self.owner {
+            self.wait_for("iof-server: this copy now does the timed work");
+        }
+    }
+
     /// Whether it has said it does the timed work.
     fn owns(&mut self) -> bool {
         while let Ok(line) = self.lines.try_recv() {
@@ -393,8 +401,7 @@ async fn three_copies_lose_nothing_and_do_nothing_twice_when_each_stops() {
     let mut copies: Vec<Option<Server>> = Vec::new();
     let mut first = Server::start(&config);
     // The first copy takes the timed work before the others join.
-    first.wait_for("iof-server: this copy now does the timed work");
-    first.owner = true;
+    first.wait_to_own();
     copies.push(Some(first));
     copies.push(Some(Server::start(&config)));
     copies.push(Some(Server::start(&config)));
@@ -592,7 +599,7 @@ async fn a_copy_that_stops_part_way_through_a_schedule_step_loses_none_of_it() {
     );
     let admin = init(&config);
     let mut owner = Server::start(&config);
-    owner.wait_for("iof-server: this copy now does the timed work");
+    owner.wait_to_own();
     let other = Server::start(&config);
     let flag = json!({"name": "a"});
     call(&owner, &admin, Method::POST, "/v1/flags", Some(flag)).await;
@@ -842,7 +849,7 @@ async fn copies_that_lose_their_connections_rejoin_and_one_does_the_timed_work()
     let config = install.plain_config();
     let admin = init(&config);
     let mut first = Server::start(&config);
-    first.wait_for("iof-server: this copy now does the timed work");
+    first.wait_to_own();
     let mut copies = [first, Server::start(&config), Server::start(&config)];
 
     let mut connection = database::open(&install.database).await.unwrap();
