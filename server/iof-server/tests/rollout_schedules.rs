@@ -109,6 +109,7 @@ fn state(state: FlagState) -> State {
         waiting_for_restart: false,
         revert_reason: (state == FlagState::Reverted).then_some(RevertReason::Failure),
         revert_number: (state == FlagState::Reverted).then_some(1),
+        confirmed_by_condition: false,
     }
 }
 

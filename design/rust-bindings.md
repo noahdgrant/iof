@@ -69,8 +69,11 @@ The build script reads the firmware's flags and settings from environment variab
 |---|---|
 | `IOF_FLAGS` | The declared flags in order, as `name:live` or `name:restart`, separated by commas: `new-filter:live,new-modem:restart` |
 | `IOF_CONTACT_LIMIT_S`, `IOF_CONTACT_SAVE_S`, `IOF_CONTACT_LIMIT_NEVER` | As the core's macros of the same names |
+| `IOF_CONFIRM_AFTER_S`, `IOF_CONFIRM_AFTER_BOOTS`, `IOF_CONFIRM_SAVE_S` | As the core's macros of the same names ([confirming by condition](agent.md#confirming-by-condition)) |
 | `IOF_SET_SLOT_SIZE`, `IOF_SET_PIECE_SIZE`, `IOF_RECEIVE_BUFFER_SIZE` | As the core's macros of the same names |
 | `IOF_READ_MARKS_IN_FLASH` | Set, to any value but empty, to keep read marks in flash |
+
+In place of `IOF_FLAGS`, a firmware may name a folder of flag files in `IOF_FLAGS_DIR`, which the build script reads by the [agent design](agent.md#firmware-interface)'s rules, a file's own condition included. A list in `IOF_FLAGS` has only the condition for every flag.
 
 From `IOF_FLAGS` it writes the C flags header the core includes, and the Rust constants for the same flags in the same order. A flag's Rust and C name is its name in capitals with `-` and `.` as `_`: `new-filter` is `NEW_FILTER`. A name that does not make an identifier, or a repeated name, stops the build. A setting left unset or empty is passed to the core unset, as `[env]` can't unset a variable, so the core's own `#error` stops the build: IoF chooses no value.
 

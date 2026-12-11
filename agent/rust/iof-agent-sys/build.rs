@@ -10,9 +10,12 @@ use std::path::{Path, PathBuf};
 
 /// The core's numeric settings, passed to it as macros of the same names when set. The
 /// core's own `#error` stops the build when one it needs is missing.
-const SETTINGS: [&str; 5] = [
+const SETTINGS: [&str; 8] = [
     "IOF_CONTACT_LIMIT_S",
     "IOF_CONTACT_SAVE_S",
+    "IOF_CONFIRM_AFTER_S",
+    "IOF_CONFIRM_AFTER_BOOTS",
+    "IOF_CONFIRM_SAVE_S",
     "IOF_SET_SLOT_SIZE",
     "IOF_SET_PIECE_SIZE",
     "IOF_RECEIVE_BUFFER_SIZE",
@@ -24,6 +27,10 @@ struct Flag {
     id: String,
     name: String,
     restart: bool,
+    /// The condition its file states, on which the agent confirms it: powered-on
+    /// seconds and boots, 0 for what it does not state (design/agent.md, Confirming by
+    /// condition).
+    confirm: (u32, u32),
 }
 
 fn main() {
@@ -162,6 +169,50 @@ fn one_identifier(first: &str, second: &str) -> String {
     )
 }
 
+/// The condition the flag file `file`, holding `text`, states, as
+/// agent/core/iof_flags.cmake reads it: every line is blank, a `#` comment,
+/// `confirm-after-seconds <n>` or `confirm-after-boots <n>`. Each line it can't take
+/// goes into `problems`.
+fn read_condition(file: &str, text: &str, problems: &mut Vec<String>) -> (u32, u32) {
+    let (mut seconds, mut boots) = (0, 0);
+    for line in text.lines().map(str::trim) {
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let stated = line.split_once([' ', '\t']).and_then(|(key, count)| {
+            let count = count.trim_start();
+            let digits = !count.starts_with('0') && count.bytes().all(|b| b.is_ascii_digit());
+            match key {
+                "confirm-after-seconds" if digits => Some(("seconds", count)),
+                "confirm-after-boots" if digits => Some(("boots", count)),
+                _ => None,
+            }
+        });
+        let Some((what, count)) = stated else {
+            problems.push(format!(
+                "{file}: '{line}' is not 'confirm-after-seconds <n>', \
+                 'confirm-after-boots <n>' with n above 0, or a # comment"
+            ));
+            continue;
+        };
+        let slot = if what == "seconds" {
+            &mut seconds
+        } else {
+            &mut boots
+        };
+        match count.parse() {
+            Err(_) => problems.push(format!(
+                "{file}: confirm-after-{what} is more than 4294967295"
+            )),
+            Ok(_) if *slot != 0 => {
+                problems.push(format!("{file}: confirm-after-{what} is stated twice"))
+            }
+            Ok(count) => *slot = count,
+        }
+    }
+    (seconds, boots)
+}
+
 /// The flags in the folder `IOF_FLAGS_DIR` names, one file each: its name is the flag's
 /// name and its extension the kind, `live` or `restart`. The list is sorted by name, as
 /// agent/core/iof_flags.cmake sorts it, and every file at fault is named.
@@ -212,11 +263,21 @@ fn read_flag_dir(dir: &Path) -> Result<Vec<Flag>, String> {
             ));
             continue;
         }
+        let path = dir.join(file);
+        let confirm = if path.is_dir() {
+            (0, 0)
+        } else {
+            let text = fs::read_to_string(&path).map_err(|error| {
+                format!("IOF_FLAGS_DIR: cannot read '{}': {error}", path.display())
+            })?;
+            read_condition(file, &text, &mut problems)
+        };
         files_of.insert(id.clone(), file.clone());
         flags.push(Flag {
             id,
             name: name.to_string(),
             restart: kind == "restart",
+            confirm,
         });
     }
     if files.is_empty() {
@@ -277,6 +338,7 @@ fn parse_flags(list: &str) -> Result<Vec<Flag>, String> {
             id,
             name: name.to_string(),
             restart,
+            confirm: (0, 0),
         });
     }
     Ok(flags)
@@ -296,7 +358,17 @@ fn c_header(flags: &[Flag]) -> String {
         };
         writeln!(header, "    X({}, \"{}\", {kind}) \\", flag.id, flag.name).unwrap();
     }
-    header.push_str("\nIOF_DEFINE_FLAGS(IOF_RUST_FLAGS)\n");
+    header.push('\n');
+    let conditions: Vec<&Flag> = flags.iter().filter(|flag| flag.confirm != (0, 0)).collect();
+    if !conditions.is_empty() {
+        header.push_str("#define IOF_FLAG_CONFIRMS(X) \\\n");
+        for flag in conditions {
+            let (seconds, boots) = flag.confirm;
+            writeln!(header, "    X({}, {seconds}u, {boots}u) \\", flag.id).unwrap();
+        }
+        header.push('\n');
+    }
+    header.push_str("IOF_DEFINE_FLAGS(IOF_RUST_FLAGS)\n");
     header
 }
 

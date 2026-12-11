@@ -1,6 +1,8 @@
 """The groups page, the devices page and a device's page."""
 from playwright.sync_api import expect
 
+from server import CONFIRMED
+
 
 def test_groups(ui, seeded):
     ui.sign_in()
@@ -52,3 +54,22 @@ def test_devices(ui, seeded):
     expect(ui.row("sensor-2")).to_be_visible()
     expect(ui.row("sensor-1")).to_have_count(0)
     ui.shot("removed")
+
+
+def test_a_flag_confirmed_by_its_condition(ui, server):
+    for name in ("new-ui", "soaked"):
+        server.api("POST", "/v1/flags", {"name": name})
+    server.check_in(
+        "sensor-1",
+        ["new-ui", "soaked"],
+        {"new-ui": CONFIRMED, "soaked": CONFIRMED},
+        by_condition=["soaked"],
+    )
+    ui.sign_in()
+    ui.visit("Devices")
+    ui.page.get_by_role("link", name="sensor-1").click()
+    ui.heading("Device sensor-1")
+    expect(ui.row("soaked")).to_contain_text("confirmed (by its condition)")
+    expect(ui.row("new-ui")).to_contain_text("confirmed")
+    expect(ui.row("new-ui")).not_to_contain_text("by its condition")
+    ui.shot("confirmed-by-condition")

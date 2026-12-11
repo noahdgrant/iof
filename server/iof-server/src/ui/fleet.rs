@@ -381,6 +381,12 @@ pub(super) async fn device_page(
             let reason = flag["revert_reason"]
                 .as_str()
                 .map_or(String::new(), |reason| format!(" ({})", escape(reason)));
+            // Who ended the trial, when it was not the firmware (IOF-294).
+            let by = if flag["confirmed_by_condition"] == true {
+                " <small>(by its condition)</small>"
+            } else {
+                ""
+            };
             let pending = if flag["waiting_for_restart"] == true {
                 "waiting for a restart"
             } else if flag["pending"] == true {
@@ -389,7 +395,7 @@ pub(super) async fn device_page(
                 "—"
             };
             format!(
-                "<tr><td>{}</td><td>{}{level}</td><td>{}{reason}</td><td>{pending}</td></tr>",
+                "<tr><td>{}</td><td>{}{level}</td><td>{}{reason}{by}</td><td>{pending}</td></tr>",
                 text(&flag["name"]),
                 flag["resolution"]
                     .as_str()

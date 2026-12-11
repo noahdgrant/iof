@@ -32,6 +32,7 @@ Nothing is built yet. The bytes a device accepts are the hardest thing to change
 - IOF-134 to IOF-136: IoF signs with a key its signer offers and the device reports holding, whether the key is a file or in a service the operator runs.
 - IOF-76 to IOF-80, IOF-98, IOF-99: version limits travel in the set so the device enforces them offline. IoF applies hardware limits before signing.
 - IOF-23 to IOF-30, IOF-32, IOF-116, IOF-117: reports carry each flag's state, and a retry names the one revert it clears.
+- IOF-294: a report says that the agent confirmed a flag by the condition the firmware developer set, as the [agent design](agent.md#confirming-by-condition) has it.
 - IOF-85, IOF-88, IOF-89, IOF-105, IOF-107: reports and sets carry enough to run restart flags and name why a change is waiting.
 - IOF-111, IOF-112: a refusal is reported with its reason.
 - IOF-126: an operator's request for a full report travels in the next flag set.
@@ -118,7 +119,7 @@ The core keeps one state per declared flag.
 | From | To | When |
 |---|---|---|
 | off | on trial | The held set lists the flag, the firmware version is within its limits, and it isn't reverted |
-| on trial | confirmed | The firmware confirms it |
+| on trial | confirmed | The firmware confirms it, or its condition holds |
 | on trial | reverted | A crash or watchdog reset after a read in that boot; a reported failure; or the contact limit passes after a read since it turned on |
 | confirmed | on trial | The firmware version changes |
 | on trial or confirmed | off | The set no longer lists it, lists it as killed, or the version leaves its limits |
@@ -192,8 +193,11 @@ state = {
   ? 2: bool,                       ; waiting for restart
   ? 3: uint,                       ; revert reason: 1 reset, 2 failure, 3 lost contact
   ? 4: uint,                       ; revert number
+  ? 5: bool,                       ; the agent confirmed it by its condition, in state 2
 }
 ```
+
+**Confirmed by condition** (key 5 of a state) is true only for a confirmed flag whose condition ended the trial, and is left out otherwise, so the firmware's confirm and an earlier agent say nothing. An earlier server skips it and shows the flag confirmed.
 
 A device sends a full report on first start, after a firmware version change and when a set asks for one, and keeps it due across restarts until one is delivered. A request in a set is saved before the set, so no power cut leaves the set held and the request lost; a device that cannot save the request does not take the set. This addition came before the first release, so the version stays `[1, 0]`. Otherwise it sends changes. Changes stay pending, and accumulate, until the transport confirms delivery of a report that carried them. That includes the change of a flag the running firmware no longer declares, such as a revert before a firmware update removed the flag. A gap in sequence numbers makes IoF ask for a full report. [Over a poor link](#over-a-poor-link) says how IoF applies reports that come late or twice.
 
@@ -258,7 +262,7 @@ The connectors IoF includes live under `connectors/`, each in a folder named `<p
 |---|---|---|
 | `iof_core_receive(buf, len)` | Transport to core | A whole flag set arrived. The transport reassembles it |
 | `iof_core_contact()` | Transport to core | Server contact succeeded; restarts the contact limit |
-| `iof_core_tick()` | Platform to core | Called at intervals the platform chooses; counts powered-on time without server contact |
+| `iof_core_tick()` | Platform to core | Called at intervals the platform chooses; counts powered-on time without server contact, and what each flag's condition waits for |
 | `iof_core_report_take(buf, cap, len, sequence)` | Transport to core | Write the pending report into `buf`, up to `cap` bytes, with its length and sequence number; it carries a take number. Returns `IOF_ERR_NO_REPORT` when nothing waits, `IOF_ERR_TOO_SMALL` when it does not fit and `IOF_ERR_STORE` when the store can't be read or can't save the boot's take number |
 | `iof_core_report_delivered(sequence)` | Transport to core | The device server acknowledged it |
 

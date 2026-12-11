@@ -35,6 +35,7 @@ Follow [step 4](../../docs/zephyr.md#4-declare-flags-start-the-agent-and-read-a-
 - Declare each flag in the flags header by the name the operator gives it in IoF, as [`iof/flags.h`](../../agent/core/include/iof/flags.h) shows, and ask the person whether each is a live flag or a restart flag. A firmware with a restart flag defines `iof_app_restart_pending`.
 - Define `iof_app_flag_changed` and `iof_app_report_ready`, then call `iof_zephyr_platform` and `iof_init` early in `main`.
 - Read a flag with `iof_flag_is_on` where the new behaviour starts, and keep the old behaviour as the path taken when it reads off: off is the safe state.
+- A flag with no confirm call yet may state `confirm-after-seconds <n>` or `confirm-after-boots <n>` (or both) in its flag file, with `CONFIG_IOF_CONFIRM_SAVE_S` set, and the agent confirms it once it has run that long with no crash. Ask the developer for the numbers; there is no default.
 - Call `iof_flag_confirm` once the new behaviour has run and worked, and `iof_flag_fail` when it fails. Put each call where the firmware actually knows, not just after the read.
 
 ## 4. Record a crash

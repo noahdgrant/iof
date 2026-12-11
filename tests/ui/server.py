@@ -132,9 +132,10 @@ role = "viewer"
             content = response.read()
         return json.loads(content) if content else None
 
-    def check_in(self, device, declared, states, fields=None):
+    def check_in(self, device, declared, states, fields=None, by_condition=()):
         """Checks `device` in with a full report: the flags it declares, the state of
-        each flag in `states`, a name to a state value, and the `fields` it reports."""
+        each flag in `states`, a name to a state value, and the `fields` it reports.
+        The flags in `by_condition` are reported confirmed by their conditions."""
         if self._connector_key is None:
             made = self.api("POST", "/v1/keys", {"name": "gateway", "kind": "connector"})
             self._connector_key = made["key"]
@@ -143,6 +144,8 @@ role = "viewer"
             entry = {0: name, 1: state}
             if state == REVERTED:
                 entry |= {3: RESET, 4: 1}
+            if name in by_condition:
+                entry[5] = True
             reported.append(entry)
         report = {
             0: [1, 0],

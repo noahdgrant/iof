@@ -39,11 +39,18 @@
 /* A flag record's body: state, marks, revert reason, revert number, then the firmware
  * version and the flag name, each after a two-byte length, then, only when it has one,
  * the four-byte number of the boot its read mark was written in. A build without read
- * marks in flash writes none, and drops one it rewrites. */
+ * marks in flash writes none, and drops one it rewrites. Then, only when a condition has
+ * counted something, the four-byte powered-on seconds and the four-byte boots. */
 #define FLAG_FIXED 11u
 #define MARK_READ 1u
 #define MARK_AWAITING 2u
+#define MARK_COUNTING 4u
+#define MARK_BY_CONDITION 8u
+#define MARK_LATE_TRIAL 16u
+#define MARKS_ALL \
+    (MARK_READ | MARK_AWAITING | MARK_COUNTING | MARK_BY_CONDITION | MARK_LATE_TRIAL)
 #define READ_BOOT_LEN 4u
+#define PROGRESS_LEN 8u
 #ifdef IOF_READ_MARKS_IN_FLASH
 #define READ_BOOT_MAX READ_BOOT_LEN
 #else
@@ -67,6 +74,7 @@ static struct {
     const char *version;
     const char *const *flags;
     size_t flag_count;
+    bool conditions;
     size_t records;  /* flag records, numbered from ID_FLAG with no gap */
     int active;      /* the slot of the held set, or -1 */
     uint32_t reverts; /* the last revert number given */
@@ -151,11 +159,14 @@ struct flag_body {
 
 static bool parse_flag(size_t len, struct flag_body *f)
 {
-    if (len < FLAG_FIXED || body[0] > IOF_STATE_REVERTED || body[1] > (MARK_READ | MARK_AWAITING))
+    if (len < FLAG_FIXED || body[0] > IOF_STATE_REVERTED || body[1] > MARKS_ALL)
         return false;
     f->record.state = (enum iof_flag_state)body[0];
     f->record.read_since_on = (body[1] & MARK_READ) != 0;
     f->record.awaiting_report = (body[1] & MARK_AWAITING) != 0;
+    f->record.counting = (body[1] & MARK_COUNTING) != 0;
+    f->record.by_condition = (body[1] & MARK_BY_CONDITION) != 0;
+    f->record.late_trial = (body[1] & MARK_LATE_TRIAL) != 0;
     f->record.revert_reason = body[2];
     f->record.revert_number = (uint32_t)get_be(body + 3, 4);
     f->version_len = (size_t)get_be(body + 7, 2);
@@ -165,8 +176,16 @@ static bool parse_flag(size_t len, struct flag_body *f)
     f->name_len = (size_t)get_be(body + 9 + f->version_len, 2);
     f->name = body + FLAG_FIXED + f->version_len;
     size_t fixed = FLAG_FIXED + f->version_len + f->name_len;
-    f->record.read_boot = len == fixed + READ_BOOT_LEN ? (uint32_t)get_be(body + fixed, 4) : 0;
-    return len == fixed || len == fixed + READ_BOOT_LEN;
+    if (len < fixed)
+        return false;
+    /* The read mark and what the condition counted are each there or not. */
+    size_t extra = len - fixed;
+    bool marked = extra == READ_BOOT_LEN || extra == READ_BOOT_LEN + PROGRESS_LEN;
+    bool counted = extra == PROGRESS_LEN || extra == READ_BOOT_LEN + PROGRESS_LEN;
+    f->record.read_boot = marked ? (uint32_t)get_be(body + fixed, 4) : 0;
+    f->record.ran_s = counted ? (uint32_t)get_be(body + len - PROGRESS_LEN, 4) : 0;
+    f->record.boots = counted ? (uint32_t)get_be(body + len - 4, 4) : 0;
+    return extra == 0 || marked || counted;
 }
 
 /* Reads flag record `k`. Damage found here was not there at start: taken as a failure. */
@@ -194,26 +213,37 @@ static void put_flag_fields(const struct iof_flag_record *r)
 {
     body[0] = (uint8_t)r->state;
     body[1] = (uint8_t)((r->read_since_on ? MARK_READ : 0u) |
-                        (r->awaiting_report ? MARK_AWAITING : 0u));
+                        (r->awaiting_report ? MARK_AWAITING : 0u) |
+                        (r->counting ? MARK_COUNTING : 0u) |
+                        (r->by_condition ? MARK_BY_CONDITION : 0u) |
+                        (r->late_trial ? MARK_LATE_TRIAL : 0u));
     body[2] = r->revert_reason;
     put_be(body + 3, r->revert_number, 4);
 }
 
-/* Whether the record of flag `name`, stamped with `version` and with a read mark when
- * this build keeps them, fits in one piece. */
-static bool flag_fits(const char *version, const char *name)
+/* Whether the record of flag `name`, stamped with `version`, with a read mark when this
+ * build keeps them and what a condition counted when it has one, fits in one piece. */
+static bool flag_fits(const char *version, const char *name, bool conditions)
 {
-    return FLAG_FIXED + READ_BOOT_MAX + strlen(version) + strlen(name) <= IOF_SET_PIECE_SIZE;
+    size_t progress = conditions ? PROGRESS_LEN : 0u;
+    return FLAG_FIXED + READ_BOOT_MAX + progress + strlen(version) + strlen(name) <=
+           IOF_SET_PIECE_SIZE;
 }
 
 /* Writes record `k`, whose body up to its read mark is `fixed` bytes long: the mark,
- * when this build keeps them and `r` has one, then the record. */
+ * when this build keeps them and `r` has one, then what its condition counted, when it
+ * has counted something, then the record. */
 static bool write_flag_body(size_t k, size_t fixed, const struct iof_flag_record *r)
 {
     size_t len = fixed;
     if (READ_BOOT_MAX != 0 && r->read_boot != 0) {
         put_be(body + fixed, r->read_boot, READ_BOOT_LEN);
         len += READ_BOOT_LEN;
+    }
+    if (r->ran_s != 0 || r->boots != 0) {
+        put_be(body + len, r->ran_s, 4);
+        put_be(body + len + 4, r->boots, 4);
+        len += PROGRESS_LEN;
     }
     return write_record(ID_FLAG + (uint32_t)k, len);
 }
@@ -424,7 +454,7 @@ static bool config_fits(const struct iof_store_config *c)
         c->platform->store_record_max < IOF_SET_PIECE_SIZE + OVERHEAD)
         return false;
     for (size_t i = 0; i < c->flag_count; i++)
-        if (!flag_fits(c->firmware_version, c->flags[i]))
+        if (!flag_fits(c->firmware_version, c->flags[i], c->conditions))
             return false;
     return true;
 }
@@ -445,6 +475,7 @@ enum iof_store_result iof_store_start(const struct iof_store_config *config,
     st.version = config->firmware_version;
     st.flags = config->flags;
     st.flag_count = count;
+    st.conditions = config->conditions;
 
     enum loaded loaded = load_flags();
     bool reverts_damaged = loaded != UNREADABLE && !load_counter(ID_REVERTS, &st.reverts);
@@ -506,7 +537,7 @@ enum iof_store_result iof_store_save_set(const uint8_t *message, size_t len, uin
 
 enum iof_store_result iof_store_flag_write(size_t flag, const struct iof_flag_record *record)
 {
-    if (st.p == NULL || flag >= st.flag_count || !flag_fits(st.version, st.flags[flag]))
+    if (st.p == NULL || flag >= st.flag_count || !flag_fits(st.version, st.flags[flag], st.conditions))
         return IOF_STORE_ERR_CONFIG;
     size_t k = 0;
     struct flag_body f;
@@ -528,7 +559,7 @@ enum iof_store_result iof_store_flag_write(size_t flag, const struct iof_flag_re
     return IOF_STORE_OK;
 }
 
-enum iof_store_result iof_store_new_version(struct iof_flag_record *records)
+enum iof_store_result iof_store_new_version(struct iof_flag_record *records, bool *updated)
 {
     if (st.p == NULL)
         return IOF_STORE_ERR_CONFIG;
@@ -536,16 +567,32 @@ enum iof_store_result iof_store_new_version(struct iof_flag_record *records)
         struct flag_body f;
         if (!read_flag(k, &f))
             return IOF_STORE_ERR_IO;
-        if (f.record.state != IOF_STATE_CONFIRMED || same(f.version, f.version_len, st.version))
-            continue;
-        f.record.state = IOF_STATE_TRIAL;
-        /* A new trial: no read before it counts. */
-        f.record.read_boot = 0;
-        if (!rewrite_flag(k, &f))
-            return IOF_STORE_ERR_IO;
+        bool confirmed = f.record.state == IOF_STATE_CONFIRMED;
+        bool counted = f.record.counting || f.record.ran_s != 0 || f.record.boots != 0;
         size_t i = declared_index(&f);
-        if (i < st.flag_count)
+        /* With conditions, a record on trial says which version last started on it, so
+         * that no read under another one counts. */
+        bool stamped = st.conditions && i < st.flag_count &&
+                       (confirmed || f.record.state == IOF_STATE_TRIAL);
+        if ((!confirmed && !counted && !stamped) || same(f.version, f.version_len, st.version))
+            continue;
+        if (confirmed) {
+            f.record.state = IOF_STATE_TRIAL;
+            /* A new trial: no read before it counts. */
+            f.record.read_boot = 0;
+        }
+        /* A condition counts again under the new firmware (IOF-29, IOF-293). */
+        f.record.by_condition = false;
+        f.record.counting = false;
+        f.record.ran_s = 0;
+        f.record.boots = 0;
+        if (!(stamped ? write_flag(k, st.flags[i], &f.record) : rewrite_flag(k, &f)))
+            return IOF_STORE_ERR_IO;
+        if (i < st.flag_count) {
             records[i] = f.record;
+            if (stamped)
+                updated[i] = true;
+        }
     }
     return IOF_STORE_OK;
 }

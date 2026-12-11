@@ -1360,6 +1360,7 @@ async fn view(
                 "resolution": outcome,
                 "level": level,
                 "state": reported.map(|flag| state_text(flag.state)),
+                "confirmed_by_condition": reported.is_some_and(|flag| flag.confirmed_by_condition),
                 "waiting_for_restart": reported.is_some_and(|flag| flag.waiting_for_restart),
                 "revert_reason": reported.and_then(|flag| flag.revert_reason.map(revert_reason_text)),
                 "revert_number": reported.and_then(|flag| flag.revert_number),

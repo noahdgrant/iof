@@ -56,7 +56,8 @@ config IOF_SET_PIECE_SIZE
 	help
 	  A flag set is stored in pieces of this size, each one record that adds 13
 	  bytes. Each flag's record must fit in one piece: its name plus the
-	  firmware version plus 11 bytes. There is no default.
+	  firmware version plus 11 bytes, 4 more with IOF_READ_MARKS_IN_FLASH and
+	  8 more when any flag has a condition. There is no default.
 
 config IOF_CONTACT_LIMIT_NEVER
 	bool "Never revert for lost contact"
@@ -79,6 +80,30 @@ config IOF_CONTACT_SAVE_S
 	  shorter than IOF_CONTACT_LIMIT_S. There is no default.
 
 endif
+
+# A condition on which the agent confirms a flag itself, for every flag
+# (design/agent.md, Confirming by condition). A flag's own file states one for it alone.
+# 0, which an unset one is, states nothing.
+
+config IOF_CONFIRM_AFTER_S
+	int "Powered-on seconds on trial before the agent confirms a flag"
+	help
+	  The agent confirms a flag that has read on and been on for this long. It
+	  holds for each flag whose file states no condition. 0 states none. There
+	  is no default.
+
+config IOF_CONFIRM_AFTER_BOOTS
+	int "Boots with no crash before the agent confirms a flag"
+	help
+	  The agent confirms a flag after this many boots that ended with no crash,
+	  from the one it first read on in. With IOF_CONFIRM_AFTER_S too, both must
+	  hold. 0 states none. There is no default.
+
+config IOF_CONFIRM_SAVE_S
+	int "Seconds between saves of the time a condition counts"
+	help
+	  Needed when any flag has a condition. Time since the last save is lost at
+	  a restart. Keep IOF_TRANSPORT_TICK_S shorter. There is no default.
 
 config IOF_TRANSPORT_TASK_STACK
 	int "Stack of the transport's task, in StackType_t units"

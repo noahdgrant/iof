@@ -1,6 +1,7 @@
 ; IoF messages: the flag set and the report.
-; Design: design/protocol.md, and design/protocol/decisions/2026-12-10-reported-field-values.md.
-; Requirements: IOF-36, IOF-108, IOF-109, IOF-136, IOF-252, IOF-260.
+; Design: design/protocol.md, and in design/protocol/decisions/ 2026-12-10-reported-field-values.md
+; and 2026-12-10-confirm-by-condition.md.
+; Requirements: IOF-36, IOF-108, IOF-109, IOF-136, IOF-252, IOF-260, IOF-294.
 ;
 ; The flag set is the payload of a COSE_Sign1 message (ESP256, external
 ; authenticated data "iof-flag-set"). The report is unsigned CBOR.
@@ -92,5 +93,6 @@ state = {
   ? 2: bool,                       ; waiting for restart
   ? 3: uint,                       ; revert reason: 1 reset, 2 failure, 3 lost contact
   ? 4: uint,                       ; revert number
+  ? 5: bool,                       ; the agent confirmed it by its condition, in state 2
   * uint => any,
 }

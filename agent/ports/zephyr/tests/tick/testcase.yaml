@@ -9,3 +9,9 @@ tests:
   iof.zephyr.tick.save_every_second:
     extra_configs:
       - CONFIG_IOF_CONTACT_SAVE_S=1
+  # A condition confirms with no contact limit to tick for.
+  iof.zephyr.tick.confirm_condition:
+    extra_configs:
+      - CONFIG_IOF_CONTACT_LIMIT_NEVER=y
+      - CONFIG_IOF_CONFIRM_AFTER_S=3
+      - CONFIG_IOF_CONFIRM_SAVE_S=2

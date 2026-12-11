@@ -49,6 +49,7 @@ fn full(device: &str, firmware: &str, flags: &[&str], on: &[&str]) -> Report {
                 waiting_for_restart: false,
                 revert_reason: None,
                 revert_number: None,
+                confirmed_by_condition: false,
             })
             .collect(),
         refusal: None,

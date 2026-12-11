@@ -57,7 +57,18 @@ int iof_init(const struct iof_config *config);
  * nothing and returns off, and a later read tries again (design/agent.md). */
 bool iof_flag_is_on(enum iof_flag flag);
 
-/* The firmware's verdict on a flag on trial. Ignored unless the flag is on trial, and
+/* The firmware may instead state a condition on which the agent confirms a flag itself
+ * (design/agent.md, Confirming by condition), for one flag in its file
+ * (core/iof_flags.cmake) or for every flag with the build settings IOF_CONFIRM_AFTER_S,
+ * powered-on seconds the flag has been on, and IOF_CONFIRM_AFTER_BOOTS, boots that ended
+ * with no crash. A flag's own condition wins
+ * whole over that of every flag, with both parts the two must both hold, and a flag with
+ * neither stays on trial until the firmware confirms it. IoF has no default. Only a flag
+ * that has read on counts, from the first tick after the read, and IOF_CONFIRM_SAVE_S,
+ * which such a build must set, says how often the count is saved. Every revert still
+ * applies until the flag is confirmed, and a firmware update starts the count again.
+ *
+ * The firmware's verdict on a flag on trial. Ignored unless the flag is on trial, and
  * confirm is ignored while a restart flag waits for a restart to turn on. A failure
  * reverts the flag: off at once for a live flag, from the next start for a restart flag. */
 void iof_flag_confirm(enum iof_flag flag);

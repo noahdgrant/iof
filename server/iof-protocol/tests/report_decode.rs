@@ -42,6 +42,7 @@ fn maps_arrays_and_text_of_indefinite_length_are_read() {
             waiting_for_restart: true,
             revert_reason: Some(RevertReason::Failure),
             revert_number: Some(5),
+            confirmed_by_condition: false,
         }],
         fields: Some([("s".to_owned(), "o".to_owned())].into()),
         take: None,
@@ -71,6 +72,7 @@ fn unknown_keys_in_full_and_state_are_skipped() {
             waiting_for_restart: false,
             revert_reason: None,
             revert_number: None,
+            confirmed_by_condition: false,
         }],
         ..minimal()
     };

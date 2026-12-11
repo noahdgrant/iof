@@ -69,6 +69,7 @@ fn state(name: &str, state: FlagState) -> State {
         waiting_for_restart: false,
         revert_reason: None,
         revert_number: None,
+        confirmed_by_condition: false,
     }
 }
 
@@ -86,6 +87,7 @@ fn flag(name: &str, state: FlagState) -> DeviceFlag {
         name: name.to_owned(),
         state,
         waiting_for_restart: false,
+        confirmed_by_condition: false,
         revert_reason: None,
         revert_number: None,
         retry: None,
@@ -327,6 +329,7 @@ async fn the_next_changes_only_report_updates_the_flags_it_names() {
             flag("a", FlagState::OnTrial),
             DeviceFlag {
                 waiting_for_restart: true,
+                confirmed_by_condition: false,
                 ..flag("b", FlagState::OnTrial)
             },
         ]

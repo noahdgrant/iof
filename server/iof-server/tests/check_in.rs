@@ -498,6 +498,7 @@ async fn limits_retries_and_reverts_reach_the_set() {
         waiting_for_restart: false,
         revert_reason: Some(RevertReason::Failure),
         revert_number: Some(number),
+        confirmed_by_condition: false,
     };
     report.states = vec![revert("b", 4), revert("e", 5)];
     setup.check_in(Some(&report), T).await;

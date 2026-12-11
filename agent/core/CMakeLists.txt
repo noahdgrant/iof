@@ -73,6 +73,30 @@ target_compile_definitions(core_flag_collision_test PRIVATE
 target_link_libraries(core_flag_collision_test PRIVATE zcbor OpenSSL::Crypto Threads::Threads)
 add_test(NAME core_flag_collision COMMAND core_flag_collision_test)
 
+# Confirming by condition, with flags declared as files that state one: alone, with a
+# condition for every flag too, with a contact limit, and with read marks in flash.
+include(iof_flags.cmake)
+foreach(build "alone;IOF_CONTACT_LIMIT_NEVER"
+    "all_flags;IOF_CONTACT_LIMIT_NEVER;IOF_CONFIRM_AFTER_S=500;IOF_CONFIRM_AFTER_BOOTS=3"
+    "contact_limit;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=59"
+    "marks_in_flash;IOF_CONTACT_LIMIT_NEVER;IOF_READ_MARKS_IN_FLASH")
+  list(POP_FRONT build name)
+  set(test core_confirm_${name}_test)
+  add_executable(${test} test/confirm_test.c ${IOF_CORE_SOURCES}
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
+  target_include_directories(${test} PRIVATE include src test
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
+  iof_declare_flags(${test} ${CMAKE_CURRENT_SOURCE_DIR}/test/firmware/confirm-files)
+  target_compile_definitions(${test} PRIVATE
+    IOF_SET_SLOT_SIZE=256 IOF_SET_PIECE_SIZE=64 IOF_RECEIVE_BUFFER_SIZE=512
+    IOF_CONFIRM_SAVE_S=10 ${build})
+  target_compile_options(${test} PRIVATE -Wno-unused-function)
+  target_link_libraries(${test} PRIVATE zcbor OpenSSL::Crypto Threads::Threads)
+  add_test(NAME core_confirm_${name} COMMAND ${test})
+endforeach()
+
 # Reports through the transport's calls, against the shared report vectors.
 add_executable(core_report_test test/report_test.c)
 target_include_directories(core_report_test PRIVATE src)
@@ -166,6 +190,27 @@ iof_build_test(contact_limit_zero "#error \"IOF_CONTACT_LIMIT_S must be more tha
   -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=0 -DIOF_CONTACT_SAVE_S=-1 ${iof_core_src})
 iof_build_test(contact_save_zero "#error \"IOF_CONTACT_SAVE_S must be more than 0"
   -fsyntax-only ${iof_test_flags} -DIOF_CONTACT_LIMIT_S=60 -DIOF_CONTACT_SAVE_S=0 ${iof_core_src})
+# A condition to confirm on, for one flag, for all or for none (IOF-292). IoF has no
+# default, and what it counts is saved at an interval the firmware developer sets.
+iof_flags_generate(${iof_firmware}/confirm-files ${CMAKE_CURRENT_BINARY_DIR}/confirm-files/iof_flags.h)
+set(iof_one_condition -fsyntax-only "-DIOF_FLAGS_HEADER=\"iof_flags.h\""
+  -I${CMAKE_CURRENT_BINARY_DIR}/confirm-files ${iof_contact} ${iof_core_src})
+iof_build_test(condition_for_one_flag "" -DIOF_CONFIRM_SAVE_S=10 ${iof_one_condition})
+iof_build_test(condition_for_one_flag_without_save "#error \"Define IOF_CONFIRM_SAVE_S"
+  ${iof_one_condition})
+set(iof_all_condition -fsyntax-only ${iof_test_flags} ${iof_contact} ${iof_core_src})
+iof_build_test(condition_for_all_flags "" -DIOF_CONFIRM_AFTER_S=10 -DIOF_CONFIRM_AFTER_BOOTS=2
+  -DIOF_CONFIRM_SAVE_S=10 ${iof_all_condition})
+iof_build_test(condition_for_all_flags_without_save "#error \"Define IOF_CONFIRM_SAVE_S"
+  -DIOF_CONFIRM_AFTER_BOOTS=2 ${iof_all_condition})
+iof_build_test(confirm_save_zero "#error \"IOF_CONFIRM_SAVE_S must be more than 0"
+  -DIOF_CONFIRM_AFTER_S=10 -DIOF_CONFIRM_SAVE_S=0 ${iof_all_condition})
+iof_build_test(confirm_after_zero_seconds "#error \"IOF_CONFIRM_AFTER_S must be more than 0"
+  -DIOF_CONFIRM_AFTER_S=0 -DIOF_CONFIRM_SAVE_S=10 ${iof_all_condition})
+iof_build_test(confirm_after_zero_boots "#error \"IOF_CONFIRM_AFTER_BOOTS must be more than 0"
+  -DIOF_CONFIRM_AFTER_BOOTS=0 -DIOF_CONFIRM_SAVE_S=10 ${iof_all_condition})
+# For none: every other build test and core build states no condition and no interval.
+
 iof_build_test(no_flags_header "#error \"Define IOF_FLAGS_HEADER"
   -fsyntax-only ${iof_contact} ${iof_core_src})
 
@@ -182,7 +227,6 @@ iof_build_test(declared_flag "" -fsyntax-only ${iof_test_flags} -DFLAG=IOF_FLAG_
   ${iof_firmware}/reads_flag.c)
 # Flags declared as files (design/agent.md): the header the generator writes from a
 # folder builds, a restart flag in it is a restart flag, and each refusal is tested.
-include(iof_flags.cmake)
 set(iof_flag_files_out ${CMAKE_CURRENT_BINARY_DIR}/flag-files)
 iof_flags_generate(${iof_firmware}/flag-files ${iof_flag_files_out}/iof_flags.h)
 iof_build_test(flag_files "" -fsyntax-only "-DIOF_FLAGS_HEADER=\"iof_flags.h\""

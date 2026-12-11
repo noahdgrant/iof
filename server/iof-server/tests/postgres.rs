@@ -1260,7 +1260,7 @@ INSERT INTO groups VALUES ('g', 1, 'lab', 0);
 INSERT INTO group_devices VALUES ('g', 'd', 'lab');
 INSERT INTO devices (id, first_check_in, last_check_in, key_ids, project)
     VALUES ('d', 1, 2, '[1]', 'lab');
-INSERT INTO device_flags VALUES ('d', 'f', 'reverted', 0, 'reset', 4, 'lab');
+INSERT INTO device_flags VALUES ('d', 'f', 'reverted', 0, 'reset', 4, 'lab', 1);
 INSERT INTO retries VALUES ('d', 'f', 4, 'alice', 5, 'lab');
 INSERT INTO device_sets VALUES ('d', 9, x'0001', x'ff00', 1, NULL, 'lab');
 INSERT INTO api_keys (id, name, kind, fingerprint, created_by, created_at, project, role)

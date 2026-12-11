@@ -184,11 +184,18 @@ static bool in_interrupt(void *ctx)
 	return k_is_in_isr();
 }
 
-#ifdef IOF_CONTACT_LIMIT_S
-/* Half the save interval, so that the count is saved about that often. It runs from boot
+#if defined(IOF_CONTACT_LIMIT_S) || defined(IOF_CONFIRM_SAVE_S)
+#if !defined(IOF_CONFIRM_SAVE_S)
+#define TICK_SAVE_S IOF_CONTACT_SAVE_S
+#elif !defined(IOF_CONTACT_LIMIT_S)
+#define TICK_SAVE_S IOF_CONFIRM_SAVE_S
+#else
+#define TICK_SAVE_S MIN(IOF_CONTACT_SAVE_S, IOF_CONFIRM_SAVE_S)
+#endif
+/* Half the shorter save interval, so that each count is saved about that often. It runs from boot
  * on the system work queue, as the transports' flag set checks do, and does nothing
  * until iof_init succeeds, so no transport or firmware has to call it (IOF-32, IOF-93). */
-#define TICK_PERIOD K_MSEC((int64_t)CONFIG_IOF_CONTACT_SAVE_S * MSEC_PER_SEC / 2)
+#define TICK_PERIOD K_MSEC((int64_t)(TICK_SAVE_S) * MSEC_PER_SEC / 2)
 
 static void tick(struct k_work *work)
 {

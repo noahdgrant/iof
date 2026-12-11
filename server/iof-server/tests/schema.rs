@@ -149,6 +149,7 @@ async fn every_table_has_the_columns_in_the_design() {
                 "revert_reason",
                 "revert_number",
                 "project",
+                "confirmed_by_condition",
             ],
         ),
         (

@@ -26,7 +26,8 @@ A bad flag can break a device nobody can reach. The research found Zephyr parts 
 - IOF-127: the core compiles and passes its tests with a C compiler on Linux, with nothing from Zephyr.
 - IOF-2, IOF-3, IOF-85, IOF-131, IOF-132: firmware declares flags when building and reads them without delay.
 - IOF-16, IOF-17, IOF-51: a power cut at any write leaves the old flag set or the new one, in storage the developer sized.
-- IOF-23 to IOF-29, IOF-133: a flag stays on trial until confirmed, and a crash reverts the trial flags that boot had read, or all of them if that can't be told.
+- IOF-291 to IOF-294: the agent confirms a flag once a condition the firmware developer set holds, and says so in the report.
+- IOF-24 to IOF-29, IOF-133, IOF-291: a flag stays on trial until confirmed, and a crash reverts the trial flags that boot had read, or all of them if that can't be told.
 - IOF-128: the crash test can be replaced.
 - IOF-30, IOF-116: a revert lasts until a retry names it.
 - IOF-31 to IOF-33, IOF-92, IOF-93, IOF-129, IOF-130: lost contact reverts, counted in powered-on time.
@@ -89,7 +90,7 @@ flags/
   new-modem.restart
 ```
 
-The extension is the kind, `live` or `restart` (IOF-85). The file may be empty or hold a comment saying what the flag is for. A small generator, which the build runs, reads the folder and writes the header the firmware names as `IOF_FLAGS_HEADER`. It lists the flags sorted by name, in byte order, and expands the same X-macro a firmware could write by hand:
+The extension is the kind, `live` or `restart` (IOF-85). The file may be empty, or hold comments saying what the flag is for and a condition on which the agent confirms it (Confirming by condition). A small generator, which the build runs, reads the folder and writes the header the firmware names as `IOF_FLAGS_HEADER`. It lists the flags sorted by name, in byte order, and expands the same X-macro a firmware could write by hand:
 
 ```c
 #define IOF_GENERATED_FLAGS(X)                \
@@ -119,6 +120,26 @@ The generated header, like a hand-written list, is plain C, so no linker feature
 
 Build settings are C macros. The core stops the build with `#error` unless `IOF_CONTACT_LIMIT_S` or `IOF_CONTACT_LIMIT_NEVER` is defined, or if `IOF_CONTACT_SAVE_S` isn't shorter than the limit. The Zephyr package fills these from Kconfig.
 
+### Confirming by condition
+
+A firmware developer with no confirm call for a flag yet can let the agent confirm it (IOF-292). The condition replaces `iof_flag_confirm` and no other safety (IOF-293).
+
+| Condition | In a flag's file | For every flag |
+|---|---|---|
+| Powered-on seconds the flag has been on | `confirm-after-seconds 86400` | `IOF_CONFIRM_AFTER_S` |
+| Boots that ended with no crash | `confirm-after-boots 3` | `IOF_CONFIRM_AFTER_BOOTS` |
+
+- A flag may have either part or both, and with both, both must hold. A file that states either part wins whole over the condition for every flag, so the two are never mixed. Every other line of a flag file is blank or starts with `#`, and the build refuses the rest, so a mistyped setting is not read as a comment.
+- IoF has no default. A flag with no condition stays on trial until the firmware confirms it (IOF-291). A firmware that writes its flag header by hand has only the condition for every flag.
+- `IOF_CONFIRM_SAVE_S`, how often the counted time is saved, is required when any flag has a condition, as the wear is the developer's to weigh. Time since the last save is lost at a restart, which only makes a confirmation later.
+- **Only a flag that has read on counts.** A flag whose new behaviour never ran has proven nothing, and confirming it would spare it from the revert when it first runs. Counting starts at the first tick after the read, or, for boots, with a boot that read the flag and ended before any tick.
+- **Time** is the uptime between ticks while the flag is on trial and reads on. Powered-off time does not count.
+- **A boot** counts at the next start when it ended with no crash, from the boot the flag first read on in. A boot whose start did not finish does not count, where retained memory tells. The first boot counts even if it ended before a tick: the next start finds the mark the read left, in retained memory or, with `IOF_READ_MARKS_IN_FLASH`, in flash. The mark counts only for the trial and the firmware version it was made under, so a boot in which a restart flag started a new trial starts no count by its mark. A power cut reverts nothing (IOF-26) and counts, except that one which erases retained memory before the first tick that finds the flag read leaves no trace of that first boot. A crash that does not revert the flag, because that boot did not read it, starts the count of boots again.
+- A **firmware update** starts both counts again, and returns a flag confirmed this way to trial like any other (IOF-29). A new trial counts from nothing.
+- The contact limit is applied before the condition at each tick.
+
+The flag's record holds the counts and that the condition confirmed it, which the report carries (IOF-294, [protocol design](protocol.md#report)). The generator writes the per-flag conditions into the header as `IOF_FLAG_CONFIRMS(X)`; the Rust bindings read the files by the same rules. Zephyr takes the three settings from `CONFIG_IOF_CONFIRM_AFTER_S`, `CONFIG_IOF_CONFIRM_AFTER_BOOTS` and `CONFIG_IOF_CONFIRM_SAVE_S`, where 0 states nothing, and ticks at half the shorter save interval, also with no contact limit. ESP-IDF has the same three options.
+
 ### Platform interface
 
 | Member | Contract |
@@ -141,7 +162,7 @@ The agent has its own flash area, sized by the developer (IOF-51). Records are:
 
 - **Set pieces**, in two slots, each piece no larger than `store_record_max`.
 - **Commit record:** the active slot, length and set number.
-- **One record per flag:** confirmed with the firmware version, or reverted with reason and revert number, whether it was read since turning on, and whether it awaits a report.
+- **One record per flag:** confirmed with the firmware version, by the firmware or by its condition, or reverted with reason and revert number, whether it was read since turning on, and whether it awaits a report. While on trial under a condition, also what the condition has counted, which takes eight more bytes that the record must fit, and whether a restart flag started this trial after the boot's start. In a build with a condition, a firmware update stamps each trial record with the new version, one write for each, so that a read under the old one is not counted.
 - **Counters:** report sequence, revert number, powered-on time since contact, and the boot's [take number](protocol.md#over-a-poor-link), saved before the first report of a boot leaves.
 - **With `IOF_READ_MARKS_IN_FLASH`:** a boot record, and in each flag's record the number of the boot its read mark was written in. The boot record holds this boot's number, whether its start is done, and the first boot whose marks count should it crash. A flag's record takes four more bytes, which its piece must fit; the mode adds no limit on flags beyond the store's own (IOF-4).
 
@@ -246,6 +267,10 @@ Each port's README says how its transport differs: the threads or task it runs o
 
 **Share the application's Zephyr settings.** No second flash area. It lost because the developer couldn't size IoF's storage separately, and large sets exceed one item.
 
+**Confirm a flag that was never read once its time passes.** Matches the words "since the flag turned on" with less state. It lost because the first run of the behaviour would then have no revert.
+
+**One record holding the powered-on time for every flag.** One write per interval instead of one per counting flag. It lost to the extra state: a count each flag starts from, which a damaged record or an update must keep right. The writes end once each flag is confirmed.
+
 **Record every read mark in flash.** Works on every chip. It lost as the default to wear and a delay inside reads; it remains an option.
 
 **A Linux port that accepts or refuses every signature by a setting.** No library beyond the standard one. It lost because the shared signed vectors could then never be checked on Linux, and the bytes the core asks the platform to verify would be tested only against a fake. The core and the Zephyr package still have no OpenSSL.
@@ -279,6 +304,8 @@ Each port's README says how its transport differs: the threads or task it runs o
 | With marks in flash, no watchdog runs | **None** | A fatal error leaves the device stopped until it is power cycled, which counts as power loss; nothing reverts | A build |
 | Firmware reads every flag at boot | Reverts of unused flags | Blame is too wide; read flags where they are used | A build |
 | Restarts more often than the save interval | **None** | Contact limit never reached | One device |
+| Restarts more often than the condition's save interval | Flag stays on trial in the report | A time condition never holds; a boots condition still does | One device |
+| A condition shorter than the time a fault takes to appear | **None** | The flag is confirmed, and a later crash does not revert it; an operator kills it | A build |
 | Agent downgrade finds newer records | Format version | All flags off, full report | One device |
 
 ## Privacy

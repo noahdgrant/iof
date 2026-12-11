@@ -62,6 +62,13 @@ fn a_version_2_report_is_read_as_a_version_1_report_is() {
 }
 
 #[test]
+fn a_state_says_when_its_condition_confirmed_it() {
+    let report = decode(&read("ok-state-by-condition.hex")).unwrap();
+    assert_eq!(report.states[0].state, FlagState::Confirmed);
+    assert!(report.states[0].confirmed_by_condition);
+}
+
+#[test]
 fn an_unknown_key_is_skipped() {
     assert_eq!(decode(&read("ok-unknown-key.hex")).unwrap(), minimal());
 }
@@ -83,6 +90,7 @@ fn the_full_report_holds_firmware_flags_states_and_key_ids() {
             waiting_for_restart: false,
             revert_reason: Some(RevertReason::Reset),
             revert_number: Some(2),
+            confirmed_by_condition: false,
         }],
         key_ids: Some(vec![1, 2]),
         ..minimal()

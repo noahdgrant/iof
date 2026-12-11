@@ -915,6 +915,7 @@ async fn the_devices_page_shows_held_sets_refusals_and_reverts() {
         waiting_for_restart: false,
         revert_reason: Some(RevertReason::LostContact),
         revert_number: Some(1),
+        confirmed_by_condition: false,
     };
     let on_trial = State {
         name: "dark-mode".to_owned(),
@@ -922,6 +923,7 @@ async fn the_devices_page_shows_held_sets_refusals_and_reverts() {
         waiting_for_restart: false,
         revert_reason: None,
         revert_number: None,
+        confirmed_by_condition: false,
     };
     ui.device("d1", vec![reverted, on_trial], Some(4)).await;
     // A set IoF stored for d2, which d2 refused as too large to store.
@@ -2448,6 +2450,7 @@ impl Ui {
             waiting_for_restart: false,
             revert_reason: Some(RevertReason::Reset),
             revert_number: Some(1),
+            confirmed_by_condition: false,
         };
         self.device(device, vec![reverted], None).await;
     }
@@ -3027,6 +3030,7 @@ async fn a_change_waiting_for_a_restart_is_shown_on_the_device_and_in_the_list()
         waiting_for_restart: true,
         revert_reason: None,
         revert_number: None,
+        confirmed_by_condition: false,
     };
     ui.device("d3", vec![waiting], None).await;
     let (_, cookie) = ui.signed_in("Vic", "iof-viewers").await;
@@ -3039,6 +3043,29 @@ async fn a_change_waiting_for_a_restart_is_shown_on_the_device_and_in_the_list()
         "<td><span class=\"badge warn\">on trial</span></td><td>waiting for a restart</td>",
     );
     contains(&list, "new-radio (waiting for a restart)");
+}
+
+#[tokio::test]
+async fn a_flag_its_condition_confirmed_says_so_on_the_device() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let soaked = State {
+        name: "new-radio".to_owned(),
+        state: FlagState::Confirmed,
+        waiting_for_restart: false,
+        revert_reason: None,
+        revert_number: None,
+        confirmed_by_condition: true,
+    };
+    ui.device("d3", vec![soaked], None).await;
+    let (_, cookie) = ui.signed_in("Vic", "iof-viewers").await;
+
+    let page = ui.get("/ui/devices/d3", &[&cookie]).await;
+
+    contains(
+        &page,
+        "confirmed</span> <small>(by its condition)</small></td>",
+    );
 }
 
 #[tokio::test]

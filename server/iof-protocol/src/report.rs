@@ -64,6 +64,9 @@ pub struct State {
     pub waiting_for_restart: bool,
     pub revert_reason: Option<RevertReason>,
     pub revert_number: Option<u64>,
+    /// The agent confirmed the flag by the firmware developer's condition, not on the
+    /// firmware's word.
+    pub confirmed_by_condition: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -211,12 +214,14 @@ fn state(d: &mut Decoder) -> Result<State, DecodeError> {
     let mut waiting = None;
     let mut reason = None;
     let mut number = None;
+    let mut by_condition = None;
     map(d, |d, key| match key {
         0 => set(&mut name, key, text(d)?),
         1 => set(&mut state, key, d.u64()?),
         2 => set(&mut waiting, key, d.bool()?),
         3 => set(&mut reason, key, d.u64()?),
         4 => set(&mut number, key, d.u64()?),
+        5 => set(&mut by_condition, key, d.bool()?),
         _ => Ok(d.skip()?),
     })?;
     let state = match state.ok_or_else(|| missing("state", 1))? {
@@ -239,6 +244,7 @@ fn state(d: &mut Decoder) -> Result<State, DecodeError> {
         waiting_for_restart: waiting.unwrap_or(false),
         revert_reason,
         revert_number: number,
+        confirmed_by_condition: by_condition.unwrap_or(false),
     })
 }
 

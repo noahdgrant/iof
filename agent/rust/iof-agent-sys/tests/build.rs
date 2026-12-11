@@ -25,6 +25,15 @@ fn build(name: &str, env: &[(&str, &str)]) -> (bool, String) {
     (output.status.success(), text)
 }
 
+/// The file `file` that the build script of the build `name` wrote into its OUT_DIR.
+fn written(name: &str, file: &str) -> String {
+    let builds = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("{name}/debug/build"));
+    fs::read_dir(builds)
+        .unwrap()
+        .find_map(|entry| fs::read_to_string(entry.unwrap().path().join("out").join(file)).ok())
+        .unwrap()
+}
+
 fn fails_with(name: &str, env: &[(&str, &str)], message: &str) {
     let (built, output) = build(name, env);
     assert!(!built, "built, but should fail with {message}");
@@ -220,4 +229,70 @@ fn a_flag_file_with_an_extension_that_is_not_a_kind_fails() {
 #[test]
 fn an_empty_flag_folder_fails() {
     dir_fails_with("dir_empty", &[], "the folder holds no flag file");
+}
+
+/// A flag folder whose one flag file holds `text`.
+fn flag_file_holding(name: &str, text: &str) -> String {
+    let dir = flag_dir(name, &["new-filter.live"]);
+    fs::write(PathBuf::from(&dir).join("new-filter.live"), text).unwrap();
+    dir
+}
+
+#[test]
+fn a_condition_for_one_flag_needs_a_save_interval() {
+    let dir = flag_file_holding(
+        "condition_one",
+        "# Soaks first.\nconfirm-after-seconds 60\nconfirm-after-boots 3\n",
+    );
+    let env = [("IOF_FLAGS", ""), ("IOF_FLAGS_DIR", dir.as_str())];
+    fails_with("condition_one", &env, "Define IOF_CONFIRM_SAVE_S");
+    let mut saved = env.to_vec();
+    saved.push(("IOF_CONFIRM_SAVE_S", "10"));
+    let (built, output) = build("condition_one", &saved);
+    assert!(built, "{output}");
+    let header = written("condition_one", "iof_rust_flags.h");
+    assert!(header.contains("X(NEW_FILTER, 60u, 3u)"), "{header}");
+}
+
+#[test]
+fn a_condition_for_every_flag_builds() {
+    let (built, output) = build(
+        "condition_all",
+        &[
+            ("IOF_FLAGS", "new-filter:live"),
+            ("IOF_CONFIRM_AFTER_S", "60"),
+            ("IOF_CONFIRM_AFTER_BOOTS", "3"),
+            ("IOF_CONFIRM_SAVE_S", "10"),
+        ],
+    );
+    assert!(built, "{output}");
+}
+
+#[test]
+fn a_flag_file_with_a_line_that_is_no_setting_fails() {
+    for (name, text, message) in [
+        (
+            "line_mistyped",
+            "confirm_after_boots 3",
+            "new-filter.live: 'confirm_after_boots 3' is not",
+        ),
+        (
+            "line_zero",
+            "confirm-after-boots 0",
+            "new-filter.live: 'confirm-after-boots 0' is not",
+        ),
+        (
+            "line_large",
+            "confirm-after-seconds 4294967296",
+            "new-filter.live: confirm-after-seconds is more than 4294967295",
+        ),
+        (
+            "line_twice",
+            "confirm-after-boots 1\nconfirm-after-boots 2",
+            "new-filter.live: confirm-after-boots is stated twice",
+        ),
+    ] {
+        let dir = flag_file_holding(name, text);
+        fails_with(name, &[("IOF_FLAGS", ""), ("IOF_FLAGS_DIR", &dir)], message);
+    }
 }

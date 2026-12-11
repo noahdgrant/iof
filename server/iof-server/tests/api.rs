@@ -339,6 +339,7 @@ fn state(name: &str, state: FlagState) -> State {
         waiting_for_restart: false,
         revert_reason: None,
         revert_number: None,
+        confirmed_by_condition: false,
     }
 }
 
@@ -349,6 +350,7 @@ fn reverted(name: &str, number: u64) -> State {
         waiting_for_restart: false,
         revert_reason: Some(RevertReason::Failure),
         revert_number: Some(number),
+        confirmed_by_condition: false,
     }
 }
 
@@ -943,6 +945,89 @@ async fn a_retry_on_one_device_or_all_clears_the_revert() {
 // Devices: IOF-20, IOF-21, IOF-95, IOF-126.
 
 #[tokio::test]
+async fn a_flag_its_condition_confirmed_is_shown_beside_one_the_firmware_did() {
+    let api = Api::new().await;
+    api.create_flag("by-firmware").await;
+    api.create_flag("soaked").await;
+    let soaked = State {
+        confirmed_by_condition: true,
+        ..state("soaked", FlagState::Confirmed)
+    };
+    api.device(
+        "d1",
+        "1.0.0",
+        "A",
+        &["by-firmware", "soaked"],
+        vec![state("by-firmware", FlagState::Confirmed), soaked],
+    )
+    .await;
+
+    let shown = api
+        .expect(Method::GET, "/v1/devices/d1", None, StatusCode::OK)
+        .await;
+    let by: Vec<_> = shown["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|flag| {
+            (
+                flag["name"].clone(),
+                flag["state"].clone(),
+                flag["confirmed_by_condition"].clone(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        by,
+        [
+            (json!("by-firmware"), json!("confirmed"), json!(false)),
+            (json!("soaked"), json!("confirmed"), json!(true)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn only_a_confirmed_flag_is_shown_as_confirmed_by_its_condition() {
+    let api = Api::new().await;
+    api.create_flag("soaked").await;
+    api.device("d1", "1.0.0", "A", &["soaked"], vec![]).await;
+    let mut shown = Vec::new();
+    // Changes only, so that each report updates the flag the one before left.
+    for (sequence, reported, by_condition) in [
+        (2, FlagState::OnTrial, true),
+        (3, FlagState::Confirmed, true),
+        // After a firmware update, the firmware itself confirmed it.
+        (4, FlagState::Confirmed, false),
+    ] {
+        let flag = State {
+            confirmed_by_condition: by_condition,
+            ..state("soaked", reported)
+        };
+        let report = Report {
+            version: (1, 0),
+            device_id: "d1".to_owned(),
+            sequence,
+            held_set: None,
+            full: None,
+            states: vec![flag],
+            refusal: None,
+            key_ids: None,
+            fields: None,
+            take: None,
+        };
+        let mut connection = api.pool.acquire().await.unwrap();
+        reports::apply(&mut connection, "default", "d1", Some(&report), START)
+            .await
+            .unwrap();
+        drop(connection);
+        let flag = api.flag_on_device("d1", "soaked").await;
+        shown.push(flag["confirmed_by_condition"].clone());
+    }
+
+    assert_eq!(shown, [json!(false), json!(true), json!(false)]);
+}
+
+#[tokio::test]
 async fn a_device_shows_what_it_reported_and_what_is_pending() {
     let api = Api::new().await;
     api.create_flag("new-radio").await;
@@ -980,13 +1065,14 @@ async fn a_device_shows_what_it_reported_and_what_is_pending() {
             "refusal": null,
             "flags": [
                 {"name": "fast-boot", "resolution": "off", "level": null, "state": "on_trial",
-                 "waiting_for_restart": false, "revert_reason": null, "revert_number": null,
+                 "confirmed_by_condition": false, "waiting_for_restart": false, "revert_reason": null, "revert_number": null,
                  "retry": null, "pending": true},
                 {"name": "new-radio", "resolution": "on", "level": "all_devices",
-                 "state": "confirmed", "waiting_for_restart": false, "revert_reason": null,
-                 "revert_number": null, "retry": null, "pending": false},
-                {"name": "unused", "resolution": "unsupported", "level": null, "state": null,
+                 "state": "confirmed", "confirmed_by_condition": false,
                  "waiting_for_restart": false, "revert_reason": null, "revert_number": null,
+                 "retry": null, "pending": false},
+                {"name": "unused", "resolution": "unsupported", "level": null, "state": null,
+                 "confirmed_by_condition": false, "waiting_for_restart": false, "revert_reason": null, "revert_number": null,
                  "retry": null, "pending": false}
             ],
             "unknown_flags": ["mystery"]

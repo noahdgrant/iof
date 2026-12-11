@@ -65,6 +65,12 @@ if(CONFIG_IOF)
       IOF_CONTACT_SAVE_S=${CONFIG_IOF_CONTACT_SAVE_S}
     )
   endif()
+  # The core refuses a negative one, and a condition with no save interval.
+  foreach(setting IOF_CONFIRM_AFTER_S IOF_CONFIRM_AFTER_BOOTS IOF_CONFIRM_SAVE_S)
+    if(NOT "${CONFIG_${setting}}" MATCHES "^0?$")
+      zephyr_compile_definitions(${setting}=${CONFIG_${setting}})
+    endif()
+  endforeach()
   if(CONFIG_IOF_READ_MARKS_IN_FLASH)
     zephyr_compile_definitions(IOF_READ_MARKS_IN_FLASH)
   endif()
