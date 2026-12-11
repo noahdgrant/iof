@@ -74,7 +74,7 @@ flowchart TD
 
 Dependencies point only towards the core. CI builds the core with no Zephyr on the machine, and fails on a Zephyr include, `CONFIG_` option or kernel call in `agent/core`.
 
-Code that connects the core to the outside world is in one place, `agent/ports`, beside the ports to other platforms. `agent/` holds the core, the ports, the Rust bindings, the fuzz tests and the build files, and nothing that reads as a second samples folder. The Zephyr module definition, `zephyr/module.yml` at the top of the repository, names `agent/ports/zephyr`, so an application that takes IoF through its `west.yml` builds unchanged. The serial transport is an example transport to copy, not a supported one; its folder says where it plugs in, not what it is.
+Code that connects the core to the outside world is in one place, `agent/ports`, beside the ports to other platforms. `agent/` holds the core, the ports, the Rust bindings and the build files; the fuzz tests are in `tests/fuzz`, and nothing that reads as a second samples folder. The Zephyr module definition, `zephyr/module.yml` at the top of the repository, names `agent/ports/zephyr`, so an application that takes IoF through its `west.yml` builds unchanged. The serial transport is an example transport to copy, not a supported one; its folder says where it plugs in, not what it is.
 
 ## Design
 
