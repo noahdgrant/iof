@@ -30,6 +30,12 @@ jobs:
         with:
           ref: ${{ inputs.ref }}
           fetch-depth: 0
+      # cargo tries a download again as scripts/network-retries.env says, where the commit
+      # checked out has the file.
+      - name: Retry downloads
+        run: |
+          [ ! -f scripts/network-retries.env ] ||
+            grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       # A release's conformance tests check the reports they build with the cddl tool.
       - name: Cache cddl
         id: cddl-cache

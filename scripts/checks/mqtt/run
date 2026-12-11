@@ -11,6 +11,11 @@ set -euo pipefail
   cargo test --locked
   cargo deny --locked --config ../../server/deny.toml check licenses
   if docker info >/dev/null 2>&1; then
+    # The broker's image, by the digest the tests name, pulled first, where a registry's bad
+    # moment is tried again; the tests' docker run tries nothing again.
+    image="$(sed -n 's/^ *"\(eclipse-mosquitto@sha256:[0-9a-f]*\)";$/\1/p' tests/common/mod.rs)"
+    [ -n "$image" ] || { echo "scripts/checks/mqtt/run: no Mosquitto image in tests/common/mod.rs" >&2; exit 1; }
+    ../../scripts/retry.sh docker pull -q "$image" >/dev/null
     cargo test --locked --test conformance --test device_server -- --ignored
   elif [ -n "${CI:-}" ]; then
     echo "Docker is not running, so CI would not run the MQTT connector's Docker tests (see scripts/checks/mqtt/run)" >&2

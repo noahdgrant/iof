@@ -2,6 +2,8 @@
 # How the NuttX builds get NuttX, and what they share of its configuration for the STM32L476
 # Discovery kit. Sourced by scripts/test-nuttx.sh, scripts/test-board-nuttx.sh and
 # scripts/build-nuttx-sample.sh.
+# shellcheck source=scripts/retry.sh
+. "$(dirname "${BASH_SOURCE[0]}")/retry.sh"
 
 # The NuttX release they build, for NuttX and its apps both, and the kconfiglib its CMake
 # build needs. Raising either is a change here.
@@ -17,7 +19,7 @@ nuttx_fetch() {
   for part in nuttx apps; do
     repo=nuttx
     [ "$part" = nuttx ] || repo=nuttx-apps
-    [ -d "$work/$part" ] || git clone --quiet --depth 1 --branch "$nuttx_tag" \
+    [ -d "$work/$part" ] || retry git clone --quiet --depth 1 --branch "$nuttx_tag" \
       -c advice.detachedHead=false "https://github.com/apache/$repo.git" "$work/$part"
   done
   # kconfiglib is pure Python, so any pip installs it for the python3 CMake runs.
@@ -63,9 +65,10 @@ CMAKE
 }
 
 # nuttx_disco_build <work>: builds that configuration; the image is <work>/build/nuttx.
-# Prints why and fails when it does not.
+# Prints why and fails when it does not. NuttX's configure downloads mbedTLS and littlefs,
+# so it is tried again when a download fails in a way that passes (scripts/retry.sh).
 nuttx_disco_build() {
-  cmake -S "$1/nuttx" -B "$1/build" -GNinja -DBOARD_CONFIG=stm32l476vg-disco:iof \
+  retry cmake -S "$1/nuttx" -B "$1/build" -GNinja -DBOARD_CONFIG=stm32l476vg-disco:iof \
     -DNUTTX_APPS_DIR="$1/apps" >"$1/configure.log" 2>&1 ||
     { cat "$1/configure.log" >&2; echo "NuttX did not configure" >&2; return 1; }
   ninja -C "$1/build" >"$1/build.log" 2>&1 ||

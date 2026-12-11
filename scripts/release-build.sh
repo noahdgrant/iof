@@ -16,7 +16,8 @@ name="iof-$version-$(uname -m)-unknown-linux-musl"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
-docker build -q --target binaries --output "type=local,dest=$work/$name" . >/dev/null
+# Its base image and crates are downloaded, so it is tried again as scripts/retry.sh says.
+scripts/retry.sh docker build -q --target binaries --output "type=local,dest=$work/$name" . >/dev/null
 cp LICENSE NOTICE "$work/$name/"
 mkdir -p dist
 tar -C "$work" -czf "dist/$name.tar.gz" "$name"

@@ -6,3 +6,5 @@ set -euo pipefail
 scripts/test-apt-install.sh
 scripts/test-check-ci-installs.sh
 scripts/test-fetch-arm-toolchain.sh
+# What tries a download again when it fails in a way that passes (scripts/retry.sh).
+scripts/test-retry.sh

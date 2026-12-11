@@ -27,7 +27,8 @@ if [ ! -f "$venv/installed" ]; then
 fi
 deps=()
 [ -z "${CI:-}" ] || deps=(--with-deps)
-"$venv/bin/playwright" install "${deps[@]}" --only-shell chromium
+# Chromium is downloaded, so the install is tried again as scripts/retry.sh says.
+scripts/retry.sh "$venv/bin/playwright" install "${deps[@]}" --only-shell chromium
 (cd server && cargo build --locked -p iof-server)
 target="${CARGO_TARGET_DIR:-$PWD/server/target}"
 rm -rf tests/ui/screenshots

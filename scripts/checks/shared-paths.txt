@@ -15,6 +15,10 @@ all ^scripts/checks/
 all ^scripts/(test-)?changed-parts\.sh$
 # Jobs of many parts, in containers and not, install with it.
 all ^scripts/apt-install\.sh$
+# Many parts' scripts download through the one, and scripts/check.sh gives every part the
+# other's settings.
+all ^scripts/network-retries\.env$
+all ^scripts/retry\.sh$
 
 # Files no part reads: the agent's settings and hooks, the forge's issue forms, nightshift's
 # configuration, and the spikes' code, which no part builds (their write-ups are documents).

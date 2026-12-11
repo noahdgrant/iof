@@ -8,8 +8,8 @@ add_library(iof_posix src/posix_port.c src/mqtt.c)
 target_include_directories(iof_posix PUBLIC include)
 find_package(Threads REQUIRED)
 if(IOF_POSIX_CRYPTO STREQUAL "mbedtls")
-  include(FetchContent)
-  FetchContent_Declare(mbedtls
+  include(${CMAKE_CURRENT_LIST_DIR}/../../download.cmake)
+  iof_fetch_declare(mbedtls
     URL https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2
     URL_HASH SHA256=bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b
     DOWNLOAD_EXTRACT_TIMESTAMP TRUE)

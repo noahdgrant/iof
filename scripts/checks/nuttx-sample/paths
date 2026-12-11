@@ -1,5 +1,6 @@
 # The firmware builds the core, the POSIX layer, the board glue and the serial framing.
 ^agent/core/
+^agent/download\.cmake$
 ^agent/ports/(nuttx|posix)/
 ^agent/ports/serial/(include|src)/
 ^agent/zcbor\.cmake$

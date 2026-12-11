@@ -32,6 +32,8 @@ set -euo pipefail
 checks="$(dirname "$0")/checks"
 # shellcheck source=scripts/checks/lib.sh
 . "$checks/lib.sh"
+# shellcheck source=scripts/retry.sh
+. "$(dirname "$0")/retry.sh"
 worktree=false outputs=false unlisted=false
 case "${1:-}" in
   --worktree) worktree=true; shift ;;
@@ -139,7 +141,7 @@ fi
 [ -n "$base" ] || every
 
 if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-  git fetch -q --depth=1 origin "$base" || { echo "changed-parts: cannot fetch the base commit $base from origin" >&2; exit 2; }
+  retry git fetch -q --depth=1 origin "$base" || { echo "changed-parts: cannot fetch the base commit $base from origin" >&2; exit 2; }
 fi
 if "$worktree"; then
   changed="$(git diff --name-only --no-renames "$base" && git ls-files --others --exclude-standard)" || exit 2

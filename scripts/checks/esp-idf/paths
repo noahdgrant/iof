@@ -3,7 +3,7 @@
 # for the ESP Component Registry holds the licence and the notice too.
 ^LICENSE$
 ^NOTICE$
-^agent/(core|zcbor\.cmake)
+^agent/(core|(download|zcbor)\.cmake)
 ^agent/ports/(chip|freertos/(include|src)|linux|posix/include|esp-idf)/
 ^agent/ports/esp-idf/iof/README\.md$
 ^protocol/

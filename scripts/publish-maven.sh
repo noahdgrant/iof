@@ -29,7 +29,7 @@ for secret in MAVEN_CENTRAL_USERNAME MAVEN_CENTRAL_PASSWORD MAVEN_GPG_PRIVATE_KE
 done
 repository="${IOF_MAVEN_REPOSITORY:-https://repo1.maven.org/maven2}"
 artifact="io/github/noahdgrant/iof-connector-leshan/$version/iof-connector-leshan-$version.pom"
-if curl -fsS -o /dev/null "$repository/$artifact" 2>/dev/null; then
+if curl -fsS --retry 4 --retry-connrefused -o /dev/null "$repository/$artifact" 2>/dev/null; then
   echo "iof-connector-leshan $version is on Maven Central already"
   exit 0
 fi

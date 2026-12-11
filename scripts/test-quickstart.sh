@@ -48,6 +48,9 @@ SH
   scripts/guide-blocks.py docs/quickstart.md
 } >"$work/quickstart.sh"
 
+# The image, built first, where a download that fails in a way that passes is tried again
+# (scripts/retry.sh), so the guide's own build finds it in the cache.
+scripts/retry.sh "${compose[@]}" build --quiet
 bash "$work/quickstart.sh" || {
   "${compose[@]}" logs --tail 40 >&2 || true
   echo "test-quickstart: a step of the quickstart failed (the last --- line names its block)" >&2
