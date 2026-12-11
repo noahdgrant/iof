@@ -12,6 +12,9 @@ server=""
 trap '[ -z "$server" ] || kill "$server" 2>/dev/null; rm -rf "$work"' EXIT
 status=0
 export IOF_RETRY_WAIT=0
+# Whether the output holds `text`. CMake wraps a long message across lines, so the
+# whitespace is joined first.
+said() { tr -s ' \n' '  ' <<<"$out" | grep -qF -- "$1"; }
 
 # The archive the server holds: one file, in a folder, as a release archive has it.
 mkdir -p "$work/archive/thing-1"
@@ -102,14 +105,14 @@ for refusal in 408 429 500 502 503 504; do
   [ "$code" = 0 ] || fail "two ${refusal}s: exit $code, want 0"
   [ "$answers" = "$refusal $refusal 200 " ] || fail "two ${refusal}s: answered $answers"
   got_archive "two ${refusal}s"
-  grep -q "try 1 of 4 failed" <<<"$out" || fail "two ${refusal}s: the failure is not said"
+  said "try 1 of 4 failed" || fail "two ${refusal}s: the failure is not said"
 done
 
 start 99 503
 download "$url" "$sha256" IOF_RETRY_TRIES=3
 [ "$code" != 0 ] || fail "a 503 that stays: exit 0"
 [ "$answers" = "503 503 503 " ] || fail "a 503 that stays: answered $answers, want three 503s"
-grep -q "gave up after 3 tries" <<<"$out" || fail "a 503 that stays: it did not say it gave up"
+said "gave up after 3 tries" || fail "a 503 that stays: it did not say it gave up"
 got_nothing "a 503 that stays"
 
 for refusal in 403 404; do
@@ -117,7 +120,7 @@ for refusal in 403 404; do
   download "$url" "$sha256"
   [ "$code" != 0 ] || fail "a $refusal: exit 0"
   [ "$answers" = "$refusal " ] || fail "a $refusal: answered $answers, want one $refusal"
-  grep -q "HTTP $refusal" <<<"$out" || fail "a $refusal: it did not say $refusal"
+  said "HTTP $refusal" || fail "a $refusal: it did not say $refusal"
   got_nothing "a $refusal"
 done
 
@@ -125,7 +128,7 @@ start 0 200
 download "$url" "$(printf '0%.0s' {1..64})"
 [ "$code" != 0 ] || fail "a wrong hash: exit 0"
 [ "$answers" = "200 " ] || fail "a wrong hash: answered $answers, want one 200"
-grep -q "not the pinned" <<<"$out" || fail "a wrong hash: it did not say so"
+said "not the pinned" || fail "a wrong hash: it did not say so"
 got_nothing "a wrong hash"
 
 # An archive already in place with the hash is used with no request.
@@ -144,7 +147,7 @@ closed="$url"
 stop
 download "$closed" "$sha256" IOF_RETRY_TRIES=2
 [ "$code" != 0 ] || fail "nothing listening: exit 0"
-grep -q "gave up after 2 tries" <<<"$out" || fail "nothing listening: it did not say it gave up"
+said "gave up after 2 tries" || fail "nothing listening: it did not say it gave up"
 got_nothing "nothing listening"
 
 # A project declares the archive through iof_fetch_declare, after one 503, and FetchContent
@@ -163,7 +166,7 @@ start 1 503
 code=0
 out="$(cmake -S "$work/project" -B "$work/project-build" -DTHING_URL="$url" 2>&1)" || code=$?
 [ "$code" = 0 ] || fail "a project: exit $code"
-grep -q "thing: the archive's file" <<<"$out" || fail "a project: the archive was not unpacked"
+said "thing: the archive's file" || fail "a project: the archive was not unpacked"
 [ "$(tr '\n' ' ' <"$work/log")" = "503 200 " ] || fail "a project: answered $(tr '\n' ' ' <"$work/log")"
 
 start 0 200
