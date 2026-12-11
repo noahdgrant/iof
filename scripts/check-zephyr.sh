@@ -9,11 +9,17 @@
 # and the sample application, which takes IoF from its west.yml, on native_sim, and checks
 # that each setting IoF has no default for stops the build when it is missing or wrong.
 # Needs a
-# Zephyr 4.3 workspace: ZEPHYR_BASE names its zephyr folder, and the Zephyr SDK and the
-# workspace's Python packages are installed.
+# Zephyr 4.3 workspace, ZEPHYR_BASE's or else the one scripts/zephyr-workspace.sh makes when
+# given no folder, with its Python packages, and the Zephyr SDK: ZEPHYR_SDK_INSTALL_DIR's, or
+# else one installed where Zephyr looks for it (scripts/checks/lib.sh).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-: "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
+use_zephyr_workspace || true
+: "${ZEPHYR_BASE:?$(zephyr_workspace_hint)}"
+# The builds below that are not Zephyr's take the SDK's compiler from ZEPHYR_SDK_INSTALL_DIR.
+use_zephyr_sdk
 app=agent/ports/zephyr/tests/platform
 # Twister renames an outdir that exists, so it gets one inside the temporary folder.
 out="$(mktemp -d)"
@@ -157,7 +163,7 @@ done
 # built with the Zephyr SDK's Arm compiler, and the board's flash left to the agent's
 # store: each image must fit the first bank. The kernels, ST's HAL and its device files are
 # downloaded.
-sdk="${ZEPHYR_SDK_INSTALL_DIR:?set ZEPHYR_SDK_INSTALL_DIR to the Zephyr SDK}"
+sdk="${ZEPHYR_SDK_INSTALL_DIR:?found no Zephyr SDK: install one where Zephyr looks for it, or set ZEPHYR_SDK_INSTALL_DIR to it}"
 for os in freertos threadx baremetal; do
   dir="$out/$os-stm32l476"
   if { cmake -GNinja -S "agent/ports/$os/examples/stm32l476" -B "$dir" \

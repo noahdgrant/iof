@@ -31,7 +31,12 @@
 # Usage: scripts/test-end-to-end.sh [VERSION...], VERSION 1.0 or 1.1, both by default.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-: "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
+use_zephyr_workspace || true
+: "${ZEPHYR_BASE:?$(zephyr_workspace_hint)}"
+# The Leshan connector builds and runs on the JDK its .java-version pins.
+use_jdk connectors/lwm2m-leshan
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 versions=("$@")
 [ ${#versions[@]} -gt 0 ] || versions=(1.0 1.1)

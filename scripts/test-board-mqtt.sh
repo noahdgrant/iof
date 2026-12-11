@@ -28,7 +28,10 @@ usage="usage: scripts/test-board-mqtt.sh <pi> [3.1.1|5...]"
 [ $# -ge 1 ] || { echo "$usage" >&2; exit 2; }
 pi=$1
 shift
-: "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
+use_zephyr_workspace || true
+: "${ZEPHYR_BASE:?$(zephyr_workspace_hint)}"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 versions=("$@")
 [ ${#versions[@]} -gt 0 ] || versions=(3.1.1 5)

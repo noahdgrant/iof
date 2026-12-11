@@ -10,6 +10,9 @@ scripts/changed-parts.sh --unlisted
 scripts/test-check-skip.sh
 # A part is added by its directory under scripts/checks/ alone.
 scripts/test-check-parts.sh
+# How the parts find the pinned JDK, the Zephyr workspace and the Zephyr SDK with no variable
+# set (scripts/checks/lib.sh).
+scripts/test-check-tools.sh
 scripts/test-check-docs.sh
 # The lists every unit adds to stay sorted; the core part checks the agent build's.
 scripts/test-check-sorted-lists.sh

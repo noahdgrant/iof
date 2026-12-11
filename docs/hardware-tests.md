@@ -20,7 +20,7 @@ The agent's tests run on one real Zephyr board (IOF-50): the STM32L476 Discovery
 - The STM32L476 Discovery kit (32L476GDISCOVERY).
 - A Raspberry Pi 4 on Raspberry Pi OS 11, that you reach with `ssh` without a password, and where your user runs `sudo` without a password, as the `pi` user does.
 - Two USB cables: USB-A to mini-B, and USB-A to micro-B. The micro-B one must carry data, not only power.
-- A Linux machine to run the script on, with a Zephyr 4.3 workspace (`scripts/zephyr-workspace.sh`, then set `ZEPHYR_BASE`), the Zephyr SDK, `cargo`, the JDK that `connectors/lwm2m-leshan/.java-version` names, and `python3`. It may be behind NAT: the Pi reaches it through `ssh -R`.
+- A Linux machine to run the script on, with a Zephyr 4.3 workspace (`scripts/zephyr-workspace.sh`, which the scripts find with no variable set; [Zephyr workspace](agents/how-to-run.md#zephyr-workspace)), the Zephyr SDK, `cargo`, the JDK that `connectors/lwm2m-leshan/.java-version` names, and `python3`. It may be behind NAT: the Pi reaches it through `ssh -R`.
 
 ## 1. Connect the board
 

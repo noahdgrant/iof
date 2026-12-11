@@ -22,12 +22,22 @@ queue = true
 max_base_moves = 3
 
 [run]
-# Variables each unit's sessions and checks get in its workspace, read from the main checkout: a table of strings that may name {unit}, {workspace} and {env:NAME}, NAME's value in ns's own environment.
-# env = { SCCACHE_BASEDIRS = "{workspace}" }  # unset: they get only ns's own environment
 # Attempts a state may spend before its unit is stuck: a whole number of at least 1. `--max-attempts` wins over it.
 max_attempts = 3
 # Days a session's transcript is kept: a whole number; 0 keeps them for ever.
 transcript_days = 7
+
+# Variables each unit's sessions and checks get in its workspace, read from the main checkout: a table of strings that may name {unit}, {workspace} and {env:NAME}, NAME's value in ns's own environment.
+# Only values that hold on every machine: the checks find the JDK and the Zephyr workspace
+# themselves (scripts/checks/lib.sh), so nothing here names a path of one machine.
+[run.env]
+# sccache, where a machine builds Rust through it, shares builds across the units' workspaces,
+# whose paths differ.
+SCCACHE_BASEDIRS = "{workspace}"
+# sccache caches no crate built incrementally.
+CARGO_INCREMENTAL = "0"
+# A session's background run of the full check is not stopped for taking long.
+CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS = "0"
 
 [review]
 # Review sessions that share the six review areas: 1, 3 or 6.

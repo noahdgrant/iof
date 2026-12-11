@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The Leshan connector, with the Maven its wrapper pins, on the JDK release
-# connectors/lwm2m-leshan/.java-version names. CI installs that Temurin build; here, the JDK that
-# JAVA_HOME or PATH names (the one the wrapper runs) must be the same release, from any vendor.
+# connectors/lwm2m-leshan/.java-version names. CI installs that Temurin build; elsewhere a JDK of
+# the same release, from any vendor, in JAVA_HOME, on PATH or where JDKs are usually installed
+# (use_jdk in scripts/checks/lib.sh).
 # The wrapper's download of Maven is tried again when the network drops it
 # (scripts/fetch-maven.sh), and Maven's of dependencies as connectors/lwm2m-leshan/.mvn/maven.config sets
 # (scripts/test-maven-retry.sh). CI runs the builds offline, so a Maven command added here goes in
@@ -11,8 +12,8 @@ set -euo pipefail
 . scripts/checks/lib.sh
 scripts/test-fetch-maven.sh
 (
+  use_jdk connectors/lwm2m-leshan
   cd connectors/lwm2m-leshan
-  check_jdk connectors/lwm2m-leshan
   ../../scripts/fetch-maven.sh .
   ../../scripts/test-maven-retry.sh
   ./mvnw --batch-mode --no-transfer-progress verify
