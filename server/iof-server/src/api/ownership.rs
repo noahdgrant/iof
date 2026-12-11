@@ -10,7 +10,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
 
-use super::{Answer, Api, Body, Error, allowed, may_change, no_content, unlimited};
+use super::{Answer, Api, Body, Error, allowed, may_own, no_content, unlimited};
 use crate::keys::Caller;
 use crate::roles::{self, Permission, Role};
 use crate::teams::{self, Party};
@@ -177,7 +177,7 @@ async fn add_owner(
     let Path((flag, kind, id)) = path?;
     unlimited(&caller, Permission::FlagsOwners)?;
     let mut transaction = api.begin().await?;
-    may_change(&mut transaction, &caller, &flag).await?;
+    may_own(&mut transaction, &caller, &flag).await?;
     teams::add_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
         .await
         .map_err(team_error)?;
@@ -196,7 +196,7 @@ async fn remove_owner(
     let Path((flag, kind, id)) = path?;
     unlimited(&caller, Permission::FlagsOwners)?;
     let mut transaction = api.begin().await?;
-    may_change(&mut transaction, &caller, &flag).await?;
+    may_own(&mut transaction, &caller, &flag).await?;
     teams::remove_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
         .await
         .map_err(team_error)?;

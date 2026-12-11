@@ -1,6 +1,6 @@
 ---
 name: iof-operator
-description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, kill, lift, retry or remove a flag, manage groups, devices, custom fields or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
+description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, kill, lift, retry, retire or remove a flag, find stale flags, manage groups, devices, custom fields or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
 ---
 
 # Operate IoF with `iof`
@@ -19,7 +19,7 @@ A project may have [decision hooks](../../docs/decision-hooks.md), which can ref
 
 ## Over MCP instead
 
-If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `kill`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `removeDevice`, `lift` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
+If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `kill`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState` with `retired`, `removeDevice`, `lift` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
 
 ```sh
 iof mcp
@@ -59,6 +59,20 @@ iof flag lift dark-mode --yes
 ```
 
 Kill first when a flag misbehaves and the person asks to stop it; ask before lifting a kill, because lifting it can clear the flag's settings (see `iof flag lift --help`).
+
+## Lifecycle
+
+```sh
+iof flag mark dark-mode made-default
+iof flag mark dark-mode deprecated
+iof flag stale --made-default-days 30 --on-at-least 100 --not-declared-from 2.0.0
+iof flag check flags
+iof flag retire dark-mode --yes
+```
+
+A flag is active, made default (shipped to everyone, so it should leave the firmware), deprecated (not for new work) or retired ([lifecycle design](../../design/lifecycle.md)). Marking changes nothing a device runs. IoF sets no default for what is stale, so ask the person what counts before running `iof flag stale`. `iof flag check <folder>` fails when a firmware's flag files declare a flag that is retired or unknown; it is for the firmware repository's CI.
+
+Retiring is final: the flag is off on every device and its name is never used again. Ask first. It is refused while devices still declare the flag; tell the person how many and on which versions, and add `--force`, which turns it off on them, only when they say so.
 
 ## Groups and devices
 
@@ -122,4 +136,4 @@ It lists every change, oldest first, with who made it and when. Read it to find 
 
 ## Removing things
 
-`iof flag remove`, `iof device remove`, `iof flag lift`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.
+`iof flag retire`, `iof flag remove`, `iof device remove`, `iof flag lift`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.

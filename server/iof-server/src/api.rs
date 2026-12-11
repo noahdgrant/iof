@@ -52,6 +52,7 @@ mod fields;
 mod hooks;
 use hooks::{Needs, Proposed, Reach};
 mod install;
+mod lifecycle;
 mod ownership;
 mod plugins;
 mod webhooks;
@@ -200,6 +201,7 @@ fn routes() -> Router<Api> {
         .route("/v1/people", get(list_people))
         .route("/v1/people/{id}/access", put(set_person_access))
         .route("/v1/change-log", get(change_log))
+        .merge(lifecycle::routes())
         .merge(ownership::routes())
         .merge(fields::routes())
         .merge(install::routes())
@@ -484,9 +486,19 @@ async fn reaching(
     allowed(roles::device(&mut connection, caller, device).await?)
 }
 
-/// Refuses a missing flag, and a caller limited to its own flags that does not own this
-/// one. Every route that changes a flag calls it.
+/// Refuses a missing flag, a caller limited to its own flags that does not own this one,
+/// and a retired flag. Every route that changes what devices run calls it.
 async fn may_change(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &str,
+) -> Result<(), Error> {
+    may_own(transaction, caller, flag).await?;
+    lifecycle::not_retired(transaction, &caller.project, flag).await
+}
+
+/// As [`may_change`], for a change that a retired flag still takes, such as to its owners.
+async fn may_own(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
     flag: &str,
@@ -517,6 +529,13 @@ async fn create_flag(
     named("flag", &flag.name)?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
+    let state = lifecycle::state_of(&mut transaction, &caller.project, &flag.name).await?;
+    if state.as_deref() == Some(lifecycle::RETIRED) {
+        return Err(Error::Conflict(format!(
+            "the name \"{}\" is retired and is never used again in this project",
+            flag.name
+        )));
+    }
     distinct_identifier(&mut transaction, &caller.project, &flag.name).await?;
     sqlx::query(
         "INSERT INTO flags (name, description, created_at, project) VALUES ($1, $2, $3, $4)",
@@ -609,8 +628,9 @@ async fn delete_flag(
 async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
     allowed(roles::any(&caller))?;
     let mut connection = api.pool.acquire().await?;
-    let flags: Vec<(String, String, i64)> = sqlx::query_as(
-        "SELECT name, description, created_at FROM flags WHERE project = $1 ORDER BY name",
+    let flags: Vec<(String, String, i64, String, i64)> = sqlx::query_as(
+        "SELECT name, description, created_at, state, coalesce(state_since, created_at)
+         FROM flags WHERE project = $1 ORDER BY name",
     )
     .bind(&caller.project)
     .fetch_all(&mut *connection)
@@ -653,7 +673,7 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
     let owned = teams::owned(&mut connection, &caller).await?;
     let listed: Vec<Value> = flags
         .into_iter()
-        .map(|(name, description, created_at)| {
+        .map(|(name, description, created_at, state, state_since)| {
             let killed = kills
                 .iter()
                 .find(|(flag, ..)| flag == &name)
@@ -714,6 +734,8 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
                 "name": name,
                 "description": description,
                 "created_at": created_at,
+                "state": state,
+                "state_since": state_since,
                 "killed": killed,
                 "limits": {"firmware": firmware, "hardware": hardware},
                 "settings": {"all_devices": all, "groups": at("group"), "devices": at("device")},
@@ -1385,6 +1407,7 @@ fn describe(resolution: Resolution) -> (&'static str, Option<&'static str>) {
     };
     match resolution {
         Resolution::Unsupported => ("unsupported", None),
+        Resolution::Retired => ("retired", None),
         Resolution::Killed => ("killed", None),
         Resolution::OutsideHardwareLimits => ("outside_hardware_limits", None),
         Resolution::Reverted => ("reverted", None),
@@ -1919,6 +1942,13 @@ async fn load_inputs(
             .bind(project)
             .fetch_all(&mut *connection)
             .await?;
+    let retired: HashSet<String> =
+        sqlx::query_scalar("SELECT name FROM flags WHERE project = $1 AND state = 'retired'")
+            .bind(project)
+            .fetch_all(&mut *connection)
+            .await?
+            .into_iter()
+            .collect();
     let killed: HashSet<String> = sqlx::query_scalar("SELECT flag FROM kills WHERE project = $1")
         .bind(project)
         .fetch_all(&mut *connection)
@@ -1952,6 +1982,7 @@ async fn load_inputs(
                     .iter()
                     .flatten()
                     .any(|declared| &declared.name == name),
+                retired: retired.contains(name),
                 killed: killed.contains(name),
                 hardware_revision: device.hardware_revision.clone(),
                 firmware_version: device.firmware_version.clone(),

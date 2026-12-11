@@ -142,7 +142,7 @@ fn a_backup_restores_to_the_same_state() {
     assert_eq!(
         flags_and_kills(&database),
         [
-            "flags: 'new-radio'|''|1|'default'",
+            "flags: 'new-radio'|''|1|'default'|'active'|NULL",
             "kills: 'new-radio'|'admin'|2|'default'"
         ]
     );

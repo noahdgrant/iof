@@ -386,6 +386,7 @@ fn a_device_setting_never_beats_a_kill_a_limit_or_a_revert() {
                             for all_devices_setting in settings {
                                 let inputs = Inputs {
                                     declared: true,
+                                    retired: false,
                                     killed,
                                     hardware_limits: hardware_limits.clone(),
                                     hardware_revision: Some("B".to_owned()),
@@ -556,4 +557,23 @@ fn a_stored_setting_comes_to_on_or_off_on_one_device() {
     assert_eq!(setting_for("30%", "new_ui", "d1"), On);
     assert_eq!(setting_for("29%", "new_ui", "d1"), Off);
     assert_eq!(setting_for("101%", "new_ui", "d1"), Off);
+}
+
+/// IOF-265: nothing turns a retired flag on, a device's own setting included.
+#[test]
+fn a_retired_flag_is_off_whatever_its_settings_say() {
+    let inputs = Inputs {
+        declared: true,
+        retired: true,
+        device_setting: Some(On),
+        group_settings: vec![On],
+        all_devices_setting: Some(On),
+        ..Inputs::default()
+    };
+
+    let resolution = resolve(&inputs);
+
+    assert_eq!(resolution, Resolution::Retired);
+    assert!(!resolution.is_on());
+    assert!(!resolution.listed_on());
 }

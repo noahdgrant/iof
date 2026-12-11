@@ -203,6 +203,226 @@ fn flag_new_refuses_a_name_with_a_used_identifier_naming_both() {
     );
 }
 
+/// A folder of flag files, one for each of `files`.
+fn flag_folder(files: &[&str]) -> tempfile::TempDir {
+    let folder = tempfile::tempdir().unwrap();
+    for file in files {
+        std::fs::write(folder.path().join(file), "").unwrap();
+    }
+    folder
+}
+
+/// IOF-268: an active, a deprecated, a retired and an unknown flag.
+#[test]
+fn flag_check_fails_on_retired_and_unknown_flags_naming_each() {
+    let server = Server::start();
+    for name in ["active-one", "old-one", "gone-one"] {
+        server.ok(&["flag", "new", name]);
+    }
+    server.ok(&["flag", "mark", "old-one", "deprecated"]);
+    server.ok(&["flag", "retire", "gone-one", "--yes"]);
+    let folder = flag_folder(&[
+        "active-one.live",
+        "old-one.restart",
+        "gone-one.live",
+        "never-made.live",
+    ]);
+    let path = folder.path().to_str().unwrap();
+
+    let output = server.iof(&["flag", "check", path]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"");
+    assert_eq!(
+        stderr(&output),
+        format!(
+            "iof: {path} declares flags the firmware must drop or the server must have:\n  \
+             gone-one: retired\n  never-made: unknown to the server\n"
+        )
+    );
+}
+
+#[test]
+fn flag_check_passes_a_folder_of_flags_the_server_has_and_lists_their_states() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "active-one"]);
+    server.ok(&["flag", "new", "old-one"]);
+    server.ok(&["flag", "mark", "old-one", "made-default"]);
+    server.ok(&["flag", "mark", "active-one", "deprecated"]);
+    server.ok(&["flag", "mark", "active-one", "active"]);
+    let folder = flag_folder(&["old-one.restart", "active-one.live"]);
+
+    let checked = server.ok(&["flag", "check", folder.path().to_str().unwrap()]);
+
+    assert_eq!(
+        checked,
+        json!({"flags": [
+            {"name": "active-one", "state": "active"},
+            {"name": "old-one", "state": "made_default"},
+        ]})
+    );
+}
+
+#[test]
+fn flag_check_does_not_pass_a_folder_the_build_would_not_read() {
+    let server = Server::start();
+    let empty = flag_folder(&[]);
+    let stray = flag_folder(&["good.live", "notes.txt", "1st.live"]);
+
+    for (folder, said) in [
+        (empty.path().to_str().unwrap(), "holds no flag file"),
+        (
+            stray.path().to_str().unwrap(),
+            "NAME.live or NAME.restart: 1st.live, notes.txt",
+        ),
+        ("/no/such/folder", "cannot read the folder of flag files"),
+    ] {
+        let output = server.iof(&["flag", "check", folder]);
+        assert_eq!(output.status.code(), Some(2), "{folder}");
+        assert!(stderr(&output).contains(said), "{}", stderr(&output));
+    }
+}
+
+#[test]
+fn flag_retire_needs_yes_and_force_for_a_declared_flag() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.runtime.block_on(async {
+        sqlx::query(
+            "INSERT INTO devices (id, first_check_in, last_check_in, firmware_version,
+                 declared_flags) VALUES ('d1', 0, 0, '1.0.0', '[[\"dark-mode\", false]]')",
+        )
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    });
+
+    let unconfirmed = server.iof(&["flag", "retire", "dark-mode"]);
+    let unforced = server.iof(&["flag", "retire", "dark-mode", "--yes"]);
+
+    assert_eq!(unconfirmed.status.code(), Some(2));
+    assert_eq!(unforced.status.code(), Some(1));
+    assert!(
+        stderr(&unforced).contains("1 device still reports declaring the flag \"dark-mode\""),
+        "{}",
+        stderr(&unforced)
+    );
+    server.ok(&["flag", "retire", "dark-mode", "--force", "--yes"]);
+    assert_eq!(
+        server.last(),
+        (
+            "set_state".to_owned(),
+            json!({"flag": "dark-mode", "state": "retired", "from": "active",
+                "forced": true, "devices": 1})
+        )
+    );
+}
+
+/// Each argument has a value of its own, and the flag it is for meets it by exactly that:
+/// the ages are the thresholds, and three of four and one of four devices are on. An
+/// argument dropped, or two swapped, changes what is stale.
+#[test]
+fn flag_stale_sends_each_argument_as_the_criterion_it_names() {
+    let server = Server::start();
+    for name in ["on-most", "on-few", "made", "old", "gone"] {
+        server.ok(&["flag", "new", name]);
+    }
+    server.ok(&["flag", "mark", "made", "made-default"]);
+    server.ok(&["flag", "mark", "old", "deprecated"]);
+    server.ok(&["flag", "retire", "gone", "--yes"]);
+    server.runtime.block_on(async {
+        for (name, days) in [
+            ("on-most", 4),
+            ("on-few", 4),
+            ("made", 3),
+            ("old", 2),
+            ("gone", 1),
+        ] {
+            sqlx::query("UPDATE flags SET state_since = $1 WHERE name = $2")
+                .bind(NOW - days * 24 * 60 * 60 * 1000_i64)
+                .bind(name)
+                .execute(&server.pool)
+                .await
+                .unwrap();
+        }
+        for device in 1..=4 {
+            sqlx::query(
+                "INSERT INTO devices (id, first_check_in, last_check_in, firmware_version,
+                     declared_flags)
+                 VALUES ($1, 0, 0, '1.0.0', '[[\"on-most\", false], [\"on-few\", false]]')",
+            )
+            .bind(format!("d{device}"))
+            .execute(&server.pool)
+            .await
+            .unwrap();
+        }
+        for (device, flag) in [
+            ("d1", "on-most"),
+            ("d2", "on-most"),
+            ("d3", "on-most"),
+            ("d1", "on-few"),
+        ] {
+            sqlx::query(
+                "INSERT INTO device_flags (device_id, flag, state) VALUES ($1, $2, 'confirmed')",
+            )
+            .bind(device)
+            .bind(flag)
+            .execute(&server.pool)
+            .await
+            .unwrap();
+        }
+    });
+    let stale = |report: Value| -> Value {
+        report["flags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|flag| {
+                (
+                    flag["name"].as_str().unwrap().to_owned(),
+                    flag["stale"].clone(),
+                )
+            })
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    };
+
+    let plain = server.ok(&["flag", "stale"]);
+    let defined = server.ok(&[
+        "flag",
+        "stale",
+        "--active-days",
+        "4",
+        "--made-default-days",
+        "3",
+        "--deprecated-days",
+        "2",
+        "--retired-days",
+        "1",
+        "--on-at-least",
+        "75",
+        "--on-at-most",
+        "25",
+        "--not-declared-from",
+        "2.0.0",
+    ]);
+
+    assert_eq!(
+        stale(plain),
+        json!({"gone": [], "made": [], "old": [], "on-few": [], "on-most": []})
+    );
+    assert_eq!(
+        stale(defined),
+        json!({
+            "gone": ["age"],
+            "made": ["age", "not_declared_from"],
+            "old": ["age", "not_declared_from"],
+            "on-few": ["age", "on_at_most", "not_declared_from"],
+            "on-most": ["age", "on_at_least", "not_declared_from"],
+        })
+    );
+}
+
 #[test]
 fn flag_remove_with_yes_removes_the_flag() {
     let server = Server::start();
@@ -654,6 +874,8 @@ fn flag_list_and_group_list_print_what_the_server_holds() {
             "settings": {"all_devices": null, "groups": {"beta": "on"}, "devices": {}},
             "owners": [{"kind": "key", "id": 1, "name": "alice"}],
             "owned": true,
+            "state": "active",
+            "state_since": NOW,
         }]})
     );
     assert_eq!(

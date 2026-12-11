@@ -9,12 +9,13 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
-    Access, Client, Condition, FieldTarget, Fields, FirmwareLimit, Limits, OnNoAnswer, Party,
-    PluginGrant, PluginHook, Scope, Setting, TeamLink, publisher_fingerprint,
+    Access, Client, Condition, FieldTarget, Fields, FirmwareLimit, FlagState, Limits, OnNoAnswer,
+    Party, PluginGrant, PluginHook, Scope, Setting, StaleCriteria, TeamLink, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
 
+mod check;
 mod mcp;
 
 #[derive(Parser)]
@@ -37,7 +38,8 @@ Output:
 
 Exit codes:
   0  done
-  1  the server refused the request
+  1  the server refused the request, or `flag check` found a flag that is retired or
+     unknown
   2  iof could not run: a usage mistake, a missing setting, no answer from the
      server, or a change the server may have applied before its answer failed
 
@@ -197,6 +199,56 @@ pub enum FlagVerb {
         #[arg(long)]
         device: Option<String>,
     },
+    /// Move a flag between active, made default and deprecated
+    #[command(after_help = "Example:\n  iof flag mark dark-mode made-default")]
+    Mark { name: String, state: MarkState },
+    /// Retire a flag for good: off on every device, and its name never used again
+    #[command(after_help = "Example:\n  iof flag retire dark-mode --yes")]
+    Retire {
+        name: String,
+        /// Retire it although devices still declare it, which turns it off on them
+        #[arg(long)]
+        force: bool,
+        /// Confirm the retirement
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Report each flag's age, share of devices on and declaring versions, and which
+    /// are stale by what you give. With nothing given, none is stale
+    #[command(
+        after_help = "Example:\n  iof flag stale --made-default-days 30 --on-at-least 100 \
+                      --not-declared-from 2.0.0"
+    )]
+    Stale {
+        /// An active flag this many days in the state is stale
+        #[arg(long, value_name = "DAYS")]
+        active_days: Option<u32>,
+        /// The same for a flag made default
+        #[arg(long, value_name = "DAYS")]
+        made_default_days: Option<u32>,
+        /// The same for a deprecated flag
+        #[arg(long, value_name = "DAYS")]
+        deprecated_days: Option<u32>,
+        /// The same for a retired flag
+        #[arg(long, value_name = "DAYS")]
+        retired_days: Option<u32>,
+        /// Stale when at least this percentage of the devices declaring it have it on
+        #[arg(long, value_name = "PERCENT")]
+        on_at_least: Option<u8>,
+        /// Stale when at most this percentage of the devices declaring it have it on
+        #[arg(long, value_name = "PERCENT")]
+        on_at_most: Option<u8>,
+        /// Stale when no device on this semantic version or later declares it
+        #[arg(long, value_name = "VERSION")]
+        not_declared_from: Option<String>,
+    },
+    /// Compare a firmware's folder of flag files with the server's flags, for its CI.
+    /// Exits 1 when the folder declares a flag that is retired or unknown
+    #[command(after_help = "Example:\n  iof flag check flags")]
+    Check {
+        /// The folder of flag files, one for each flag, NAME.live or NAME.restart
+        folder: PathBuf,
+    },
     /// Make a key, person or team an owner of the flag
     #[command(after_help = "Example:\n  iof flag own dark-mode team 2")]
     Own {
@@ -275,6 +327,24 @@ pub enum FieldVerb {
         #[arg(long)]
         yes: bool,
     },
+}
+
+/// The states a flag moves between and back; retiring is `iof flag retire`.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum MarkState {
+    Active,
+    MadeDefault,
+    Deprecated,
+}
+
+impl From<MarkState> for FlagState {
+    fn from(state: MarkState) -> Self {
+        match state {
+            MarkState::Active => FlagState::Active,
+            MarkState::MadeDefault => FlagState::MadeDefault,
+            MarkState::Deprecated => FlagState::Deprecated,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -930,12 +1000,15 @@ pub enum Error {
     Client(iof_client::Error),
     /// The command could not run: a usage mistake or a missing setting. Exit 2.
     CannotRun(String),
+    /// `flag check` found a flag the firmware must not declare. Exit 1.
+    Check(String),
 }
 
 impl Error {
     pub fn exit_code(&self) -> u8 {
         match self {
             Error::Client(error) if error.status().is_some() => 1,
+            Error::Check(_) => 1,
             _ => 2,
         }
     }
@@ -951,7 +1024,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Client(error) => error.fmt(formatter),
-            Error::CannotRun(message) => formatter.write_str(message),
+            Error::CannotRun(message) | Error::Check(message) => formatter.write_str(message),
         }
     }
 }
@@ -1125,6 +1198,44 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.lift_kill(name).await?;
                 Ok(None)
             }
+            FlagVerb::Mark { name, state } => {
+                client.set_flag_state(name, (*state).into(), false).await?;
+                Ok(None)
+            }
+            FlagVerb::Retire { name, force, yes } => {
+                confirmed(
+                    *yes,
+                    format!(
+                        "retires flag \"{name}\" for good: it is off on every device and its \
+                         name is never used again"
+                    ),
+                )?;
+                client
+                    .set_flag_state(name, FlagState::Retired, *force)
+                    .await?;
+                Ok(None)
+            }
+            FlagVerb::Stale {
+                active_days,
+                made_default_days,
+                deprecated_days,
+                retired_days,
+                on_at_least,
+                on_at_most,
+                not_declared_from,
+            } => {
+                let criteria = StaleCriteria {
+                    active_days: *active_days,
+                    made_default_days: *made_default_days,
+                    deprecated_days: *deprecated_days,
+                    retired_days: *retired_days,
+                    on_at_least: *on_at_least,
+                    on_at_most: *on_at_most,
+                    not_declared_from: not_declared_from.clone(),
+                };
+                printed(client.stale_flags(&criteria).await?)
+            }
+            FlagVerb::Check { folder } => check::flags(client, folder).await,
             FlagVerb::Retry { name, device } => {
                 printed(client.retry_flag(name, device.as_deref()).await?)
             }

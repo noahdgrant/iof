@@ -146,6 +146,7 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
             "settings": {"all_devices": "on", "groups": {}, "devices": {}},
             "owners": [{"kind": "team", "id": 1, "name": "radio"}],
             "owned": false,
+            "state": "active", "state_since": 1,
         })
     );
     let groups = get(&pool, "/v1/groups").await;

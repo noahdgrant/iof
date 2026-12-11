@@ -20,6 +20,7 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 - **Percentage rollout:** a flag on for a share of all devices or of a group, raised or lowered as you go.
 - **Signed flag sets**, one per device, that the device verifies before it changes anything.
 - **Revert on the device.** A new flag is on trial until the firmware confirms it worked. A crash, a failure the firmware reports, or too long without server contact turns it off, with no help from the server. The firmware developer sets how long is too long, or "never".
+- **Flag lifecycle:** mark a flag deprecated or made default, retire it for good, report the stale ones, and fail a firmware's CI on a retired flag.
 - **Operator tools:** a kill switch, a change log, an API, the `iof` command-line tool and a web UI.
 - **[MCP server](docs/mcp.md):** AI agents read and operate IoF with an API key's role and limits.
 - **[Webhooks](docs/webhooks.md):** signed calls that tell your other systems of flag changes, kills and device reports.

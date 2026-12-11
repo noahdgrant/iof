@@ -615,6 +615,240 @@
         }
       }
     },
+    "/v1/flags/{name}/state": {
+      "put": {
+        "operationId": "setFlagState",
+        "summary": "Move the flag to a lifecycle state, retiring it included",
+        "description": "A flag is active, made_default, deprecated or retired. Retired is final: the flag is off on every device, can't be changed or removed, and its name is never used again in the project. Retiring is refused while any device still reports declaring the flag, unless force is set. Needs flags.delete.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "state"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "state": {
+                    "type": "string",
+                    "enum": [
+                      "active",
+                      "made_default",
+                      "deprecated",
+                      "retired"
+                    ]
+                  },
+                  "force": {
+                    "type": "boolean",
+                    "description": "Retire a flag that devices still declare, which turns it off on them. Only with retired"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag has that name or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The flag is retired, or devices still declare it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks the permission or the reach for this, or is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/stale-flags": {
+      "get": {
+        "operationId": "listStaleFlags",
+        "summary": "Report each flag's age, the share of devices that have it on and the firmware versions that declare it, and which are stale",
+        "description": "A flag is stale when it meets any criterion given, and IoF sets no default, so with none no flag is stale. Counts cover the devices the caller reaches. A retired flag is judged by its age alone. Needs devices.read.",
+        "parameters": [
+          {
+            "name": "active_days",
+            "in": "query",
+            "required": false,
+            "description": "An active flag this many days in the state is stale",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          {
+            "name": "made_default_days",
+            "in": "query",
+            "required": false,
+            "description": "The same for a flag made default",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          {
+            "name": "deprecated_days",
+            "in": "query",
+            "required": false,
+            "description": "The same for a deprecated flag",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          {
+            "name": "retired_days",
+            "in": "query",
+            "required": false,
+            "description": "The same for a retired flag",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          {
+            "name": "on_at_least",
+            "in": "query",
+            "required": false,
+            "description": "Stale when at least this percentage of the devices that declare it report it on",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "on_at_most",
+            "in": "query",
+            "required": false,
+            "description": "Stale when at most this percentage of the devices that declare it report it on",
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "not_declared_from",
+            "in": "query",
+            "required": false,
+            "description": "Stale when no device on this semantic version or later declares it",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Every flag, ordered by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StaleFlags"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is not valid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The key lacks the permission or the reach for this, or is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/flags/{name}/kill": {
       "put": {
         "operationId": "kill",
@@ -5217,6 +5451,109 @@
           }
         }
       },
+      "StaleFlags": {
+        "type": "object",
+        "required": [
+          "flags"
+        ],
+        "properties": {
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "state",
+                "state_since",
+                "age_days",
+                "devices",
+                "declaring",
+                "on",
+                "on_percent",
+                "versions",
+                "stale"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "state": {
+                  "$ref": "#/components/schemas/FlagState"
+                },
+                "state_since": {
+                  "$ref": "#/components/schemas/Time"
+                },
+                "age_days": {
+                  "type": "integer",
+                  "description": "Whole days in the state"
+                },
+                "devices": {
+                  "type": "integer",
+                  "description": "The devices the caller reaches that have checked in"
+                },
+                "declaring": {
+                  "type": "integer",
+                  "description": "Of those, the ones whose firmware declares the flag"
+                },
+                "on": {
+                  "type": "integer",
+                  "description": "Of those declaring it, the ones that report it on trial or confirmed"
+                },
+                "on_percent": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "on as a whole percentage of declaring, rounded down, or null when none declares it"
+                },
+                "versions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "firmware_version",
+                      "devices"
+                    ],
+                    "properties": {
+                      "firmware_version": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "devices": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "stale": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "age",
+                      "on_at_least",
+                      "on_at_most",
+                      "not_declared_from"
+                    ]
+                  },
+                  "description": "The criteria the flag meets"
+                }
+              }
+            }
+          }
+        }
+      },
+      "FlagState": {
+        "type": "string",
+        "enum": [
+          "active",
+          "made_default",
+          "deprecated",
+          "retired"
+        ]
+      },
       "Time": {
         "type": "integer",
         "description": "Unix milliseconds"
@@ -5443,6 +5780,7 @@
           "resolution": {
             "enum": [
               "unsupported",
+              "retired",
               "killed",
               "outside_hardware_limits",
               "reverted",
@@ -5450,7 +5788,7 @@
               "on",
               "off"
             ],
-            "description": "What IoF wants the device to run, and why. outside_firmware_limits: set on, but the device's firmware version is outside the flag's limits, so it runs off"
+            "description": "What IoF wants the device to run, and why. retired: the flag is retired, so it is off. outside_firmware_limits: set on, but the device's firmware version is outside the flag's limits, so it runs off"
           },
           "level": {
             "enum": [
@@ -5728,6 +6066,8 @@
           "name",
           "description",
           "created_at",
+          "state",
+          "state_since",
           "killed",
           "limits",
           "settings",
@@ -5742,6 +6082,12 @@
             "type": "string"
           },
           "created_at": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "state": {
+            "$ref": "#/components/schemas/FlagState"
+          },
+          "state_since": {
             "$ref": "#/components/schemas/Time"
           },
           "killed": {
@@ -6319,6 +6665,7 @@
           "flag.retried",
           "flag.killed",
           "flag.kill_lifted",
+          "flag.state_set",
           "device.flag_confirmed",
           "device.flag_reverted",
           "device.set_refused",

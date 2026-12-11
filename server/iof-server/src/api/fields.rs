@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
 use super::{
-    Answer, Api, Body, Error, allowed, group_exists, may_change, no_content, read_device, unique,
+    Answer, Api, Body, Error, allowed, group_exists, may_own, no_content, read_device, unique,
     unlimited,
 };
 use crate::conditions::{self, Condition, FIRMWARE_VERSION};
@@ -487,7 +487,7 @@ async fn set_flag_fields(
     let Path(name) = name?;
     unlimited(&caller, Permission::FlagsCreate)?;
     let mut transaction = api.begin().await?;
-    may_change(&mut transaction, &caller, &name).await?;
+    may_own(&mut transaction, &caller, &name).await?;
     fitting(&mut transaction, &caller.project, Target::Flag, &new.fields).await?;
     replace(
         &mut transaction,

@@ -4,7 +4,8 @@ or requirements/ cites is one requirements/iof.md defines, every relative link r
 the README links a design or the requirements by its living document or its folder, not
 by a decision, each row of its platform table links a sample, every sample has a
 README.md, design/ and requirements/
-hold only living documents and decisions, and each decision is named by a date and a
+hold only living documents and decisions, every route of the operator API is in a table of
+the server or roles design and every webhook event in the webhooks design, and each decision is named by a date and a
 topic, has a Status, and is not edited once Accepted but for its Status. Prints each
 problem and exits 1, or prints a count and exits 0. scripts/test-check-docs.sh tests it.
 
@@ -17,7 +18,7 @@ origin/main. Without one, that check is skipped, and says so.
 
 Usage: check-docs.py [root]
 """
-import datetime, os, pathlib, re, runpy, subprocess, sys
+import datetime, json, os, pathlib, re, runpy, subprocess, sys
 
 # Check the repository at the directory given, or the current one.
 here = pathlib.Path(__file__).resolve().parent
@@ -75,6 +76,30 @@ for folder in sorted(holders):
     if not any(above in holders for above in folder.parents) and not (folder / 'README.md').is_file():
         problems.append(f'{folder.as_posix()}: a sample with no README.md, '
                         'which says what it shows and how to run it')
+
+# The server and roles designs list the operator API's routes, and the webhooks design the
+# events an endpoint can choose, so a route or an event added to the code is added to them.
+openapi = root / 'server/iof-server/openapi.json'
+if openapi.is_file():
+    rows = [line for name in ('design/server.md', 'design/roles.md') if (root / name).is_file()
+            for line in (root / name).read_text().splitlines() if line.startswith('|')]
+    for route in json.loads(openapi.read_text())['paths']:
+        # The path whole: not the start of a longer one.
+        if not any(re.search(re.escape(route) + r'(?![\w/{}-])', row) for row in rows):
+            problems.append(f'{openapi.as_posix()}: no table of design/server.md or '
+                            f'design/roles.md has the route {route}')
+webhooks = root / 'server/iof-server/src/webhooks.rs'
+if webhooks.is_file():
+    events = re.search(r'EVENT_TYPES: \[&str; \d+\] = \[(.*?)\];', webhooks.read_text(), re.S)
+    design = root / 'design/webhooks.md'
+    text = design.read_text() if design.is_file() else ''
+    if not events:
+        problems.append(f'{webhooks.as_posix()}: no EVENT_TYPES to compare design/webhooks.md with')
+    for event in re.findall(r'"([^"]+)"', events.group(1)) if events else []:
+        # `plugin` is written as the `plugin.<name>` it stands for.
+        if not re.search(rf'^\| `{re.escape(event)}(`|\.<name>`) \|', text, re.M):
+            problems.append(f'design/webhooks.md: no row for the event {event}, '
+                            f'which {webhooks.as_posix()} offers')
 
 # A change to a design is an edit to its living document and, for a decision, a new file:
 # nothing is copied to make a version, so two changes to one area don't take the same name.

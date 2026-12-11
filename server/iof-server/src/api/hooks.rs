@@ -253,6 +253,7 @@ pub(super) async fn unmasked(
 ) -> Result<Vec<Proposed>, sqlx::Error> {
     let own: Vec<(String, String, Option<String>)> = sqlx::query_as(
         "SELECT s.flag, s.value, a.value FROM settings s
+         JOIN flags f ON f.project = s.project AND f.name = s.flag AND f.state != 'retired'
          LEFT JOIN settings a ON a.project = s.project AND a.flag = s.flag AND a.scope = 'all'
          WHERE s.project = $1 AND s.scope = 'device' AND s.scope_id = $2 ORDER BY s.flag",
     )

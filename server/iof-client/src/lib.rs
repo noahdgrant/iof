@@ -155,6 +155,88 @@ impl Serialize for Setting {
     }
 }
 
+/// Where a flag is in its life.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlagState {
+    Active,
+    /// The behaviour has shipped to everyone, so the flag should leave the firmware.
+    MadeDefault,
+    /// Not to be used for new work.
+    Deprecated,
+    /// Off on every device for good, and its name is never used again.
+    Retired,
+}
+
+/// What counts as stale in [`Client::stale_flags`]. IoF sets no default, so with all
+/// `None` no flag is stale.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct StaleCriteria {
+    /// Days in the state after which a flag in it is stale.
+    pub active_days: Option<u32>,
+    pub made_default_days: Option<u32>,
+    pub deprecated_days: Option<u32>,
+    pub retired_days: Option<u32>,
+    /// Stale when at least this percentage of the devices declaring the flag have it on.
+    pub on_at_least: Option<u8>,
+    /// Stale when at most this percentage of the devices declaring the flag have it on.
+    pub on_at_most: Option<u8>,
+    /// Stale when no device on this semantic version or later declares the flag.
+    pub not_declared_from: Option<String>,
+}
+
+impl StaleCriteria {
+    fn query(&self) -> Vec<(&'static str, String)> {
+        let text = |value: Option<u32>| value.map(|value| value.to_string());
+        [
+            ("active_days", text(self.active_days)),
+            ("made_default_days", text(self.made_default_days)),
+            ("deprecated_days", text(self.deprecated_days)),
+            ("retired_days", text(self.retired_days)),
+            ("on_at_least", text(self.on_at_least.map(u32::from))),
+            ("on_at_most", text(self.on_at_most.map(u32::from))),
+            ("not_declared_from", self.not_declared_from.clone()),
+        ]
+        .into_iter()
+        .filter_map(|(name, value)| Some((name, value?)))
+        .collect()
+    }
+}
+
+/// The stale report: every flag, ordered by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaleFlags {
+    pub flags: Vec<StaleFlag>,
+}
+
+/// One flag of the stale report, counted over the devices the caller reaches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct StaleFlag {
+    pub name: String,
+    pub state: FlagState,
+    pub state_since: i64,
+    pub age_days: u64,
+    /// The devices that have checked in.
+    pub devices: u64,
+    /// Of those, the ones whose firmware declares the flag.
+    pub declaring: u64,
+    /// Of those declaring it, the ones that report it on.
+    pub on: u64,
+    /// `None` when no device declares the flag.
+    pub on_percent: Option<u64>,
+    pub versions: Vec<DeclaringVersion>,
+    /// The criteria the flag meets: `age`, `on_at_least`, `on_at_most` and
+    /// `not_declared_from`.
+    pub stale: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclaringVersion {
+    /// `None` for a device that reported no version.
+    pub firmware_version: Option<String>,
+    pub devices: u64,
+}
+
 /// Where a setting applies.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope<'a> {
@@ -169,6 +251,15 @@ pub enum Scope<'a> {
 pub enum KeyKind {
     Operator,
     Connector,
+}
+
+/// The answer of a route as `T`.
+fn decode<T: DeserializeOwned>(status: StatusCode, answer: Option<Value>) -> Result<T, Error> {
+    serde_json::from_value(answer.unwrap_or(Value::Null)).map_err(|error| {
+        Error::InvalidAnswer(format!(
+            "the server's answer ({status}) is not the one the operator API gives: {error}"
+        ))
+    })
 }
 
 /// A role's name: one of the three built in, or a custom role.
@@ -354,6 +445,9 @@ pub struct FlagDetail {
     pub description: String,
     /// Unix milliseconds.
     pub created_at: i64,
+    pub state: FlagState,
+    /// When the flag moved to its state, in Unix milliseconds.
+    pub state_since: i64,
     /// Who killed the flag and when, or `None` when it is not killed.
     pub killed: Option<Kill>,
     pub limits: ListedLimits,
@@ -1076,6 +1170,35 @@ impl Client {
         self.done(Method::DELETE, &["flags", name], None).await
     }
 
+    /// Moves the flag to `state`. Retiring is final, and refused with [`Error::Conflict`]
+    /// while any device still declares the flag, unless `force` is set. `force` goes only
+    /// with [`FlagState::Retired`].
+    pub async fn set_flag_state(
+        &self,
+        name: &str,
+        state: FlagState,
+        force: bool,
+    ) -> Result<(), Error> {
+        let mut body = json!({"state": state});
+        if force {
+            body["force"] = json!(true);
+        }
+        self.done(Method::PUT, &["flags", name, "state"], Some(body))
+            .await
+    }
+
+    /// Reports each flag's age, share of devices on and declaring versions, and which of
+    /// `criteria` it meets.
+    pub async fn stale_flags(&self, criteria: &StaleCriteria) -> Result<StaleFlags, Error> {
+        let mut url = self.url(&["stale-flags"])?;
+        let query = criteria.query();
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let (status, answer) = self.send(Method::GET, url, None, None).await?;
+        decode(status, answer)
+    }
+
     /// Replaces the flag's firmware and hardware limits.
     pub async fn set_limits(&self, name: &str, limits: &Limits) -> Result<(), Error> {
         let body = json!(limits);
@@ -1691,11 +1814,7 @@ impl Client {
         body: Option<Value>,
     ) -> Result<T, Error> {
         let (status, answer) = self.call(method, path, body).await?;
-        serde_json::from_value(answer.unwrap_or(Value::Null)).map_err(|error| {
-            Error::InvalidAnswer(format!(
-                "the server's answer ({status}) is not the one the operator API gives: {error}"
-            ))
-        })
+        decode(status, answer)
     }
 
     /// Makes a call whose route answers with no body. A body, if any, is ignored.
