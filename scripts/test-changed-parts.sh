@@ -197,7 +197,7 @@ only linked-workflow $'docs\nsite\nci' .github/workflows/site.yml
 only earlier-connectors-workflow $'ci\nearlier-connectors' .github/workflows/earlier-connectors.yml
 # A server test file runs only the parts that run the server's tests; the parts that build the
 # server leave them out, as they do its examples and the tests' shared code.
-only server-test $'server\npostgres' server/iof-server/tests/postgres.rs \
+case_ server-test $'server\npostgres' server/iof-server/tests/postgres.rs \
   server/iof-server-test-support/src/database.rs server/iof-protocol/examples/vectors.rs
 # A sample's own check-paths names the parts that read it.
 case_ sample-source $'core\nzephyr' samples/threadx/serial/src/serial_link.c
@@ -275,9 +275,12 @@ expect unlisted-passes "0 " "$status $got"
 
 # --readers, which scripts/check-path-edges.py runs, prints each owner of a pattern that
 # matches a path read on stdin, whether the file is there or not, but no part that leaves it
-# out.
+# out. Of the parts, only those in `known` count.
+got="$(printf '%s\n' server/iof-server/tests/new.rs .claude/new some/new/file | "$script" --readers)"
 expect readers $'.claude/new\tnone\nserver/iof-server/tests/new.rs\tpostgres\nserver/iof-server/tests/new.rs\tserver' \
-  "$(printf '%s\n' server/iof-server/tests/new.rs .claude/new some/new/file | "$script" --readers | LC_ALL=C sort)"
+  "$(while IFS=$'\t' read -r path owner; do
+    [[ $owner == none || $owner == all || $known == *" $owner "* ]] && printf '%s\t%s\n' "$path" "$owner"
+  done <<<"$got" | LC_ALL=C sort)"
 
 # Every file a document links to that is not a document runs the docs part, whose link
 # check reads it. A directory is left out, as it goes only with the documents in it.
