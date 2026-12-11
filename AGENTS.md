@@ -18,3 +18,4 @@ IoF (Internet of Flags) turns new firmware behaviour on and off on IoT devices. 
 - **Messages are defined once.** The flag set and the report are defined in `protocol/iof.cddl`. The Rust and C code is each checked against that file and the shared test vectors in `protocol/`.
 - **Off is the safe state.** When IoF cannot tell what a device should run, the device runs with the flag off.
 - **Flags are on or off.** They enable new behaviour and carry no other value.
+- **A library compiles in no path.** Code built into a library never uses `env!("CARGO_MANIFEST_DIR")`: sccache hands one workspace a library another workspace built, so the path would name the other checkout. It finds the file at run time, as `iof_protocol::vectors::path` does. A test, an example or a build script is built or run in its own checkout and may use one.
