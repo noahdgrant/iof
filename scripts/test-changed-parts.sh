@@ -134,8 +134,9 @@ case_ ble-android 'ble-android' connectors/ble-android/src/main/java/dev/iof/con
 # The Android BLE gateway builds with Leshan's Maven wrapper.
 case_ shared-wrapper $'ble-android\nlwm2m-leshan\nend-to-end' connectors/lwm2m-leshan/mvnw
 case_ documents-only 'docs' research/notes.md README.md
-case_ tcp $'conformance\ntcp\nend-to-end' connectors/tcp/adapter.py
-case_ serial $'conformance\ntcp\nend-to-end' connectors/serial/adapter.py
+# The suite's tests open the adapters, and earlier-connectors runs them as well.
+case_ tcp $'conformance\nearlier-connectors\ntcp\nend-to-end' connectors/tcp/adapter.py
+case_ serial $'conformance\nearlier-connectors\ntcp\nend-to-end' connectors/serial/adapter.py
 case_ server $'server\npostgres\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nimage\nend-to-end' \
   server/iof-server/src/main.rs
 case_ fuzz-target 'fuzz' tests/fuzz/flag_set_fuzz.c
@@ -228,10 +229,11 @@ only packaged-client-readme $'docs\nserver' server/iof-client/README.md
 only packaged-suite-readme $'docs\nconformance' tests/conformance/README.md
 only protocol-design $'docs\ncore' design/protocol.md
 only protocol-decision $'docs\nsite' design/protocol/decisions/2026-01-01-x.md
-only server-design $'docs\nserver' design/server.md
-only server-decision $'docs\nsite\nserver' design/server/decisions/2026-01-01-x.md
+# The server's tests read them, and the postgres part runs the same tests.
+only server-design $'docs\nserver\npostgres' design/server.md
+only server-decision $'docs\nsite\nserver\npostgres' design/server/decisions/2026-01-01-x.md
 only requirements-decision $'docs\nsite' requirements/iof/decisions/2026-01-01-x.md
-only integrator-skill $'docs\nserver\nconformance' skills/iof-integrator/SKILL.md
+only integrator-skill $'docs\nserver\npostgres\nconformance\nearlier-connectors' skills/iof-integrator/SKILL.md
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.
 # The web UI's browser tests run for its pages and their own files, and for no other change.
