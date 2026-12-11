@@ -7,7 +7,7 @@ use std::path::PathBuf;
 
 fn generate() -> String {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let header = manifest.join("../../ports/serial/include/iof/serial_frame.h");
+    let header = manifest.join("../../core/include/iof/serial_frame.h");
     bindgen::Builder::default()
         .header(header.to_str().unwrap())
         .use_core()

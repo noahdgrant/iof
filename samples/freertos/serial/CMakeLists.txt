@@ -15,7 +15,6 @@ set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
 set(iof_root ${CMAKE_CURRENT_LIST_DIR}/../../..)
 set(chip ${iof_root}/agent/ports/freertos/examples/stm32l476)
-set(serial ${iof_root}/agent/ports/serial)
 
 # The operator's public key, the 65 bytes of an uncompressed P-256 point, becomes a C
 # initialiser. It has no default: a key anyone knows lets anyone sign flag sets.
@@ -66,14 +65,14 @@ add_executable(sample
   ${iof_root}/agent/ports/chip/src/chip.c
   ${iof_root}/agent/ports/freertos/src/freertos_port.c
   ${iof_root}/agent/ports/freertos/src/freertos_transport.c
-  ${serial}/freertos/serial.c ${serial}/src/serial_frame.c
+  ${iof_root}/agent/ports/freertos/src/freertos_serial.c
+  ${iof_root}/agent/core/src/serial_frame.c
   ${chip}/src/chip_stm32l476.c ${chip}/src/store_log.c
   ${stm32_startup})
 target_include_directories(sample PRIVATE
   src ${CMAKE_CURRENT_BINARY_DIR}/generated
   ${iof_root}/agent/core/include ${iof_root}/agent/ports/chip/include
-  ${iof_root}/agent/ports/chip/src ${iof_root}/agent/ports/freertos/include
-  ${serial}/include ${serial}/freertos)
+  ${iof_root}/agent/ports/chip/src ${iof_root}/agent/ports/freertos/include)
 target_compile_definitions(sample PRIVATE ${iof_settings})
 # The flags are the files of flags/.
 iof_declare_flags(sample ${CMAKE_CURRENT_LIST_DIR}/flags)

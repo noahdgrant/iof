@@ -29,7 +29,7 @@ component=agent/ports/esp-idf/iof
 # Only tracked files, so nothing a local build left behind is published.
 git ls-files -z "$component" agent/download.cmake agent/zcbor.cmake agent/core/sources.cmake agent/core/iof_flags.cmake \
   agent/core/include \
-  agent/core/src agent/ports/chip/include agent/ports/chip/src agent/ports/freertos/include \
+  agent/core/src agent/ports/chip/include agent/ports/chip/src agent/ports/freertos/include/iof/freertos.h \
   agent/ports/freertos/src/freertos_transport.c |
   while IFS= read -r -d '' file; do
     case $file in

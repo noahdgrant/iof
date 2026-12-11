@@ -187,7 +187,7 @@ declaration list-removed $'docs\ncore\nzephyr' 'zephyr .' -
 # A Markdown file runs only the parts with a pattern that names it, not those that read the
 # rest of its directory.
 only post $'docs\nsite' site/blog/new.md
-only unread-readmes 'docs' agent/ports/serial/README.md agent/rust/README.md \
+only unread-readmes 'docs' agent/ports/zephyr/README.md agent/rust/README.md \
   connectors/lwm2m-leshan/README.md connectors/tcp/README.md connectors/ble-gateway/zephyr-radio/README.md \
   samples/baremetal/serial/README.md
 only packaged-rust-readme $'docs\nrust-agent' agent/rust/iof-agent/README.md \

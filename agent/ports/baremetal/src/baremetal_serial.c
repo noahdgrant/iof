@@ -1,4 +1,4 @@
-#include "serial.h"
+#include "iof/baremetal_serial.h"
 
 #include <stdbool.h>
 #include <string.h>
@@ -7,7 +7,7 @@
 #include "iof/serial_frame.h"
 
 #ifndef IOF_SERIAL_REPORT_SIZE
-#error "Define IOF_SERIAL_REPORT_SIZE: IoF has no default for it (see serial.h)"
+#error "Define IOF_SERIAL_REPORT_SIZE: IoF has no default for it (see iof/baremetal_serial.h)"
 #endif
 
 /* Device to connector, and connector to device. */

@@ -2,7 +2,7 @@
  * serial link and lights the green LED (LD5) while the flag status-led is on. README.md
  * runs it. It uses the FreeRTOS port, the chip struct of
  * agent/ports/freertos/examples/stm32l476 with a signature check added, and the serial
- * example's transport (agent/ports/serial/freertos) on USART2, the ST-Link's serial
+ * example's transport (iof/freertos_serial.h) on USART2, the ST-Link's serial
  * port.
  *
  * It sends each report when the agent says one is ready, and again every few seconds
@@ -14,7 +14,7 @@
 
 #include "chip_stm32l476.h"
 #include "iof/iof.h"
-#include "serial.h"
+#include "iof/freertos_serial.h"
 #include "stm32l4xx_hal.h"
 #include "verify_p256.h"
 

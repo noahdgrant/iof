@@ -1,7 +1,6 @@
 # The Rust bindings build the core, and their tests deliver the shared vectors.
-# The serial transport in agent/rust builds the example's C framing.
+# The serial transport in agent/rust builds the example's C framing, in the core.
 ^agent/core/
-^agent/ports/serial/(include|src)/
 ^agent/rust/
 ^agent/rust/iof-agent(-sys)?/README\.md$
 ^agent/zcbor\.cmake$

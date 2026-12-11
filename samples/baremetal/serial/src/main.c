@@ -10,7 +10,7 @@
 #include "chip_stm32l476.h"
 #include "iof/baremetal.h"
 #include "iof/iof.h"
-#include "serial.h"
+#include "iof/baremetal_serial.h"
 #include "stm32l4xx_hal.h"
 #include "verify.h"
 

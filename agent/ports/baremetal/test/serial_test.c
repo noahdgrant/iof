@@ -1,4 +1,4 @@
-/* The serial example's main loop transport (agent/ports/serial/baremetal) with the
+/* The serial example's main loop transport (iof/baremetal_serial.h) with the
  * real core and bare metal layer, on Linux (IOF-146, IOF-148). The test is the other end
  * of the link: it reads the frames the transport writes and hands it the connector's,
  * byte by byte. The chip is the Linux port's in-memory store, with a signature check that
@@ -11,7 +11,7 @@
 #include "iof/baremetal.h"
 #include "iof/linux_port.h"
 #include "iof/serial_frame.h"
-#include "serial.h"
+#include "iof/baremetal_serial.h"
 
 /* The frame types of connectors/serial/README.md. */
 enum { HELLO = 0x01, CHECKIN = 0x02, REPORT = 0x03, ACK = 0x81, SET = 0x82, REFUSED = 0x83 };

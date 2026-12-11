@@ -8,7 +8,7 @@ The board reaches IoF through the [serial connector](../../../connectors/serial/
 |---|---|
 | `src/main.c` | The application: starts the agent and the link, runs the LED, confirms the flag, feeds the watchdog |
 | `flags/` | Its one flag, a file |
-| `src/serial_link.[ch]` | The link to the connector on a ThreadX thread, on the ThreadX port's transport and the [serial framing](../../../agent/ports/serial/README.md). It knows no chip |
+| `src/serial_link.[ch]` | The link to the connector on a ThreadX thread, on the ThreadX port's transport and the [serial framing](../../../design/agent.md#serial-example-transport). It knows no chip |
 | `src/verify.[ch]` | The signature check, with SHA-256 and p256-m from Mbed TLS |
 | `src/operator_key.inc` | The public key flag sets must be signed with |
 

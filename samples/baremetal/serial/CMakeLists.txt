@@ -42,15 +42,14 @@ add_executable(app
   ${IOF_CORE_SOURCES}
   ${iof_root}/agent/ports/chip/src/chip.c
   ${iof_root}/agent/ports/baremetal/src/baremetal.c
-  ${iof_root}/agent/ports/serial/src/serial_frame.c
-  ${iof_root}/agent/ports/serial/baremetal/serial.c
+  ${iof_root}/agent/ports/baremetal/src/baremetal_serial.c
+  ${iof_root}/agent/core/src/serial_frame.c
   ${chip}/src/chip_stm32l476.c ${chip}/src/store_log.c
   ${stm32_startup})
 target_include_directories(app PRIVATE
   src
   ${iof_root}/agent/core/include ${iof_root}/agent/ports/chip/include
-  ${iof_root}/agent/ports/baremetal/include ${iof_root}/agent/ports/chip/src
-  ${iof_root}/agent/ports/serial/include ${iof_root}/agent/ports/serial/baremetal)
+  ${iof_root}/agent/ports/baremetal/include ${iof_root}/agent/ports/chip/src)
 target_compile_definitions(app PRIVATE ${iof_settings})
 # The flags are the files of flags/.
 iof_declare_flags(app ${CMAKE_CURRENT_LIST_DIR}/flags)
