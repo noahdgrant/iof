@@ -1694,6 +1694,7 @@ dependencies = [
  "iof-server-test-support",
  "libsqlite3-sys",
  "minicbor",
+ "minisign",
  "minisign-verify",
  "p256",
  "percent-encoding",
