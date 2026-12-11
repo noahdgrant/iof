@@ -76,6 +76,10 @@ printf '[Decision](design/x/decisions/2026-12-10-a-topic.md)\n' >>"$work/repo/RE
 check 'the README links a decision' fail 'README.md: links design/x/decisions/2026-12-10-a-topic.md, not a living document'
 
 repo
+printf '[Designs](design/)\n' >>"$work/repo/README.md"
+check 'the README links the design folder' pass 'documents agree'
+
+repo
 mkdir -p "$work/repo/design/x"
 printf '# Design\n' >"$work/repo/design/x/v2.md"
 check 'a copy of a design as a version' fail 'design/x/v2.md: neither a living document'

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Checks the repository's documents agree: every requirement ID a document under design/
 or requirements/ cites is one requirements/iof.md defines, every relative link resolves,
-the README links each design and the requirements by its living document, each row of its
-platform table links a sample, design/ and requirements/ hold only living documents and
-decisions, and each decision is named by a date and a topic, has a Status, and is not
-edited once Accepted but for its Status. Prints each problem and exits 1, or prints a
-count and exits 0. scripts/test-check-docs.sh tests it.
+the README links a design or the requirements by its living document or its folder, not
+by a decision, each row of its platform table links a sample, design/ and requirements/
+hold only living documents and decisions, and each decision is named by a date and a
+topic, has a Status, and is not edited once Accepted but for its Status. Prints each
+problem and exits 1, or prints a count and exits 0. scripts/test-check-docs.sh tests it.
 
 A living document is design/<area>.md or requirements/<name>.md, edited in place. A
 decision, an ADR, is design/<area>/decisions/<date>-<topic>.md, or the same under
@@ -49,10 +49,10 @@ for path in documents:
             problems.append(f'{path}: link to {target} does not resolve')
 
 # The README links a design or the requirements by its living document, which holds what
-# is decided, not by a decision.
-for target in re.findall(r'\]\(((?:design|requirements)/[^)\s#]+)', (root / 'README.md').read_text()):
-    if not LIVING.fullmatch(target):
-        problems.append(f'README.md: links {target}, not a living document such as design/<area>.md')
+# is decided, or by its folder, design/ or requirements/, not by a decision.
+for target in re.findall(r'\]\(((?:design|requirements)/[^)\s#]*)', (root / 'README.md').read_text()):
+    if not LIVING.fullmatch(target) and target not in ('design/', 'requirements/'):
+        problems.append(f'README.md: links {target}, not a living document such as design/<area>.md or design/')
 
 # Each platform in the README's table has a sample, samples/<platform>/<transport>, and
 # its row links it. The table runs from its header to the next line that is not a row.
