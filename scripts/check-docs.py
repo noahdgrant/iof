@@ -2,7 +2,8 @@
 """Checks the repository's documents agree: every requirement ID a document under design/
 or requirements/ cites is one requirements/iof.md defines, every relative link resolves,
 the README links a design or the requirements by its living document or its folder, not
-by a decision, each row of its platform table links a sample, design/ and requirements/
+by a decision, each row of its platform table links a sample, every sample has a
+README.md, design/ and requirements/
 hold only living documents and decisions, and each decision is named by a date and a
 topic, has a Status, and is not edited once Accepted but for its Status. Prints each
 problem and exits 1, or prints a count and exits 0. scripts/test-check-docs.sh tests it.
@@ -64,6 +65,16 @@ for row in table.group(1).splitlines() if table else []:
     if not re.search(r'\]\(samples/[^/)#]+/[^/)#]+', row):
         problems.append(f'README.md: the platform table row {row.split("|")[1].strip()} '
                         'links no sample under samples/')
+
+# Every sample has a README.md that says what it shows and how to run it. A sample is a
+# directory under samples/ that holds a file and lies in no other that does, such as
+# samples/linux/serial or samples/quickstart.
+samples = root / 'samples'
+holders = ({p.parent for p in samples.rglob('*') if p.is_file()} - {samples}) if samples.is_dir() else set()
+for folder in sorted(holders):
+    if not any(above in holders for above in folder.parents) and not (folder / 'README.md').is_file():
+        problems.append(f'{folder.as_posix()}: a sample with no README.md, '
+                        'which says what it shows and how to run it')
 
 # A change to a design is an edit to its living document and, for a decision, a new file:
 # nothing is copied to make a version, so two changes to one area don't take the same name.

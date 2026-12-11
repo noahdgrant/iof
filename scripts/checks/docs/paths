@@ -28,6 +28,7 @@
 ^agent/rust/serial-link/src/lib\.rs$
 ^docs/assets/quickstart\.gif$
 ^release-please-config\.json$
+^samples/quickstart/(compose\.yaml|iof|start\.sh)$
 ^scripts/(check|test-check)-docs\.(py|sh)$
 ^scripts/(check|test-check)-release-version\.(py|sh)$
 ^scripts/(check|test-check)-skills\.(py|sh)$
