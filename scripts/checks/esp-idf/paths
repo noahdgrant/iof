@@ -7,5 +7,7 @@
 ^agent/ports/(chip|freertos/(include|src)|linux|posix/include|esp-idf)/
 ^agent/ports/esp-idf/iof/README\.md$
 ^protocol/
+^scripts/(footprint|test-footprint)\.sh$
 ^scripts/(test-)?check-esp-idf\.sh$
 ^scripts/pack-esp-idf-component\.sh$
+^tests/footprint/(common|esp-idf|src)/

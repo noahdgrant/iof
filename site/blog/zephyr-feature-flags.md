@@ -227,7 +227,7 @@ Each build sets the receive buffer to the slot size, so the core's receive buffe
 - `CONFIG_LWM2M_COAP_BLOCK_SIZE` bytes, for the piece of a flag set being written.
 - Twice `CONFIG_IOF_LWM2M_REPORT_SIZE` bytes, for reports.
 
-That list is the buffers only, not the transport's code or its other state. To measure the agent on your own board, run the script for it. The board needs an overlay in `tests/footprint/boards`.
+That list is the buffers only, not the transport's code or its other state. To measure the agent on your own board, run `scripts/footprint.sh zephyr <board>`. The board needs an overlay in `tests/footprint/boards`.
 
 ## What has run where
 

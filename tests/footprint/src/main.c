@@ -1,4 +1,4 @@
-/* The application scripts/footprint.sh measures (IOF-100): built without the agent, it
+/* The application scripts/footprint.sh measures (IOF-288, IOF-289): built without the agent, it
  * prints a line; built with it, it also starts the agent and calls everything a
  * firmware and a transport call, so the link keeps all of the agent. The difference
  * between the two builds is the agent's flash and RAM. */
@@ -11,6 +11,9 @@
 #include "iof/core.h"
 #include "iof/iof.h"
 #include "iof/zephyr.h"
+#ifdef IOF_TIME
+#include "vector.h"
+#endif
 
 static const uint8_t key_point[65] = {0x04};
 static const struct iof_key key = {.id = 1, .point = key_point};
@@ -56,6 +59,18 @@ static void run_agent(void)
 		iof_core_report_delivered(sequence);
 	}
 	printk("example-flag %s\n", iof_flag_is_on(IOF_FLAG_EXAMPLE) ? "on" : "off");
+#ifdef IOF_TIME
+	/* scripts/footprint.sh times one signature check with this build (IOF-289). */
+	uint32_t from = k_cycle_get_32();
+	int rc = footprint_verify(platform.verify_p256, platform.ctx);
+	uint32_t taken = k_cycle_get_32() - from;
+
+	if (rc != 0) {
+		printk("footprint verify failed\n");
+	} else {
+		printk("footprint verify_us=%u\n", k_cyc_to_us_floor32(taken));
+	}
+#endif
 }
 #endif
 

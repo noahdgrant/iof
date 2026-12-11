@@ -7,6 +7,8 @@ set -euo pipefail
 scripts/test-check-esp-idf.sh
 if [ -n "${IDF_PATH:-}" ]; then
   scripts/check-esp-idf.sh
+  # The agent's costs on ESP-IDF, which the release workflow publishes (IOF-288, IOF-289).
+  scripts/test-footprint.sh esp-idf
 elif [ -n "${CI:-}" ]; then
   echo "IDF_PATH is not set, so CI would not check the ESP-IDF layer (see scripts/checks/esp-idf/run)" >&2
   exit 1

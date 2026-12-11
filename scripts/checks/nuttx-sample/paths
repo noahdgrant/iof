@@ -5,3 +5,5 @@
 ^agent/zcbor\.cmake$
 ^scripts/(build-nuttx-sample|nuttx-lib)\.sh$
 ^scripts/(fetch-arm-toolchain\.sh|fetch-pinned\.py)$
+^scripts/(footprint|test-footprint)\.sh$
+^tests/footprint/(common|nuttx|src)/

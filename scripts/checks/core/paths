@@ -1,10 +1,14 @@
 # The agent core and what it is tested against. A sample names this part in its own
 # check-paths file (scripts/checks/lib.sh).
+^\.github/workflows/release\.yml$
 ^agent/
 ^design/protocol\.md$
 ^protocol/
+^scripts/(footprint-table\.py|test-footprint-table\.sh)$
+^scripts/(footprint|test-footprint)\.sh$
 ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
 ^scripts/(test-)?check-sorted-lists\.sh$
 ^scripts/(test-nuttx|nuttx-lib)\.sh$
 ^scripts/test-check-samples\.sh$
 ^scripts/test-download-cmake\.sh$
+^tests/footprint/(common|linux|src|writes)/
