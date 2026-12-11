@@ -6,7 +6,11 @@
 #   description  what it checks and what it needs, one line, which check.sh --list prints
 #   order        a number: parts run, and are listed, from the lowest up, equal ones by name
 #   paths        the files it reads: one extended regular expression a line, matched against
-#                a changed file's path from the repository's root; # starts a comment line
+#                a changed file's path from the repository's root; # starts a comment line,
+#                and ! starts a pattern of files it does not read, which leaves them out of
+#                it whatever its other patterns match, such as the tests of a package it
+#                builds but does not test. scripts/check-path-edges.py checks the patterns
+#                against what the code shows the part reads.
 #   how-to-run.md
 #                what it needs on the machine (tools, versions, environment variables) and
 #                how to run it alone; docs/agents/how-to-run.md says what holds for every part
@@ -19,7 +23,8 @@
 # A sample declares which parts read it in a file of its own,
 # samples/<platform>/<name>/check-paths, so that adding a sample edits no part: one part and
 # one extended regular expression a line, matched against a changed file's path from the
-# sample's directory; # starts a comment line. `core .` also has the core part build and
+# sample's directory, and with ! first one that leaves files of the sample out of the part;
+# # starts a comment line. `core .` also has the core part build and
 # test the sample's host-test project, test/CMakeLists.txt, whose tests are named sample_*.
 # A sample with such a project must have the file, even when another part runs the project.
 #

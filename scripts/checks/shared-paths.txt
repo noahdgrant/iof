@@ -3,22 +3,26 @@
 # part. A file `none` matches counts as listed but runs no part: no part reads it. A file no
 # pattern at all matches runs only docs, which fails naming it, so every file needs a pattern.
 # Each line is `all` or `none`, then an extended regular expression matched against a changed
-# file's path from the repository's root. A part's paths file and a sample's check-paths need
-# no pattern, nor does a part's how-to-run.md: scripts/changed-parts.sh says what they run.
+# file's path from the repository's root. The files of a part's directory and a sample's
+# check-paths need no pattern: scripts/changed-parts.sh says what they run.
+#
+# `all` is for what decides which parts run and how every part runs, and nothing else. A file
+# that only some parts read, such as a workflow that runs one part or only publishes, has a
+# pattern in the paths of each part that reads it.
 
-# How the checks run and how they are chosen.
+# How the checks are chosen and run: the workflow that chooses them, the one that runs them
+# and its action, the script that chooses and what it reads (the library, these patterns and
+# the retries), and scripts/check.sh, which runs every part with the retry settings it exports.
 all ^\.github/actions/
-all ^\.github/workflows/
-all ^\.nightshift/check$
+all ^\.github/workflows/(changed-parts|check)\.yml$
+all ^scripts/changed-parts\.sh$
 all ^scripts/check\.sh$
-all ^scripts/checks/
-all ^scripts/(test-)?changed-parts\.sh$
-# Jobs of many parts, in containers and not, install with it.
-all ^scripts/apt-install\.sh$
-# Many parts' scripts download through the one, and scripts/check.sh gives every part the
-# other's settings.
+all ^scripts/checks/lib\.sh$
+all ^scripts/checks/shared-paths\.txt$
 all ^scripts/network-retries\.env$
 all ^scripts/retry\.sh$
+# Jobs of many parts, in containers and not, install with it.
+all ^scripts/apt-install\.sh$
 
 # Files no part reads: the agent's settings and hooks, the forge's issue forms, nightshift's
 # configuration, and the spikes' code, which no part builds (their write-ups are documents).

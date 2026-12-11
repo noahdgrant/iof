@@ -1,4 +1,6 @@
-# The parts of the checks that read this sample (scripts/checks/lib.sh).
+# The parts of the checks that read this sample (scripts/checks/lib.sh). Its host test is the
+# core part's.
 core .
 docs ^src/serial_link\.h$
+nuttx-sample !^test/
 nuttx-sample .

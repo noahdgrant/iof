@@ -1,5 +1,8 @@
 # The guide, what runs it, and what the quickstart's image is built from. .gitattributes keeps
-# the scripts the image runs in LF line endings, which scripts/test-quickstart.sh checks.
+# the scripts the image runs in LF line endings, which scripts/test-quickstart.sh checks. The
+# Linux sample's host test is the core part's.
+!^samples/linux/serial/test/
+!^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 ^Dockerfile$
 ^\.dockerignore$
 ^\.gitattributes$

@@ -2,9 +2,11 @@
 # Tests scripts/changed-parts.sh, which tells CI which parts of the checks a change
 # request runs: in a repository made for each case, a change to the files of one part
 # runs that part alone, a change to a file the parts share runs the parts that read it,
-# a change to a list of patterns runs only the parts it concerns and docs, which checks the
-# lists, a change to how the checks run or to a workflow runs every part, as a push does, and
-# a file no pattern matches runs docs, whose check (--unlisted) fails naming it. The parts
+# a change to a list of patterns or to a part's own files runs only the parts it concerns and
+# docs, which checks the lists, a change to how the checks are chosen or run runs every part,
+# as a push does, while another workflow runs only the parts that read it, a file a part
+# leaves out with a ! pattern, such as a server test file, does not run that part, and a file
+# no pattern matches runs docs, whose check (--unlisted) fails naming it. The parts
 # are those declared under scripts/checks/. A case
 # made with case_ names only the parts in `known`, so a part added later, whatever it reads,
 # changes no case; one that says a change runs these parts and no other names them all.
@@ -141,11 +143,18 @@ case_ fuzz-script 'fuzz' scripts/fuzz.sh
 # Jobs of many parts install with it, so a change to it must run in each of them.
 case_ apt-install "$every" scripts/apt-install.sh
 case_ arm-toolchain $'rust-agent\nnuttx-sample' scripts/fetch-arm-toolchain.sh
-case_ rust-agent $'core\nrust-agent\nzephyr\nend-to-end' agent/rust/iof-agent/src/lib.rs
+# Nor the Zephyr builds nor the end-to-end devices read the Rust bindings.
+case_ rust-agent $'core\nrust-agent' agent/rust/iof-agent/src/lib.rs
 case_ agent-core $'docs\ncore\nrust-agent\nnuttx-sample\nzephyr\nesp-idf\nend-to-end\nfuzz' agent/core/src/iof.c
-# The ESP-IDF component builds the chip layer and the FreeRTOS transport as they are.
-case_ esp-idf-layer $'core\nzephyr\nesp-idf\nend-to-end' agent/ports/esp-idf/iof/src/esp_idf_port.c
-case_ esp-idf-chip $'core\nzephyr\nesp-idf\nend-to-end' agent/ports/chip/src/chip.c
+# The ESP-IDF component builds the chip layer and the FreeRTOS transport as they are, and so
+# do the Zephyr part's examples for other systems; the end-to-end devices read neither.
+case_ esp-idf-layer $'core\nesp-idf' agent/ports/esp-idf/iof/src/esp_idf_port.c
+case_ esp-idf-chip $'core\nzephyr\nesp-idf' agent/ports/chip/src/chip.c
+# The agent's build configures every port's directory, so a host test that adds agent/ reads
+# each port's CMakeLists.txt; the Zephyr builds and the end-to-end devices read none of them
+# but their own. Docs reads each CMakeLists.txt for its edges (scripts/check-path-edges.py).
+only agent-cmake $'docs\ncore\nlinux-sample\nfuzz' agent/CMakeLists.txt
+only port-cmake $'docs\ncore\nzephyr\nlinux-sample\nfuzz' agent/ports/threadx/CMakeLists.txt
 # The publish test, in docs, packs the component with the real script.
 case_ pack-esp-idf-component $'docs\nesp-idf' scripts/pack-esp-idf-component.sh
 case_ nuttx-sample $'core\nnuttx-sample' samples/nuttx/serial/src/main.c
@@ -161,12 +170,34 @@ worktree worktree $'docs\nprotocol\nlwm2m-leshan\nend-to-end' README.md scripts/
   connectors/lwm2m-leshan/src/main/java/dev/iof/connector/leshan/New.java
 case_ protocol $'protocol\ncore\nrust-agent\nzephyr\nesp-idf\nserver\npostgres\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nend-to-end\nfuzz' \
   protocol/vectors/flag-set/new.cbor
-case_ connector-tests $'conformance\nearlier-connectors\nmqtt\nble-gateway\nble-android' tests/conformance/tests/suite.rs
+# The suite's own tests run in its part and among the connector workspaces' tests; the
+# connectors build the suite but run none of its tests.
+case_ connector-tests $'conformance\nearlier-connectors' tests/conformance/tests/suite.rs
 case_ check-script "$every" scripts/check.sh research/notes.md
 case_ shared-path-list "$every" scripts/checks/shared-paths.txt
-case_ part-run "$every" scripts/checks/server/run
 case_ part-library "$every" scripts/checks/lib.sh
-case_ workflow "$every" .github/workflows/fuzz.yml
+case_ choosing-script "$every" scripts/changed-parts.sh
+# A part's own files run it and docs, which checks how a part is declared; those of a part
+# that is gone, docs alone.
+only part-run $'docs\nserver' scripts/checks/server/run
+only part-declaration $'docs\nserver' scripts/checks/server/description scripts/checks/server/job
+only part-gone 'docs' scripts/checks/gone/run
+# The test of the choice, which scripts/check.sh runs, and .nightshift/check, which it reads,
+# on every run, run docs, which checks the lists.
+only choice-test 'docs' scripts/test-changed-parts.sh .nightshift/check
+# The workflows that choose the parts and run them run every part. Another runs the parts
+# that read it, and ci, which checks how every workflow installs: the release workflow's
+# footprint table is tested in core, and a document links to the website's.
+case_ check-workflow "$every" .github/workflows/check.yml
+case_ choosing-workflow "$every" .github/workflows/changed-parts.yml
+only release-workflow $'ci\ncore' .github/workflows/release.yml
+only part-workflow $'ci\nfuzz' .github/workflows/fuzz.yml
+only linked-workflow $'docs\nsite\nci' .github/workflows/site.yml
+only earlier-connectors-workflow $'ci\nearlier-connectors' .github/workflows/earlier-connectors.yml
+# A server test file runs only the parts that run the server's tests; the parts that build the
+# server leave them out, as they do its examples and the tests' shared code.
+only server-test $'server\npostgres' server/iof-server/tests/postgres.rs \
+  server/iof-server-test-support/src/database.rs server/iof-protocol/examples/vectors.rs
 # A sample's own check-paths names the parts that read it.
 case_ sample-source $'core\nzephyr' samples/threadx/serial/src/serial_link.c
 case_ sample-linked-file $'docs\ncore\nzephyr' samples/freertos/serial/src/verify_p256.c
@@ -239,6 +270,12 @@ rm -r "$work/unlisted/some"
 status=0
 got="$(cd "$work/unlisted" && "$script" --unlisted 2>&1)" || status=$?
 expect unlisted-passes "0 " "$status $got"
+
+# --readers, which scripts/check-path-edges.py runs, prints each owner of a pattern that
+# matches a path read on stdin, whether the file is there or not, but no part that leaves it
+# out.
+expect readers $'.claude/new\tnone\nserver/iof-server/tests/new.rs\tpostgres\nserver/iof-server/tests/new.rs\tserver' \
+  "$(printf '%s\n' server/iof-server/tests/new.rs .claude/new some/new/file | "$script" --readers | LC_ALL=C sort)"
 
 # Every file a document links to that is not a document runs the docs part, whose link
 # check reads it. A directory is left out, as it goes only with the documents in it.

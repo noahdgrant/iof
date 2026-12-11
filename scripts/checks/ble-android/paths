@@ -1,7 +1,10 @@
-# Its conformance test builds iof-server and runs the suite. Its Maven wrapper and JDK are
-# Leshan's, through symlinks.
+# Its conformance test builds iof-server, which embeds the logo and favicon, and the suite,
+# but runs neither's own tests. Its Maven wrapper and JDK are Leshan's, through symlinks.
+!^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^tests/conformance/tests/
 ^connectors/ble-android/
 ^connectors/lwm2m-leshan/(mvnw$|\.mvn/|\.java-version$)
+^docs/assets/(favicon\.ico|logo-(dark|light)\.svg)$
 ^protocol/
 ^scripts/(test-)?fetch-maven\.sh$
 ^scripts/prefetch-maven\.sh$

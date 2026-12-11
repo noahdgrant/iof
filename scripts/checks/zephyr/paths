@@ -1,4 +1,9 @@
-^agent/
+# The Zephyr package, which builds the core, and the FreeRTOS, ThreadX and bare metal
+# examples and samples, which build the core, the chip layer and their own layer. The
+# samples' host tests are the core part's.
+!^samples/[^/]+/[^/]+/test/
+^agent/(core|ports/(baremetal|chip|freertos|threadx|zephyr))/
+^agent/(download|zcbor)\.cmake$
 ^connectors/ble-gateway/zephyr-radio/
 ^protocol/
 ^samples/baremetal/
