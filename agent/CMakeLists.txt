@@ -23,10 +23,12 @@ set(IOF_TEST_FLAGS_HEADER "IOF_FLAGS_HEADER=\"test_flags.h\"")
 set(IOF_TEST_CONTACT IOF_CONTACT_LIMIT_S=60 IOF_CONTACT_SAVE_S=59)
 set(IOF_TEST_STORAGE IOF_SET_SLOT_SIZE=256 IOF_SET_PIECE_SIZE=64 IOF_RECEIVE_BUFFER_SIZE=512)
 
-# Every test executable links this: check.h, the test firmware's flag list and
-# its contact and storage settings.
+# Every test executable links this: what the tests of the core, the ports and the samples
+# share, in test-support (check.h, the flag set helpers and the test firmware's flag list),
+# and the test firmware's contact and storage settings. A component's other test code is
+# its own.
 add_library(iof_test_support INTERFACE)
-target_include_directories(iof_test_support INTERFACE core/test core/test/firmware)
+target_include_directories(iof_test_support INTERFACE test-support)
 target_compile_definitions(iof_test_support INTERFACE
   ${IOF_TEST_FLAGS_HEADER} ${IOF_TEST_CONTACT} ${IOF_TEST_STORAGE})
 

@@ -2,8 +2,7 @@
 //! another (IOF-186 to IOF-190, IOF-193, IOF-231 to IOF-233, IOF-239). See
 //! `design/projects.md`. The calls go through the server's own routes.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;

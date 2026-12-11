@@ -252,12 +252,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "iof-agent-test-support"
+version = "0.2.0"
+dependencies = [
+ "iof-agent",
+ "p256",
+]
+
+[[package]]
 name = "iof-poor-link-tests"
 version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "iof-agent",
- "p256",
+ "iof-agent-test-support",
  "serde_json",
  "tempfile",
  "ureq",

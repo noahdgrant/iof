@@ -19,6 +19,8 @@ tokio = { version = "1.54.1", features = ["time"] }
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }
 iof-server = { version = "0.2.0", path = "../iof-server" }
+# The database and the test plugins the server's tests use too.
+iof-server-test-support = { path = "../iof-server-test-support" }
 tempfile = "3.27.0"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "postgres", "any"] }
 tokio = { version = "1.54.1", features = ["rt", "macros", "net"] }

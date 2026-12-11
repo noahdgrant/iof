@@ -1,8 +1,7 @@
 //! The connector's check-in call over HTTP, and the keys every route asks for: a connector
 //! key reaches the check-in call and nothing else (IOF-40, IOF-120).
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;

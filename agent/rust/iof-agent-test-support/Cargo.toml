@@ -1,0 +1,19 @@
+[package]
+name = "iof-agent-test-support"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+description = "The agent's test platform, for the tests of iof-agent and of the packages built on it"
+# Test code: never published.
+publish = false
+
+# Its code runs in the tests that use it. A test program of its own would link the core
+# with no firmware's handlers, which iof_agent::app! names.
+[lib]
+test = false
+doctest = false
+
+[dependencies]
+iof-agent = { path = "../iof-agent" }
+# The test platform checks the shared vectors' real signatures, as the example does.
+p256 = { version = "0.13.2", default-features = false, features = ["ecdsa"] }

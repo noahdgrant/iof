@@ -15,8 +15,8 @@ enable_testing()
 
 include(${CMAKE_CURRENT_LIST_DIR}/../mbedtls.cmake)
 add_executable(sample_verify_test verify_test.c)
-# check.h is the agent core's tests'.
+# check.h is the agent's test support's.
 target_include_directories(sample_verify_test PRIVATE
-  ${CMAKE_CURRENT_LIST_DIR}/../../../../agent/core/test)
+  ${CMAKE_CURRENT_LIST_DIR}/../../../../agent/test-support)
 target_link_libraries(sample_verify_test PRIVATE sample_verify)
 add_test(NAME sample_baremetal_verify COMMAND sample_verify_test)

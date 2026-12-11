@@ -23,6 +23,12 @@ pub struct Publisher {
     pair: minisign::KeyPair,
 }
 
+impl Default for Publisher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Publisher {
     pub fn new() -> Self {
         let pair = minisign::KeyPair::generate_unencrypted_keypair().unwrap();

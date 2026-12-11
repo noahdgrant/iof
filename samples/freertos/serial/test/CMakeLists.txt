@@ -20,7 +20,8 @@ target_compile_definitions(p256 PUBLIC ${iof_p256_config})
 target_compile_options(p256 PRIVATE -w -ffunction-sections -fdata-sections)
 
 add_executable(verify_p256_test verify_p256_test.c ${sample}/src/verify_p256.c)
-target_include_directories(verify_p256_test PRIVATE ${sample}/src ${core}/include ${core}/test)
+target_include_directories(verify_p256_test PRIVATE ${sample}/src ${core}/include
+  ${sample}/../../../agent/test-support)
 target_compile_options(verify_p256_test PRIVATE -Wall -Wextra -Werror)
 target_link_libraries(verify_p256_test PRIVATE p256 -Wl,--gc-sections)
 add_test(NAME sample_verify_p256 COMMAND verify_p256_test)

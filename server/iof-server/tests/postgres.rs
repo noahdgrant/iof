@@ -30,11 +30,8 @@ use iof_server::database::{self, Location};
 use iof_server::sets::check_in as library_check_in;
 use iof_server::signer::{Credential, ServiceSigner, Signer};
 
-#[allow(dead_code)]
-#[path = "support/component.rs"]
-mod build;
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::component as build;
+use iof_server_test_support::database as test_database;
 
 const BINARY: &str = env!("CARGO_BIN_EXE_iof-server");
 /// How long a test waits for what should happen, however loaded the machine.

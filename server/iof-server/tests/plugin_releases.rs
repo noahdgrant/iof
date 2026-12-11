@@ -12,9 +12,7 @@ use serde_json::{Value, json};
 #[allow(dead_code)]
 #[path = "support/forge.rs"]
 mod forge;
-#[allow(dead_code)]
-#[path = "support/source.rs"]
-mod source;
+use iof_server_test_support::source;
 #[allow(dead_code)]
 #[path = "support/plugins.rs"]
 mod support;

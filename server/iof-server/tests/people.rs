@@ -1,8 +1,7 @@
 //! People who sign in to the web UI: where their role and groups come from (IOF-164),
 //! and their sessions. See "Sign-in" in design/ui.md.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use sqlx::AnyConnection;
 

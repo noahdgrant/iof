@@ -51,7 +51,7 @@ foreach(build "save_10;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=10" "never;IOF_
   add_executable(core_state_${name}_test test/state_test.c ${IOF_CORE_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
-  target_include_directories(core_state_${name}_test PRIVATE include src test test/firmware
+  target_include_directories(core_state_${name}_test PRIVATE include src test ../test-support
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
   target_compile_definitions(core_state_${name}_test PRIVATE
@@ -66,6 +66,7 @@ add_executable(core_flag_collision_test test/flag_collision_test.c ${IOF_CORE_SO
   ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
 target_include_directories(core_flag_collision_test PRIVATE include src test test/firmware
+  ../test-support
   ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
 target_compile_definitions(core_flag_collision_test PRIVATE
@@ -85,7 +86,7 @@ foreach(build "alone;IOF_CONTACT_LIMIT_NEVER"
   add_executable(${test} test/confirm_test.c ${IOF_CORE_SOURCES}
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
-  target_include_directories(${test} PRIVATE include src test
+  target_include_directories(${test} PRIVATE include src test ../test-support
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
   iof_declare_flags(${test} ${CMAKE_CURRENT_SOURCE_DIR}/test/firmware/confirm-files)
@@ -127,7 +128,7 @@ foreach(build "small_buffer;256;64;128" "large_pieces;256;96;512"
   target_link_libraries(store_${name} PRIVATE iof_test_support)
   target_sources(core_store_test PRIVATE $<TARGET_OBJECTS:store_${name}>)
 endforeach()
-target_include_directories(core_store_test PRIVATE src)
+target_include_directories(core_store_test PRIVATE src test)
 target_link_libraries(core_store_test PRIVATE iof_core iof_linux iof_test_support)
 add_test(NAME core_store COMMAND core_store_test)
 
@@ -161,7 +162,8 @@ endforeach()
 # Build tests: each compiles firmware or the core with given settings, and either
 # must build or must fail with the message named (IOF-31, IOF-106, IOF-130, IOF-131).
 set(iof_build_flags -std=c99 -Wall -Wextra -Werror
-    -I${CMAKE_CURRENT_SOURCE_DIR}/include -I${CMAKE_CURRENT_SOURCE_DIR}/test/firmware)
+    -I${CMAKE_CURRENT_SOURCE_DIR}/include -I${CMAKE_CURRENT_SOURCE_DIR}/test/firmware
+    -I${CMAKE_CURRENT_SOURCE_DIR}/../test-support)
 set(iof_core_src ${CMAKE_CURRENT_SOURCE_DIR}/src/iof.c)
 set(iof_firmware ${CMAKE_CURRENT_SOURCE_DIR}/test/firmware)
 set(iof_test_flags -D${IOF_TEST_FLAGS_HEADER})

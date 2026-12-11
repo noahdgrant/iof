@@ -4,10 +4,15 @@
 //!
 //! The core is one instance in C statics, so the tests in a file run one at a time,
 //! each holding [`serial`]'s guard, and each starts its own device.
-#![allow(dead_code)]
+//!
+//! The tests of iof-agent use it, and so do those of the packages built on the agent. The
+//! firmware that builds the core in a test names the flags `fast-boot` and `new-radio`, as
+//! the agent's workspace's `.cargo/config.toml` does, and its device is `dev-1`, the one
+//! the shared vectors target.
 
 use std::collections::BTreeMap;
 use std::mem::MaybeUninit;
+use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 
 use iof_agent::{Agent, App, Config, Flag, Key, Parts, Platform, Reason, StoreError};
@@ -166,10 +171,7 @@ impl Platform for TestPlatform {
 fn keys() -> &'static [Key] {
     static KEYS: OnceLock<[Key; 1]> = OnceLock::new();
     KEYS.get_or_init(|| {
-        let path = format!(
-            "{}/../../../protocol/vectors/keys/key-1-public.hex",
-            env!("CARGO_MANIFEST_DIR")
-        );
+        let path = vectors("keys/key-1-public.hex");
         let point: [u8; 65] = hex(&std::fs::read_to_string(path).unwrap())
             .try_into()
             .unwrap();
@@ -181,6 +183,12 @@ fn keys() -> &'static [Key] {
 pub struct Device {
     pub platform: &'static TestPlatform,
     retained: *mut MaybeUninit<u32>,
+}
+
+impl Default for Device {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl Device {
@@ -249,11 +257,22 @@ impl Device {
 
 /// A signed flag set from protocol/vectors/signed-flag-set. Each targets dev-1.
 pub fn vector(name: &str) -> Vec<u8> {
-    let path = format!(
-        "{}/../../../protocol/vectors/signed-flag-set/{name}.hex",
-        env!("CARGO_MANIFEST_DIR")
-    );
+    let path = vectors(&format!("signed-flag-set/{name}.hex"));
     hex(&std::fs::read_to_string(path).unwrap())
+}
+
+/// The path of `name` under `protocol/vectors`, in the checkout the test runs in: Cargo
+/// runs a test in its package's directory. The path is not compiled in, since a build
+/// cache may hand one checkout the library that another one built.
+fn vectors(name: &str) -> PathBuf {
+    let package = std::env::current_dir()
+        .unwrap_or_else(|error| panic!("cannot tell where the test runs: {error}"));
+    package
+        .ancestors()
+        .map(|directory| directory.join("protocol/vectors"))
+        .find(|vectors| vectors.is_dir())
+        .unwrap_or_else(|| panic!("no protocol/vectors above {}", package.display()))
+        .join(name)
 }
 
 fn hex(text: &str) -> Vec<u8> {

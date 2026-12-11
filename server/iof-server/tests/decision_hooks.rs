@@ -2,8 +2,7 @@
 //! effect (IOF-221 to IOF-224, IOF-240). See `design/decision-hooks.md`. The services
 //! listen on a local port.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::sync::Arc;
 use std::time::Duration;

@@ -2,8 +2,7 @@
 //! environment, spoken to over stdin and stdout by the official client, against a real
 //! operator API on a local port (IOF-227 to IOF-229). Each test has its own server.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};

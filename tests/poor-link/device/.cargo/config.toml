@@ -1,6 +1,6 @@
 # The test firmware's flags and settings, which iof-agent-sys's build script reads
 # (design/rust/v1.1.md, Building the core). The flags and device ID are those of the
-# bindings' test platform (agent/rust/iof-agent/tests/support), which this test uses.
+# bindings' test platform (agent/rust/iof-agent-test-support), which this test uses.
 [env]
 IOF_FLAGS = "fast-boot:live,new-radio:restart"
 IOF_CONTACT_LIMIT_S = "60"

@@ -19,13 +19,13 @@ if(CONFIG_IOF_TESTS OR CONFIG_IOF_BOARD_TEST)
   nuttx_add_library(iof_agent)
   target_sources(iof_agent PRIVATE ${IOF_NUTTX_SOURCES})
   target_include_directories(iof_agent PRIVATE ${IOF_NUTTX_INCLUDES}
-    ${IOF_AGENT_DIR}/core/test/firmware)
+    ${IOF_AGENT_DIR}/test-support)
   target_compile_definitions(iof_agent PRIVATE ${IOF_NUTTX_TEST_DEFINITIONS})
   target_link_libraries(iof_agent PUBLIC mbedtls)
   nuttx_add_library(iof_test_hooks)
   target_sources(iof_test_hooks PRIVATE ${IOF_AGENT_DIR}/ports/posix/test/app_hooks.c)
   target_include_directories(iof_test_hooks PRIVATE ${IOF_NUTTX_INCLUDES}
-    ${IOF_AGENT_DIR}/core/test/firmware)
+    ${IOF_AGENT_DIR}/test-support)
   target_compile_definitions(iof_test_hooks PRIVATE ${IOF_NUTTX_TEST_DEFINITIONS})
   if(CONFIG_IOF_BOARD_TEST)
     # The board test: the crash and power-cut cases on the kit, with the firmware's own
@@ -34,8 +34,7 @@ if(CONFIG_IOF_TESTS OR CONFIG_IOF_BOARD_TEST)
       NAME iof_board_test
       STACKSIZE 16384
       SRCS stm32l476vg-disco/board_test.c stm32l476vg-disco/board.c
-      INCLUDE_DIRECTORIES ${IOF_NUTTX_INCLUDES} ${IOF_AGENT_DIR}/core/test
-                          ${IOF_AGENT_DIR}/core/test/firmware
+      INCLUDE_DIRECTORIES ${IOF_NUTTX_INCLUDES} ${IOF_AGENT_DIR}/test-support
                           ${CMAKE_CURRENT_LIST_DIR}/stm32l476vg-disco
       DEFINITIONS ${IOF_NUTTX_TEST_DEFINITIONS} IOF_TEST_HOOKS_ELSEWHERE
       DEPENDS iof_agent iof_test_hooks)
@@ -51,8 +50,7 @@ if(CONFIG_IOF_TESTS)
       NAME iof_${test}_test
       STACKSIZE 16384
       SRCS ${IOF_AGENT_DIR}/ports/posix/test/${test}_test.c
-      INCLUDE_DIRECTORIES ${IOF_NUTTX_INCLUDES} ${IOF_AGENT_DIR}/core/test
-                          ${IOF_AGENT_DIR}/core/test/firmware
+      INCLUDE_DIRECTORIES ${IOF_NUTTX_INCLUDES} ${IOF_AGENT_DIR}/test-support
       DEFINITIONS ${IOF_NUTTX_TEST_DEFINITIONS} IOF_TEST_HOOKS_ELSEWHERE
       DEPENDS iof_agent iof_test_hooks)
   endforeach()

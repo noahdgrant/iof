@@ -5,7 +5,7 @@
 # board's target.
 [workspace]
 resolver = "3"
-members = ["iof-agent-sys", "iof-agent", "serial-link"]
+members = ["iof-agent-sys", "iof-agent", "iof-agent-test-support", "serial-link"]
 
 [workspace.package]
 edition = "2024"

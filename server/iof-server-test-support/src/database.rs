@@ -22,7 +22,6 @@ pub fn database(dir: &Path) -> Location {
 /// Where a copy of the database `source` goes: on SQLite, the database of `dir`; on
 /// PostgreSQL, the one database that takes each copy of `source` in turn, since creating
 /// one for each copy a test makes is slow.
-#[allow(dead_code)]
 pub fn copy_of(source: &Location, dir: &Path) -> Location {
     let Location::Postgres(url) = source else {
         return database(dir);

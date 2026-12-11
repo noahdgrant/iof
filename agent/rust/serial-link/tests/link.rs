@@ -4,13 +4,10 @@
 //! ones the connector's own framing, in Python, writes; the C framing is what the
 //! transport sends and reads them with.
 
-#[path = "../../iof-agent/tests/support/mod.rs"]
-mod support;
-
 use iof_agent::Error;
 use iof_agent::flags::FAST_BOOT;
+use iof_agent_test_support::{Device, Firmware, serial, vector};
 use iof_serial_link::{Buffers, Link, SendError, Settings, encoded_len_max, frame_len};
-use support::{Device, Firmware, serial, vector};
 
 iof_agent::app!(Firmware);
 

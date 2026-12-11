@@ -1,6 +1,7 @@
 # The parsers of the flag set, built from the core, and their seeds.
 ^agent/CMakeLists\.txt$
 ^agent/core/
+^agent/test-support/
 ^protocol/vectors/
 ^scripts/fuzz\.sh$
 ^tests/fuzz/

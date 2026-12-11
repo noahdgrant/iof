@@ -15,5 +15,5 @@ include = ["/README.md", "/src/"]
 iof-agent-sys = { path = "../iof-agent-sys", version = "0.2.0" }
 
 [dev-dependencies]
-# The test platform checks the shared vectors' real signatures, as the example does.
-p256 = { version = "0.13.2", default-features = false, features = ["ecdsa"] }
+# The test platform, which the tests of the packages built on the agent use too.
+iof-agent-test-support = { path = "../iof-agent-test-support" }

@@ -15,7 +15,7 @@ publish = false
 [dev-dependencies]
 base64 = "0.22.1"
 iof-agent = { path = "../../../agent/rust/iof-agent" }
-p256 = { version = "0.13.2", default-features = false, features = ["ecdsa"] }
+iof-agent-test-support = { path = "../../../agent/rust/iof-agent-test-support" }
 serde_json = "1"
 tempfile = "3.27.0"
 ureq = { version = "3", default-features = false }
