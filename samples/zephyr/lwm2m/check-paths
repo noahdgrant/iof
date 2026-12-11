@@ -1,4 +1,2 @@
 # The parts of the checks that read this sample (scripts/checks/lib.sh).
-docs ^prj\.conf$
-docs ^src/main\.c$
-docs ^west\.yml$
+docs ^(Kconfig|boards/native_sim\.overlay|prj\.conf|src/main\.c|west\.yml)$
