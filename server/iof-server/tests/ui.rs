@@ -2,6 +2,9 @@
 //! forms and cookies, with sign-in through a test OIDC provider. Each test has its own
 //! database, clock and provider. See design/ui.md.
 
+#[allow(dead_code)]
+#[path = "support/forge.rs"]
+mod forge;
 #[path = "support/provider.rs"]
 mod provider;
 #[allow(dead_code)]
@@ -62,6 +65,8 @@ struct Ui {
     webhooks_off: bool,
     /// The certificate root of a local source the pages' server downloads from.
     root: Option<Vec<u8>>,
+    /// The forge releases are listed from, in place of GitHub.
+    forge: Option<Arc<forge::FakeForge>>,
 }
 
 impl Ui {
@@ -101,6 +106,7 @@ impl Ui {
             alice,
             webhooks_off: false,
             root: None,
+            forge: None,
         }
     }
 
@@ -156,6 +162,9 @@ impl Ui {
                 Some(root) => {
                     let mut options = iof_server::plugins::Options::default();
                     options.sources.roots = vec![root.clone()];
+                    if let Some(forge) = &self.forge {
+                        options.sources.forge = forge.clone();
+                    }
                     let clock = self.clock.clone();
                     sign_in.plugins(iof_server::plugins::Plugins::new(
                         self.pool.clone(),
@@ -1674,6 +1683,7 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
     const RADIO: &str = "/ui/flags/new-radio/change";
     const DARK: &str = "/ui/flags/dark-mode/change";
     const PLUGIN: &str = "/ui/plugins/watch";
+    const RELEASED: &str = "/ui/plugins/released";
     vec![
         (
             "POST /v1/plugins/{name}/actions/{action}",
@@ -1722,6 +1732,17 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
                 &[],
                 "remove_plugin",
                 json!({"name": "watch"}),
+            ),
+        ),
+        (
+            "POST /v1/plugins/{name}/update",
+            to(
+                RELEASED,
+                CHANGE,
+                &[("action", "plugin-update")],
+                &[("publisher", "")],
+                "update_plugin",
+                json!({"name": "released", "version": "1.1.0"}),
             ),
         ),
         (
@@ -2287,12 +2308,55 @@ impl Ui {
         ui
     }
 
+    /// For the route that updates a plugin, installs one from a release as "released" and
+    /// releases a newer version. The source serves it while it is held.
+    async fn released_for(&mut self, route: &str) -> Option<source::Source> {
+        if !route.ends_with("/update") {
+            return None;
+        }
+        let published = source::Source::start();
+        let releases = forge::FakeForge::new();
+        let signer = source::Publisher::new();
+        let probe = support::component("probe");
+        let release = |version: &str| {
+            releases.release(
+                &published,
+                "acme/watch",
+                version,
+                &[forge::Published {
+                    plugin: "probe",
+                    component: &probe,
+                    signature: signer.sign(&probe, "probe", version),
+                }],
+            );
+        };
+        release("1.0.0");
+        self.publisher("signer", &signer.key, &signer.fingerprint)
+            .await;
+        let mut options = iof_server::plugins::Options::default();
+        options.sources.roots = vec![published.root.clone()];
+        options.sources.forge = releases.clone();
+        let entry = iof_server::plugins::Configured {
+            name: Some("released".to_owned()),
+            source: Some("github:acme/watch@1.0.0".to_owned()),
+            ..Default::default()
+        };
+        iof_server::plugins::Plugins::new(self.pool.clone(), Arc::new(|| START), options)
+            .configure(&[entry])
+            .await
+            .unwrap();
+        release("1.1.0");
+        self.root = Some(published.root.clone());
+        self.forge = Some(releases.clone());
+        Some(published)
+    }
+
     /// Registers the hook that `route` changes or removes. Only for those routes, or it
     /// would be asked about the other routes' changes.
     async fn hook_for(&self, route: &str) {
         if route.contains("/actions/") {
             self.schedules().await;
-        } else if route.contains("/v1/plugins/") {
+        } else if route.contains("/v1/plugins/") && !route.ends_with("/update") {
             self.plugin("watch").await;
         }
         if route.contains("/v1/decision-hooks/") {
@@ -2381,9 +2445,10 @@ impl Ui {
     /// Trusts a publisher, as an install admin's key would.
     async fn publisher(&self, name: &str, key: &str, fingerprint: &str) {
         let mut connection = self.pool.acquire().await.unwrap();
-        let (_, installer) = keys::create_install_admin(&mut connection, "truster", "test", START)
-            .await
-            .unwrap();
+        let (_, installer) =
+            keys::create_install_admin(&mut connection, &format!("truster-{name}"), "test", START)
+                .await
+                .unwrap();
         drop(connection);
         let body = json!({"name": name, "key": key, "fingerprint": fingerprint});
         let request = Request::post("/v1/publishers")
@@ -2543,8 +2608,9 @@ async fn the_openapi_document_leaves_out_no_route_that_changes_something() {
 async fn each_ui_action_is_reviewed_then_confirmed_and_logged_as_the_persons() {
     for (route, action) in ui_actions() {
         let Ok(action) = action else { continue };
-        let ui = Ui::everything().await;
+        let mut ui = Ui::everything().await;
         ui.hook_for(route).await;
+        let _published = ui.released_for(route).await;
         let (ada, cookie) = ui.signed_in("Ada", "iof-admins").await;
         if of_the_install(route) {
             ui.install_admin(ada).await;
@@ -2594,8 +2660,9 @@ async fn each_ui_action_is_reviewed_then_confirmed_and_logged_as_the_persons() {
 async fn each_ui_action_is_refused_for_a_role_without_the_permission() {
     for (route, action) in ui_actions() {
         let Ok(action) = action else { continue };
-        let ui = Ui::everything().await;
+        let mut ui = Ui::everything().await;
         ui.hook_for(route).await;
+        let _published = ui.released_for(route).await;
         let (ada, admin) = ui.signed_in("Ada", "iof-admins").await;
         if of_the_install(route) {
             ui.install_admin(ada).await;
@@ -4270,6 +4337,21 @@ async fn a_plugin_is_installed_from_its_file_after_a_review() {
     let listed = ui.get("/ui/plugins", &[&cookie]).await;
     contains(&listed, "<a href=\"/ui/plugins/watch\">watch</a>");
     contains(&listed, "<td>off</td>");
+    // A file install has nothing to update from, and the limits form shows what was given,
+    // a limit given as what is declared too.
+    let watch = ui.get("/ui/plugins/watch", &[&cookie]).await;
+    assert!(!watch.body.contains("plugin-update"), "{}", watch.body);
+    contains(&watch, "value=\"33554432\"");
+    let done = ui
+        .post_change(
+            &cookie,
+            "action=plugin-limits&name=watch&memory_bytes=67108864&call_timeout_ms=&confirmed=yes",
+        )
+        .await;
+    assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    let watch = ui.get("/ui/plugins/watch", &[&cookie]).await;
+    contains(&watch, "asks for 64 MiB");
+    contains(&watch, "value=\"67108864\"");
 }
 
 #[tokio::test]
@@ -4323,6 +4405,7 @@ async fn publishers_are_trusted_by_fingerprint_and_a_plugin_installs_from_a_url(
         &shown,
         &format!("Installed from {url}; signed by acme, version 1.0.0"),
     );
+    assert!(!shown.body.contains("plugin-update"), "{}", shown.body);
 
     // A signature file goes with a component file, and one given is checked.
     let fields = [("csrf", csrf.as_str()), ("name", "again")];
@@ -4381,6 +4464,65 @@ async fn publishers_are_trusted_by_fingerprint_and_a_plugin_installs_from_a_url(
         &ui.get("/ui/plugins/probe", &[&cookie]).await,
         "whose key is no longer trusted",
     );
+}
+
+#[tokio::test]
+async fn a_plugin_installed_from_a_release_is_updated_with_its_button() {
+    let published = source::Source::start();
+    let releases = forge::FakeForge::new();
+    let acme = source::Publisher::new();
+    let probe = support::component("probe");
+    let release = |version: &str| {
+        releases.release(
+            &published,
+            "acme/watch",
+            version,
+            &[forge::Published {
+                plugin: "probe",
+                component: &probe,
+                signature: acme.sign(&probe, "probe", version),
+            }],
+        );
+    };
+    release("1.0.0");
+    let mut ui = Ui::new().await;
+    ui.root = Some(published.root.clone());
+    ui.forge = Some(releases.clone());
+    ui.publisher("acme", &acme.key, &acme.fingerprint).await;
+    let (ada, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    ui.install_admin(ada).await;
+    let csrf = ui.csrf(&cookie).await;
+    let fields = [
+        ("csrf", csrf.as_str()),
+        ("source", "github:acme/watch@1.0.0"),
+    ];
+    let review = ui.upload(&cookie, &fields, b"").await;
+    ui.post(&cookie, "/ui/change", &confirmation(&review)).await;
+    release("1.1.0");
+    let shown = ui.get("/ui/plugins/probe", &[&cookie]).await;
+    contains(&shown, "value=\"plugin-update\"");
+
+    let review = ui
+        .post_change(&cookie, "action=plugin-update&name=probe&publisher=")
+        .await;
+    contains(
+        &review,
+        "Update the plugin probe to the newest release of its repository, signed by the same \
+         publisher.",
+    );
+    let done = ui
+        .post_change(&cookie, "action=plugin-update&name=probe&confirmed=yes")
+        .await;
+
+    assert_eq!(done.status, StatusCode::SEE_OTHER, "{}", done.body);
+    contains(
+        &ui.get("/ui/plugins/probe", &[&cookie]).await,
+        "Installed from github:acme/watch@1.1.0; signed by acme, version 1.1.0",
+    );
+    let named = ui
+        .post_change(&cookie, "action=plugin-update&name=probe&publisher=abcd")
+        .await;
+    contains(&named, "signed by the publisher with the fingerprint abcd.");
 }
 
 #[tokio::test]

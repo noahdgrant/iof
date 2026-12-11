@@ -2135,6 +2135,26 @@ fn plugin_commands_install_from_a_url_and_trust_publishers_by_fingerprint() {
     ]));
     assert_eq!(made["signed_by"]["fingerprint"], acme.fingerprint);
 
+    // A release goes to the server as a source. Neither of these contacts a forge.
+    for (args, sentence) in [
+        (
+            vec!["plugin", "install", "github:acme"],
+            "github:acme: unreachable: write a release as",
+        ),
+        (
+            vec!["plugin", "update", "signed"],
+            "only a plugin installed from a repository's release is updated",
+        ),
+        (
+            vec!["plugin", "update", "signed", "--publisher", "abcd"],
+            "no trusted publisher has the fingerprint abcd",
+        ),
+    ] {
+        let output = run(&args);
+        assert_eq!(output.status.code(), Some(1), "{args:?}");
+        assert!(stderr(&output).contains(sentence), "{}", stderr(&output));
+    }
+
     for (args, sentence) in [
         (
             vec!["plugin", "install", &url, "--signature", signature],

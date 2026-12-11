@@ -148,7 +148,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 |---|---|---|---|
 | `GET /v1/projects` | any role | — | — |
 | `POST /v1/projects`, `GET /v1/install/change-log`, `PUT /v1/people/{id}/install-admin` | install admin | — | — |
-| `GET`, `POST /v1/plugins`, `GET`, `DELETE /v1/plugins/{name}`, `PUT /v1/plugins/{name}/enabled`, `PUT /v1/plugins/{name}/grant`, `PUT /v1/plugins/{name}/limits`, `PUT /v1/plugins/{name}/settings` | install admin (IOF-239) | — | — |
+| `GET`, `POST /v1/plugins`, `GET`, `DELETE /v1/plugins/{name}`, `PUT /v1/plugins/{name}/enabled`, `PUT /v1/plugins/{name}/grant`, `PUT /v1/plugins/{name}/limits`, `PUT /v1/plugins/{name}/settings`, `POST /v1/plugins/{name}/update` | install admin (IOF-239) | — | — |
 | `GET`, `POST /v1/publishers`, `DELETE /v1/publishers/{name}` | install admin (IOF-311) | — | — |
 | `POST /v1/plugins/{name}/actions/{action}` | what the action [declares](plugins.md#actions) | As the action declares | As the action declares |
 | `GET /v1/openapi.json`, `/v1/flags`, `/v1/roles`, `/v1/teams` | any role | In `/v1/flags`, only its groups' and their devices' settings; device settings need `devices.read` | — |

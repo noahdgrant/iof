@@ -1819,6 +1819,13 @@ async fn publishers_are_trusted_and_removed_and_a_source_is_refused_through_the_
         .await
         .unwrap_err();
     assert!(refused.to_string().contains("bad signature"), "{refused}");
+    let refused = admin.update_plugin("nothing", None).await.unwrap_err();
+    assert!(
+        refused
+            .to_string()
+            .contains("no plugin is named \"nothing\""),
+        "{refused}"
+    );
 }
 
 #[tokio::test]

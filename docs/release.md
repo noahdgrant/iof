@@ -15,7 +15,14 @@ The change request is opened in a job of its own, `Release change request`, whic
 
 ## What goes to the release as plugins
 
-The `Plugins` job builds the rollout schedules plugin for WebAssembly and attaches `iof-plugin-rollout-schedules-<version>.wasm` and its `.sha256` to the release, which an install admin installs as the [plugin guide](plugins.md#rollout-schedules) says. `scripts/release-plugins.sh` builds and packs them into `dist/`, and `scripts/test-release-plugins.sh`, run by the server's checks, tests that script. The publishing steps wait for this job.
+The `Plugins` job builds the rollout schedules plugin for WebAssembly and attaches `iof-plugin-rollout-schedules-<version>.wasm`, its `.sha256` and its `.minisig` to the release, which an install admin installs as the [plugin guide](plugins.md#rollout-schedules) says. `scripts/release-plugins.sh` builds and packs them into `dist/`, and with `--sign` signs them. The job runs these as two steps, and only the second has the secret key, since a build runs its dependencies' code. `scripts/test-release-plugins.sh`, run by the server's checks, tests that script with a key of its own. The publishing steps wait for this job.
+
+The signature is made with IoF's publisher key. Its public half is built into the server from `server/iof-server/iof-publisher.pub`, and the job fails when a signature would not pass with it. To set the key up, once: run `minisign -G -p server/iof-server/iof-publisher.pub -s <a file outside the repository>`, commit the public key, and set these repository secrets (Settings, Secrets and variables, Actions):
+
+- `IOF_PUBLISHER_SECRET_KEY`: the whole secret key file.
+- `IOF_PUBLISHER_PASSWORD`: its password. Leave it out for a key made with `-W`, which has none.
+
+While the public key file is empty and no secret is set, the plugin goes out unsigned. Once the public key is committed, the job fails without the secret key.
 
 ## What goes to crates.io
 

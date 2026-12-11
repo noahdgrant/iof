@@ -18,11 +18,18 @@ use sqlx::AnyPool;
 
 use iof_protocol::vectors;
 use iof_server::config::SignerConfig;
+use iof_server::plugins::{Options, Plugins};
 use iof_server::roles::{Access, Role};
 use iof_server::server::{App, routes};
 use iof_server::signer::Signer;
 use iof_server::{api, database, keys};
 
+#[allow(dead_code)]
+#[path = "support/forge.rs"]
+mod forge;
+#[allow(dead_code)]
+#[path = "support/source.rs"]
+mod source;
 #[path = "support/component.rs"]
 mod support;
 
@@ -38,6 +45,11 @@ struct Server {
 
 impl Server {
     async fn start() -> Self {
+        Self::with(Options::default()).await
+    }
+
+    /// A server whose plugins are reached as `options` says.
+    async fn with(options: Options) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let key = dir.path().join("signing.pem");
         std::fs::copy(vectors::path("keys/key-1-private.pem"), &key).unwrap();
@@ -52,7 +64,10 @@ impl Server {
         let pool = database::pool(&path).await.unwrap();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());
-        let router = routes(Arc::new(App::new(pool.clone(), signer)), false);
+        let clock: api::Clock = Arc::new(api::system_time);
+        let plugins = Plugins::new(pool.clone(), clock, options);
+        let app = App::new(pool.clone(), signer).plugins(plugins);
+        let router = routes(Arc::new(app), false);
         tokio::spawn(async move { axum::serve(listener, router).await });
         let mut server = Self {
             _dir: dir,
@@ -414,7 +429,14 @@ async fn a_decision_hook_can_refuse_a_tool_call() {
 /// IOF-227 and IOF-229: a tool for each action of the API, each change among them logged.
 #[tokio::test]
 async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
-    let server = Server::start().await;
+    // A repository whose releases a plugin is installed and updated from.
+    let published = source::Source::start();
+    let releases = forge::FakeForge::new();
+    let signer = source::Publisher::new();
+    let mut options = Options::default();
+    options.sources.roots = vec![published.root.clone()];
+    options.sources.forge = releases.clone();
+    let server = Server::with(options).await;
     let mut connection = server.pool.acquire().await.unwrap();
     let (root_id, root) = keys::create_install_admin(&mut connection, "root", "test", 0)
         .await
@@ -684,6 +706,31 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     )
     .await;
     run("removePlugin", json!({"name": "p"})).await;
+
+    let trusted = json!({
+        "name": "signer",
+        "key": signer.key,
+        "fingerprint": signer.fingerprint,
+    });
+    run("addPublisher", json!({"body": trusted})).await;
+    let probe_bytes = support::component("probe");
+    let release = |version: &str| {
+        releases.release(
+            &published,
+            "acme/watch",
+            version,
+            &[forge::Published {
+                plugin: "probe",
+                component: &probe_bytes,
+                signature: signer.sign(&probe_bytes, "probe", version),
+            }],
+        );
+    };
+    release("1.0.0");
+    let released = json!({"name": "r", "source": "github:acme/watch@1.0.0"});
+    run("installPlugin", json!({"body": released})).await;
+    release("1.1.0");
+    run("updatePlugin", json!({"name": "r", "body": {}})).await;
     // A plugin that makes no change of its own, asked for an action that is a change.
     let mut probe = json!({"memory_bytes": 33_554_432, "call_timeout_ms": 60_000});
     probe["name"] = json!("q");

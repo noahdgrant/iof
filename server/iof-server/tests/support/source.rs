@@ -63,6 +63,8 @@ enum Answer {
     Redirect(String),
     /// Answers 503 this many times, then the bytes.
     Flaky(u32, Vec<u8>),
+    /// Answers 403 as a forge that limits the rate does this many times, then the bytes.
+    Limited(u32, Vec<u8>),
     /// Closes the connection with no answer.
     Drop,
     /// Closes the connection partway through the answer.
@@ -75,6 +77,8 @@ enum Answer {
 struct Files {
     served: Arc<Mutex<HashMap<String, Answer>>>,
     asked: Arc<Mutex<Vec<String>>>,
+    /// The `User-Agent` of each request.
+    agents: Arc<Mutex<Vec<String>>>,
 }
 
 pub struct Source {
@@ -86,11 +90,27 @@ pub struct Source {
     files: Files,
 }
 
-async fn answer(State(files): State<Files>, uri: Uri) -> axum::response::Response {
+async fn answer(
+    State(files): State<Files>,
+    uri: Uri,
+    headers: HeaderMap,
+) -> axum::response::Response {
     let path = uri.path().to_owned();
     files.asked.lock().unwrap().push(path.clone());
+    let agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|agent| agent.to_str().ok())
+        .unwrap_or_default();
+    files.agents.lock().unwrap().push(agent.to_owned());
     let mut served = files.served.lock().unwrap();
-    match served.get_mut(&path) {
+    // What is published with a query answers only that query.
+    let whole = uri.path_and_query().map_or("", |whole| whole.as_str());
+    let key = if served.contains_key(whole) {
+        whole.to_owned()
+    } else {
+        path
+    };
+    match served.get_mut(&key) {
         Some(Answer::Bytes(bytes)) => bytes.clone().into_response(),
         Some(Answer::Status(status)) => status.into_response(),
         Some(Answer::Redirect(to)) => {
@@ -100,6 +120,11 @@ async fn answer(State(files): State<Files>, uri: Uri) -> axum::response::Respons
         Some(Answer::Flaky(left, _)) => {
             *left -= 1;
             StatusCode::SERVICE_UNAVAILABLE.into_response()
+        }
+        Some(Answer::Limited(0, bytes)) => bytes.clone().into_response(),
+        Some(Answer::Limited(left, _)) => {
+            *left -= 1;
+            (StatusCode::FORBIDDEN, [("x-ratelimit-remaining", "0")]).into_response()
         }
         Some(Answer::Drop) => {
             drop(served);
@@ -187,6 +212,14 @@ impl Source {
 
     pub fn flaky(&self, path: &str, times: u32, bytes: &[u8]) {
         self.answer(path, Answer::Flaky(times, bytes.to_vec()));
+    }
+
+    pub fn limited(&self, path: &str, times: u32, bytes: &[u8]) {
+        self.answer(path, Answer::Limited(times, bytes.to_vec()));
+    }
+
+    pub fn agents(&self) -> Vec<String> {
+        self.files.agents.lock().unwrap().clone()
     }
 
     pub fn drop_connection(&self, path: &str) {

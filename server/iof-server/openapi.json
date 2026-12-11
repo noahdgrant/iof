@@ -4981,6 +4981,96 @@
         }
       }
     },
+    "/v1/plugins/{name}/update": {
+      "post": {
+        "operationId": "updatePlugin",
+        "summary": "Update a plugin installed from a repository to its newest release, as an install admin",
+        "description": "The new component passes every check of an install, declares the same name, has a higher version and is signed by the same publisher. Its grant, whether it is on, its storage, the settings it still describes and the limits an install admin gave are kept. The IoF-Project header is ignored.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The plugin's name",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "publisher": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "description": "The fingerprint of another trusted publisher, which the new version may be signed by"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated plugin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Plugin"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The plugin was not installed from a repository, there is no newer version, or the newer one is refused, with why. The installed plugin is as it was",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller is not an install admin, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No plugin has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/plugins/{name}/enabled": {
       "put": {
         "operationId": "setPluginEnabled",
@@ -7110,7 +7200,7 @@
               "string",
               "null"
             ],
-            "description": "An https URL to download the component from, with its checksum at the URL plus .sha256 and its publisher's signature at the URL plus .minisig. This or component."
+            "description": "An https URL to download the component from, with its checksum at the URL plus .sha256 and its publisher's signature at the URL plus .minisig, or a repository's release as github:<owner>/<repo>[/<plugin>]@<version>, which holds iof-plugin-<plugin>-<version>.wasm with its .sha256 and .minisig. This or component."
           },
           "signature": {
             "type": [
@@ -7142,6 +7232,7 @@
           "memory_bytes",
           "call_timeout_ms",
           "declared",
+          "given",
           "used",
           "grant",
           "settings_schema",
@@ -7221,6 +7312,28 @@
               },
               "call_timeout_ms": {
                 "type": "integer"
+              }
+            }
+          },
+          "given": {
+            "type": "object",
+            "required": [
+              "memory_bytes",
+              "call_timeout_ms"
+            ],
+            "description": "What an install admin gave in place of what it declares, which an update keeps. A null is a limit nobody gave",
+            "properties": {
+              "memory_bytes": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              "call_timeout_ms": {
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             }
           },
@@ -7329,7 +7442,7 @@
               "string",
               "null"
             ],
-            "description": "The URL it was downloaded from, or null for a file"
+            "description": "The URL or release it was downloaded from, or null for a file"
           },
           "version": {
             "type": [

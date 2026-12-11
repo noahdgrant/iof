@@ -34,6 +34,7 @@ pub(super) fn routes() -> Router<Api> {
             get(list).post(install).layer(DefaultBodyLimit::disable()),
         )
         .route("/v1/plugins/{name}", get(show).delete(remove))
+        .route("/v1/plugins/{name}/update", post(update))
         .route("/v1/plugins/{name}/enabled", put(set_enabled))
         .route("/v1/plugins/{name}/grant", put(set_grant))
         .route("/v1/plugins/{name}/limits", put(set_limits))
@@ -116,7 +117,7 @@ struct NewPlugin {
     /// The component's bytes in base64; this or `source`.
     #[serde(default)]
     component: Option<String>,
-    /// The `https` URL to download it from.
+    /// The `https` URL or `github:` release to download it from.
     #[serde(default)]
     source: Option<String>,
     /// The `.minisig` file of `component`.
@@ -145,7 +146,7 @@ async fn install(
                 .map_err(|error| Error::BadRequest(format!("component is not base64: {error}")))?,
             signature: asked.signature,
         },
-        (None, Some(url)) if asked.signature.is_none() => Offered::Url(url),
+        (None, Some(url)) if asked.signature.is_none() => Offered::Source(url),
         (None, Some(_)) => {
             return Err(Error::BadRequest(
                 "a source's signature is the .minisig file beside it: leave out \"signature\""
@@ -185,6 +186,47 @@ async fn install(
     signers(&api, &mut transaction, std::slice::from_mut(&mut installed)).await?;
     transaction.commit().await?;
     Ok((StatusCode::CREATED, Json(installed)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewVersion {
+    /// The fingerprint of another trusted publisher, which the new version may be signed by.
+    #[serde(default)]
+    publisher: Option<String>,
+}
+
+async fn update(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+    Body(asked): Body<NewVersion>,
+) -> Answer {
+    let Path(name) = name?;
+    allowed(roles::install_admin(&caller))?;
+    // No connection is held while the new version is downloaded and checked.
+    let update = api
+        .plugins
+        .fetch_update(&name, asked.publisher.as_deref())
+        .await
+        .map_err(plugin_error)?;
+    let mut transaction = api.begin().await?;
+    plugins::update(
+        &mut transaction,
+        actor(&caller),
+        &name,
+        &update,
+        api.hooks.request_timeout,
+        (api.clock)(),
+    )
+    .await
+    .map_err(plugin_error)?;
+    let mut installed = plugins::show(&mut transaction, &name)
+        .await
+        .map_err(plugin_error)?;
+    signers(&api, &mut transaction, std::slice::from_mut(&mut installed)).await?;
+    transaction.commit().await?;
+    Ok(Json(installed).into_response())
 }
 
 async fn list_publishers(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {

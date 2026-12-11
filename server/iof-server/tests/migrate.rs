@@ -207,6 +207,47 @@ fn reports_a_database_it_cannot_create() {
     );
 }
 
+/// A plugin installed before the limits an admin gave were stored apart keeps, as given,
+/// each limit that is not what it declares.
+#[tokio::test]
+async fn a_limit_of_before_that_is_not_the_declared_one_counts_as_given() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("iof.db");
+    let mut connection = iof_server::database::open(&path).await.unwrap();
+    let mut before = sqlx::migrate!();
+    before.migrations = before
+        .iter()
+        .filter(|migration| migration.version <= 15)
+        .cloned()
+        .collect();
+    before.run(&mut connection).await.unwrap();
+    sqlx::raw_sql(
+        "INSERT INTO plugins (name, component, sha256, description, memory_bytes,
+             call_timeout_ms, declared_memory_bytes, declared_call_timeout_ms, installed_at)
+         VALUES ('memory', x'00', 'a', '{}', 9, 5, 7, 5, 1),
+                ('time', x'00', 'a', '{}', 7, 9, 7, 5, 1);",
+    )
+    .execute(&mut connection)
+    .await
+    .unwrap();
+
+    iof_server::database::migrate(&path).await.unwrap();
+
+    let given: Vec<(String, Option<i64>, Option<i64>)> = sqlx::query_as(
+        "SELECT name, given_memory_bytes, given_call_timeout_ms FROM plugins ORDER BY name",
+    )
+    .fetch_all(&mut connection)
+    .await
+    .unwrap();
+    assert_eq!(
+        given,
+        [
+            ("memory".to_owned(), Some(9), None),
+            ("time".to_owned(), None, Some(9))
+        ]
+    );
+}
+
 /// A group defined by fields before conditions had operators holds the same devices after.
 #[tokio::test]
 async fn a_match_of_before_becomes_conditions_that_each_equal_a_value() {

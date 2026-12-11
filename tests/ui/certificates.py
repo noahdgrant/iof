@@ -1,5 +1,6 @@
 """A certificate authority made for one test, and its certificate for 127.0.0.1, which the
-test's identity provider and iof-server both serve with."""
+test's identity provider and iof-server both serve with. The certificate names GitHub's API
+too, which the test's stand-in for it answers as (source.py)."""
 import datetime
 import ipaddress
 
@@ -43,7 +44,12 @@ def make(directory):
         key.public_key(),
         ca_key,
         [
-            (x509.SubjectAlternativeName([x509.IPAddress(ipaddress.ip_address("127.0.0.1"))]), False),
+            (
+                x509.SubjectAlternativeName(
+                    [x509.IPAddress(ipaddress.ip_address("127.0.0.1")), x509.DNSName("api.github.com")]
+                ),
+                False,
+            ),
             (x509.ExtendedKeyUsage([ExtendedKeyUsageOID.SERVER_AUTH]), False),
         ],
     )

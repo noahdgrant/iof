@@ -195,14 +195,27 @@ jobs:
       # cargo, pip and rustup try a download again as scripts/network-retries.env says.
       - name: Retry downloads
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
-      - name: Build and attach the plugins
+      # The build runs every dependency's build code, so only the step after it gets
+      # the publisher's secret key.
+      - name: Build the plugins
+        env:
+          TAG: ${{ needs.release-please.outputs.tag }}
+        run: scripts/release-plugins.sh "${TAG#v}"
+      - name: Sign and attach the plugins
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ needs.release-please.outputs.tag }}
+          IOF_PUBLISHER_SECRET_KEY: ${{ secrets.IOF_PUBLISHER_SECRET_KEY }}
+          IOF_PUBLISHER_PASSWORD: ${{ secrets.IOF_PUBLISHER_PASSWORD }}
+          IOF_REQUIRE_SIGNATURE: "1"
         run: |
-          file="$(scripts/release-plugins.sh "${TAG#v}")"
-          gh release upload "$TAG" -R "$REPO" --clobber "$file" "$file.sha256"
+          file="$(scripts/release-plugins.sh --sign "${TAG#v}")"
+          files=("$file" "$file.sha256")
+          if [ -e "$file.minisig" ]; then
+            files+=("$file.minisig")
+          fi
+          gh release upload "$TAG" -R "$REPO" --clobber "${files[@]}"
 
   image:
     name: Image
