@@ -11,9 +11,13 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 fail() { echo "test-footprint: $1" >&2; exit 1; }
 
+empty="$(mktemp -d)"
+trap 'rm -rf "$empty"' EXIT
+# Without ZEPHYR_BASE it looks for the workspace scripts/zephyr-workspace.sh makes, here in a
+# folder that has none.
 status=0
-env -u ZEPHYR_BASE scripts/footprint.sh >/dev/null 2>&1 || status=$?
-[ "$status" = 2 ] || fail "with no ZEPHYR_BASE it exited $status, not 2"
+env -u ZEPHYR_BASE XDG_DATA_HOME="$empty" scripts/footprint.sh >/dev/null 2>&1 || status=$?
+[ "$status" = 2 ] || fail "with no ZEPHYR_BASE and no workspace it exited $status, not 2"
 status=0
 scripts/footprint.sh mps2/an385 tests/signing-time/p256m.conf extra >/dev/null 2>&1 || status=$?
 [ "$status" = 2 ] || fail "with three arguments it exited $status, not 2"
@@ -23,8 +27,6 @@ err="$(scripts/footprint.sh mps2/an385 no-such.conf 2>&1 >/dev/null)" || status=
 grep -qF "footprint: no configuration file no-such.conf" <<<"$err" || fail "a missing configuration file was not named: $err"
 
 # A workspace that is not one fails the build, and the script with it.
-empty="$(mktemp -d)"
-trap 'rm -rf "$empty"' EXIT
 status=0
 ZEPHYR_BASE="$empty" scripts/footprint.sh >"$empty/out" 2>"$empty/err" || status=$?
 [ "$status" = 1 ] || fail "with a failing build it exited $status, not 1"

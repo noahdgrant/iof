@@ -4,9 +4,9 @@ Run it alone: `scripts/check.sh zephyr`. [What holds for every part](../../../do
 
 ## Needs
 
-- `ZEPHYR_BASE`, the `zephyr` folder of a Zephyr 4.3 workspace, `ZEPHYR_SDK_INSTALL_DIR` and the workspace's Python environment: [Zephyr workspace](../../../docs/agents/how-to-run.md#zephyr-workspace). Where `~/zephyr-iof/env.sh` exists, sourcing it sets all three.
+- A Zephyr 4.3 workspace and the Zephyr SDK: [Zephyr workspace](../../../docs/agents/how-to-run.md#zephyr-workspace). `scripts/zephyr-workspace.sh` with no folder makes the workspace where the part finds it with no variable set; `ZEPHYR_BASE`, when set, names another.
 - `ninja` and `cmake`.
 - A C compiler that builds 32-bit programs, for `native_sim` (`gcc-multilib` on Debian and Ubuntu).
 - The network, for the FreeRTOS and ThreadX kernels and ST's HAL.
 
-Without `ZEPHYR_BASE` the part passes and checks nothing. It is slow.
+Without a workspace the part passes, checks nothing and says how to make one; in CI it fails. It is slow.

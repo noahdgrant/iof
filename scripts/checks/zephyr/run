@@ -1,16 +1,20 @@
 #!/usr/bin/env bash
 # The Zephyr package, on native_sim, and the agent's flash and RAM on an emulated
-# Cortex-M board. They need a Zephyr workspace (see
-# scripts/zephyr-workspace.sh). CI checks them in its own job, the Zephyr job in
+# Cortex-M board. They need a Zephyr workspace: ZEPHYR_BASE's, or else the one
+# scripts/zephyr-workspace.sh makes when given no folder (use_zephyr_workspace in
+# scripts/checks/lib.sh). CI checks them in its own job, the Zephyr job in
 # .github/workflows/check.yml. Anywhere else in CI, a missing workspace fails.
 set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+use_zephyr_workspace || true
 if [ -n "${ZEPHYR_BASE:-}" ]; then
   scripts/check-zephyr.sh
   # The agent's flash and RAM, which the release workflow publishes (IOF-100).
   scripts/test-footprint.sh
 elif [ -n "${CI:-}" ]; then
-  echo "ZEPHYR_BASE is not set, so CI would not check the Zephyr package (see scripts/checks/zephyr/run)" >&2
+  echo "$(zephyr_workspace_hint), so CI would not check the Zephyr package (see scripts/checks/zephyr/run)" >&2
   exit 1
 else
-  echo "Zephyr package not checked: ZEPHYR_BASE is not set (see scripts/zephyr-workspace.sh)"
+  echo "Zephyr package not checked: $(zephyr_workspace_hint)"
 fi

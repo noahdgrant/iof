@@ -4,8 +4,8 @@
 # interface the firmware developer's skill names. The end-to-end tests' drop loop and side-by-side cases, in
 # scripts/end-to-end-lib.sh, their shards and their cached builds. The release workflow's tag, and the release version every
 # manifest carries. The README's recording and what makes it. The script the ESP-IDF
-# component's publish test packs with. The tests of how a part is declared and of which
-# parts IOF_CHECK_SKIP leaves to CI. .gitignore, which says which untracked files
+# component's publish test packs with. The tests of how a part is declared, of which
+# parts IOF_CHECK_SKIP leaves to CI, and of how the parts find the JDK and Zephyr. .gitignore, which says which untracked files
 # scripts/changed-parts.sh --unlisted reads.
 (^|/)Cargo\.(toml|lock)$
 (^|/)idf_component\.yml$
@@ -42,7 +42,7 @@
 ^scripts/check-earlier-connectors\.sh$
 ^scripts/footprint\.sh$
 ^scripts/pack-esp-idf-component\.sh$
-^scripts/test-check-(parts|skip)\.sh$
+^scripts/test-check-(parts|skip|tools)\.sh$
 ^scripts/test-end-to-end-drops\.sh$
 ^scripts/test-end-to-end-scenarios\.sh$
 ^scripts/test-end-to-end\.sh$

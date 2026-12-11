@@ -14,7 +14,8 @@
 #
 # IOF_E2E_SCENARIO names one to run; unset or empty, all run. The tests that drop messages
 # run their cases side by side (scripts/end-to-end-lib.sh, which also names the settings).
-# They need a Zephyr workspace as the Zephyr package does. CI runs each scenario in a shard
+# They need a Zephyr workspace as the Zephyr package does: ZEPHYR_BASE's, or else the one
+# scripts/zephyr-workspace.sh makes when given no folder. CI runs each scenario in a shard
 # of its own, in .github/workflows/check.yml. Anywhere else in CI, a missing workspace or broker fails. Exits 2 on an unknown scenario.
 set -euo pipefail
 scenario=${IOF_E2E_SCENARIO:-}
@@ -29,6 +30,10 @@ case $scenario in
 esac
 # runs <scenario>: whether to run it.
 runs() { [ -z "$scenario" ] || [ "$scenario" = "$1" ]; }
+
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+use_zephyr_workspace || true
 
 if [ -n "${ZEPHYR_BASE:-}" ]; then
   if [ -z "$scenario" ] || [ ${#versions[@]} -gt 0 ]; then
@@ -53,8 +58,8 @@ if [ -n "${ZEPHYR_BASE:-}" ]; then
     fi
   fi
 elif [ -n "${CI:-}" ]; then
-  echo "ZEPHYR_BASE is not set, so CI would not run the end-to-end test (see scripts/checks/end-to-end/run)" >&2
+  echo "$(zephyr_workspace_hint), so CI would not run the end-to-end test (see scripts/checks/end-to-end/run)" >&2
   exit 1
 else
-  echo "End-to-end test not run: ZEPHYR_BASE is not set (see scripts/zephyr-workspace.sh)"
+  echo "End-to-end test not run: $(zephyr_workspace_hint)"
 fi

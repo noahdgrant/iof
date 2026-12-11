@@ -50,10 +50,12 @@ usage="usage: scripts/test-board-crashes.sh <pi> [retained|flash|freertos|thread
 pi=$1
 shift
 forms=("$@")
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
 [ ${#forms[@]} -gt 0 ] || forms=(retained flash freertos threadx baremetal)
 for form in "${forms[@]}"; do
   case $form in
-    retained | flash) : "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}" ;;
+    retained | flash) use_zephyr_workspace || true; : "${ZEPHYR_BASE:?$(zephyr_workspace_hint)}" ;;
     freertos | threadx | baremetal | rust) ;;
     *) echo "test-board-crashes: unknown form $form" >&2; echo "$usage" >&2; exit 2 ;;
   esac

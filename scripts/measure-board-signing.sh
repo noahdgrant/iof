@@ -19,7 +19,10 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 [ $# -eq 1 ] || { echo "usage: scripts/measure-board-signing.sh <pi>" >&2; exit 2; }
 pi=$1
-: "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
+use_zephyr_workspace || true
+: "${ZEPHYR_BASE:?$(zephyr_workspace_hint)}"
 # shellcheck source=scripts/board-lib.sh
 . scripts/board-lib.sh
 app=tests/signing-time

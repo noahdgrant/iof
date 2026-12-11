@@ -241,8 +241,9 @@ jobs:
           ref: ${{ needs.release-please.outputs.tag }}
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The image has west and Zephyr's Python packages, so the workspace needs no environment.
       - name: Zephyr workspace
-        run: scripts/zephyr-workspace.sh "$RUNNER_TEMP/zephyr-ws"
+        run: scripts/zephyr-workspace.sh --no-venv "$RUNNER_TEMP/zephyr-ws"
       - name: Measure the agent
         id: measure
         run: |

@@ -19,7 +19,10 @@
 # Logs of a failed case are shown.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-: "${ZEPHYR_BASE:?set ZEPHYR_BASE to the zephyr folder of a Zephyr 4.3 workspace}"
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
+use_zephyr_workspace || true
+: "${ZEPHYR_BASE:?$(zephyr_workspace_hint)}"
 # scripts/zephyr-workspace.sh builds BabbleSim beside Zephyr, in tools/bsim.
 export BSIM_OUT_PATH="${BSIM_OUT_PATH:-$ZEPHYR_BASE/../tools/bsim}"
 export BSIM_COMPONENTS_PATH="${BSIM_COMPONENTS_PATH:-$BSIM_OUT_PATH/components}"

@@ -7,16 +7,21 @@
 # partition, which the script works out from the slot and piece sizes, as the store
 # lays them out (agent/core/src/store.h).
 # Each build sets the receive buffer to the slot size, as the larger of the two would
-# go unused. Needs a Zephyr 4.3 workspace: ZEPHYR_BASE names its zephyr folder, and the
-# Zephyr SDK and the workspace's Python packages are installed.
+# go unused. Needs a Zephyr 4.3 workspace, ZEPHYR_BASE's or else the one
+# scripts/zephyr-workspace.sh makes when given no folder, with its Python packages, and the
+# Zephyr SDK.
 #
 # Usage: scripts/footprint.sh [<board> [<configuration file>]]
 # <board> is the emulated mps2/an385 unless given, and needs an overlay in
 # tests/footprint/boards that gives the agent its partition. A configuration file, such
 # as tests/signing-time/p256m.conf, is added to every build.
 set -euo pipefail
-usage="usage: ZEPHYR_BASE=<zephyr folder of a Zephyr 4.3 workspace> scripts/footprint.sh [<board> [<configuration file>]]"
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "$0")/checks/lib.sh"
+use_zephyr_workspace || true
+usage="usage: scripts/footprint.sh [<board> [<configuration file>]], with a Zephyr 4.3 workspace in ZEPHYR_BASE or made by scripts/zephyr-workspace.sh"
 if [ $# -gt 2 ] || [ -z "${ZEPHYR_BASE:-}" ]; then
+  [ -n "${ZEPHYR_BASE:-}" ] || echo "footprint: $(zephyr_workspace_hint)" >&2
   echo "$usage" >&2
   exit 2
 fi

@@ -399,8 +399,9 @@ jobs:
       # The checkout belongs to the runner's user, not the image's.
       - name: Trust the checkout
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The image has west and Zephyr's Python packages, so the workspace needs no environment.
       - name: Zephyr workspace
-        run: scripts/zephyr-workspace.sh "$RUNNER_TEMP/zephyr-ws"
+        run: scripts/zephyr-workspace.sh --no-venv "$RUNNER_TEMP/zephyr-ws"
       # The image registers the SDK under /root, but Actions sets HOME to /github/home,
       # so CMake is told where the SDK that Zephyr names in SDK_VERSION is.
       - name: Check the Zephyr package
@@ -492,9 +493,10 @@ jobs:
         with:
           path: ~/zephyr-ws
           key: zephyr-ws-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/zephyr-workspace.sh') }}
+      # The image has west and Zephyr's Python packages, so the workspace needs no environment.
       - name: Zephyr workspace
         if: steps.workspace-cache.outputs.cache-hit != 'true'
-        run: scripts/zephyr-workspace.sh "$HOME/zephyr-ws"
+        run: scripts/zephyr-workspace.sh --no-venv "$HOME/zephyr-ws"
       # Before any test, so that a failing one does not cost the next run the workspace.
       # The shards that find none all make one, and the first to save it wins.
       - name: Save the Zephyr workspace
