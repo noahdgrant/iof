@@ -1,8 +1,7 @@
 //! The operator API, called the way an operator's script calls it: JSON over HTTP with a
 //! bearer key. Each test builds its own database and clock.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};

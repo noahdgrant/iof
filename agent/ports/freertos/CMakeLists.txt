@@ -42,7 +42,7 @@ set_tests_properties(freertos PROPERTIES TIMEOUT 120)
 set(iof_freertos_syntax ${CMAKE_C_COMPILER} -std=c99 -fsyntax-only -Wall -Wextra -Werror
   -I${CMAKE_CURRENT_SOURCE_DIR}/include -I${CMAKE_CURRENT_SOURCE_DIR}/../chip/include
   -I${CMAKE_CURRENT_SOURCE_DIR}/../../core/include
-  -I${CMAKE_CURRENT_SOURCE_DIR}/../../core/test/firmware -I${kernel}/include -I${posix}
+  -I${CMAKE_CURRENT_SOURCE_DIR}/../../test-support -I${kernel}/include -I${posix}
   -I${CMAKE_CURRENT_SOURCE_DIR}/test -D${IOF_TEST_FLAGS_HEADER})
 set(iof_freertos_all -DIOF_FREERTOS_TASK_STACK_WORDS=8192 -DIOF_FREERTOS_TICK_S=1
   -DIOF_FREERTOS_REPORT_SIZE=256 -DIOF_RECEIVE_BUFFER_SIZE=512)

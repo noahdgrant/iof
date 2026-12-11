@@ -1,7 +1,6 @@
 //! The test plugins, and a server that hosts them.
 
-#[path = "../../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;
@@ -27,9 +26,8 @@ use iof_server::signer::Signer;
 use iof_server::webhooks::Registration;
 use iof_server::{api, database, projects};
 
-#[path = "component.rs"]
-mod build;
 pub use build::component;
+use iof_server_test_support::component as build;
 
 /// The clock's reading when a test begins, in Unix milliseconds.
 pub const NOW: i64 = 1_764_633_600_000;

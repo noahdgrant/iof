@@ -1,8 +1,7 @@
 //! Applying a check-in's report to the device's record: the sequence rules, full reports,
 //! refusals, reverts and retries of "Applying a report" in the server design.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use sqlx::AnyConnection;
 

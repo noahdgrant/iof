@@ -2,8 +2,7 @@
 //! resolved, a set is built and signed only when its content changed or a full report was
 //! requested, and the stored set is returned until the device holds or refuses it.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::os::unix::fs::PermissionsExt;
 

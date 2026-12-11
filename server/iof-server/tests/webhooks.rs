@@ -2,8 +2,7 @@
 //! IOF-220, IOF-240). See `design/webhooks.md`. Receivers listen on a local port, and
 //! the dispatcher reads a clock each test sets.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};

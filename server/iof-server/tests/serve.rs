@@ -11,9 +11,7 @@ use std::sync::Arc;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 
-#[allow(dead_code)]
-#[path = "support/source.rs"]
-mod source;
+use iof_server_test_support::source;
 use source::{Publisher, Source};
 
 const BINARY: &str = env!("CARGO_BIN_EXE_iof-server");

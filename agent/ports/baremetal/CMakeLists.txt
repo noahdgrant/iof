@@ -34,7 +34,7 @@ set(iof_baremetal_syntax ${CMAKE_C_COMPILER} -std=c99 -fsyntax-only -Wall -Wextr
   -I${CMAKE_CURRENT_SOURCE_DIR}/include -I${CMAKE_CURRENT_SOURCE_DIR}/../chip/include
   -I${CMAKE_CURRENT_SOURCE_DIR}/../chip/src
   -I${CMAKE_CURRENT_SOURCE_DIR}/../../core/include
-  -I${CMAKE_CURRENT_SOURCE_DIR}/../../core/test/firmware -D${IOF_TEST_FLAGS_HEADER})
+  -I${CMAKE_CURRENT_SOURCE_DIR}/../../test-support -D${IOF_TEST_FLAGS_HEADER})
 set(iof_baremetal_all -DIOF_BAREMETAL_TICK_S=10 -DIOF_RECEIVE_BUFFER_SIZE=512)
 set(iof_baremetal_source ${CMAKE_CURRENT_SOURCE_DIR}/src/baremetal.c)
 add_test(NAME build_baremetal_settings COMMAND ${iof_baremetal_syntax} ${iof_baremetal_all}

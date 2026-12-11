@@ -9,8 +9,7 @@ use std::process::{Command, Output};
 use iof_protocol::vectors;
 use iof_server::database::{self, Location};
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 fn command(args: &[&str]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_iof-server"))

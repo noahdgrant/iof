@@ -1,8 +1,7 @@
 //! Operator and connector keys: created and shown once, stored as fingerprints, checked
 //! on each request and revoked (IOF-40, IOF-41, IOF-73, IOF-120).
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use sqlx::AnyConnection;
 

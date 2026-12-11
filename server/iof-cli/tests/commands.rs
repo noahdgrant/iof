@@ -2,8 +2,7 @@
 //! environment, against a real operator API on a local port. Each test has its own server
 //! and database.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::process::{Command, Output};
 use std::sync::Arc;
@@ -11,12 +10,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use sqlx::AnyPool;
 
-#[path = "../../iof-server/tests/support/component.rs"]
-mod support;
-use support::component;
-#[allow(dead_code)]
-#[path = "../../iof-server/tests/support/source.rs"]
-mod source;
+use iof_server_test_support::component::component;
+use iof_server_test_support::source;
 
 use iof_server::roles::{Access, Role};
 use iof_server::{api, database, keys};

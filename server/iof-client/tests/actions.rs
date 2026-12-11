@@ -1,8 +1,7 @@
 //! Each action of the operator API, called through the client against a real iof-server
 //! on a local port (IOF-157). Each test has its own server and database.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -19,9 +18,7 @@ use iof_client::{
     PluginHook, Project, Refusal, Retried, Role, RoleDetail, Roles, Rollout, Rollouts, Scope,
     Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
 };
-#[path = "../../iof-server/tests/support/component.rs"]
-mod support;
-use support::component;
+use iof_server_test_support::component::component;
 
 use iof_server::roles;
 use iof_server::{api, database, keys};

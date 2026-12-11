@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["iof-protocol", "iof-mcp", "iof-plugin", "iof-server", "iof-client", "iof-cli"]
+members = ["iof-protocol", "iof-mcp", "iof-plugin", "iof-server", "iof-server-test-support", "iof-client", "iof-cli"]
 
 [workspace.package]
 edition = "2024"

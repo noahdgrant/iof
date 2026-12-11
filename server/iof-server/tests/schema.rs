@@ -6,9 +6,7 @@ use sqlx::AnyConnection;
 
 use iof_server::database::{self, Location};
 
-#[allow(dead_code)]
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 /// A migrated database, opened the way the server opens it.
 async fn migrated() -> (tempfile::TempDir, AnyConnection) {

@@ -15,5 +15,5 @@ cc = "1.13.0"
 
 [dev-dependencies]
 bindgen = { version = "0.73.2", default-features = false, features = ["runtime"] }
-# The agent's test platform, shared with iof-agent's tests, checks real signatures.
-p256 = { version = "0.13.2", default-features = false, features = ["ecdsa"] }
+# The agent's test platform, shared with iof-agent's tests.
+iof-agent-test-support = { path = "../iof-agent-test-support" }

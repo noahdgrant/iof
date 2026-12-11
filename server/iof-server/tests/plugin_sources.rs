@@ -12,9 +12,7 @@ use iof_server::plugins::publishers::Entry;
 use iof_server::plugins::{Configured, Options};
 use serde_json::{Value, json};
 
-#[allow(dead_code)]
-#[path = "support/source.rs"]
-mod source;
+use iof_server_test_support::source;
 #[allow(dead_code)]
 #[path = "support/plugins.rs"]
 mod support;

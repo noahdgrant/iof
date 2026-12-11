@@ -8,9 +8,6 @@
 //!
 //! `IOF_SERVER_BIN_DIR` names the folder holding `iof-server` and `iof`.
 
-#[path = "../../../../agent/rust/iof-agent/tests/support/mod.rs"]
-mod support;
-
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -19,8 +16,8 @@ use std::sync::MutexGuard;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use iof_agent::flags::FAST_BOOT;
+use iof_agent_test_support::{Device, Firmware, serial};
 use serde_json::{Value, json};
-use support::{Device, Firmware, serial};
 
 iof_agent::app!(Firmware);
 

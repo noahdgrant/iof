@@ -4,12 +4,10 @@
 //! built, so `it_runs_in_a_build_with_read_marks_in_flash` runs the other tests of this
 //! file, which are ignored in a plain run, in a build of their own.
 
-mod support;
-
 use iof_agent::flags::FAST_BOOT;
-use support::{Device, serial, vector};
+use iof_agent_test_support::{Device, Firmware, serial, vector};
 
-iof_agent::app!(support::Firmware);
+iof_agent::app!(Firmware);
 
 #[test]
 fn it_runs_in_a_build_with_read_marks_in_flash() {

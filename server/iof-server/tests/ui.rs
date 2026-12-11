@@ -7,14 +7,10 @@
 mod forge;
 #[path = "support/provider.rs"]
 mod provider;
-#[allow(dead_code)]
-#[path = "support/source.rs"]
-mod source;
-#[path = "support/component.rs"]
-mod support;
+use iof_server_test_support::component as support;
+use iof_server_test_support::source;
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::num::NonZeroU64;
 use std::sync::Arc;

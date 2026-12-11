@@ -1619,21 +1619,14 @@ name = "iof-cli"
 version = "0.2.0"
 dependencies = [
  "axum",
- "axum-server",
- "base64 0.22.1",
  "clap",
- "futures-util",
- "hex",
  "iof-client",
  "iof-mcp",
  "iof-server",
- "minisign",
- "rcgen",
+ "iof-server-test-support",
  "rmcp",
- "rustls",
  "serde",
  "serde_json",
- "sha2 0.11.3",
  "sqlx",
  "tempfile",
  "tokio",
@@ -1646,6 +1639,7 @@ dependencies = [
  "axum",
  "base64 0.22.1",
  "iof-server",
+ "iof-server-test-support",
  "percent-encoding",
  "reqwest",
  "serde",
@@ -1692,15 +1686,14 @@ dependencies = [
  "axum-server",
  "base64 0.22.1",
  "clap",
- "futures-util",
  "getrandom 0.4.3",
  "hex",
  "hyper",
  "iof-mcp",
  "iof-protocol",
+ "iof-server-test-support",
  "libsqlite3-sys",
  "minicbor",
- "minisign",
  "minisign-verify",
  "p256",
  "percent-encoding",
@@ -1723,6 +1716,24 @@ dependencies = [
  "wasmtime-wasi",
  "wat",
  "wiremock",
+]
+
+[[package]]
+name = "iof-server-test-support"
+version = "0.2.0"
+dependencies = [
+ "axum",
+ "axum-server",
+ "base64 0.22.1",
+ "futures-util",
+ "hex",
+ "iof-server",
+ "minisign",
+ "rcgen",
+ "rustls",
+ "sha2 0.11.3",
+ "sqlx",
+ "tokio",
 ]
 
 [[package]]

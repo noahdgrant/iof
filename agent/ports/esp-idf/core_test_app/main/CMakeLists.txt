@@ -74,7 +74,7 @@ endif()
 
 idf_component_register(
   SRCS runner.c ${test_sources} ${agent}/ports/linux/src/linux_port.c
-  INCLUDE_DIRS ${core}/test/firmware
+  INCLUDE_DIRS ${agent}/test-support
   PRIV_INCLUDE_DIRS ${CMAKE_CURRENT_BINARY_DIR} ${core}/src ${core}/test
     ${agent}/ports/linux/include ${agent}/ports/posix/include ${agent}/ports/esp-idf/iof/src
   PRIV_REQUIRES iof esp_psram
@@ -83,7 +83,7 @@ idf_component_register(
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
   # Every file that includes iof/iof.h includes the flag header.
   idf_component_get_property(iof_lib iof COMPONENT_LIB)
-  target_include_directories(${iof_lib} PUBLIC ${core}/test/firmware)
+  target_include_directories(${iof_lib} PUBLIC ${agent}/test-support)
   set_source_files_properties(${core}/test/${IOF_CORE_TEST}_test.c PROPERTIES
     COMPILE_DEFINITIONS "main=iof_test_main;fopen=iof_test_fopen")
   # flag_set_support.h's helpers are not all used by every test. A truncated header line

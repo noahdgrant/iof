@@ -3,6 +3,7 @@
 ^agent/(CMakeLists\.txt|(download|zcbor)\.cmake)$
 ^agent/(core|ports/posix)/
 ^agent/ports/linux/
+^agent/test-support/
 ^connectors/(serial|tcp)/
 ^protocol/
 ^samples/linux/

@@ -2,8 +2,7 @@
 //! the server serves, with keys of differing roles and limits (IOF-227 to IOF-229). Each
 //! test has its own server and database.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::collections::{BTreeSet, HashMap};
 use std::os::unix::fs::PermissionsExt;
@@ -27,11 +26,8 @@ use iof_server::{api, database, keys};
 #[allow(dead_code)]
 #[path = "support/forge.rs"]
 mod forge;
-#[allow(dead_code)]
-#[path = "support/source.rs"]
-mod source;
-#[path = "support/component.rs"]
-mod support;
+use iof_server_test_support::component as support;
+use iof_server_test_support::source;
 
 type Client = RunningService<RoleClient, ()>;
 

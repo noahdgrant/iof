@@ -40,7 +40,7 @@ set_tests_properties(threadx PROPERTIES TIMEOUT 120)
 set(iof_threadx_syntax ${CMAKE_C_COMPILER} -std=c99 -D_GNU_SOURCE -fsyntax-only -Wall -Wextra
   -Werror -I${CMAKE_CURRENT_SOURCE_DIR}/include -I${CMAKE_CURRENT_SOURCE_DIR}/../chip/include
   -I${CMAKE_CURRENT_SOURCE_DIR}/../../core/include
-  -I${CMAKE_CURRENT_SOURCE_DIR}/../../core/test/firmware -isystem ${kernel}/common/inc
+  -I${CMAKE_CURRENT_SOURCE_DIR}/../../test-support -isystem ${kernel}/common/inc
   -isystem ${linux}/inc -D${IOF_TEST_FLAGS_HEADER})
 set(iof_threadx_all -DIOF_THREADX_THREAD_STACK_BYTES=16384 -DIOF_THREADX_TICK_S=1
   -DIOF_THREADX_REPORT_SIZE=256 -DIOF_RECEIVE_BUFFER_SIZE=512)

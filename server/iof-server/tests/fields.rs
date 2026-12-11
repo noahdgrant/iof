@@ -2,8 +2,7 @@
 //! IOF-237, IOF-238, IOF-240): through the operator API, and in the flag sets a check-in
 //! builds. See `design/fields.md`.
 
-#[path = "../../test-support/database.rs"]
-mod test_database;
+use iof_server_test_support::database as test_database;
 
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Arc;

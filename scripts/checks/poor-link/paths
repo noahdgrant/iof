@@ -1,5 +1,6 @@
 # What the tests are built from and what they run against.
-^agent/(core|rust)/
+^agent/core/
+^agent/rust/iof-agent(-sys|-test-support)?/
 ^agent/zcbor\.cmake$
 ^protocol/
 ^server/

@@ -1,12 +1,10 @@
-//! The agent through the safe API, on a platform filled in in Rust (tests/support):
+//! The agent through the safe API, on a platform filled in in Rust (iof-agent-test-support):
 //! flag sets, crashes, power cuts, lost contact, verdicts and reports. The flags are
 //! the workspace's .cargo/config.toml's: fast-boot, live, and new-radio, restart.
 
-mod support;
-
 use iof_agent::flags::{FAST_BOOT, NEW_RADIO};
 use iof_agent::{Error, Reason, Refusal, Report};
-use support::{Device, Event, Firmware, events, serial, vector};
+use iof_agent_test_support::{Device, Event, Firmware, events, serial, vector};
 
 iof_agent::app!(Firmware);
 
