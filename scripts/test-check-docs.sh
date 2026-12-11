@@ -170,6 +170,23 @@ platforms '| Linux | [Guide](requirements/iof.md) and [sample](samples/linux/ser
 check 'a sample linked by its README, beside a guide' pass 'documents agree'
 
 repo
+printf 'x\n' >"$work/repo/samples/linux/serial/CMakeLists.txt"
+check 'a sample with no README' fail 'samples/linux/serial: a sample with no README.md'
+
+repo
+mkdir -p "$work/repo/samples/quickstart" "$work/repo/samples/linux/serial/src"
+printf 'x\n' >"$work/repo/samples/linux/serial/README.md"
+printf 'x\n' >"$work/repo/samples/linux/serial/src/main.c"
+printf 'x\n' >"$work/repo/samples/quickstart/start.sh"
+check 'a sample directly under samples/ with no README' fail 'samples/quickstart: a sample with no README.md'
+
+repo
+mkdir -p "$work/repo/samples/linux/serial/src"
+printf 'x\n' >"$work/repo/samples/linux/serial/README.md"
+printf 'x\n' >"$work/repo/samples/linux/serial/src/main.c"
+check 'a folder inside a sample is not a sample' pass 'documents agree'
+
+repo
 platforms
 check 'a platform table with no rows' fail 'README.md: no platform table'
 
