@@ -71,6 +71,8 @@ fn inside<T>(limits: &[T], value: Option<&str>, matches: impl Fn(&T, &str) -> bo
 pub struct Inputs {
     /// The device's firmware declares the flag.
     pub declared: bool,
+    /// The flag is retired, which nothing turns on again (IOF-265).
+    pub retired: bool,
     pub killed: bool,
     /// The hardware revisions the flag is limited to. Empty is no hardware limit.
     pub hardware_limits: Vec<String>,
@@ -93,6 +95,8 @@ pub struct Inputs {
 pub enum Resolution {
     /// The firmware doesn't declare the flag: left out of the set (IOF-13, IOF-14).
     Unsupported,
+    /// Off and left out, as a deleted flag is: the flag is retired.
+    Retired,
     /// Off, and listed in the set as killed.
     Killed,
     /// Off and left out: the device's hardware revision is outside the flag's limits.
@@ -126,6 +130,9 @@ impl Resolution {
 pub fn resolve(inputs: &Inputs) -> Resolution {
     if !inputs.declared {
         return Resolution::Unsupported;
+    }
+    if inputs.retired {
+        return Resolution::Retired;
     }
     if inputs.killed {
         return Resolution::Killed;

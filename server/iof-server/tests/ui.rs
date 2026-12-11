@@ -1818,6 +1818,17 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
             ),
         ),
         (
+            "PUT /v1/flags/{name}/state",
+            to(
+                "/ui/flags",
+                RADIO,
+                &[("change", "state")],
+                &[("state", "deprecated")],
+                "set_state",
+                json!({"flag": "new-radio", "state": "deprecated"}),
+            ),
+        ),
+        (
             "PUT /v1/flags/{name}/limits",
             to(
                 "/ui/flags",
@@ -3049,6 +3060,22 @@ async fn a_person_limited_to_groups_cannot_open_a_device_outside_them() {
         "{}",
         outside.body
     );
+}
+
+#[tokio::test]
+async fn the_stale_page_s_form_stays_in_the_project_it_reports_on() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.lab().await;
+    let (ann, cookie) = ui.signed_in("Ann", "iof-ops").await;
+    ui.give("lab", ann, Role::Viewer).await;
+
+    let lab = ui.get("/ui/stale?project=lab", &[&cookie]).await;
+    let default = ui.get("/ui/stale", &[&cookie]).await;
+
+    let hidden = "<input type=\"hidden\" name=\"project\" value=\"lab\">";
+    assert!(lab.body.contains(hidden), "{}", lab.body);
+    assert!(!default.body.contains("name=\"project\" value="));
 }
 
 // Projects: IOF-193, IOF-194, IOF-239. See "In the web UI" in design/projects.md.
@@ -4578,4 +4605,96 @@ async fn a_change_by_a_person_in_the_web_ui_pauses_a_schedule_until_a_resume() {
             .contains("Ada changed the flag"),
         "{after}"
     );
+}
+
+// Lifecycle states and the stale report: IOF-264 to IOF-267, IOF-295.
+
+#[tokio::test]
+async fn a_flag_is_moved_and_retired_from_the_flags_page_once_confirmed() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+    let csrf = ui.csrf(&cookie).await;
+    let post = async |change: &str| {
+        ui.browse(
+            Method::POST,
+            "/ui/flags/new-radio/change",
+            &[&cookie],
+            Some(&format!("csrf={csrf}&{change}")),
+        )
+        .await
+    };
+
+    let review = post("change=state&state=made_default").await;
+    assert!(
+        review
+            .body
+            .contains("Move new-radio to made default. No device runs anything different."),
+        "{}",
+        review.body
+    );
+    assert_eq!(ui.flag("new-radio").await["state"], "active");
+    post("change=state&state=made_default&confirmed=yes").await;
+    assert_eq!(ui.flag("new-radio").await["state"], "made_default");
+    let page = ui.get("/ui/flags", &[&cookie]).await;
+    assert!(page.body.contains("made default</span>"), "{}", page.body);
+
+    // Both devices declare it, so it takes force.
+    let refused = post("change=retire&confirmed=yes").await;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert!(
+        refused.body.contains("2 devices still report declaring"),
+        "{}",
+        refused.body
+    );
+    let review = post("change=retire&force=on").await;
+    assert!(
+        review.body.contains(
+            "Retire new-radio for good: it is off on every device and its name is never used \
+             again. Devices that still declare it turn it off."
+        ),
+        "{}",
+        review.body
+    );
+    post("change=retire&force=on&confirmed=yes").await;
+    assert_eq!(ui.flag("new-radio").await["state"], "retired");
+
+    // Only dark-mode still offers a change of state or a setting.
+    let page = ui.get("/ui/flags", &[&cookie]).await;
+    assert_eq!(
+        page.body.matches("aria-label=\"Lifecycle state\"").count(),
+        1
+    );
+    assert_eq!(page.body.matches("aria-label=\"Setting\"").count(), 1);
+}
+
+#[tokio::test]
+async fn the_stale_page_reports_by_the_definition_typed_into_it() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+
+    let plain = ui.get("/ui/stale", &[&cookie]).await;
+    // Every box the form posts, the empty ones included.
+    let defined = ui
+        .get(
+            "/ui/stale?active_days=0&made_default_days=&on_at_least=&not_declared_from=",
+            &[&cookie],
+        )
+        .await;
+    let bad = ui.get("/ui/stale?on_at_least=200", &[&cookie]).await;
+
+    assert!(plain.body.contains("0% (0 of 2)"), "{}", plain.body);
+    assert!(plain.body.contains("1.2.0 (2)"));
+    assert!(!plain.body.contains("badge warn"));
+    assert_eq!(
+        defined
+            .body
+            .matches("<span class=\"badge warn\">days active</span>")
+            .count(),
+        2,
+        "{}",
+        defined.body
+    );
+    assert_eq!(bad.status, StatusCode::BAD_REQUEST);
 }

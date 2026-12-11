@@ -79,7 +79,8 @@ The discovery document and the keys are read at each sign-in, retried after a dr
 
 | Page | Shows | Changes it makes | Reads |
 |---|---|---|---|
-| `/ui/flags` | Each flag: description, kill, all-devices, group and device settings, limits and owners | Create a flag; set it for all devices, a group or a device, or to a [percentage](percentage.md) of all devices or a group; kill it and lift the kill; retry it on one device or on every device that reverted it; set its limits; delete it; add and remove owners | `GET /v1/flags` |
+| `/ui/flags` | Each flag: description, lifecycle state, kill, all-devices, group and device settings, limits and owners | Create a flag; set it for all devices, a group or a device, or to a [percentage](percentage.md) of all devices or a group; kill it and lift the kill; retry it on one device or on every device that reverted it; set its limits; delete it; add and remove owners; move it between [lifecycle states](lifecycle.md) and retire it | `GET /v1/flags` |
+| `/ui/stale` | Each flag measured against what the person types in as [stale](lifecycle.md#stale-report) | | `GET /v1/stale-flags` |
 | `/ui/groups` | Each group, its device count and devices | Make a group; set its devices | `GET /v1/groups` |
 | `/ui/devices` | Each device: firmware, hardware, last check-in, held set, refusal, flags on, flags reverted and why, pending changes and those waiting for a restart | Remove a device by its ID | `GET /v1/devices` |
 | `/ui/devices/{id}` | One device: also its first check-in, protocol version, key IDs, whether a full report is asked for, the flags it declares that IoF lacks, and how each flag resolves for it | Ask for a full report; remove the device | `GET /v1/devices/{id}` |
@@ -124,7 +125,7 @@ A flag's state (on, trial, confirmed, reverted, killed, off) and a device's heal
 
 A form posts the change. The server answers with a page that says what it does; only a second post with `confirmed=yes` makes the API call. Nothing is changed by a GET. A confirmation outside the default project names the project.
 
-A change to a flag that exists (`on`, `off`, `unset`, `kill`, `lift`, `limits`, `retry` or `delete`) posts to `/ui/flags/{name}/change`, and its confirmation also says how many devices it reaches: every device that has checked in for an all-devices setting, a kill, a lift, limits or a delete; the group's devices for a group; one for a device; those that reverted the flag for a retry on all of them. Without `devices.read` it names the reach and gives no count. Every other change posts to `/ui/change` with its `action`.
+A change to a flag that exists (`on`, `off`, `unset`, `kill`, `lift`, `limits`, `retry`, `delete`, `state` or `retire`) posts to `/ui/flags/{name}/change`, and its confirmation also says how many devices it reaches: every device that has checked in for an all-devices setting, a kill, a lift, limits or a delete; the group's devices for a group; one for a device; those that reverted the flag for a retry on all of them. Without `devices.read` it names the reach and gives no count. Every other change posts to `/ui/change` with its `action`.
 
 A form that replaces a list or a set of values (limits, a group's devices, a role's permissions, a team's members, access) starts with what is there, so changing one part keeps the rest. Lists are one value a line, and a firmware range is `min..max` with either end left out.
 

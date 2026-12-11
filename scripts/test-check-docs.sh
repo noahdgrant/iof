@@ -194,6 +194,39 @@ repo
 printf '# R\n\n[Requirements](requirements/iof.md)\n' >"$work/repo/README.md"
 check 'no platform table' fail 'README.md: no platform table'
 
+# api: gives the repository an operator API with two routes and a webhook event list, and
+# designs whose tables hold them all.
+api() {
+  mkdir -p "$work/repo/server/iof-server/src"
+  printf '{"paths": {"/v1/flags": {}, "/v1/flags/{name}": {}}}\n' \
+    >"$work/repo/server/iof-server/openapi.json"
+  printf 'pub const EVENT_TYPES: [&str; 2] = [\n    "flag.created",\n    "plugin",\n];\n' \
+    >"$work/repo/server/iof-server/src/webhooks.rs"
+  printf '# S\n\n| `GET /v1/flags` |\n' >"$work/repo/design/server.md"
+  printf '# R\n\n| `DELETE /v1/flags/{name}` |\n' >"$work/repo/design/roles.md"
+  printf '# W\n\n| `flag.created` | x |\n| `plugin.<name>` | x |\n' >"$work/repo/design/webhooks.md"
+}
+
+repo
+api
+check 'every route and event in a design table' pass 'documents agree'
+
+repo
+api
+# A longer route and a mention outside a table are not the route.
+printf '# S\n\n`GET /v1/flags`\n\n| `GET /v1/flags/{name}/state` |\n' >"$work/repo/design/server.md"
+check 'a route in no design table' fail 'no table of design/server.md or design/roles.md has the route /v1/flags'
+
+repo
+api
+sed -i '/flag.created/d' "$work/repo/design/webhooks.md"
+check 'a webhook event with no row' fail 'design/webhooks.md: no row for the event flag.created'
+
+repo
+api
+printf '// moved\n' >"$work/repo/server/iof-server/src/webhooks.rs"
+check 'no event list to compare' fail 'no EVENT_TYPES to compare design/webhooks.md with'
+
 unset IOF_DOCS_BASE
 python3 scripts/check-docs.py >"$work/out" 2>&1 || { echo 'the repository:'; cat "$work/out"; failures=$((failures + 1)); }
 

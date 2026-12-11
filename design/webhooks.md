@@ -75,12 +75,13 @@ Without the table, registering or changing an endpoint is refused with 409. Endp
 | `flag.retried` | A flag is retried | `flag`, `device`, `retried` |
 | `flag.killed` | A flag is killed | `flag` |
 | `flag.kill_lifted` | A kill is lifted | `flag`, `settings_kept`, `settings_cleared` |
+| `flag.state_set` | A flag moves to another [lifecycle state](lifecycle.md) | `flag`, `state`, `from`, and on retiring `forced` and `devices` |
 | `device.flag_confirmed` | A report first shows a flag confirmed | `device`, `flag` |
 | `device.flag_reverted` | A report first shows a revert | `device`, `flag`, `reason`, `revert_number` |
 | `device.set_refused` | A report first refuses the device's set for a reason | `device`, `set`, `reason` |
 | `plugin.<name>` | A plugin says so, such as a schedule's step or pause | The plugin's own |
 
-An endpoint chooses types from this list, and `plugin` for every `plugin.<name>`. The events of an operator's change also carry `by` and `by_kind`, as the change log has them. The first seven are made where the change log entry is written, so a change made through the API, `iof`, the web UI or anything later makes its event. A device repeats what it holds in later reports; only the first report of a new state makes an event.
+An endpoint chooses types from this list, and `plugin` for every `plugin.<name>`. The events of an operator's change also carry `by` and `by_kind`, as the change log has them. The `flag.` events are made where the change log entry is written, so a change made through the API, `iof`, the web UI or anything later makes its event. A device repeats what it holds in later reports; only the first report of a new state makes an event.
 
 ### A delivery
 

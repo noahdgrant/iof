@@ -155,7 +155,8 @@ Install it, then grant it a role that may set the flags it will change, the even
 iof plugin install iof-plugin-rollout-schedules.wasm
 iof plugin grant rollout-schedules --in-project default --role operator \
     --event flag.setting_set --event flag.limits_set --event flag.killed \
-    --event flag.kill_lifted --event flag.deleted --storage-bytes <bytes> --clock
+    --event flag.kill_lifted --event flag.deleted --event flag.state_set \
+    --storage-bytes <bytes> --clock
 iof plugin enable rollout-schedules
 ```
 

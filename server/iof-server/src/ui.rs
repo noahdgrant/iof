@@ -8,7 +8,7 @@
 //! to a flag with the number of devices it reaches, and made only when it is confirmed.
 //! The pages for the groups and devices are in `fleet`, those for roles, teams, owners and
 //! access in `access`, those for webhooks in `webhooks`, that for decision hooks in `hooks`,
-//! and the forms and what they post in `forms`.
+//! the stale flags report in `stale`, and the forms and what they post in `forms`.
 //!
 //! Forms carry a token derived from the session, and the session cookie is `SameSite=Lax`,
 //! so another site cannot make a change in a signed-in person's name.
@@ -53,6 +53,7 @@ mod hooks;
 mod install;
 mod plugins;
 mod schedules;
+mod stale;
 mod webhooks;
 
 /// The cookie that holds a person's session token.
@@ -209,6 +210,7 @@ pub fn router(
         .route("/ui/theme", post(set_theme))
         .route("/ui/flags", get(flags_page))
         .route("/ui/flags/{name}/change", post(change))
+        .route("/ui/stale", get(stale::stale_page))
         .route("/ui/groups", get(fleet::groups_page))
         .route("/ui/devices", get(fleet::devices_page))
         .route("/ui/devices/{id}", get(fleet::device_page))
@@ -351,7 +353,7 @@ fn badge(kind: &str, text: &str) -> String {
 fn state_badge(state: &str) -> String {
     let kind = match state {
         "on" | "confirmed" => "good",
-        "on_trial" | "pending" => "warn",
+        "on_trial" | "pending" | "made_default" | "deprecated" => "warn",
         "killed" | "reverted" | "refused" => "crit",
         _ => "neutral",
     };
@@ -363,7 +365,7 @@ fn state_badge(state: &str) -> String {
 fn button(label: &str) -> String {
     let kind = if ["Review", "Confirm"].contains(&label) {
         " class=\"primary\""
-    } else if ["Delete", "Kill", "Remove", "Revoke", "Stop"]
+    } else if ["Delete", "Kill", "Remove", "Retire", "Revoke", "Stop"]
         .iter()
         .any(|word| label.starts_with(word))
     {
@@ -396,6 +398,11 @@ fn rail(session: &Session) -> String {
         .is_ok();
     let mut links: Vec<String> = [
         ("/ui/flags", "Flags", true),
+        (
+            "/ui/stale",
+            "Stale flags",
+            roles::has(caller, Permission::DevicesRead),
+        ),
         ("/ui/devices", "Devices", true),
         ("/ui/groups", "Groups", true),
         ("/ui/fields", "Fields", true),
@@ -1144,7 +1151,10 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
             ),
             None => "no".to_owned(),
         };
-        let changes = !caller.own_flags || flag["owned"] == true;
+        let owns = !caller.own_flags || flag["owned"] == true;
+        // Nothing changes a retired flag but who owns it and its fields.
+        let state = flag["state"].as_str().unwrap_or_default();
+        let changes = owns && state != "retired";
         let action = session.href(&format!("/ui/flags/{}/change", segment(name)));
         let mut form = String::new();
         if changes && sets {
@@ -1196,7 +1206,7 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
                 posting("limits", &limit_boxes(&flag["limits"]), "Review")
             ));
         }
-        if changes && describes {
+        if owns && describes {
             let values = fields::boxed("fields", &flag["fields"]);
             form.push_str(&format!(
                 "<details><summary>Fields</summary>{}</details>",
@@ -1210,12 +1220,32 @@ async fn flags_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Respo
             ));
         }
         if changes && deletes {
+            let moves = posting(
+                "state",
+                "<select name=\"state\" aria-label=\"Lifecycle state\">\
+                 <option value=\"active\">active</option>\
+                 <option value=\"made_default\">made default</option>\
+                 <option value=\"deprecated\">deprecated</option></select>",
+                "Change state",
+            );
+            let retires = posting(
+                "retire",
+                &forms::checkbox("force", "on", "even if devices still declare it", false),
+                "Retire",
+            );
+            form.push_str(&format!(
+                "<details><summary>Lifecycle</summary>{moves}{retires}</details>"
+            ));
             form.push_str(&posting("delete", "", "Delete"));
         }
         let carried = fields::under(&flag["fields"]);
-        let owned_by = access::owners(&session, name, &flag["owners"], changes && owners);
+        let stage = match state {
+            "active" => String::new(),
+            state => format!(" {}", state_badge(state)),
+        };
+        let owned_by = access::owners(&session, name, &flag["owners"], owns && owners);
         rows.push_str(&format!(
-            "<tr><td><strong>{}</strong><br><small>{}</small>{carried}</td><td>{killed}</td>\
+            "<tr><td><strong>{}</strong>{stage}<br><small>{}</small>{carried}</td><td>{killed}</td>\
              <td>{}</td><td>{}</td><td>{}</td><td>{}</td><td>{owned_by}</td><td>{form}</td></tr>",
             escape(name),
             escape(flag["description"].as_str().unwrap_or_default()),
@@ -1294,8 +1324,15 @@ async fn change_log_page(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> 
 struct Change {
     #[serde(default)]
     csrf: String,
-    /// `on`, `off`, `unset`, `percentage`, `kill`, `lift`, `limits`, `retry` or `delete`.
+    /// `on`, `off`, `unset`, `percentage`, `kill`, `lift`, `limits`, `retry`, `state`,
+    /// `retire` or `delete`.
     change: String,
+    /// For `state`: the state to move to.
+    #[serde(default)]
+    state: String,
+    /// For `retire`: `on` to retire a flag that devices still declare.
+    #[serde(default)]
+    force: String,
     /// For a percentage: the share of the target's devices.
     #[serde(default)]
     percentage: String,
@@ -1381,6 +1418,42 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
             reach: Reach::AllDevices,
             share: None,
         }),
+        "state" => {
+            let state = match change.state.as_str() {
+                state @ ("active" | "made_default" | "deprecated") => state,
+                _ => return Err("choose active, made default or deprecated".to_owned()),
+            };
+            Ok(Planned {
+                method: Method::PUT,
+                path: format!("{base}/state"),
+                body: Some(json!({"state": state})),
+                words: format!(
+                    "Move {shown} to {}. No device runs anything different.",
+                    state.replace('_', " ")
+                ),
+                reach: Reach::AllDevices,
+                share: None,
+            })
+        }
+        "retire" => {
+            let force = change.force == "on";
+            let declared = if force {
+                " Devices that still declare it turn it off."
+            } else {
+                " It is refused while any device still declares it."
+            };
+            Ok(Planned {
+                method: Method::PUT,
+                path: format!("{base}/state"),
+                body: Some(json!({"state": "retired", "force": force})),
+                words: format!(
+                    "Retire {shown} for good: it is off on every device and its name is never \
+                     used again.{declared}"
+                ),
+                reach: Reach::AllDevices,
+                share: None,
+            })
+        }
         "limits" => {
             let body = new_limits(change)?;
             let listed = limits(&body).replace("<br>", "; ");
@@ -1592,13 +1665,15 @@ async fn change(
     };
     let body = format!(
         "<div class=\"dialog\">{}<p>{}</p><p class=\"reach\">{reach}</p>\
-         <form method=\"post\" action=\"{}\">{}{}{}{}{}{}{}{}{}\
+         <form method=\"post\" action=\"{}\">{}{}{}{}{}{}{}{}{}{}{}\
          {} <a href=\"{}\">Cancel</a></form></div>",
         in_words(&session),
         planned.words,
         session.href(&format!("/ui/flags/{}/change", segment(&flag))),
         session.csrf_field(),
         hidden("change", &change.change),
+        hidden("state", &change.state),
+        hidden("force", &change.force),
         hidden("percentage", &change.percentage),
         hidden("scope", &change.scope),
         hidden("target", &change.target),

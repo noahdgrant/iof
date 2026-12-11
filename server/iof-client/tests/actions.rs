@@ -12,12 +12,12 @@ use serde_json::{Value, json};
 use sqlx::AnyPool;
 
 use iof_client::{
-    Access, ChangeLog, Client, Condition, CreatedKey, DecisionHook, Delivery, Device, DeviceFlag,
-    Devices, Entry, Error, Field, FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagDetail,
-    Flags, Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits, ListedLimits, Member,
-    OnNoAnswer, Owner, Party, PartyKind, People, Person, PluginGrant, PluginHook, Project, Refusal,
-    Retried, Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, Team, TeamLink,
-    Teams, Webhook,
+    Access, ChangeLog, Client, Condition, CreatedKey, DecisionHook, DeclaringVersion, Delivery,
+    Device, DeviceFlag, Devices, Entry, Error, Field, FieldDefinitions, FieldTarget, FirmwareLimit,
+    Flag, FlagDetail, FlagState, Flags, Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits,
+    ListedLimits, Member, OnNoAnswer, Owner, Party, PartyKind, People, Person, PluginGrant,
+    PluginHook, Project, Refusal, Retried, Role, RoleDetail, Roles, Rollout, Rollouts, Scope,
+    Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
 };
 #[path = "../../iof-server/tests/support/component.rs"]
 mod support;
@@ -402,6 +402,156 @@ async fn set_flag_sets_a_percentage_and_flags_counts_the_devices_in() {
         Error::BadRequest(
             "a percentage is for all devices or a group, not for one device".to_owned()
         )
+    );
+}
+
+#[tokio::test]
+async fn move_and_retire_a_flag() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+
+    let moved = server
+        .client
+        .set_flag_state("dark-mode", FlagState::MadeDefault, false)
+        .await;
+    assert_eq!(moved, Ok(()));
+    assert_eq!(
+        server.last().await,
+        log(
+            "set_state",
+            json!({"flag": "dark-mode", "state": "made_default", "from": "active"})
+        )
+    );
+    let flags = server.client.flags().await.unwrap().flags;
+    assert_eq!(flags[0].state, FlagState::MadeDefault);
+
+    server
+        .client
+        .set_flag_state("dark-mode", FlagState::Retired, true)
+        .await
+        .unwrap();
+    let again = server
+        .client
+        .set_flag_state("dark-mode", FlagState::Active, false)
+        .await;
+    assert!(matches!(again, Err(Error::Conflict(_))), "{again:?}");
+}
+
+/// Each criterion has a value of its own, and the flag it is for meets it by exactly that:
+/// the ages are the thresholds, and three of four and one of four devices are on. A
+/// criterion dropped, or two swapped, changes what is stale.
+#[tokio::test]
+async fn stale_flags_sends_each_criterion() {
+    let server = Server::start().await;
+    for name in ["on-most", "on-few", "made", "old", "gone"] {
+        server.client.create_flag(name, "").await.unwrap();
+    }
+    for (name, state) in [
+        ("made", FlagState::MadeDefault),
+        ("old", FlagState::Deprecated),
+        ("gone", FlagState::Retired),
+    ] {
+        server
+            .client
+            .set_flag_state(name, state, false)
+            .await
+            .unwrap();
+    }
+    for (name, days) in [
+        ("on-most", 4),
+        ("on-few", 4),
+        ("made", 3),
+        ("old", 2),
+        ("gone", 1),
+    ] {
+        sqlx::query("UPDATE flags SET state_since = $1 WHERE name = $2")
+            .bind(NOW - days * 24 * 60 * 60 * 1000_i64)
+            .bind(name)
+            .execute(&server.pool)
+            .await
+            .unwrap();
+    }
+    for device in 1..=4 {
+        sqlx::query(
+            "INSERT INTO devices (id, first_check_in, last_check_in, firmware_version,
+                 declared_flags)
+             VALUES ($1, 0, 0, '1.0.0', '[[\"on-most\", false], [\"on-few\", false]]')",
+        )
+        .bind(format!("d{device}"))
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    }
+    for (device, flag) in [
+        ("d1", "on-most"),
+        ("d2", "on-most"),
+        ("d3", "on-most"),
+        ("d1", "on-few"),
+    ] {
+        sqlx::query(
+            "INSERT INTO device_flags (device_id, flag, state) VALUES ($1, $2, 'confirmed')",
+        )
+        .bind(device)
+        .bind(flag)
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    }
+
+    let none = server
+        .client
+        .stale_flags(&StaleCriteria::default())
+        .await
+        .unwrap();
+    let all = server
+        .client
+        .stale_flags(&StaleCriteria {
+            active_days: Some(4),
+            made_default_days: Some(3),
+            deprecated_days: Some(2),
+            retired_days: Some(1),
+            on_at_least: Some(75),
+            on_at_most: Some(25),
+            not_declared_from: Some("2.0.0".to_owned()),
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(
+        none.flags[4],
+        StaleFlag {
+            name: "on-most".to_owned(),
+            state: FlagState::Active,
+            state_since: NOW - 4 * 24 * 60 * 60 * 1000,
+            age_days: 4,
+            devices: 4,
+            declaring: 4,
+            on: 3,
+            on_percent: Some(75),
+            versions: vec![DeclaringVersion {
+                firmware_version: Some("1.0.0".to_owned()),
+                devices: 4,
+            }],
+            stale: vec![],
+        }
+    );
+    let met: BTreeMap<&str, Vec<&str>> = all
+        .flags
+        .iter()
+        .map(|flag| {
+            let met = flag.stale.iter().map(String::as_str).collect();
+            (flag.name.as_str(), met)
+        })
+        .collect();
+    assert_eq!(
+        met,
+        BTreeMap::from([
+            ("gone", vec!["age"]),
+            ("made", vec!["age", "not_declared_from"]),
+            ("old", vec!["age", "not_declared_from"]),
+            ("on-few", vec!["age", "on_at_most", "not_declared_from"]),
+            ("on-most", vec!["age", "on_at_least", "not_declared_from"]),
+        ])
     );
 }
 
@@ -823,6 +973,8 @@ async fn flags_and_groups_list_what_the_server_holds() {
                 name: "dark-mode".to_owned(),
                 description: "Darker".to_owned(),
                 created_at: NOW,
+                state: FlagState::Active,
+                state_since: NOW,
                 killed: None,
                 limits: ListedLimits {
                     firmware: vec![],

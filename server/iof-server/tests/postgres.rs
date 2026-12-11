@@ -1594,7 +1594,12 @@ async fn an_upgrade_is_refused_while_a_copy_serves() {
     let config = install.plain_config();
     let server = Server::start(&config);
     // As if the database were behind this program by one migration.
-    execute(&install.database, "UPDATE _sqlx_migrations SET version = 0").await;
+    execute(
+        &install.database,
+        "DELETE FROM _sqlx_migrations
+         WHERE version = (SELECT max(version) FROM _sqlx_migrations)",
+    )
+    .await;
 
     let output = command(&["migrate", text(&config)]);
 

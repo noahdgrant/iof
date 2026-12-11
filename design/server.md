@@ -93,13 +93,14 @@ For one device and one flag, the first matching step decides:
 | Step | Rule | Result |
 |---|---|---|
 | 1 | The flag isn't declared by the device's firmware | Unsupported, left out (IOF-13, IOF-14) |
-| 2 | The flag is killed | Off, listed as killed |
-| 3 | The device's hardware revision isn't in the flag's limits | Off, left out |
-| 4 | IoF knows the device reverted the flag, and no retry exists | Off, left out |
-| 5 | The device has its own setting | That setting (IOF-9) |
-| 6 | Any group of the device, listed or defined by fields, sets it off | Off. Otherwise any group sets it on: on (IOF-10, IOF-11) |
-| 7 | The all-devices setting | That setting |
-| 8 | Nothing | Off |
+| 2 | The flag is [retired](lifecycle.md#retiring) | Off, left out (IOF-265) |
+| 3 | The flag is killed | Off, listed as killed |
+| 4 | The device's hardware revision isn't in the flag's limits | Off, left out |
+| 5 | IoF knows the device reverted the flag, and no retry exists | Off, left out |
+| 6 | The device has its own setting | That setting (IOF-9) |
+| 7 | Any group of the device, listed or defined by fields, sets it off | Off. Otherwise any group sets it on: on (IOF-10, IOF-11) |
+| 8 | The all-devices setting | That setting |
+| 9 | Nothing | Off |
 
 A setting is on, off or unset, or for all devices and a group a percentage, which comes to on or off for each device before these steps run (IOF-57; see the [percentage rollout design](percentage.md)). A flag that comes out on is listed in the set with its firmware version limits, and the device enforces them, including after an offline firmware change (IOF-80). If the device's version is outside them, the flag stays off whatever its own setting says (IOF-78, IOF-79), and IoF shows that to operators (IOF-81). The result is the **desired content**: flags listed on, with limits and any retry, plus killed names.
 
@@ -117,7 +118,7 @@ Sets are built only when a device checks in, never in bulk. A kill therefore cos
 
 **Choosing the key** follows the [protocol design](protocol.md) and IOF-135: the newest key ID that the signer offers and the device has reported holding.
 
-**Applying a report:** a changes-only report older than the last one recorded is ignored. A sequence gap, or a check-in from a device with no record, makes IoF ask for a full report. A full report replaces the device's record. Reported states update the device's flag rows. A reverted state creates a revert record, which resolution step 4 reads. A retry ends when the device reports that flag in any state other than reverted for that revert number.
+**Applying a report:** a changes-only report older than the last one recorded is ignored. A sequence gap, or a check-in from a device with no record, makes IoF ask for a full report. A full report replaces the device's record. Reported states update the device's flag rows. A reverted state creates a revert record, which resolution step 5 reads. A retry ends when the device reports that flag in any state other than reverted for that revert number.
 
 ### Webhooks
 
@@ -137,7 +138,9 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 
 | Route | Does | Requirement |
 |---|---|---|
-| `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create, delete a flag. A name the project uses is refused | IOF-1, IOF-94, IOF-188 |
+| `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create, delete a flag. A name the project uses is refused, a [retired](lifecycle.md#retiring) flag's included | IOF-1, IOF-94, IOF-188 |
+| `PUT /v1/flags/{name}/state` | Move a flag between lifecycle states, or retire it ([lifecycle design](lifecycle.md)) | IOF-264, IOF-266 |
+| `GET /v1/stale-flags` | Report every flag against what the caller counts as stale ([lifecycle design](lifecycle.md#stale-report)) | IOF-267 |
 | `PUT /v1/flags/{name}/limits` | Set firmware version and hardware limits | IOF-76, IOF-77 |
 | `PUT /v1/flags/{name}/settings/all` | `on`, `off`, `unset` or a percentage such as `25%` | IOF-5, IOF-57 |
 | `PUT /v1/flags/{name}/settings/groups/{group}` | Same, for a group | IOF-7, IOF-57 |
@@ -150,7 +153,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `POST /v1/devices/{id}/report-requests` | Ask for a full report | IOF-126 |
 | `POST /v1/keys`, `DELETE /v1/keys/{id}` | Create or revoke an operator or connector key | IOF-41, IOF-73, IOF-120 |
 | `GET /v1/change-log` | Read the log | IOF-42 |
-| `GET /v1/flags` | Every flag with its description, kill, limits and settings at each level, and for a percentage how many devices are in. A caller limited to groups sees group settings for its own groups and device settings for the devices it reaches | IOF-1, IOF-59 |
+| `GET /v1/flags` | Every flag with its description, lifecycle state and since when, kill, limits and settings at each level, and for a percentage how many devices are in. A caller limited to groups sees group settings for its own groups and device settings for the devices it reaches | IOF-1, IOF-59 |
 | `GET /v1/groups` | Every group and its devices. A caller limited to groups sees only its own | IOF-6, IOF-59 |
 | `GET /v1/people`, `PUT /v1/people/{id}/access` | List the people who have signed in; set a person's role and groups in IoF. Needs `people.manage` | IOF-233, IOF-164 |
 | `GET`, `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}` | List, define and remove custom fields | IOF-225, IOF-237 |

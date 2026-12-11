@@ -336,7 +336,7 @@ async fn content(
     let flags: Vec<(String, Bit)> = sqlx::query_as(
         "SELECT f.name, k.flag IS NOT NULL FROM flags f
          LEFT JOIN kills k ON k.project = f.project AND k.flag = f.name
-         WHERE f.project = $1
+         WHERE f.project = $1 AND f.state != 'retired'
          ORDER BY f.name",
     )
     .bind(project)

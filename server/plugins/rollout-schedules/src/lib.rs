@@ -424,6 +424,11 @@ fn look(
         stop(schedule, reason, "rollout-schedules", events);
         return Ok(None);
     };
+    if flag["state"] == "retired" {
+        let reason = "the flag was retired".to_owned();
+        stop(schedule, reason, "rollout-schedules", events);
+        return Ok(None);
+    }
     if !flag["killed"].is_null() {
         let reason = "the flag was killed".to_owned();
         stop(schedule, reason, "rollout-schedules", events);
@@ -605,6 +610,9 @@ fn start(request: &Request) -> Result<Value, String> {
     let Some(flag) = reader.flag(&request.project, &asked.flag)? else {
         return Err(format!("no flag is named \"{}\"", asked.flag));
     };
+    if flag["state"] == "retired" {
+        return Err("the flag is retired".to_owned());
+    }
     if !flag["killed"].is_null() {
         return Err("the flag is killed".to_owned());
     }
@@ -690,6 +698,9 @@ fn resume(request: &Request) -> Result<Value, String> {
     let Some(flag) = reader.flag(&schedule.project, &schedule.flag)? else {
         return Err("the flag was deleted".to_owned());
     };
+    if flag["state"] == "retired" {
+        return Err("the flag is retired".to_owned());
+    }
     if !flag["killed"].is_null() {
         return Err("the flag is killed".to_owned());
     }
@@ -757,6 +768,10 @@ fn heard(event: &Event) -> Result<(), String> {
         match event.event_type.as_str() {
             "flag.killed" => {
                 let reason = format!("the flag was killed by {by}");
+                stop(schedule, reason, by, &mut events);
+            }
+            "flag.state_set" if event.data["state"] == "retired" => {
+                let reason = format!("the flag was retired by {by}");
                 stop(schedule, reason, by, &mut events);
             }
             "flag.deleted" => {

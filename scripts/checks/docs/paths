@@ -5,7 +5,8 @@
 # scripts/end-to-end-lib.sh, their shards and their cached builds. The release workflow's tag, and the release version every
 # manifest carries. The README's recording and what makes it. The script the ESP-IDF
 # component's publish test packs with. The tests of how a part is declared, of which
-# parts IOF_CHECK_SKIP leaves to CI, and of how the parts find the JDK and Zephyr. .gitignore, which says which untracked files
+# parts IOF_CHECK_SKIP leaves to CI, and of how the parts find the JDK and Zephyr. The operator
+# API's routes, which the designs' tables must hold. .gitignore, which says which untracked files
 # scripts/changed-parts.sh --unlisted reads.
 (^|/)Cargo\.(toml|lock)$
 (^|/)idf_component\.yml$
@@ -47,11 +48,14 @@
 ^scripts/test-end-to-end-scenarios\.sh$
 ^scripts/test-end-to-end\.sh$
 ^server/iof-(cli|server)/src/mcp\.rs$
+^server/iof-cli/src/check\.rs$
 ^server/iof-mcp/src/lib\.rs$
 ^server/iof-plugin/wit/plugin\.wit$
 ^server/iof-server/(migrations/(0006_projects|0007_percentages|0010_fields|0013_field_conditions|0015_reported_fields)\.sql|src/(api|api/fields|api/install|conditions|projects|reports|resolve)\.rs)$
 ^server/iof-server/(migrations/0008_webhooks\.sql|src/(api/webhooks|webhooks(/delivery)?)\.rs)$
 ^server/iof-server/(migrations/0009_decision_hooks\.sql|src/(api/hooks|decision_hooks)\.rs)$
+^server/iof-server/(migrations/0016_flag_lifecycle\.sql|src/api/lifecycle\.rs)$
+^server/iof-server/openapi\.json$
 ^server/iof-server/src/(plugins(/(host|needs|sandbox))?|api/plugins)\.rs$
 ^server/iof-server/src/(roles|teams|ui|ui/fields|ui/schedules|oidc|people)\.rs$
 ^skills/

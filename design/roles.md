@@ -58,7 +58,7 @@ Three fixed roles can't express "this developer rolls out their own flags and no
 | `devices.read` | list and show devices, list groups, and see devices' own settings of a flag |
 | `change-log.read` | read the change log |
 | `flags.create` | create a flag, and set the [custom field](fields.md) values of any flag it may change |
-| `flags.delete` | delete a flag |
+| `flags.delete` | delete a flag, and move it between [lifecycle states](lifecycle.md), retiring included |
 | `flags.limits` | set a flag's firmware-version and hardware-revision limits |
 | `flags.set` | set a flag for a group or a device |
 | `flags.set-all` | set a flag for every device |
@@ -148,7 +148,9 @@ A route first fixes the project of the call and the caller's role in it, as the 
 |---|---|---|---|
 | `GET /v1/projects` | any role | — | — |
 | `POST /v1/projects`, `GET /v1/install/change-log`, `PUT /v1/people/{id}/install-admin` | install admin | — | — |
-| `GET`, `POST /v1/plugins`, `GET`, `DELETE /v1/plugins/{name}`, `PUT /v1/plugins/{name}/enabled`, `/grant`, `/limits`, `/settings` | install admin (IOF-239) | — | — |
+| `GET`, `POST /v1/plugins`, `GET`, `DELETE /v1/plugins/{name}`, `PUT /v1/plugins/{name}/enabled`, `PUT /v1/plugins/{name}/grant`, `PUT /v1/plugins/{name}/limits`, `PUT /v1/plugins/{name}/settings` | install admin (IOF-239) | — | — |
+| `GET`, `POST /v1/publishers`, `DELETE /v1/publishers/{name}` | install admin (IOF-311) | — | — |
+| `POST /v1/plugins/{name}/actions/{action}` | what the action [declares](plugins.md#actions) | As the action declares | As the action declares |
 | `GET /v1/openapi.json`, `/v1/flags`, `/v1/roles`, `/v1/teams` | any role | In `/v1/flags`, only its groups' and their devices' settings; device settings need `devices.read` | — |
 | `GET /v1/groups` | `devices.read` | Only its groups | — |
 | `GET /v1/devices`, `/v1/devices/{id}` | `devices.read` | Only devices it reaches | — |
@@ -157,6 +159,8 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `GET /v1/change-log` | `change-log.read` | Refused: entries name devices and groups it can't see | — |
 | `POST /v1/flags` | `flags.create` | Allowed: a new flag is off everywhere | Allowed |
 | `DELETE /v1/flags/{name}` | `flags.delete` | Refused (IOF-94) | Owned flags |
+| `PUT /v1/flags/{name}/state` | `flags.delete` | Refused (IOF-264) | Owned flags |
+| `GET /v1/stale-flags` | `devices.read` | Counts only the devices it reaches | — |
 | `PUT /v1/flags/{name}/fields` | `flags.create` | Refused: values are seen with the flag everywhere | Owned flags |
 | `PUT /v1/flags/{name}/limits` | `flags.limits` | Refused (IOF-76, IOF-77) | Owned flags |
 | `PUT /v1/flags/{name}/settings/all` | `flags.set-all` | Refused (IOF-5) | Owned flags |

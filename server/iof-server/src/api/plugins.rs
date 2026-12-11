@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
 use super::hooks::{Needs, Reach};
-use super::{Answer, Api, Body, Error, allowed, group_exists, may_change, no_content};
+use super::{Answer, Api, Body, Error, allowed, group_exists, may_own, no_content};
 use crate::keys::Caller;
 use crate::plugins::publishers::{self, Entry};
 use crate::plugins::{
@@ -398,7 +398,7 @@ async fn act(
                 None => Needs::of_flag(Permission::FlagsSetAll, Reach::Unlimited, flag),
             };
             needs.access(&mut transaction, &caller).await?;
-            may_change(&mut transaction, &caller, flag).await?;
+            may_own(&mut transaction, &caller, flag).await?;
             if let Some(group) = group {
                 group_exists(&mut transaction, &caller.project, group).await?;
             }

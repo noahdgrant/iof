@@ -89,7 +89,17 @@ async fn every_table_has_the_columns_in_the_design() {
     let (_dir, mut connection) = migrated_sqlite().await;
 
     let expected: [(&str, &[&str]); 16] = [
-        ("flags", &["name", "description", "created_at", "project"]),
+        (
+            "flags",
+            &[
+                "name",
+                "description",
+                "created_at",
+                "project",
+                "state",
+                "state_since",
+            ],
+        ),
         (
             "flag_limits",
             &[
