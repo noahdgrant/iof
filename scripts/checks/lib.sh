@@ -70,7 +70,9 @@ glob_dirs() {
     [ -n "$pattern" ] || continue
     while IFS= read -r dir; do
       if [ -d "$dir" ]; then printf '%s\n' "$dir"; fi
-    done < <(compgen -G "$pattern" || true)
+    # compgen lists in the order the directory holds them; sorted, the first match is the same
+    # on every machine.
+    done < <({ compgen -G "$pattern" || true; } | LC_ALL=C sort)
   done
 }
 
