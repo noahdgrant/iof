@@ -35,6 +35,9 @@ pub struct Report {
     /// Every field value the firmware has set, by field name, when the report carries
     /// them: empty when it has none left.
     pub fields: Option<BTreeMap<String, String>>,
+    /// Of two reports under one sequence number, the one with the higher was taken later.
+    /// Older agents send none.
+    pub take: Option<u64>,
 }
 
 /// What only a full report carries.
@@ -137,6 +140,7 @@ fn report(d: &mut Decoder) -> Result<Report, DecodeError> {
     let mut refused = None;
     let mut key_ids = None;
     let mut field_values = None;
+    let mut take = None;
     map(d, |d, key| match key {
         0 => set(&mut version, key, pair(d)?),
         1 => set(&mut device_id, key, text(d)?),
@@ -147,6 +151,7 @@ fn report(d: &mut Decoder) -> Result<Report, DecodeError> {
         6 => set(&mut refused, key, refusal(d)?),
         7 => set(&mut key_ids, key, array(d, |d| Ok(d.u64()?))?),
         8 => set(&mut field_values, key, values(d)?),
+        9 => set(&mut take, key, d.u64()?),
         _ => {
             d.skip()?;
             Ok(())
@@ -169,6 +174,7 @@ fn report(d: &mut Decoder) -> Result<Report, DecodeError> {
         refusal: refused,
         key_ids,
         fields: field_values,
+        take,
     })
 }
 

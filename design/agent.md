@@ -142,7 +142,7 @@ The agent has its own flash area, sized by the developer (IOF-51). Records are:
 - **Set pieces**, in two slots, each piece no larger than `store_record_max`.
 - **Commit record:** the active slot, length and set number.
 - **One record per flag:** confirmed with the firmware version, or reverted with reason and revert number, whether it was read since turning on, and whether it awaits a report.
-- **Counters:** report sequence, revert number, powered-on time since contact.
+- **Counters:** report sequence, revert number, powered-on time since contact, and the boot's [take number](protocol.md#over-a-poor-link), saved before the first report of a boot leaves.
 - **With `IOF_READ_MARKS_IN_FLASH`:** a boot record, and in each flag's record the number of the boot its read mark was written in. The boot record holds this boot's number, whether its start is done, and the first boot whose marks count should it crash. A flag's record takes four more bytes, which its piece must fit; the mode adds no limit on flags beyond the store's own (IOF-4).
 
 Every record carries a format version and checksum. A flag record also carries the flag's name and is matched to the declared flags by name, because a firmware update can reorder the list.

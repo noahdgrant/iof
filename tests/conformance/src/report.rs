@@ -72,6 +72,7 @@ mod tests {
                     refusal: None,
                     key_ids: Some(vec![key_id]),
                     fields: None,
+                    take: None,
                 }
             );
             let result = validate("report", &bytes);

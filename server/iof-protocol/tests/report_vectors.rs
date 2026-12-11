@@ -24,6 +24,7 @@ fn minimal() -> Report {
         refusal: None,
         key_ids: None,
         fields: None,
+        take: None,
     }
 }
 
@@ -137,6 +138,16 @@ fn field_values_are_read_by_name_and_an_empty_map_says_there_are_none() {
         with(&[("modem", "2.0.0"), ("site", "oslo")])
     );
     assert_eq!(decode(&read("ok-fields-none.hex")).unwrap(), with(&[]));
+}
+
+#[test]
+fn the_take_number_orders_reports_under_one_sequence_number() {
+    let expected = Report {
+        version: (2, 0),
+        take: Some(0x0002_0001),
+        ..minimal()
+    };
+    assert_eq!(decode(&read("ok-take.hex")).unwrap(), expected);
 }
 
 #[test]

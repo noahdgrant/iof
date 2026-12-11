@@ -31,6 +31,8 @@ The calls the transport makes into the agent core, and the rules for each, are i
 - takes the pending report when the firmware's policy says to send it (IOF-101), sends it, and tells the core it was delivered only when the device server acknowledged it;
 - never takes a report behind the firmware's back, and never restarts the device (IOF-86).
 
+Your link may delay, reorder, repeat and lose messages: [Over a poor link](poor-links.md) says what IoF then guarantees.
+
 The core has no operating system in it. Everything your transport needs from one, such as threads or a UART, stays in the transport, so the same core builds for any platform.
 
 ## 3. Write the connector

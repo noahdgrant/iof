@@ -22,6 +22,7 @@ fn minimal() -> Report {
         refusal: None,
         key_ids: None,
         fields: None,
+        take: None,
     }
 }
 
@@ -43,6 +44,7 @@ fn maps_arrays_and_text_of_indefinite_length_are_read() {
             revert_number: Some(5),
         }],
         fields: Some([("s".to_owned(), "o".to_owned())].into()),
+        take: None,
         ..minimal()
     };
     assert_eq!(report, expected);

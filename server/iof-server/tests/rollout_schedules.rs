@@ -94,6 +94,7 @@ async fn report(install: &Install, device: &str, states: Vec<State>) {
         refusal: None,
         key_ids: None,
         fields: None,
+        take: None,
     };
     let mut connection = install.pool.acquire().await.unwrap();
     reports::apply(&mut connection, "default", device, Some(&report), NOW)

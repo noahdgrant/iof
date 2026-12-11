@@ -309,6 +309,7 @@ impl Ui {
             refusal: None,
             key_ids: Some(vec![1]),
             fields: None,
+            take: None,
         };
         let mut connection = self.pool.acquire().await.unwrap();
         reports::apply(&mut connection, "default", id, Some(&report), START)

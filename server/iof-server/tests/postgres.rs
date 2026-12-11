@@ -1005,6 +1005,7 @@ async fn each_copy_signs_with_a_key_file_and_with_a_signing_service() {
             refusal: None,
             fields: None,
             key_ids: Some(vec![1]),
+            take: None,
         };
         let check_in = async |copy: &(sqlx::AnyPool, Signer), report: Option<&Report>| {
             library_check_in(

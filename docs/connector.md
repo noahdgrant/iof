@@ -67,7 +67,7 @@ The table of answers and the four rules a connector keeps are in [Connector inte
 - **On 429, 5xx or no answer,** keep the report and try again. Wait longer after each failure, so a busy server is not made busier.
 - **Call even with nothing to report,** because IoF may have a set for the device.
 - **Keep the report until IoF answers 200 or 400.** Once your device server acknowledges a report, the agent counts it as delivered and does not send it again, so the connector is the only one holding it.
-- **Send one device's reports one at a time, in order,** for example from one queue per device. IoF ignores a changes-only report older than one it has already recorded. Calls for different devices can run at the same time.
+- **Send one device's reports one at a time, in order,** for example from one queue per device. IoF ignores a report older than one it has already recorded. Calls for different devices can run at the same time. [Over a poor link](poor-links.md) says what IoF guarantees when the link to the device delays, repeats or loses messages.
 
 IoF answers each check-in within the server's request timeout, which its operator sets. Give your HTTP client a timeout of its own, and run the calls off your device server's own threads, so a slow IoF does not stall the devices.
 

@@ -184,6 +184,7 @@ impl Install {
             refusal: None,
             key_ids: Some(vec![1, 2]),
             fields: None,
+            take: None,
         };
         let mut connection = self.pool.acquire().await.unwrap();
         reports::apply(&mut connection, project, device, Some(&report), 1)
@@ -1121,6 +1122,7 @@ async fn a_devices_reports_change_nothing_of_its_namesake_in_another_project() {
         refusal: None,
         key_ids: None,
         fields: None,
+        take: None,
     };
     let refusal = |reason| Some(Refusal { set, reason });
     // The default project's d1 is ahead of lab's, with no report missing.

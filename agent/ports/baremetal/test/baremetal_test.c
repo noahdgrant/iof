@@ -249,7 +249,8 @@ static void test_the_writes_of_the_other_calls(void)
     start_a_trial();
     writes = 0;
     CHECK(iof_core_report_take(report, sizeof report, &report_len, &sequence) == 0);
-    CHECK(writes == 0);
+    CHECK(writes == 1); /* the boot's take number */
+    writes = 0;
     iof_core_report_delivered(sequence);
     CHECK(writes == 3); /* the sequence number, the full report's version, one flag */
     writes = 0;

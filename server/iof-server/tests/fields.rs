@@ -231,6 +231,7 @@ impl Fleet {
             refusal: None,
             key_ids: Some(vec![1]),
             fields: None,
+            take: None,
         };
         let message = sets::check_in(
             &self.pool,
@@ -1463,6 +1464,7 @@ impl Fleet {
                     .map(|(name, value)| ((*name).to_owned(), (*value).to_owned()))
                     .collect()
             }),
+            take: None,
         };
         let signer = self.signer();
         sets::check_in(

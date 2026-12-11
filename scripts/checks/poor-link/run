@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# The end-to-end tests over a poor link (IOF-279 to IOF-282; tests/poor-link): the C agent
+# core, through the Rust bindings, against the iof-server and iof programs.
+set -euo pipefail
+(cd server && cargo build --locked --bins)
+bins="$PWD/server/target/debug"
+(
+  cd tests/poor-link/device
+  cargo fmt --check
+  cargo clippy --all-targets --locked -- -D warnings
+  IOF_SERVER_BIN_DIR="$bins" cargo test --locked
+  cargo deny --locked --config ../../../server/deny.toml check licenses
+)

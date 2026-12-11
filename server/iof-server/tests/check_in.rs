@@ -72,6 +72,24 @@ impl Setup {
         .unwrap()
     }
 
+    /// The key IDs on record for the device.
+    async fn key_ids(&mut self) -> Option<Vec<u64>> {
+        let mut connection = self.database.acquire().await.unwrap();
+        iof_server::reports::device(&mut connection, "default", "d")
+            .await
+            .unwrap()
+            .unwrap()
+            .key_ids
+    }
+
+    /// The reason the device's set is marked refused, if it is.
+    async fn refused(&mut self) -> Option<String> {
+        sqlx::query_scalar("SELECT refusal_reason FROM device_sets WHERE device_id = 'd'")
+            .fetch_one(&self.database)
+            .await
+            .unwrap()
+    }
+
     async fn run(&mut self, sql: &'static str) {
         sqlx::raw_sql(sql).execute(&self.database).await.unwrap();
     }
@@ -111,6 +129,21 @@ fn on(name: &str) -> Flag {
     }
 }
 
+/// A refusal on signature, under a number lower than the last one `settled` records, from
+/// a device that holds no set and the keys `key_ids`.
+fn signature_refusal(key_ids: Vec<u64>) -> Report {
+    Report {
+        sequence: 0,
+        full: None,
+        key_ids: Some(key_ids),
+        refusal: Some(Refusal {
+            set: 0,
+            reason: RefusalReason::Signature,
+        }),
+        ..full(0, None)
+    }
+}
+
 /// A full report from `d`: firmware 1.0.0 on revision r1, declaring `a` and `b`,
 /// holding `held` and key 1.
 fn full(sequence: u64, held: Option<u64>) -> Report {
@@ -137,6 +170,7 @@ fn full(sequence: u64, held: Option<u64>) -> Report {
         refusal: None,
         key_ids: Some(vec![1]),
         fields: None,
+        take: None,
     }
 }
 
@@ -562,6 +596,182 @@ async fn a_signature_refusal_with_key_ids_is_answered_with_a_held_key() {
         ..set(T + 3000)
     };
     assert_eq!(payload(&resigned), encode(&expected));
+}
+
+/// A factory-reset device with new keys: its full report from 0 reads as a late copy of
+/// its first, but its keys count, so a signer that holds none of the old ones can still
+/// ask it for the full report that is heard (IOF-135, IOF-280).
+#[tokio::test]
+async fn a_reset_device_with_new_keys_gets_a_set_signed_with_one() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup.signer = file_signer(&setup._dir, 2);
+    let mut reset = full(0, None);
+    reset.key_ids = Some(vec![2]);
+
+    let sent = setup.check_in(Some(&reset), T + 1000).await.unwrap();
+
+    assert_eq!(open_sign1(&sent).0, protected(2));
+}
+
+/// The same device while the signer still offers a recorded key: the set signed with it
+/// is refused, and IoF takes the keys from the refusal although its number is old.
+#[tokio::test]
+async fn a_reset_device_that_refuses_the_old_key_is_answered_with_one_it_holds() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    let mut reset = full(0, None);
+    reset.key_ids = Some(vec![2]);
+    let sent = setup.check_in(Some(&reset), T + 1000).await.unwrap();
+    assert_eq!(open_sign1(&sent).0, protected(1));
+    let refusal = Report {
+        sequence: 1,
+        full: None,
+        refusal: Some(Refusal {
+            set: 0,
+            reason: RefusalReason::Signature,
+        }),
+        ..reset
+    };
+    setup.signer = file_signer(&setup._dir, 2);
+
+    let resigned = setup.check_in(Some(&refusal), T + 2000).await.unwrap();
+
+    let (header, payload, _) = open_sign1(&resigned);
+    assert_eq!(header, protected(2));
+    let expected = FlagSet {
+        flags: vec![on("a")],
+        full_report: true,
+        ..set(T + 2000)
+    };
+    assert_eq!(payload, encode(&expected));
+}
+
+/// A reset device that refuses its set for its content is not offered it again.
+#[tokio::test]
+async fn a_reset_device_s_refusal_of_the_current_set_is_recorded() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .check_in(Some(&full(0, None)), T + 1000)
+        .await
+        .unwrap();
+    let refusal = Report {
+        sequence: 1,
+        full: None,
+        refusal: Some(Refusal {
+            set: T as u64 + 1000,
+            reason: RefusalReason::TooLarge,
+        }),
+        ..full(1, None)
+    };
+
+    let mut of_another = refusal.clone();
+    of_another.refusal = Some(Refusal {
+        set: T as u64,
+        reason: RefusalReason::TooLarge,
+    });
+
+    let offered = setup.check_in(Some(&of_another), T + 2000).await;
+    let served = setup.check_in(Some(&refusal), T + 3000).await;
+
+    assert!(offered.is_some());
+    assert_eq!(served, None);
+}
+
+/// A reset device with no key the signer offers is offered no set, and its refusal shows.
+#[tokio::test]
+async fn a_reset_device_s_signature_refusal_with_no_key_offered_is_recorded() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    let mut reset = full(0, None);
+    reset.key_ids = Some(vec![2]);
+    setup.check_in(Some(&reset), T + 1000).await.unwrap();
+
+    setup
+        .check_in(Some(&signature_refusal(vec![2])), T + 2000)
+        .await;
+
+    assert_eq!(setup.refused().await, Some("signature".to_owned()));
+}
+
+/// A refusal on signature names no set. One from a device that holds the key the current
+/// set is signed with may be a late copy about an earlier set, and marks nothing.
+#[tokio::test]
+async fn a_late_signature_refusal_naming_the_signing_key_marks_no_set() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .check_in(Some(&full(0, None)), T + 1000)
+        .await
+        .unwrap();
+
+    setup
+        .check_in(Some(&signature_refusal(vec![1])), T + 2000)
+        .await;
+
+    assert_eq!(setup.refused().await, None);
+}
+
+/// An old signature refusal that arrives when no full report is asked for changes nothing.
+#[tokio::test]
+async fn a_late_signature_refusal_changes_no_keys() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    let late = Report {
+        sequence: 0,
+        full: None,
+        held_set: None,
+        key_ids: Some(vec![2]),
+        refusal: Some(Refusal {
+            set: 0,
+            reason: RefusalReason::Signature,
+        }),
+        ..full(0, None)
+    };
+    setup.signer = file_signer(&setup._dir, 2);
+
+    let served = setup.check_in(Some(&late), T + 1000).await;
+
+    assert_eq!(served, None);
+}
+
+/// With no full report asked for, an old signature refusal changes neither the keys on
+/// record nor the set the device has yet to take.
+#[tokio::test]
+async fn a_late_signature_refusal_with_no_request_changes_nothing() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .run("INSERT INTO settings (flag, scope, scope_id, value) VALUES ('b', 'all', '', 'on')")
+        .await;
+    assert!(setup.check_in(None, T + 1000).await.is_some());
+
+    setup
+        .check_in(Some(&signature_refusal(vec![2])), T + 2000)
+        .await;
+
+    assert_eq!(setup.key_ids().await, Some(vec![1]));
+    assert_eq!(setup.refused().await, None);
+}
+
+/// A reset device holds no set until it accepts one, so an old refusal on signature from
+/// a device holding a set is a late copy, and changes nothing.
+#[tokio::test]
+async fn an_older_signature_refusal_from_a_device_holding_a_set_changes_nothing() {
+    let mut setup = setup().await;
+    settled(&mut setup).await;
+    setup
+        .check_in(Some(&full(0, None)), T + 1000)
+        .await
+        .unwrap();
+    let mut late = signature_refusal(vec![2]);
+    late.held_set = Some(T as u64);
+
+    setup.check_in(Some(&late), T + 2000).await;
+
+    assert_eq!(setup.key_ids().await, Some(vec![1]));
+    assert_eq!(setup.refused().await, None);
 }
 
 /// A set refused for its content is not signed again when the device's keys change: it

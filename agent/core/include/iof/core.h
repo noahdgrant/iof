@@ -35,7 +35,10 @@ enum { IOF_ERR_NO_REPORT = -3, IOF_ERR_TOO_SMALL = -4 };
 
 /* Writes the pending report into `buf`, up to `cap` bytes, sets `*len` to its length
  * and `*sequence` to its sequence number (Report in
- * design/protocol/decisions/2026-12-10-reported-field-values.md). It is a full report on
+ * design/protocol.md). Each take also carries
+ * a take number, higher than that of any earlier take under that sequence number that
+ * said something else, restarts included; the first take of a boot saves one value for
+ * this. It is a full report on
  * first start, after a firmware version change and when a set asked for one, across
  * restarts until one is delivered; otherwise it carries the flags that changed, and
  * either carries the changes to flags the firmware no longer declares. The field values
@@ -47,8 +50,9 @@ enum { IOF_ERR_NO_REPORT = -3, IOF_ERR_TOO_SMALL = -4 };
  * take before delivery gives the same sequence number with every change so far.
  * Returns 0; IOF_ERR_NO_REPORT when nothing is waiting, so the link carries nothing
  * (IOF-19); IOF_ERR_TOO_SMALL when the report does not fit and IOF_ERR_STORE when the
- * store can't be read, or can't first save that field values other than IoF last took
- * are leaving, both of which change nothing a report carries; and IOF_ERR_CONFIG before
+ * store can't be read, can't save the boot's take number, or can't first save that field
+ * values other than IoF last took are leaving, none of which changes what a report
+ * carries; and IOF_ERR_CONFIG before
  * iof_init succeeds. */
 int iof_core_report_take(uint8_t *buf, size_t cap, size_t *len, uint32_t *sequence);
 

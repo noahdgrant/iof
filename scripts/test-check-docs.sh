@@ -227,6 +227,34 @@ api
 printf '// moved\n' >"$work/repo/server/iof-server/src/webhooks.rs"
 check 'no event list to compare' fail 'no EVENT_TYPES to compare design/webhooks.md with'
 
+# guarantees <row>...: gives the repository docs/poor-links.md with a table of those rows,
+# and a test file with the one test `a_test` and a helper.
+guarantees() {
+  mkdir -p "$work/repo/docs" "$work/repo/tests/poor-link/device/tests"
+  printf '#[test]\nfn a_test() {}\nfn helper() {}\n' >"$work/repo/tests/poor-link/device/tests/link.rs"
+  printf '%s\n' '# Poor links' '' '| Guarantee | Shown by |' '|---|---|' "$@" >"$work/repo/docs/poor-links.md"
+}
+
+repo
+guarantees '| Holds. | `a_test` |'
+check 'a guarantee with its test' pass 'documents agree'
+
+repo
+guarantees '| Holds. | `a_test` |' '| Lasts. | the tests |'
+check 'a guarantee with no test' fail 'docs/poor-links.md: the guarantee "Lasts." names no test'
+
+repo
+guarantees '| Holds. | `a_test`, `gone` |'
+check 'a guarantee whose test is gone' fail 'docs/poor-links.md: the guarantee "Holds." names `gone`, which is no test in'
+
+repo
+guarantees '| Holds. | `helper` |'
+check 'a guarantee shown by a helper' fail 'names `helper`, which is no test in'
+
+repo
+guarantees
+check 'a guarantee table with no rows' fail 'docs/poor-links.md: no guarantee table'
+
 unset IOF_DOCS_BASE
 python3 scripts/check-docs.py >"$work/out" 2>&1 || { echo 'the repository:'; cat "$work/out"; failures=$((failures + 1)); }
 

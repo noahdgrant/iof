@@ -119,8 +119,9 @@ for platform in "$@"; do
       # day with a change adds the set and the flag it turns on.
       grep -q "^writes	$name	168	174	check-in each hour" <<<"$rows" || fail "writes for $name: $rows"
     done
-    # A restart writes nothing until something changes.
-    grep -q "^writes	esp-idf	0	6	.*deep sleep" <<<"$rows" || fail "writes for esp-idf: $rows"
+    # A restart writes nothing until something changes. The report of a change adds one save,
+    # which the first report of a boot makes.
+    grep -q "^writes	esp-idf	0	7	.*deep sleep" <<<"$rows" || fail "writes for esp-idf: $rows"
     ;;
   *)
     rows="$(scripts/footprint.sh "$platform")"
