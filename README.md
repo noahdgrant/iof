@@ -90,28 +90,7 @@ If your devices speak a protocol of your own, the [custom protocol guide](docs/c
 ## Designs and project documents
 
 - [Requirements](requirements/iof.md): what IoF must do.
-- Designs, which say how:
-  - [Protocol](design/protocol.md): the messages and the connector interface.
-  - [Server](design/server.md): how flags are resolved, signed and delivered.
-  - [Agent](design/agent.md): the device side, including crash detection and storage, and where its ports live.
-  - [Roles](design/roles.md): permissions, limits, flag owners and teams.
-  - [Web UI](design/ui.md): the pages under `/ui` and OIDC sign-in.
-  - [Projects](design/projects.md): one install for several independent products.
-  - [Percentage rollout](design/percentage.md): which devices a percentage takes in.
-  - [Rollout schedules](design/rollout-schedules.md): a plugin that raises a percentage in steps.
-  - [Webhooks](design/webhooks.md): telling other systems what IoF did.
-  - [Decision hooks](design/decision-hooks.md): asking other systems before a change takes effect.
-  - [Plugins](design/plugins.md): the sandbox, the interface, grants and limits.
-  - [Plugin sources](design/plugin-sources.md): installing signed plugins from a URL, a repository or an index.
-  - [MCP server](design/mcp.md): the operator API as tools for AI agents.
-  - [Custom fields](design/fields.md): labels on devices and flags, and groups defined by them.
-  - [Rust client](design/rust-client.md): the crate for the operator API, which `iof` uses.
-  - [Rust bindings](design/rust-bindings.md): how Rust firmware uses the C agent core, and where its sample lives.
-  - [BLE](design/ble.md): reaching devices with no IP through a gateway, and where the agent's transport and the gateways live.
-  - [MQTT](design/mqtt.md): the agent's MQTT transport and its connector, and where the transport lives.
-  - [Platforms](design/platforms.md): the chip struct and the bare metal, FreeRTOS and ThreadX layers.
-  - [POSIX](design/posix.md): the platform layer for Linux and NuttX.
-  - [ESP-IDF](design/esp-idf.md): the component on NVS, RTC memory and mbedTLS.
+- [Designs](design/): how IoF does it, one living design per area, `design/<area>.md`, with its decisions under `design/<area>/decisions/`.
 - [Release guide](docs/release.md): how a release is made.
 - [Hardware tests guide](docs/hardware-tests.md): set up the test board and run the board tests.
 
