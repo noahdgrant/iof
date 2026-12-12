@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IoF prototype: LaunchDarkly style</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400&display=swap">
+<style>
+* { box-sizing:border-box; margin:0; padding:0; }
+html { padding:8px; }
+.app { --bg:#f4f5f8; --card:#fff; --line:#dfe1e8; --ink:#1b1d29; --dim:#5d6175; --brand:#3f46c8; --nav:#191c2e;
+  --c:#1f9d68; --t:#e8a317; --w:#c3c7d4; --r:#d6393f;
+  position:relative; display:grid; grid-template-columns:176px minmax(0,1fr); background:var(--bg); color:var(--ink);
+  font:13.5px/1.5 "IBM Plex Sans",system-ui,sans-serif; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+button,input,select { font:inherit; color:inherit; background:none; border:0; }
+button { cursor:pointer; } :focus-visible { outline:2px solid var(--brand); outline-offset:1px; }
+aside { background:var(--nav); color:#aeb3cc; padding:12px 10px; overflow:auto; display:flex; flex-direction:column; gap:2px; }
+.logo { display:flex; align-items:center; gap:8px; color:#fff; font-weight:600; font-size:16px; padding:2px 6px 12px; } .mark { width:26px; height:26px; }
+.pick { border:1px solid #333857; border-radius:6px; padding:5px 8px; margin-bottom:6px; color:#fff; } .pick small { display:block; color:#8288a8; font-size:11px; }
+aside button { text-align:left; padding:6px 8px; border-radius:6px; }
+aside button:hover { background:#242843; color:#fff; } aside button.on { background:var(--brand); color:#fff; }
+aside h4 { font-size:12px; font-weight:500; color:#6f759a; padding:12px 8px 3px; }
+.scroll { overflow:auto; min-height:0; min-width:0; display:flex; flex-direction:column; }
+.pad { padding:18px 20px 30px; flex:1; }
+h1 { font-size:21px; font-weight:600; } h2 { font-size:15px; font-weight:600; margin:22px 0 10px; }
+.head { display:flex; gap:10px; align-items:center; margin-bottom:14px; flex-wrap:wrap; } .head .grow { flex:1; }
+.btn { border:1px solid var(--line); background:var(--card); border-radius:6px; padding:5px 12px; font-weight:500; white-space:nowrap; }
+.btn:hover { border-color:var(--brand); }
+.btn.go { background:var(--brand); border-color:var(--brand); color:#fff; } .btn.bad { color:var(--r); border-color:#efb7ba; }
+.btn:disabled { opacity:.4; cursor:default; }
+.filters { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px; }
+.filters input { flex:1 1 180px; min-width:0; }
+.filters input, .filters select, select.f { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:5px 10px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:8px; }
+table { width:100%; border-collapse:collapse; table-layout:fixed; }
+th { text-align:left; font-weight:500; font-size:12px; color:var(--dim); padding:8px 12px; border-bottom:1px solid var(--line); }
+td { padding:10px 12px; border-bottom:1px solid var(--line); vertical-align:middle; }
+tbody tr { cursor:pointer; } tbody tr:hover { background:#f8f8fc; }
+.name b { display:block; font-weight:600; color:var(--brand); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+code, .key { font-family:"IBM Plex Mono",ui-monospace,monospace; font-size:12px; color:var(--dim); white-space:nowrap; }
+.name code { display:block; overflow:hidden; text-overflow:ellipsis; }
+.small { font-size:12px; color:var(--dim); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; display:block; }
+.switch { width:34px; height:20px; border-radius:10px; background:#c3c7d4; position:relative; flex:none; }
+.switch::after { content:""; position:absolute; width:14px; height:14px; border-radius:50%; background:#fff; top:3px; left:3px; transition:left .15s; }
+.switch[aria-checked="true"] { background:var(--c); } .switch[aria-checked="true"]::after { left:17px; }
+.pager { display:flex; gap:8px; align-items:center; padding:8px 12px; color:var(--dim); font-size:12px; } .pager span { flex:1; }
+.bar { display:flex; gap:1px; height:8px; border-radius:2px; overflow:hidden; background:#eceef3; }
+.bar.big { height:14px; border-radius:4px; } .bar i { display:block; transition:flex-grow .8s; }
+.s-confirmed { background:var(--c); } .s-trial { background:var(--t); } .s-waiting { background:var(--w); } .s-reverted { background:var(--r); }
+.tag { border-radius:4px; padding:0 7px; font-size:12px; font-weight:500; background:#eceef3; white-space:nowrap; }
+.tag.Rolling { background:#fdf0d2; color:#805800; } .tag.On { background:#dcf3e8; color:#0f6b45; } .tag.Killed { background:#fbe1e2; color:#a4232a; }
+.health { padding:14px 16px; }
+.legend { list-style:none; display:flex; flex-wrap:wrap; gap:4px 22px; margin-top:10px; }
+.legend li { display:flex; align-items:center; gap:7px; } .legend i { width:10px; height:10px; border-radius:2px; } .legend b { font-weight:600; font-variant-numeric:tabular-nums; } .legend span { color:var(--dim); }
+.flow { list-style:none; }
+.step { position:relative; padding-bottom:12px; }
+.step:not(:last-child)::after { content:""; position:absolute; left:18px; bottom:0; height:12px; width:2px; background:var(--w); }
+.step > .card { padding:12px 16px; } .step.muted > .card { background:transparent; border-style:dashed; }
+.step h3 { font-size:13.5px; font-weight:600; display:flex; gap:10px; align-items:center; } .step h3 .grow { flex:1; }
+.rule { display:flex; align-items:center; gap:10px; margin-top:8px; flex-wrap:wrap; } .rule .grow { flex:1; min-width:100px; }
+.save { position:sticky; bottom:0; display:flex; gap:12px; align-items:center; background:var(--card); border-top:2px solid var(--brand); padding:10px 20px; box-shadow:0 -6px 20px #191c2e14; } .save span { flex:1; }
+.veil { position:absolute; inset:0; background:#191c2e99; display:none; place-items:center; z-index:3; } .veil.open { display:grid; }
+.modal { width:min(460px,90%); background:var(--card); border-radius:10px; padding:22px; box-shadow:0 30px 70px #0005; }
+.modal h3 { font-size:17px; margin-bottom:8px; } .modal ul { margin:8px 0 14px 18px; } .modal input { width:100%; border:1px solid var(--line); border-radius:6px; padding:7px 10px; margin:4px 0 16px; }
+.modal div { display:flex; gap:8px; justify-content:flex-end; }
+@media (max-width:860px) { th:nth-child(5), td:nth-child(5), th:nth-child(6), td:nth-child(6) { display:none; } col:nth-child(5), col:nth-child(6) { width:0 !important; visibility:collapse; } col:nth-child(3) { width:27% !important; } col:nth-child(4) { width:21% !important; } .app { grid-template-columns:146px minmax(0,1fr); } th, td { padding-left:8px; padding-right:8px; } .pad { padding:16px 14px 26px; } }
+@media (max-width:560px) { .app { grid-template-columns:minmax(0,1fr); } aside { display:none; } th:nth-child(4), td:nth-child(4) { display:none; } .pad { padding:14px 12px; } }
+</style></head><body>
+<div class="app" id="app"><aside id="side"></aside><div class="scroll" id="scroll"></div><div class="veil" id="veil"></div></div>
+<script>
+// Sample data and behaviour shared by the three prototypes. Nothing here is real.
+const FLEET = 48210;
+const F = (key, name, desc, o) => Object.assign({ key, name, desc, killed:false, pct:0, groups:{}, devices:{}, owner:"Firmware", type:"Live", life:"Active",
+  hw:"any", fw:"any", on:0, confirmed:0, trial:0, waiting:0, reverted:0, reasons:{}, changed:"2 days ago" }, o);
+const FLAGS = [
+  F("adaptive-sampling","Adaptive sampling","Sample faster only when readings move",{pct:25,groups:{"lab":"on","beta-sites":"on"},owner:"Sensing",on:13402,confirmed:11120,trial:1644,waiting:601,reverted:37,reasons:{"Reset":21,"Failed its check":12,"Lost contact":4},changed:"12 min ago",fw:"2.4.0 and later",hw:"rev-b, rev-c"}),
+  F("ota-delta-updates","Delta firmware updates","Download only the changed blocks of an image",{pct:5,groups:{"lab":"on"},owner:"Platform",type:"Restart",on:2418,confirmed:1490,trial:511,waiting:402,reverted:15,reasons:{"Reset":9,"Lost contact":6},changed:"1 hour ago",fw:"2.5.0 and later"}),
+  F("ble-coded-phy","BLE long range","Use the coded PHY on weak links",{pct:0,groups:{"eu-west":"on","lab":"on"},owner:"Radio",on:6210,confirmed:6188,trial:0,waiting:22,reverted:0,changed:"yesterday",hw:"rev-c"}),
+  F("cbor-batch-reports","Batched reports","Send readings in one message per wake",{pct:100,owner:"Platform",on:48210,confirmed:47903,trial:0,waiting:307,reverted:0,life:"Made default",changed:"3 weeks ago"}),
+  F("low-power-radio","Low power radio","Lengthen the sleep interval between wakes",{pct:50,killed:true,owner:"Radio",on:0,changed:"4 hours ago",reverted:612,reasons:{"Lost contact":574,"Reset":38}}),
+  F("local-alarm-rules","Local alarm rules","Raise frost alarms without the server",{pct:10,groups:{"beta-sites":"on","field":"off"},owner:"Sensing",on:5107,confirmed:4630,trial:389,waiting:80,reverted:8,reasons:{"Failed its check":8},changed:"yesterday"}),
+  F("tls13-uplink","TLS 1.3 uplink","Connect to the gateway with TLS 1.3",{pct:0,groups:{"lab":"on"},owner:"Platform",type:"Restart",on:64,confirmed:64,changed:"6 days ago",fw:"2.6.0 and later"}),
+  F("new-boot-menu","Recovery boot menu","Button combo opens a recovery menu",{pct:0,owner:"Firmware",type:"Restart",changed:"2 weeks ago"}),
+];
+const GROUPS = { "lab":64, "beta-sites":1840, "eu-west":6146, "field":22900 };
+const LOG = [
+  ["Priya Raman","set adaptive-sampling to 25% of all devices","12 min ago"],
+  ["Sam Lindqvist","turned ota-delta-updates on for 5% of all devices","1 hour ago"],
+  ["Ada Okafor","killed low-power-radio","4 hours ago"],
+  ["Priya Raman","turned adaptive-sampling on for group beta-sites","2 days ago"],
+  ["Ada Okafor","turned adaptive-sampling on for group lab","5 days ago"],
+  ["Sam Lindqvist","created adaptive-sampling","6 days ago"],
+];
+const fmt = n => n.toLocaleString("en-US");
+const flag = key => FLAGS.find(f => f.key === key);
+const status = f => f.killed ? "Killed" : f.pct === 100 ? "On" : f.on === 0 ? "Off" : "Rolling out";
+const targets = f => {
+  if (f.killed) return "Off everywhere";
+  const g = Object.entries(f.groups).filter(([,v]) => v === "on").map(([k]) => k);
+  if (f.pct === 100) return "All devices";
+  const parts = [];
+  if (f.pct) parts.push(f.pct + "% of devices");
+  if (g.length) parts.push(g.join(", "));
+  return parts.join(" + ") || "No devices";
+};
+const seg = f => {
+  const t = f.on + f.reverted;
+  if (!t) return [];
+  return [["confirmed",f.confirmed],["trial",f.trial],["waiting",f.waiting],["reverted",f.reverted]].filter(s => s[1]);
+};
+const WORDS = { confirmed:"Confirmed", trial:"On trial", waiting:"Waiting for check-in", reverted:"Reverted" };
+// A bar of the devices a flag is on for. Reverted keeps a minimum width so it is never lost.
+const bar = (f, cls="") => {
+  const s = seg(f);
+  return `<span class="bar ${cls}" role="img" aria-label="${s.map(([k,n]) => fmt(n)+" "+WORDS[k]).join(", ") || "On no devices"}">${
+    s.map(([k,n]) => `<i class="s-${k}" style="flex:${n} 0 ${k==="reverted"?"3px":"0"}" title="${WORDS[k]}: ${fmt(n)}"></i>`).join("")}</span>`;
+};
+const legend = f => `<ul class="legend">${["confirmed","trial","waiting","reverted"].map(k =>
+  `<li><i class="s-${k}"></i><span>${WORDS[k]}</span><b data-live="${k}">${fmt(f[k])}</b></li>`).join("")}</ul>`;
+// How many devices a change reaches, shown before it is made.
+const reachOfPct = (f, pct) => Math.round(Math.abs(pct - f.pct) / 100 * FLEET);
+function applyPct(f, pct) {
+  const groupOn = Object.entries(f.groups).filter(([,v]) => v === "on").reduce((a,[k]) => a + GROUPS[k], 0);
+  const next = Math.min(FLEET, Math.round(pct/100*FLEET) + (pct === 100 ? 0 : groupOn));
+  const added = next - f.on;
+  f.pct = pct; f.on = next; f.killed = false;
+  if (added > 0) f.waiting += added;
+  else { let cut = -added; for (const k of ["waiting","trial","confirmed"]) { const c = Math.min(cut, f[k]); f[k] -= c; cut -= c; } }
+  f.changed = "just now";
+  LOG.unshift(["You", `set ${f.key} to ${pct}% of all devices`, "just now"]);
+}
+function applyKill(f) {
+  f.killed = !f.killed;
+  if (f.killed) { f.on = 0; f.confirmed = f.trial = f.waiting = 0; }
+  else applyPct(f, f.pct);
+  f.changed = "just now";
+  LOG.unshift(["You", `${f.killed ? "killed" : "lifted the kill on"} ${f.key}`, "just now"]);
+}
+// Devices checking in, simulated, so the pages show what live status would feel like.
+function live(update) {
+  setInterval(() => {
+    for (const f of FLAGS) {
+      const a = Math.min(f.waiting, Math.ceil(f.waiting * .02)); f.waiting -= a; f.trial += a;
+      const b = Math.min(f.trial, Math.ceil(f.trial * .015)); f.trial -= b; f.confirmed += b;
+    }
+    update();
+  }, 2500);
+}
+function fit(el, inline) { // full window when opened in a browser, a fixed frame inline
+  const set = () => el.style.height = (innerWidth > 960 ? innerHeight - 16 : inline) + "px";
+  addEventListener("resize", set); set();
+}
+
+let open = null, q = "", only = "Any status", owner = "Any owner", draft = null;
+const $ = id => document.getElementById(id);
+$("side").innerHTML = `<div class="logo"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true" class="mark">
+  
+  <g fill="#aab3bd"><rect x="24.5" y="2" width="6" height="12" rx="1.2"/><rect x="24.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="24.5" width="12" height="6" rx="1.2"/><rect x="86" y="24.5" width="12" height="6" rx="1.2"/><rect x="39.5" y="2" width="6" height="12" rx="1.2"/><rect x="39.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="39.5" width="12" height="6" rx="1.2"/><rect x="86" y="39.5" width="12" height="6" rx="1.2"/><rect x="54.5" y="2" width="6" height="12" rx="1.2"/><rect x="54.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="54.5" width="12" height="6" rx="1.2"/><rect x="86" y="54.5" width="12" height="6" rx="1.2"/><rect x="69.5" y="2" width="6" height="12" rx="1.2"/><rect x="69.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="69.5" width="12" height="6" rx="1.2"/><rect x="86" y="69.5" width="12" height="6" rx="1.2"/></g><rect x="11" y="11" width="78" height="78" rx="9" fill="#24354f"/><circle cx="21" cy="21" r="2.8" fill="#3d5170"/><g transform="translate(50 51) scale(0.76) translate(-48 -48)"><path d="M62.00 37.22A24 24 0 1 1 38.00 37.22" fill="none" stroke="#f6f4ef" stroke-width="9" stroke-linecap="round"/><path d="M50 16V54" stroke="#19c37d" stroke-width="9" stroke-linecap="round"/><path d="M53 13L71 19.5L53 26Z" fill="#19c37d" stroke="#19c37d" stroke-width="2.5" stroke-linejoin="round"/></g>
+</svg>IoF</div><div class="pick"><small>Project</small>Greenhouse</div>
+  <h4>Release</h4><button class="on" data-back>Flags</button><button>Rollout schedules</button><button>Stale flags</button>
+  <h4>Fleet</h4><button>Devices</button><button>Groups</button><button>Fields</button>
+  <h4>Govern</h4><button>Change log</button><button>Teams and roles</button><button>Integrations</button>`;
+const tag = f => `<span class="tag ${status(f).split(" ")[0]}">${status(f)}</span>`;
+const sw = (on, attr, label) => `<button class="switch" role="switch" aria-checked="${on}" aria-label="${label}" ${attr}></button>`;
+function body() {
+  const rows = FLAGS.filter(f => (only==="Any status"||status(f)===only) && (owner==="Any owner"||f.owner===owner) && (f.key+" "+f.name).toLowerCase().includes(q.toLowerCase()));
+  $("tbody").innerHTML = rows.map(f=>`<tr data-open="${f.key}"><td class="name"><b>${f.name}</b><code>${f.key}</code></td>
+    <td>${sw(!f.killed && f.on>0, `data-toggle="${f.key}"`, "Turn "+f.key+" on or off")}</td>
+    <td>${tag(f)}<span class="small">${targets(f)}</span></td><td>${bar(f)}<span class="small">${f.reverted?fmt(f.reverted)+" reverted":fmt(f.on)+" devices"}</span></td>
+    <td><span class="small">${f.owner}</span></td><td><span class="small">${f.changed}</span></td></tr>`).join("");
+  $("count").textContent = rows.length === FLAGS.length ? "1 to 8 of 142 flags" : `${rows.length} matching`;
+}
+function list() {
+  const opts = (all, xs, v) => [all,...xs].map(x=>`<option ${x===v?"selected":""}>${x}</option>`).join("");
+  $("scroll").innerHTML = `<div class="pad"><div class="head"><h1 class="grow">Flags</h1><button class="btn">Import</button><button class="btn go">Create flag</button></div>
+    <div class="filters"><input id="q" placeholder="Find flags" value="${q}" aria-label="Find flags"><select id="only" aria-label="Status">${opts("Any status",["Rolling out","On","Off","Killed"],only)}</select><select id="owner" aria-label="Owner">${opts("Any owner",["Firmware","Platform","Radio","Sensing"],owner)}</select></div>
+    <div class="card"><table><colgroup><col><col style="width:64px"><col style="width:23%"><col style="width:20%"><col style="width:12%"><col style="width:13%"></colgroup>
+      <thead><tr><th>Flag</th><th>On</th><th>Targeting</th><th>Device health</th><th>Owner</th><th>Changed</th></tr></thead><tbody id="tbody"></tbody></table>
+      <div class="pager"><span id="count"></span><button class="btn" disabled>Previous</button><button class="btn">Next</button></div></div></div>`;
+  body();
+  $("q").oninput = e => { q = e.target.value; body(); }; $("only").onchange = e => { only = e.target.value; body(); }; $("owner").onchange = e => { owner = e.target.value; body(); };
+}
+function changes(f) {
+  const out = [];
+  if (draft.pct !== f.pct) out.push(`Everyone else: ${f.pct}% to ${draft.pct}% (about ${fmt(reachOfPct(f,draft.pct))} devices)`);
+  for (const g in draft.groups) if (draft.groups[g] !== f.groups[g]) out.push(`Group ${g}: ${f.groups[g]} to ${draft.groups[g]} (${fmt(GROUPS[g])} devices)`);
+  return out;
+}
+function detail() {
+  const f = flag(open), y = $("scroll").scrollTop, ch = changes(f);
+  $("scroll").innerHTML = `<div class="pad"><button class="key" data-back style="color:var(--brand)">Flags</button> <code>/ ${f.key}</code>
+    <div class="head" style="margin-top:4px"><h1>${f.name}</h1>${tag(f)}<span class="grow"></span><button class="btn">Clone</button><button class="btn bad" data-kill>${f.killed?"Lift kill":"Kill switch"}</button></div>
+    <div class="card health" id="health">${bar(f,"big")}${legend(f)}</div>
+    <h2>Targeting rules</h2><p class="small" style="margin:-6px 0 10px">The first rule that matches a device decides.</p>
+    <ol class="flow">
+      <li class="step ${f.killed?"":"muted"}"><div class="card"><h3><span class="grow">Kill switch</span><span class="tag ${f.killed?"Killed":""}">${f.killed?"Off for every device":"Not in use"}</span></h3></div></li>
+      <li class="step muted"><div class="card"><h3><span class="grow">Limits</span><span class="small">Hardware ${f.hw}, firmware ${f.fw}</span></h3></div></li>
+      <li class="step ${f.reverted?"":"muted"}"><div class="card"><h3><span class="grow">Devices that reverted it stay off</span><span class="small">${fmt(f.reverted)} devices</span>${f.reverted?'<button class="btn">Retry</button>':""}</h3></div></li>
+      <li class="step"><div class="card"><h3><span class="grow">Individual devices</span><button class="btn">Add device</button></h3></div></li>
+      <li class="step"><div class="card"><h3><span class="grow">Groups</span><button class="btn">Add group</button></h3>
+        ${Object.entries(draft.groups).map(([g,v])=>`<div class="rule"><span class="grow">${g}</span><span class="small">${fmt(GROUPS[g])} devices</span>serve ${sw(v==="on",`data-group="${g}"`,"Setting for "+g)}<b style="width:24px">${v}</b></div>`).join("")}</div></li>
+      <li class="step"><div class="card"><h3><span class="grow">Everyone else</span></h3><div class="rule">Turn on for <select class="f" id="pct" aria-label="Percentage">${[...new Set([0,1,5,10,25,50,75,100,draft.pct])].sort((a,b)=>a-b).map(p=>`<option value="${p}" ${p===draft.pct?"selected":""}>${p}%</option>`).join("")}</select> of the remaining devices</div></div></li>
+    </ol>
+    <h2>History</h2><div class="card">${LOG.filter(l=>l[1].includes(f.key)).map(l=>`<div class="rule" style="padding:6px 16px;margin:0"><span class="grow"><b>${l[0]}</b> ${l[1]}</span><span class="small">${l[2]}</span></div>`).join("") || '<p style="padding:10px 16px">No changes yet.</p>'}</div></div>
+    <div class="save"><span>${ch.length?`${ch.length} unsaved change${ch.length>1?"s":""}`:"No unsaved changes"}</span><button class="btn" data-discard ${ch.length?"":"disabled"}>Discard</button><button class="btn go" data-review ${ch.length?"":"disabled"}>Review and save</button></div>`;
+  $("scroll").scrollTop = y;
+  $("pct").onchange = e => { draft.pct = +e.target.value; detail(); };
+}
+const fresh = () => draft = { pct: flag(open).pct, groups: {...flag(open).groups} };
+const render = () => open ? detail() : list();
+const close = () => $("veil").className = "veil";
+function ask(title, items, label, go) {
+  $("veil").className = "veil open";
+  $("veil").innerHTML = `<div class="modal" role="dialog"><h3>${title}</h3><ul>${items.map(i=>`<li>${i}</li>`).join("")}</ul><label class="small">Comment for the change log<input placeholder="Why are you making this change?"></label><div><button class="btn" data-close>Cancel</button><button class="btn go" id="go">${label}</button></div></div>`;
+  $("go").onclick = () => { go(); close(); if (open) fresh(); render(); };
+}
+const killAsk = f => ask(f.killed?`Lift the kill on ${f.key}`:`Kill ${f.key}`, [f.killed?"Its targeting rules apply again.":`Off on every device. Reaches ${fmt(FLEET)} devices at their next check-in.`], f.killed?"Lift kill":"Kill flag", ()=>applyKill(f));
+$("app").onclick = e => {
+  const t = e.target.closest("button"), row = e.target.closest("tr[data-open]");
+  if (t) {
+    const d = t.dataset;
+    if (d.toggle) { const f = flag(d.toggle); if (f.killed || f.on) return killAsk(f); return ask(`Turn on ${f.key}`, [`On for all ${fmt(FLEET)} devices.`], "Turn on", ()=>applyPct(f,100)); }
+    if ("back" in d) { open = null; render(); $("scroll").scrollTop = 0; }
+    else if ("close" in d) close();
+    else if ("kill" in d) killAsk(flag(open));
+    else if (d.group) { draft.groups[d.group] = draft.groups[d.group]==="on"?"off":"on"; detail(); }
+    else if ("discard" in d) { fresh(); detail(); }
+    else if ("review" in d) { const f = flag(open); ask(`Save changes to ${f.key}`, changes(f), "Save changes", ()=>{ Object.assign(f.groups, draft.groups); if (draft.pct!==f.pct) applyPct(f,draft.pct); else LOG.unshift(["You",`changed group targeting of ${f.key}`,"just now"]); }); }
+  } else if (row) { open = row.dataset.open; fresh(); render(); $("scroll").scrollTop = 0; }
+};
+addEventListener("keydown", e => { if (e.key==="Escape") close(); });
+if (flag(location.hash.slice(1))) { open = location.hash.slice(1); fresh(); }
+fit($("app"), 640); render();
+live(() => { if (open) $("health").innerHTML = bar(flag(open),"big") + legend(flag(open)); });
+</script></body></html>
