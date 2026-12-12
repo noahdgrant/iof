@@ -51,19 +51,19 @@ flowchart LR
 
 **Operator:** the [install guide](docs/install.md) runs IoF on your own machine and makes your first key.
 
-**Firmware developer:** start with your platform. The samples that need a board use the STM32L476 Discovery kit, except ESP-IDF's, which uses an ESP32.
+**Firmware developer:** start with your platform. [What every firmware does](docs/firmware.md) is the same on all of them. The samples that need a board use the STM32L476 Discovery kit, except ESP-IDF's, which uses an ESP32.
 
 <!-- sorted:start -->
 
 | Platform | Start here |
 |---|---|
 | Bare metal, with no operating system | [Guide](docs/bare-metal.md) and [sample](samples/baremetal/serial/README.md) |
-| ESP-IDF | [Sample](samples/esp-idf/serial/README.md) |
+| ESP-IDF | [Guide](docs/esp-idf.md) and [sample](samples/esp-idf/serial/README.md) |
 | Embassy, in Rust | [Rust guide](agent/rust/README.md) and [sample](samples/embassy/serial/README.md) |
-| FreeRTOS | [Sample](samples/freertos/serial/README.md) |
-| Linux | [Sample](samples/linux/serial/README.md), which needs no hardware |
-| NuttX | [Sample](samples/nuttx/serial/README.md) |
-| ThreadX | [Sample](samples/threadx/serial/README.md) |
+| FreeRTOS | [Guide](docs/freertos.md) and [sample](samples/freertos/serial/README.md) |
+| Linux | [Guide](docs/linux.md) and [sample](samples/linux/serial/README.md), which needs no hardware |
+| NuttX | [Guide](docs/nuttx.md) and [sample](samples/nuttx/serial/README.md) |
+| ThreadX | [Guide](docs/threadx.md) and [sample](samples/threadx/serial/README.md) |
 | Zephyr | [Guide](docs/zephyr.md) and [sample](samples/zephyr/lwm2m) |
 
 <!-- sorted:end -->

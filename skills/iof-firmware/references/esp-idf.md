@@ -1,0 +1,35 @@
+<!-- x-release-please-start-version -->
+# ESP-IDF
+
+Follow the [ESP-IDF guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/esp-idf.md), and copy from the [sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/esp-idf/serial).
+
+Use `idf.py add-dependency noahdgrant/iof` only when the ESP Component Registry has the component. When it does not, add it from a checkout with `EXTRA_COMPONENT_DIRS`.
+
+Ask for each Kconfig setting:
+
+- `CONFIG_IOF_RETAINED_SIZE`
+- `CONFIG_IOF_STORE_RECORD_MAX`
+- `CONFIG_IOF_RECEIVE_BUFFER_SIZE`
+- `CONFIG_IOF_SET_SLOT_SIZE`
+- `CONFIG_IOF_SET_PIECE_SIZE`
+- `CONFIG_IOF_CONTACT_LIMIT_S`, or `CONFIG_IOF_CONTACT_LIMIT_NEVER`
+- `CONFIG_IOF_CONTACT_SAVE_S`
+- `CONFIG_IOF_CONFIRM_AFTER_S` and `CONFIG_IOF_CONFIRM_AFTER_BOOTS`, only for a condition on every flag
+- `CONFIG_IOF_CONFIRM_SAVE_S`, when a flag has a condition
+- `CONFIG_IOF_TRANSPORT_TASK_STACK`
+- `CONFIG_IOF_TRANSPORT_TICK_S`
+- `CONFIG_IOF_REPORT_SIZE`
+- `IOF_SERIAL_TASK_STACK_WORDS` and `IOF_SERIAL_RX_QUEUE_BYTES`, for the serial link
+
+`CONFIG_IOF_FLAGS_DIR` names the flags folder.
+
+**Start:** `nvs_flash_init`, `iof_esp_idf_chip`, `iof_esp_idf_platform`, `iof_init`.
+
+**Crash:** nothing to call. Keep the panic handler on a setting that reboots and run a watchdog.
+
+**Transports:** the FreeRTOS transport carries any link (`iof_freertos_transport_start`, `iof_freertos_deliver`). The [serial link](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/freertos/include/iof/freertos_serial.h) is ready. For MQTT, BLE or LwM2M the link is code to write.
+
+**Signatures:** the component checks them with mbedTLS.
+
+**Check:** `idf.py build`.
+<!-- x-release-please-end -->

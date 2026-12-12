@@ -69,7 +69,16 @@
         { "type": "generic", "path": "agent/ports/esp-idf/iof/idf_component.yml" },
         { "type": "generic", "path": "samples/zephyr/lwm2m/west.yml" },
         { "type": "generic", "path": "docs/zephyr.md" },
-        { "type": "generic", "path": "skills/README.md" }
+        { "type": "generic", "path": "skills/README.md" },
+        { "type": "generic", "path": "skills/iof-firmware/SKILL.md" },
+        { "type": "generic", "path": "skills/iof-firmware/references/bare-metal.md" },
+        { "type": "generic", "path": "skills/iof-firmware/references/esp-idf.md" },
+        { "type": "generic", "path": "skills/iof-firmware/references/freertos.md" },
+        { "type": "generic", "path": "skills/iof-firmware/references/linux.md" },
+        { "type": "generic", "path": "skills/iof-firmware/references/nuttx.md" },
+        { "type": "generic", "path": "skills/iof-firmware/references/rust.md" },
+        { "type": "generic", "path": "skills/iof-firmware/references/threadx.md" },
+        { "type": "generic", "path": "skills/iof-firmware/references/zephyr.md" }
       ]
     }
   }
