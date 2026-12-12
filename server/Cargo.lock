@@ -1616,7 +1616,7 @@ checksum = "b28156deaa5fb6c0f06c23351eefb194a4bc8e3a0e934c3cb13ff8496aa30481"
 
 [[package]]
 name = "iof-cli"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "clap",
@@ -1634,7 +1634,7 @@ dependencies = [
 
 [[package]]
 name = "iof-client"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -1653,7 +1653,7 @@ dependencies = [
 
 [[package]]
 name = "iof-mcp"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "rmcp",
  "serde_json",
@@ -1662,7 +1662,7 @@ dependencies = [
 
 [[package]]
 name = "iof-plugin"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -1671,7 +1671,7 @@ dependencies = [
 
 [[package]]
 name = "iof-protocol"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "iof-protocol",
  "minicbor",
@@ -1680,7 +1680,7 @@ dependencies = [
 
 [[package]]
 name = "iof-server"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "axum-server",
@@ -1721,7 +1721,7 @@ dependencies = [
 
 [[package]]
 name = "iof-server-test-support"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "axum",
  "axum-server",

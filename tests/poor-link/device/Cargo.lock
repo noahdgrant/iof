@@ -239,21 +239,21 @@ checksum = "6dbf3de79e51f3d586ab4cb9d5c3e2c14aa28ed23d180cf89b4df0454a69cc87"
 
 [[package]]
 name = "iof-agent"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "iof-agent-sys",
 ]
 
 [[package]]
 name = "iof-agent-sys"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "cc",
 ]
 
 [[package]]
 name = "iof-agent-test-support"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "iof-agent",
  "p256",
@@ -261,7 +261,7 @@ dependencies = [
 
 [[package]]
 name = "iof-poor-link-tests"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.22.1",
  "iof-agent",

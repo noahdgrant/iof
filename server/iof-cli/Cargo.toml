@@ -1,6 +1,6 @@
 [package]
 name = "iof-cli"
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -14,15 +14,15 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.6.10", features = ["derive", "env"] }
-iof-client = { version = "0.2.0", path = "../iof-client" }
-iof-mcp = { version = "0.2.0", path = "../iof-mcp", features = ["stdio"] }
+iof-client = { version = "0.3.0", path = "../iof-client" }
+iof-mcp = { version = "0.3.0", path = "../iof-mcp", features = ["stdio"] }
 serde = "1.0.229"
 serde_json = "1"
 tokio = { version = "1.54.1", features = ["rt"] }
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json"] }
-iof-server = { version = "0.2.0", path = "../iof-server" }
+iof-server = { version = "0.3.0", path = "../iof-server" }
 # The database, the test plugins and the local HTTPS source the server's tests use too.
 iof-server-test-support = { path = "../iof-server-test-support" }
 tempfile = "3.27.0"

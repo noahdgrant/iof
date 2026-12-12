@@ -1,7 +1,7 @@
 <!-- x-release-please-start-version -->
 # ESP-IDF
 
-Follow the [ESP-IDF guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/esp-idf.md), and copy from the [sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/esp-idf/serial).
+Follow the [ESP-IDF guide](https://github.com/noahdgrant/iof/blob/v0.3.0/docs/esp-idf.md), and copy from the [sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/esp-idf/serial).
 
 Use `idf.py add-dependency noahdgrant/iof` only when the ESP Component Registry has the component. When it does not, add it from a checkout with `EXTRA_COMPONENT_DIRS`.
 
@@ -27,7 +27,7 @@ Ask for each Kconfig setting:
 
 **Crash:** nothing to call. Keep the panic handler on a setting that reboots and run a watchdog.
 
-**Transports:** the FreeRTOS transport carries any link (`iof_freertos_transport_start`, `iof_freertos_deliver`). The [serial link](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/freertos/include/iof/freertos_serial.h) is ready. For MQTT, BLE or LwM2M the link is code to write.
+**Transports:** the FreeRTOS transport carries any link (`iof_freertos_transport_start`, `iof_freertos_deliver`). The [serial link](https://github.com/noahdgrant/iof/blob/v0.3.0/agent/ports/freertos/include/iof/freertos_serial.h) is ready. For MQTT, BLE or LwM2M the link is code to write.
 
 **Signatures:** the component checks them with mbedTLS.
 

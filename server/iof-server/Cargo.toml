@@ -1,6 +1,6 @@
 [package]
 name = "iof-server"
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
@@ -15,8 +15,8 @@ clap = { version = "4.6.10", features = ["derive"] }
 getrandom = "0.4.3"
 hex = "0.4.3"
 hyper = "1"
-iof-mcp = { version = "0.2.0", path = "../iof-mcp", features = ["http"] }
-iof-protocol = { version = "0.2.0", path = "../iof-protocol" }
+iof-mcp = { version = "0.3.0", path = "../iof-mcp", features = ["http"] }
+iof-protocol = { version = "0.3.0", path = "../iof-protocol" }
 # The SQLite that sqlx builds, to give each connection the order of versions.
 libsqlite3-sys = "0.40.0"
 minisign-verify = "0.3"
@@ -41,7 +41,7 @@ wasmtime = { version = "48.0.11", default-features = false, features = ["async",
 wasmtime-wasi = { version = "48.0.11", default-features = false, features = ["p2"] }
 
 [dev-dependencies]
-iof-protocol = { version = "0.2.0", path = "../iof-protocol", features = ["test-support"] }
+iof-protocol = { version = "0.3.0", path = "../iof-protocol", features = ["test-support"] }
 iof-server-test-support = { path = "../iof-server-test-support" }
 minicbor = { version = "2.3.1", default-features = false, features = ["alloc"] }
 # The sign-plugin example signs a plugin as its publisher would.

@@ -6,7 +6,7 @@ description: Add the IoF agent to device firmware and put new behaviour behind I
 <!-- x-release-please-start-version -->
 # Add the IoF agent to firmware
 
-The words used here (flag set, report, firmware developer, device server, check-in, on trial, live flag, restart flag) mean what the [Terms of the requirements](https://github.com/noahdgrant/iof/blob/v0.2.0/requirements/iof.md#terms) say. [What every firmware does](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/firmware.md) has the steps every platform shares. This page says what to get right and what to ask the person.
+The words used here (flag set, report, firmware developer, device server, check-in, on trial, live flag, restart flag) mean what the [Terms of the requirements](https://github.com/noahdgrant/iof/blob/v0.3.0/requirements/iof.md#terms) say. [What every firmware does](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/firmware.md) has the steps every platform shares. This page says what to get right and what to ask the person.
 
 ## 1. Find the platform
 
@@ -23,11 +23,11 @@ Read the project to find the platform, and ask when it is not clear. Then read i
 | Linux | [linux](references/linux.md) | MQTT; the sample has a serial link to copy |
 | Rust, such as on Embassy | [rust](references/rust.md) | Serial, as an example |
 
-A platform not listed has no port. The agent core is C99 and needs [the platform interface](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/core/include/iof/platform.h): tell the person that writing it is theirs, with the [agent design](https://github.com/noahdgrant/iof/blob/v0.2.0/design/agent.md) for what the core expects.
+A platform not listed has no port. The agent core is C99 and needs [the platform interface](https://github.com/noahdgrant/iof/blob/v0.3.0/agent/core/include/iof/platform.h): tell the person that writing it is theirs, with the [agent design](https://github.com/noahdgrant/iof/blob/v0.2.0/design/agent.md) for what the core expects.
 
 ## 2. Ask for the settings IoF gives no default
 
-IoF gives these no default, so the build stops until each is set. Do not invent values. Ask the person for each, with what [the settings table](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/firmware.md#set-the-settings) says they weigh:
+IoF gives these no default, so the build stops until each is set. Do not invent values. Ask the person for each, with what [the settings table](https://github.com/noahdgrant/iof/blob/v0.3.0/docs/firmware.md#set-the-settings) says they weigh:
 
 - `IOF_RECEIVE_BUFFER_SIZE`
 - `IOF_SET_SLOT_SIZE`
@@ -54,11 +54,11 @@ Do what the reference says records a crash. Without it, a crash reverts nothing.
 
 ## 5. Connect a transport
 
-Ask which the product uses: LwM2M, BLE, MQTT, serial or a protocol of its own. None is the default. When the platform has it ready, use it as the reference says. When it does not, the transport is code to write against [`iof/core.h`](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/core/include/iof/core.h), following the [custom protocol guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/custom-protocol.md): give it `iof_core_receive`, `iof_core_contact`, `iof_core_report_take`, `iof_core_report_delivered` and, where nothing else does, `iof_core_tick`. Say so before writing it.
+Ask which the product uses: LwM2M, BLE, MQTT, serial or a protocol of its own. None is the default. When the platform has it ready, use it as the reference says. When it does not, the transport is code to write against [`iof/core.h`](https://github.com/noahdgrant/iof/blob/v0.3.0/agent/core/include/iof/core.h), following the [custom protocol guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/custom-protocol.md): give it `iof_core_receive`, `iof_core_contact`, `iof_core_report_take`, `iof_core_report_delivered` and, where nothing else does, `iof_core_tick`. Say so before writing it.
 
 Ask when the device should send a report: that policy is the firmware's.
 
-The server side needs the matching connector, which is the integrator's job: [LwM2M](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/lwm2m-leshan), [BLE gateway](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/ble-gateway), [Android BLE](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/ble-android), [MQTT](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/mqtt), [serial](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/serial).
+The server side needs the matching connector, which is the integrator's job: [LwM2M](https://github.com/noahdgrant/iof/tree/v0.3.0/connectors/lwm2m-leshan), [BLE gateway](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/ble-gateway), [Android BLE](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/ble-android), [MQTT](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/mqtt), [serial](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/serial).
 
 ## 6. Choose how signatures are checked
 

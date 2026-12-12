@@ -1,7 +1,7 @@
 <!-- x-release-please-start-version -->
 # FreeRTOS
 
-Follow the [FreeRTOS guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/freertos.md), and copy from the [sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/freertos/serial).
+Follow the [FreeRTOS guide](https://github.com/noahdgrant/iof/blob/v0.3.0/docs/freertos.md), and copy from the [sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/freertos/serial).
 
 Ask for, beside the shared settings:
 
@@ -14,7 +14,7 @@ Ask for, beside the shared settings:
 
 **Crash:** call `iof_freertos_record_fatal` from the failed assert, stack overflow and malloc failure hooks, and run a watchdog.
 
-**Transports:** `iof_freertos_transport_start` takes a link the firmware supplies. The [serial link](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/freertos/include/iof/freertos_serial.h) is ready. For MQTT, BLE or LwM2M the link is code to write.
+**Transports:** `iof_freertos_transport_start` takes a link the firmware supplies. The [serial link](https://github.com/noahdgrant/iof/blob/v0.3.0/agent/ports/freertos/include/iof/freertos_serial.h) is ready. For MQTT, BLE or LwM2M the link is code to write.
 
 **Signatures:** the chip struct's `verify_p256` is the firmware's: a hardware accelerator, or a software library as the sample uses.
 
