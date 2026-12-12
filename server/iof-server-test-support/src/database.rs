@@ -19,15 +19,36 @@ pub fn database(dir: &Path) -> Location {
     created(server, format!("iof_{hex}"))
 }
 
-/// Where a copy of the database `source` goes: on SQLite, the database of `dir`; on
-/// PostgreSQL, the one database that takes each copy of `source` in turn, since creating
-/// one for each copy a test makes is slow.
-pub fn copy_of(source: &Location, dir: &Path) -> Location {
+/// A copy of the database `source`, which the database of `dir` holds on SQLite. On
+/// PostgreSQL it is the one database that takes each copy of `source` in turn, cloned from
+/// `source` as a template: a backup and a restore copy it a row at a time, and a test may
+/// copy it hundreds of times.
+pub async fn copy_of(source: &Location, dir: &Path) -> Location {
     let Location::Postgres(url) = source else {
-        return database(dir);
+        let copy = database(dir);
+        let file = dir.join("copy.db");
+        iof_server::database::backup(source, &file).await.unwrap();
+        iof_server::database::restore(&copy, &file).await.unwrap();
+        return copy;
     };
     let (server, name) = url.rsplit_once('/').unwrap();
-    created(server.to_owned(), format!("{name}_c"))
+    let copy = format!("{name}_c");
+    sqlx::any::install_default_drivers();
+    let mut admin = sqlx::AnyConnection::connect(&format!("{server}/postgres"))
+        .await
+        .unwrap();
+    // A template must have no connection to it: a pool of the source opens another.
+    for statement in [
+        format!("DROP DATABASE IF EXISTS {copy} WITH (FORCE)"),
+        format!("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = '{name}'"),
+        format!("CREATE DATABASE {copy} TEMPLATE {name}"),
+    ] {
+        sqlx::raw_sql(sqlx::AssertSqlSafe(statement))
+            .execute(&mut admin)
+            .await
+            .unwrap();
+    }
+    Location::Postgres(format!("{server}/{copy}"))
 }
 
 /// The database `name` on `server`, created if it is not there.

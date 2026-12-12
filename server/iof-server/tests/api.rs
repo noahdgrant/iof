@@ -78,10 +78,7 @@ impl Api {
             "sqlite" => test_database::database(self._dir.path()),
             _ => database::Location::Postgres(url.to_string()),
         };
-        let path = test_database::copy_of(&source, dir.path());
-        let file = dir.path().join("copy.db");
-        database::backup(&source, &file).await.unwrap();
-        database::restore(&path, &file).await.unwrap();
+        let path = test_database::copy_of(&source, dir.path()).await;
         Self {
             pool: database::pool(&path).await.unwrap(),
             _dir: dir,
