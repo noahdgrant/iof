@@ -1,5 +1,8 @@
 # What the tests are built from and what they run against.
+# Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
+# the server, postgres, ui and image parts build and start the server with it.
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/src/ui(\.rs$|/.*\.rs$)
 ^agent/core/
 ^agent/rust/iof-agent(-sys|-test-support)?/
 ^agent/zcbor\.cmake$

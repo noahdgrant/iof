@@ -1,6 +1,9 @@
 # Its conformance test builds iof-server, which embeds the logo and favicon, and the suite,
 # but runs neither's own tests. Its Maven wrapper and JDK are Leshan's, through symlinks.
+# Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
+# the server, postgres, ui and image parts build and start the server with it.
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/src/ui(\.rs$|/.*\.rs$)
 !^tests/conformance/tests/
 ^connectors/ble-android/
 ^connectors/lwm2m-leshan/(mvnw$|\.mvn/|\.java-version$)
