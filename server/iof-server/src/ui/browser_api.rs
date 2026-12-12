@@ -1,0 +1,129 @@
+//! The operator API as the web application calls it from a person's browser: its routes
+//! again under `/ui/api`, as the person whose session cookie the request carries, and
+//! `/ui/api/session`, which says who that is. See "How it calls the API" in
+//! `design/ui.md`.
+//!
+//! A request that may change something also carries the session's form token in the header
+//! `X-IoF-CSRF`. Another site can read no answer here and set no such header.
+
+use axum::body::Body;
+use axum::extract::{Request, State};
+use axum::http::{HeaderMap, Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, get};
+use axum::{Json, Router};
+use serde_json::json;
+use tower::ServiceExt;
+
+use super::{Session, Ui, Unanswered, secured};
+use crate::api;
+
+/// The header that carries the session's form token.
+const CSRF_HEADER: &str = "X-IoF-CSRF";
+
+pub(super) fn routes() -> Router<Ui> {
+    Router::new()
+        .route("/ui/api/session", get(session))
+        .route("/ui/api/{*path}", any(operator))
+}
+
+/// An error as the operator API says one.
+fn error(status: StatusCode, message: &str) -> Response {
+    secured((status, Json(json!({ "error": message }))).into_response())
+}
+
+/// The session the request carries, or the answer that says why there is none.
+async fn signed_in(ui: &Ui, headers: &HeaderMap, uri: &Uri) -> Result<Session, Response> {
+    ui.find_session(headers, uri)
+        .await
+        .map_err(|unanswered| match unanswered {
+            Unanswered::SignedOut => error(
+                StatusCode::UNAUTHORIZED,
+                "the session has ended; sign in again",
+            ),
+            Unanswered::NoProject(message) => error(StatusCode::NOT_FOUND, &message),
+            Unanswered::Failed(message) => {
+                eprintln!("iof-server: web UI: {message}");
+                error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "the server could not complete the request",
+                )
+            }
+        })
+}
+
+/// `GET /ui/api/session`: the person, as they stand in the project the URL names, and the
+/// token their changes carry. A route of the UI and not of the operator API.
+async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
+    let session = match signed_in(&ui, &headers, &uri).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
+    let caller = &session.caller;
+    secured(
+        Json(json!({
+            "name": caller.name,
+            "project": caller.project,
+            "projects": session.projects,
+            "role": caller.role,
+            "permissions": caller.permissions.as_deref().unwrap_or_default(),
+            "groups": caller.groups,
+            "own_flags": caller.own_flags,
+            "install_admin": caller.install_admin,
+            "schedules": session.schedules,
+            "csrf": session.csrf(),
+        }))
+        .into_response(),
+    )
+}
+
+/// `/ui/api/v1/...`: the operator API's route `/v1/...`, called in this process as the
+/// person signed in, so it checks their access as it checks a key's.
+async fn operator(State(ui): State<Ui>, request: Request) -> Response {
+    let session = match signed_in(&ui, request.headers(), request.uri()).await {
+        Ok(session) => session,
+        Err(response) => return response,
+    };
+    let reads = matches!(*request.method(), Method::GET | Method::HEAD);
+    let token = request
+        .headers()
+        .get(CSRF_HEADER)
+        .and_then(|value| value.to_str().ok());
+    if !reads && token != Some(session.csrf().as_str()) {
+        return error(
+            StatusCode::FORBIDDEN,
+            &format!("a change needs the session's token in the {CSRF_HEADER} header"),
+        );
+    }
+    let router = api::router_as_hosting(&ui.plugins, session.caller.clone(), Some(&session.token));
+    match router.oneshot(forwarded(request)).await {
+        Ok(response) => secured(response),
+        Err(never) => match never {},
+    }
+}
+
+/// The request as the operator API's router takes it: its path without `/ui/api`, and its
+/// query without `project`, which the session has read and a route would refuse. It is a
+/// new request, so the router reads its own path parameters and none of this one's.
+fn forwarded(request: Request) -> Request {
+    let (parts, body) = request.into_parts();
+    let path = parts.uri.path();
+    let path = path.strip_prefix("/ui/api").unwrap_or(path);
+    let query: Vec<&str> = parts
+        .uri
+        .query()
+        .into_iter()
+        .flat_map(|query| query.split('&'))
+        .filter(|pair| !pair.starts_with("project="))
+        .collect();
+    let uri = if query.is_empty() {
+        path.to_owned()
+    } else {
+        format!("{path}?{}", query.join("&"))
+    };
+    let mut forwarded = Request::new(Body::new(body));
+    *forwarded.method_mut() = parts.method;
+    *forwarded.uri_mut() = uri.parse().expect("a part of a URI is a URI");
+    *forwarded.headers_mut() = parts.headers;
+    forwarded
+}

@@ -8,7 +8,8 @@
 //! to a flag with the number of devices it reaches, and made only when it is confirmed.
 //! The pages for the groups and devices are in `fleet`, those for roles, teams, owners and
 //! access in `access`, those for webhooks in `webhooks`, that for decision hooks in `hooks`,
-//! the stale flags report in `stale`, and the forms and what they post in `forms`.
+//! the stale flags report in `stale`, and the forms and what they post in `forms`. The web
+//! application that will replace these pages calls the API through `browser_api`.
 //!
 //! Forms carry a token derived from the session, and the session cookie is `SameSite=Lax`,
 //! so another site cannot make a change in a signed-in person's name.
@@ -46,6 +47,7 @@ use crate::signer::Credential;
 use crate::webhooks::Registration;
 
 mod access;
+mod browser_api;
 mod fields;
 mod fleet;
 mod forms;
@@ -218,6 +220,7 @@ pub fn router(
         .route("/ui/fields", get(fields::fields_page))
         .route("/ui/schedules", get(schedules::schedules_page))
         .merge(access::routes())
+        .merge(browser_api::routes())
         .route("/ui/projects", get(install::projects_page))
         // A plugin's file is far larger than any other form, so only the server's own
         // `max_body_bytes` bounds it, here and on its confirmation.
@@ -639,33 +642,53 @@ impl Session {
     }
 }
 
+/// Why a request has no session to act in.
+enum Unanswered {
+    /// It carries no live session.
+    SignedOut,
+    /// An install admin named a project that does not exist.
+    NoProject(String),
+    Failed(String),
+}
+
+fn failed(error: impl std::fmt::Display) -> Unanswered {
+    Unanswered::Failed(error.to_string())
+}
+
 impl Ui {
     /// The person whose live session the request carries, standing in the project its URL
-    /// names, or the answer that sends the browser to sign in.
+    /// names, or the page that sends the browser to sign in or says why not.
     async fn session(&self, headers: &HeaderMap, uri: &Uri) -> Result<Session, Response> {
-        let to_sign_in = || see_other("/ui/sign-in", None);
-        let token = cookie_value(headers, SESSION).ok_or_else(to_sign_in)?;
-        let mut connection = self
-            .pool
-            .acquire()
+        self.find_session(headers, uri)
             .await
-            .map_err(|error| internal(&error))?;
+            .map_err(|unanswered| match unanswered {
+                Unanswered::SignedOut => see_other("/ui/sign-in", None),
+                Unanswered::NoProject(message) => problem(StatusCode::NOT_FOUND, None, &message),
+                Unanswered::Failed(message) => internal(&message),
+            })
+    }
+
+    /// The person whose live session the request carries, standing in the project its URL
+    /// names.
+    async fn find_session(&self, headers: &HeaderMap, uri: &Uri) -> Result<Session, Unanswered> {
+        let token = cookie_value(headers, SESSION).ok_or(Unanswered::SignedOut)?;
+        let mut connection = self.pool.acquire().await.map_err(failed)?;
         // A project's name needs no escaping in a URL, so any other text names none.
         let project = named_project(uri).unwrap_or(DEFAULT_PROJECT);
         let caller = people::session_in(&mut connection, token, project, (self.clock)())
             .await
-            .map_err(|error| internal(&error))?
-            .ok_or_else(to_sign_in)?;
+            .map_err(failed)?
+            .ok_or(Unanswered::SignedOut)?;
         let listed = if caller.install_admin {
             projects::list(&mut connection).await
         } else {
             projects::of_person(&mut connection, caller.id).await
         }
-        .map_err(|error| internal(&error))?;
+        .map_err(failed)?;
         let schedules =
             crate::plugins::is_on_in(&mut connection, crate::plugins::ROLLOUT_SCHEDULES, project)
                 .await
-                .map_err(|error| internal(&error))?;
+                .map_err(failed)?;
         let session = Session {
             projects: listed.into_iter().map(|project| project.name).collect(),
             caller,
@@ -681,7 +704,7 @@ impl Ui {
         // refused as for one they have no role in.
         if session.caller.install_admin && !session.projects.contains(&session.caller.project) {
             let message = format!("no project is named \"{}\"", session.caller.project);
-            return Err(problem(StatusCode::NOT_FOUND, None, &message));
+            return Err(Unanswered::NoProject(message));
         }
         Ok(session)
     }

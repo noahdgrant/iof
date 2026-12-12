@@ -4864,3 +4864,482 @@ async fn the_stale_page_reports_by_the_definition_typed_into_it() {
     );
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
 }
+
+// The operator API for the web application, under `/ui/api`.
+
+/// What the web application got back.
+struct Answer {
+    status: StatusCode,
+    headers: axum::http::HeaderMap,
+    body: Value,
+}
+
+impl Ui {
+    /// Makes a request as the web application does in a browser holding `cookie`, with the
+    /// CSRF token and the JSON body when given.
+    async fn app(
+        &self,
+        method: Method,
+        uri: &str,
+        cookie: Option<&str>,
+        csrf: Option<&str>,
+        body: Option<Value>,
+    ) -> Answer {
+        let mut request = Request::builder().method(method).uri(uri);
+        if let Some(cookie) = cookie {
+            request = request.header(header::COOKIE, cookie);
+        }
+        if let Some(csrf) = csrf {
+            request = request.header("X-IoF-CSRF", csrf);
+        }
+        let request = match body {
+            Some(body) => request
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string())),
+            None => request.body(Body::empty()),
+        }
+        .unwrap();
+        let response = self.router().oneshot(request).await.unwrap();
+        let status = response.status();
+        let headers = response.headers().clone();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        Answer {
+            status,
+            headers,
+            body: serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        }
+    }
+
+    /// Reads `uri` as the person whose session `cookie` is.
+    async fn app_read(&self, uri: &str, cookie: &str) -> Answer {
+        self.app(Method::GET, uri, Some(cookie), None, None).await
+    }
+
+    /// Makes a change as the person whose session `cookie` is, with the token the
+    /// application reads from the session route.
+    async fn app_change(
+        &self,
+        cookie: &str,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+    ) -> Answer {
+        let session = self.app_read("/ui/api/session", cookie).await;
+        let csrf = session.body["csrf"].as_str().unwrap();
+        self.app(method, uri, Some(cookie), Some(csrf), body).await
+    }
+}
+
+fn names(list: &Value, field: &str) -> Vec<String> {
+    list.as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry[field].as_str().unwrap().to_owned())
+        .collect()
+}
+
+#[track_caller]
+fn refused_needing(answer: &Answer, needed: &str) {
+    assert_eq!(answer.status, StatusCode::FORBIDDEN, "{}", answer.body);
+    let message = answer.body["error"].as_str().unwrap();
+    assert!(message.contains(needed), "{message}");
+}
+
+#[tokio::test]
+async fn the_session_route_says_who_is_signed_in_and_what_they_may_do() {
+    let ui = Ui::new().await;
+    ui.api(Method::POST, "/v1/groups", Some(json!({"name": "lab"})))
+        .await;
+    let (_, cookie) = ui.signed_in("Lee", "lab-team").await;
+
+    let mut session = ui.app_read("/ui/api/session", &cookie).await;
+
+    assert_eq!(session.status, StatusCode::OK, "{}", session.body);
+    assert_eq!(session.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(session.headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+    let csrf = session.body.as_object_mut().unwrap().remove("csrf");
+    assert_eq!(csrf, Some(json!(ui.csrf(&cookie).await)));
+    assert_eq!(
+        session.body,
+        json!({
+            "name": "Lee",
+            "project": "default",
+            "projects": ["default"],
+            "role": "viewer",
+            "permissions": ["devices.read", "change-log.read"],
+            "groups": ["lab"],
+            "own_flags": false,
+            "install_admin": false,
+            "schedules": false,
+        })
+    );
+}
+
+#[tokio::test]
+async fn the_session_route_says_when_rollout_schedules_are_on() {
+    let ui = Ui::new().await;
+    ui.schedules_on().await;
+    let (_, cookie) = ui.signed_in("Vic", "iof-viewers").await;
+
+    let session = ui.app_read("/ui/api/session", &cookie).await;
+
+    assert_eq!(session.body["schedules"], json!(true), "{}", session.body);
+}
+
+#[tokio::test]
+async fn each_built_in_role_is_allowed_and_refused_as_a_key_of_it_is() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, viewer) = ui.signed_in("Vic", "iof-viewers").await;
+    let (_, operator) = ui.signed_in("Ops", "iof-ops").await;
+    let (_, admin) = ui.signed_in("Ada", "iof-admins").await;
+    let (_, nobody) = ui.signed_in("Noa", "no-such-group").await;
+
+    let read = ui.app_read("/ui/api/v1/flags", &viewer).await;
+    let flag = Some(json!({"name": "new-led"}));
+    let viewer_made = ui
+        .app_change(&viewer, Method::POST, "/ui/api/v1/flags", flag.clone())
+        .await;
+    let operator_made = ui
+        .app_change(&operator, Method::POST, "/ui/api/v1/flags", flag)
+        .await;
+    let key = Some(json!({"name": "ci", "kind": "operator", "role": "viewer"}));
+    let operator_keyed = ui
+        .app_change(&operator, Method::POST, "/ui/api/v1/keys", key.clone())
+        .await;
+    let admin_keyed = ui
+        .app_change(&admin, Method::POST, "/ui/api/v1/keys", key)
+        .await;
+    let no_role = ui.app_read("/ui/api/v1/flags", &nobody).await;
+    let no_role_session = ui.app_read("/ui/api/session", &nobody).await;
+
+    assert_eq!(read.status, StatusCode::OK, "{}", read.body);
+    assert_eq!(read.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        names(&read.body["flags"], "name"),
+        ["dark-mode", "new-radio"]
+    );
+    refused_needing(&viewer_made, "flags.create");
+    assert_eq!(
+        operator_made.status,
+        StatusCode::CREATED,
+        "{}",
+        operator_made.body
+    );
+    refused_needing(&operator_keyed, "keys.manage");
+    assert_eq!(
+        admin_keyed.status,
+        StatusCode::CREATED,
+        "{}",
+        admin_keyed.body
+    );
+    refused_needing(&no_role, "no role");
+    assert_eq!(no_role_session.body["role"], Value::Null);
+    assert_eq!(no_role_session.body["permissions"], json!([]));
+    assert_eq!(no_role_session.body["projects"], json!([]));
+    let entry = ui.log().await.pop().unwrap();
+    assert_eq!(entry["action"], "create_key", "{entry}");
+    assert_eq!(entry["by"], "Ada", "{entry}");
+    assert_eq!(entry["by_kind"], "person", "{entry}");
+}
+
+#[tokio::test]
+async fn a_custom_role_allows_only_its_permissions() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    ui.api(
+        Method::POST,
+        "/v1/roles",
+        Some(json!({"name": "killer", "permissions": ["flags.kill"]})),
+    )
+    .await;
+    let (_, cookie) = ui.signed_in("Kim", "killers").await;
+
+    let killed = ui
+        .app_change(
+            &cookie,
+            Method::PUT,
+            "/ui/api/v1/flags/new-radio/kill",
+            None,
+        )
+        .await;
+    let made = ui
+        .app_change(
+            &cookie,
+            Method::POST,
+            "/ui/api/v1/flags",
+            Some(json!({"name": "new-led"})),
+        )
+        .await;
+
+    assert_eq!(killed.status, StatusCode::NO_CONTENT, "{}", killed.body);
+    refused_needing(&made, "flags.create");
+    assert_eq!(ui.flag("new-radio").await["killed"]["by"], "Kim");
+}
+
+#[tokio::test]
+async fn a_person_limited_to_groups_reaches_only_their_groups() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (person, cookie) = ui.signed_in("Gil", "iof-ops").await;
+    ui.api(
+        Method::PUT,
+        &format!("/v1/people/{person}/access"),
+        Some(json!({"role": "operator", "groups": ["lab"]})),
+    )
+    .await;
+
+    let devices = ui.app_read("/ui/api/v1/devices", &cookie).await;
+    let on = Some(json!({"value": "on"}));
+    let for_group = ui
+        .app_change(
+            &cookie,
+            Method::PUT,
+            "/ui/api/v1/flags/new-radio/settings/groups/lab",
+            on.clone(),
+        )
+        .await;
+    let for_all = ui
+        .app_change(
+            &cookie,
+            Method::PUT,
+            "/ui/api/v1/flags/new-radio/settings/all",
+            on.clone(),
+        )
+        .await;
+    let outside = ui
+        .app_change(
+            &cookie,
+            Method::PUT,
+            "/ui/api/v1/flags/new-radio/settings/devices/d2",
+            on,
+        )
+        .await;
+
+    assert_eq!(names(&devices.body["devices"], "id"), ["d1"]);
+    assert_eq!(
+        for_group.status,
+        StatusCode::NO_CONTENT,
+        "{}",
+        for_group.body
+    );
+    refused_needing(&for_all, "not limited to groups");
+    refused_needing(&outside, "lab");
+}
+
+#[tokio::test]
+async fn a_person_limited_to_their_own_flags_changes_only_those() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Dee", "devs").await;
+
+    let made = ui
+        .app_change(
+            &cookie,
+            Method::POST,
+            "/ui/api/v1/flags",
+            Some(json!({"name": "new-led"})),
+        )
+        .await;
+    let own = ui
+        .app_change(&cookie, Method::PUT, "/ui/api/v1/flags/new-led/kill", None)
+        .await;
+    let other = ui
+        .app_change(
+            &cookie,
+            Method::PUT,
+            "/ui/api/v1/flags/new-radio/kill",
+            None,
+        )
+        .await;
+    let session = ui.app_read("/ui/api/session", &cookie).await;
+
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    assert_eq!(own.status, StatusCode::NO_CONTENT, "{}", own.body);
+    refused_needing(&other, "own");
+    assert_eq!(session.body["own_flags"], true);
+}
+
+#[tokio::test]
+async fn the_project_is_the_one_the_url_names_and_the_role_is_the_persons_there() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (person, ada) = ui.signed_in("Ada", "iof-viewers").await;
+    let project = Some(json!({"name": "acme"}));
+    let not_yet = ui
+        .app_change(&ada, Method::POST, "/ui/api/v1/projects", project.clone())
+        .await;
+    ui.install_admin(person).await;
+    let made = ui
+        .app_change(&ada, Method::POST, "/ui/api/v1/projects", project)
+        .await;
+    let flag = ui
+        .app_change(
+            &ada,
+            Method::POST,
+            "/ui/api/v1/flags?project=acme",
+            Some(json!({"name": "acme-led"})),
+        )
+        .await;
+
+    let there = ui.app_read("/ui/api/v1/flags?project=acme", &ada).await;
+    let here = ui.app_read("/ui/api/v1/flags", &ada).await;
+    // The route refuses a query parameter it doesn't know, so `project` must not reach it.
+    let stale = ui
+        .app_read("/ui/api/v1/stale-flags?project=acme&active_days=1", &ada)
+        .await;
+    // Every other parameter does reach it: the route refuses this value.
+    let passed_on = ui
+        .app_read(
+            "/ui/api/v1/stale-flags?project=acme&not_declared_from=nope",
+            &ada,
+        )
+        .await;
+    let session = ui.app_read("/ui/api/session?project=acme", &ada).await;
+    let unknown = ui.app_read("/ui/api/v1/flags?project=nope", &ada).await;
+    let (_, vic) = ui.signed_in("Vic", "iof-viewers").await;
+    let no_role_there = ui.app_read("/ui/api/v1/flags?project=acme", &vic).await;
+
+    refused_needing(&not_yet, "install admin");
+    assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
+    assert_eq!(flag.status, StatusCode::CREATED, "{}", flag.body);
+    assert_eq!(names(&there.body["flags"], "name"), ["acme-led"]);
+    assert_eq!(
+        names(&here.body["flags"], "name"),
+        ["dark-mode", "new-radio"]
+    );
+    assert_eq!(stale.status, StatusCode::OK, "{}", stale.body);
+    assert_eq!(passed_on.status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        passed_on.body,
+        json!({"error": "\"nope\" is not a semantic version"})
+    );
+    assert_eq!(session.body["install_admin"], true);
+    assert_eq!(session.body["project"], "acme");
+    assert_eq!(session.body["role"], "admin");
+    assert_eq!(session.body["projects"], json!(["acme", "default"]));
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    assert_eq!(
+        unknown.body,
+        json!({"error": "no project is named \"nope\""})
+    );
+    refused_needing(&no_role_there, "no role");
+}
+
+#[tokio::test]
+async fn a_change_without_the_sessions_csrf_token_is_refused() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    let (_, other) = ui.signed_in("Bo", "iof-admins").await;
+    let others_token = ui.csrf(&other).await;
+    let flag = Some(json!({"name": "new-led"}));
+
+    for csrf in [None, Some("forged"), Some(others_token.as_str())] {
+        let refused = ui
+            .app(
+                Method::POST,
+                "/ui/api/v1/flags",
+                Some(&cookie),
+                csrf,
+                flag.clone(),
+            )
+            .await;
+
+        refused_needing(&refused, "X-IoF-CSRF");
+    }
+
+    let flags = ui.app_read("/ui/api/v1/flags", &cookie).await;
+    assert_eq!(flags.body["flags"], json!([]));
+}
+
+#[tokio::test]
+async fn without_a_live_session_every_call_is_answered_401() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    let csrf = ui.csrf(&cookie).await;
+    let ended = json!({"error": "the session has ended; sign in again"});
+
+    for cookie in [None, Some("iof_session=forged")] {
+        let read = ui
+            .app(Method::GET, "/ui/api/v1/flags", cookie, None, None)
+            .await;
+
+        assert_eq!(read.status, StatusCode::UNAUTHORIZED);
+        assert_eq!(read.body, ended);
+    }
+
+    ui.clock.fetch_add(1000 * 3600, Ordering::SeqCst);
+    let session = ui.app_read("/ui/api/session", &cookie).await;
+    let change = ui
+        .app(
+            Method::POST,
+            "/ui/api/v1/flags",
+            Some(&cookie),
+            Some(&csrf),
+            Some(json!({"name": "new-led"})),
+        )
+        .await;
+
+    assert_eq!(session.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(session.body, ended);
+    assert_eq!(change.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(change.headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(
+        ui.api(Method::GET, "/v1/flags", None).await["flags"],
+        json!([])
+    );
+}
+
+#[tokio::test]
+async fn the_operator_api_at_v1_takes_only_keys() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    let csrf = ui.csrf(&cookie).await;
+    let clock = ui.clock.clone();
+    let server = api::router(
+        ui.pool.clone(),
+        false,
+        Arc::new(move || clock.load(Ordering::SeqCst)),
+        Vec::new(),
+    )
+    .merge(ui.router());
+    let request = Request::builder()
+        .uri("/v1/flags")
+        .header(header::COOKIE, &cookie)
+        .header("X-IoF-CSRF", &csrf)
+        .body(Body::empty())
+        .unwrap();
+
+    let response = server.oneshot(request).await.unwrap();
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+/// A hook is asked, and the person's session is checked again after the wait.
+#[tokio::test]
+async fn a_change_a_hook_allows_is_made_for_the_person() {
+    let ui = Ui::new().await;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+    ui.api(Method::POST, "/v1/flags", Some(json!({"name": "new-led"})))
+        .await;
+    let server = wiremock::MockServer::start().await;
+    wiremock::Mock::given(wiremock::matchers::method("POST"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({"allow": true})))
+        .expect(1)
+        .mount(&server)
+        .await;
+    register_hook(&ui, &server.uri(), 5000).await;
+
+    let set = ui
+        .app_change(
+            &cookie,
+            Method::PUT,
+            "/ui/api/v1/flags/new-led/settings/all",
+            Some(json!({"value": "on"})),
+        )
+        .await;
+
+    assert_eq!(set.status, StatusCode::NO_CONTENT, "{}", set.body);
+}
