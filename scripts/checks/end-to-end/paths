@@ -1,8 +1,11 @@
 # The devices build the Zephyr package, which builds the core. The tests build iof-server,
 # which embeds the logo and favicon, and the Rust connectors, but run none of their tests;
 # they run the Leshan connector's.
+# Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
+# the server, postgres, ui and image parts build and start the server with it.
 !^connectors/(ble-gateway|mqtt)/tests/
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/src/ui(\.rs$|/.*\.rs$)
 ^agent/core/
 ^agent/ports/zephyr/
 ^connectors/ble-gateway/

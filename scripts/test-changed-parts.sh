@@ -237,9 +237,13 @@ only integrator-skill $'docs\nserver\npostgres\nconformance\nearlier-connectors'
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.
 # The web UI's browser tests run for its pages and their own files, and for no other change.
-case_ ui-page $'docs\nserver\npostgres\nui\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nimage\nend-to-end' \
+# The pages' Rust code runs no part that only runs devices or connectors against the server.
+case_ ui-page $'docs\nserver\npostgres\nui\nimage' \
   server/iof-server/src/ui.rs
-case_ ui-module $'server\npostgres\nui\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nimage\nend-to-end' \
+case_ ui-module $'server\npostgres\nui\nimage' \
+  server/iof-server/src/ui/browser_api.rs
+# The server embeds it, so every part that builds the server needs it.
+case_ ui-style $'server\npostgres\nui\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nimage\nend-to-end' \
   server/iof-server/src/ui/style.css
 only ui-tests 'ui' tests/ui/conftest.py tests/ui/requirements.txt
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml

@@ -1,7 +1,10 @@
 # The sample, what it is built from, and what it runs against. Its link's test uses the
 # core's test port, and adds agent/, which configures every port's directory: the FreeRTOS
 # and ThreadX layers include their kernel's pin there.
+# Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
+# the server, postgres, ui and image parts build and start the server with it.
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/src/ui(\.rs$|/.*\.rs$)
 ^agent/(CMakeLists\.txt|(download|zcbor)\.cmake)$
 ^agent/(core|ports/posix)/
 ^agent/ports/([^/]+|esp-idf/test)/CMakeLists\.txt$

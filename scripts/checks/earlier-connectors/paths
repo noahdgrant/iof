@@ -2,7 +2,10 @@
 # runs them, and the tests of the connector workspaces scripts/conformance-workspaces.sh
 # lists, which build iof-server, embedding the logo and favicon, but not its tests, and
 # which read the Python connectors and the integrator's skill.
+# Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
+# the server, postgres, ui and image parts build and start the server with it.
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/src/ui(\.rs$|/.*\.rs$)
 ^\.github/workflows/earlier-connectors\.yml$
 ^connectors/(serial|tcp)/adapter\.py$
 ^connectors/mqtt/
