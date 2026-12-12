@@ -1,5 +1,55 @@
 # Changelog
 
+## [0.3.0](https://github.com/noahdgrant/iof/compare/v0.2.0...v0.3.0) (2026-12-12)
+
+
+### Features
+
+* **agent:** confirm a flag on the firmware developer's own condition ([#365](https://github.com/noahdgrant/iof/issues/365)) ([af02151](https://github.com/noahdgrant/iof/commit/af021519ddc08f1c7b1f14db21e815bd223b82ec))
+* **protocol:** carry flags as a stable hash of their name, and publish a set's size ([#313](https://github.com/noahdgrant/iof/issues/313)) ([8cf3e1d](https://github.com/noahdgrant/iof/commit/8cf3e1d1974d011a1167eaa33a928cd44a26a950))
+* **release:** publish the agent's footprint and costs on every platform ([#360](https://github.com/noahdgrant/iof/issues/360)) ([eb0c227](https://github.com/noahdgrant/iof/commit/eb0c22786c28cdcbd84e6f273c0923e7d5110cae))
+* **server:** fields a device reports, trusted when they come through a connector ([#317](https://github.com/noahdgrant/iof/issues/317)) ([18d1f49](https://github.com/noahdgrant/iof/commit/18d1f496c23d97d5d81931e5318e155e57435839))
+* **server:** flag lifecycle: deprecated, made default and retired, with stale-flag reports ([#359](https://github.com/noahdgrant/iof/issues/359)) ([6b8dd1c](https://github.com/noahdgrant/iof/commit/6b8dd1cbd02bde50acf84e7d0fdb41cd43209277))
+* **server:** install a plugin from a URL, with its checksum and publisher signature checked ([#316](https://github.com/noahdgrant/iof/issues/316)) ([228d5b6](https://github.com/noahdgrant/iof/commit/228d5b626d0b090f26e8b78e33b050827bd859ee))
+* **server:** install and update a plugin from a repository's releases ([#318](https://github.com/noahdgrant/iof/issues/318)) ([585a523](https://github.com/noahdgrant/iof/commit/585a5236b74d1057ba5be865f53164a7a84bcbc1))
+* **server:** match a field with not-equal, not-in-list and any-of, and compare versions ([#315](https://github.com/noahdgrant/iof/issues/315)) ([f52fa42](https://github.com/noahdgrant/iof/commit/f52fa421b57d0e548140c827de23d095e797674b))
+* **server:** run several server copies on PostgreSQL, with no single point of failure ([#321](https://github.com/noahdgrant/iof/issues/321)) ([959b6f3](https://github.com/noahdgrant/iof/commit/959b6f345db44447cb025ea15927654fbf18b9e9))
+
+
+### Bug Fixes
+
+* **checks:** make the docs and sample tests match the living designs and fail-fast selection ([#342](https://github.com/noahdgrant/iof/issues/342)) ([e60e051](https://github.com/noahdgrant/iof/commit/e60e0512ced2fdfb102eccf50e1d392e725b5bfe)), closes [#341](https://github.com/noahdgrant/iof/issues/341)
+* **checks:** sort the files --unlisted names, and run docs for the MQTT transport it links ([#335](https://github.com/noahdgrant/iof/issues/335)) ([040023d](https://github.com/noahdgrant/iof/commit/040023dcb492d9f42396d5bd386d72a49917626e))
+* **conformance:** format the suite's tests after the connector rename ([#344](https://github.com/noahdgrant/iof/issues/344)) ([c80e3c7](https://github.com/noahdgrant/iof/commit/c80e3c7a71fa71f414121c4e71d1c2f6745c8483)), closes [#343](https://github.com/noahdgrant/iof/issues/343)
+* **server:** count a copy's ownership of the timed work when it says so before it serves ([#351](https://github.com/noahdgrant/iof/issues/351)) ([#354](https://github.com/noahdgrant/iof/issues/354)) ([32e1b6c](https://github.com/noahdgrant/iof/commit/32e1b6c6a14713a3023b87e6244253ff43af6867))
+* **server:** ignore late and repeated reports, and prove the protocol on a poor link ([#366](https://github.com/noahdgrant/iof/issues/366)) ([4a681dc](https://github.com/noahdgrant/iof/commit/4a681dceb53f28937589000db272a85ce53128c9))
+* **tests:** remove the temporary directories the MQTT port test and the phone adapter leave behind ([#326](https://github.com/noahdgrant/iof/issues/326)) ([3c33619](https://github.com/noahdgrant/iof/commit/3c3361905d698e1cf07aea1b78324c9cea27ed4e))
+* **ui:** make browser test certificates pass strict X.509 checking ([#414](https://github.com/noahdgrant/iof/issues/414)) ([56446bc](https://github.com/noahdgrant/iof/commit/56446bcef3ce2282037a934c336a93952cce0c12))
+
+
+### Code Refactoring
+
+* **agent:** fold the serial transport into each port, and its framing into the core ([#346](https://github.com/noahdgrant/iof/issues/346)) ([#353](https://github.com/noahdgrant/iof/issues/353)) ([6b76b69](https://github.com/noahdgrant/iof/commit/6b76b69e17e415abd9fe1b750de8b29222eeed7d))
+* **agent:** move agent/zephyr and the serial transport under agent/ports ([#329](https://github.com/noahdgrant/iof/issues/329)) ([4434f95](https://github.com/noahdgrant/iof/commit/4434f955df6309e17e2d5a427b7fcebd0e4f8256))
+* **connectors:** name each connector protocol-implementation and drop the -example suffix ([#337](https://github.com/noahdgrant/iof/issues/337)) ([1c82514](https://github.com/noahdgrant/iof/commit/1c825149056d5bf6b8ff9e2127743285161b96dd))
+* **connectors:** name the BLE gateway an example, put its Zephyr radio beside it, and move the conformance suite to tests/ ([#331](https://github.com/noahdgrant/iof/issues/331)) ([e9ac8f4](https://github.com/noahdgrant/iof/commit/e9ac8f437a10c067549a61603d210f6963593f44))
+* **samples:** move the Embassy sample under samples/, and check every platform has one ([#327](https://github.com/noahdgrant/iof/issues/327)) ([dcbd975](https://github.com/noahdgrant/iof/commit/dcbd9756404fba9703487d621e17ce6000228680))
+* **tests:** move the agent's fuzz target from agent/fuzz to tests/fuzz ([#345](https://github.com/noahdgrant/iof/issues/345)) ([#349](https://github.com/noahdgrant/iof/issues/349)) ([7bf6964](https://github.com/noahdgrant/iof/commit/7bf6964b47c6e291229f5354ce106cff367fe00e))
+* **tests:** share test code through a package of its own, not another package's tests ([#369](https://github.com/noahdgrant/iof/issues/369)) ([f388387](https://github.com/noahdgrant/iof/commit/f3883879a70fa5c1ca896b2b4fb0267630ac0c76))
+
+
+### Documentation
+
+* **agent:** give the chip layer a README, saying it is the layer shared by FreeRTOS, ThreadX and bare metal ([#363](https://github.com/noahdgrant/iof/issues/363)) ([#364](https://github.com/noahdgrant/iof/issues/364)) ([53acc16](https://github.com/noahdgrant/iof/commit/53acc16b3c2b612f9424bb300cff49a8f97a1b8e))
+* **agents:** say that a library compiles in no path, since sccache shares library builds across workspaces ([#361](https://github.com/noahdgrant/iof/issues/361)) ([#362](https://github.com/noahdgrant/iof/issues/362)) ([b153051](https://github.com/noahdgrant/iof/commit/b153051016057a58a9dfb5b5450553afa1553507))
+* **design:** one living design per area, with decisions as dated ADRs ([#332](https://github.com/noahdgrant/iof/issues/332)) ([f6a3e7e](https://github.com/noahdgrant/iof/commit/f6a3e7e575ccdda4329712a4248ef70fcd0f1b92)), closes [#319](https://github.com/noahdgrant/iof/issues/319)
+* **readme:** link to design/ instead of listing each design ([#348](https://github.com/noahdgrant/iof/issues/348)) ([#350](https://github.com/noahdgrant/iof/issues/350)) ([f2bab45](https://github.com/noahdgrant/iof/commit/f2bab4543f7b3e6ff17989fb107c1fd63bf6054a))
+* **requirements:** fleet scale, what a large fleet needs to run IoF in production ([#302](https://github.com/noahdgrant/iof/issues/302)) ([2f4fc36](https://github.com/noahdgrant/iof/commit/2f4fc3676a3beb1083bde43f5b81f77b5d3dbe11))
+* **requirements:** plugin sources, installing signed plugins from a URL, a repository or an index ([#304](https://github.com/noahdgrant/iof/issues/304)) ([ed9e22a](https://github.com/noahdgrant/iof/commit/ed9e22a090e4fb2c971e5b3c9d950d0bf8b9dc54))
+* **samples:** give every sample a README, and check that each has one ([#347](https://github.com/noahdgrant/iof/issues/347)) ([#352](https://github.com/noahdgrant/iof/issues/352)) ([972725c](https://github.com/noahdgrant/iof/commit/972725ce31ee82cfbc29d6a7e005819e5f861c04))
+* **skills:** make the iof-firmware skill work on every platform ([#413](https://github.com/noahdgrant/iof/issues/413)) ([15c5863](https://github.com/noahdgrant/iof/commit/15c5863aeec216fdfdc182f98fb6374d283ac9e4))
+* **ui:** decide on a React web application and design it ([#412](https://github.com/noahdgrant/iof/issues/412)) ([f02b645](https://github.com/noahdgrant/iof/commit/f02b6452d7c23f9a20821d4f2d5906191bfc8fed))
+
 ## [0.2.0](https://github.com/noahdgrant/iof/compare/v0.1.0...v0.2.0) (2026-12-09)
 
 

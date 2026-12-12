@@ -1,6 +1,6 @@
 [package]
 name = "iof-agent-sys"
-version = "0.2.0"
+version = "0.3.0"
 edition.workspace = true
 license.workspace = true
 description = "Raw bindings to the IoF agent core, which its build script compiles with the target's C compiler"
