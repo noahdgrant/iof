@@ -140,6 +140,8 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 |---|---|---|
 | `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create, delete a flag. A name the project uses is refused, a [retired](lifecycle.md#retiring) flag's included | IOF-1, IOF-94, IOF-188 |
 | `PUT /v1/flags/{name}/state` | Move a flag between lifecycle states, or retire it ([lifecycle design](lifecycle.md)) | IOF-264, IOF-266 |
+| `GET /v1/flags/{name}` | One flag, as `GET /v1/flags` has it | IOF-319 |
+| `GET /v1/flags/{name}/status` | Count the flag's [state across its devices](#a-flags-state-across-devices) | IOF-319 |
 | `GET /v1/stale-flags` | Report every flag against what the caller counts as stale ([lifecycle design](lifecycle.md#stale-report)) | IOF-267 |
 | `PUT /v1/flags/{name}/limits` | Set firmware version and hardware limits | IOF-76, IOF-77 |
 | `PUT /v1/flags/{name}/settings/all` | `on`, `off`, `unset` or a percentage such as `25%` | IOF-5, IOF-57 |
@@ -189,6 +191,17 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 | People | name, subject | `id`, `name`, `first_sign_in`, `last_sign_in` | |
 | Keys | name | `id`, `name`, `created_at` | |
 | Change log | who, action, detail | `id` (oldest first), `at` | `flag`; `by`; `action` |
+
+### A flag's state across devices
+
+`GET /v1/flags/{name}/status` needs `devices.read` and counts the devices of the project that the caller reaches, on each read ([decision](server/decisions/2026-12-12-count-flag-status-on-read.md)).
+
+| Count | Devices |
+|---|---|
+| `on_for` | The flag [resolves](#resolving-a-devices-flags) to on. A device outside the firmware limits runs it off, so it is not counted |
+| `on_trial`, `confirmed` | Their last report has the flag in that state, whether or not it is still on for them |
+| `reverted` | Their last report has it reverted: `devices` in all, and `reset`, `failure` and `lost_contact` by the reason reported |
+| `not_yet_reported` | It is on for them, and their last report has it neither on trial, confirmed nor reverted |
 
 ### MCP server
 

@@ -419,6 +419,28 @@ fn flag_stale_sends_each_argument_as_the_criterion_it_names() {
 }
 
 #[test]
+fn flag_show_and_flag_status_read_one_flag_and_its_devices() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "new", "night-mode"]);
+    server.ok(&["flag", "set", "night-mode", "on"]);
+
+    let shown = server.ok(&["flag", "show", "night-mode"]);
+    assert_eq!(shown["name"], "night-mode");
+    assert_eq!(shown["settings"]["all_devices"], "on");
+    assert_eq!(
+        server.ok(&["flag", "status", "night-mode"]),
+        json!({
+            "on_for": 0,
+            "on_trial": 0,
+            "confirmed": 0,
+            "reverted": {"devices": 0, "reset": 0, "failure": 0, "lost_contact": 0},
+            "not_yet_reported": 0
+        })
+    );
+}
+
+#[test]
 fn flag_remove_with_yes_removes_the_flag() {
     let server = Server::start();
     server.ok(&["flag", "new", "dark-mode"]);
@@ -1120,7 +1142,7 @@ fn a_usage_mistake_exits_2() {
         .unwrap();
     assert_eq!(output.status.code(), Some(2));
     assert!(
-        stderr(&output).contains("tip: a similar subcommand exists: 'set'"),
+        stderr(&output).contains("tip: some similar subcommands exist: 'status', 'set'"),
         "{}",
         stderr(&output)
     );

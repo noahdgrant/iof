@@ -565,6 +565,29 @@ pub struct FlagDetail {
     pub fields: Fields,
 }
 
+/// How many devices a flag is on for, and how many report it in each state, counted over
+/// the devices the caller reaches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlagStatus {
+    /// Devices the flag resolves to on for.
+    pub on_for: u64,
+    pub on_trial: u64,
+    pub confirmed: u64,
+    pub reverted: RevertedCounts,
+    /// Devices it is on for that report it neither on nor reverted.
+    pub not_yet_reported: u64,
+}
+
+/// Devices that report a flag reverted. A report need not say why, so the reasons can add
+/// up to less than `devices`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevertedCounts {
+    pub devices: u64,
+    pub reset: u64,
+    pub failure: u64,
+    pub lost_contact: u64,
+}
+
 /// An owner of a flag.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Owner {
@@ -1279,6 +1302,17 @@ impl Client {
     pub async fn create_flag(&self, name: &str, description: &str) -> Result<Flag, Error> {
         let body = json!({"name": name, "description": description});
         self.answer(Method::POST, &["flags"], Some(body)).await
+    }
+
+    /// One flag with its kill, limits and settings, as [`Client::flags`] has it.
+    pub async fn flag(&self, name: &str) -> Result<FlagDetail, Error> {
+        self.answer(Method::GET, &["flags", name], None).await
+    }
+
+    /// How many devices the flag is on for, and how many report it in each state.
+    pub async fn flag_status(&self, name: &str) -> Result<FlagStatus, Error> {
+        self.answer(Method::GET, &["flags", name, "status"], None)
+            .await
     }
 
     /// Removes a flag with its settings, limits, kill and retries.

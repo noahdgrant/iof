@@ -139,37 +139,50 @@ async fn declaring(
     flag: &str,
 ) -> Result<BTreeMap<Option<String>, u64>, Error> {
     let mut versions = BTreeMap::new();
-    for (_, version, declared) in declarations(connection, project).await? {
-        if declared.iter().any(|name| name == flag) {
-            *versions.entry(version).or_default() += 1;
+    for device in declarations(connection, project).await? {
+        if device.flags.iter().any(|name| name == flag) {
+            *versions.entry(device.firmware_version).or_default() += 1;
         }
     }
     Ok(versions)
 }
 
-/// A device's ID, firmware version and the flags its last full report declares.
-type Declaration = (String, Option<String>, Vec<String>);
+/// A device's ID, firmware version, hardware revision and declared flags, as stored.
+type DeclarationRow = (String, Option<String>, Option<String>, Option<String>);
 
-async fn declarations(
+/// What a device's last full report says it is and the flags it declares.
+pub(super) struct Declaration {
+    pub(super) id: String,
+    pub(super) firmware_version: Option<String>,
+    pub(super) hardware_revision: Option<String>,
+    pub(super) flags: Vec<String>,
+}
+
+pub(super) async fn declarations(
     connection: &mut AnyConnection,
     project: &str,
 ) -> Result<Vec<Declaration>, Error> {
-    let devices: Vec<(String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT id, firmware_version, declared_flags FROM devices WHERE project = $1",
+    let devices: Vec<DeclarationRow> = sqlx::query_as(
+        "SELECT id, firmware_version, hardware_revision, declared_flags FROM devices
+         WHERE project = $1",
     )
     .bind(project)
     .fetch_all(connection)
     .await?;
     devices
         .into_iter()
-        .map(|(id, version, declared)| {
+        .map(|(id, firmware_version, hardware_revision, declared)| {
             let declared: Vec<(String, bool)> = match declared {
                 Some(text) => serde_json::from_str(&text)
                     .map_err(|error| Error::Internal(format!("declared flags: {error}")))?,
                 None => Vec::new(),
             };
-            let flags = declared.into_iter().map(|(flag, _)| flag).collect();
-            Ok((id, version, flags))
+            Ok(Declaration {
+                id,
+                firmware_version,
+                hardware_revision,
+                flags: declared.into_iter().map(|(flag, _)| flag).collect(),
+            })
         })
         .collect()
 }
@@ -320,7 +333,13 @@ async fn stale_flags(
     // By flag: how many declare it, how many of those have it on, and their versions.
     type Counts = (u64, u64, BTreeMap<Option<String>, u64>);
     let mut counts: HashMap<String, Counts> = HashMap::new();
-    for (id, version, declared) in devices {
+    for device in devices {
+        let Declaration {
+            id,
+            firmware_version: version,
+            flags: declared,
+            ..
+        } = device;
         if !roles::reaches(&mut connection, &caller, &id).await? {
             continue;
         }

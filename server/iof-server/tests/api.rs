@@ -1468,6 +1468,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/flags",
             "POST /v1/flags",
             "DELETE /v1/flags/new-radio",
+            "GET /v1/flags/new-radio",
             "PUT /v1/flags/new-radio/fields",
             "DELETE /v1/flags/new-radio/kill",
             "PUT /v1/flags/new-radio/kill",
@@ -1479,6 +1480,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "PUT /v1/flags/new-radio/settings/devices/d1",
             "PUT /v1/flags/new-radio/settings/groups/lab",
             "PUT /v1/flags/new-radio/state",
+            "GET /v1/flags/new-radio/status",
             "GET /v1/groups",
             "POST /v1/groups",
             "PUT /v1/groups/lab/devices",
@@ -1850,6 +1852,20 @@ fn role_table() -> Vec<(
             "/v1/flags",
             Some(json!({"name": "other"})),
             "OAoa",
+        ),
+        (
+            Method::GET,
+            "/v1/flags/{name}",
+            "/v1/flags/new-radio",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::GET,
+            "/v1/flags/{name}/status",
+            "/v1/flags/new-radio/status",
+            None,
+            "VOAvoa",
         ),
         (
             Method::DELETE,
@@ -3079,6 +3095,285 @@ fn the_check_finds_an_answer_that_does_not_fit() {
     );
 }
 
+// One flag and its state across devices: IOF-319.
+
+/// A device that declares "new-radio" on firmware `firmware` and hardware "A".
+async fn radio_device(api: &Api, id: &str, firmware: &str, states: Vec<State>) {
+    api.device(id, firmware, "A", &["new-radio"], states).await;
+}
+
+async fn status(api: &Api) -> Value {
+    api.expect(
+        Method::GET,
+        "/v1/flags/new-radio/status",
+        None,
+        StatusCode::OK,
+    )
+    .await
+}
+
+fn reverted_for(reason: Option<RevertReason>) -> State {
+    State {
+        revert_reason: reason,
+        ..reverted("new-radio", 1)
+    }
+}
+
+#[tokio::test]
+async fn one_flag_is_read_as_the_list_has_it() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    api.create_flag("other").await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    api.set("/v1/flags/other/settings/all", "off").await;
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/limits",
+        Some(json!({"hardware": ["A"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let one = api
+        .expect(Method::GET, "/v1/flags/new-radio", None, StatusCode::OK)
+        .await;
+    let listed = api
+        .expect(Method::GET, "/v1/flags", None, StatusCode::OK)
+        .await;
+
+    assert_eq!(one["name"], "new-radio");
+    assert_eq!(one["settings"]["all_devices"], "on");
+    assert_eq!(one["limits"]["hardware"], json!(["A"]));
+    assert_eq!(one, listed["flags"][0]);
+}
+
+#[tokio::test]
+async fn a_missing_flag_is_not_found_and_neither_is_its_status() {
+    let api = Api::new().await;
+
+    for path in ["/v1/flags/nothing", "/v1/flags/nothing/status"] {
+        let answer = api
+            .expect(Method::GET, path, None, StatusCode::NOT_FOUND)
+            .await;
+        assert_eq!(answer["error"], "no flag is named \"nothing\"", "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_flag_with_no_device_counts_none() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+
+    assert_eq!(
+        status(&api).await,
+        json!({
+            "on_for": 0,
+            "on_trial": 0,
+            "confirmed": 0,
+            "reverted": {"devices": 0, "reset": 0, "failure": 0, "lost_contact": 0},
+            "not_yet_reported": 0
+        })
+    );
+}
+
+#[tokio::test]
+async fn devices_in_each_state_are_counted() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    let on_trial = || vec![state("new-radio", FlagState::OnTrial)];
+    let confirmed = || vec![state("new-radio", FlagState::Confirmed)];
+    for id in ["trial-1", "trial-2"] {
+        radio_device(&api, id, "1.0.0", on_trial()).await;
+    }
+    for id in ["done-1", "done-2", "done-3"] {
+        radio_device(&api, id, "1.0.0", confirmed()).await;
+    }
+    // Reverted devices are no longer ones the flag is on for.
+    for (id, reason) in [
+        ("reset-1", Some(RevertReason::Reset)),
+        ("failed-1", Some(RevertReason::Failure)),
+        ("failed-2", Some(RevertReason::Failure)),
+        ("lost-1", Some(RevertReason::LostContact)),
+        ("lost-2", Some(RevertReason::LostContact)),
+        ("lost-3", Some(RevertReason::LostContact)),
+        ("unsaid-1", None),
+    ] {
+        radio_device(&api, id, "1.0.0", vec![reverted_for(reason)]).await;
+    }
+    // On for these, and they have said nothing of it, or that it is still off.
+    radio_device(&api, "quiet-1", "1.0.0", Vec::new()).await;
+    radio_device(
+        &api,
+        "quiet-2",
+        "1.0.0",
+        vec![state("new-radio", FlagState::Off)],
+    )
+    .await;
+    // A device that does not declare the flag is not one it is on for.
+    api.device("other-1", "1.0.0", "A", &[], Vec::new()).await;
+
+    assert_eq!(
+        status(&api).await,
+        json!({
+            "on_for": 7,
+            "on_trial": 2,
+            "confirmed": 3,
+            "reverted": {"devices": 7, "reset": 1, "failure": 2, "lost_contact": 3},
+            "not_yet_reported": 2
+        })
+    );
+}
+
+#[tokio::test]
+async fn on_for_follows_the_rules_that_resolve_a_device() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    for id in [
+        "all",
+        "grouped-off",
+        "own-on",
+        "old",
+        "other-board",
+        "retried",
+    ] {
+        let firmware = if id == "old" { "0.9.0" } else { "1.0.0" };
+        let hardware = if id == "other-board" { "B" } else { "A" };
+        let states = match id {
+            "retried" => vec![reverted("new-radio", 1)],
+            _ => Vec::new(),
+        };
+        api.device(id, firmware, hardware, &["new-radio"], states)
+            .await;
+    }
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "lab"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/groups/lab/devices",
+        Some(json!({"devices": ["grouped-off", "own-on"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    api.set("/v1/flags/new-radio/settings/groups/lab", "off")
+        .await;
+    api.set("/v1/flags/new-radio/settings/devices/own-on", "on")
+        .await;
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/limits",
+        Some(json!({"firmware": [{"min": "1.0.0"}], "hardware": ["A"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    // "all" and "own-on". "grouped-off" is off by its group, "old" and "other-board" are
+    // outside the limits, and "retried" keeps it off until it is retried.
+    assert_eq!(status(&api).await["on_for"], 2);
+
+    api.expect(
+        Method::POST,
+        "/v1/flags/new-radio/retries",
+        Some(json!({})),
+        StatusCode::OK,
+    )
+    .await;
+    // Retried, it is on for the device, which still reports the revert.
+    let retried = status(&api).await;
+    assert_eq!(retried["on_for"], 3);
+    assert_eq!(retried["reverted"]["devices"], 1);
+    assert_eq!(retried["not_yet_reported"], 2);
+
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/kill",
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    assert_eq!(status(&api).await["on_for"], 0);
+}
+
+#[tokio::test]
+async fn a_retired_flag_is_on_for_no_device() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    radio_device(&api, "d1", "1.0.0", Vec::new()).await;
+    assert_eq!(status(&api).await["on_for"], 1);
+
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/state",
+        Some(json!({"state": "retired", "force": true})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    assert_eq!(status(&api).await["on_for"], 0);
+}
+
+#[tokio::test]
+async fn a_percentage_counts_the_devices_it_takes_in() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    for number in 0..20 {
+        radio_device(&api, &format!("d{number}"), "1.0.0", Vec::new()).await;
+    }
+    api.set("/v1/flags/new-radio/settings/all", "50%").await;
+
+    let flag = api
+        .expect(Method::GET, "/v1/flags/new-radio", None, StatusCode::OK)
+        .await;
+    let taken = flag["rollouts"]["all_devices"]["in"].as_u64().unwrap();
+    assert!((1..20).contains(&taken), "{taken}");
+    let counted = status(&api).await;
+    assert_eq!(counted["on_for"], taken);
+    assert_eq!(counted["not_yet_reported"], taken);
+}
+
+#[tokio::test]
+async fn a_caller_limited_to_groups_is_counted_only_the_devices_it_reaches() {
+    let (api, tokens, _) = roles_fixture().await;
+    radio_device(
+        &api,
+        "d3",
+        "1.0.0",
+        vec![state("new-radio", FlagState::Confirmed)],
+    )
+    .await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+
+    // It reaches "d1" of the group "lab", which reverted the flag, and not "d2" or "d3".
+    let (code, counted) = api
+        .call_as(
+            Some(&tokens[&'v']),
+            Method::GET,
+            "/v1/flags/new-radio/status",
+            None,
+        )
+        .await;
+    assert_eq!(code, StatusCode::OK, "{counted}");
+    assert_eq!(
+        counted,
+        json!({
+            "on_for": 0,
+            "on_trial": 0,
+            "confirmed": 0,
+            "reverted": {"devices": 1, "reset": 0, "failure": 1, "lost_contact": 0},
+            "not_yet_reported": 0
+        })
+    );
+    assert_eq!(status(&api).await["confirmed"], 1);
+    assert_eq!(status(&api).await["reverted"]["devices"], 2);
+}
+
 // Custom roles: IOF-171, IOF-172, IOF-175. See design/roles.md.
 
 /// The permission each row of the role table needs, or `None` where any role may call it.
@@ -3096,6 +3391,8 @@ fn needs(method: &Method, route: &str) -> Option<&'static str> {
         "/v1/roles" | "/v1/teams" if get => return None,
         "/v1/flags" if get => return None,
         "/v1/flags" => "flags.create",
+        "/v1/flags/{name}" if get => return None,
+        "/v1/flags/{name}/status" => "devices.read",
         "/v1/flags/{name}" | "/v1/flags/{name}/state" => "flags.delete",
         "/v1/stale-flags" => "devices.read",
         "/v1/flags/{name}/limits" => "flags.limits",
