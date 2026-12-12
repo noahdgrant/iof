@@ -1,0 +1,174 @@
+//! What a change to a flag reaches, without making it (IOF-320). A preview refuses what
+//! the change itself would refuse before a decision hook is asked, and it writes nothing,
+//! logs nothing and asks no hook.
+
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Extension, Path, State};
+use axum::response::IntoResponse;
+use axum::routing::post;
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+
+use super::lifecycle::{self, NewState};
+use super::{
+    Answer, Api, Body, Error, Limits, NewRetry, SettingValue, may_delete, may_kill, may_lift,
+    may_limit, may_retry, may_set, reached_devices,
+};
+use crate::keys::Caller;
+use crate::reports;
+use crate::resolve;
+use crate::roles::{self, Permission};
+
+pub(super) fn routes() -> Router<Api> {
+    Router::new().route("/v1/flags/{name}/preview", post(preview))
+}
+
+/// A change to a flag, with what the route that makes it takes.
+#[derive(Deserialize)]
+#[serde(tag = "change", rename_all = "snake_case", deny_unknown_fields)]
+enum Previewed {
+    /// For all devices, unless a group or a device is named.
+    Set {
+        value: SettingValue,
+        group: Option<String>,
+        device: Option<String>,
+    },
+    Kill {},
+    Lift {},
+    Limits(Limits),
+    Retry(NewRetry),
+    State(NewState),
+    Delete {},
+}
+
+/// The devices a change is about.
+enum Reach<'a> {
+    /// Every device that has checked in.
+    AllDevices,
+    /// The devices a group holds, whether or not they have checked in.
+    Group(&'a str),
+    Device,
+    /// The devices that reverted the flag, or the one named if it did.
+    Reverted(Option<&'a str>),
+}
+
+#[derive(Serialize)]
+struct Preview {
+    reach: &'static str,
+    /// How many devices that is, for a caller that may read devices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    devices: Option<usize>,
+    /// How many of them a percentage takes in.
+    #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
+    taken_in: Option<usize>,
+}
+
+async fn preview(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+    Body(change): Body<Previewed>,
+) -> Answer {
+    let Path(flag) = name?;
+    // Only checks and counts run in it, and it is never committed.
+    let mut transaction = api.begin().await?;
+    let mut share = None;
+    let reach = match &change {
+        Previewed::Set {
+            value,
+            group,
+            device,
+        } => {
+            let (scope, scope_id, reach) = match (group, device) {
+                (Some(_), Some(_)) => {
+                    return Err(Error::BadRequest(
+                        "a setting is for a group or a device, not both".to_owned(),
+                    ));
+                }
+                (Some(group), None) => ("group", group.as_str(), Reach::Group(group)),
+                (None, Some(device)) if device.is_empty() => {
+                    return Err(Error::BadRequest("a device ID cannot be empty".to_owned()));
+                }
+                (None, Some(device)) => ("device", device.as_str(), Reach::Device),
+                (None, None) => ("all", "", Reach::AllDevices),
+            };
+            may_set(&mut transaction, &caller, &flag, scope, scope_id, *value).await?;
+            if let SettingValue::Percentage(percentage) = value {
+                share = Some(*percentage);
+            }
+            reach
+        }
+        Previewed::Kill {} => {
+            may_kill(&mut transaction, &caller, &flag).await?;
+            Reach::AllDevices
+        }
+        Previewed::Lift {} => {
+            may_lift(&mut transaction, &caller, &flag).await?;
+            Reach::AllDevices
+        }
+        Previewed::Limits(limits) => {
+            may_limit(&mut transaction, &caller, &flag, limits).await?;
+            Reach::AllDevices
+        }
+        Previewed::Retry(retry) => {
+            let device = retry.device.as_deref();
+            may_retry(&mut transaction, &caller, &flag, device).await?;
+            Reach::Reverted(device)
+        }
+        Previewed::State(state) => {
+            lifecycle::may_move(&mut transaction, &caller, &flag, state).await?;
+            Reach::AllDevices
+        }
+        Previewed::Delete {} => {
+            may_delete(&mut transaction, &caller, &flag).await?;
+            Reach::AllDevices
+        }
+    };
+
+    let counts = roles::has(&caller, Permission::DevicesRead);
+    let taken = |ids: &[String]| {
+        share.map(|share| {
+            ids.iter()
+                .filter(|id| resolve::takes_in(&flag, id, share))
+                .count()
+        })
+    };
+    let (reach, devices, taken_in) = match reach {
+        Reach::AllDevices if counts => {
+            let ids = reached_devices(&mut transaction, &caller).await?;
+            ("all_devices", Some(ids.len()), taken(&ids))
+        }
+        Reach::AllDevices => ("all_devices", None, None),
+        Reach::Group(group) if counts => {
+            let ids: Vec<String> = sqlx::query_scalar(
+                "SELECT device_id FROM group_members WHERE project = $1 AND group_name = $2",
+            )
+            .bind(&caller.project)
+            .bind(group)
+            .fetch_all(&mut *transaction)
+            .await?;
+            ("group", Some(ids.len()), taken(&ids))
+        }
+        Reach::Group(_) => ("group", None, None),
+        Reach::Device => ("device", counts.then_some(1), None),
+        Reach::Reverted(device) => {
+            let reach = device.map_or("reverted", |_| "device");
+            let reverted = if counts {
+                let groups = caller.groups.as_deref();
+                let project = &caller.project;
+                let count = reports::retriable(&mut transaction, project, &flag, device, groups);
+                Some(count.await? as usize)
+            } else {
+                None
+            };
+            (reach, reverted, None)
+        }
+    };
+    transaction.rollback().await?;
+    let preview = Preview {
+        reach,
+        devices,
+        taken_in,
+    };
+    Ok(Json(preview).into_response())
+}

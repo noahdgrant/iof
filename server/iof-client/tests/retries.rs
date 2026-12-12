@@ -1,8 +1,8 @@
 //! A call that fails for a reason that can pass is made again, only when repeating it is
-//! safe and can't change the answer. A GET is made again after any such failure. A PUT or
-//! DELETE is made again only when the server can't have applied it: no connection, a 429
-//! or a 503. A POST is made once. The fake server stands in for the operator API; the wait
-//! between attempts is zero.
+//! safe and can't change the answer. A GET, and a preview, which only reads, is made again
+//! after any such failure. A PUT or DELETE is made again only when the server can't have
+//! applied it: no connection, a 429 or a 503. Any other POST is made once. The fake server
+//! stands in for the operator API; the wait between attempts is zero.
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -10,11 +10,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use serde_json::json;
-use wiremock::matchers::{method, path};
+use serde_json::{Value, json};
+use wiremock::matchers::{any, method, path};
 use wiremock::{Mock, MockServer, ResponseTemplate};
 
-use iof_client::{Client, Devices, Error, Limits, Scope, Setting};
+use iof_client::{Client, Devices, Error, FlagChange, Limits, Preview, Scope, Setting};
 
 /// How long a test's client waits for an answer. Every delayed answer takes far longer.
 const TIMEOUT: Duration = Duration::from_secs(1);
@@ -136,6 +136,100 @@ async fn a_post_is_made_once() {
         Err(busy(503))
     );
     assert_eq!(calls(&server).await, 1);
+}
+
+/// A preview changes nothing, so it is made again like a GET, though it is a POST.
+#[tokio::test]
+async fn a_preview_is_retried_after_a_502() {
+    let route = "/v1/flags/dark-mode/preview";
+    let server = MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path(route))
+        .respond_with(ResponseTemplate::new(502))
+        .up_to_n_times(1)
+        .mount(&server)
+        .await;
+    Mock::given(method("POST"))
+        .and(path(route))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({"reach": "all_devices"})))
+        .mount(&server)
+        .await;
+
+    let answer = client(&server.uri())
+        .preview_flag("dark-mode", &FlagChange::Kill)
+        .await;
+
+    assert_eq!(
+        answer,
+        Ok(Preview {
+            reach: "all_devices".to_owned(),
+            devices: None,
+            taken_in: None,
+        })
+    );
+    assert_eq!(calls(&server).await, 2);
+}
+
+/// `request` is told the route and not what it does, so it must know which only read. The
+/// server's OpenAPI document says which do, and `iof mcp` tells its client the same.
+#[tokio::test]
+async fn request_retries_after_a_502_exactly_the_routes_the_document_says_only_read() {
+    let document = concat!(env!("CARGO_MANIFEST_DIR"), "/../iof-server/openapi.json");
+    let document: Value = serde_json::from_slice(&std::fs::read(document).unwrap()).unwrap();
+    let server = MockServer::start().await;
+    Mock::given(any())
+        .respond_with(ResponseTemplate::new(502))
+        .mount(&server)
+        .await;
+    let client = client(&server.uri());
+
+    let mut reading_posts = Vec::new();
+    for (route, item) in document["paths"].as_object().unwrap() {
+        let Some(path) = route.strip_prefix("/v1/") else {
+            continue;
+        };
+        let path: Vec<&str> = path.split('/').collect();
+        for (verb, described) in item.as_object().unwrap() {
+            if !["delete", "get", "patch", "post", "put"].contains(&verb.as_str()) {
+                continue;
+            }
+            let reads = verb == "get" || described["x-iof-read-only"] == true;
+            if reads && verb != "get" {
+                reading_posts.push(format!("{verb} {route}"));
+            }
+            let before = calls(&server).await;
+            let _ = client
+                .request(&verb.to_uppercase(), &path, &[], None, None)
+                .await;
+            let made = calls(&server).await - before;
+            assert_eq!(made > 1, reads, "{verb} {route}: {made} calls");
+        }
+    }
+    assert_eq!(reading_posts, ["post /v1/flags/{name}/preview"]);
+}
+
+/// A plugin names its own actions, so one called "preview" is not taken for a read.
+#[tokio::test]
+async fn a_plugin_action_named_preview_is_made_once() {
+    let route = "/v1/plugins/schedules/actions/preview";
+    let server = flaky("POST", route, 502, 1).await;
+
+    let _ = client(&server.uri())
+        .plugin_action("schedules", "preview", &json!({}))
+        .await;
+
+    assert_eq!(calls(&server).await, 1);
+}
+
+#[tokio::test]
+async fn a_preview_that_keeps_failing_was_not_applied() {
+    let server = flaky("POST", "/v1/flags/dark-mode/preview", 502, 3).await;
+
+    let answer = client(&server.uri())
+        .preview_flag("dark-mode", &FlagChange::Delete)
+        .await;
+
+    assert_eq!(answer, Err(busy(502)));
 }
 
 #[tokio::test]

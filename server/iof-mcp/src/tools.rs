@@ -133,8 +133,10 @@ fn operation(
         .into_iter()
         .filter_map(|key| described[key].as_str())
         .collect();
+    // A route that changes nothing though it is not a GET is marked in the document.
+    let read_only = method == "get" || described["x-iof-read-only"] == true;
     let tool = Tool::new(name.to_owned(), words.join("\n\n"), input)
-        .with_annotations(ToolAnnotations::new().read_only(method == "get"));
+        .with_annotations(ToolAnnotations::new().read_only(read_only));
     Ok(Operation {
         tool,
         method: method.to_uppercase(),

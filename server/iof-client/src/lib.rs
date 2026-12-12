@@ -347,6 +347,55 @@ pub enum Scope<'a> {
     Device(&'a str),
 }
 
+/// A change to a flag, for [`Client::preview_flag`]. Each takes what the method that makes
+/// the change takes.
+#[derive(Debug, Clone, Copy)]
+pub enum FlagChange<'a> {
+    Set { scope: Scope<'a>, setting: Setting },
+    Kill,
+    Lift,
+    Limits(&'a Limits),
+    Retry { device: Option<&'a str> },
+    State { state: FlagState, force: bool },
+    Delete,
+}
+
+impl FlagChange<'_> {
+    /// The body the preview route takes.
+    fn body(&self) -> Value {
+        match *self {
+            FlagChange::Set { scope, setting } => {
+                let mut body = json!({"change": "set", "value": setting});
+                match scope {
+                    Scope::AllDevices => {}
+                    Scope::Group(group) => body["group"] = json!(group),
+                    Scope::Device(device) => body["device"] = json!(device),
+                }
+                body
+            }
+            FlagChange::Kill => json!({"change": "kill"}),
+            FlagChange::Lift => json!({"change": "lift"}),
+            FlagChange::Limits(limits) => {
+                let mut body = json!(limits);
+                body["change"] = json!("limits");
+                body
+            }
+            FlagChange::Retry { device: None } => json!({"change": "retry"}),
+            FlagChange::Retry {
+                device: Some(device),
+            } => json!({"change": "retry", "device": device}),
+            FlagChange::State { state, force } => {
+                let mut body = json!({"change": "state", "state": state});
+                if force {
+                    body["force"] = json!(true);
+                }
+                body
+            }
+            FlagChange::Delete => json!({"change": "delete"}),
+        }
+    }
+}
+
 /// The kind of key to create.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -768,6 +817,20 @@ pub struct Person {
     pub first_sign_in: i64,
     /// Unix milliseconds.
     pub last_sign_in: i64,
+}
+
+/// What a change to a flag reaches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Preview {
+    /// `all_devices`, every one that has checked in; `group`; `device`; or `reverted`,
+    /// those that reverted the flag.
+    pub reach: String,
+    /// How many devices that is, or `None` for a caller that may not read devices.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub devices: Option<u64>,
+    /// How many of them a percentage takes in.
+    #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
+    pub taken_in: Option<u64>,
 }
 
 /// How many devices a retry reached.
@@ -1217,10 +1280,10 @@ struct Failure {
 }
 
 impl Failure {
-    /// The caller's error. A call other than a GET that the server may have applied cannot
-    /// be said to have failed, whatever the error, so it is `MaybeApplied`.
-    fn into_error(self, method: &Method) -> Error {
-        if self.retry != Retry::MaybeApplied || method == Method::GET {
+    /// The caller's error. A call that changes something and that the server may have
+    /// applied cannot be said to have failed, whatever the error, so it is `MaybeApplied`.
+    fn into_error(self, reads: bool) -> Error {
+        if self.retry != Retry::MaybeApplied || reads {
             return self.error;
         }
         let what = match self.error.status() {
@@ -1240,6 +1303,12 @@ type OnRetry = Box<dyn Fn(&Error, u32) + Send + Sync>;
 fn project_header(name: &str) -> Result<HeaderValue, Error> {
     HeaderValue::from_str(name)
         .map_err(|_| Error::InvalidRequest(format!("\"{name}\" cannot be sent as a project name")))
+}
+
+/// Whether the route `method` `path`, the segments after `/v1`, changes nothing: a GET,
+/// or the preview of a change to a flag, which is a POST for the body it takes.
+fn only_reads(method: &Method, path: &[&str]) -> bool {
+    *method == Method::GET || *method == Method::POST && matches!(path, ["flags", _, "preview"])
 }
 
 /// The operator API of one server, called with one operator key.
@@ -1345,7 +1414,7 @@ impl Client {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let (status, answer) = self.send(Method::GET, url, None, None).await?;
+        let (status, answer) = self.send(true, Method::GET, url, None, None).await?;
         decode(status, answer)
     }
 
@@ -1394,6 +1463,17 @@ impl Client {
         };
         self.answer(Method::POST, &["flags", name, "retries"], Some(body))
             .await
+    }
+
+    /// Says what a change to the flag reaches, without making it. It needs what the
+    /// change needs, and is refused where the change would be.
+    pub async fn preview_flag(
+        &self,
+        name: &str,
+        change: &FlagChange<'_>,
+    ) -> Result<Preview, Error> {
+        let path = ["flags", name, "preview"];
+        self.answer(Method::POST, &path, Some(change.body())).await
     }
 
     /// Lists every flag with its kill, limits and settings.
@@ -2015,7 +2095,8 @@ impl Client {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        match self.send(method, url, project.as_ref(), body).await {
+        let reads = only_reads(&method, path);
+        match self.send(reads, method, url, project.as_ref(), body).await {
             Ok((status, body)) => Ok((status.as_u16(), body)),
             Err(error) => match error.status() {
                 Some(status) => Ok((status, Some(json!({"error": error.message()})))),
@@ -2041,7 +2122,7 @@ impl Client {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let (status, answer) = self.send(Method::GET, url, None, None).await?;
+        let (status, answer) = self.send(true, Method::GET, url, None, None).await?;
         decode(status, answer)
     }
 
@@ -2057,25 +2138,27 @@ impl Client {
         path: &[&str],
         body: Option<Value>,
     ) -> Result<(StatusCode, Option<Value>), Error> {
-        self.send(method, self.url(path)?, None, body).await
+        let reads = only_reads(&method, path);
+        self.send(reads, method, self.url(path)?, None, body).await
     }
 
     /// Makes the call, again after a failure that can pass when making it again is safe,
     /// and returns the answer's status and body, or `None` when it has none.
     async fn send(
         &self,
+        reads: bool,
         method: Method,
         url: Url,
         project: Option<&HeaderValue>,
         body: Option<Value>,
     ) -> Result<(StatusCode, Option<Value>), Error> {
-        // A GET changes nothing, so it is made again after any failure that can pass. A PUT
-        // or DELETE the server may have applied would get another answer made again (a
+        // A read changes nothing, so it is made again after any failure that can pass. A
+        // PUT or DELETE the server may have applied would get another answer made again (a
         // lifted kill is refused, a removed flag is not found), so it is made again only
-        // when it can't have been applied. A POST creates or asks for something, so it is
-        // made once.
+        // when it can't have been applied. Another POST creates or asks for something, so
+        // it is made once.
         let retries = |retry: Retry| match method {
-            Method::GET => retry != Retry::Never,
+            _ if reads => retry != Retry::Never,
             Method::POST => false,
             _ => retry == Retry::Unapplied,
         };
@@ -2092,7 +2175,7 @@ impl Client {
                     wait *= 2;
                     attempt += 1;
                 }
-                result => return result.map_err(|failure| failure.into_error(&method)),
+                result => return result.map_err(|failure| failure.into_error(reads)),
             }
         }
     }

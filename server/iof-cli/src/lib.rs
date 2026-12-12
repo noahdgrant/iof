@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
-    FlagQuery, FlagState, Health, Limits, OnNoAnswer, Page, Party, PluginGrant, PluginHook, Scope,
-    Setting, StaleCriteria, TeamLink, publisher_fingerprint,
+    FlagChange, FlagQuery, FlagState, Health, Limits, OnNoAnswer, Page, Party, PluginGrant,
+    PluginHook, Scope, Setting, StaleCriteria, TeamLink, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -158,6 +158,9 @@ pub enum FlagVerb {
         /// Confirm the removal
         #[arg(long)]
         yes: bool,
+        /// Say what the change reaches, without making it
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Replace the flag's firmware and hardware limits. With none, the flag has no limits
     #[command(
@@ -174,6 +177,9 @@ pub enum FlagVerb {
         /// A hardware revision the flag may run on
         #[arg(long = "hardware", value_name = "REVISION")]
         hardware: Vec<String>,
+        /// Say what the change reaches, without making it
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Set the flag on, off, unset or to a percentage, for all devices, a group or one device
     #[command(after_help = "Example:\n  iof flag set dark-mode on --group beta\n  \
@@ -190,10 +196,18 @@ pub enum FlagVerb {
         /// Set it for this device instead of all devices
         #[arg(long)]
         device: Option<String>,
+        /// Say what the change reaches, without making it
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Kill the flag: off on every device, whatever its settings say
     #[command(after_help = "Example:\n  iof flag kill dark-mode")]
-    Kill { name: String },
+    Kill {
+        name: String,
+        /// Say what the change reaches, without making it
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Lift the kill. Unless the server keeps settings on lift, this clears the flag's settings
     #[command(after_help = "Example:\n  iof flag lift dark-mode --yes")]
     Lift {
@@ -201,6 +215,9 @@ pub enum FlagVerb {
         /// Confirm the lift
         #[arg(long)]
         yes: bool,
+        /// Say what the change reaches, without making it
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Retry the flag on one device, or on every device that reverted it
     #[command(after_help = "Example:\n  iof flag retry dark-mode --device sensor-17")]
@@ -209,10 +226,19 @@ pub enum FlagVerb {
         /// Retry on this device only
         #[arg(long)]
         device: Option<String>,
+        /// Say what the change reaches, without making it
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Move a flag between active, made default and deprecated
     #[command(after_help = "Example:\n  iof flag mark dark-mode made-default")]
-    Mark { name: String, state: MarkState },
+    Mark {
+        name: String,
+        state: MarkState,
+        /// Say what the change reaches, without making it
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Retire a flag for good: off on every device, and its name never used again
     #[command(after_help = "Example:\n  iof flag retire dark-mode --yes")]
     Retire {
@@ -223,6 +249,9 @@ pub enum FlagVerb {
         /// Confirm the retirement
         #[arg(long)]
         yes: bool,
+        /// Say what the change reaches, without making it
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Report each flag's age, share of devices on and declaring versions, and which
     /// are stale by what you give. With nothing given, none is stale
@@ -1290,6 +1319,15 @@ fn printed(answer: impl Serialize) -> Result<Option<Value>, Error> {
         .map_err(|error| Error::CannotRun(format!("cannot print the answer: {error}")))
 }
 
+/// What `--dry-run` prints: what the change reaches.
+async fn preview(
+    client: &Client,
+    name: &str,
+    change: FlagChange<'_>,
+) -> Result<Option<Value>, Error> {
+    printed(client.preview_flag(name, &change).await?)
+}
+
 /// Runs the command through `client` and returns the route's answer, or `None` when it
 /// has no body. `Noun::Mcp` serves until its client closes stdin, and answers `None`.
 pub async fn run(client: Client, command: &Noun) -> Result<Option<Value>, Error> {
@@ -1317,7 +1355,10 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             FlagVerb::New { name, description } => {
                 printed(client.create_flag(name, description).await?)
             }
-            FlagVerb::Remove { name, yes } => {
+            FlagVerb::Remove { name, yes, dry_run } => {
+                if *dry_run {
+                    return preview(client, name, FlagChange::Delete).await;
+                }
                 confirmed(
                     *yes,
                     format!("removes flag \"{name}\" with its settings, limits, kill and retries"),
@@ -1330,6 +1371,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 firmware,
                 firmware_range,
                 hardware,
+                dry_run,
             } => {
                 let mut limits = Limits {
                     firmware: firmware.iter().cloned().map(FirmwareLimit::Exact).collect(),
@@ -1337,6 +1379,9 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 };
                 for text in firmware_range {
                     limits.firmware.push(range(text)?);
+                }
+                if *dry_run {
+                    return preview(client, name, FlagChange::Limits(&limits)).await;
                 }
                 client.set_limits(name, &limits).await?;
                 Ok(None)
@@ -1346,20 +1391,31 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 value,
                 group,
                 device,
+                dry_run,
             } => {
                 let scope = match (group, device) {
                     (Some(group), _) => Scope::Group(group),
                     (None, Some(device)) => Scope::Device(device),
                     (None, None) => Scope::AllDevices,
                 };
+                if *dry_run {
+                    let setting = *value;
+                    return preview(client, name, FlagChange::Set { scope, setting }).await;
+                }
                 client.set_flag(name, scope, *value).await?;
                 Ok(None)
             }
-            FlagVerb::Kill { name } => {
+            FlagVerb::Kill { name, dry_run } => {
+                if *dry_run {
+                    return preview(client, name, FlagChange::Kill).await;
+                }
                 client.kill_flag(name).await?;
                 Ok(None)
             }
-            FlagVerb::Lift { name, yes } => {
+            FlagVerb::Lift { name, yes, dry_run } => {
+                if *dry_run {
+                    return preview(client, name, FlagChange::Lift).await;
+                }
                 confirmed(
                     *yes,
                     format!(
@@ -1370,11 +1426,34 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.lift_kill(name).await?;
                 Ok(None)
             }
-            FlagVerb::Mark { name, state } => {
+            FlagVerb::Mark {
+                name,
+                state,
+                dry_run,
+            } => {
+                if *dry_run {
+                    let change = FlagChange::State {
+                        state: (*state).into(),
+                        force: false,
+                    };
+                    return preview(client, name, change).await;
+                }
                 client.set_flag_state(name, (*state).into(), false).await?;
                 Ok(None)
             }
-            FlagVerb::Retire { name, force, yes } => {
+            FlagVerb::Retire {
+                name,
+                force,
+                yes,
+                dry_run,
+            } => {
+                if *dry_run {
+                    let change = FlagChange::State {
+                        state: FlagState::Retired,
+                        force: *force,
+                    };
+                    return preview(client, name, change).await;
+                }
                 confirmed(
                     *yes,
                     format!(
@@ -1408,8 +1487,16 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 printed(client.stale_flags(&criteria).await?)
             }
             FlagVerb::Check { folder } => check::flags(client, folder).await,
-            FlagVerb::Retry { name, device } => {
-                printed(client.retry_flag(name, device.as_deref()).await?)
+            FlagVerb::Retry {
+                name,
+                device,
+                dry_run,
+            } => {
+                let device = device.as_deref();
+                if *dry_run {
+                    return preview(client, name, FlagChange::Retry { device }).await;
+                }
+                printed(client.retry_flag(name, device).await?)
             }
             FlagVerb::Own { name, owner, id } => {
                 client.add_owner(name, owner.party(*id)).await?;

@@ -1377,26 +1377,14 @@ struct Change {
     confirmed: String,
 }
 
-/// What a change does: the API call, what it is in words, and how its reach is counted.
+/// What a change does: the API call, what it is in words, and the change to preview.
 struct Planned {
     method: Method,
     path: String,
     body: Option<Value>,
     words: String,
-    reach: Reach,
-    /// The percentage set, to count the devices of the reach that are in.
-    share: Option<u8>,
-}
-
-enum Reach {
-    /// Every device that has checked in.
-    AllDevices,
-    /// The devices in a group.
-    Group(String),
-    /// One device.
-    Device,
-    /// The devices that reverted this flag.
-    Reverted(String),
+    /// The body the preview route takes for this change.
+    previewed: Value,
 }
 
 /// The percentage the box holds, with or without its percent sign.
@@ -1416,8 +1404,7 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
             path: format!("{base}/kill"),
             body: None,
             words: format!("Kill {shown}: off on every device, whatever its settings say."),
-            reach: Reach::AllDevices,
-            share: None,
+            previewed: json!({"change": "kill"}),
         }),
         "lift" => Ok(Planned {
             method: Method::DELETE,
@@ -1427,8 +1414,7 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                 "Lift the kill on {shown}. Unless the server keeps settings on lift, this also \
                  clears its settings, so it stays off until someone sets it again."
             ),
-            reach: Reach::AllDevices,
-            share: None,
+            previewed: json!({"change": "lift"}),
         }),
         "delete" => Ok(Planned {
             method: Method::DELETE,
@@ -1438,8 +1424,7 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                 "Delete {shown}, with its settings, limits, kill and owners. A device turns it \
                  off when it receives its next flag set."
             ),
-            reach: Reach::AllDevices,
-            share: None,
+            previewed: json!({"change": "delete"}),
         }),
         "state" => {
             let state = match change.state.as_str() {
@@ -1454,8 +1439,7 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                     "Move {shown} to {}. No device runs anything different.",
                     state.replace('_', " ")
                 ),
-                reach: Reach::AllDevices,
-                share: None,
+                previewed: json!({"change": "state", "state": state}),
             })
         }
         "retire" => {
@@ -1473,8 +1457,7 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                     "Retire {shown} for good: it is off on every device and its name is never \
                      used again.{declared}"
                 ),
-                reach: Reach::AllDevices,
-                share: None,
+                previewed: json!({"change": "state", "state": "retired", "force": force}),
             })
         }
         "limits" => {
@@ -1488,37 +1471,34 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                      outside them."
                 )
             };
+            let mut previewed = body.clone();
+            previewed["change"] = json!("limits");
             Ok(Planned {
                 method: Method::PUT,
                 path: format!("{base}/limits"),
                 body: Some(body),
                 words,
-                reach: Reach::AllDevices,
-                share: None,
+                previewed,
             })
         }
         "retry" => {
             let target = change.target.trim();
-            let (body, on, reach) = if target.is_empty() {
-                (
-                    json!({}),
-                    "every device that reverted it".to_owned(),
-                    Reach::Reverted(flag.to_owned()),
-                )
+            let (body, on) = if target.is_empty() {
+                (json!({}), "every device that reverted it".to_owned())
             } else {
                 (
                     json!({"device": target}),
                     format!("the device {}", escape(target)),
-                    Reach::Device,
                 )
             };
+            let mut previewed = body.clone();
+            previewed["change"] = json!("retry");
             Ok(Planned {
                 method: Method::POST,
                 path: format!("{base}/retries"),
                 body: Some(body),
                 words: format!("Retry {shown} on {on}."),
-                reach,
-                share: None,
+                previewed,
             })
         }
         value @ ("on" | "off" | "unset" | "percentage") => {
@@ -1532,22 +1512,23 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                 );
             }
             let target = change.target.trim();
-            let (path, scope, reach) = match change.scope.as_str() {
-                "all" => (
-                    format!("{base}/settings/all"),
-                    "all devices".to_owned(),
-                    Reach::AllDevices,
-                ),
-                "group" if !target.is_empty() => (
-                    format!("{base}/settings/groups/{}", segment(target)),
-                    format!("the group {}", escape(target)),
-                    Reach::Group(target.to_owned()),
-                ),
-                "device" if !target.is_empty() => (
-                    format!("{base}/settings/devices/{}", segment(target)),
-                    format!("the device {}", escape(target)),
-                    Reach::Device,
-                ),
+            let mut previewed = json!({"change": "set"});
+            let (path, scope) = match change.scope.as_str() {
+                "all" => (format!("{base}/settings/all"), "all devices".to_owned()),
+                "group" if !target.is_empty() => {
+                    previewed["group"] = json!(target);
+                    (
+                        format!("{base}/settings/groups/{}", segment(target)),
+                        format!("the group {}", escape(target)),
+                    )
+                }
+                "device" if !target.is_empty() => {
+                    previewed["device"] = json!(target);
+                    (
+                        format!("{base}/settings/devices/{}", segment(target)),
+                        format!("the device {}", escape(target)),
+                    )
+                }
                 "group" | "device" => {
                     return Err(format!("name the {} the setting is for", change.scope));
                 }
@@ -1562,13 +1543,13 @@ fn plan(flag: &str, change: &Change) -> Result<Planned, String> {
                 ),
                 _ => format!("Set {shown} {value} for {scope}."),
             };
+            previewed["value"] = json!(value);
             Ok(Planned {
                 method: Method::PUT,
                 path,
                 body: Some(json!({"value": value})),
                 words,
-                reach,
-                share,
+                previewed,
             })
         }
         _ => Err("choose on, off, unset, kill or lift".to_owned()),
@@ -1616,70 +1597,13 @@ async fn change(
             Err((status, message)) => problem(status, Some(&session), &message),
         };
     }
-    // How many of these devices the percentage, if one is set, takes in.
-    let in_at = |ids: &[&str]| match planned.share {
-        Some(share) => {
-            let taken = ids
-                .iter()
-                .filter(|id| resolve::takes_in(&flag, id, share))
-                .count();
-            format!(" In at {share}%: {taken} of them.")
-        }
-        None => String::new(),
+    let preview = format!("/v1/flags/{}/preview", segment(&flag));
+    let asked = planned.previewed.clone();
+    let previewed = match ui.call(&session, Method::POST, &preview, Some(asked)).await {
+        Ok(previewed) => previewed,
+        Err((status, message)) => return problem(status, Some(&session), &message),
     };
-    // A role without devices.read may change a flag it can't count the devices of.
-    let counts = roles::has(&session.caller, Permission::DevicesRead);
-    let reach = match &planned.reach {
-        Reach::Device => "It reaches 1 device.".to_owned(),
-        Reach::AllDevices if !counts => "It reaches every device that has checked in.".to_owned(),
-        Reach::Group(_) if !counts => "It reaches the devices in the group.".to_owned(),
-        Reach::Reverted(_) if !counts => "It reaches the devices that reverted it.".to_owned(),
-        Reach::Reverted(flag) => match ui.read(&session, "/v1/devices").await {
-            Ok(listed) => {
-                let count = items(&listed["devices"])
-                    .filter(|device| {
-                        items(&device["flags"]).any(|reported| {
-                            reported["name"] == flag.as_str()
-                                && !reported["revert_number"].is_null()
-                        })
-                    })
-                    .count();
-                format!("It reaches {}: those that reverted it.", devices(count))
-            }
-            Err(response) => return response,
-        },
-        Reach::AllDevices => match ui.read(&session, "/v1/devices").await {
-            Ok(listed) => {
-                let ids: Vec<&str> = items(&listed["devices"])
-                    .filter_map(|device| device["id"].as_str())
-                    .collect();
-                format!(
-                    "It reaches {}: every device that has checked in.{}",
-                    devices(ids.len()),
-                    in_at(&ids)
-                )
-            }
-            Err(response) => return response,
-        },
-        Reach::Group(group) => match ui.read(&session, "/v1/groups").await {
-            Ok(listed) => {
-                let ids: Vec<&str> = items(&listed["groups"])
-                    .find(|listed| listed["name"] == group.as_str())
-                    .map(|listed| {
-                        items(&listed["devices"])
-                            .filter_map(Value::as_str)
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                format!(
-                    "It reaches {}: those in the group.{}",
-                    devices(ids.len()),
-                    in_at(&ids)
-                )
-            }
-            Err(response) => return response,
-        },
-    };
+    let reach = reach_in_words(&previewed, &planned.previewed);
     let hidden = |name: &str, value: &str| {
         format!(
             "<input type=\"hidden\" name=\"{name}\" value=\"{}\">",
@@ -1708,6 +1632,38 @@ async fn change(
         session.href("/ui/flags"),
     );
     page(StatusCode::OK, "Confirm the change", Some(&session), &body)
+}
+
+/// What the preview route answered, as the confirmation says it. A caller that may not
+/// read devices is told which devices, and not how many.
+fn reach_in_words(previewed: &Value, asked: &Value) -> String {
+    let count = previewed["devices"].as_u64().map(|count| count as usize);
+    // Only a percentage has a count of the devices it takes in.
+    let taken = previewed["in"].as_u64().map_or_else(String::new, |taken| {
+        let share = asked["value"].as_str().unwrap_or_default();
+        format!(" In at {share}: {taken} of them.")
+    });
+    match (previewed["reach"].as_str().unwrap_or_default(), count) {
+        ("device", Some(count)) => format!("It reaches {}.", devices(count)),
+        // A retry reaches the device only if it reverted the flag.
+        ("device", None) if asked["change"] == "retry" => {
+            "It reaches that device, if it reverted the flag.".to_owned()
+        }
+        ("device", None) => "It reaches 1 device.".to_owned(),
+        ("group", Some(count)) => {
+            format!("It reaches {}: those in the group.{taken}", devices(count))
+        }
+        ("group", None) => "It reaches the devices in the group.".to_owned(),
+        ("reverted", Some(count)) => {
+            format!("It reaches {}: those that reverted it.", devices(count))
+        }
+        ("reverted", None) => "It reaches the devices that reverted it.".to_owned(),
+        (_, Some(count)) => format!(
+            "It reaches {}: every device that has checked in.{taken}",
+            devices(count)
+        ),
+        (_, None) => "It reaches every device that has checked in.".to_owned(),
+    }
 }
 
 /// The line that says which project a change is made in, for any but the default one.

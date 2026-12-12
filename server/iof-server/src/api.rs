@@ -57,6 +57,7 @@ mod listing;
 use listing::{Key, List, Listing, number, text};
 mod ownership;
 mod plugins;
+mod preview;
 mod status;
 mod webhooks;
 
@@ -208,6 +209,7 @@ fn routes() -> Router<Api> {
         .route("/v1/people/{id}/access", put(set_person_access))
         .route("/v1/change-log", get(change_log))
         .merge(lifecycle::routes())
+        .merge(preview::routes())
         .merge(ownership::routes())
         .merge(fields::routes())
         .merge(install::routes())
@@ -663,6 +665,16 @@ async fn distinct_identifier(
     }
 }
 
+/// Refuses whatever deleting the flag would be refused for.
+async fn may_delete(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &str,
+) -> Result<(), Error> {
+    unlimited(caller, Permission::FlagsDelete)?;
+    may_change(transaction, caller, flag).await
+}
+
 /// Deletes the flag with its settings, limits, kill and retries (the schema cascades).
 async fn delete_flag(
     State(api): State<Api>,
@@ -670,9 +682,8 @@ async fn delete_flag(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    unlimited(&caller, Permission::FlagsDelete)?;
     let mut transaction = api.begin().await?;
-    may_change(&mut transaction, &caller, &name).await?;
+    may_delete(&mut transaction, &caller, &name).await?;
     sqlx::query("DELETE FROM flags WHERE project = $1 AND name = $2")
         .bind(&caller.project)
         .bind(&name)
@@ -843,6 +854,22 @@ async fn listed(
         .collect())
 }
 
+/// The devices that have checked in and that the caller reaches.
+async fn reached_devices(
+    connection: &mut sqlx::AnyConnection,
+    caller: &Caller,
+) -> Result<Vec<String>, sqlx::Error> {
+    let reached = roles::reached(connection, caller).await?;
+    let mut ids: Vec<String> = sqlx::query_scalar("SELECT id FROM devices WHERE project = $1")
+        .bind(&caller.project)
+        .fetch_all(&mut *connection)
+        .await?;
+    if let Some(reached) = reached {
+        ids.retain(|id| reached.contains(id));
+    }
+    Ok(ids)
+}
+
 /// The devices of each target a percentage can name, to count those it takes in.
 struct Targets {
     /// The devices that have checked in and that the caller reaches.
@@ -872,15 +899,7 @@ impl Targets {
         if !any {
             return Ok(Some(targets));
         }
-        let ids: Vec<String> = sqlx::query_scalar("SELECT id FROM devices WHERE project = $1")
-            .bind(&caller.project)
-            .fetch_all(&mut *connection)
-            .await?;
-        for id in ids {
-            if roles::reaches(connection, caller, &id).await? {
-                targets.all.push(id);
-            }
-        }
+        targets.all = reached_devices(connection, caller).await?;
         targets.members =
             sqlx::query_as("SELECT group_name, device_id FROM group_members WHERE project = $1")
                 .bind(&caller.project)
@@ -974,17 +993,16 @@ impl FirmwareLimit {
     }
 }
 
-/// Replaces the flag's limits. Empty lists remove that kind of limit.
-async fn set_limits(
-    State(api): State<Api>,
-    Extension(caller): Extension<Caller>,
-    name: Result<Path<String>, PathRejection>,
-    Body(limits): Body<Limits>,
-) -> Answer {
-    let Path(name) = name?;
-    let needs = Needs::of_flag(Permission::FlagsLimits, Reach::Unlimited, &name);
-    let mut transaction = api.begin().await?;
-    needs.access(&mut transaction, &caller).await?;
+/// Refuses whatever setting these limits would be refused for before a hook is asked,
+/// and returns what the change needs and the rows to store.
+async fn may_limit<'a>(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &'a str,
+    limits: &'a Limits,
+) -> Result<(Needs<'a>, Vec<LimitRow<'a>>), Error> {
+    let needs = Needs::of_flag(Permission::FlagsLimits, Reach::Unlimited, flag);
+    needs.access(transaction, caller).await?;
     let firmware = limits
         .firmware
         .iter()
@@ -995,7 +1013,20 @@ async fn set_limits(
             "a hardware revision cannot be empty".to_owned(),
         ));
     }
-    may_change(&mut transaction, &caller, &name).await?;
+    may_change(transaction, caller, flag).await?;
+    Ok((needs, firmware))
+}
+
+/// Replaces the flag's limits. Empty lists remove that kind of limit.
+async fn set_limits(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+    Body(limits): Body<Limits>,
+) -> Answer {
+    let Path(name) = name?;
+    let mut transaction = api.begin().await?;
+    let (needs, firmware) = may_limit(&mut transaction, &caller, &name, &limits).await?;
     let detail = json!({"flag": name, "firmware": limits.firmware, "hardware": limits.hardware});
     let change = hooks::limits_change(&mut transaction, &caller.project, &name, &limits).await?;
     let asking = Proposed::new(&name, "set_limits", detail.clone(), change);
@@ -1069,6 +1100,34 @@ struct NewSetting {
     value: SettingValue,
 }
 
+/// Refuses whatever this setting would be refused for before a hook is asked, and
+/// returns what the change needs. `scope_id` is empty for all devices.
+async fn may_set<'a>(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &'a str,
+    scope: &str,
+    scope_id: &'a str,
+    value: SettingValue,
+) -> Result<Needs<'a>, Error> {
+    let needs = match scope {
+        "group" => Needs::of_flag(Permission::FlagsSet, Reach::Group(scope_id), flag),
+        "device" => Needs::of_flag(Permission::FlagsSet, Reach::Device(scope_id), flag),
+        _ => Needs::of_flag(Permission::FlagsSetAll, Reach::Unlimited, flag),
+    };
+    needs.access(transaction, caller).await?;
+    if scope == "device" && matches!(value, SettingValue::Percentage(_)) {
+        return Err(Error::BadRequest(
+            "a percentage is for all devices or a group, not for one device".to_owned(),
+        ));
+    }
+    may_change(transaction, caller, flag).await?;
+    if scope == "group" {
+        group_exists(transaction, &caller.project, scope_id).await?;
+    }
+    Ok(needs)
+}
+
 /// Sets, or with `unset` removes, the flag's setting at one level. `scope_id` is empty for
 /// all devices. A percentage is for all devices or a group, and needs what `on` there needs.
 async fn set(
@@ -1079,22 +1138,8 @@ async fn set(
     scope_id: &str,
     value: SettingValue,
 ) -> Answer {
-    let needs = match scope {
-        "group" => Needs::of_flag(Permission::FlagsSet, Reach::Group(scope_id), flag),
-        "device" => Needs::of_flag(Permission::FlagsSet, Reach::Device(scope_id), flag),
-        _ => Needs::of_flag(Permission::FlagsSetAll, Reach::Unlimited, flag),
-    };
     let mut transaction = api.begin().await?;
-    needs.access(&mut transaction, caller).await?;
-    if scope == "device" && matches!(value, SettingValue::Percentage(_)) {
-        return Err(Error::BadRequest(
-            "a percentage is for all devices or a group, not for one device".to_owned(),
-        ));
-    }
-    may_change(&mut transaction, caller, flag).await?;
-    if scope == "group" {
-        group_exists(&mut transaction, &caller.project, scope_id).await?;
-    }
+    let needs = may_set(&mut transaction, caller, flag, scope, scope_id, value).await?;
     let text = match value {
         SettingValue::On => Some("on".to_owned()),
         SettingValue::Off => Some("off".to_owned()),
@@ -1181,6 +1226,16 @@ async fn set_device(
 
 // Kill and lift: IOF-34, IOF-70, IOF-71, IOF-72.
 
+/// Refuses whatever killing the flag would be refused for.
+async fn may_kill(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &str,
+) -> Result<(), Error> {
+    unlimited(caller, Permission::FlagsKill)?;
+    may_change(transaction, caller, flag).await
+}
+
 /// Kills the flag. A kill is an override: the flag's settings stay as they are. Killing a
 /// killed flag keeps the first kill's who and when.
 async fn kill(
@@ -1189,9 +1244,8 @@ async fn kill(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    unlimited(&caller, Permission::FlagsKill)?;
     let mut transaction = api.begin().await?;
-    may_change(&mut transaction, &caller, &name).await?;
+    may_kill(&mut transaction, &caller, &name).await?;
     sqlx::query(
         "INSERT INTO kills (flag, killed_by, killed_at, project) VALUES ($1, $2, $3, $4)
          ON CONFLICT (project, flag) DO NOTHING",
@@ -1208,6 +1262,30 @@ async fn kill(
     no_content()
 }
 
+/// Refuses whatever lifting the kill would be refused for before a hook is asked, and
+/// returns what the change needs.
+async fn may_lift<'a>(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &'a str,
+) -> Result<Needs<'a>, Error> {
+    let needs = Needs::of_flag(Permission::FlagsKill, Reach::Unlimited, flag);
+    needs.access(transaction, caller).await?;
+    may_change(transaction, caller, flag).await?;
+    let killed: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM kills WHERE project = $1 AND flag = $2")
+            .bind(&caller.project)
+            .bind(flag)
+            .fetch_optional(&mut **transaction)
+            .await?;
+    if killed.is_none() {
+        return Err(Error::Conflict(format!(
+            "the flag \"{flag}\" is not killed"
+        )));
+    }
+    Ok(needs)
+}
+
 /// Lifts the kill. Unless `restore_on_lift` is set, it also deletes the flag's settings at
 /// every level, keeping its limits, so the flag stays off until an operator sets it again.
 /// A flag that is not killed is refused, so a mistaken lift cannot clear its settings.
@@ -1217,21 +1295,8 @@ async fn lift(
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
-    let needs = Needs::of_flag(Permission::FlagsKill, Reach::Unlimited, &name);
     let mut transaction = api.begin().await?;
-    needs.access(&mut transaction, &caller).await?;
-    may_change(&mut transaction, &caller, &name).await?;
-    let killed: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM kills WHERE project = $1 AND flag = $2")
-            .bind(&caller.project)
-            .bind(&name)
-            .fetch_optional(&mut *transaction)
-            .await?;
-    if killed.is_none() {
-        return Err(Error::Conflict(format!(
-            "the flag \"{name}\" is not killed"
-        )));
-    }
+    let needs = may_lift(&mut transaction, &caller, &name).await?;
     let asked = json!({"flag": name, "settings_kept": api.restore_on_lift});
     let asking = Proposed::new(&name, "lift_kill", asked, Change::LiftKill);
     let (mut transaction, caller) = api
@@ -1269,6 +1334,21 @@ struct NewRetry {
     device: Option<String>,
 }
 
+/// Refuses whatever this retry would be refused for before a hook is asked, and returns
+/// what the change needs.
+async fn may_retry<'a>(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &'a str,
+    device: Option<&'a str>,
+) -> Result<Needs<'a>, Error> {
+    let reach = device.map_or(Reach::Any, Reach::Device);
+    let needs = Needs::of_flag(Permission::FlagsRetry, reach, flag);
+    needs.access(transaction, caller).await?;
+    may_change(transaction, caller, flag).await?;
+    Ok(needs)
+}
+
 /// Retries the flag on one device, or on every device IoF knows reverted it that the
 /// caller reaches.
 async fn retry(
@@ -1278,11 +1358,9 @@ async fn retry(
     Body(asked): Body<NewRetry>,
 ) -> Answer {
     let Path(name) = name?;
-    let reach = asked.device.as_deref().map_or(Reach::Any, Reach::Device);
-    let needs = Needs::of_flag(Permission::FlagsRetry, reach, &name);
     let mut transaction = api.begin().await?;
-    needs.access(&mut transaction, &caller).await?;
-    may_change(&mut transaction, &caller, &name).await?;
+    let device = asked.device.as_deref();
+    let needs = may_retry(&mut transaction, &caller, &name, device).await?;
     let asking = json!({"flag": name, "device": asked.device});
     let asking = Proposed::new(&name, "retry", asking, Change::Retry);
     let (mut transaction, caller) = api

@@ -1200,6 +1200,100 @@
         }
       }
     },
+    "/v1/flags/{name}/preview": {
+      "post": {
+        "operationId": "previewFlagChange",
+        "x-iof-read-only": true,
+        "summary": "Say how many devices a change to the flag reaches, without making it",
+        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs what the change needs, and refuses what the change would refuse, but for a decision hook's denial. Without devices.read it names the reach and gives no count.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the change reaches",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow the change, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag or group has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The change would be refused: the flag is retired, it is not killed, or devices still declare it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/flags/{name}/retries": {
       "post": {
         "operationId": "retry",
@@ -6115,6 +6209,118 @@
             "description": "Devices it is on for that report it neither on nor reverted"
           }
         }
+      },
+      "FlagChange": {
+        "description": "A change to a flag, with what the route that makes it takes",
+        "oneOf": [
+        {
+          "type": "object",
+          "required": ["change", "value"],
+          "properties": {
+            "change": {
+              "type": "string",
+              "enum": ["set"]
+            },
+            "value": {"type": "string", "pattern": "^(on|off|unset|(100|[1-9]?[0-9])%)$", "description": "on, off, unset or a percentage, as a setting takes"},
+            "group": {"type": "string", "description": "The group the setting is for. With neither this nor device, all devices"},
+            "device": {"type": "string", "minLength": 1, "description": "The device the setting is for, which takes no percentage"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["change"],
+          "properties": {
+            "change": {
+              "type": "string",
+              "enum": ["kill"]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["change"],
+          "properties": {
+            "change": {
+              "type": "string",
+              "enum": ["lift"]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["change"],
+          "properties": {
+            "change": {
+              "type": "string",
+              "enum": ["limits"]
+            },
+            "firmware": {"type": "array", "items": {"$ref": "#/components/schemas/FirmwareLimit"}},
+            "hardware": {"type": "array", "items": {"type": "string", "minLength": 1}}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["change"],
+          "properties": {
+            "change": {
+              "type": "string",
+              "enum": ["retry"]
+            },
+            "device": {"type": "string", "description": "The device to retry on. Without it, every device that reverted the flag"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["change", "state"],
+          "properties": {
+            "change": {
+              "type": "string",
+              "enum": ["state"]
+            },
+            "state": {"type": "string", "enum": ["active", "made_default", "deprecated", "retired"]},
+            "force": {"type": "boolean", "description": "Retire a flag that devices still declare. Only with retired"}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["change"],
+          "properties": {
+            "change": {
+              "type": "string",
+              "enum": ["delete"]
+            }
+          },
+          "additionalProperties": false
+        }
+        ]
+      },
+      "Preview": {
+        "type": "object",
+        "required": ["reach"],
+        "properties": {
+          "reach": {
+            "type": "string",
+            "enum": ["all_devices", "group", "device", "reverted"],
+            "description": "Which devices the change is about: every one that has checked in, a group's, one device, or those that reverted the flag"
+          },
+          "devices": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "How many devices that is, among those the caller reaches. Absent without devices.read"
+          },
+          "in": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For a percentage, how many of those devices it takes in"
+          }
+        },
+        "additionalProperties": false
       },
       "Error": {
         "type": "object",
