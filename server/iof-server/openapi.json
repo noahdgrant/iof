@@ -155,8 +155,26 @@
                       "items": {
                         "$ref": "#/components/schemas/FlagDetail"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "With a limit, how many the filters leave on every page together."
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "With a limit, the cursor of the next page. The last page has none."
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter is unknown, given twice or does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -195,6 +213,75 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Those whose name, description holds this text. ASCII letters match in either case.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: name, created_at or state, with a leading - for the other way round. Left out, name.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "-name",
+                "created_at",
+                "-created_at",
+                "state",
+                "-state"
+              ]
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Flags in this lifecycle state.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "made_default",
+                "deprecated",
+                "retired"
+              ]
+            }
+          },
+          {
+            "name": "killed",
+            "in": "query",
+            "required": false,
+            "description": "Flags that are killed, or are not.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
+            "name": "owner",
+            "in": "query",
+            "required": false,
+            "description": "Flags with this owner, as KIND:ID, such as team:3. The kinds are key, person, team and plugin.",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -1190,8 +1277,26 @@
                       "items": {
                         "$ref": "#/components/schemas/GroupDetail"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "With a limit, how many the filters leave on every page together."
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "With a limit, the cursor of the next page. The last page has none."
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter is unknown, given twice or does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -1230,6 +1335,36 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Those whose name holds this text. ASCII letters match in either case.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: name or created_at, with a leading - for the other way round. Left out, name.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "-name",
+                "created_at",
+                "-created_at"
+              ]
+            }
           }
         ]
       }
@@ -1352,8 +1487,26 @@
                       "items": {
                         "$ref": "#/components/schemas/Device"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "With a limit, how many the filters leave on every page together."
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "With a limit, the cursor of the next page. The last page has none."
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter is unknown, given twice or does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -1392,6 +1545,88 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Those whose ID, firmware version or hardware revision holds this text. ASCII letters match in either case.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: id, first_check_in or last_check_in, with a leading - for the other way round. Left out, id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "-id",
+                "first_check_in",
+                "-first_check_in",
+                "last_check_in",
+                "-last_check_in"
+              ]
+            }
+          },
+          {
+            "name": "health",
+            "in": "query",
+            "required": false,
+            "description": "Devices that reverted a flag (reverted), that refused their latest flag set (refused), or neither (ok).",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "ok",
+                "reverted",
+                "refused"
+              ]
+            }
+          },
+          {
+            "name": "firmware",
+            "in": "query",
+            "required": false,
+            "description": "Devices on this firmware version.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "hardware",
+            "in": "query",
+            "required": false,
+            "description": "Devices of this hardware revision.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "description": "Devices in this group. A caller limited to groups names one of its own.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "field",
+            "in": "query",
+            "required": false,
+            "description": "Devices whose custom field has this value, as NAME=VALUE.",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -1715,8 +1950,26 @@
                       "items": {
                         "$ref": "#/components/schemas/Key"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "With a limit, how many the filters leave on every page together."
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "With a limit, the cursor of the next page. The last page has none."
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter is unknown, given twice or does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -1755,6 +2008,38 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Those whose name holds this text. ASCII letters match in either case.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: id, name or created_at, with a leading - for the other way round. Left out, id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "-id",
+                "name",
+                "-name",
+                "created_at",
+                "-created_at"
+              ]
+            }
           }
         ]
       }
@@ -1844,8 +2129,26 @@
                       "items": {
                         "$ref": "#/components/schemas/LogEntry"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "With a limit, how many the filters leave on every page together."
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "With a limit, the cursor of the next page. The last page has none."
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter is unknown, given twice or does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -1884,6 +2187,63 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Those whose name of who made the change, action or detail holds this text. ASCII letters match in either case.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: id or at, with a leading - for the other way round. Left out, id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "-id",
+                "at",
+                "-at"
+              ]
+            }
+          },
+          {
+            "name": "flag",
+            "in": "query",
+            "required": false,
+            "description": "Entries about this flag.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "by",
+            "in": "query",
+            "required": false,
+            "description": "Entries of changes made under this name.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "required": false,
+            "description": "Entries of this action, such as kill.",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -2014,8 +2374,26 @@
                       "items": {
                         "$ref": "#/components/schemas/Person"
                       }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "With a limit, how many the filters leave on every page together."
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "With a limit, the cursor of the next page. The last page has none."
                     }
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter is unknown, given twice or does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -2054,6 +2432,40 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Those whose name or subject holds this text. ASCII letters match in either case.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: id, name, first_sign_in or last_sign_in, with a leading - for the other way round. Left out, id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "-id",
+                "name",
+                "-name",
+                "first_sign_in",
+                "-first_sign_in",
+                "last_sign_in",
+                "-last_sign_in"
+              ]
+            }
           }
         ]
       }
@@ -5590,10 +6002,7 @@
                   "description": "Of those declaring it, the ones that report it on trial or confirmed"
                 },
                 "on_percent": {
-                  "type": [
-                    "integer",
-                    "null"
-                  ],
+                  "type": ["integer", "null"],
                   "description": "on as a whole percentage of declaring, rounded down, or null when none declares it"
                 },
                 "versions": {
@@ -5790,10 +6199,7 @@
             }
           },
           "held_set": {
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": ["integer", "null"]
           },
           "full_report_requested": {
             "type": "boolean"
@@ -5916,16 +6322,10 @@
             ]
           },
           "revert_number": {
-            "type": [
-              "integer",
-              "null"
-            ]
+            "type": ["integer", "null"]
           },
           "retry": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": ["integer", "null"],
             "description": "The revert number an operator's retry clears"
           },
           "pending": {
@@ -7180,18 +7580,12 @@
             "description": "The WebAssembly component, which declares the memory and time of a call it needs in a custom section named iof:plugin-needs. One that declares none is refused. This or source."
           },
           "memory_bytes": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": ["integer", "null"],
             "minimum": 1,
             "description": "The most memory one call of the plugin holds, in place of what the plugin declares. It may not pass the install's maximum."
           },
           "call_timeout_ms": {
-            "type": [
-              "integer",
-              "null"
-            ],
+            "type": ["integer", "null"],
             "minimum": 1,
             "description": "The longest one call runs, not counting what its operations wait for, in place of what the plugin declares. It may not pass the install's maximum."
           },
@@ -7324,16 +7718,10 @@
             "description": "What an install admin gave in place of what it declares, which an update keeps. A null is a limit nobody gave",
             "properties": {
               "memory_bytes": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
+                "type": ["integer", "null"]
               },
               "call_timeout_ms": {
-                "type": [
-                  "integer",
-                  "null"
-                ]
+                "type": ["integer", "null"]
               }
             }
           },
@@ -7488,6 +7876,25 @@
         "in": "header",
         "required": false,
         "description": "The project the call acts in. Left out, the key's own project: the default one for an install admin key. A key of one project is refused every other with 403; an install admin that names a project that does not exist gets 404.",
+        "schema": {
+          "type": "string"
+        }
+      },
+      "Limit": {
+        "name": "limit",
+        "in": "query",
+        "required": false,
+        "description": "Answer one page of at most this many, with the total and, when another page follows, next_cursor. Left out, the whole list. There is no largest page.",
+        "schema": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "Cursor": {
+        "name": "cursor",
+        "in": "query",
+        "required": false,
+        "description": "The next_cursor of the page before, for the page after it. It needs a limit and the sort the page before was asked with.",
         "schema": {
           "type": "string"
         }

@@ -9,8 +9,9 @@ use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
-    Access, Client, Condition, FieldTarget, Fields, FirmwareLimit, FlagState, Limits, OnNoAnswer,
-    Party, PluginGrant, PluginHook, Scope, Setting, StaleCriteria, TeamLink, publisher_fingerprint,
+    Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
+    FlagQuery, FlagState, Health, Limits, OnNoAnswer, Page, Party, PluginGrant, PluginHook, Scope,
+    Setting, StaleCriteria, TeamLink, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -129,9 +130,12 @@ pub enum Noun {
 
 #[derive(Subcommand)]
 pub enum FlagVerb {
-    /// List every flag with its kill, limits and settings
-    #[command(after_help = "Example:\n  iof flag list")]
-    List,
+    /// List every flag with its kill, limits and settings, or those asked for
+    #[command(
+        after_help = "Example:\n  iof flag list --killed true --sort -created_at \
+                            --limit 20"
+    )]
+    List(FlagList),
     /// Create a flag. A name already used is refused
     #[command(after_help = "Example:\n  iof flag new dark-mode --description \"A darker screen\"")]
     New {
@@ -386,9 +390,9 @@ fn setting(text: &str) -> Result<Setting, String> {
 
 #[derive(Subcommand)]
 pub enum GroupVerb {
-    /// List every group you reach, with its devices
-    #[command(after_help = "Example:\n  iof group list")]
-    List,
+    /// List every group you reach, with its devices, or those asked for
+    #[command(after_help = "Example:\n  iof group list --search lab --limit 20")]
+    List(Paging),
     /// Create a group
     #[command(after_help = "Example:\n  iof group new beta")]
     New { name: String },
@@ -421,9 +425,9 @@ pub enum GroupVerb {
 
 #[derive(Subcommand)]
 pub enum DeviceVerb {
-    /// List every device that has checked in
-    #[command(after_help = "Example:\n  iof device list")]
-    List,
+    /// List every device that has checked in, or those asked for
+    #[command(after_help = "Example:\n  iof device list --health reverted --group beta --limit 20")]
+    List(DeviceList),
     /// Show one device: versions, key IDs, each flag's state and pending changes
     #[command(after_help = "Example:\n  iof device show sensor-17")]
     Show { id: String },
@@ -448,6 +452,138 @@ pub enum DeviceVerb {
         #[arg(long)]
         yes: bool,
     },
+}
+
+/// Which part of a list to print, searched and sorted how. Without `--limit`, the whole
+/// list.
+#[derive(Args)]
+pub struct Paging {
+    /// Print one page of at most this many, with `total`, the number on every page, and
+    /// `next_cursor` when another page follows
+    #[arg(long)]
+    limit: Option<u64>,
+    /// Print the page after the one that gave this `next_cursor`. Give the same --limit,
+    /// --sort and filters
+    #[arg(long)]
+    cursor: Option<String>,
+    /// Only those that hold this text in a name or other searched column
+    #[arg(long, value_name = "TEXT")]
+    search: Option<String>,
+    /// The column to order by, such as name, with a leading - for the other way round.
+    /// The server names the columns each list takes
+    #[arg(long, value_name = "COLUMN", allow_hyphen_values = true)]
+    sort: Option<String>,
+}
+
+impl From<&Paging> for Page {
+    fn from(paging: &Paging) -> Self {
+        Page {
+            limit: paging.limit,
+            cursor: paging.cursor.clone(),
+            search: paging.search.clone(),
+            sort: paging.sort.clone(),
+        }
+    }
+}
+
+#[derive(Args)]
+pub struct FlagList {
+    #[command(flatten)]
+    paging: Paging,
+    /// Only flags in this lifecycle state
+    #[arg(long, value_enum)]
+    state: Option<ListedState>,
+    /// Only flags that are killed (true) or are not (false)
+    #[arg(long, value_name = "BOOL")]
+    killed: Option<bool>,
+    /// Only flags this owns, as KIND:ID, such as team:3
+    #[arg(long, value_name = "KIND:ID", value_parser = owner)]
+    owner: Option<Party>,
+}
+
+/// Every state a flag can be in.
+#[derive(Clone, Copy, ValueEnum)]
+pub enum ListedState {
+    Active,
+    MadeDefault,
+    Deprecated,
+    Retired,
+}
+
+impl From<ListedState> for FlagState {
+    fn from(state: ListedState) -> Self {
+        match state {
+            ListedState::Active => FlagState::Active,
+            ListedState::MadeDefault => FlagState::MadeDefault,
+            ListedState::Deprecated => FlagState::Deprecated,
+            ListedState::Retired => FlagState::Retired,
+        }
+    }
+}
+
+/// `KIND:ID` as an owner.
+fn owner(text: &str) -> Result<Party, String> {
+    text.split_once(':')
+        .and_then(|(kind, id)| {
+            let kind = OwnerKind::from_str(kind, false).ok()?;
+            Some(kind.party(id.parse().ok()?))
+        })
+        .ok_or_else(|| {
+            format!("\"{text}\" is not KIND:ID, with a kind of key, person, team or plugin")
+        })
+}
+
+#[derive(Args)]
+pub struct DeviceList {
+    #[command(flatten)]
+    paging: Paging,
+    /// Only devices that reverted a flag, that refused their latest flag set, or neither
+    #[arg(long, value_enum)]
+    health: Option<ListedHealth>,
+    /// Only devices on this firmware version
+    #[arg(long, value_name = "VERSION")]
+    firmware: Option<String>,
+    /// Only devices of this hardware revision
+    #[arg(long, value_name = "REVISION")]
+    hardware: Option<String>,
+    /// Only devices in this group
+    #[arg(long)]
+    group: Option<String>,
+    /// Only devices whose custom field NAME has this value
+    #[arg(long, value_name = "NAME=VALUE", value_parser = pair)]
+    field: Option<(String, String)>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum ListedHealth {
+    Ok,
+    Reverted,
+    Refused,
+}
+
+impl From<ListedHealth> for Health {
+    fn from(health: ListedHealth) -> Self {
+        match health {
+            ListedHealth::Ok => Health::Ok,
+            ListedHealth::Reverted => Health::Reverted,
+            ListedHealth::Refused => Health::Refused,
+        }
+    }
+}
+
+#[derive(Args)]
+pub struct ChangeList {
+    #[command(flatten)]
+    paging: Paging,
+    /// Only entries about this flag
+    #[arg(long, value_name = "NAME")]
+    flag: Option<String>,
+    /// Only entries of changes made under this name
+    #[arg(long, value_name = "NAME")]
+    by: Option<String>,
+    /// Only entries of this action, such as kill
+    #[arg(long)]
+    action: Option<String>,
 }
 
 /// The limits of a key or a person.
@@ -477,9 +613,9 @@ pub enum KeyVerb {
         #[command(flatten)]
         limit: Limit,
     },
-    /// List every key you manage, revoked ones included
-    #[command(after_help = "Example:\n  iof key list")]
-    List,
+    /// List every key you manage, revoked ones included, or those asked for
+    #[command(after_help = "Example:\n  iof key list --search deploy --sort name")]
+    List(Paging),
     /// Replace an operator key's role and limits
     #[command(after_help = "Example:\n  iof key set 3 viewer --group beta")]
     Set {
@@ -501,9 +637,9 @@ pub enum KeyVerb {
 
 #[derive(Subcommand)]
 pub enum PersonVerb {
-    /// List every person who has signed in to the web UI that you manage
-    #[command(after_help = "Example:\n  iof person list")]
-    List,
+    /// List every person who has signed in to the web UI that you manage, or those asked for
+    #[command(after_help = "Example:\n  iof person list --sort -last_sign_in --limit 20")]
+    List(Paging),
     /// Set a person's role and limits in IoF, so sign-in no longer takes them from the
     /// identity provider
     #[command(after_help = "Example:\n  iof person set 2 operator --group beta")]
@@ -962,9 +1098,11 @@ fn pair(text: &str) -> Result<(String, String), String> {
 
 #[derive(Subcommand)]
 pub enum ChangeLogVerb {
-    /// Show every change, oldest first
-    #[command(after_help = "Example:\n  iof change-log show")]
-    Show,
+    /// Show every change, oldest first, or those asked for
+    #[command(
+        after_help = "Example:\n  iof change-log show --flag dark-mode --sort -id --limit 20"
+    )]
+    Show(ChangeList),
 }
 
 #[derive(Subcommand)]
@@ -1158,7 +1296,15 @@ pub async fn run(client: Client, command: &Noun) -> Result<Option<Value>, Error>
 async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error> {
     match command {
         Noun::Flag(verb) => match verb {
-            FlagVerb::List => printed(client.flags().await?),
+            FlagVerb::List(list) => {
+                let query = FlagQuery {
+                    page: Page::from(&list.paging),
+                    state: list.state.map(FlagState::from),
+                    killed: list.killed,
+                    owner: list.owner,
+                };
+                printed(client.find_flags(&query).await?)
+            }
             FlagVerb::New { name, description } => {
                 printed(client.create_flag(name, description).await?)
             }
@@ -1274,7 +1420,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             }
         },
         Noun::Group(verb) => match verb {
-            GroupVerb::List => printed(client.groups().await?),
+            GroupVerb::List(paging) => printed(client.find_groups(&paging.into()).await?),
             GroupVerb::New { name } => printed(client.create_group(name).await?),
             GroupVerb::Set { name, devices } => {
                 client.set_group_devices(name, devices).await?;
@@ -1297,7 +1443,17 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             }
         },
         Noun::Device(verb) => match verb {
-            DeviceVerb::List => printed(client.devices().await?),
+            DeviceVerb::List(list) => {
+                let query = DeviceQuery {
+                    page: Page::from(&list.paging),
+                    health: list.health.map(Health::from),
+                    firmware: list.firmware.clone(),
+                    hardware: list.hardware.clone(),
+                    group: list.group.clone(),
+                    field: list.field.clone(),
+                };
+                printed(client.find_devices(&query).await?)
+            }
             DeviceVerb::Show { id } => printed(client.device(id).await?),
             DeviceVerb::Remove { id, yes } => {
                 confirmed(
@@ -1393,7 +1549,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                         .await?,
                 )
             }
-            KeyVerb::List => printed(client.keys().await?),
+            KeyVerb::List(paging) => printed(client.find_keys(&paging.into()).await?),
             KeyVerb::Set { id, role, limit } => {
                 client.set_key_access(*id, &access(role, limit)).await?;
                 Ok(None)
@@ -1405,7 +1561,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             }
         },
         Noun::Person(verb) => match verb {
-            PersonVerb::List => printed(client.people().await?),
+            PersonVerb::List(paging) => printed(client.find_people(&paging.into()).await?),
             PersonVerb::Set { id, role, limit } => {
                 client.set_person_access(*id, &access(role, limit)).await?;
                 Ok(None)
@@ -1656,7 +1812,15 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             }
         },
         Noun::Schedule(verb) => schedule(client, verb).await,
-        Noun::ChangeLog(ChangeLogVerb::Show) => printed(client.change_log().await?),
+        Noun::ChangeLog(ChangeLogVerb::Show(list)) => {
+            let query = ChangeLogQuery {
+                page: Page::from(&list.paging),
+                flag: list.flag.clone(),
+                by: list.by.clone(),
+                action: list.action.clone(),
+            };
+            printed(client.find_change_log(&query).await?)
+        }
         Noun::Project(verb) => match verb {
             ProjectVerb::List => printed(client.projects().await?),
             ProjectVerb::New { name } => printed(client.create_project(name).await?),

@@ -168,6 +168,108 @@ pub enum FlagState {
     Retired,
 }
 
+/// Which part of a list to answer, searched and sorted how. The default asks for the
+/// whole list in its own order.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Page {
+    /// The most items to answer with. `None` answers the whole list.
+    pub limit: Option<u64>,
+    /// The `next_cursor` of the page before. It needs a `limit`, and the same `sort`.
+    pub cursor: Option<String>,
+    /// Text to search the list for.
+    pub search: Option<String>,
+    /// A sort the list takes, such as `name`, with a leading `-` for the other way round.
+    pub sort: Option<String>,
+}
+
+impl Page {
+    fn query(&self) -> Query {
+        let mut query = Query::new();
+        add(&mut query, "limit", self.limit);
+        add(&mut query, "cursor", self.cursor.as_deref());
+        add(&mut query, "q", self.search.as_deref());
+        add(&mut query, "sort", self.sort.as_deref());
+        query
+    }
+}
+
+/// A call's query parameters.
+type Query = Vec<(&'static str, String)>;
+
+fn add(query: &mut Query, name: &'static str, value: Option<impl ToString>) {
+    query.extend(value.map(|value| (name, value.to_string())));
+}
+
+/// Which flags [`Client::find_flags`] answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FlagQuery {
+    pub page: Page,
+    pub state: Option<FlagState>,
+    pub killed: Option<bool>,
+    /// Flags this key, person, team or plugin is listed as an owner of.
+    pub owner: Option<Party>,
+}
+
+/// What is wrong with a device, as [`Client::find_devices`] filters by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Health {
+    /// Neither of the others.
+    Ok,
+    /// It reports a flag it reverted.
+    Reverted,
+    /// It refused its latest flag set.
+    Refused,
+}
+
+impl Health {
+    fn as_str(self) -> &'static str {
+        match self {
+            Health::Ok => "ok",
+            Health::Reverted => "reverted",
+            Health::Refused => "refused",
+        }
+    }
+}
+
+/// Which devices [`Client::find_devices`] answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DeviceQuery {
+    pub page: Page,
+    pub health: Option<Health>,
+    /// Devices on this firmware version.
+    pub firmware: Option<String>,
+    /// Devices of this hardware revision.
+    pub hardware: Option<String>,
+    pub group: Option<String>,
+    /// Devices whose custom field of this name has this value.
+    pub field: Option<(String, String)>,
+}
+
+/// Which entries [`Client::find_change_log`] answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChangeLogQuery {
+    pub page: Page,
+    /// Entries about this flag.
+    pub flag: Option<String>,
+    /// Entries of changes made under this name.
+    pub by: Option<String>,
+    /// Entries of this action, such as `kill`.
+    pub action: Option<String>,
+}
+
+/// A list, or one page of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Paged<T> {
+    #[serde(flatten)]
+    pub list: T,
+    /// With a limit, how many items the filters leave on every page together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub total: Option<u64>,
+    /// With a limit, the next page's cursor. The last page has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub next_cursor: Option<String>,
+}
+
 /// What counts as stale in [`Client::stale_flags`]. IoF sets no default, so with all
 /// `None` no flag is stale.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -1265,9 +1367,32 @@ impl Client {
         self.answer(Method::GET, &["flags"], None).await
     }
 
+    /// Lists the flags `query` asks for, or one page of them.
+    pub async fn find_flags(&self, query: &FlagQuery) -> Result<Paged<Flags>, Error> {
+        let mut parameters = query.page.query();
+        let state = query.state.map(|state| match state {
+            FlagState::Active => "active",
+            FlagState::MadeDefault => "made_default",
+            FlagState::Deprecated => "deprecated",
+            FlagState::Retired => "retired",
+        });
+        add(&mut parameters, "state", state);
+        add(&mut parameters, "killed", query.killed);
+        let owner = query
+            .owner
+            .map(|owner| format!("{}:{}", owner.kind.as_str(), owner.id));
+        add(&mut parameters, "owner", owner);
+        self.list(&["flags"], &parameters).await
+    }
+
     /// Lists every group the caller reaches, with its devices.
     pub async fn groups(&self) -> Result<Groups, Error> {
         self.answer(Method::GET, &["groups"], None).await
+    }
+
+    /// Lists the groups `page` asks for.
+    pub async fn find_groups(&self, page: &Page) -> Result<Paged<Groups>, Error> {
+        self.list(&["groups"], &page.query()).await
     }
 
     /// Creates a group.
@@ -1355,6 +1480,19 @@ impl Client {
         self.answer(Method::GET, &["devices"], None).await
     }
 
+    /// Lists the devices `query` asks for, or one page of them.
+    pub async fn find_devices(&self, query: &DeviceQuery) -> Result<Paged<Devices>, Error> {
+        let mut parameters = query.page.query();
+        add(&mut parameters, "health", query.health.map(Health::as_str));
+        add(&mut parameters, "firmware", query.firmware.as_deref());
+        add(&mut parameters, "hardware", query.hardware.as_deref());
+        add(&mut parameters, "group", query.group.as_deref());
+        let field = query.field.as_ref();
+        let field = field.map(|(name, value)| format!("{name}={value}"));
+        add(&mut parameters, "field", field);
+        self.list(&["devices"], &parameters).await
+    }
+
     /// Shows one device.
     pub async fn device(&self, id: &str) -> Result<Device, Error> {
         self.answer(Method::GET, &["devices", id], None).await
@@ -1398,6 +1536,11 @@ impl Client {
         self.answer(Method::GET, &["keys"], None).await
     }
 
+    /// Lists the keys `page` asks for.
+    pub async fn find_keys(&self, page: &Page) -> Result<Paged<Keys>, Error> {
+        self.list(&["keys"], &page.query()).await
+    }
+
     /// Replaces an operator key's role and limits.
     pub async fn set_key_access(&self, id: i64, access: &Access) -> Result<(), Error> {
         let body = json!(access);
@@ -1418,6 +1561,11 @@ impl Client {
     /// Lists every person who has signed in to the web UI that the caller manages.
     pub async fn people(&self) -> Result<People, Error> {
         self.answer(Method::GET, &["people"], None).await
+    }
+
+    /// Lists the people `page` asks for.
+    pub async fn find_people(&self, page: &Page) -> Result<Paged<People>, Error> {
+        self.list(&["people"], &page.query()).await
     }
 
     /// Sets a person's role and limits in IoF, so sign-in no longer takes them from the
@@ -1765,6 +1913,15 @@ impl Client {
         self.answer(Method::GET, &["change-log"], None).await
     }
 
+    /// Reads the entries `query` asks for, or one page of them.
+    pub async fn find_change_log(&self, query: &ChangeLogQuery) -> Result<Paged<ChangeLog>, Error> {
+        let mut parameters = query.page.query();
+        add(&mut parameters, "flag", query.flag.as_deref());
+        add(&mut parameters, "by", query.by.as_deref());
+        add(&mut parameters, "action", query.action.as_deref());
+        self.list(&["change-log"], &parameters).await
+    }
+
     /// Lists the projects the caller can act in.
     pub async fn projects(&self) -> Result<Projects, Error> {
         self.answer(Method::GET, &["projects"], None).await
@@ -1841,6 +1998,16 @@ impl Client {
         body: Option<Value>,
     ) -> Result<T, Error> {
         let (status, answer) = self.call(method, path, body).await?;
+        decode(status, answer)
+    }
+
+    /// Reads a list with these query parameters.
+    async fn list<T: DeserializeOwned>(&self, path: &[&str], query: &Query) -> Result<T, Error> {
+        let mut url = self.url(path)?;
+        if !query.is_empty() {
+            url.query_pairs_mut().extend_pairs(query);
+        }
+        let (status, answer) = self.send(Method::GET, url, None, None).await?;
         decode(status, answer)
     }
 
