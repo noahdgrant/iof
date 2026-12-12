@@ -11,6 +11,8 @@
 | Code | [`server/iof-server/src/ui.rs`](../server/iof-server/src/ui.rs), [`oidc.rs`](../server/iof-server/src/oidc.rs), [`people.rs`](../server/iof-server/src/people.rs); the application in `web/` |
 | Related | [Projects design](projects.md); [server design](server.md); [percentage rollout design](percentage.md); [roles design](roles.md); [webhooks design](webhooks.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [plugins design](plugins.md); [rollout schedules design](rollout-schedules.md) |
 
+Approved by Noah Grant's decisions of 2026-12-12.
+
 ## Summary
 
 `iof-server` serves a web UI under `/ui`: a single-page application written in TypeScript with React, built into the server's binary. People sign in with OIDC single sign-on. The application calls the operator API's routes as the person signed in, so it can do nothing the API can't, and every change is shown before it is made. It is built for a large fleet: lists are searched and paged by the server, a flag's page shows its state across its devices and the rules that decide it, and everything can be done from the keyboard. Each page works in one [project](projects.md). It replaces pages the server rendered itself; see [Rollout and back-out](#rollout-and-back-out).

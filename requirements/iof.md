@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Related | [Roadmap](../research/2026-11-18-iot-feature-flags-roadmap.md); research [1] [2] |
 
-Approved by Noah Grant from the interviews of 2026-12-01 and 2026-12-04 and the decisions of 2026-12-07 to 2026-12-09.
+Approved by Noah Grant from the interviews of 2026-12-01 and 2026-12-04 the decisions of 2026-12-07 to 2026-12-09, and those of 2026-12-12.
 
 ## Summary
 

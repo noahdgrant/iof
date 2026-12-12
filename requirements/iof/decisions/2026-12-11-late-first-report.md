@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-11 |
 | Author | Noah Grant |
 | Design | [protocol design](../../../design/protocol.md) |

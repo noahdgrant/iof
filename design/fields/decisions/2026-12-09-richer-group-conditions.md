@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-09 |
 | Author | Noah Grant |
 | Design | [fields design](../../fields.md) |
