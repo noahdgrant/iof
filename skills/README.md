@@ -5,10 +5,10 @@
 | Skill | For | What it covers |
 |---|---|---|
 | [`iof-operator`](iof-operator/SKILL.md) | Operator | The `iof` command: flags, groups, devices, the kill switch, why a device refused a flag set or reverted a flag, the change log, and the MCP server |
-| [`iof-firmware`](iof-firmware/SKILL.md) | Firmware developer | Adding the Zephyr agent, the settings IoF gives no default, reading and confirming a flag, `iof_record_fatal`, and how signatures are checked |
+| [`iof-firmware`](iof-firmware/SKILL.md) | Firmware developer | Adding the agent on any platform with a port, the settings IoF gives no default, reading and confirming a flag, recording a crash, connecting a transport and how signatures are checked |
 | [`iof-integrator`](iof-integrator/SKILL.md) | Integrator | Writing a connector and passing the conformance suite |
 
-Each skill points to the [install guide](../docs/install.md), the [Zephyr guide](../docs/zephyr.md), the [connector guide](../docs/connector.md) and the Terms of the [requirements](../requirements/iof.md#terms) instead of repeating them, so a skill says what to do and the guides say how.
+Each skill points to the [install guide](../docs/install.md), the [firmware guides](../docs/firmware.md), the [connector guide](../docs/connector.md) and the Terms of the [requirements](../requirements/iof.md#terms) instead of repeating them, so a skill says what to do and the guides say how.
 
 ## Install
 
@@ -26,6 +26,6 @@ cp -r iof/skills/iof-operator .claude/skills/
 
 A change to the `iof` command, the operator API, the agent or the conformance suite that breaks a skill fails the checks (`scripts/check.sh`):
 
-- [`scripts/check-skills.py`](../scripts/check-skills.py), in the docs part, checks each skill's format, and that `iof-firmware` names only calls the agent's headers declare and settings its Kconfig defines, and every setting that has no default.
+- [`scripts/check-skills.py`](../scripts/check-skills.py), in the docs part, checks each skill's format. For `iof-firmware` and each platform's guide it checks that every call and setting of the agent they name is one that platform has, that every setting with no default is named, and that the skill's links work once its folder is copied.
 - `server/iof-cli/tests/skills.rs`, in the server part, runs every `iof` command in a skill through the command's own parser, and checks every field `iof-operator` reads is in the operator API's OpenAPI document.
 - `integrator_skill_command_passes` in `tests/conformance/tests/suite.rs`, in the conformance part, runs the suite with the command `iof-integrator` gives, against the suite's stub connector.

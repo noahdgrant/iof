@@ -145,12 +145,12 @@ case_ fuzz-script 'fuzz' scripts/fuzz.sh
 case_ apt-install "$every" scripts/apt-install.sh
 case_ arm-toolchain $'rust-agent\nnuttx-sample' scripts/fetch-arm-toolchain.sh
 # Nor the Zephyr builds nor the end-to-end devices read the Rust bindings.
-case_ rust-agent $'core\nrust-agent' agent/rust/iof-agent/src/lib.rs
+case_ rust-agent $'docs\ncore\nrust-agent' agent/rust/iof-agent/src/lib.rs
 case_ agent-core $'docs\ncore\nrust-agent\nnuttx-sample\nzephyr\nesp-idf\nend-to-end\nfuzz' agent/core/src/iof.c
 # The ESP-IDF component builds the chip layer and the FreeRTOS transport as they are, and so
 # do the Zephyr part's examples for other systems; the end-to-end devices read neither.
-case_ esp-idf-layer $'core\nesp-idf' agent/ports/esp-idf/iof/src/esp_idf_port.c
-case_ esp-idf-chip $'core\nzephyr\nesp-idf' agent/ports/chip/src/chip.c
+case_ esp-idf-layer $'docs\ncore\nesp-idf' agent/ports/esp-idf/iof/src/esp_idf_port.c
+case_ esp-idf-chip $'docs\ncore\nzephyr\nesp-idf' agent/ports/chip/src/chip.c
 # The agent's build configures every port's directory, so a host test that adds agent/ reads
 # each port's CMakeLists.txt; the Zephyr builds and the end-to-end devices read none of them
 # but their own. Docs reads each CMakeLists.txt for its edges (scripts/check-path-edges.py).

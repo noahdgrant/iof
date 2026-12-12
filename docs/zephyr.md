@@ -154,3 +154,12 @@ A fleet whose devices already speak MQTT reaches IoF through its own broker. The
 - calls `iof_mqtt_check_in` when its own policy says, such as after `iof_app_report_ready` and at intervals. A flag change reaches the device only after a check-in, so the interval is the same trade of data against delay as the LwM2M update period.
 
 On the server side, the integrator runs a connector such as the [MQTT connector](../connectors/mqtt/README.md), whose README gives the topics. The device of the MQTT end-to-end test, [`tests/end-to-end/mqtt-device`](../tests/end-to-end/mqtt-device), is a complete application.
+
+## 8. Or connect it over a serial link
+
+A device on a UART can reach IoF through the [serial connector](../connectors/serial/README.md), with the serial example transport in [`iof/serial.h`](../agent/ports/zephyr/include/iof/serial.h). The package does not build it. Your application adds `agent/ports/zephyr/src/serial.c` and `agent/core/src/serial_frame.c` to its build, sets `CONFIG_UART_INTERRUPT_DRIVEN=y`, and defines two sizes, for which IoF has no default:
+
+- `IOF_SERIAL_RECEIVE_SIZE`, the largest flag set it takes, as large as `CONFIG_IOF_RECEIVE_BUFFER_SIZE`;
+- `IOF_SERIAL_REPORT_SIZE`, the largest report it sends.
+
+Call `iof_serial_start` once `iof_init` has succeeded, and `iof_serial_report_send` when your policy says to send a report. [`tests/end-to-end/serial-device`](../tests/end-to-end/serial-device) is a complete application.

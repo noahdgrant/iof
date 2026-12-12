@@ -1,6 +1,6 @@
 # Run the agent with no operating system
 
-This guide is for the firmware developer who runs the IoF agent from a main loop, with no RTOS (IOF-148). It says what the firmware gives the agent, when to call it, how long a call can take and what an interrupt may do. The [platforms design](../design/platforms.md) says why.
+This guide is for the firmware developer who runs the IoF agent from a main loop, with no RTOS (IOF-148). It says what the firmware gives the agent, when to call it, how long a call can take and what an interrupt may do. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and the settings every build sets. The [platforms design](../design/platforms.md) says why.
 
 [`samples/baremetal/serial`](../samples/baremetal/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on.
 
@@ -10,7 +10,7 @@ This guide is for the firmware developer who runs the IoF agent from a main loop
 
 - **A chip struct.** Fill in `struct iof_chip` ([`iof/chip.h`](../agent/ports/chip/include/iof/chip.h)) over your chip's HAL: storage, retained memory, reset cause, watchdog and signature check. It is the struct FreeRTOS and ThreadX firmware fills in, so [the example for the STM32L476](../agent/ports/freertos/examples/stm32l476/src/chip_stm32l476.c) serves all three.
 - **A millisecond count.** The count since the start, wrapping at 32 bits, such as ST's `HAL_GetTick()`. It must keep counting while the device sleeps: if your sleep stops the timer behind it, add the time slept when the device wakes. A count that stops makes the limit on time without server contact take longer than you set.
-- **Build settings.** The agent core's, the same on every platform, plus `IOF_BAREMETAL_TICK_S`, the seconds between the core's ticks, which should be shorter than `IOF_CONTACT_SAVE_S`, and than `IOF_CONFIRM_SAVE_S` when a flag has a condition. IoF has no default for it.
+- **Build settings.** The [agent core's](firmware.md#set-the-settings), the same on every platform: `IOF_RECEIVE_BUFFER_SIZE`, `IOF_SET_SLOT_SIZE`, `IOF_SET_PIECE_SIZE`, `IOF_CONTACT_LIMIT_S` (or `IOF_CONTACT_LIMIT_NEVER`), `IOF_CONTACT_SAVE_S`, and `IOF_CONFIRM_SAVE_S` when a flag has a condition. Plus `IOF_BAREMETAL_TICK_S`, the seconds between the core's ticks, which should be shorter than `IOF_CONTACT_SAVE_S`, and than `IOF_CONFIRM_SAVE_S` when a flag has a condition. IoF has no default for it.
 - **Its flags, as files.** One file for each flag in a folder of your firmware, such as `flags/`: the file's name is the name the operator gives the flag in IoF and its extension is the kind, `live` or `restart`, as in `flags/new-filter.live`. In CMake, `include(agent/core/iof_flags.cmake)` and call `iof_declare_flags(<target> <folder>)`: it writes the header and names it to the build. The build fails, naming the files, when a name is invalid, an extension is not a kind, or two names make one C name, such as `a-b` and `a_b`. [`samples/baremetal/serial`](../samples/baremetal/serial/CMakeLists.txt) does it. A flag's file may also state a condition on which the agent confirms it, `confirm-after-seconds` or `confirm-after-boots`, with the build setting `IOF_CONFIRM_SAVE_S`; [`iof/iof.h`](../agent/core/include/iof/iof.h) says what each counts. A firmware may still write its own header and name it `IOF_FLAGS_HEADER`, as [`iof/flags.h`](../agent/core/include/iof/flags.h) shows.
 - **The firmware's functions** of [`iof/iof.h`](../agent/core/include/iof/iof.h): `iof_app_flag_changed`, `iof_app_report_ready`, and `iof_app_restart_pending` if it declares a restart flag.
 
@@ -79,3 +79,11 @@ The layer has no lock, because only the main loop changes the agent's state. Of 
 | `iof_baremetal_record_fatal` | With interrupts off |
 
 An interrupt that wants anything else sets a mark that the main loop reads. The layer is for one core: a chip whose second core reads flags or delivers sets needs memory barriers the layer does not have.
+
+## Connect a transport
+
+Your link hands each whole flag set to `iof_baremetal_deliver`, calls `iof_core_contact` at each server contact, takes the report with `iof_core_report_take` and calls `iof_core_report_delivered` only when the server acknowledged it.
+
+One link is ready: the serial example transport, [`iof/baremetal_serial.h`](../agent/ports/baremetal/include/iof/baremetal_serial.h), for the [serial connector](../connectors/serial/README.md). Add `ports/baremetal/src/baremetal_serial.c` and `core/src/serial_frame.c` to the build, define `IOF_SERIAL_REPORT_SIZE`, the largest report it sends, and call `iof_serial_start`, `iof_serial_receive`, `iof_serial_poll` and `iof_serial_report_send` as the header says.
+
+For LwM2M, BLE, MQTT or a protocol of your own, the link is yours to write: see the [custom protocol guide](custom-protocol.md).

@@ -1,7 +1,8 @@
 # The documents, and the files they link to that are not documents
 # (scripts/test-changed-parts.sh checks every such file runs this part), a sample's in
 # its own check-paths file (scripts/checks/lib.sh). The agent skills, and the agent's
-# interface the firmware developer's skill names. The end-to-end tests' drop loop and side-by-side cases, in
+# headers, sources, Kconfig and build files that the firmware developer's skill and the
+# guides are checked against. The end-to-end tests' drop loop and side-by-side cases, in
 # scripts/end-to-end-lib.sh, their shards and their cached builds. The release workflow's tag, and the release version every
 # manifest carries. The README's recording and what makes it. The script the ESP-IDF
 # component's publish test packs with. The tests of how a part is declared, of which
@@ -23,15 +24,11 @@
 ^\.gitignore$
 ^\.nightshift/check$
 ^\.release-please-manifest\.json$
-^agent/(core|ports/zephyr)/include/
-^agent/core/include/iof/(core|key|flags|iof|platform)\.h$
-^agent/core/iof_flags\.cmake$
-^agent/core/src/iof\.c$
-^agent/ports/(chip/include/iof/chip|freertos/include/iof/freertos(_serial)?|threadx/include/iof/threadx|baremetal/include/iof/baremetal(_serial)?|esp-idf/iof/include/iof/esp_idf)\.h$
+^agent/(core|ports/[^/]+(/iof)?)/(include|src)/
+^agent/.*\.cmake$
+^agent/ports/(esp-idf/iof|zephyr)/Kconfig$
 ^agent/ports/freertos/examples/stm32l476/src/chip_stm32l476\.c$
-^agent/ports/posix/include/iof/(mqtt|posix_port)\.h$
-^agent/ports/zephyr/(Kconfig|src/(ble|lwm2m|mqtt)\.c|include/iof/(ble|lwm2m|transport|zephyr)\.h)$
-^agent/rust/serial-link/src/lib\.rs$
+^agent/rust/.*\.rs$
 ^docs/assets/quickstart\.gif$
 ^release-please-config\.json$
 ^samples/quickstart/(compose\.yaml|iof|start\.sh)$

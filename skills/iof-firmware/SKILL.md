@@ -1,57 +1,70 @@
 ---
 name: iof-firmware
-description: Add the IoF agent to a Zephyr application and put new behaviour behind IoF flags, as an IoF firmware developer. Use when asked to add IoF to firmware, set the agent's Kconfig settings, declare, read, confirm or fail a flag, handle a restart flag, call iof_record_fatal from the fatal error handler, or choose how the agent checks signatures.
+description: Add the IoF agent to device firmware and put new behaviour behind IoF flags, as an IoF firmware developer, on Zephyr, ESP-IDF, FreeRTOS, ThreadX, bare metal, NuttX, Linux or Rust (Embassy). Use when asked to add IoF to firmware, set the agent's build settings, declare, read, confirm or fail a flag, handle a restart flag, record a crash, connect a transport such as LwM2M, BLE, MQTT or serial, or choose how the agent checks signatures.
 ---
 
-# Add the IoF agent to Zephyr firmware
+<!-- x-release-please-start-version -->
+# Add the IoF agent to firmware
 
-The words used here (flag set, report, firmware developer, device server, check-in, on trial, live flag, restart flag) mean what the [Terms of the requirements](../../requirements/iof.md#terms) say. The steps are in the [Zephyr guide](../../docs/zephyr.md); follow it section by section, and read each header it links for the exact calls. This page says what to get right and what to ask the person.
+The words used here (flag set, report, firmware developer, device server, check-in, on trial, live flag, restart flag) mean what the [Terms of the requirements](https://github.com/noahdgrant/iof/blob/v0.2.0/requirements/iof.md#terms) say. [What every firmware does](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/firmware.md) has the steps every platform shares. This page says what to get right and what to ask the person.
 
-## 1. Add IoF to the build
+## 1. Find the platform
 
-Follow [step 1](../../docs/zephyr.md#1-add-iof-to-westyml): add IoF to the application's `west.yml`, pinned to a release tag, and turn it on with `CONFIG_IOF`.
+Read the project to find the platform, and ask when it is not clear. Then read its reference, which says how to build the agent in and what records a crash. Add none of another platform's steps.
+
+| Platform | Reference | Transports that are ready |
+|---|---|---|
+| Zephyr | [zephyr](references/zephyr.md) | LwM2M, BLE, MQTT; serial as an example |
+| ESP-IDF | [esp-idf](references/esp-idf.md) | Serial, as an example |
+| FreeRTOS | [freertos](references/freertos.md) | Serial, as an example |
+| ThreadX | [threadx](references/threadx.md) | None; the sample has a serial link to copy |
+| Bare metal, with no operating system | [bare-metal](references/bare-metal.md) | Serial, as an example |
+| NuttX | [nuttx](references/nuttx.md) | MQTT; the sample has a serial link to copy |
+| Linux | [linux](references/linux.md) | MQTT; the sample has a serial link to copy |
+| Rust, such as on Embassy | [rust](references/rust.md) | Serial, as an example |
+
+A platform not listed has no port. The agent core is C99 and needs [the platform interface](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/core/include/iof/platform.h): tell the person that writing it is theirs, with the [agent design](https://github.com/noahdgrant/iof/blob/v0.2.0/design/agent.md) for what the core expects.
 
 ## 2. Ask for the settings IoF gives no default
 
-IoF gives these settings no default, so the build stops until each is set. Do not invent values. Ask the person for each, with what [step 2](../../docs/zephyr.md#2-set-the-agents-settings) says they weigh:
+IoF gives these no default, so the build stops until each is set. Do not invent values. Ask the person for each, with what [the settings table](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/firmware.md#set-the-settings) says they weigh:
 
-- `CONFIG_IOF_RETAINED_SIZE`
-- `CONFIG_IOF_RECEIVE_BUFFER_SIZE`
-- `CONFIG_IOF_SET_SLOT_SIZE`
-- `CONFIG_IOF_SET_PIECE_SIZE`
-- `CONFIG_IOF_CONTACT_LIMIT_S`, or `CONFIG_IOF_CONTACT_LIMIT_NEVER`
-- `CONFIG_IOF_CONTACT_SAVE_S`
-- `CONFIG_IOF_LWM2M_OBJECT_ID`, which the integrator configures in the connector too
-- `CONFIG_IOF_LWM2M_REPORT_SIZE`
-- `CONFIG_IOF_BLE_REPORT_SIZE`, when the device reaches IoF over BLE instead of LwM2M
-- `CONFIG_IOF_MQTT_REPORT_SIZE`, when the device reaches IoF over MQTT instead of LwM2M
+- `IOF_RECEIVE_BUFFER_SIZE`
+- `IOF_SET_SLOT_SIZE`
+- `IOF_SET_PIECE_SIZE`
+- `IOF_CONTACT_LIMIT_S`, or `IOF_CONTACT_LIMIT_NEVER`
+- `IOF_CONTACT_SAVE_S`
+- `IOF_CONFIRM_SAVE_S`, when a flag has a condition
 
-Ask too whether the chip clears RAM on a watchdog reset, for `CONFIG_IOF_READ_MARKS_IN_FLASH`, and which flash partition the agent may have for its own ([step 3](../../docs/zephyr.md#3-give-it-its-devicetree-and-subsystems)).
+Zephyr and ESP-IDF set them in Kconfig, with `CONFIG_` in front. The platform's reference lists what it adds.
+
+Ask too for the operator's public keys and their key IDs, the device ID (the name the connector gives IoF), the firmware version and the hardware revision. Ask whether the chip clears RAM on a watchdog reset, for `IOF_READ_MARKS_IN_FLASH`.
 
 ## 3. Declare and read flags
 
-Follow [step 4](../../docs/zephyr.md#4-declare-flags-start-the-agent-and-read-a-flag):
-
-- Declare each flag in the flags header by the name the operator gives it in IoF, as [`iof/flags.h`](../../agent/core/include/iof/flags.h) shows, and ask the person whether each is a live flag or a restart flag. A firmware with a restart flag defines `iof_app_restart_pending`.
-- Define `iof_app_flag_changed` and `iof_app_report_ready`, then call `iof_zephyr_platform` and `iof_init` early in `main`.
+- Declare each flag as a file in the flags folder, by the name the operator gives it in IoF, and ask whether each is a live flag or a restart flag. A firmware with a restart flag defines `iof_app_restart_pending`.
+- Define `iof_app_flag_changed` and `iof_app_report_ready`, and call `iof_init` early.
 - Read a flag with `iof_flag_is_on` where the new behaviour starts, and keep the old behaviour as the path taken when it reads off: off is the safe state.
-- A flag with no confirm call yet may state `confirm-after-seconds <n>` or `confirm-after-boots <n>` (or both) in its flag file, with `CONFIG_IOF_CONFIRM_SAVE_S` set, and the agent confirms it once it has run that long with no crash. Ask the developer for the numbers; there is no default.
+- A flag with no confirm call yet may state `confirm-after-seconds <n>` or `confirm-after-boots <n>` (or both) in its flag file. Ask the developer for the numbers; there is no default.
 - Call `iof_flag_confirm` once the new behaviour has run and worked, and `iof_flag_fail` when it fails. Put each call where the firmware actually knows, not just after the read.
 
-## 4. Record a crash
+## 4. Make a crash revert
 
-Call `iof_record_fatal` from the application's `k_sys_fatal_error_handler`, before it restarts the device, as step 4 of the guide shows. Without it, a crash reverts nothing. Never make the agent restart the device; restarting stays the firmware's decision.
+Do what the reference says records a crash. Without it, a crash reverts nothing. Never make the agent restart the device; restarting stays the firmware's decision.
 
-## 5. Connect the transport
+## 5. Connect a transport
 
-Follow [step 5](../../docs/zephyr.md#5-connect-it-to-the-lwm2m-client): pass the LwM2M client's registration and observe events to `iof_lwm2m_rd_event` and `iof_lwm2m_observe_event`, and call `iof_lwm2m_report_send` when the person's reporting policy calls for one. Ask them for that policy.
+Ask which the product uses: LwM2M, BLE, MQTT, serial or a protocol of its own. None is the default. When the platform has it ready, use it as the reference says. When it does not, the transport is code to write against [`iof/core.h`](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/core/include/iof/core.h), following the [custom protocol guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/custom-protocol.md): give it `iof_core_receive`, `iof_core_contact`, `iof_core_report_take`, `iof_core_report_delivered` and, where nothing else does, `iof_core_tick`. Say so before writing it.
 
-Over MQTT instead, follow [step 7](../../docs/zephyr.md#7-or-connect-it-over-mqtt), and ask the person for the topics too: IoF has no default for them.
+Ask when the device should send a report: that policy is the firmware's.
+
+The server side needs the matching connector, which is the integrator's job: [LwM2M](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/lwm2m-leshan), [BLE gateway](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/ble-gateway), [Android BLE](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/ble-android), [MQTT](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/mqtt), [serial](https://github.com/noahdgrant/iof/tree/v0.2.0/connectors/serial).
 
 ## 6. Choose how signatures are checked
 
-Signatures are checked through mbedTLS by default. On a chip without hardware crypto, tell the person about the p256-m driver and what it changes, from [the hardware tests guide](../../docs/hardware-tests.md#p256-m-on-a-chip-with-no-crypto-accelerator), and let them choose. It is not the agent's default.
+Flag sets are signed with ECDSA P-256 over SHA-256. The reference says what checks them on the platform. Never leave a check that accepts everything, as the board's crash test application does.
 
 ## Check your work
 
-Build for `native_sim` as the guide's [sample](../../samples/zephyr/lwm2m) does. A build that stops names the setting that is missing or wrong.
+Build. A build that stops names the setting that is missing or wrong.
+<!-- x-release-please-end -->
