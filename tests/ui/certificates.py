@@ -30,12 +30,32 @@ def make(directory):
 
     ca_key = ec.generate_private_key(ec.SECP256R1())
     ca_name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "IoF UI test CA")])
+    # Python 3.13 and later check strictly: a certificate names the key that signed it, and a
+    # CA names its own key and says it signs certificates.
+    signed_by_ca = (x509.AuthorityKeyIdentifier.from_issuer_public_key(ca_key.public_key()), False)
     ca = certificate(
         ca_name,
         ca_name,
         ca_key.public_key(),
         ca_key,
-        [(x509.BasicConstraints(ca=True, path_length=None), True)],
+        [
+            (x509.BasicConstraints(ca=True, path_length=None), True),
+            (
+                x509.KeyUsage(
+                    key_cert_sign=True,
+                    crl_sign=True,
+                    digital_signature=False,
+                    content_commitment=False,
+                    key_encipherment=False,
+                    data_encipherment=False,
+                    key_agreement=False,
+                    encipher_only=False,
+                    decipher_only=False,
+                ),
+                True,
+            ),
+            (x509.SubjectKeyIdentifier.from_public_key(ca_key.public_key()), False),
+        ],
     )
     key = ec.generate_private_key(ec.SECP256R1())
     leaf = certificate(
@@ -44,6 +64,7 @@ def make(directory):
         key.public_key(),
         ca_key,
         [
+            signed_by_ca,
             (
                 x509.SubjectAlternativeName(
                     [x509.IPAddress(ipaddress.ip_address("127.0.0.1")), x509.DNSName("api.github.com")]
