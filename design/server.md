@@ -168,6 +168,28 @@ The web UI ([web UI design](ui.md)) calls these same routes in the server's own 
 
 **Lifting a kill:** a kill is an override and doesn't touch the flag's settings. Lifting removes the override and, by default, also deletes the flag's all-devices, group and device settings, keeping its limits (IOF-71). With `restore_on_lift = true`, the settings stay (IOF-72).
 
+### Lists
+
+The lists of flags, devices, groups, people, keys and the project's change log take these query parameters (IOF-318). Without `limit` a list is answered whole, narrowed and ordered by the others. A caller limited to groups or to what it manages is searched and counted over only that.
+
+| Parameter | Does |
+|---|---|
+| `limit` | A page of at most this many, above 0 and with no largest. The answer adds `total`, the items on every page, and `next_cursor` when another page follows |
+| `cursor` | The page after the one that gave this `next_cursor`, for the same `sort`. It needs a `limit` |
+| `q` | Items that hold this text in a searched column. ASCII letters match in either case |
+| `sort` | A column of the list, with a leading `-` for the other way round. The ID orders items the column leaves level |
+
+An empty parameter asks nothing. An unknown one, one given twice or a cursor of another sort is refused.
+
+| List | `q` searches | `sort`, the default first | Filters |
+|---|---|---|---|
+| Flags | name, description | `name`, `created_at`, `state` | `state`; `killed` (`true` or `false`); `owner` (`KIND:ID`, as the flag lists its owners) |
+| Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `group`, one of its own for a caller limited to groups; `field` (`NAME=VALUE`) |
+| Groups | name | `name`, `created_at` | |
+| People | name, subject | `id`, `name`, `first_sign_in`, `last_sign_in` | |
+| Keys | name | `id`, `name`, `created_at` | |
+| Change log | who, action, detail | `id` (oldest first), `at` | `flag`; `by`; `action` |
+
 ### MCP server
 
 `POST /mcp` serves the routes above to AI agents as MCP tools. A tool call is a request to one of them in the server's own process, with the caller's key, so it can do nothing the API can't. See the [MCP server design](mcp.md).

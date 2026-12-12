@@ -4622,3 +4622,659 @@ async fn a_lift_treats_a_percentage_as_any_setting() {
         );
     }
 }
+
+/// The values `key` of the items of `list` in an answer.
+fn column<'a>(answer: &'a Value, list: &str, key: &str) -> Vec<&'a Value> {
+    let items = answer[list]
+        .as_array()
+        .unwrap_or_else(|| panic!("no {list}: {answer}"));
+    items.iter().map(|item| &item[key]).collect()
+}
+
+impl Api {
+    async fn get(&self, path: &str) -> Value {
+        self.expect(Method::GET, path, None, StatusCode::OK).await
+    }
+
+    /// Reads every page of `path`, which holds a query, and returns each page's `key`s
+    /// after checking that every page gives the same total.
+    async fn pages(&self, path: &str, list: &str, key: &str, total: u64) -> Vec<Vec<Value>> {
+        let mut pages = Vec::new();
+        let mut cursor = String::new();
+        loop {
+            let answer = self.get(&format!("{path}{cursor}")).await;
+            assert_eq!(answer["total"], total, "{path}: {answer}");
+            pages.push(column(&answer, list, key).into_iter().cloned().collect());
+            match answer["next_cursor"].as_str() {
+                Some(next) => cursor = format!("&cursor={next}"),
+                None => return pages,
+            }
+        }
+    }
+}
+
+/// Five devices: d1 and d2 in "lab", d3 reverted a flag, d4 refused its set.
+async fn listed_fleet() -> Api {
+    let api = Api::new().await;
+    api.create_flag("new_ui").await;
+    api.device("d1", "1.0.0", "A", &["new_ui"], vec![]).await;
+    api.device("d2", "2.0.0", "B", &["new_ui"], vec![]).await;
+    let states = vec![reverted("new_ui", 1)];
+    api.device("d3", "1.0.0", "B", &["new_ui"], states).await;
+    api.device("d4", "2.0.0", "A", &["new_ui"], vec![]).await;
+    api.device("e5", "3.0.0", "C", &[], vec![]).await;
+    sqlx::query(
+        "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id,
+             refusal_reason, project)
+         VALUES ('d4', 1, $1, $1, 1, 'signature', 'default')",
+    )
+    .bind(vec![0_u8; 32])
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "lab"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/groups/lab/devices",
+        Some(json!({"devices": ["d1", "d2"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api.expect(
+        Method::POST,
+        "/v1/fields",
+        Some(json!({"on": "device", "name": "site"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/devices/d2/fields",
+        Some(json!({"fields": {"site": "north=1"}})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api
+}
+
+#[tokio::test]
+async fn devices_are_read_a_page_at_a_time() {
+    let api = listed_fleet().await;
+
+    let pages = api.pages("/v1/devices?limit=2", "devices", "id", 5).await;
+    assert_eq!(
+        pages,
+        [
+            vec![json!("d1"), json!("d2")],
+            vec![json!("d3"), json!("d4")],
+            vec![json!("e5")],
+        ]
+    );
+    let pages = api
+        .pages("/v1/devices?limit=3&sort=-id", "devices", "id", 5)
+        .await;
+    assert_eq!(
+        pages,
+        [
+            vec![json!("e5"), json!("d4"), json!("d3")],
+            vec![json!("d2"), json!("d1")],
+        ]
+    );
+    // Every device checked in at once, so the ID orders them across the pages.
+    let pages = api
+        .pages("/v1/devices?limit=4&sort=last_check_in", "devices", "id", 5)
+        .await;
+    assert_eq!(pages[1], [json!("e5")]);
+    // A page holds each device as the whole list does.
+    let page = api.get("/v1/devices?limit=1").await;
+    let whole = api.get("/v1/devices").await;
+    assert_eq!(page["devices"][0], whole["devices"][0]);
+    assert_eq!(whole.get("total"), None);
+    assert_eq!(whole.get("next_cursor"), None);
+}
+
+#[tokio::test]
+async fn devices_are_searched_and_filtered() {
+    let api = listed_fleet().await;
+
+    let cases: &[(&str, &[&str])] = &[
+        ("q=D", &["d1", "d2", "d3", "d4"]),
+        ("q=3.0", &["e5"]),
+        ("q=c", &["e5"]),
+        ("q=%25", &[]),
+        ("health=ok", &["d1", "d2", "e5"]),
+        ("health=reverted", &["d3"]),
+        ("health=refused", &["d4"]),
+        ("firmware=1.0.0", &["d1", "d3"]),
+        ("hardware=A", &["d1", "d4"]),
+        ("group=lab", &["d1", "d2"]),
+        ("field=site%3Dnorth%3D1", &["d2"]),
+        ("field=site%3Dsouth", &[]),
+        ("firmware=1.0.0&hardware=B", &["d3"]),
+        // An empty parameter, as a form sends one, asks nothing.
+        ("q=&health=&group=lab", &["d1", "d2"]),
+    ];
+    for (query, expected) in cases {
+        let answer = api.get(&format!("/v1/devices?{query}")).await;
+        let expected: Vec<Value> = expected.iter().map(|id| json!(id)).collect();
+        let found: Vec<Value> = column(&answer, "devices", "id")
+            .into_iter()
+            .cloned()
+            .collect();
+        assert_eq!(found, expected, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn a_list_query_that_cannot_be_read_is_refused() {
+    let api = listed_fleet().await;
+    let cursor = api.get("/v1/devices?limit=1").await["next_cursor"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let cases = [
+        ("limit=0".to_owned(), "limit is a whole number above 0"),
+        ("limit=all".to_owned(), "limit is a whole number above 0"),
+        (
+            "firmwre=1".to_owned(),
+            "this list takes no parameter \"firmwre\"",
+        ),
+        (
+            "sort=name".to_owned(),
+            "this list sorts by id, first_check_in or last_check_in, with a leading - for \
+             the other way round",
+        ),
+        (
+            "limit=1&limit=2".to_owned(),
+            "the parameter \"limit\" is given twice",
+        ),
+        (format!("cursor={cursor}"), "a cursor needs a limit"),
+        (
+            "limit=1&cursor=nonsense".to_owned(),
+            "the cursor is not one this list gave for this sort",
+        ),
+        (
+            format!("limit=1&sort=-id&cursor={cursor}"),
+            "the cursor is not one this list gave for this sort",
+        ),
+        // `["id",1,1]`, whose values are numbers where this list places by text.
+        (
+            "limit=1&cursor=WyJpZCIsMSwxXQ".to_owned(),
+            "the cursor is not one this list gave for this sort",
+        ),
+        (
+            "health=sick".to_owned(),
+            "health is ok, reverted or refused",
+        ),
+        ("field=site".to_owned(), "field is NAME=VALUE"),
+    ];
+    for (query, sentence) in cases {
+        let answer = api
+            .expect(
+                Method::GET,
+                &format!("/v1/devices?{query}"),
+                None,
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        assert_eq!(answer["error"], sentence, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn a_caller_limited_to_groups_is_paged_over_only_what_it_reaches() {
+    let api = listed_fleet().await;
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "beta"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    let limited = api
+        .expect(
+            Method::POST,
+            "/v1/keys",
+            Some(
+                json!({"name": "lab admin", "kind": "operator", "role": "admin",
+                        "groups": ["lab"]}),
+            ),
+            StatusCode::CREATED,
+        )
+        .await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let get = async |path: &str, status: StatusCode| {
+        let (got, answer) = api.call_as(Some(&limited), Method::GET, path, None).await;
+        assert_eq!(got, status, "{path}: {answer}");
+        answer
+    };
+
+    let first = get("/v1/devices?limit=1", StatusCode::OK).await;
+    assert_eq!(column(&first, "devices", "id"), [&json!("d1")]);
+    assert_eq!(first["total"], 2);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let second = get(
+        &format!("/v1/devices?limit=1&cursor={cursor}"),
+        StatusCode::OK,
+    )
+    .await;
+    assert_eq!(column(&second, "devices", "id"), [&json!("d2")]);
+    assert_eq!(second.get("next_cursor"), None);
+    let refused = get("/v1/devices?health=refused", StatusCode::OK).await;
+    assert_eq!(refused["devices"], json!([]));
+    let other = get("/v1/devices?group=beta", StatusCode::FORBIDDEN).await;
+    assert_eq!(
+        other["error"],
+        "this needs the group \"beta\", and the key \"lab admin\" is limited to \"lab\""
+    );
+    let groups = get("/v1/groups?limit=5", StatusCode::OK).await;
+    assert_eq!(column(&groups, "groups", "name"), [&json!("lab")]);
+    assert_eq!(groups["total"], 1);
+    // Alice reaches every device, so is not among the keys this one manages.
+    let keys = get("/v1/keys?limit=5", StatusCode::OK).await;
+    assert_eq!(column(&keys, "keys", "name"), [&json!("lab admin")]);
+    assert_eq!(keys["total"], 1);
+    api.person("Ann", "iof-admins").await;
+    api.person("Bo", "lab-team").await;
+    let people = get("/v1/people?limit=5", StatusCode::OK).await;
+    assert_eq!(column(&people, "people", "name"), [&json!("Bo")]);
+    assert_eq!(people["total"], 1);
+}
+
+#[tokio::test]
+async fn flags_are_searched_filtered_sorted_and_paged() {
+    let api = Api::new().await;
+    for (name, description) in [("beta_ui", ""), ("alpha", "The New screen"), ("gamma", "")] {
+        api.clock.fetch_add(1000, Ordering::SeqCst);
+        api.expect(
+            Method::POST,
+            "/v1/flags",
+            Some(json!({"name": name, "description": description})),
+            StatusCode::CREATED,
+        )
+        .await;
+    }
+    api.expect(
+        Method::PUT,
+        "/v1/flags/gamma/kill",
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/flags/beta_ui/state",
+        Some(json!({"state": "deprecated"})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api.set("/v1/flags/gamma/settings/all", "50%").await;
+    let team = api
+        .expect(
+            Method::POST,
+            "/v1/teams",
+            Some(json!({"name": "screens"})),
+            StatusCode::CREATED,
+        )
+        .await["id"]
+        .clone();
+    api.expect(
+        Method::PUT,
+        &format!("/v1/flags/alpha/owners/team/{team}"),
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let pages = api.pages("/v1/flags?limit=2", "flags", "name", 3).await;
+    assert_eq!(
+        pages,
+        [vec![json!("alpha"), json!("beta_ui")], vec![json!("gamma")]]
+    );
+    let pages = api
+        .pages("/v1/flags?limit=2&sort=-created_at", "flags", "name", 3)
+        .await;
+    assert_eq!(
+        pages,
+        [vec![json!("gamma"), json!("alpha")], vec![json!("beta_ui")]]
+    );
+    let by_state = api
+        .pages("/v1/flags?limit=1&sort=state", "flags", "name", 3)
+        .await;
+    assert_eq!(
+        by_state.concat(),
+        [json!("alpha"), json!("gamma"), json!("beta_ui")]
+    );
+    let team_owned = format!("owner=team:{team}");
+    for (query, expected) in [
+        ("q=new", vec!["alpha"]),
+        ("q=_UI", vec!["beta_ui"]),
+        ("state=deprecated", vec!["beta_ui"]),
+        ("killed=true", vec!["gamma"]),
+        ("killed=false", vec!["alpha", "beta_ui"]),
+        (team_owned.as_str(), vec!["alpha"]),
+        ("owner=key:1", vec!["alpha", "beta_ui", "gamma"]),
+    ] {
+        let answer = api.get(&format!("/v1/flags?{query}")).await;
+        let expected: Vec<Value> = expected.into_iter().map(|name| json!(name)).collect();
+        let found: Vec<Value> = column(&answer, "flags", "name")
+            .into_iter()
+            .cloned()
+            .collect();
+        assert_eq!(found, expected, "{query}");
+    }
+    // A page holds each flag as the whole list does.
+    let page = api.get("/v1/flags?q=gamma&limit=1").await;
+    let whole = api.get("/v1/flags").await;
+    assert_eq!(page["flags"][0], whole["flags"][2]);
+    for (query, sentence) in [
+        (
+            "state=gone",
+            "state is active, made_default, deprecated or retired",
+        ),
+        ("killed=yes", "killed is true or false"),
+        (
+            "owner=alice",
+            "owner is KIND:ID, with a kind of key, person, team or plugin",
+        ),
+    ] {
+        let answer = api
+            .expect(
+                Method::GET,
+                &format!("/v1/flags?{query}"),
+                None,
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        assert_eq!(answer["error"], sentence, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn groups_keys_and_people_are_searched_sorted_and_paged() {
+    let api = Api::new().await;
+    for name in ["site-b", "lab", "site-a"] {
+        api.clock.fetch_add(1000, Ordering::SeqCst);
+        api.expect(
+            Method::POST,
+            "/v1/groups",
+            Some(json!({"name": name})),
+            StatusCode::CREATED,
+        )
+        .await;
+        api.create_key(name, "connector").await;
+    }
+    for name in ["Cy", "ann", "Bo"] {
+        api.person(name, "iof-admins").await;
+    }
+
+    let pages = api.pages("/v1/groups?limit=2", "groups", "name", 3).await;
+    assert_eq!(
+        pages,
+        [vec![json!("lab"), json!("site-a")], vec![json!("site-b")]]
+    );
+    let pages = api
+        .pages(
+            "/v1/groups?limit=1&q=SITE&sort=-created_at",
+            "groups",
+            "name",
+            2,
+        )
+        .await;
+    assert_eq!(pages, [[json!("site-a")], [json!("site-b")]]);
+
+    let pages = api.pages("/v1/keys?limit=3", "keys", "name", 4).await;
+    assert_eq!(pages[1], [json!("site-a")]);
+    let pages = api
+        .pages("/v1/keys?limit=1&q=site&sort=name", "keys", "name", 2)
+        .await;
+    assert_eq!(pages, [[json!("site-a")], [json!("site-b")]]);
+
+    let pages = api.pages("/v1/people?limit=2", "people", "name", 3).await;
+    assert_eq!(pages, [vec![json!("Cy"), json!("ann")], vec![json!("Bo")]]);
+    let pages = api
+        .pages("/v1/people?limit=2&sort=name", "people", "name", 3)
+        .await;
+    assert_eq!(pages, [vec![json!("Bo"), json!("Cy")], vec![json!("ann")]]);
+    let found = api.get("/v1/people?q=sub-bo").await;
+    assert_eq!(column(&found, "people", "name"), [&json!("Bo")]);
+}
+
+/// Each list's sorts, with its items in that order. The items are given times and states
+/// whose order is neither that of their IDs nor that of another column.
+#[tokio::test]
+async fn every_sort_of_every_list_orders_by_its_own_column() {
+    let api = Api::new().await;
+    for name in ["a", "b", "c"] {
+        api.create_flag(name).await;
+        api.expect(
+            Method::POST,
+            "/v1/groups",
+            Some(json!({"name": name})),
+            StatusCode::CREATED,
+        )
+        .await;
+    }
+    for name in ["zed", "bob"] {
+        api.create_key(name, "connector").await;
+    }
+    for name in ["Cy", "ann", "Bo"] {
+        api.person(name, "iof-admins").await;
+    }
+    for statement in [
+        "UPDATE flags SET created_at = 3, state = 'deprecated' WHERE name = 'a'",
+        "UPDATE flags SET created_at = 1, state = 'made_default' WHERE name = 'b'",
+        "UPDATE flags SET created_at = 2, state = 'active' WHERE name = 'c'",
+        "UPDATE groups SET created_at = 3 WHERE name = 'a'",
+        "UPDATE groups SET created_at = 1 WHERE name = 'b'",
+        "UPDATE groups SET created_at = 2 WHERE name = 'c'",
+        "INSERT INTO devices (id, first_check_in, last_check_in)
+         VALUES ('a', 3, 5), ('b', 1, 6), ('c', 2, 4)",
+        "UPDATE api_keys SET created_at = 20 WHERE name = 'alice'",
+        "UPDATE api_keys SET created_at = 30 WHERE name = 'zed'",
+        "UPDATE api_keys SET created_at = 10 WHERE name = 'bob'",
+        "UPDATE people SET first_sign_in = 30, last_sign_in = 50 WHERE name = 'Cy'",
+        "UPDATE people SET first_sign_in = 10, last_sign_in = 40 WHERE name = 'ann'",
+        "UPDATE people SET first_sign_in = 20, last_sign_in = 60 WHERE name = 'Bo'",
+        // Each entry's time runs against its ID's place: 2, 0, 1, 2, 0, and so on.
+        "UPDATE change_log SET at = (id + 1) % 3 * 100 + id",
+    ] {
+        sqlx::query(statement).execute(&api.pool).await.unwrap();
+    }
+
+    type Sorts<'a> = &'a [(&'a str, [&'a str; 3])];
+    let lists: [(&str, &str, &str, Sorts); 5] = [
+        (
+            "/v1/flags",
+            "flags",
+            "name",
+            &[
+                ("name", ["a", "b", "c"]),
+                ("created_at", ["b", "c", "a"]),
+                ("state", ["c", "a", "b"]),
+            ],
+        ),
+        (
+            "/v1/groups",
+            "groups",
+            "name",
+            &[("name", ["a", "b", "c"]), ("created_at", ["b", "c", "a"])],
+        ),
+        (
+            "/v1/devices",
+            "devices",
+            "id",
+            &[
+                ("id", ["a", "b", "c"]),
+                ("first_check_in", ["b", "c", "a"]),
+                ("last_check_in", ["c", "a", "b"]),
+            ],
+        ),
+        (
+            "/v1/keys",
+            "keys",
+            "name",
+            &[
+                ("id", ["alice", "zed", "bob"]),
+                ("name", ["alice", "bob", "zed"]),
+                ("created_at", ["bob", "alice", "zed"]),
+            ],
+        ),
+        (
+            "/v1/people",
+            "people",
+            "name",
+            &[
+                ("id", ["Cy", "ann", "Bo"]),
+                ("name", ["Bo", "Cy", "ann"]),
+                ("first_sign_in", ["ann", "Bo", "Cy"]),
+                ("last_sign_in", ["ann", "Cy", "Bo"]),
+            ],
+        ),
+    ];
+    for (path, list, key, sorts) in lists {
+        for (sort, order) in sorts {
+            let mut order: Vec<Value> = order.iter().map(|item| json!(item)).collect();
+            for sort in [(*sort).to_owned(), format!("-{sort}")] {
+                let query = format!("{path}?limit=1&sort={sort}");
+                let found = api.pages(&query, list, key, 3).await.concat();
+                assert_eq!(found, order, "{query}");
+                order.reverse();
+            }
+        }
+        // A sort the list takes and this table leaves out fails here.
+        let names: Vec<&str> = sorts.iter().map(|(sort, _)| *sort).collect();
+        assert_sorts(&api, path, &names).await;
+    }
+
+    let ids: Vec<i64> = column(&api.get("/v1/change-log").await, "entries", "id")
+        .iter()
+        .map(|id| id.as_i64().unwrap())
+        .collect();
+    let total = ids.len() as u64;
+    let mut by_time = ids.clone();
+    by_time.sort_by_key(|id| ((id + 1) % 3, *id));
+    assert_ne!(by_time, ids);
+    for (sort, mut order) in [("id", ids), ("at", by_time)] {
+        for sort in [sort.to_owned(), format!("-{sort}")] {
+            let query = format!("/v1/change-log?limit=2&sort={sort}");
+            let found = api.pages(&query, "entries", "id", total).await.concat();
+            let expected: Vec<Value> = order.iter().map(|id| json!(id)).collect();
+            assert_eq!(found, expected, "{query}");
+            order.reverse();
+        }
+    }
+    assert_sorts(&api, "/v1/change-log", &["id", "at"]).await;
+}
+
+/// Asserts that the list at `path` sorts by `names` and by nothing else.
+async fn assert_sorts(api: &Api, path: &str, names: &[&str]) {
+    let (last, rest) = names.split_last().unwrap();
+    let refused = api
+        .expect(
+            Method::GET,
+            &format!("{path}?sort=none"),
+            None,
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    let sentence = format!(
+        "this list sorts by {} or {last}, with a leading - for the other way round",
+        rest.join(", ")
+    );
+    assert_eq!(refused["error"], sentence, "{path}");
+}
+
+#[tokio::test]
+async fn the_change_log_is_searched_filtered_sorted_and_paged() {
+    let api = Api::new().await;
+    api.create_flag("new_ui").await;
+    api.create_flag("other").await;
+    api.set("/v1/flags/new_ui/settings/all", "on").await;
+    api.expect(
+        Method::PUT,
+        "/v1/flags/other/kill",
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let pages = api
+        .pages("/v1/change-log?limit=3", "entries", "action", 4)
+        .await;
+    assert_eq!(
+        pages,
+        [
+            vec![
+                json!("create_flag"),
+                json!("create_flag"),
+                json!("set_setting")
+            ],
+            vec![json!("kill")],
+        ]
+    );
+    let pages = api
+        .pages("/v1/change-log?limit=3&sort=-id", "entries", "action", 4)
+        .await;
+    assert_eq!(pages[0][0], json!("kill"));
+    let pages = api
+        .pages(
+            "/v1/change-log?limit=1&sort=-at&flag=new_ui",
+            "entries",
+            "action",
+            2,
+        )
+        .await;
+    assert_eq!(pages, [[json!("set_setting")], [json!("create_flag")]]);
+    for (query, actions) in [
+        ("flag=other", vec!["create_flag", "kill"]),
+        ("action=kill", vec!["kill"]),
+        ("by=alice&action=set_setting", vec!["set_setting"]),
+        ("by=ALICE", vec![]),
+        ("q=SETTING", vec!["set_setting"]),
+        ("q=other", vec!["create_flag", "kill"]),
+    ] {
+        let answer = api.get(&format!("/v1/change-log?{query}")).await;
+        let expected: Vec<Value> = actions.into_iter().map(|action| json!(action)).collect();
+        let found: Vec<Value> = column(&answer, "entries", "action")
+            .into_iter()
+            .cloned()
+            .collect();
+        assert_eq!(found, expected, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn a_device_removed_between_two_pages_moves_no_other_off_them() {
+    let api = listed_fleet().await;
+    let first = api.get("/v1/devices?limit=2").await;
+    let cursor = first["next_cursor"].as_str().unwrap();
+    api.expect(
+        Method::DELETE,
+        "/v1/devices/d1",
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let second = api
+        .get(&format!(
+            "/v1/devices?limit=9223372036854775807&cursor={cursor}"
+        ))
+        .await;
+
+    assert_eq!(
+        column(&second, "devices", "id"),
+        [&json!("d3"), &json!("d4"), &json!("e5")]
+    );
+    assert_eq!(second["total"], 4);
+}

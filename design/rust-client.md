@@ -61,6 +61,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 | `request_report` | `POST /v1/devices/{id}/report-requests` |
 | `create_key`, `revoke_key` | `POST /v1/keys`, `DELETE /v1/keys/{id}` |
 | `change_log` | `GET /v1/change-log` |
+| `find_flags`, `find_devices`, `find_groups`, `find_people`, `find_keys`, `find_change_log` | The same lists, with their [parameters](server.md#lists), answered as a `Paged` |
 | `openapi` | `GET /v1/openapi.json` |
 | `request` | Any route, by its path |
 

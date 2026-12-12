@@ -84,7 +84,7 @@ async fn install_log(State(api): State<Api>, Extension(caller): Extension<Caller
     )
     .fetch_all(&mut *connection)
     .await?;
-    Ok(entries(rows))
+    Ok(Json(json!({"entries": entries(rows)})).into_response())
 }
 
 #[derive(Deserialize)]

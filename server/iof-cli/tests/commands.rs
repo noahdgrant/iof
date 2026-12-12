@@ -2222,3 +2222,262 @@ fn a_field_devices_report_is_defined_and_listed() {
         "iof: only a device field is reported by devices\n"
     );
 }
+
+/// The `key` of each item of `list` in what `iof` printed.
+fn printed_column(answer: &Value, list: &str, key: &str) -> Vec<Value> {
+    let items = answer[list]
+        .as_array()
+        .unwrap_or_else(|| panic!("no {list}: {answer}"));
+    items.iter().map(|item| item[key].clone()).collect()
+}
+
+/// The column of each page of a list, following `next_cursor` to the last.
+fn printed_pages(server: &Server, args: &[&str], list: &str, key: &str) -> Vec<Vec<Value>> {
+    let mut answer = server.ok(args);
+    let mut pages = vec![printed_column(&answer, list, key)];
+    while let Some(cursor) = answer["next_cursor"].as_str().map(str::to_owned) {
+        answer = server.ok(&[args, &["--cursor", &cursor]].concat());
+        pages.push(printed_column(&answer, list, key));
+    }
+    pages
+}
+
+#[test]
+fn flag_list_searches_filters_sorts_and_pages() {
+    let server = Server::start();
+    for name in ["ui-a", "ui-b", "ui-c", "other"] {
+        server.ok(&["flag", "new", name]);
+    }
+    server.ok(&["flag", "kill", "ui-b"]);
+    let args = [
+        "flag", "list", "--search", "UI", "--sort", "-name", "--state", "active", "--killed",
+        "false", "--owner", "key:1", "--limit", "1",
+    ];
+
+    let first = server.ok(&args);
+    assert_eq!(printed_column(&first, "flags", "name"), [json!("ui-c")]);
+    assert_eq!(first["total"], 2);
+    let cursor = first["next_cursor"].as_str().unwrap();
+    let second = server.ok(&[&args[..], &["--cursor", cursor]].concat());
+
+    assert_eq!(printed_column(&second, "flags", "name"), [json!("ui-a")]);
+    assert_eq!(second.get("next_cursor"), None);
+}
+
+#[test]
+fn device_list_searches_filters_sorts_and_pages() {
+    let server = Server::start();
+    server.ok(&["group", "new", "lab"]);
+    server.ok(&["group", "set", "lab", "sensor-1", "sensor-2"]);
+    server.ok(&["field", "new", "device", "site"]);
+    for id in ["sensor-1", "sensor-2", "pump-1"] {
+        server.device(id);
+    }
+    server.ok(&["device", "fields", "sensor-2", "site=north"]);
+
+    let cases: &[(&[&str], &[&str])] = &[
+        (&["--search", "PUMP"], &["pump-1"]),
+        (
+            &["--group", "lab", "--sort", "-id"],
+            &["sensor-2", "sensor-1"],
+        ),
+        (&["--field", "site=north"], &["sensor-2"]),
+        (&["--health", "ok", "--limit", "2"], &["pump-1", "sensor-1"]),
+    ];
+    for (options, expected) in cases {
+        let answer = server.ok(&[&["device", "list"], *options].concat());
+        let expected: Vec<Value> = expected.iter().map(|id| json!(id)).collect();
+        assert_eq!(
+            printed_column(&answer, "devices", "id"),
+            expected,
+            "{options:?}"
+        );
+    }
+    let args = ["device", "list", "--sort", "-id", "--limit", "2"];
+    assert_eq!(
+        printed_pages(&server, &args, "devices", "id"),
+        [
+            vec![json!("sensor-2"), json!("sensor-1")],
+            vec![json!("pump-1")]
+        ]
+    );
+}
+
+#[test]
+fn each_flag_filter_narrows_the_list() {
+    let server = Server::start();
+    for name in ["new", "shipped", "old", "gone"] {
+        server.ok(&["flag", "new", name]);
+    }
+    server.ok(&["flag", "mark", "shipped", "made-default"]);
+    server.ok(&["flag", "mark", "old", "deprecated"]);
+    server.ok(&["flag", "retire", "gone", "--yes"]);
+    server.ok(&["flag", "kill", "shipped"]);
+    server.ok(&["team", "new", "radio"]);
+    let ann = server.signed_in("Ann", &[]).to_string();
+    server.ok(&["flag", "own", "old", "team", "1"]);
+    server.ok(&["flag", "own", "shipped", "person", &ann]);
+    server.ok(&["flag", "disown", "new", "key", "1"]);
+    let person = format!("person:{ann}");
+
+    let cases: &[(&str, &str, &[&str])] = &[
+        ("--state", "active", &["new"]),
+        ("--state", "made-default", &["shipped"]),
+        ("--state", "deprecated", &["old"]),
+        ("--state", "retired", &["gone"]),
+        ("--killed", "true", &["shipped"]),
+        ("--killed", "false", &["gone", "new", "old"]),
+        ("--owner", "key:1", &["gone", "old", "shipped"]),
+        ("--owner", "team:1", &["old"]),
+        ("--owner", &person, &["shipped"]),
+        ("--owner", "plugin:1", &[]),
+    ];
+    for (option, value, expected) in cases {
+        let answer = server.ok(&["flag", "list", option, value]);
+        let expected: Vec<Value> = expected.iter().map(|name| json!(name)).collect();
+        assert_eq!(
+            printed_column(&answer, "flags", "name"),
+            expected,
+            "{option} {value}"
+        );
+    }
+
+    for owner in ["alice", "robot:1", "key:alice"] {
+        let output = server.iof(&["flag", "list", "--owner", owner]);
+        assert_eq!(output.status.code(), Some(2), "{owner}");
+        let sentence =
+            format!("\"{owner}\" is not KIND:ID, with a kind of key, person, team or plugin");
+        assert!(stderr(&output).contains(&sentence), "{}", stderr(&output));
+    }
+}
+
+#[test]
+fn each_device_filter_narrows_the_list() {
+    let server = Server::start();
+    for id in ["d-ok", "d-refused", "d-reverted"] {
+        server.device(id);
+    }
+    server.runtime.block_on(async {
+        for statement in [
+            "UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd-ok'",
+            "UPDATE devices SET hardware_revision = 'B' WHERE id = 'd-reverted'",
+            "INSERT INTO device_flags
+                 (device_id, flag, state, waiting_for_restart, revert_reason, revert_number)
+             VALUES ('d-reverted', 'dark-mode', 'reverted', 0, 'reset', 1)",
+        ] {
+            sqlx::query(statement).execute(&server.pool).await.unwrap();
+        }
+        sqlx::query(
+            "INSERT INTO device_sets
+                 (device_id, number, content_hash, bytes, key_id, refusal_reason)
+             VALUES ('d-refused', 1, $1, $1, 1, 'signature')",
+        )
+        .bind(vec![0_u8; 32])
+        .execute(&server.pool)
+        .await
+        .unwrap();
+    });
+    server.ok(&["group", "new", "lab"]);
+    server.ok(&["group", "set", "lab", "d-reverted"]);
+    server.ok(&["field", "new", "device", "site"]);
+    server.ok(&["device", "fields", "d-refused", "site=north"]);
+
+    for (option, value, expected) in [
+        ("--health", "ok", "d-ok"),
+        ("--health", "refused", "d-refused"),
+        ("--health", "reverted", "d-reverted"),
+        ("--firmware", "2.0.0", "d-ok"),
+        ("--hardware", "B", "d-reverted"),
+        ("--group", "lab", "d-reverted"),
+        ("--field", "site=north", "d-refused"),
+    ] {
+        let answer = server.ok(&["device", "list", option, value]);
+        assert_eq!(
+            printed_column(&answer, "devices", "id"),
+            [json!(expected)],
+            "{option} {value}"
+        );
+    }
+}
+
+#[test]
+fn group_key_and_person_lists_search_sort_and_page() {
+    let server = Server::start();
+    for name in ["lab-a", "lab-b", "other"] {
+        server.ok(&["group", "new", name]);
+    }
+    for name in ["ci-a", "ci-b"] {
+        server.ok(&["key", "new", name, "viewer"]);
+    }
+    for name in ["Ann", "Bo", "Joanna"] {
+        server.signed_in(name, &[]);
+    }
+
+    let cases = [
+        ("group", "groups", "lab", ["lab-b", "lab-a"]),
+        ("key", "keys", "ci", ["ci-b", "ci-a"]),
+        ("person", "people", "ann", ["Joanna", "Ann"]),
+    ];
+    for (noun, list, search, [first, second]) in cases {
+        let args = [
+            noun, "list", "--search", search, "--sort", "-name", "--limit", "1",
+        ];
+        assert_eq!(
+            printed_pages(&server, &args, list, "name"),
+            [[json!(first)], [json!(second)]],
+            "{noun}"
+        );
+        assert_eq!(server.ok(&args)["total"], 2, "{noun}");
+    }
+}
+
+#[test]
+fn change_log_show_searches_filters_sorts_and_pages() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["group", "new", "lab"]);
+    server.ok(&["flag", "kill", "dark-mode"]);
+
+    let cases: &[(&[&str], &[&str])] = &[
+        (
+            &["--flag", "dark-mode", "--sort", "-id"],
+            &["kill", "create_flag"],
+        ),
+        (&["--action", "create_group"], &["create_group"]),
+        (&["--by", "nobody"], &[]),
+        (&["--search", "lab"], &["create_group"]),
+        (&["--limit", "1"], &["create_flag"]),
+    ];
+    for (options, expected) in cases {
+        let answer = server.ok(&[&["change-log", "show"], *options].concat());
+        let expected: Vec<Value> = expected.iter().map(|action| json!(action)).collect();
+        assert_eq!(
+            printed_column(&answer, "entries", "action"),
+            expected,
+            "{options:?}"
+        );
+    }
+    let args = ["change-log", "show", "--sort", "-id", "--limit", "2"];
+    assert_eq!(
+        printed_pages(&server, &args, "entries", "action"),
+        [
+            vec![json!("kill"), json!("create_group")],
+            vec![json!("create_flag")]
+        ]
+    );
+}
+
+#[test]
+fn a_list_parameter_the_server_refuses_exits_1() {
+    let server = Server::start();
+
+    let output = server.iof(&["device", "list", "--sort", "name"]);
+
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(output.stdout, b"");
+    assert!(
+        stderr(&output).contains("this list sorts by id, first_check_in or last_check_in"),
+        "{}",
+        stderr(&output)
+    );
+}

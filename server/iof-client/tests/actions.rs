@@ -11,12 +11,13 @@ use serde_json::{Value, json};
 use sqlx::AnyPool;
 
 use iof_client::{
-    Access, ChangeLog, Client, Condition, CreatedKey, DecisionHook, DeclaringVersion, Delivery,
-    Device, DeviceFlag, Devices, Entry, Error, Field, FieldDefinitions, FieldTarget, FirmwareLimit,
-    Flag, FlagDetail, FlagState, Flags, Group, GroupDetail, Groups, Key, KeyKind, Keys, Limits,
-    ListedLimits, Member, OnNoAnswer, Owner, Party, PartyKind, People, Person, PluginGrant,
-    PluginHook, Project, Refusal, Retried, Role, RoleDetail, Roles, Rollout, Rollouts, Scope,
-    Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
+    Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
+    DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
+    FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagDetail, FlagQuery, FlagState, Flags,
+    Group, GroupDetail, Groups, Health, Key, KeyKind, Keys, Limits, ListedLimits, Member,
+    OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook, Project,
+    Refusal, Retried, Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings,
+    StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -1868,4 +1869,321 @@ async fn a_field_devices_report_is_defined_and_listed_through_the_client() {
         })
     );
     assert_eq!(client.fields().await.unwrap().reported, ["modem"]);
+}
+
+/// The first page of one item of a list, searched for `search` and sorted by `sort`.
+fn first(search: &str, sort: &str) -> Page {
+    Page {
+        limit: Some(1),
+        cursor: None,
+        search: Some(search.to_owned()),
+        sort: Some(sort.to_owned()),
+    }
+}
+
+#[tokio::test]
+async fn find_flags_sends_its_page_and_filters() {
+    let server = Server::start().await;
+    let client = &server.client;
+    for name in ["ui-a", "ui-b", "ui-c", "other"] {
+        client.create_flag(name, "").await.unwrap();
+    }
+    client.kill_flag("ui-b").await.unwrap();
+    let mut query = FlagQuery {
+        page: first("ui", "-name"),
+        state: Some(FlagState::Active),
+        killed: Some(false),
+        owner: Some(Party {
+            kind: PartyKind::Key,
+            id: 1,
+        }),
+    };
+
+    let page = client.find_flags(&query).await.unwrap();
+    assert_eq!(page.total, Some(2));
+    assert_eq!(page.list.flags[0].name, "ui-c");
+    query.page.cursor = page.next_cursor;
+    let page = client.find_flags(&query).await.unwrap();
+    assert_eq!(page.list.flags[0].name, "ui-a");
+    assert_eq!(page.next_cursor, None);
+
+    let whole = client.find_flags(&FlagQuery::default()).await.unwrap();
+    assert_eq!(whole.total, None);
+    assert_eq!(whole.list, client.flags().await.unwrap());
+}
+
+#[tokio::test]
+async fn find_devices_sends_its_page_and_filters() {
+    let server = Server::start().await;
+    let client = &server.client;
+    server.populated_device().await;
+    server.device("pump-4").await;
+    client.create_group("lab").await.unwrap();
+    client
+        .set_group_devices("lab", &["pump-3".to_owned()])
+        .await
+        .unwrap();
+    client
+        .create_field(FieldTarget::Device, "site")
+        .await
+        .unwrap();
+    let site = BTreeMap::from([("site".to_owned(), "north".to_owned())]);
+    client.set_device_fields("pump-3", &site).await.unwrap();
+    let query = DeviceQuery {
+        page: first("pump", "-last_check_in"),
+        health: Some(Health::Refused),
+        firmware: Some("3.0.1".to_owned()),
+        hardware: Some("C".to_owned()),
+        group: Some("lab".to_owned()),
+        field: Some(("site".to_owned(), "north".to_owned())),
+    };
+
+    let page = client.find_devices(&query).await.unwrap();
+
+    assert_eq!(page.total, Some(1));
+    assert_eq!(page.list.devices[0].id, "pump-3");
+    for (health, expected) in [(Health::Ok, "pump-4"), (Health::Reverted, "pump-3")] {
+        let query = DeviceQuery {
+            health: Some(health),
+            ..DeviceQuery::default()
+        };
+        let page = client.find_devices(&query).await.unwrap();
+        assert_eq!(page.list.devices.len(), 1, "{health:?}");
+        assert_eq!(page.list.devices[0].id, expected);
+    }
+}
+
+#[tokio::test]
+async fn each_flag_filter_narrows_the_list() {
+    let server = Server::start().await;
+    let client = &server.client;
+    for name in ["new", "shipped", "old", "gone"] {
+        client.create_flag(name, "").await.unwrap();
+    }
+    for (name, state) in [
+        ("shipped", FlagState::MadeDefault),
+        ("old", FlagState::Deprecated),
+        ("gone", FlagState::Retired),
+    ] {
+        client.set_flag_state(name, state, false).await.unwrap();
+    }
+    client.kill_flag("shipped").await.unwrap();
+    let team = client.create_team("radio", None).await.unwrap().id;
+    let person = server.person("Ann").await;
+    let party = |kind, id| Party { kind, id };
+    for (flag, owner) in [
+        ("old", party(PartyKind::Team, team)),
+        ("shipped", party(PartyKind::Person, person)),
+    ] {
+        client.add_owner(flag, owner).await.unwrap();
+    }
+    client
+        .remove_owner("new", party(PartyKind::Key, 1))
+        .await
+        .unwrap();
+
+    let state = |state| FlagQuery {
+        state: Some(state),
+        ..FlagQuery::default()
+    };
+    let killed = |killed| FlagQuery {
+        killed: Some(killed),
+        ..FlagQuery::default()
+    };
+    let owner = |kind, id| FlagQuery {
+        owner: Some(party(kind, id)),
+        ..FlagQuery::default()
+    };
+    let cases: [(FlagQuery, &[&str]); 10] = [
+        (state(FlagState::Active), &["new"]),
+        (state(FlagState::MadeDefault), &["shipped"]),
+        (state(FlagState::Deprecated), &["old"]),
+        (state(FlagState::Retired), &["gone"]),
+        (killed(true), &["shipped"]),
+        (killed(false), &["gone", "new", "old"]),
+        (owner(PartyKind::Key, 1), &["gone", "old", "shipped"]),
+        (owner(PartyKind::Team, team), &["old"]),
+        (owner(PartyKind::Person, person), &["shipped"]),
+        (owner(PartyKind::Plugin, 1), &[]),
+    ];
+    for (query, expected) in cases {
+        let page = client.find_flags(&query).await.unwrap();
+        let found: Vec<&str> = page.list.flags.iter().map(|f| f.name.as_str()).collect();
+        assert_eq!(found, expected, "{query:?}");
+    }
+}
+
+#[tokio::test]
+async fn each_device_filter_narrows_the_list() {
+    let server = Server::start().await;
+    let client = &server.client;
+    for id in ["d-ok", "d-refused", "d-reverted"] {
+        server.device(id).await;
+    }
+    for statement in [
+        "UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd-ok'",
+        "UPDATE devices SET hardware_revision = 'B' WHERE id = 'd-reverted'",
+        "INSERT INTO device_flags
+             (device_id, flag, state, waiting_for_restart, revert_reason, revert_number)
+         VALUES ('d-reverted', 'dark-mode', 'reverted', 0, 'reset', 1)",
+    ] {
+        sqlx::query(statement).execute(&server.pool).await.unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id, refusal_reason)
+         VALUES ('d-refused', 1, $1, $1, 1, 'signature')",
+    )
+    .bind(vec![0_u8; 32])
+    .execute(&server.pool)
+    .await
+    .unwrap();
+    client.create_group("lab").await.unwrap();
+    client
+        .set_group_devices("lab", &["d-reverted".to_owned()])
+        .await
+        .unwrap();
+    client
+        .create_field(FieldTarget::Device, "site")
+        .await
+        .unwrap();
+    let site = BTreeMap::from([("site".to_owned(), "north".to_owned())]);
+    client.set_device_fields("d-refused", &site).await.unwrap();
+
+    let health = |health| DeviceQuery {
+        health: Some(health),
+        ..DeviceQuery::default()
+    };
+    let cases: [(DeviceQuery, &str); 7] = [
+        (health(Health::Ok), "d-ok"),
+        (health(Health::Refused), "d-refused"),
+        (health(Health::Reverted), "d-reverted"),
+        (
+            DeviceQuery {
+                firmware: Some("2.0.0".to_owned()),
+                ..DeviceQuery::default()
+            },
+            "d-ok",
+        ),
+        (
+            DeviceQuery {
+                hardware: Some("B".to_owned()),
+                ..DeviceQuery::default()
+            },
+            "d-reverted",
+        ),
+        (
+            DeviceQuery {
+                group: Some("lab".to_owned()),
+                ..DeviceQuery::default()
+            },
+            "d-reverted",
+        ),
+        (
+            DeviceQuery {
+                field: Some(("site".to_owned(), "north".to_owned())),
+                ..DeviceQuery::default()
+            },
+            "d-refused",
+        ),
+    ];
+    for (query, expected) in cases {
+        let page = client.find_devices(&query).await.unwrap();
+        let found: Vec<&str> = page.list.devices.iter().map(|d| d.id.as_str()).collect();
+        assert_eq!(found, [expected], "{query:?}");
+    }
+}
+
+#[tokio::test]
+async fn each_change_log_filter_narrows_the_list() {
+    let server = Server::start().await;
+    let client = &server.client;
+    let access = Access {
+        role: Role::Admin,
+        groups: None,
+        own_flags: false,
+    };
+    let bob = client
+        .create_key("bob", KeyKind::Operator, Some(&access))
+        .await
+        .unwrap()
+        .key;
+    let bob = self::client(&server.url, &bob);
+    bob.create_group("lab").await.unwrap();
+    client.create_flag("dark-mode", "").await.unwrap();
+    client.create_flag("other", "").await.unwrap();
+    client.kill_flag("other").await.unwrap();
+
+    let cases: [(ChangeLogQuery, &[&str]); 3] = [
+        (
+            ChangeLogQuery {
+                flag: Some("dark-mode".to_owned()),
+                ..ChangeLogQuery::default()
+            },
+            &["create_flag"],
+        ),
+        (
+            ChangeLogQuery {
+                by: Some("bob".to_owned()),
+                ..ChangeLogQuery::default()
+            },
+            &["create_group"],
+        ),
+        (
+            ChangeLogQuery {
+                action: Some("kill".to_owned()),
+                ..ChangeLogQuery::default()
+            },
+            &["kill"],
+        ),
+    ];
+    for (query, expected) in cases {
+        let page = client.find_change_log(&query).await.unwrap();
+        let found: Vec<&str> = page
+            .list
+            .entries
+            .iter()
+            .map(|e| e.action.as_str())
+            .collect();
+        assert_eq!(found, expected, "{query:?}");
+    }
+}
+
+#[tokio::test]
+async fn find_groups_keys_people_and_changes_send_their_page() {
+    let server = Server::start().await;
+    let client = &server.client;
+    client.create_group("lab-a").await.unwrap();
+    client.create_group("lab-b").await.unwrap();
+    server.person("Ann").await;
+    server.person("Bo").await;
+
+    let groups = client.find_groups(&first("lab", "-name")).await.unwrap();
+    assert_eq!(groups.list.groups[0].name, "lab-b");
+    assert_eq!(groups.total, Some(2));
+    let keys = client.find_keys(&first("ALI", "name")).await.unwrap();
+    assert_eq!(keys.list.keys[0].name, "alice");
+    assert_eq!(keys.total, Some(1));
+    let people = client.find_people(&first("o", "name")).await.unwrap();
+    assert_eq!(people.list.people[0].name, "Bo");
+    assert_eq!(people.total, Some(1));
+    let changes = client
+        .find_change_log(&ChangeLogQuery {
+            page: first("lab", "-id"),
+            flag: None,
+            by: Some("alice".to_owned()),
+            action: Some("create_group".to_owned()),
+        })
+        .await
+        .unwrap();
+    assert_eq!(changes.total, Some(2));
+    assert_eq!(changes.list.entries[0].detail["name"], "lab-b");
+    client.create_flag("dark-mode", "").await.unwrap();
+    let changes = client
+        .find_change_log(&ChangeLogQuery {
+            flag: Some("dark-mode".to_owned()),
+            ..ChangeLogQuery::default()
+        })
+        .await
+        .unwrap();
+    assert_eq!(changes.list.entries.len(), 1);
 }

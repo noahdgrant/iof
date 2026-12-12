@@ -23,8 +23,8 @@
 
 use std::sync::Arc;
 
-use axum::extract::rejection::{JsonRejection, PathRejection};
-use axum::extract::{Extension, FromRequest, Path, Request, State};
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{Extension, FromRequest, Path, Query, Request, State};
 use axum::http::{StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
@@ -53,6 +53,8 @@ mod hooks;
 use hooks::{Needs, Proposed, Reach};
 mod install;
 mod lifecycle;
+mod listing;
+use listing::{Key, List, Listing, number, text};
 mod ownership;
 mod plugins;
 mod webhooks;
@@ -263,6 +265,14 @@ impl From<PathRejection> for Error {
     fn from(rejection: PathRejection) -> Self {
         Error::BadRequest(rejection.body_text())
     }
+}
+
+/// A request's query, each parameter with its value, as a list takes it.
+type Parameters = Result<Query<Vec<(String, String)>>, QueryRejection>;
+
+fn parameters(given: Parameters) -> Result<Vec<(String, String)>, Error> {
+    let Query(given) = given.map_err(|rejection| Error::BadRequest(rejection.body_text()))?;
+    Ok(given)
 }
 
 /// A JSON body whose rejection is answered as an `Error`, so every error is JSON.
@@ -512,6 +522,61 @@ async fn may_own(
 
 // Flags: IOF-1, IOF-94, IOF-188.
 
+const FLAGS: List = List {
+    table: "flags",
+    id: text("t.name"),
+    sorts: &[
+        ("name", text("t.name")),
+        ("created_at", number("t.created_at")),
+        ("state", text("t.state")),
+    ],
+    searched: &["t.name", "t.description"],
+};
+
+/// The flags of the project that the request's `state`, `killed` and `owner` leave.
+fn flags_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing, Error> {
+    let mut list = Listing::new(FLAGS, given);
+    let project = list.bind(project);
+    list.only(format!("t.project = {project}"));
+    if let Some(state) = list.take("state")? {
+        if !["active", "made_default", "deprecated", lifecycle::RETIRED].contains(&state.as_str()) {
+            return Err(Error::BadRequest(
+                "state is active, made_default, deprecated or retired".to_owned(),
+            ));
+        }
+        let state = list.bind(state.as_str());
+        list.only(format!("t.state = {state}"));
+    }
+    if let Some(killed) = list.take("killed")? {
+        let not = match killed.as_str() {
+            "true" => "",
+            "false" => "NOT ",
+            _ => return Err(Error::BadRequest("killed is true or false".to_owned())),
+        };
+        list.only(format!(
+            "{not}EXISTS (SELECT 1 FROM kills k WHERE k.project = t.project AND k.flag = t.name)"
+        ));
+    }
+    if let Some(owner) = list.take("owner")? {
+        let (kind, id) = owner
+            .split_once(':')
+            .filter(|(kind, _)| ["key", "person", "team", "plugin"].contains(kind))
+            .and_then(|(kind, id)| Some((kind, id.parse::<i64>().ok()?)))
+            .ok_or_else(|| {
+                Error::BadRequest(
+                    "owner is KIND:ID, with a kind of key, person, team or plugin".to_owned(),
+                )
+            })?;
+        let kind = list.bind(kind);
+        let id = list.bind(Key::Number(id));
+        list.only(format!(
+            "EXISTS (SELECT 1 FROM flag_owners o WHERE o.project = t.project \
+             AND o.flag = t.name AND o.kind = {kind} AND o.owner_id = {id})"
+        ));
+    }
+    Ok(list)
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct NewFlag {
@@ -625,9 +690,15 @@ async fn delete_flag(
 /// limits apply to every device. Device settings name devices, so they need
 /// `devices.read`. So do `rollouts`, the counts of the devices each percentage takes in,
 /// which a flag with nothing to count leaves out.
-async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list_flags(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    given: Parameters,
+) -> Answer {
     allowed(roles::any(&caller))?;
+    let asked = flags_asked(&caller.project, parameters(given)?)?;
     let mut connection = api.pool.acquire().await?;
+    let page = asked.page(&mut connection).await?;
     let flags: Vec<(String, String, i64, String, i64)> = sqlx::query_as(
         "SELECT name, description, created_at, state, coalesce(state_since, created_at)
          FROM flags WHERE project = $1 ORDER BY name",
@@ -635,6 +706,9 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
     .bind(&caller.project)
     .fetch_all(&mut *connection)
     .await?;
+    let flags = page.of(flags, |(name, ..)| Key::from(name.as_str()));
+    let on_page: std::collections::HashSet<&str> =
+        flags.iter().map(|(name, ..)| name.as_str()).collect();
     let kills: Vec<(String, String, i64)> =
         sqlx::query_as("SELECT flag, killed_by, killed_at FROM kills WHERE project = $1")
             .bind(&caller.project)
@@ -655,6 +729,9 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
     .await?;
     let mut visible = Vec::with_capacity(settings.len());
     for (flag, scope, scope_id, value) in settings {
+        if !on_page.contains(flag.as_str()) {
+            continue;
+        }
         let sees = match scope.as_str() {
             "group" => roles::group(&caller, &scope_id).is_ok(),
             "device" => {
@@ -749,7 +826,7 @@ async fn list_flags(State(api): State<Api>, Extension(caller): Extension<Caller>
             flag
         })
         .collect();
-    Ok(Json(json!({"flags": listed})).into_response())
+    Ok(Json(page.answer("flags", listed)).into_response())
 }
 
 /// The devices of each target a percentage can name, to count those it takes in.
@@ -1251,11 +1328,33 @@ async fn create_group(
     Ok((StatusCode::CREATED, Json(created)).into_response())
 }
 
+const GROUPS: List = List {
+    table: "groups",
+    id: text("t.name"),
+    sorts: &[
+        ("name", text("t.name")),
+        ("created_at", number("t.created_at")),
+    ],
+    searched: &["t.name"],
+};
+
 /// Every group, ordered by name, with its devices. A caller limited to groups sees only
 /// its own.
-async fn list_groups(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list_groups(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    given: Parameters,
+) -> Answer {
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
+    let mut asked = Listing::new(GROUPS, parameters(given)?);
+    let project = asked.bind(caller.project.as_str());
+    asked.only(format!("t.project = {project}"));
+    if let Some(own) = &caller.groups {
+        let own = asked.bind_all(own);
+        asked.only(format!("t.name IN {own}"));
+    }
     let mut connection = api.pool.acquire().await?;
+    let page = asked.page(&mut connection).await?;
     let groups: Vec<(String, i64, Bit)> = sqlx::query_as(
         "SELECT name, created_at, match_any FROM groups WHERE project = $1 ORDER BY name",
     )
@@ -1269,9 +1368,9 @@ async fn list_groups(State(api): State<Api>, Extension(caller): Extension<Caller
     .fetch_all(&mut *connection)
     .await?;
     let mut conditions = fields::group_conditions(&mut connection, &caller.project).await?;
-    let listed: Vec<Value> = groups
+    let listed: Vec<Value> = page
+        .of(groups, |(name, ..)| Key::from(name.as_str()))
         .into_iter()
-        .filter(|(name, ..)| roles::group(&caller, name).is_ok())
         .map(|(name, created_at, Bit(any))| {
             let devices: Vec<&String> = members
                 .iter()
@@ -1287,7 +1386,7 @@ async fn list_groups(State(api): State<Api>, Extension(caller): Extension<Caller
             group
         })
         .collect();
-    Ok(Json(json!({"groups": listed})).into_response())
+    Ok(Json(page.answer("groups", listed)).into_response())
 }
 
 #[derive(Deserialize)]
@@ -1429,24 +1528,101 @@ async fn read_device(
         .ok_or_else(|| Error::NotFound(format!("no device has the ID \"{id}\"")))
 }
 
-/// Lists every device the caller reaches.
-async fn list_devices(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
-    allowed(roles::permission(&caller, Permission::DevicesRead))?;
-    let mut connection = api.pool.acquire().await?;
-    let ids: Vec<String> =
-        sqlx::query_scalar("SELECT id FROM devices WHERE project = $1 ORDER BY id")
-            .bind(&caller.project)
-            .fetch_all(&mut *connection)
-            .await?;
-    let mut devices = Vec::with_capacity(ids.len());
-    for id in ids {
-        if !roles::reaches(&mut connection, &caller, &id).await? {
-            continue;
+const DEVICES: List = List {
+    table: "devices",
+    id: text("t.id"),
+    sorts: &[
+        ("id", text("t.id")),
+        ("first_check_in", number("t.first_check_in")),
+        ("last_check_in", number("t.last_check_in")),
+    ],
+    searched: &["t.id", "t.firmware_version", "t.hardware_revision"],
+};
+
+/// The devices the caller reaches that the request's `health`, `firmware`, `hardware`,
+/// `group` and `field` leave.
+fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listing, Error> {
+    let mut list = Listing::new(DEVICES, given);
+    let project = list.bind(caller.project.as_str());
+    list.only(format!("t.project = {project}"));
+    if let Some(own) = &caller.groups {
+        let own = list.bind_all(own);
+        list.only(format!(
+            "t.id IN (SELECT device_id FROM group_members \
+             WHERE project = {project} AND group_name IN {own})"
+        ));
+    }
+    if let Some(health) = list.take("health")? {
+        let reverted = "EXISTS (SELECT 1 FROM device_flags f WHERE f.project = t.project \
+                        AND f.device_id = t.id AND f.state = 'reverted')";
+        let refused = "EXISTS (SELECT 1 FROM device_sets s WHERE s.project = t.project \
+                       AND s.device_id = t.id AND s.refusal_reason IS NOT NULL)";
+        list.only(match health.as_str() {
+            "ok" => format!("NOT {reverted} AND NOT {refused}"),
+            "reverted" => reverted.to_owned(),
+            "refused" => refused.to_owned(),
+            _ => {
+                return Err(Error::BadRequest(
+                    "health is ok, reverted or refused".to_owned(),
+                ));
+            }
+        });
+    }
+    for (parameter, column) in [
+        ("firmware", "t.firmware_version"),
+        ("hardware", "t.hardware_revision"),
+    ] {
+        if let Some(value) = list.take(parameter)? {
+            let value = list.bind(value.as_str());
+            list.only(format!("{column} = {value}"));
         }
-        let device = read_device(&mut connection, &caller.project, &id).await?;
+    }
+    if let Some(group) = list.take("group")? {
+        // Who is in another group is not for a caller limited to groups to learn.
+        allowed(roles::group(caller, &group))?;
+        let group = list.bind(group.as_str());
+        list.only(format!(
+            "t.id IN (SELECT device_id FROM group_members \
+             WHERE project = {project} AND group_name = {group})"
+        ));
+    }
+    if let Some(field) = list.take("field")? {
+        let (name, value) = field
+            .split_once('=')
+            .ok_or_else(|| Error::BadRequest("field is NAME=VALUE".to_owned()))?;
+        let name = list.bind(name);
+        let value = list.bind(value);
+        list.only(format!(
+            "t.id IN (SELECT device_id FROM device_values \
+             WHERE project = {project} AND name = {name} AND value = {value})"
+        ));
+    }
+    Ok(list)
+}
+
+/// Lists every device the caller reaches.
+async fn list_devices(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    given: Parameters,
+) -> Answer {
+    allowed(roles::permission(&caller, Permission::DevicesRead))?;
+    let asked = devices_asked(&caller, parameters(given)?)?;
+    let mut connection = api.pool.acquire().await?;
+    let page = asked.page(&mut connection).await?;
+    let mut devices = Vec::with_capacity(page.ids.len());
+    for id in &page.ids {
+        let Key::Text(id) = id else { continue };
+        // A device removed since the page was read is left out.
+        let Some(device) = reports::device(&mut connection, &caller.project, id)
+            .await
+            .map_err(Error::Internal)?
+        else {
+            continue;
+        };
         devices.push(view(&mut connection, &caller.project, &device).await?);
     }
-    Ok(Json(json!({"devices": devices})).into_response())
+    Ok(Json(page.answer("devices", devices)).into_response())
 }
 
 async fn show_device(
@@ -1735,10 +1911,26 @@ async fn create_install_key(api: &Api, caller: &Caller, key: NewKey) -> Answer {
     Ok((StatusCode::CREATED, Json(answer)).into_response())
 }
 
+const KEYS: List = List {
+    table: "api_keys",
+    id: number("t.id"),
+    sorts: &[
+        ("id", number("t.id")),
+        ("name", text("t.name")),
+        ("created_at", number("t.created_at")),
+    ],
+    searched: &["t.name"],
+};
+
 /// Lists every key the caller manages: all of them, or for a limited caller, those within
 /// its limits. An install admin also sees the install admin keys.
-async fn list_keys(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list_keys(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    given: Parameters,
+) -> Answer {
     allowed(roles::permission(&caller, Permission::KeysManage))?;
+    let mut asked = Listing::new(KEYS, parameters(given)?);
     let mut connection = api.pool.acquire().await?;
     let listed: Vec<keys::Listed> =
         keys::list(&mut connection, &caller.project, caller.install_admin)
@@ -1747,7 +1939,11 @@ async fn list_keys(State(api): State<Api>, Extension(caller): Extension<Caller>)
             .into_iter()
             .filter(|key| roles::within(&caller, key.groups.as_deref(), key.own_flags))
             .collect();
-    Ok(Json(json!({"keys": listed})).into_response())
+    let managed: Vec<i64> = listed.iter().map(|key| key.id).collect();
+    asked.only_numbers("t.id", &managed);
+    let page = asked.page(&mut connection).await?;
+    let listed = page.of(listed, |key| Key::Number(key.id));
+    Ok(Json(page.answer("keys", listed)).into_response())
 }
 
 /// Replaces an operator key's role and limits.
@@ -1823,10 +2019,27 @@ fn person_error(error: people::Error) -> Error {
     }
 }
 
+const PEOPLE: List = List {
+    table: "people",
+    id: number("t.id"),
+    sorts: &[
+        ("id", number("t.id")),
+        ("name", text("t.name")),
+        ("first_sign_in", number("t.first_sign_in")),
+        ("last_sign_in", number("t.last_sign_in")),
+    ],
+    searched: &["t.name", "t.subject"],
+};
+
 /// Lists every person the caller manages: all of them, or for a limited caller, those
 /// within its limits.
-async fn list_people(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn list_people(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    given: Parameters,
+) -> Answer {
     allowed(roles::permission(&caller, Permission::PeopleManage))?;
+    let mut asked = Listing::new(PEOPLE, parameters(given)?);
     let mut connection = api.pool.acquire().await?;
     let listed: Vec<people::Listed> = people::list(&mut connection, &caller.project)
         .await
@@ -1834,7 +2047,11 @@ async fn list_people(State(api): State<Api>, Extension(caller): Extension<Caller
         .into_iter()
         .filter(|person| roles::within(&caller, person.groups.as_deref(), person.own_flags))
         .collect();
-    Ok(Json(json!({"people": listed})).into_response())
+    let managed: Vec<i64> = listed.iter().map(|person| person.id).collect();
+    asked.only_numbers("t.id", &managed);
+    let page = asked.page(&mut connection).await?;
+    let listed = page.of(listed, |person| Key::Number(person.id));
+    Ok(Json(page.answer("people", listed)).into_response())
 }
 
 /// Sets a person's role and limits in the project, so sign-in no longer takes them from
@@ -1882,28 +2099,72 @@ async fn set_person_access(
 
 // The change log: IOF-42.
 
-/// Reads the project's whole log. A caller limited to groups is refused: entries name devices and
+const CHANGES: List = List {
+    table: "change_log",
+    id: number("t.id"),
+    sorts: &[("id", number("t.id")), ("at", number("t.at"))],
+    searched: &["t.key_name", "t.action", "t.detail"],
+};
+
+/// The entries of the project that the request's `flag`, `by` and `action` leave.
+fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing, Error> {
+    let mut list = Listing::new(CHANGES, given);
+    let project = list.bind(project);
+    list.only(format!("t.project = {project}"));
+    if let Some(flag) = list.take("flag")? {
+        let flag = list.bind(flag.as_str());
+        // Only the entry of a flag's creation names it "name".
+        list.only(format!(
+            "json_extract(t.detail, '$.flag') = {flag} \
+             OR (t.action = 'create_flag' AND json_extract(t.detail, '$.name') = {flag})"
+        ));
+    }
+    for (parameter, column) in [("by", "t.key_name"), ("action", "t.action")] {
+        if let Some(value) = list.take(parameter)? {
+            let value = list.bind(value.as_str());
+            list.only(format!("{column} = {value}"));
+        }
+    }
+    Ok(list)
+}
+
+/// Reads the project's log. A caller limited to groups is refused: entries name devices and
 /// groups it does not reach.
-async fn change_log(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+async fn change_log(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    given: Parameters,
+) -> Answer {
     unlimited(&caller, Permission::ChangeLogRead)?;
+    let asked = changes_asked(&caller.project, parameters(given)?)?;
     let mut connection = api.pool.acquire().await?;
+    let page = asked.page(&mut connection).await?;
+    let ids: Vec<String> = page
+        .ids
+        .iter()
+        .filter_map(|id| match id {
+            Key::Number(id) => Some(id.to_string()),
+            Key::Text(_) => None,
+        })
+        .collect();
     let rows: Vec<LogRow> = sqlx::query_as(
         "SELECT id, at, key_name, by_kind, by_id, action, detail FROM change_log
-         WHERE project = $1 ORDER BY id",
+         WHERE project = $1 AND id IN (SELECT CAST(value AS BIGINT) FROM json_each($2))",
     )
     .bind(&caller.project)
+    .bind(serde_json::to_string(&ids).expect("a list of strings is JSON"))
     .fetch_all(&mut *connection)
     .await?;
-    Ok(entries(rows))
+    let rows = page.of(rows, |(id, ..)| Key::Number(*id));
+    Ok(Json(page.answer("entries", entries(rows))).into_response())
 }
 
 /// A row of a change log: ID, time, who by name, kind and ID, action and detail.
 type LogRow = (i64, i64, String, String, Option<i64>, String, String);
 
-/// The answer both change logs give.
-fn entries(rows: Vec<LogRow>) -> Response {
-    let entries: Vec<Value> = rows
-        .into_iter()
+/// The entries of a change log, as both logs give them.
+fn entries(rows: Vec<LogRow>) -> Vec<Value> {
+    rows.into_iter()
         .map(|(id, at, by, by_kind, by_id, action, detail)| {
             let detail: Value = serde_json::from_str(&detail).unwrap_or(Value::String(detail));
             json!({
@@ -1916,8 +2177,7 @@ fn entries(rows: Vec<LogRow>) -> Response {
                 "detail": detail,
             })
         })
-        .collect();
-    Json(json!({"entries": entries})).into_response()
+        .collect()
 }
 
 /// A row of `flag_limits`: flag, kind, value, range_min, range_max.
