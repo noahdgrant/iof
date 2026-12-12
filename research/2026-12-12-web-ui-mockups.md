@@ -12,6 +12,6 @@ A flag's page opens directly with its key after `#`, such as `linear-style.html#
 
 ## The direction chosen
 
-The LaunchDarkly-style flag page, whose ordered rules show why a device gets a flag or doesn't, with the Linear-style speed: keyboard shortcuts, the command palette and a dense list. The design and its decision record are still to be written.
+The LaunchDarkly-style flag page, whose ordered rules show why a device gets a flag or doesn't, with the Linear-style speed: keyboard shortcuts, the command palette and a dense list. The [web UI design](../design/ui.md) and its [decision](../design/ui/decisions/2026-12-12-react-app.md) say what is built.
 
 The mockups are a reference for layout and feel, not a specification. They show things IoF does not have yet, such as device counts per flag, revert reasons grouped by flag, search and paging, change comments and cloning.

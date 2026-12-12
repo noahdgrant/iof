@@ -102,7 +102,7 @@ The project's hooks are asked at once, so a change waits no longer than the long
 the decision hook 1 (https://decide.example.net) denied the change: release freeze
 ```
 
-`iof` prints it and exits 1, and the web UI shows it on the page that confirmed the change. The change log records `deny_change`, with the flag, the change and each hook's reason, under the caller's name (IOF-222). A change that goes through while a hook with the rule `allow` gave no answer records `hook_unanswered` the same way.
+`iof` prints it and exits 1, and the web UI shows it in the confirmation. The change log records `deny_change`, with the flag, the change and each hook's reason, under the caller's name (IOF-222). A change that goes through while a hook with the rule `allow` gave no answer records `hook_unanswered` the same way.
 
 ### Plugins as hooks
 

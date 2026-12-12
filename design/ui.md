@@ -1,31 +1,35 @@
-# Web UI: every operator action, with confirmation
+# Web UI: a React application on the operator API
 
 | | |
 |---|---|
 | Author | Noah Grant |
 | Team | IoF |
-| Reviewers | Noah Grant: every decision, above all that the UI calls the API in-process and what it shows before a change |
+| Reviewers | Noah Grant: every decision, above all the stack, how the application calls the API and what a person sees before a change |
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`server/iof-server/src/ui.rs`](../server/iof-server/src/ui.rs), [`oidc.rs`](../server/iof-server/src/oidc.rs), [`people.rs`](../server/iof-server/src/people.rs) |
-| Related | [Projects design](projects.md); [server design](server.md); [percentage rollout design](percentage.md); [roles design](roles.md); [Rust design](rust-client.md); [webhooks design](webhooks.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [plugins design](plugins.md); [rollout schedules design](rollout-schedules.md) |
+| Code | [`server/iof-server/src/ui.rs`](../server/iof-server/src/ui.rs), [`oidc.rs`](../server/iof-server/src/oidc.rs), [`people.rs`](../server/iof-server/src/people.rs); the application in `web/` |
+| Related | [Projects design](projects.md); [server design](server.md); [percentage rollout design](percentage.md); [roles design](roles.md); [webhooks design](webhooks.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [plugins design](plugins.md); [rollout schedules design](rollout-schedules.md) |
 
 ## Summary
 
-`iof-server` serves a web UI under `/ui`: HTML pages it renders itself, one stylesheet built into the binary, and no JavaScript. People sign in with OIDC single sign-on. The UI shows the flags, the groups, the devices, the change log, roles, teams and access, and does every action of the operator API that changes something, each after a page that says what the change does, and for a change to a flag how many devices it reaches. Every page reads, and every change is made, through the operator API's own routes, called in the server's process as the person signed in, so the UI can do nothing the API can't. It costs a form round trip for each change. Each page works in one [project](projects.md). This replaces version 1.8: the pages show the IoF logo, and their colours are the logo's.
+`iof-server` serves a web UI under `/ui`: a single-page application written in TypeScript with React, built into the server's binary. People sign in with OIDC single sign-on. The application calls the operator API's routes as the person signed in, so it can do nothing the API can't, and every change is shown before it is made. It is built for a large fleet: lists are searched and paged by the server, a flag's page shows its state across its devices and the rules that decide it, and everything can be done from the keyboard. Each page works in one [project](projects.md). It replaces pages the server rendered itself; see [Rollout and back-out](#rollout-and-back-out).
 
 ## Problem
 
-The API and `iof` cover every operator action, but reading a fleet's state through JSON is slow, and IOF-59 asks for a web UI that covers every operator action. Requirements v2 settles how: rendered by `iof-server` in Rust with little or no JavaScript and no Node build (IOF-166), people signing in with OIDC (IOF-163), their role and groups set in IoF or mapped from the identity provider (IOF-164), keys still working for scripts (IOF-165). The roles design left the sign-in flow to the web UI.
+The pages the server rendered cover every operator action, but load every flag and device onto one page, show nothing of a flag's state across its devices, and put every action's form in a table. A large fleet can't be run from them.
 
 ## Requirements
 
 ### Goals
 
 - IOF-59: every operator action, and what an operator reads of flags, groups, devices and the change log.
-- IOF-166: rendered in Rust inside `iof-server`, no JavaScript, no Node build; one binary and one image.
+- IOF-166: an application in the browser, served by `iof-server`; no Node.js to run it, and nothing from another host.
 - IOF-163, IOF-164, IOF-165: OIDC sign-in, access from IoF or the provider, keys unchanged.
+- IOF-318: search, filters, sorting and pages for every list, done by the server.
+- IOF-319: each flag's state across its devices, kept up to date.
+- IOF-320: what a change reaches, before it is made.
+- IOF-321, IOF-322: use from the keyboard, and WCAG 2.2 level AA.
 - IOF-194: projects, as the [projects design](projects.md) has them.
 - IOF-230: webhooks and their deliveries, as the [webhooks design](webhooks.md) has them, and decision hooks, as the [decision hooks design](decision-hooks.md) has them.
 - IOF-225, IOF-230: custom fields and the groups they define, as the [custom fields design](fields.md) has them.
@@ -34,35 +38,67 @@ The API and `iof` cover every operator action, but reading a fleet's state throu
 
 ### Non-goals
 
-- **Showing the OpenAPI document** (`GET /v1/openapi.json`): it describes the API to programs, and changes nothing.
-- **Disabling a person:** a person's session ends when it expires; an admin can lower their role.
-- **Live updates:** a page shows the state when it was loaded.
+- **Showing the OpenAPI document**: it describes the API to programs, and changes nothing.
+- **Disabling a person**: a person's session ends when it expires; an admin can lower their role.
+- **Pushing changes to the browser**: the application asks again (see [Keeping pages current](#keeping-pages-current)).
+- **A layout for phones**: pages stay usable on a narrow screen, and are designed for a desktop.
+- **Working with JavaScript off**: the API and `iof` do everything without a browser.
 
 ## Constraints
 
 | Constraint | Source |
 |---|---|
-| The UI uses only the public API | Unit decision, 2026-12-04 |
-| One binary, one image | IOF-166; server design, "Architecture" |
+| The UI uses only the operator API, and every read and change it needs is one a key can make too, but for what belongs to the browser's session | Unit decision, 2026-12-04; IOF-320 |
+| One binary, one image, no Node.js to run either | IOF-166; server design, "Architecture" |
+| An operator installs IoF with no network but their own, so the application loads nothing from another host | IOF-166, IOF-56 |
 | No default where a wrong one is unsafe: the operator sets the session length | AGENTS.md, "The consumer decides" |
 | When IoF can't tell what a caller may do, it refuses | AGENTS.md, "Off is the safe state" |
 
 ## Design
 
-### The API the UI calls
+### The stack
 
-The UI calls `api::router_as`: the operator API's routes with the signed-in person as the caller, in place of the bearer key check. Each route checks the person's role and groups exactly as it checks a key's, so a refusal in the UI is the API's refusal, shown on the page. The OpenAPI document describes every route the UI calls, and a test checks each read's answer against the document's schema, so the UI and the Rust client read what the server sends.
+| Need | Choice |
+|---|---|
+| Language and framework | TypeScript and React |
+| Build | Vite, with npm, a lockfile and a pinned Node.js version |
+| Components | shadcn/ui, whose source is copied into `web/`, on Radix primitives, styled with Tailwind |
+| Pages, data, tables | TanStack Router, Query and Table |
+| Command palette | cmdk |
+| API client | Types generated from `openapi.json` at build time, and openapi-fetch |
+| Fonts and icons | Files in the bundle, under licences that allow it |
 
-The first pages needed reads the API lacked. Four routes were added, in server design v1.2:
+A dependency is added only for a need these don't meet. The licence notices of what is bundled ship with the application.
 
-| Route | Role | A limited caller |
+### Building and shipping
+
+The source is `web/` at the repository's root. Its build writes static files that `iof-server` embeds when it is compiled. A build of the server with no such files still succeeds, and answers `/ui` with a page that says the UI was not built, so work on the server and its checks need no Node.js. The image, the release binaries and the published crate are built with the application, and their builds fail without it. The published crate holds the built files, so `cargo install` needs no Node.js.
+
+The image builds the application in a stage of its own, from a Node.js image pinned by digest. Packages are installed with `npm ci --ignore-scripts`, and CI audits them. A check part `web` type-checks, lints, unit-tests and builds the application; the part `ui` drives a server built with it in a browser.
+
+`index.html` answers every path under `/ui` that is no file and no route of the server, so a page's URL can be opened directly. A file whose name holds a hash of its content is cached for good; `index.html` and every answer of the API are not cached.
+
+### How it calls the API
+
+The operator API's routes are served again under `/ui/api`, so `/ui/api/v1/flags` is `GET /v1/flags`, called in the server's process as the person signed in (`api::router_as`). Each route checks the person's role and groups exactly as it checks a key's, so a refusal in the UI is the API's refusal. `?project=` names the project, `default` when left out. `/v1` itself takes only keys.
+
+`GET /ui/api/session` answers with the person's name, their projects, their role, permissions and limits in the project, whether they are an install admin, whether rollout schedules are on, and the token the next paragraph describes. It is a route of the UI and not of the operator API.
+
+The session cookie is sent by the browser. Every request under `/ui` that changes something also carries a token derived from the session token (SHA-256) in the header `X-IoF-CSRF`, and is refused without it. Another site can read no answer of `/ui/api` and set no such header, since the server allows no cross-origin request.
+
+### What the API gains
+
+Each is in the operator API, its OpenAPI document, the Rust client and, where a person would use it, `iof`.
+
+| Addition | What it does | Requirement |
 |---|---|---|
-| `GET /v1/flags` | viewer | Sees group settings for its own groups and device settings for the devices it reaches; the all-devices setting, kill and limits apply to every device, so it sees them |
-| `GET /v1/groups` | viewer | Sees only its own groups |
-| `GET /v1/people` | admin | Lists only people within its groups |
-| `PUT /v1/people/{id}/access` | admin | Only a person within its groups, given groups within its own |
+| `limit` and `cursor` on the lists of flags, devices, groups, people, keys and the change log, with `q`, `sort` and filters | A page of a list, with `next_cursor` and the total. Without `limit` the whole list, as before. IoF sets no largest page | IOF-318 |
+| Filters | Flags: lifecycle state, killed, owner. Devices: health, firmware, hardware, group, custom field. Change log: flag, who, action | IOF-318 |
+| `GET /v1/flags/{name}` | One flag, as the list has it | IOF-319 |
+| `GET /v1/flags/{name}/status` | How many devices the flag is on for, on trial, confirmed, reverted by reason, and on for and not yet reporting it | IOF-319 |
+| `POST /v1/flags/{name}/preview` | Takes a change to the flag and answers how many devices it reaches and, for a percentage, how many are in. It needs the change's permission, changes nothing, writes no log entry and asks no decision hook. Without `devices.read` it names the reach and gives no count | IOF-320 |
 
-The roles design's "Each route" table gives what each route needs. `iof-client` gains `flags`, `groups`, `people` and `set_person_access`, and `iof` gains `flag list`, `group list`, `person list` and `person set`.
+A caller limited to groups is shown counts and pages of the devices it reaches, as the lists do today.
 
 ### Sign-in
 
@@ -75,80 +111,74 @@ The authorization code flow with PKCE (S256), configured by `[oidc]` as the role
 
 The discovery document and the keys are read at each sign-in, retried after a dropped connection, a timeout, a 5xx or a 429, with a doubling wait; the code exchange is made once. Each call is bounded by the server's `request_timeout_seconds`.
 
+The sign-in page is the application's; `/ui/sign-in/start`, `/ui/callback` and `/ui/sign-out` are the server's. A call answered 401 sends the person to sign in, and back to the page they were on.
+
 ### Pages
 
-| Page | Shows | Changes it makes | Reads |
-|---|---|---|---|
-| `/ui/flags` | Each flag: description, lifecycle state, kill, all-devices, group and device settings, limits and owners | Create a flag; set it for all devices, a group or a device, or to a [percentage](percentage.md) of all devices or a group; kill it and lift the kill; retry it on one device or on every device that reverted it; set its limits; delete it; add and remove owners; move it between [lifecycle states](lifecycle.md) and retire it | `GET /v1/flags` |
-| `/ui/stale` | Each flag measured against what the person types in as [stale](lifecycle.md#stale-report) | | `GET /v1/stale-flags` |
-| `/ui/groups` | Each group, its device count and devices | Make a group; set its devices | `GET /v1/groups` |
-| `/ui/devices` | Each device: firmware, hardware, last check-in, held set, refusal, flags on, flags reverted and why, pending changes and those waiting for a restart | Remove a device by its ID | `GET /v1/devices` |
-| `/ui/devices/{id}` | One device: also its first check-in, protocol version, key IDs, whether a full report is asked for, the flags it declares that IoF lacks, and how each flag resolves for it | Ask for a full report; remove the device | `GET /v1/devices/{id}` |
-| `/ui/change-log` | Every change, newest first, with who (key or person) | | `GET /v1/change-log` |
-| `/ui/roles` | Each role and its permissions | Make, edit and delete custom roles | `GET /v1/roles` |
-| `/ui/teams` | Each team, its provider group and members | Make, rename, link, fill and delete teams | `GET /v1/teams` |
-| `/ui/access` | People, and live keys, connector keys among them | Set a person's or key's role and limits; make and revoke keys; for an install admin, make people install admins and make install admin keys | `GET /v1/people`, `GET /v1/keys` |
-| `/ui/decision-hooks` | For a project's admins not limited to groups: each decision hook, its timeout and its rule | Register, change and remove a hook; a new one's secret is shown once, as a new key is | `GET /v1/decision-hooks` |
-| `/ui/webhooks` | For a project's admins not limited to groups: each endpoint and the events it gets | Register, change and remove an endpoint; a new one's secret is shown once, as a new key is | `GET /v1/webhooks` |
-| `/ui/webhooks/{id}` | An endpoint's latest deliveries: state, attempts, answer, error and next attempt | | `GET /v1/webhooks/{id}/deliveries` |
-| `/ui/fields` | The [custom fields](fields.md) of devices and flags | For a project's admins: define and remove fields | `GET /v1/fields` |
-| `/ui/schedules` | Only where the [rollout schedules](rollout-schedules.md) plugin is on and granted the project: each schedule, its state, step, why it waits and its steps | Start a schedule; pause, resume and stop one. No form for a person who may set no flag | `POST /v1/plugins/rollout-schedules/actions/list` |
-| `/ui/plugins` | For install admins: each plugin and whether it runs | Install one from its file, with its two limits | `GET /v1/plugins` |
-| `/ui/plugins/{name}` | For install admins: one plugin's state, why it failed, its status, grant, limits and settings | Turn it on or off; set its settings, grant and limits; remove it | `GET /v1/plugins/{name}` |
-| `/ui/projects` | For install admins: the projects, and the install's change log | Create a project | `GET /v1/projects`, `GET /v1/install/change-log` |
+| Page | Shows | Changes it makes |
+|---|---|---|
+| `/ui/flags` | A dense list, one line a flag: name, lifecycle state, whether it is killed, who it is on for, the state of its devices as one bar, owners and last change. Searched and filtered | Create a flag |
+| `/ui/flags/{name}` | The flag's [state across its devices](#a-flags-page), the rules that decide it, its limits, lifecycle state, fields, owners and changes | Set it for all devices, a group or a device, or to a [percentage](percentage.md); kill it and lift the kill; retry it on one device or on every device that reverted it; set its limits and fields; add and remove owners; move it between [lifecycle states](lifecycle.md), retire and delete it |
+| `/ui/stale` | Each flag measured against what the person types in as [stale](lifecycle.md#stale-report) | |
+| `/ui/groups` | Each group, its device count, and its devices or its match | Make a group; set its devices or its match |
+| `/ui/devices` | Devices, searched and filtered: health, firmware, hardware, last check-in | Remove a device by its ID |
+| `/ui/devices/{id}` | One device: also its first check-in, protocol version, key IDs, held set, refusal, fields, whether a full report is asked for, the flags it declares that IoF lacks, and how each flag resolves for it and why | Set its fields; ask for a full report; remove it |
+| `/ui/change-log` | Every change, newest first, in words, with who made it and the detail on request. Filtered by flag, person and action | |
+| `/ui/roles` | Each role and its permissions | Make, edit and delete custom roles |
+| `/ui/teams` | Each team, its provider group and members | Make, rename, link, fill and delete teams |
+| `/ui/access` | People, and live keys, connector keys among them | Set a person's or key's role and limits; make and revoke keys; for an install admin, make people install admins and make install admin keys |
+| `/ui/decision-hooks` | For a project's admins not limited to groups: each decision hook, its timeout and its rule | Register, change and remove a hook; a new one's secret is shown once |
+| `/ui/webhooks`, `/ui/webhooks/{id}` | For the same people: each endpoint, the events it gets and its latest deliveries | Register, change and remove an endpoint; a new one's secret is shown once |
+| `/ui/fields` | The [custom fields](fields.md) of devices and flags | For a project's admins: define and remove fields |
+| `/ui/schedules` | Only where the [rollout schedules](rollout-schedules.md) plugin is on and granted the project: each schedule, its state, step, why it waits and its steps | Start, pause, resume and stop a schedule |
+| `/ui/plugins`, `/ui/plugins/{name}` | For install admins: each plugin and whether it runs; one plugin's state, why it failed, its status, grant, limits and settings | Install one from its file; turn it on or off; set its settings, grant and limits; remove it |
+| `/ui/projects` | For install admins: the projects, and the install's change log | Create a project |
 
-Every page but `/ui/projects` and the plugin pages shows one project, which its URL names as `?project=`, left out for the default one; forms post to the same project. The navigation lists the person's projects when there is one besides the default. A page asked for with no project, by a person with no role in the default one, goes to their first. See "In the web UI" in the [projects design](projects.md).
+Every page but `/ui/projects` and the plugin pages shows one project, which its URL names as `?project=`, left out for the default one. The choice is in the URL, so choosing a project in one tab can't move a change made in another. A page asked for with no project, by a person with no role in the default one, goes to their first. Times are shown in UTC.
 
-The Flags, Devices and device pages also show each [custom field](fields.md) value, and set them on the Flags and device pages; the Groups page shows a group's match and sets it. A group is offered the form for its devices or for its match, whichever defines it, and an empty one both.
+A page offers only the actions the person's permissions and limits allow, and the API checks again. A role may allow a change to a group or device without `devices.read`; the page then takes the name typed in, and shows nothing the person may not read. A removal by ID is offered because a group or a setting can name a device that has never checked in.
 
-Every page escapes what it shows. Times are shown in UTC.
+### A flag's page
 
-The navigation links the Schedules page only where the plugin is on and granted the project, and the page answers 404 elsewhere, so with the plugin off nothing about schedules appears.
+The page starts with the flag's state across its devices: one bar and a count each for confirmed, on trial, not yet reporting and reverted, and why devices reverted it.
 
-A page offers only the forms the person's permissions and limits allow, and the API checks again. A removal by ID is offered because a group or a setting can name a device that has never checked in. A role may allow a change to a group or device without `devices.read`; its page then offers the forms with the group or device typed in, and shows nothing it may not read.
+Below are the rules that decide what a device gets, in the order the [server design](server.md#resolving-a-devices-flags) resolves them: retired, killed, outside the limits, reverted, the device's own setting, its groups (off wins), all devices, and otherwise off. Each rule holds its own controls, so a person changes a rule where they read it. A rule that does nothing for this flag is shown as not in use.
+
+### Changes and confirmation
+
+Choosing a change opens a confirmation that says what it does and, for a flag, how many devices it reaches, from the preview route. Only confirming calls the API. A confirmation outside the default project names the project. In a confirmation that turns something off or removes it, the focus starts on Cancel. A refusal, a decision hook's included, is shown in the confirmation with the API's message. Each change is made on its own.
+
+A control that replaces a list or a set of values (limits, a group's devices, a role's permissions, a team's members, access) starts with what is there, so changing one part keeps the rest.
+
+A new key or secret is shown in the answer to its creation and nowhere else: it is held in memory only, and leaving the page loses it. A retry shows how many devices it was made on, since that may be none.
+
+### Keeping pages current
+
+While a tab is visible, the application reads what it shows again every `refresh_seconds`, set in the server's `[ui]` table, 10 when left out and never at 0, and whenever the tab gains focus. A value that changed is updated where it stands, and nothing a person is typing is replaced.
+
+### The keyboard
+
+`Ctrl K` (`Cmd K` on a Mac) opens a command palette that finds flags, devices, groups and pages by part of their name, and offers the changes that apply to the page. In a list, `/` searches, `J` and `K` move and `Enter` opens. `Escape` goes back or closes. `?` lists the shortcuts. The single-key shortcuts can be turned off, as WCAG 2.2 asks. A change chosen from the palette is confirmed like any other.
 
 ### The look
 
-The pages are the same HTML from the server, with no script and no font, and no file beyond `style.css`, the logo and the favicon. Every page is laid out in a shell: a navigation rail on the left (the project switcher, then the links, and for an install admin an Install section), a top bar with the IoF logo, the signed-in person, the light and dark switch and Sign out, and the content on a white sheet over a tinted canvas. A page with no one signed in is the sheet under the logo. The rail marks the page the person is on with `aria-current`.
+A navigation rail on the left holds the project switcher and the pages, and for an install admin an Install section; the content is beside it. Lists are dense tables. The mark in the rail is the logo's, and `docs/assets` stays its one source. There is a light and a dark theme: the browser's preference until the person chooses, and the choice is kept in the browser.
 
-`style.css` defines the colours once, as custom properties: canvas, surface, surface-muted, surface-raised, line, outline, ink, ink-muted, ink-faint, primary, on-primary, and good, warn and crit each with a soft background. No rule names a colour of its own. Each token is set for light under `:root`, and for dark under `.dark` and, for a browser that prefers dark and has made no choice, under `prefers-color-scheme`.
+Colours are tokens defined once, taken from the logo as listed in [`docs/assets/NOTICE.md`](../docs/assets/NOTICE.md), with good, warn and crit for states. Primary is the flag green, darkened on light to reach 4.5:1. A state is always written in words as well as coloured. A test holds each text token to 4.5:1 on each background it sits on.
 
-The colours are the logo's, as the site's (`site/static/style.css`) are, and they are listed in [`docs/assets/NOTICE.md`](../docs/assets/NOTICE.md): slate, silver, light grey, cream, near-black, and the flag green. Primary is that green, `#0b7048` on light and `#19c37d` on dark, for links, focus and primary buttons, with the text on it chosen to reach 4.5:1 (the flag green itself is only 2.30:1 on white). Slate and cream make up the canvas, surfaces, lines and muted text. Good, warn and crit are the only colours from no palette; good is blue, so that "on" is not mistaken for a primary button or a link.
-
-The top bar shows `logo-light.svg` or `logo-dark.svg`, both in the page, and two tokens, `--logo-light` and `--logo-dark`, set with the others, say which one is displayed, so the logo follows the theme switch and the browser's preference alike. The server embeds the logo files and `favicon.ico` from `docs/assets` at build time, through a link `server/iof-server/assets` to that folder, and serves them at `/ui/logo-light.svg`, `/ui/logo-dark.svg` and `/ui/favicon.ico`; the content security policy gains `img-src 'self'`. The rail does not collapse, so `logo-mark.svg` is not used.
-
-The switch posts `/ui/theme` with `auto`, `light` or `dark`, which sets a cookie (`iof_theme`, for `/ui`, a year) and returns to the page it came from, only when that is a path under `/ui`. The server puts `dark` or `light` on the page's `html` element from the cookie, so the choice is kept without script. A choice changes nothing but the look, so the post needs no session or form token. A page that answers a post, where a change is confirmed (the plugin install, which holds the file, included) or a key or secret is shown once, has no page to return to and holds what would be lost, so it offers no switch; the cookie's look still applies there. Pages with no one signed in follow the browser's preference.
-
-A flag's state (on, trial, confirmed, reverted, killed, off) and a device's health (healthy, pending, reverted, refused) are small badges, text on the soft colour, with the state also in words. A test holds each text token to a contrast of 4.5:1 on each background it sits on, in both themes, and the browser tests take each page's screenshot in both.
-
-### Changes
-
-A form posts the change. The server answers with a page that says what it does; only a second post with `confirmed=yes` makes the API call. Nothing is changed by a GET. A confirmation outside the default project names the project.
-
-A change to a flag that exists (`on`, `off`, `unset`, `kill`, `lift`, `limits`, `retry`, `delete`, `state` or `retire`) posts to `/ui/flags/{name}/change`, and its confirmation also says how many devices it reaches: every device that has checked in for an all-devices setting, a kill, a lift, limits or a delete; the group's devices for a group; one for a device; those that reverted the flag for a retry on all of them. Without `devices.read` it names the reach and gives no count. Every other change posts to `/ui/change` with its `action`.
-
-A form that replaces a list or a set of values (limits, a group's devices, a role's permissions, a team's members, access) starts with what is there, so changing one part keeps the rest. Lists are one value a line, and a firmware range is `min..max` with either end left out.
-
-Two answers are shown rather than passed over. A retry shows how many devices it was made on, since that may be none. A new key is shown on the page that answers the confirmation and nowhere else: it is not put in a URL or a cookie, the page is not cached, and posting it again is refused because the name is in use.
-
-A plugin's file is posted to `/ui/plugins` as `multipart/form-data`, the one form that is not URL-encoded. The server checks the token and answers with the same confirmation page as any change, holding the file, so installing is confirmed like the rest (IOF-230).
+The [mockups](../research/2026-12-12-web-ui-mockups.md) are a reference for layout and feel, not a specification.
 
 ### Keeping the UI whole
 
-A test holds a table from each route of the OpenAPI document that changes something to its UI form, or to a reason it has none. It fails when the two lists differ, drives each form off the real page to its change log entry, and checks that a viewer is refused. A second test fails when the API's source routes a path, or a path answers a method, that the document leaves out.
+A test holds a table from each route of the OpenAPI document that changes something to the UI's action for it, or to a reason it has none. It fails when the two lists differ, drives each action in a browser to its change log entry, and checks that a viewer is offered none. A second test fails when the API's source routes a path, or a path answers a method, that the document leaves out.
 
 ### Safety of the pages
 
-Each form carries a token derived from the session token (SHA-256), which another site cannot read; a post without it is refused. The session cookie is `SameSite=Lax`, so another site's post carries no session. Each answer sets a content security policy that allows only the server's own stylesheet and forms, forbids framing, and is not cached.
+Every answer under `/ui` sets a content security policy: scripts, styles, images, fonts and connections from the server only, forms to the server only, no framing and no base URL, with a nonce made for each page for the components that add a style element. No script is inline and none is built from a string. `nosniff`, `no-referrer` and `DENY` framing headers stay.
 
 ## Alternatives considered
 
-- **The UI calls the API over HTTP with a key per person:** the same guarantee, but a second network hop and a key to mint and store for each session.
-- **A single-page app on the API:** a Node build and JavaScript, which IOF-166 rules out.
-- **htmx for partial updates:** a JavaScript file to ship and a policy to loosen, for pages that are fast to reload whole.
-- **Forms generated from the OpenAPI document:** the UI would keep up by itself, but a form from a schema can't say what a change does or whom it reaches.
-- **A template engine crate:** compile-time escaping, but a new dependency for a handful of pages; one escaping function, tested, does the same here.
-- **Counting only the devices a change turns on:** exact, but it needs resolution for every device before the person has decided; the count of devices the change can reach is what a person weighs.
+The [decision](ui/decisions/2026-12-12-react-app.md) says why each of these lost: server-rendered pages with htmx, a Rust front end in WebAssembly, another JavaScript framework, keys or cookies on `/v1`, saving several edits at once, and committing the built files.
 
 ## Failure modes and risks
 
@@ -157,27 +187,32 @@ Each form carries a token derived from the session token (SHA-256), which anothe
 | The provider is down | People can't sign in | Keys keep working (IOF-165); the page says the provider could not be reached |
 | A map entry names a group that doesn't exist | The person reaches no devices through it | Safe: an unknown group holds no devices |
 | A person is removed from the provider group | They keep their access until their session ends | The operator sets `session_seconds` |
-| Someone else changes a list while a person edits it | The confirmed form replaces their change | The confirmation names the whole new value, and the change log records both |
-| The number shown is stale by the time of confirming | The change reaches more or fewer devices | The confirmation page is read just before the change; a device that checks in between is counted at the next look |
+| The server was built without the application | There is no web UI | `/ui` says so; release builds fail without it |
+| A tab left open across an upgrade asks for a file that is gone | A page does not load | The application reloads itself once |
+| Someone else changes a list while a person edits it | The confirmed change replaces theirs | The confirmation names the whole new value, and the change log records both |
+| The count shown is stale by the time of confirming | The change reaches more or fewer devices | The preview is read when the confirmation opens; a device that checks in later is counted next time |
+| Counting what has not yet reported is slow on a large fleet | A flag's page is slow | See [Open questions](#open-questions) |
 
 ## Security
 
-A person reaches only what their role and limits allow, because every call goes through the API's checks. A session can now make and revoke keys, so a stolen cookie of a person with `keys.manage` can make a key that outlasts it; the change log names the person and the key, and revoking the key ends it. A person's ID is never taken for a key's, so a person can't revoke a key that shares their ID. Session and sign-in tokens are random 256-bit values; only session fingerprints are stored. The client secret is read from a file only its owner may read. A stolen session cookie is good until it expires.
+A person reaches only what their role and limits allow, because every call goes through the API's checks. Script running in the application's page could act as the person, so the content security policy allows only the server's own files, the application never renders a string as HTML (a lint rule), and its packages are pinned, installed without their install scripts and audited. The session cookie is `HttpOnly`, so script can't take it away. A session can make and revoke keys, so a stolen cookie of a person with `keys.manage` can make a key that outlasts it; the change log names the person and the key, and revoking the key ends it. A person's ID is never taken for a key's. Session and sign-in tokens are random 256-bit values; only session fingerprints are stored. The client secret is read from a file only its owner may read.
 
 ## Validation
 
 - OIDC tests against a test provider on a local port: both signature algorithms, each refused token, PKCE and the authorization URL, the code exchange, and retries.
-- UI tests drive the pages as a browser does: sign-in, a callback from another browser or used twice, expiry, sign-out, each page, limited people, the confirmation and each change, forged forms and refusals.
+- API tests of the session routes, the CSRF header, the new reads, pages and filters, and the preview, their rows in the role table, a person as caller, and each answer against the OpenAPI document.
+- Browser tests of each page and change in both themes: sign-in, expiry, sign-out, limited people, refusals, the keyboard alone, an accessibility check of every page, and no request to another host.
 - The tests of "Keeping the UI whole".
-- API tests of the new routes, their rows in the role table, a person as caller, and each read's answer against the OpenAPI document.
+- Unit tests of the application's logic.
 
 ## Rollout and back-out
 
-Version 1.9 changes the colours and the top bar, and adds three routes for the logo and the favicon, with no migration; reverting it restores version 1.8. Version 1.8 changes the markup and the stylesheet and adds the `/ui/theme` post, with no migration; reverting it restores version 1.7. Version 1.7 adds the schedules page, with no migration of its own. Version 1.6 adds the plugin pages; they need migration 0011, the [plugins design's](plugins.md). Version 1.4 adds the decision hooks page, whose migration is the [decision hooks design's](decision-hooks.md); a change a hook denies is answered with the page that shows the reason. Version 1.3 added the webhook pages; their migration is the [webhooks design's](webhooks.md). Backing it out is reverting the change; what people did through it stays, as it would from `iof`.
+The application is built up beside the server-rendered pages, at `/ui/next`, while those pages stay at `/ui`. When it covers every row of [Pages](#pages) and every action, it takes `/ui`, and the old pages, their tests and the `/ui/theme` route are removed. No release ships with `/ui/next`. The pages keep their URLs, so links and bookmarks hold. There is no migration: backing out is reverting the change, and what people did through it stays.
 
 ## Open questions
 
-None.
+- **Counting what has not yet reported.** It takes resolving the flag for each device. Whether that is done on each read or kept up to date is decided with a measurement from the load harness (IOF-248).
+- **A comment on a change**, shown in the change log, as the mockup has. It would be a new requirement.
 
 ## References
 
@@ -186,4 +221,6 @@ None.
 - [Roles design](roles.md)
 - [Server design](server.md)
 - [Percentage rollout design](percentage.md)
+- [Web UI mockups](../research/2026-12-12-web-ui-mockups.md)
 - RFC 7636, Proof Key for Code Exchange; OpenID Connect Core 1.0, ID token validation
+- [Web Content Accessibility Guidelines 2.2](https://www.w3.org/TR/WCAG22/)
