@@ -131,7 +131,7 @@ The API is the actions: `POST /v1/plugins/rollout-schedules/actions/{start,pause
 
 `iof schedule` has `list`, `start`, `pause`, `resume` and `stop`; `start` takes `--step PERCENT:WAIT_SECONDS` once for each step, `--confirmed`, `--revert-limit` and `--group`, and is refused without `--confirmed`.
 
-The web UI has `/ui/schedules`, offered in the navigation only where the plugin is on and granted the project: each schedule with its state, step, why it waits and the forms to pause, resume and stop it, and a form to start one. A person who may not set flags is shown the page and no form. Each change is confirmed on a page that says what it does, as every UI change is.
+The web UI has `/ui/schedules`, offered in the navigation only where the plugin is on and granted the project: each schedule with its state, step, why it waits and the forms to pause, resume and stop it, and a form to start one. A person who may not set flags is shown the page and no form. Each change is confirmed first, with what it does, as every UI change is.
 
 ### State
 

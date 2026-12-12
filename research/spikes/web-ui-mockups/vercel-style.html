@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IoF prototype: Vercel style</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+* { box-sizing:border-box; margin:0; padding:0; }
+html { padding:8px; }
+.app { --bg:#fafafa; --card:#fff; --line:#eaeaea; --ink:#000; --dim:#666; --blue:#0070f3;
+  --c:#0f9d63; --t:#f5a623; --w:#d4d4d4; --r:#e5484d;
+  position:relative; display:flex; flex-direction:column; background:var(--bg); color:var(--ink);
+  font:14px/1.5 Geist,system-ui,sans-serif; border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+button,input,select { font:inherit; color:inherit; background:none; border:0; }
+button { cursor:pointer; } :focus-visible { outline:2px solid var(--blue); outline-offset:1px; }
+.top { background:var(--card); border-bottom:1px solid var(--line); flex:none; }
+.crumbs { display:flex; align-items:center; gap:10px; padding:12px 24px 4px; }
+.crumbs .slash { color:#ccc; font-size:20px; font-weight:300; } .mark { width:26px; height:26px; }
+.crumbs .me { margin-left:auto; width:28px; height:28px; border-radius:50%; background:linear-gradient(135deg,#19c37d,#24354f); }
+nav { display:flex; gap:2px; padding:0 14px; overflow:auto; }
+nav button { padding:10px; color:var(--dim); border-bottom:2px solid transparent; white-space:nowrap; }
+nav button.on { color:var(--ink); border-color:var(--ink); }
+.scroll { flex:1; overflow:auto; min-height:0; }
+.wrap { max-width:1040px; margin:0 auto; padding:26px 24px 56px; }
+h1 { font-size:28px; font-weight:600; letter-spacing:-.04em; line-height:1.15; }
+h2 { font-size:18px; font-weight:600; letter-spacing:-.02em; margin:32px 0 12px; }
+.head { display:flex; gap:12px; align-items:flex-end; margin-bottom:20px; flex-wrap:wrap; } .head .grow { flex:1; }
+.head p { color:var(--dim); }
+.btn { border:1px solid var(--line); background:var(--card); border-radius:6px; padding:6px 14px; font-weight:500; white-space:nowrap; }
+.btn:hover { border-color:#000; }
+.btn.go { background:#000; color:#fff; border-color:#000; } .btn.go:hover { background:#333; }
+.btn.bad { color:var(--r); }
+.filters { display:flex; gap:10px; margin-bottom:14px; }
+.filters input { flex:1; min-width:0; background:var(--card); border:1px solid var(--line); border-radius:6px; padding:7px 12px; }
+.filters select { background:var(--card); border:1px solid var(--line); border-radius:6px; padding:0 10px; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:12px; overflow:hidden; }
+.row { display:grid; grid-template-columns:minmax(0,1.3fr) 110px minmax(0,1fr) 84px; gap:18px; align-items:center; width:100%; text-align:left; padding:16px 20px; border-top:1px solid var(--line); }
+.row:first-child { border:0; } .row:hover { background:var(--bg); }
+.row b { display:block; font-weight:600; } .row small, .dim { color:var(--dim); font-size:13px; }
+.row small { display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.st { display:flex; align-items:center; gap:8px; white-space:nowrap; }
+.st::before { content:""; width:9px; height:9px; border-radius:50%; background:var(--w); }
+.st.Rolling::before { background:var(--t); } .st.On::before { background:var(--c); } .st.Killed::before { background:var(--r); }
+.mono, .key { font-family:"Geist Mono",ui-monospace,monospace; font-size:13px; }
+.bar { display:flex; gap:2px; height:6px; border-radius:3px; overflow:hidden; background:#eee; }
+.bar.big { height:12px; border-radius:6px; }
+.bar i { display:block; transition:flex-grow .8s; }
+.s-confirmed { background:var(--c); } .s-trial { background:var(--t); } .s-waiting { background:var(--w); } .s-reverted { background:var(--r); }
+.summary { display:grid; grid-template-columns:repeat(4,1fr); gap:20px; padding:20px 24px; }
+.summary small { display:block; color:var(--dim); font-size:13px; margin-bottom:4px; } .summary div { font-weight:500; }
+.health { padding:20px 24px 22px; border-top:1px solid var(--line); }
+.legend { list-style:none; display:grid; grid-template-columns:repeat(4,1fr); gap:16px; margin-top:16px; }
+.legend li { display:grid; grid-template-columns:8px 1fr; column-gap:8px; align-items:center; }
+.legend li i { width:8px; height:8px; border-radius:50%; }
+.legend span { color:var(--dim); font-size:13px; line-height:1.3; }
+.legend b { grid-column:2; font-size:24px; font-weight:600; letter-spacing:-.03em; font-variant-numeric:tabular-nums; }
+.line { display:flex; align-items:center; gap:12px; padding:14px 20px; border-top:1px solid var(--line); flex-wrap:wrap; }
+.line:first-child { border:0; } .line .grow { flex:1; min-width:120px; }
+.badge { border-radius:999px; padding:1px 10px; font-size:12px; font-weight:500; background:#f2f2f2; }
+.badge.on, .badge.off { text-transform:capitalize; }
+.badge.on { background:#e3f6ec; color:#0a7a4b; }
+.slider { display:flex; align-items:center; gap:14px; padding:20px; }
+.slider input { flex:1; accent-color:#000; } .slider output { width:56px; font-size:20px; font-weight:600; text-align:right; }
+.foot { display:flex; gap:12px; align-items:center; padding:12px 20px; background:var(--bg); border-top:1px solid var(--line); } .foot span { flex:1; color:var(--dim); font-size:13px; }
+.danger { border-color:#f4c0c2; }
+.veil { position:absolute; inset:0; background:#fffc; display:none; place-items:center; z-index:3; } .veil.open { display:grid; }
+.modal { width:min(440px,90%); background:var(--card); border:1px solid var(--line); border-radius:12px; box-shadow:0 30px 60px #0002; overflow:hidden; }
+.modal .msg { padding:24px; } .modal h3 { font-size:20px; letter-spacing:-.02em; margin-bottom:8px; } .modal p { color:var(--dim); }
+.modal .foot { justify-content:space-between; }
+@media (max-width:760px) { h1 { font-size:24px; } .summary { grid-template-columns:1fr 1fr; } .legend { grid-template-columns:1fr 1fr; } .row { grid-template-columns:minmax(0,1.3fr) 100px minmax(0,1fr); gap:12px; } .row > :nth-child(4) { display:none; } .wrap { padding:20px 16px 40px; } }
+@media (max-width:560px) { .row { grid-template-columns:minmax(0,1fr) 100px; } .row > :nth-child(3) { display:none; } }
+</style></head><body>
+<div class="app" id="app">
+  <div class="top"><div class="crumbs"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" aria-hidden="true" class="mark">
+  
+  <g fill="#aab3bd"><rect x="24.5" y="2" width="6" height="12" rx="1.2"/><rect x="24.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="24.5" width="12" height="6" rx="1.2"/><rect x="86" y="24.5" width="12" height="6" rx="1.2"/><rect x="39.5" y="2" width="6" height="12" rx="1.2"/><rect x="39.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="39.5" width="12" height="6" rx="1.2"/><rect x="86" y="39.5" width="12" height="6" rx="1.2"/><rect x="54.5" y="2" width="6" height="12" rx="1.2"/><rect x="54.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="54.5" width="12" height="6" rx="1.2"/><rect x="86" y="54.5" width="12" height="6" rx="1.2"/><rect x="69.5" y="2" width="6" height="12" rx="1.2"/><rect x="69.5" y="86" width="6" height="12" rx="1.2"/><rect x="2" y="69.5" width="12" height="6" rx="1.2"/><rect x="86" y="69.5" width="12" height="6" rx="1.2"/></g><rect x="11" y="11" width="78" height="78" rx="9" fill="#24354f"/><circle cx="21" cy="21" r="2.8" fill="#3d5170"/><g transform="translate(50 51) scale(0.76) translate(-48 -48)"><path d="M62.00 37.22A24 24 0 1 1 38.00 37.22" fill="none" stroke="#f6f4ef" stroke-width="9" stroke-linecap="round"/><path d="M50 16V54" stroke="#19c37d" stroke-width="9" stroke-linecap="round"/><path d="M53 13L71 19.5L53 26Z" fill="#19c37d" stroke="#19c37d" stroke-width="2.5" stroke-linejoin="round"/></g>
+</svg><span class="slash">/</span><b style="font-weight:600">Greenhouse</b><span class="badge">48,210 devices</span><span class="me" title="Your account"></span></div>
+    <nav id="nav"></nav></div>
+  <div class="scroll" id="scroll"><div class="wrap" id="wrap"></div></div><div class="veil" id="veil"></div></div>
+<script>
+// Sample data and behaviour shared by the three prototypes. Nothing here is real.
+const FLEET = 48210;
+const F = (key, name, desc, o) => Object.assign({ key, name, desc, killed:false, pct:0, groups:{}, devices:{}, owner:"Firmware", type:"Live", life:"Active",
+  hw:"any", fw:"any", on:0, confirmed:0, trial:0, waiting:0, reverted:0, reasons:{}, changed:"2 days ago" }, o);
+const FLAGS = [
+  F("adaptive-sampling","Adaptive sampling","Sample faster only when readings move",{pct:25,groups:{"lab":"on","beta-sites":"on"},owner:"Sensing",on:13402,confirmed:11120,trial:1644,waiting:601,reverted:37,reasons:{"Reset":21,"Failed its check":12,"Lost contact":4},changed:"12 min ago",fw:"2.4.0 and later",hw:"rev-b, rev-c"}),
+  F("ota-delta-updates","Delta firmware updates","Download only the changed blocks of an image",{pct:5,groups:{"lab":"on"},owner:"Platform",type:"Restart",on:2418,confirmed:1490,trial:511,waiting:402,reverted:15,reasons:{"Reset":9,"Lost contact":6},changed:"1 hour ago",fw:"2.5.0 and later"}),
+  F("ble-coded-phy","BLE long range","Use the coded PHY on weak links",{pct:0,groups:{"eu-west":"on","lab":"on"},owner:"Radio",on:6210,confirmed:6188,trial:0,waiting:22,reverted:0,changed:"yesterday",hw:"rev-c"}),
+  F("cbor-batch-reports","Batched reports","Send readings in one message per wake",{pct:100,owner:"Platform",on:48210,confirmed:47903,trial:0,waiting:307,reverted:0,life:"Made default",changed:"3 weeks ago"}),
+  F("low-power-radio","Low power radio","Lengthen the sleep interval between wakes",{pct:50,killed:true,owner:"Radio",on:0,changed:"4 hours ago",reverted:612,reasons:{"Lost contact":574,"Reset":38}}),
+  F("local-alarm-rules","Local alarm rules","Raise frost alarms without the server",{pct:10,groups:{"beta-sites":"on","field":"off"},owner:"Sensing",on:5107,confirmed:4630,trial:389,waiting:80,reverted:8,reasons:{"Failed its check":8},changed:"yesterday"}),
+  F("tls13-uplink","TLS 1.3 uplink","Connect to the gateway with TLS 1.3",{pct:0,groups:{"lab":"on"},owner:"Platform",type:"Restart",on:64,confirmed:64,changed:"6 days ago",fw:"2.6.0 and later"}),
+  F("new-boot-menu","Recovery boot menu","Button combo opens a recovery menu",{pct:0,owner:"Firmware",type:"Restart",changed:"2 weeks ago"}),
+];
+const GROUPS = { "lab":64, "beta-sites":1840, "eu-west":6146, "field":22900 };
+const LOG = [
+  ["Priya Raman","set adaptive-sampling to 25% of all devices","12 min ago"],
+  ["Sam Lindqvist","turned ota-delta-updates on for 5% of all devices","1 hour ago"],
+  ["Ada Okafor","killed low-power-radio","4 hours ago"],
+  ["Priya Raman","turned adaptive-sampling on for group beta-sites","2 days ago"],
+  ["Ada Okafor","turned adaptive-sampling on for group lab","5 days ago"],
+  ["Sam Lindqvist","created adaptive-sampling","6 days ago"],
+];
+const fmt = n => n.toLocaleString("en-US");
+const flag = key => FLAGS.find(f => f.key === key);
+const status = f => f.killed ? "Killed" : f.pct === 100 ? "On" : f.on === 0 ? "Off" : "Rolling out";
+const targets = f => {
+  if (f.killed) return "Off everywhere";
+  const g = Object.entries(f.groups).filter(([,v]) => v === "on").map(([k]) => k);
+  if (f.pct === 100) return "All devices";
+  const parts = [];
+  if (f.pct) parts.push(f.pct + "% of devices");
+  if (g.length) parts.push(g.join(", "));
+  return parts.join(" + ") || "No devices";
+};
+const seg = f => {
+  const t = f.on + f.reverted;
+  if (!t) return [];
+  return [["confirmed",f.confirmed],["trial",f.trial],["waiting",f.waiting],["reverted",f.reverted]].filter(s => s[1]);
+};
+const WORDS = { confirmed:"Confirmed", trial:"On trial", waiting:"Waiting for check-in", reverted:"Reverted" };
+// A bar of the devices a flag is on for. Reverted keeps a minimum width so it is never lost.
+const bar = (f, cls="") => {
+  const s = seg(f);
+  return `<span class="bar ${cls}" role="img" aria-label="${s.map(([k,n]) => fmt(n)+" "+WORDS[k]).join(", ") || "On no devices"}">${
+    s.map(([k,n]) => `<i class="s-${k}" style="flex:${n} 0 ${k==="reverted"?"3px":"0"}" title="${WORDS[k]}: ${fmt(n)}"></i>`).join("")}</span>`;
+};
+const legend = f => `<ul class="legend">${["confirmed","trial","waiting","reverted"].map(k =>
+  `<li><i class="s-${k}"></i><span>${WORDS[k]}</span><b data-live="${k}">${fmt(f[k])}</b></li>`).join("")}</ul>`;
+// How many devices a change reaches, shown before it is made.
+const reachOfPct = (f, pct) => Math.round(Math.abs(pct - f.pct) / 100 * FLEET);
+function applyPct(f, pct) {
+  const groupOn = Object.entries(f.groups).filter(([,v]) => v === "on").reduce((a,[k]) => a + GROUPS[k], 0);
+  const next = Math.min(FLEET, Math.round(pct/100*FLEET) + (pct === 100 ? 0 : groupOn));
+  const added = next - f.on;
+  f.pct = pct; f.on = next; f.killed = false;
+  if (added > 0) f.waiting += added;
+  else { let cut = -added; for (const k of ["waiting","trial","confirmed"]) { const c = Math.min(cut, f[k]); f[k] -= c; cut -= c; } }
+  f.changed = "just now";
+  LOG.unshift(["You", `set ${f.key} to ${pct}% of all devices`, "just now"]);
+}
+function applyKill(f) {
+  f.killed = !f.killed;
+  if (f.killed) { f.on = 0; f.confirmed = f.trial = f.waiting = 0; }
+  else applyPct(f, f.pct);
+  f.changed = "just now";
+  LOG.unshift(["You", `${f.killed ? "killed" : "lifted the kill on"} ${f.key}`, "just now"]);
+}
+// Devices checking in, simulated, so the pages show what live status would feel like.
+function live(update) {
+  setInterval(() => {
+    for (const f of FLAGS) {
+      const a = Math.min(f.waiting, Math.ceil(f.waiting * .02)); f.waiting -= a; f.trial += a;
+      const b = Math.min(f.trial, Math.ceil(f.trial * .015)); f.trial -= b; f.confirmed += b;
+    }
+    update();
+  }, 2500);
+}
+function fit(el, inline) { // full window when opened in a browser, a fixed frame inline
+  const set = () => el.style.height = (innerWidth > 960 ? innerHeight - 16 : inline) + "px";
+  addEventListener("resize", set); set();
+}
+
+let open = null, q = "", only = "All", tab = "Overview", draft = 0;
+const $ = id => document.getElementById(id);
+function nav() {
+  const names = open ? ["Overview","Targeting","Activity","Settings"] : ["Flags","Devices","Groups","Change log","Settings"];
+  $("nav").innerHTML = (open?`<button data-back>All flags</button>`:"") + names.map(n=>`<button class="${(open?tab:"Flags")===n?"on":""}" data-tab="${n}">${n}</button>`).join("");
+}
+const st = f => `<span class="st ${status(f).split(" ")[0]}">${status(f)}</span>`;
+function rows() {
+  const list = FLAGS.filter(f => (only==="All"||status(f)===only) && (f.key+" "+f.name+" "+f.owner).toLowerCase().includes(q.toLowerCase()));
+  $("rows").innerHTML = list.map(f=>`<button class="row" data-open="${f.key}"><span><b class="key">${f.key}</b><small>${f.desc}</small></span>${st(f)}
+    <span>${bar(f)}<small style="margin-top:6px">${targets(f)}</small></span><span class="dim">${f.changed}</span></button>`).join("") || `<p class="line dim">No flag matches. Try the flag's key or its owner.</p>`;
+}
+function list() {
+  $("wrap").innerHTML = `<div class="head"><h1 class="grow">Flags</h1><button class="btn go">Create flag</button></div>
+   <div class="filters"><input id="q" placeholder="Search by name, key or owner" value="${q}" aria-label="Search flags"><select id="only" aria-label="Status">${["All","Rolling out","On","Off","Killed"].map(s=>`<option ${s===only?"selected":""}>${s}</option>`).join("")}</select></div>
+   <div class="card" id="rows"></div>`;
+  rows();
+  $("q").oninput = e => { q = e.target.value; rows(); }; $("only").onchange = e => { only = e.target.value; rows(); };
+}
+function detail() {
+  const f = flag(open);
+  const activity = `<h2>Activity</h2><div class="card">${LOG.filter(l=>l[1].includes(f.key)).map(l=>`<div class="line"><span class="grow"><b style="font-weight:500">${l[0]}</b> <span class="dim">${l[1]}</span></span><span class="dim">${l[2]}</span></div>`).join("") || '<p class="line dim">No changes yet.</p>'}</div>`;
+  const overview = `<div class="card"><div class="summary">
+     <div><small>Status</small>${st(f)}</div><div><small>On for</small>${fmt(f.on)} devices</div><div><small>Targets</small>${targets(f)}</div><div><small>Owner</small>${f.owner}</div></div>
+     <div class="health" id="health">${bar(f,"big")}${legend(f)}</div></div>
+     ${Object.keys(f.reasons).length?`<h2>Reverted devices</h2><div class="card">${Object.entries(f.reasons).map(([r,n])=>`<div class="line"><span class="grow">${r}</span><span class="dim">${fmt(n)} devices</span><button class="btn">View</button></div>`).join("")}<div class="foot"><span>Retrying turns the flag on again for these devices.</span><button class="btn">Retry all</button></div></div>`:""}`;
+  const targeting = `<h2 style="margin-top:0">Rollout to all devices</h2><div class="card"><div class="slider"><input type="range" id="range" min="0" max="100" value="${draft}" aria-label="Percentage"><output id="out">${draft}%</output></div>
+     <div class="foot"><span id="hint"></span><button class="btn go" id="save">Save</button></div></div>
+     <h2>Groups and devices</h2><div class="card">${Object.entries(f.groups).map(([g,v])=>`<div class="line"><span class="grow mono">${g}</span><span class="dim">${fmt(GROUPS[g])} devices</span><span class="badge ${v}">${v}</span></div>`).join("") || '<p class="line dim">No group or device has its own setting.</p>'}<div class="foot"><span>A group or device setting wins over the percentage.</span><button class="btn">Add target</button></div></div>`;
+  const settings = `<h2 style="margin-top:0">Limits</h2><div class="card"><div class="line"><span class="grow">Firmware</span><span class="mono">${f.fw}</span></div><div class="line"><span class="grow">Hardware</span><span class="mono">${f.hw}</span></div><div class="line"><span class="grow">Takes effect</span><span>${f.type==="Live"?"At once":"At restart"}</span></div><div class="line"><span class="grow">Lifecycle</span><span>${f.life}</span></div></div>
+     <h2>Delete flag</h2><div class="card danger"><div class="line"><span class="grow dim">Removes the flag, its settings and its limits.</span><button class="btn bad">Delete</button></div></div>`;
+  $("wrap").innerHTML = `<div class="head"><div class="grow"><h1 class="key" style="font-size:24px">${f.key}</h1><p>${f.desc}.</p></div><button class="btn bad" data-kill>${f.killed?"Lift kill":"Kill flag"}</button></div>
+    ${{Overview:overview+activity, Targeting:targeting, Activity:activity, Settings:settings}[tab]}`;
+  if (tab === "Targeting") {
+    const hint = () => { $("out").textContent = draft+"%"; $("hint").textContent = draft===f.pct ? "Drag to change the rollout." : `${draft>f.pct?"Adds":"Removes"} about ${fmt(reachOfPct(f,draft))} devices.`; $("save").disabled = draft===f.pct; $("save").style.opacity = draft===f.pct?.4:1; };
+    $("range").oninput = e => { draft = +e.target.value; hint(); };
+    $("save").onclick = () => ask(`Roll out to ${draft}%`, `${draft>f.pct?"Adds":"Removes"} about ${fmt(reachOfPct(f,draft))} devices. Each gets the change at its next check-in.`, "Confirm rollout", ()=>applyPct(f,draft));
+    hint();
+  }
+}
+const render = () => { nav(); open ? detail() : list(); };
+const close = () => $("veil").className = "veil";
+function ask(title, text, label, go) {
+  $("veil").className = "veil open";
+  $("veil").innerHTML = `<div class="modal" role="dialog"><div class="msg"><h3>${title}</h3><p>${text}</p></div><div class="foot"><button class="btn" data-close>Cancel</button><button class="btn go" id="go">${label}</button></div></div>`;
+  $("go").onclick = () => { go(); close(); render(); }; $("go").focus();
+}
+$("app").onclick = e => {
+  const t = e.target.closest("button"); if (!t) return;
+  if (t.dataset.open) { open = t.dataset.open; tab = "Overview"; draft = flag(open).pct; render(); $("scroll").scrollTop = 0; }
+  else if ("back" in t.dataset) { open = null; render(); }
+  else if (t.dataset.tab && open) { tab = t.dataset.tab; draft = flag(open).pct; render(); }
+  else if ("close" in t.dataset) close();
+  else if ("kill" in t.dataset) { const f = flag(open); ask(f.killed?"Lift the kill":`Kill ${f.key}`, f.killed?`Its settings apply again.`:`Off on every device, whatever its settings say. Reaches ${fmt(FLEET)} devices at their next check-in.`, f.killed?"Lift kill":"Kill flag", ()=>applyKill(f)); }
+};
+addEventListener("keydown", e => { if (e.key==="Escape") close(); });
+if (flag(location.hash.slice(1))) { open = location.hash.slice(1); draft = flag(open).pct; }
+fit($("app"), 640); render();
+live(() => { if (!open || tab!=="Overview") return; $("health").innerHTML = bar(flag(open),"big") + legend(flag(open)); });
+</script></body></html>

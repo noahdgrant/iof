@@ -61,7 +61,7 @@ The server verifies in its own process with the [`minisign-verify`](https://gith
 
 The trusted publishers are rows of a table, each with a name the install admin chooses and the key. The server tries the signature against the key whose key ID matches. `iof` names IoF's own key, which is built into the server and can be neither removed nor replaced; a new one comes with a new release.
 
-Adding a publisher takes the name, the key and the fingerprint, and is refused when the fingerprint is not the key's. `iof publisher add <name> <key>` with no `--fingerprint` prints the fingerprint, changes nothing and exits non-zero; run again with it, it adds the key. The web UI's confirmation page shows the fingerprint, and a `[[publishers]]` entry of the configuration file carries `name`, `key` and `fingerprint`. The publisher is where a person checks the fingerprint.
+Adding a publisher takes the name, the key and the fingerprint, and is refused when the fingerprint is not the key's. `iof publisher add <name> <key>` with no `--fingerprint` prints the fingerprint, changes nothing and exits non-zero; run again with it, it adds the key. The web UI's confirmation shows the fingerprint, and a `[[publishers]]` entry of the configuration file carries `name`, `key` and `fingerprint`. The publisher is where a person checks the fingerprint.
 
 A removal outlasts the configuration file. The database remembers a removed key, and a `[[publishers]]` entry that still carries it, under any name, is skipped with a message on stderr naming the entry. Only an install admin adding the key through the API, `iof` or the web UI trusts it again.
 

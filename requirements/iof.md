@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Related | [Roadmap](../research/2026-11-18-iot-feature-flags-roadmap.md); research [1] [2] |
 
-Approved by Noah Grant from the interviews of 2026-12-01 and 2026-12-04 and the decisions of 2026-12-07 to 2026-12-09.
+Approved by Noah Grant from the interviews of 2026-12-01 and 2026-12-04 the decisions of 2026-12-07 to 2026-12-09, and those of 2026-12-12.
 
 ## Summary
 
@@ -241,7 +241,7 @@ Everything in this scope is a Must (Noah Grant, 2026-12-01). Automatic health ga
 | IOF-178 | IoF keeps teams, whose members are people and keys. A caller with the permission to manage teams makes, renames and deletes them and sets their members. Every member of an owner team counts as an owner. A team can't be deleted while it is a flag's only owner. The change log records the person or key who acted, not the team. | S5, S6. Noah Grant, 2026-12-07 | API tests of each team action, of a change by a member of an owner team, and of deleting a team that owns a flag |
 | IOF-179 | A team can be linked to an identity-provider group. Linked people join or leave the team at each sign-in, and others can still be added by hand. | S5. Noah Grant, 2026-12-07 | Sign in with and without the linked group |
 | IOF-59 | An operator can perform every operator action in this doc through a web UI. | S1, S4. Noah Grant, 2026-12-04 | Web UI tests cover each action |
-| IOF-166 | `iof-server` renders the web UI in Rust, with little or no JavaScript and no Node build. | S9. Noah Grant, 2026-12-04 | Code review, and the server builds with no Node installed |
+| IOF-166 | The web UI is an application that runs in the browser, built with IoF and served by `iof-server`. Running IoF needs no Node.js, and the web UI loads nothing from any other host. | S9. Noah Grant, 2026-12-04; a single-page application in place of pages the server renders, Noah Grant, 2026-12-12 | The server image and release binaries run with no Node.js installed; browser tests of every page fail on a request to any host but the server and the sign-in provider |
 
 ### Distribution
 
@@ -356,6 +356,16 @@ Everything in this scope is a Must (Noah Grant, 2026-12-01). Automatic health ga
 | ID | Requirement | Why / source | Verified by |
 |---|---|---|---|
 | IOF-230 | Every operator action that the features from percentage rollout to the MCP server add can be done in the web UI, as IOF-59 requires, including installing, turning on and off, configuring and watching plugins. | S1, S4, S11. Noah Grant, 2026-12-08 | Web UI tests cover each action |
+
+### A faster web UI
+
+| ID | Requirement | Why / source | Verified by |
+|---|---|---|---|
+| IOF-318 | An operator can search, filter and sort the flags, devices, groups, people, keys and change log, and read each a page at a time, through the API, the `iof` tool and the web UI. The web UI loads only the page it shows, however large the fleet. A caller that asks for no page gets the whole list. | S4, S6, S12. Noah Grant, 2026-12-12. A list that loads whole stops working as a fleet grows | API, CLI and web UI tests search, filter, sort and page each list; with a fleet from the load harness (IOF-248), a page of the web UI asks for no more than one page of a list |
+| IOF-319 | For each flag, the web UI and the API show how many devices it is on for, how many report it on trial, confirmed and reverted, why they reverted it, and how many it is on for that have not yet reported it. The web UI keeps what it shows up to date without the person reloading. | S3, S4. Noah Grant, 2026-12-12 | Tests with devices in each state read each count; a device's report changes an open page |
+| IOF-320 | The API can say how many devices a change to a flag reaches, without making it, and the web UI shows that before a person confirms the change. | S1, S2. Noah Grant, 2026-12-12 | API tests of each change to a flag, which leave the flag and the change log as they were; web UI tests read the count before confirming |
+| IOF-321 | A person can reach every page of the web UI and make every change with the keyboard alone, and can find any flag, device, group or page by typing part of its name. | S1, S2. Noah Grant, 2026-12-12 | Web UI tests drive each change and the search with no pointer |
+| IOF-322 | The web UI meets WCAG 2.2 level AA in its light and dark themes. | S1. Noah Grant, 2026-12-12 | Automated accessibility checks of every page in both themes, and a person's review of what they can't check |
 
 ### Scale
 
