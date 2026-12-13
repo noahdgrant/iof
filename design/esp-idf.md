@@ -36,7 +36,7 @@ IOF-61 asks that the agent run under ESP-IDF on any ESP32, with its tests passin
 
 - **A run on a real ESP32 board.** The board is not chosen. That run is a Should, waits for Noah Grant to find a board and blocks nothing else. It reuses the test app of this design.
 - **A `git` dependency of the component manager.** It copies one folder, and in the repository the component builds sources from elsewhere. A firmware uses the registry package or a checkout.
-- **A transport of its own.** The FreeRTOS transport carries any link; the MQTT, BLE and LwM2M transports on ESP-IDF are other units.
+- **A transport of its own.** The FreeRTOS transport carries any link; the MQTT and BLE transports on ESP-IDF are in the [transports design](transports.md), and there is no LwM2M one (IOF-336).
 - **Read marks in flash** (`IOF_READ_MARKS_IN_FLASH`). RTC memory keeps its contents through every reset but a power-on, so the mode for chips that clear memory is not offered.
 - **ESP-IDF's other storage.** A raw partition would need a record log of IoF's own, which NVS already is.
 

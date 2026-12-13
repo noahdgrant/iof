@@ -3,17 +3,17 @@
 | | |
 |---|---|
 | Kind | Standalone |
-| Scope | The MVP, and the transports, platforms, Rust support, operator access, distribution, rollout, projects, extension points, fleet scale and plugin sources that follow it |
+| Scope | The MVP, and the transports, ready-made ones included, platforms, Rust support, operator access, distribution, rollout, projects, extension points, fleet scale and plugin sources that follow it |
 | Key | IOF |
 | Owner | Noah Grant |
 | Google Doc | None yet |
 | Related | [Roadmap](../research/2026-11-18-iot-feature-flags-roadmap.md); research [1] [2] |
 
-Approved by Noah Grant from the interviews of 2026-12-01 and 2026-12-04 the decisions of 2026-12-07 to 2026-12-09, and those of 2026-12-12.
+Approved by Noah Grant from the interviews of 2026-12-01 and 2026-12-04 the decisions of 2026-12-07 to 2026-12-09, and those of 2026-12-12 and 2026-12-13.
 
 ## Summary
 
-IoF (Internet of Flags) lets an operator turn new firmware behaviour on and off on IoT devices, through the device server the fleet already uses. The MVP is targeting, signed flag sets, confirm-or-revert on the device, a kill switch, a change log, an API, a CLI and a Zephyr agent with an LwM2M transport, self-hosted under Apache-2.0. After it come MQTT, BLE, cloud device services and a protocol of the consumer's own; agents for FreeRTOS, ThreadX, bare metal, ESP-IDF, Linux and NuttX on the same C core; Rust bindings to that core and a Rust client for the API; roles, single sign-on and a web UI for operators; agent skills and a Maven Central release for the people who build with IoF; percentage rollout; projects, so one install serves independent products; ways to extend IoF: sandboxed plugins (rollout schedules among them), webhooks, decision hooks, custom fields and an MCP server; plugin sources: plugins installed from a URL, a repository's release or an index, each signed by a publisher the install admin trusts; and what a large fleet needs to run IoF in production: a server that runs as several copies on PostgreSQL, measured performance, compact flag sets, richer targeting, flag lifecycle and freezing, bulk import, proof on poor links, a stable protocol and published costs on every platform. Some requirements replace earlier ones, whose rows stay: IOF-188 replaces IOF-119, IOF-233 replaces IOF-68, IOF-241 replaces IOF-201, IOF-291 replaces IOF-23, IOF-288 replaces IOF-100, and IOF-301 replaces IOF-120.
+IoF (Internet of Flags) lets an operator turn new firmware behaviour on and off on IoT devices, through the device server the fleet already uses. The MVP is targeting, signed flag sets, confirm-or-revert on the device, a kill switch, a change log, an API, a CLI and a Zephyr agent with an LwM2M transport, self-hosted under Apache-2.0. After it come MQTT, BLE, cloud device services and a protocol of the consumer's own; ready-made transports for the cases most adopters have; agents for FreeRTOS, ThreadX, bare metal, ESP-IDF, Linux and NuttX on the same C core; Rust bindings to that core and a Rust client for the API; roles, single sign-on and a web UI for operators; agent skills and a Maven Central release for the people who build with IoF; percentage rollout; projects, so one install serves independent products; ways to extend IoF: sandboxed plugins (rollout schedules among them), webhooks, decision hooks, custom fields and an MCP server; plugin sources: plugins installed from a URL, a repository's release or an index, each signed by a publisher the install admin trusts; and what a large fleet needs to run IoF in production: a server that runs as several copies on PostgreSQL, measured performance, compact flag sets, richer targeting, flag lifecycle and freezing, bulk import, proof on poor links, a stable protocol and published costs on every platform. Some requirements replace earlier ones, whose rows stay: IOF-188 replaces IOF-119, IOF-233 replaces IOF-68, IOF-241 replaces IOF-201, IOF-291 replaces IOF-23, IOF-288 replaces IOF-100, and IOF-301 replaces IOF-120.
 
 IoF stays feature flags for firmware (Noah Grant, 2026-12-09). Flags for backend services and web apps, flag variants, a flag that never goes on trial and never reverts, and an inverted flag whose on means "disable" are out (IOF-296 to IOF-298).
 
@@ -55,6 +55,7 @@ Everything in this scope is a Must (Noah Grant, 2026-12-01). Automatic health ga
 13. S13. As a firmware developer, I want to know what IoF costs on my platform and to see which flags should leave my firmware, so that the flags I ship don't pile up.
 14. S14. As an operator moving from another flag tool, I want to bring my flags, groups and settings with me, so that I don't recreate them by hand or roll every flag out again.
 15. S15. As an install admin, I want to find a plugin and install it from where it is published, knowing who made it, so that I don't download files by hand or run one that somebody else altered.
+16. S16. As a firmware developer, I want the transport my product uses to come with IoF, so that I don't write one before my first flag reaches a device.
 
 ## Must have
 
@@ -194,6 +195,25 @@ Everything in this scope is a Must (Noah Grant, 2026-12-01). Automatic health ga
 | IOF-144 | A device reaches IoF over BLE through a phone. | S8. Noah Grant, 2026-12-04 | End-to-end test as for IOF-142, through the phone |
 | IOF-145 | IoF includes a guide to carrying flag sets and reports over a protocol of the consumer's own. | S7, S8. Noah Grant, 2026-12-04 | The worked example of IOF-146 follows the guide |
 | IOF-146 | IoF includes a worked example of a protocol of the consumer's own over a serial link, with its agent transport and its connector. | S7, S8. Noah Grant, 2026-12-04 | The example's connector passes the connector tests, and an agent on the serial link applies a flag set and reports it |
+
+### Ready-made transports
+
+A "ready-made" transport is one a firmware developer wires to their client or port and does not write.
+
+| ID | Requirement | Why / source | Verified by |
+|---|---|---|---|
+| IOF-323 | Each ready-made transport of IOF-324 to IOF-332 ships in its platform's port, not only in a sample, and works with IoF's connector for its protocol with no change to the connector, the server or what the agent core does. It sets no default for a value that depends on the product, MQTT topic names included. | S8, S16. Noah Grant, 2026-12-13: the common cases are already done for an adopter | Each transport's tests run against its connector where that can run; a build test with a setting left unset; code review |
+| IOF-324 | On ESP-IDF, the agent includes an MQTT transport that uses the application's esp-mqtt client. | S16. Noah Grant, 2026-12-13 | End-to-end test on QEMU: a flag change reaches the device through a broker and the MQTT connector, and its report returns |
+| IOF-325 | On FreeRTOS, the agent includes an MQTT transport that takes the application's MQTT client, whatever library it is, through functions the firmware supplies. | S16. Noah Grant, 2026-12-13 | End-to-end test on FreeRTOS's POSIX port, as for IOF-324 |
+| IOF-326 | On ThreadX, the agent includes an MQTT transport that takes the application's MQTT client as IOF-325 says. | S16. Noah Grant, 2026-12-13 | End-to-end test on ThreadX's Linux port, as for IOF-324 |
+| IOF-327 | On bare metal, the agent includes an MQTT transport that takes the application's MQTT client as IOF-325 says. | S16. Noah Grant, 2026-12-13 | End-to-end test of a main loop on Linux, as for IOF-324 |
+| IOF-328 | Rust firmware on Embassy has an MQTT transport that takes the application's MQTT client through calls the firmware makes. | S16. Noah Grant, 2026-12-13 | End-to-end test on a computer, as for IOF-324, and a sample that builds for a board |
+| IOF-329 | On ESP-IDF, the agent includes a BLE transport on NimBLE, through which a device reaches IoF by any gateway of IOF-142 to IOF-144. | S16. Noah Grant, 2026-12-13 | Tests of the transport with no radio, a sample that builds, and a board run through a gateway by a person |
+| IOF-330 | Rust firmware on Embassy has a BLE transport on TrouBLE that does the same, with any radio controller TrouBLE takes. | S16. Noah Grant, 2026-12-13 | As for IOF-329 |
+| IOF-331 | On Linux and NuttX, the agent includes a serial transport on a port the firmware has opened. | S16. Noah Grant, 2026-12-13 | End-to-end test with the serial connector on Linux and NuttX's simulator |
+| IOF-332 | On ThreadX, the agent includes a serial transport on a UART the firmware drives. | S16. Noah Grant, 2026-12-13 | End-to-end test with the serial connector on ThreadX's Linux port |
+| IOF-333 | No ready-made transport needs an MQTT client or a BLE stack that is not open source, under a licence an Apache-2.0 project can ship against. The radio controller a chip's maker supplies is outside this. | S9, S16. Noah Grant, 2026-12-13 | Code review of each dependency's licence, and the licence each transport's design names |
+| IOF-334 | Each ready-made transport is tested in CI with no board, has a sample that uses it, and is named in its platform's guide and the `iof-firmware` skill. No document claims a board run that was not made. | S16. Noah Grant, 2026-12-13 | CI runs the tests and builds the samples; review of the guides and the skill |
 
 ### Platforms
 
@@ -542,6 +562,8 @@ None, for the same reason.
 | IOF-316 | Forges other than GitHub | Planned later, each as work of its own, behind the interface of IOF-303 (Noah Grant, 2026-12-09) |
 | IOF-317 | Updating plugins with nobody asking | A plugin changes what a server that signs flag sets runs, so an install admin decides each time (IOF-305) |
 | IOF-195 | Environments inside a project | S10. A staging fleet is a group (Noah Grant, 2026-12-08) |
+| IOF-335 | A ready-made BLE transport for Linux, NuttX, FreeRTOS, ThreadX or bare metal | Planned later. Fewer adopters need them, and the BLE framing they would build on is shared (Noah Grant, 2026-12-13) |
+| IOF-336 | A ready-made LwM2M transport on any platform but Zephyr | Planned later. No maintained open-source LwM2M client was found to build on (IOF-333). A client in Rust is a separate project (Noah Grant, 2026-12-13) |
 
 ## Open questions
 

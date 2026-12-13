@@ -36,7 +36,7 @@ The agent core needs the platform interface of the [agent design](agent.md) and 
 
 - **A worked example on the STM32L476** (IOF-150): it fills in the struct with ST's HAL, in `agent/ports/freertos/examples/stm32l476`. Its record store is a log whose recovery is tested on the host with a RAM flash, apart from the board.
 - **Vendor drivers** (IOF-169): the developer's own code fills the struct.
-- **LwM2M, MQTT and serial transports on these layers:** the message transports below carry any of them.
+- **Transports of each protocol on these layers:** the message transports below carry any of them, and the MQTT and ThreadX serial ones are in the [transports design](transports.md).
 
 ## Constraints
 
