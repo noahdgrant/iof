@@ -74,7 +74,7 @@ flowchart TD
 | A C transport | its port in `agent/ports` | The shared part, the port and the client or stack of the table below |
 | A Rust transport | `agent/rust` | The bindings, the shared part and, for BLE, TrouBLE |
 
-The shared parts are not in `agent/core/sources.cmake`: a firmware builds one only beside a transport that uses it, as with the serial framing.
+The shared parts are not in `agent/core/sources.cmake`: a firmware builds one only beside a transport that uses it, as with the serial framing. Unlike that framing, the MQTT rules and the BLE framing call the core. Nothing in the core calls them.
 
 ## Design
 
@@ -145,6 +145,8 @@ The samples use the port's transport and keep no link of their own.
 **Every transport on every platform.** A full table is easy to explain. It lost because each cell is code, a sample and CI to keep, IoF has no users yet, and no open-source LwM2M client is there to build on.
 
 **Adapt each popular client by name, such as coreMQTT and NetX Duo.** Less wiring for the developer. It lost because a firmware on these kernels may run any client, and the wiring is a publish function and two calls. ESP-IDF is named because nearly every firmware on it uses the client it comes with.
+
+**The shared parts in a folder of their own that depends on the core.** `agent/core` would keep to flag behaviour. It lost because every build already finds code in `agent/core`, and a second folder is a second path for each.
 
 **A LwM2M adapter for Anjay.** It serves firmware that already runs Anjay. It lost because IoF's samples and CI would depend on a licence that stops covering them when IoF is used commercially.
 
