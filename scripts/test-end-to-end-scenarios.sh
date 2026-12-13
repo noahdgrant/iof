@@ -45,16 +45,16 @@ unknown="scripts/checks/end-to-end/run: no scenario 'zigbee'; IOF_E2E_SCENARIO i
 expect zigbee 2 "$unknown"
 
 # CI runs each scenario in a shard of its own, and no other.
-shards="$(sed -n 's/^        scenario: \[\(.*\)\]$/\1/p' .github/workflows/check.yml)"
+shards="$(sed -n 's/^        scenario: \[\(.*\)\]$/\1/p' .github/workflows/check-end-to-end.yml)"
 [ "$shards" = "lwm2m-1.0, lwm2m-1.1, ble, serial, mqtt" ] ||
-  fail "the shards in .github/workflows/check.yml are '$shards', not the scenarios"
+  fail "the shards in .github/workflows/check-end-to-end.yml are '$shards', not the scenarios"
 
 # Change requests only read the caches, so that they cannot push main's out of the
 # repository's cache: each step of the shards that saves one runs on a push alone, and none
 # uses actions/cache itself, which saves by itself. saves prints each saving step's name and
 # its condition.
 job="$(awk '$0 == "  end-to-end:" { on = 1; next } on && /^  [^ #]/ { exit } on' \
-  .github/workflows/check.yml)"
+  .github/workflows/check-end-to-end.yml)"
 saves="$(awk '
   function step() { if (saving) print name ": " condition; name = condition = ""; saving = 0 }
   /^      - / { step() }
@@ -75,7 +75,7 @@ unguarded+="$(grep -F '||' <<<"$saves" || true)"
 # the same path, so no workspace or build made by another image may be restored. Both keys,
 # and every restore key that starts as the builds' key does, name it.
 for line in 'key: zephyr-ws-' 'echo "tools=e2e-build-'; do
-  grep -F "$line" .github/workflows/check.yml | grep -qF '${{ matrix.image }}' ||
-    fail "the cache key at '$line' in .github/workflows/check.yml does not name the image"
+  grep -F "$line" .github/workflows/check-end-to-end.yml | grep -qF '${{ matrix.image }}' ||
+    fail "the cache key at '$line' in .github/workflows/check-end-to-end.yml does not name the image"
 done
 echo "test-end-to-end-scenarios: passed"

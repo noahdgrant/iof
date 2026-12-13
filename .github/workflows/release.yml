@@ -115,7 +115,7 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
           skip-github-release: true
 
-  # The same check as the Earlier connectors job in check.yml, on the tagged tree.
+  # The same check as the Earlier connectors job of the checks, on the tagged tree.
   earlier-connectors:
     name: Earlier connectors
     needs: release-please
@@ -239,7 +239,7 @@ jobs:
             "$image:$version-amd64" "$image:$version-arm64"
 
   # The agent's costs, a job for each toolchain (scripts/footprint.sh). The Zephyr job's
-  # image in check.yml has the Zephyr SDK, its Arm compiler and its QEMU, which measure
+  # image in check-zephyr.yml has the Zephyr SDK, its Arm compiler and its QEMU, which measure
   # Zephyr and the chip struct's layers.
   footprint-zephyr:
     name: Footprint (Zephyr and chips)
@@ -286,7 +286,7 @@ jobs:
       # cargo, pip and rustup try a download again as scripts/network-retries.env says.
       - name: Retry downloads
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
-      # NuttX's compiler, as in the NuttX sample job in check.yml.
+      # NuttX's compiler, as in the NuttX sample job in check-nuttx-sample.yml.
       - name: Cache the Arm GNU Toolchain
         uses: actions/cache@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
         with:
@@ -303,7 +303,7 @@ jobs:
           done >"$RUNNER_TEMP/rows.tsv"
           { echo 'rows<<END_OF_ROWS'; cat "$RUNNER_TEMP/rows.tsv"; echo END_OF_ROWS; } >>"$GITHUB_OUTPUT"
 
-  # The ESP-IDF job's image in check.yml, with the libraries its QEMU needs.
+  # The ESP-IDF job's image in check-esp-idf.yml, with the libraries its QEMU needs.
   footprint-esp-idf:
     name: Footprint (ESP-IDF)
     needs: [release-please, release]
@@ -425,7 +425,7 @@ jobs:
     if: needs.release-please.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    # The ESP-IDF job's image in check.yml, whose compote that job packs with.
+    # The ESP-IDF job's image in check-esp-idf.yml, whose compote that job packs with.
     container:
       image: espressif/idf@sha256:4317595a911886e04cbc6d731315d5fc2918e510b6733fc7d03381ab2d270082
       options: --entrypoint /bin/bash

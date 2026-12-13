@@ -1,4 +1,5 @@
 # The firmware builds the core, with its serial framing, the POSIX layer and the board glue.
+^\.github/workflows/check-nuttx-sample\.yml$
 ^agent/core/
 ^agent/download\.cmake$
 ^agent/ports/(nuttx|posix)/

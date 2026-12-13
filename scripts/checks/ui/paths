@@ -1,4 +1,5 @@
 # The web UI's pages, and the browser tests of them with their configuration.
+^\.github/workflows/check-ui\.yml$
 ^docs/assets/(logo-light|logo-dark)\.svg$
 ^docs/assets/favicon\.ico$
 ^server/iof-server/src/ui(\.rs$|/)

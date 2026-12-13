@@ -3,7 +3,7 @@
 # Cortex-M board. They need a Zephyr workspace: ZEPHYR_BASE's, or else the one
 # scripts/zephyr-workspace.sh makes when given no folder (use_zephyr_workspace in
 # scripts/checks/lib.sh). CI checks them in its own job, the Zephyr job in
-# .github/workflows/check.yml. Anywhere else in CI, a missing workspace fails.
+# .github/workflows/check-zephyr.yml. Anywhere else in CI, a missing workspace fails.
 set -euo pipefail
 # shellcheck source=scripts/checks/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"

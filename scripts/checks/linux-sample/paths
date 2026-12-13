@@ -5,6 +5,7 @@
 # the server, postgres, ui and image parts build and start the server with it.
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 !^server/iof-server/src/ui(\.rs$|/.*\.rs$)
+^\.github/workflows/check-linux-sample\.yml$
 ^agent/(CMakeLists\.txt|(download|zcbor)\.cmake)$
 ^agent/(core|ports/posix)/
 ^agent/ports/([^/]+|esp-idf/test)/CMakeLists\.txt$

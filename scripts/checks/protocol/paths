@@ -1,3 +1,4 @@
+^\.github/workflows/check-agent-core\.yml$
 ^protocol/
 ^scripts/(test-)?check-schema\.sh$
 ^scripts/requirements\.txt$

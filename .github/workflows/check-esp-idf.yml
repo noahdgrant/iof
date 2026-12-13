@@ -1,0 +1,60 @@
+name: ESP-IDF
+
+# The ESP-IDF layer, built as a component into a test app, and the ESP-IDF sample, each run
+# on QEMU for the ESP32 (the esp-idf and esp-idf-sample parts of scripts/check.sh).
+# Espressif's image v5.4.2, by digest.
+#
+# check.yml calls it when a part it runs has changed, with the changed parts.
+
+on:
+  workflow_call:
+    inputs:
+      parts:
+        description: Every part to run, separated by spaces
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Every run step stops at the first failing command, in a pipe too (bash -eo pipefail).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  esp-idf:
+    name: ESP-IDF
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    container:
+      image: espressif/idf@sha256:4317595a911886e04cbc6d731315d5fc2918e510b6733fc7d03381ab2d270082
+      options: --entrypoint /bin/bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The libraries Espressif's QEMU needs, which the image does not carry.
+      - name: Install QEMU's libraries
+        timeout-minutes: 12
+        run: scripts/apt-install.sh libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+      - name: Check the ESP-IDF layer
+        if: contains(format(' {0} ', inputs.parts), ' esp-idf ')
+        run: |
+          export IDF_PATH=/opt/esp/idf
+          scripts/check.sh esp-idf
+      # The sample runs against iof-server, built here: rustup 1.28.2, checked against its
+      # checksum and downloaded again after a failure that can pass (scripts/fetch-pinned.py),
+      # installs the toolchain server/rust-toolchain.toml pins.
+      - name: Install rustup
+        if: contains(format(' {0} ', inputs.parts), ' esp-idf-sample ')
+        run: |
+          scripts/fetch-pinned.py https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init \
+            20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c "$RUNNER_TEMP/rustup-init"
+          chmod +x "$RUNNER_TEMP/rustup-init"
+          "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
+      - name: Check the ESP-IDF sample
+        if: contains(format(' {0} ', inputs.parts), ' esp-idf-sample ')
+        run: |
+          export IDF_PATH=/opt/esp/idf
+          scripts/check.sh esp-idf-sample

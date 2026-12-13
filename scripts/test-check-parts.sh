@@ -36,11 +36,12 @@ commit() { git add -A && git -c user.name=t -c user.email=t@t commit -q -m "$1";
 commit base
 
 # declare_part <name> <order>: the directory a new part is added with, and nothing else.
-# Its patterns read the server too, and the last line has no newline.
+# Its patterns list its job's workflow and read the server too, and the last line has no
+# newline.
 declare_part() {
   mkdir "scripts/checks/$1"
   echo "echo the $1 part ran" >"scripts/checks/$1/run"
-  printf '# What it reads.\n^%s/\n^server/' "$1" >"scripts/checks/$1/paths"
+  printf '# What it reads.\n^\\.github/workflows/check-docs\\.yml$\n^%s/\n^server/' "$1" >"scripts/checks/$1/paths"
   echo "A part added by a test" >"scripts/checks/$1/description"
   echo "$2" >"scripts/checks/$1/order"
   echo "Run it: scripts/check.sh $1" >"scripts/checks/$1/how-to-run.md"

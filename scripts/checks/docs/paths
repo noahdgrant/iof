@@ -20,6 +20,7 @@
 ^Dockerfile$
 ^LICENSE$
 ^NOTICE$
+^\.github/workflows/check-docs\.yml$
 ^\.github/workflows/site\.yml$
 ^\.gitignore$
 ^\.nightshift/check$

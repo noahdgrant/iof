@@ -3,6 +3,7 @@
 ^LICENSE$
 ^NOTICE$
 ^\.dockerignore$
+^\.github/workflows/check-image\.yml$
 ^docs/(install|connector)\.md$
 ^docs/assets/(logo-light|logo-dark)\.svg$
 ^docs/assets/favicon\.ico$
