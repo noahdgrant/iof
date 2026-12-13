@@ -76,7 +76,7 @@ flowchart TD
 
 Dependencies point only towards the core. CI builds the core with no Zephyr on the machine, and fails on a Zephyr include, `CONFIG_` option or kernel call in `agent/core`.
 
-Code that connects the core to the outside world is in one place, `agent/ports`, beside the ports to other platforms. `agent/` holds the core, the ports, the Rust bindings and the build files; the fuzz tests are in `tests/fuzz`, and nothing that reads as a second samples folder. The Zephyr module definition, `zephyr/module.yml` at the top of the repository, names `agent/ports/zephyr`, so an application that takes IoF through its `west.yml` builds unchanged. The serial transport is an example transport to copy, not a supported one. Each of its transports is in the port of the platform it runs on, as the Zephyr package's LwM2M transport is, and its framing, which needs no platform, is in the core.
+Code that connects the core to the outside world is in one place, `agent/ports`, beside the ports to other platforms. `agent/` holds the core, the ports, the Rust bindings and the build files; the fuzz tests are in `tests/fuzz`, and nothing that reads as a second samples folder. The Zephyr module definition, `zephyr/module.yml` at the top of the repository, names `agent/ports/zephyr`, so an application that takes IoF through its `west.yml` builds unchanged. The serial transports that ship in a port are supported ones (IOF-323, [transports design](transports.md)), and the custom protocol guide works through one as its example. Each of its transports is in the port of the platform it runs on, as the Zephyr package's LwM2M transport is, and its framing, which needs no platform, is in the core.
 
 ## Design
 

@@ -32,7 +32,7 @@ Firmware written in Rust can't use the agent today: the core is C, and its only 
 
 ### Non-goals
 
-- **A transport.** The firmware calls the transport's functions; none is written in Rust here.
+- **A transport in the bindings.** The serial one is in the [agent design](agent.md#serial-example-transport), and MQTT and BLE are in the [transports design](transports.md).
 - **A Rust port of the core** (IOF-124), decided against.
 - **Publishing the crates to crates.io.** The `-sys` crate builds sources from outside its own folder, which a published package can't do; a later change packs them.
 
