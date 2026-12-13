@@ -1,0 +1,38 @@
+import { QueryCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { RouterProvider } from "@tanstack/react-router";
+import { setNonce } from "get-nonce";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+
+import { ApiError } from "./api/client.ts";
+import { router } from "./router.tsx";
+import { BASE, signInPage } from "./signin/back.ts";
+import "./styles.css";
+import { startTheme } from "./theme.ts";
+
+// The content security policy lets a component add a style element only with this page's nonce.
+const nonce = document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?.content;
+if (nonce) setNonce(nonce);
+startTheme();
+
+const queries = new QueryClient({
+  queryCache: new QueryCache({
+    onError(error) {
+      const { pathname, search } = window.location;
+      // A call answered 401 sends the person to sign in, and back to where they were.
+      if (error instanceof ApiError && error.status === 401 && pathname !== `${BASE}/sign-in`) {
+        window.location.assign(signInPage(pathname + search));
+      }
+    },
+  }),
+  // The API's answer is final: a refusal asked again is refused again.
+  defaultOptions: { queries: { retry: false } },
+});
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <QueryClientProvider client={queries}>
+      <RouterProvider router={router} />
+    </QueryClientProvider>
+  </StrictMode>,
+);

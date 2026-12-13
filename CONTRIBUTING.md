@@ -16,7 +16,7 @@ Without a tool it needs, a part may skip some of its checks or it may fail. The 
 
 ## Browser tests of the web UI
 
-`scripts/check.sh ui` builds `iof-server` and drives its web UI in Chromium with Playwright (`tests/ui`), signing in through a test identity provider. The first run needs the network, to install the packages and the browser. If Chromium does not start for want of system libraries, the error says how to install them.
+`scripts/check.sh ui` builds the web application (`web/`) and an `iof-server` with it, and drives its web UI in Chromium with Playwright (`tests/ui`), signing in through a test identity provider. The first run needs the network, to install the packages and the browser. If Chromium does not start for want of system libraries, the error says how to install them.
 
 Each state the tests reach is saved as a picture under `tests/ui/screenshots`, a folder for each test, and a test that fails adds one under `failures`. In CI the Web UI job keeps them as the `web-ui-screenshots` artifact, linked from the job's summary: open the Web UI check of the pull request, then its summary.
 

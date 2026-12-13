@@ -44,8 +44,8 @@ def seeded(server):
 
 
 @pytest.fixture
-def watch(context):
-    return Watch(context)
+def watch(context, server):
+    return Watch(context, hosts=[server.url, server.provider.issuer])
 
 
 @pytest.fixture

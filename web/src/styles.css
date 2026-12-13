@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* The colours, each defined once. They are the logo's (docs/assets/NOTICE.md) and the site's,
+   with good, warn and crit for states, and nav for the rail. tokens.test.ts holds each text token to 4.5:1 on
+   each background it sits on. */
+:root {
+  color-scheme: light;
+  --canvas: #f6f4ef;
+  --surface: #ffffff;
+  --surface-muted: #f6f4ef;
+  --surface-raised: #ffffff;
+  --line: #d6d9de;
+  --outline: #77859b;
+  --ink: #1c1d20;
+  --ink-muted: #3d5170;
+  --ink-faint: #3d5170;
+  --primary: #0b7048;
+  --on-primary: #ffffff;
+  --good: #1b55b0;
+  --good-soft: #e1ebf8;
+  --warn: #8a4b00;
+  --warn-soft: #fdecd0;
+  --crit: #a4231b;
+  --crit-soft: #fbe1de;
+  --nav: #24354f;
+  --nav-ink: #f6f4ef;
+  --nav-ink-muted: #aab3bd;
+  --nav-line: #3d5170;
+  --nav-hover: #3d5170;
+  --nav-current: #19c37d;
+  --nav-on-current: #151618;
+}
+
+.dark {
+  color-scheme: dark;
+  --canvas: #151618;
+  --surface: #1c1d20;
+  --surface-muted: #24354f;
+  --surface-raised: #24354f;
+  --line: #3d5170;
+  --outline: #6b7a96;
+  --ink: #f6f4ef;
+  --ink-muted: #d6d9de;
+  --ink-faint: #aab3bd;
+  --primary: #19c37d;
+  --on-primary: #151618;
+  --good: #8ab4f8;
+  --good-soft: #14253f;
+  --warn: #f2b35e;
+  --warn-soft: #3a2a0d;
+  --crit: #ff9b92;
+  --crit-soft: #3d1a17;
+  --nav: #24354f;
+  --nav-ink: #f6f4ef;
+  --nav-ink-muted: #aab3bd;
+  --nav-line: #3d5170;
+  --nav-hover: #3d5170;
+  --nav-current: #19c37d;
+  --nav-on-current: #151618;
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-surface-muted: var(--surface-muted);
+  --color-surface-raised: var(--surface-raised);
+  --color-ink: var(--ink);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-faint: var(--ink-faint);
+  --color-line: var(--line);
+  --color-outline: var(--outline);
+  --color-primary: var(--primary);
+  --color-on-primary: var(--on-primary);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-crit: var(--crit);
+  --color-crit-soft: var(--crit-soft);
+  --color-nav: var(--nav);
+  --color-nav-ink: var(--nav-ink);
+  --color-nav-ink-muted: var(--nav-ink-muted);
+  --color-nav-line: var(--nav-line);
+  --color-nav-hover: var(--nav-hover);
+  --color-nav-current: var(--nav-current);
+  --color-nav-on-current: var(--nav-on-current);
+}
+
+@layer base {
+  body {
+    background: var(--canvas);
+    color: var(--ink);
+    font-family: system-ui, sans-serif;
+    font-size: 0.84375rem;
+  }
+
+  h1 {
+    font-size: 1.3125rem;
+    font-weight: 600;
+  }
+
+  a {
+    color: var(--primary);
+    text-decoration: underline;
+    text-underline-offset: 0.15em;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+
+  /* The rail is dark in both themes, so its focus ring is the brighter green. */
+  .rail :focus-visible {
+    outline-color: var(--nav-current);
+  }
+}

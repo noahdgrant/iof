@@ -2,7 +2,8 @@
 # Builds the server image from the Dockerfile and runs it the way an operator does: the
 # configuration and key mounted read-only, the database in /var/lib/iof. It checks the
 # image's user is not root and its binary is static, creates the first operator key with
-# `iof-server init`, serves, and answers an operator API call with that key.
+# `iof-server init`, serves, answers an operator API call with that key and serves the web
+# application.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 image=iof-server:check
@@ -74,4 +75,8 @@ status="$(curl -s -o "$work/devices" -w '%{http_code}' -H "Authorization: Bearer
   "http://$address/v1/devices")"
 [ "$status" = 200 ] || fail "GET /v1/devices answered $status: $(cat "$work/devices")"
 [ -f "$work/data/iof.db" ] || fail "the database is not in the data volume"
+# The image's server holds the web application, built in the image (IOF-166).
+status="$(curl -s -o "$work/page" -w '%{http_code}' "http://$address/ui/next/flags")"
+[ "$status" = 200 ] && grep -q '<div id="root">' "$work/page" ||
+  fail "GET /ui/next/flags answered $status with no web application: $(cat "$work/page")"
 echo "image: builds, runs as 65532, serves from the mounted configuration"

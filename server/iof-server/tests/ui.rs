@@ -546,6 +546,163 @@ async fn the_providers_refusal_is_shown() {
     assert!(bare.body.contains("without its code and state"));
 }
 
+/// Signs "ann" in from `/ui/sign-in/start<query>`, with the cookies `held` besides, and
+/// returns the answer to the callback.
+async fn signed_in_from(ui: &Ui, query: &str, held: &[&str]) -> Page {
+    let provider = ui.provider.as_ref().unwrap();
+    let start = ui.get(&format!("/ui/sign-in/start{query}"), held).await;
+    let sent = reqwest::Url::parse(start.location.as_deref().unwrap()).unwrap();
+    let asked: std::collections::HashMap<String, String> =
+        sent.query_pairs().into_owned().collect();
+    let claims = provider.claims("ann", &asked["nonce"], START / 1000 + 600);
+    provider.answer_code("c-1", &provider.es256(&claims)).await;
+    // The browser now holds what `start` set over what it held before.
+    let mut cookies: Vec<&str> = held.to_vec();
+    let set: Vec<&str> = start
+        .cookies
+        .iter()
+        .map(|cookie| cookie.split(';').next().unwrap())
+        .collect();
+    for cookie in &set {
+        let name = cookie.split_once('=').unwrap().0;
+        cookies.retain(|old| !old.starts_with(&format!("{name}=")));
+        if !cookie.ends_with('=') {
+            cookies.push(cookie);
+        }
+    }
+    ui.get(
+        &format!("/ui/callback?code=c-1&state={}", asked["state"]),
+        &cookies,
+    )
+    .await
+}
+
+#[tokio::test]
+async fn a_sign_in_from_the_application_returns_to_the_page_it_left() {
+    let ui = Ui::new().await;
+
+    let back = signed_in_from(
+        &ui,
+        "?next=%2Fui%2Fnext%2Fflags%3Fq%3Da%26project%3Dp%3Bx",
+        &[],
+    )
+    .await;
+
+    assert_eq!(back.status, StatusCode::SEE_OTHER, "{}", back.body);
+    assert_eq!(
+        back.location.as_deref(),
+        Some("/ui/next/flags?q=a&project=p;x")
+    );
+    assert!(
+        back.cookies
+            .iter()
+            .any(|cookie| cookie.starts_with("iof_return=; Path=/ui; Max-Age=0"))
+    );
+}
+
+#[tokio::test]
+async fn a_sign_in_returns_only_to_a_page_of_the_application() {
+    let too_long = format!("/ui/next/{}", "a".repeat(2048));
+    for next in [
+        "https://evil.example/ui/next",
+        "//evil.example",
+        "/ui/nextdoor",
+        "/ui/next%0d%0aSet-Cookie:%20a=b",
+        "/v1/flags",
+        &too_long,
+    ] {
+        let ui = Ui::new().await;
+
+        let back = signed_in_from(&ui, &format!("?next={next}"), &[]).await;
+
+        assert_eq!(back.location.as_deref(), Some("/ui/flags"), "{next}");
+    }
+}
+
+#[tokio::test]
+async fn a_return_cookie_is_checked_again_and_one_left_over_is_dropped() {
+    let ui = Ui::new().await;
+
+    // Begun on the server's own page, after a sign-in of the application that never ended.
+    let back = signed_in_from(&ui, "", &["iof_return=%2Fui%2Fnext%2Fflags"]).await;
+
+    assert_eq!(back.location.as_deref(), Some("/ui/flags"));
+    // A cookie someone else planted names another site.
+    let provider = ui.provider.as_ref().unwrap();
+    let start = ui.get("/ui/sign-in/start", &[]).await;
+    let sent = reqwest::Url::parse(start.location.as_deref().unwrap()).unwrap();
+    let asked: std::collections::HashMap<String, String> =
+        sent.query_pairs().into_owned().collect();
+    let claims = provider.claims("ann", &asked["nonce"], START / 1000 + 600);
+    provider.answer_code("c-2", &provider.es256(&claims)).await;
+    let planted = ui
+        .get(
+            &format!("/ui/callback?code=c-2&state={}", asked["state"]),
+            &[
+                &format!("iof_sign_in={}", asked["state"]),
+                "iof_return=https%3A%2F%2Fevil.example",
+            ],
+        )
+        .await;
+
+    assert_eq!(planted.location.as_deref(), Some("/ui/flags"));
+}
+
+#[tokio::test]
+async fn signing_out_from_the_application_returns_to_its_sign_in_page_and_no_other_site() {
+    for (next, sent_to) in [
+        ("%2Fui%2Fnext%2Fsign-in", "/ui/next/sign-in"),
+        ("https%3A%2F%2Fevil.example", "/ui/sign-in"),
+    ] {
+        let ui = Ui::new().await;
+        let (_, cookie) = ui.signed_in("Ann", "iof-viewers").await;
+        let csrf = ui.csrf(&cookie).await;
+
+        let left = ui
+            .browse(
+                Method::POST,
+                "/ui/sign-out",
+                &[&cookie],
+                Some(&format!("csrf={csrf}&next={next}")),
+            )
+            .await;
+
+        assert_eq!(left.status, StatusCode::SEE_OTHER, "{}", left.body);
+        assert_eq!(left.location.as_deref(), Some(sent_to), "{next}");
+        let after = ui.get("/ui/flags", &[&cookie]).await;
+        assert_eq!(after.location.as_deref(), Some("/ui/sign-in"));
+    }
+}
+
+#[tokio::test]
+async fn the_application_is_told_when_sign_in_is_off() {
+    let ui = Ui::without_sign_in().await;
+
+    let session = ui.get("/ui/api/session", &[]).await;
+
+    assert_eq!(session.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        serde_json::from_str::<Value>(&session.body).unwrap(),
+        json!({"error": "the session has ended; sign in again", "sign_in": false})
+    );
+}
+
+#[tokio::test]
+async fn the_servers_routes_include_the_application() {
+    let ui = Ui::without_sign_in().await;
+
+    let page = ui.get("/ui/next/flags", &[]).await;
+
+    // Built with the application or without it, the answer is the application's: its own
+    // page, or the one that says there is none.
+    assert!(
+        page.body.contains("<div id=\"root\">")
+            || page.body.contains("built without the web application"),
+        "{}",
+        page.body
+    );
+}
+
 #[tokio::test]
 async fn without_an_oidc_table_sign_in_is_off() {
     let ui = Ui::without_sign_in().await;

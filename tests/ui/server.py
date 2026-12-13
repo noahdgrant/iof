@@ -31,8 +31,9 @@ def _secret(path, content):
 
 
 class Server:
-    def __init__(self, directory, environment=None):
-        """`environment` adds variables to those the server runs with."""
+    def __init__(self, directory, environment=None, sign_in=True):
+        """`environment` adds variables to those the server runs with. With `sign_in` off
+        the configuration has no `[oidc]` table."""
         program = os.environ.get("IOF_SERVER")
         if not program:
             raise RuntimeError("IOF_SERVER names no iof-server; run the tests with scripts/check.sh ui")
@@ -43,6 +44,23 @@ class Server:
         config = directory / "iof.toml"
         # A JSON string is also a TOML string.
         quoted = json.dumps
+        oidc = f"""
+[oidc]
+issuer = {quoted(self.provider.issuer)}
+client_id = {quoted(CLIENT_ID)}
+client_secret_file = {quoted(str(directory / "client-secret"))}
+redirect_url = {quoted(REDIRECT_URL)}
+session_seconds = 3600
+groups_claim = "groups"
+
+[[oidc.map]]
+provider_group = "iof-admins"
+role = "admin"
+
+[[oidc.map]]
+provider_group = "iof-viewers"
+role = "viewer"
+"""
         config.write_text(
             f"""
 listen = "127.0.0.1:0"
@@ -71,21 +89,7 @@ attempts = 1
 first_retry_seconds = 1
 keep_seconds = 3600
 
-[oidc]
-issuer = {quoted(self.provider.issuer)}
-client_id = {quoted(CLIENT_ID)}
-client_secret_file = {quoted(str(directory / "client-secret"))}
-redirect_url = {quoted(REDIRECT_URL)}
-session_seconds = 3600
-groups_claim = "groups"
-
-[[oidc.map]]
-provider_group = "iof-admins"
-role = "admin"
-
-[[oidc.map]]
-provider_group = "iof-viewers"
-role = "viewer"
+{oidc if sign_in else ""}
 """
         )
         self.admin_key = subprocess.run(
@@ -118,8 +122,9 @@ role = "viewer"
         self._drain.join()
         self.provider.close()
 
-    def api(self, method, path, body=None, key=None):
-        """Calls the API, with the admin key when no other is given."""
+    def api(self, method, path, body=None, key=None, project=None):
+        """Calls the API, with the admin key when no other is given, in the key's own
+        project when no other is named."""
         request = urllib.request.Request(
             self.url + path,
             method=method,
@@ -127,6 +132,7 @@ role = "viewer"
             headers={
                 "Authorization": f"Bearer {key or self.admin_key}",
                 "Content-Type": "application/json",
+                **({"IoF-Project": project} if project else {}),
             },
         )
         with urllib.request.urlopen(request, context=self._tls, timeout=30) as response:

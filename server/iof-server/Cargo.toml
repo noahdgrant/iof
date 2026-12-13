@@ -6,6 +6,21 @@ license.workspace = true
 repository.workspace = true
 description = "The IoF server: it keeps the flags and answers each device check-in with its signed flag set"
 readme = "../../README.md"
+# What the published crate holds: the sources, and the web application, which is built
+# into web-dist and is not committed, so that `cargo install` needs no Node.js.
+include = [
+    "/build.rs",
+    "/src/",
+    "/assets/",
+    "/examples/",
+    "/migrations/",
+    "/migrations-postgres/",
+    "/tests/",
+    "/wit/",
+    "/web-dist/",
+    "/openapi.json",
+    "/iof-publisher.pub",
+]
 
 [dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["tokio", "http1", "json", "form", "query", "multipart"] }

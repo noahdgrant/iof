@@ -11,7 +11,7 @@ status=0
 mkdir -p "$work/bin"
 cat >"$work/bin/cargo" <<'EOF'
 #!/usr/bin/env bash
-echo "$(basename "$PWD") cargo $* token=${CARGO_REGISTRY_TOKEN:-}" >>"$CALLS"
+echo "$(basename "$PWD") cargo $* token=${CARGO_REGISTRY_TOKEN:-}${IOF_REQUIRE_UI:+ require-ui}" >>"$CALLS"
 [ -z "${FAIL_ON:-}" ] || [[ "$* " != *"-p $FAIL_ON "* ]]
 EOF
 chmod +x "$work/bin/cargo"
@@ -48,7 +48,7 @@ expect() {
 all="server cargo publish --locked -p iof-protocol token=t
 server cargo publish --locked -p iof-mcp token=t
 server cargo publish --locked -p iof-plugin token=t
-server cargo publish --locked -p iof-server token=t
+server cargo publish --locked --allow-dirty -p iof-server token=t require-ui
 server cargo publish --locked -p iof-client token=t
 server cargo publish --locked -p iof-cli token=t
 conformance cargo publish --locked -p iof-conformance token=t
@@ -79,7 +79,7 @@ expect "it stops at the first package that fails" 1 \
   "server cargo publish --locked -p iof-protocol token=t
 server cargo publish --locked -p iof-mcp token=t
 server cargo publish --locked -p iof-plugin token=t
-server cargo publish --locked -p iof-server token=t" "" 0.2.0 CARGO_REGISTRY_TOKEN=t FAIL_ON=iof-server
+server cargo publish --locked --allow-dirty -p iof-server token=t require-ui" "" 0.2.0 CARGO_REGISTRY_TOKEN=t FAIL_ON=iof-server
 expect "with no version it publishes nothing" 2 "" "" "" CARGO_REGISTRY_TOKEN=t
 
 [ "$status" = 0 ] && echo "publish crates: each package once, in order, and nothing without a token"

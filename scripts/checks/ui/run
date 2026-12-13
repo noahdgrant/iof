@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The web UI in a real browser (tests/ui): Chromium drives the pages of an iof-server built
-# here, and every state the tests reach is saved as a screenshot under tests/ui/screenshots.
-# CI runs it in the Web UI job in .github/workflows/check-ui.yml.
+# here with the web application (web/) in it, and every state the tests reach is saved as a
+# screenshot under tests/ui/screenshots. CI runs it in the Web UI job in
+# .github/workflows/check-ui.yml.
 #
 # Playwright and the tests' other packages are installed from tests/ui/requirements.txt into
 # a virtual environment of their own, kept under IOF_UI_TOOLS (~/.cache/iof-ui) for each
@@ -29,8 +30,10 @@ deps=()
 [ -z "${CI:-}" ] || deps=(--with-deps)
 # Chromium is downloaded, so the install is tried again as scripts/retry.sh says.
 scripts/retry.sh "$venv/bin/playwright" install "${deps[@]}" --only-shell chromium
-(cd server && cargo build --locked -p iof-server)
+scripts/build-web.sh
+(cd server && IOF_REQUIRE_UI=1 cargo build --locked -p iof-server)
 target="${CARGO_TARGET_DIR:-$PWD/server/target}"
 rm -rf tests/ui/screenshots
-IOF_SERVER="$(realpath "$target")/debug/iof-server" "$venv/bin/python" -B -m pytest -c tests/ui/pytest.ini tests/ui
+IOF_SERVER="$(realpath "$target")/debug/iof-server" IOF_AXE="$PWD/web/node_modules/axe-core/axe.min.js" \
+  "$venv/bin/python" -B -m pytest -c tests/ui/pytest.ini tests/ui
 echo "Web UI: screenshots are in tests/ui/screenshots"

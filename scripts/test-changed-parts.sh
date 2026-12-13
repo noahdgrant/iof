@@ -18,7 +18,7 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 # shellcheck source=scripts/checks/lib.sh
 every="$(. scripts/checks/lib.sh && parts_in scripts/checks)"
-known=" docs protocol core rust-agent nuttx-sample zephyr esp-idf server conformance earlier-connectors tcp mqtt ble-gateway ble-android image lwm2m-leshan end-to-end fuzz ui postgres "
+known=" docs protocol core rust-agent nuttx-sample zephyr esp-idf server conformance earlier-connectors tcp mqtt ble-gateway ble-android image lwm2m-leshan end-to-end fuzz web ui postgres "
 
 # only_known <parts>: those of them that are in `known`.
 only_known() {
@@ -250,6 +250,8 @@ case_ ui-module $'server\npostgres\nui\nimage' \
 case_ ui-style $'server\npostgres\nui\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nimage\nend-to-end' \
   server/iof-server/src/ui/style.css
 only ui-tests 'ui' tests/ui/conftest.py tests/ui/requirements.txt
+# The web application is no part of a device, a connector or an end-to-end test.
+only web-application $'web\nui\nimage' web/src/main.tsx web/package-lock.json web/.node-version
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml
 case_ none-with-part 'protocol' .claude/hooks/x.sh scripts/test-check-schema.sh
 # A file no pattern matches runs docs, which fails naming it, and not every part.

@@ -51,3 +51,12 @@ def test_notes_what_goes_wrong(context, body, noted):
     serve(page, body)
     page.goto(ORIGIN, wait_until="networkidle")
     assert sorted(watch.problems) == sorted(noted)
+
+
+def test_notes_a_request_to_another_host(context):
+    watch = Watch(context, hosts=[ORIGIN])
+    page = context.new_page()
+    serve(page, '<img src="http://other.test/logo.png">')
+    page.route("http://other.test/**", lambda route: route.fulfill(status=200, body=""))
+    page.goto(ORIGIN, wait_until="networkidle")
+    assert watch.problems == ["request to another host: http://other.test/logo.png"]

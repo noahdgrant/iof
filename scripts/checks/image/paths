@@ -10,3 +10,4 @@
 ^scripts/(check-image|release-build|test-release-build|test-guides)\.sh$
 ^scripts/guide-blocks\.py$
 ^server/
+^web/

@@ -1,0 +1,1 @@
+The web application (web/): its types, lint, unit tests and build; it fetches the Node.js it uses and needs the network and rustc

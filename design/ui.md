@@ -113,7 +113,7 @@ The authorization code flow with PKCE (S256), configured by `[oidc]` as the role
 
 The discovery document and the keys are read at each sign-in, retried after a dropped connection, a timeout, a 5xx or a 429, with a doubling wait; the code exchange is made once. Each call is bounded by the server's `request_timeout_seconds`.
 
-The sign-in page is the application's; `/ui/sign-in/start`, `/ui/callback` and `/ui/sign-out` are the server's. A call answered 401 sends the person to sign in, and back to the page they were on.
+The sign-in page is the application's; `/ui/sign-in/start`, `/ui/callback` and `/ui/sign-out` are the server's. A call answered 401 sends the person to sign in, and back to the page they were on: `/ui/sign-in/start` takes that page as `next` and `/ui/sign-out` the page to go to, and each takes only a path under the application, which a sign-in under way keeps in a cookie.
 
 ### Pages
 
@@ -164,11 +164,11 @@ While a tab is visible, the application reads what it shows again every `refresh
 
 ### The look
 
-A navigation rail on the left holds the project switcher and the pages, and for an install admin an Install section; the content is beside it. Lists are dense tables. The mark in the rail is the logo's, and `docs/assets` stays its one source. There is a light and a dark theme: the browser's preference until the person chooses, and the choice is kept in the browser.
+The application follows the LaunchDarkly-style mockup, `research/spikes/web-ui-mockups/launchdarkly-style.html` ([decision](ui/decisions/2026-12-13-launchdarkly-look.md)): its rail, page header, filters, tables and controls, with the logo's colours in place of the mockup's. A dark rail on the left, in both themes, holds the project switcher, the pages under headings, showing only those that exist, and for an install admin an Install section, with who is signed in at its foot; the content is beside it. Lists are dense tables in a card, a row one line, with the pages of the list at its foot. The mark in the rail is the logo's, and `docs/assets` stays its one source. There is a light and a dark theme: the browser's preference until the person chooses, and the choice is kept in the browser.
 
 Colours are tokens defined once, taken from the logo as listed in [`docs/assets/NOTICE.md`](../docs/assets/NOTICE.md), with good, warn and crit for states. Primary is the flag green, darkened on light to reach 4.5:1. A state is always written in words as well as coloured. A test holds each text token to 4.5:1 on each background it sits on.
 
-The [mockups](../research/2026-12-12-web-ui-mockups.md) are a reference for layout and feel, not a specification.
+What the [mockups](../research/2026-12-12-web-ui-mockups.md) show that IoF does not have is not specified by them.
 
 ### Keeping the UI whole
 

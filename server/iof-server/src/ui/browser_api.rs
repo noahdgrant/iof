@@ -32,15 +32,23 @@ fn error(status: StatusCode, message: &str) -> Response {
     secured((status, Json(json!({ "error": message }))).into_response())
 }
 
+/// The answer to a request with no session. On a server with sign-in off it says so, which
+/// the web application's sign-in page shows.
+fn signed_out(sign_in: bool) -> Response {
+    let message = "the session has ended; sign in again";
+    if sign_in {
+        return error(StatusCode::UNAUTHORIZED, message);
+    }
+    let body = Json(json!({ "error": message, "sign_in": false }));
+    secured((StatusCode::UNAUTHORIZED, body).into_response())
+}
+
 /// The session the request carries, or the answer that says why there is none.
 async fn signed_in(ui: &Ui, headers: &HeaderMap, uri: &Uri) -> Result<Session, Response> {
     ui.find_session(headers, uri)
         .await
         .map_err(|unanswered| match unanswered {
-            Unanswered::SignedOut => error(
-                StatusCode::UNAUTHORIZED,
-                "the session has ended; sign in again",
-            ),
+            Unanswered::SignedOut => signed_out(ui.sign_in.is_some()),
             Unanswered::NoProject(message) => error(StatusCode::NOT_FOUND, &message),
             Unanswered::Failed(message) => {
                 eprintln!("iof-server: web UI: {message}");
