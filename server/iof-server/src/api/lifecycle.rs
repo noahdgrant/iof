@@ -10,7 +10,7 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use sqlx::AnyConnection;
+use sqlx::{Any, AnyConnection, Transaction};
 
 use super::{Answer, Api, Body, Error, allowed, may_own, no_content, unlimited};
 use crate::conditions;
@@ -30,7 +30,7 @@ pub(super) fn routes() -> Router<Api> {
 
 #[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-enum Lifecycle {
+pub(super) enum Lifecycle {
     Active,
     MadeDefault,
     Deprecated,
@@ -50,7 +50,7 @@ impl Lifecycle {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct NewState {
+pub(super) struct NewState {
     state: Lifecycle,
     /// Retires a flag that devices still declare.
     #[serde(default)]
@@ -84,6 +84,42 @@ pub(super) async fn state_of(
         .await
 }
 
+/// Refuses whatever this move would be refused for, and returns what the change log would
+/// say of it, or `None` for a move to the state the flag is in.
+pub(super) async fn may_move(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    name: &str,
+    asked: &NewState,
+) -> Result<Option<Value>, Error> {
+    unlimited(caller, Permission::FlagsDelete)?;
+    if asked.force && asked.state != Lifecycle::Retired {
+        return Err(Error::BadRequest(
+            "\"force\" is only for retiring a flag".to_owned(),
+        ));
+    }
+    may_own(transaction, caller, name).await?;
+    not_retired(transaction, &caller.project, name).await?;
+    let from = state_of(transaction, &caller.project, name)
+        .await?
+        .unwrap_or_default();
+    let to = asked.state.as_str();
+    if from == to {
+        return Ok(None);
+    }
+    let mut detail = json!({"flag": name, "state": to, "from": from});
+    if asked.state == Lifecycle::Retired {
+        let versions = declaring(transaction, &caller.project, name).await?;
+        let devices: u64 = versions.values().sum();
+        if devices > 0 && !asked.force {
+            return Err(Error::Conflict(still_declared(name, &versions)));
+        }
+        detail["forced"] = json!(devices > 0);
+        detail["devices"] = json!(devices);
+    }
+    Ok(Some(detail))
+}
+
 /// Moves the flag to a state. Only retiring changes what a device runs, so no decision
 /// hook is asked (IOF-224, IOF-264).
 async fn set_state(
@@ -93,32 +129,11 @@ async fn set_state(
     Body(asked): Body<NewState>,
 ) -> Answer {
     let Path(name) = name?;
-    unlimited(&caller, Permission::FlagsDelete)?;
-    if asked.force && asked.state != Lifecycle::Retired {
-        return Err(Error::BadRequest(
-            "\"force\" is only for retiring a flag".to_owned(),
-        ));
-    }
     let mut transaction = api.begin().await?;
-    may_own(&mut transaction, &caller, &name).await?;
-    not_retired(&mut transaction, &caller.project, &name).await?;
-    let from = state_of(&mut transaction, &caller.project, &name)
-        .await?
-        .unwrap_or_default();
-    let to = asked.state.as_str();
-    if from == to {
+    let Some(detail) = may_move(&mut transaction, &caller, &name, &asked).await? else {
         return no_content();
-    }
-    let mut detail = json!({"flag": name, "state": to, "from": from});
-    if asked.state == Lifecycle::Retired {
-        let versions = declaring(&mut transaction, &caller.project, &name).await?;
-        let devices: u64 = versions.values().sum();
-        if devices > 0 && !asked.force {
-            return Err(Error::Conflict(still_declared(&name, &versions)));
-        }
-        detail["forced"] = json!(devices > 0);
-        detail["devices"] = json!(devices);
-    }
+    };
+    let to = asked.state.as_str();
     sqlx::query("UPDATE flags SET state = $1, state_since = $2 WHERE project = $3 AND name = $4")
         .bind(to)
         .bind((api.clock)())

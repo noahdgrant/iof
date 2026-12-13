@@ -54,9 +54,9 @@ def test_a_flag_is_marked_found_stale_and_retired(ui, seeded, watch):
 
     ui.visit("Flags")
     details = lifecycle(ui, "new-ui")
-    details.get_by_role("button", name="Retire").click()
+    # The preview refuses what the change would, so there is nothing to confirm.
     watch.expect_refusal(f"{ui.server.url}/ui/flags/new-ui/change", 409)
-    ui.confirm("retire-declared", "It is refused while any device still declares it.")
+    details.get_by_role("button", name="Retire").click()
     ui.heading("Not done")
     expect(page.get_by_role("main")).to_contain_text(
         '2 devices still report declaring the flag "new-ui", on firmware 1.4.0 (2)'

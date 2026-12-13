@@ -168,6 +168,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `PUT /v1/flags/{name}/settings/groups/{group}` | `flags.set` | Only its groups | Owned flags |
 | `PUT /v1/flags/{name}/settings/devices/{device}` | `flags.set` | Only a device it reaches | Owned flags |
 | `PUT`, `DELETE /v1/flags/{name}/kill` | `flags.kill` | Refused (IOF-34, IOF-70) | Owned flags |
+| `POST /v1/flags/{name}/preview` | what the previewed change needs | As the change | As the change |
 | `POST /v1/flags/{name}/retries` | `flags.retry` | A device it reaches; with none named, only the devices it reaches (IOF-117) | Owned flags |
 | `PUT`, `DELETE /v1/flags/{name}/owners/{kind}/{id}` | `flags.owners` | Refused: ownership reaches every device | Owned flags |
 | `POST /v1/groups`, `PUT /v1/groups/{group}/devices`, `PUT /v1/groups/{group}/match` | `groups.manage` | Refused (IOF-6) | — |

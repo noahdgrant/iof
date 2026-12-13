@@ -1396,3 +1396,32 @@ async fn a_denial_of_one_unmasked_flag_refuses_the_whole_device_removal() {
         assert_eq!(recorded, denied, "{denied:?}");
     }
 }
+
+#[tokio::test]
+async fn previewing_a_change_asks_no_hook() {
+    let server = denying().await;
+    let install = Install::new().await;
+    install.flag("radio").await;
+    install.hook(&server.uri(), 1000, "deny").await;
+    let before = install.log().await;
+
+    for change in [
+        json!({"change": "set", "value": "on"}),
+        json!({"change": "set", "value": "25%"}),
+        json!({"change": "limits", "hardware": ["A"]}),
+        json!({"change": "retry"}),
+        json!({"change": "state", "state": "retired"}),
+        json!({"change": "delete"}),
+    ] {
+        let path = "/v1/flags/radio/preview";
+        install.ok(Method::POST, path, Some(change)).await;
+    }
+    install.ok(Method::PUT, "/v1/flags/radio/kill", None).await;
+    let lift = json!({"change": "lift"});
+    install
+        .ok(Method::POST, "/v1/flags/radio/preview", Some(lift))
+        .await;
+
+    assert_eq!(asked(&server).await, Vec::<Value>::new());
+    assert_eq!(install.log().await.len(), before.len() + 1);
+}

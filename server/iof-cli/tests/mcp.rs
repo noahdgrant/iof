@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::State;
-use axum::http::Uri;
+use axum::http::{StatusCode, Uri};
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{RoleClient, RunningService, ServiceExt};
 use serde_json::{Value, json};
@@ -219,6 +219,65 @@ async fn a_tools_query_reaches_the_server() {
     call(&client, "listThings", json!({"limit": 1})).await;
 
     assert_eq!(*asked.lock().unwrap(), ["/v1/things?limit=1"]);
+}
+
+/// A preview is a POST that changes nothing. A stand-in server with the real OpenAPI
+/// document fails the first one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_preview_tool_is_read_only_and_is_retried_after_a_502() {
+    let document = concat!(env!("CARGO_MANIFEST_DIR"), "/../iof-server/openapi.json");
+    let document: Value = serde_json::from_slice(&std::fs::read(document).unwrap()).unwrap();
+    let asked: Arc<Mutex<u32>> = Arc::default();
+    let router = axum::Router::new()
+        .route(
+            "/v1/openapi.json",
+            axum::routing::get(move || async move { axum::Json(document) }),
+        )
+        .route(
+            "/v1/flags/dark-mode/preview",
+            axum::routing::post(|State(asked): State<Arc<Mutex<u32>>>| async move {
+                let mut asked = asked.lock().unwrap();
+                *asked += 1;
+                let status = if *asked == 1 { 502 } else { 200 };
+                (
+                    StatusCode::from_u16(status).unwrap(),
+                    axum::Json(json!({"reach": "all_devices", "devices": 3})),
+                )
+            }),
+        )
+        .with_state(asked.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await });
+
+    let mut command = Command::new(env!("CARGO_BIN_EXE_iof"));
+    command
+        .arg("mcp")
+        .env_clear()
+        .env("IOF_SERVER", url)
+        .env("IOF_KEY", "any")
+        .kill_on_drop(true);
+    let (_child, client) = connect(command).await;
+
+    let tools = client.list_all_tools().await.unwrap();
+    let read_only = |name: &str| {
+        let tool = tools.iter().find(|tool| tool.name == name).unwrap();
+        tool.annotations.as_ref().unwrap().read_only_hint
+    };
+    assert_eq!(read_only("previewFlagChange"), Some(true));
+    assert_eq!(read_only("kill"), Some(false));
+
+    let previewed = call(
+        &client,
+        "previewFlagChange",
+        json!({"name": "dark-mode", "body": {"change": "kill"}}),
+    )
+    .await;
+    assert_eq!(
+        previewed.structured_content,
+        Some(json!({"reach": "all_devices", "devices": 3}))
+    );
+    assert_eq!(*asked.lock().unwrap(), 2);
 }
 
 #[tokio::test(flavor = "multi_thread")]

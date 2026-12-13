@@ -689,6 +689,70 @@ fn flag_lift_without_yes_changes_nothing() {
 }
 
 #[test]
+fn a_dry_run_says_what_each_change_reaches_and_makes_none() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["group", "new", "beta"]);
+    server.ok(&["group", "set", "beta", "sensor-17", "sensor-18"]);
+    server.device("pump-3");
+    let before = (server.ok(&["flag", "list"]), server.last());
+    let all = json!({"reach": "all_devices", "devices": 1});
+    let group = json!({"reach": "group", "devices": 2});
+    let one = json!({"reach": "device", "devices": 1});
+
+    let cases: &[(&[&str], &Value)] = &[
+        (&["flag", "set", "dark-mode", "on"], &all),
+        (
+            &["flag", "set", "dark-mode", "on", "--group", "beta"],
+            &group,
+        ),
+        (
+            &["flag", "set", "dark-mode", "off", "--device", "sensor-17"],
+            &one,
+        ),
+        (&["flag", "kill", "dark-mode"], &all),
+        (&["flag", "limit", "dark-mode", "--hardware", "A"], &all),
+        (
+            &["flag", "retry", "dark-mode", "--device", "sensor-17"],
+            &json!({"reach": "device", "devices": 0}),
+        ),
+        (&["flag", "mark", "dark-mode", "deprecated"], &all),
+        // What needs --yes to be done needs none to be previewed.
+        (&["flag", "retire", "dark-mode", "--force"], &all),
+        (&["flag", "remove", "dark-mode"], &all),
+    ];
+    for (args, reach) in cases {
+        let args = [*args, &["--dry-run"]].concat();
+        assert_eq!(&server.ok(&args), *reach, "{args:?}");
+    }
+    assert_eq!(
+        server.ok(&["flag", "set", "dark-mode", "100%", "--dry-run"]),
+        json!({"reach": "all_devices", "devices": 1, "in": 1})
+    );
+    assert_eq!(
+        server.ok(&["flag", "retry", "dark-mode", "--dry-run"]),
+        json!({"reach": "reverted", "devices": 0})
+    );
+    assert_eq!((server.ok(&["flag", "list"]), server.last()), before);
+
+    server.ok(&["flag", "kill", "dark-mode"]);
+    assert_eq!(server.ok(&["flag", "lift", "dark-mode", "--dry-run"]), all);
+    assert_eq!(server.last().0, "kill");
+}
+
+#[test]
+fn a_dry_run_of_a_change_that_would_be_refused_is_refused() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    let output = server.iof(&["flag", "lift", "dark-mode", "--dry-run"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        "iof: the server refused the request (409): the flag \"dark-mode\" is not killed\n"
+    );
+}
+
+#[test]
 fn flag_retry_on_every_device_or_one() {
     let server = Server::start();
     server.ok(&["flag", "new", "dark-mode"]);

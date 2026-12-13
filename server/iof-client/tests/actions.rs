@@ -13,11 +13,12 @@ use sqlx::AnyPool;
 use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
-    FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagDetail, FlagQuery, FlagState,
-    FlagStatus, Flags, Group, GroupDetail, Groups, Health, Key, KeyKind, Keys, Limits,
+    FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagQuery,
+    FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, Key, KeyKind, Keys, Limits,
     ListedLimits, Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant,
-    PluginHook, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles, Rollout,
-    Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
+    PluginHook, Preview, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles,
+    Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
+    Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -603,6 +604,87 @@ async fn retry_flag_on_every_device_or_one() {
             "retry",
             json!({"flag": "dark-mode", "device": "sensor-17", "retried": 0})
         )
+    );
+}
+
+#[tokio::test]
+async fn preview_each_change_to_a_flag() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    server.client.create_group("beta").await.unwrap();
+    let devices = ["sensor-17".to_owned(), "sensor-18".to_owned()];
+    server
+        .client
+        .set_group_devices("beta", &devices)
+        .await
+        .unwrap();
+    server.device("pump-3").await;
+    let limits = Limits {
+        firmware: vec![FirmwareLimit::Range {
+            min: Some("1.0.0".to_owned()),
+            max: None,
+        }],
+        hardware: vec!["A".to_owned()],
+    };
+    let preview = |reach: &str, devices, taken_in| {
+        Ok(Preview {
+            reach: reach.to_owned(),
+            devices: Some(devices),
+            taken_in,
+        })
+    };
+    let before = server.last().await;
+    let set = |scope, setting| FlagChange::Set { scope, setting };
+
+    for (change, answer) in [
+        (
+            set(Scope::AllDevices, Setting::Percentage(100)),
+            preview("all_devices", 1, Some(1)),
+        ),
+        (
+            set(Scope::Group("beta"), Setting::On),
+            preview("group", 2, None),
+        ),
+        (
+            set(Scope::Device("sensor-17"), Setting::Off),
+            preview("device", 1, None),
+        ),
+        (FlagChange::Kill, preview("all_devices", 1, None)),
+        (FlagChange::Limits(&limits), preview("all_devices", 1, None)),
+        (
+            FlagChange::Retry { device: None },
+            preview("reverted", 0, None),
+        ),
+        (
+            FlagChange::Retry {
+                device: Some("sensor-17"),
+            },
+            preview("device", 0, None),
+        ),
+        (
+            FlagChange::State {
+                state: FlagState::Retired,
+                force: true,
+            },
+            preview("all_devices", 1, None),
+        ),
+        (FlagChange::Delete, preview("all_devices", 1, None)),
+    ] {
+        assert_eq!(
+            server.client.preview_flag("dark-mode", &change).await,
+            answer,
+            "{change:?}"
+        );
+    }
+    assert_eq!(server.last().await, before);
+
+    server.client.kill_flag("dark-mode").await.unwrap();
+    assert_eq!(
+        server
+            .client
+            .preview_flag("dark-mode", &FlagChange::Lift)
+            .await,
+        preview("all_devices", 1, None)
     );
 }
 

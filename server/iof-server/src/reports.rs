@@ -570,11 +570,27 @@ async fn apply_state(
     Ok(())
 }
 
+/// The reverts a retry of the flag `$2` of the project `$1` takes: those on the device
+/// `$3`, or on every device when it is null, among the devices the groups `$4` hold when
+/// they are given. A revert the device reported without a number cannot be named, so it is
+/// not retried.
+macro_rules! retriable {
+    () => {
+        "FROM device_flags
+         WHERE project = $1 AND flag = $2 AND revert_number IS NOT NULL
+           AND ($3 IS NULL OR device_id = $3)
+           AND ($4 IS NULL OR device_id IN (SELECT device_id FROM group_members
+                WHERE project = $1 AND group_name IN (SELECT value FROM json_each($4))))"
+    };
+}
+
+fn named_groups(groups: Option<&[String]>) -> Option<String> {
+    groups.map(|groups| serde_json::to_string(groups).expect("names are JSON"))
+}
+
 /// Retries `flag` of `project` on `device`, or on every device of it when `None`, that IoF knows reverted it
 /// (IOF-116, IOF-117), keeping to devices one of `groups` holds when it is given (IOF-161). Each retry names the device's revert number, so it clears that
 /// revert and no later one. Returns how many devices it retried.
-///
-/// A revert the device reported without a number cannot be named, so it is not retried.
 pub async fn retry(
     connection: &mut AnyConnection,
     project: &str,
@@ -584,30 +600,44 @@ pub async fn retry(
     requested_by: &str,
     now: i64,
 ) -> Result<u64, String> {
-    let groups = groups.map(|groups| serde_json::to_string(groups).expect("names are JSON"));
-    let result = sqlx::query(
+    let result = sqlx::query(concat!(
         "INSERT INTO retries
              (device_id, flag, revert_number, requested_by, requested_at, project)
-         SELECT device_id, flag, revert_number, $1, $2, $6 FROM device_flags
-         WHERE project = $6 AND flag = $3 AND revert_number IS NOT NULL
-           AND ($4 IS NULL OR device_id = $4)
-           AND ($5 IS NULL OR device_id IN (SELECT device_id FROM group_members
-                WHERE project = $6 AND group_name IN (SELECT value FROM json_each($5))))
+         SELECT device_id, flag, revert_number, $5, $6, $1 ",
+        retriable!(),
+        "
          ON CONFLICT (project, device_id, flag) DO UPDATE SET
              revert_number = excluded.revert_number,
              requested_by = excluded.requested_by,
              requested_at = excluded.requested_at",
-    )
-    .bind(requested_by)
-    .bind(now)
+    ))
+    .bind(project)
     .bind(flag)
     .bind(device)
-    .bind(groups)
-    .bind(project)
+    .bind(named_groups(groups))
+    .bind(requested_by)
+    .bind(now)
     .execute(connection)
     .await
     .map_err(|error| format!("cannot retry {flag}: {error}"))?;
     Ok(result.rows_affected())
+}
+
+/// How many devices [`retry`] would retry with the same arguments.
+pub async fn retriable(
+    connection: &mut AnyConnection,
+    project: &str,
+    flag: &str,
+    device: Option<&str>,
+    groups: Option<&[String]>,
+) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(concat!("SELECT count(*) ", retriable!()))
+        .bind(project)
+        .bind(flag)
+        .bind(device)
+        .bind(named_groups(groups))
+        .fetch_one(connection)
+        .await
 }
 
 /// Reads the record of `device_id` of `project`, or `None` for a device that has never

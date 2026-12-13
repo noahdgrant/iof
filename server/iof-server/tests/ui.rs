@@ -1085,6 +1085,33 @@ async fn each_kind_of_change_says_what_it_does_and_whom_it_reaches() {
 }
 
 #[tokio::test]
+async fn a_change_the_api_would_refuse_is_refused_before_it_is_confirmed() {
+    let ui = Ui::new().await;
+    ui.fleet().await;
+    let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
+    let csrf = ui.csrf(&cookie).await;
+
+    let review = ui
+        .browse(
+            Method::POST,
+            "/ui/flags/new-radio/change",
+            &[&cookie],
+            Some(&format!("csrf={csrf}&change=lift")),
+        )
+        .await;
+
+    assert_eq!(review.status, StatusCode::CONFLICT);
+    assert!(
+        review
+            .body
+            .contains("the flag &quot;new-radio&quot; is not killed"),
+        "{}",
+        review.body
+    );
+    assert!(!review.body.contains("name=\"confirmed\""));
+}
+
+#[tokio::test]
 async fn a_change_without_its_group_or_device_is_refused() {
     let ui = Ui::new().await;
     ui.fleet().await;
@@ -1462,6 +1489,8 @@ async fn a_kill_by_a_role_that_cannot_count_devices_is_still_confirmed() {
         "change=kill",
         "change=on&scope=group&target=lab",
         "change=retry&target=",
+        "change=retry&target=d2",
+        "change=on&scope=device&target=d2",
     ] {
         let review = ui
             .browse(
@@ -1477,6 +1506,11 @@ async fn a_kill_by_a_role_that_cannot_count_devices_is_still_confirmed() {
     contains(&reaches[0], "It reaches every device that has checked in.");
     contains(&reaches[1], "It reaches the devices in the group.");
     contains(&reaches[2], "It reaches the devices that reverted it.");
+    contains(
+        &reaches[3],
+        "It reaches that device, if it reverted the flag.",
+    );
+    contains(&reaches[4], "It reaches 1 device.");
 }
 
 #[tokio::test]
@@ -1920,6 +1954,10 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
                 "lift_kill",
                 json!({"flag": "dark-mode"}),
             ),
+        ),
+        (
+            "POST /v1/flags/{name}/preview",
+            Err("it changes nothing: the confirmation of each change to a flag reads it"),
         ),
         (
             "POST /v1/flags/{name}/retries",
@@ -2808,6 +2846,11 @@ async fn deleting_limiting_and_retrying_a_flag_say_what_they_do_and_whom_they_re
         (
             "change=retry&target=d2",
             "Retry new-radio on the device d2.",
+            "It reaches 0 devices.",
+        ),
+        (
+            "change=retry&target=d1",
+            "Retry new-radio on the device d1.",
             "It reaches 1 device.",
         ),
     ] {

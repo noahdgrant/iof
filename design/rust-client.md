@@ -57,6 +57,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 | `kill_flag`, `lift_kill` | `PUT`, `DELETE /v1/flags/{name}/kill` |
 | `retry_flag` | `POST /v1/flags/{name}/retries` |
 | `flag`, `flag_status` | `GET /v1/flags/{name}`, `GET /v1/flags/{name}/status` |
+| `preview_flag` with a `FlagChange` | `POST /v1/flags/{name}/preview` |
 | `create_group`, `set_group_devices` | `POST /v1/groups`, `PUT /v1/groups/{group}/devices` |
 | `devices`, `device`, `remove_device` | `GET /v1/devices`, `GET`, `DELETE /v1/devices/{id}` |
 | `request_report` | `POST /v1/devices/{id}/report-requests` |
@@ -70,7 +71,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 
 **Errors:** `Error` has a variant for each error the API gives (400, 401, 403, 404, 409), one for any other status with its reason, and one each for a change that may have been applied, no answer, an answer the API does not give, and a call that cannot be made. `Error::status` gives the status of a refusal.
 
-**Retries:** the rules `iof` had move into the crate unchanged. A GET is made again after any failure that can pass, a PUT or DELETE only when the server cannot have applied it, a POST once; at most three attempts, each wait double the last. `on_retry` lets a caller hear of each retry; `iof` prints it.
+**Retries:** the rules `iof` had move into the crate unchanged. A GET, and the preview of a change to a flag, which only reads, is made again after any failure that can pass, whether `preview_flag` or `request` makes it, a PUT or DELETE only when the server cannot have applied it, any other POST once; at most three attempts, each wait double the last. `on_retry` lets a caller hear of each retry; `iof` prints it.
 
 **Names in a path:** a name a URL would change (`.`, `..`, or one with a tab, line feed or carriage return) is refused before any call, as `iof` refused it.
 

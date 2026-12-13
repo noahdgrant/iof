@@ -61,7 +61,7 @@ So an `iof` older than its server still offers the server's actions.
 
 ### Tools
 
-A tool's name is the operation's `operationId`, and its description the operation's summary and description. Its arguments are the path and query parameters by name, the `IoF-Project` header as `project`, and the JSON request body as `body`. The input schema carries the schemas it refers to, and takes no other argument: a misspelt `project` is refused, where ignoring it would change the key's own project. A `GET` is marked read-only; every other tool is left as MCP's default, which a client may treat as destructive.
+A tool's name is the operation's `operationId`, and its description the operation's summary and description. Its arguments are the path and query parameters by name, the `IoF-Project` header as `project`, and the JSON request body as `body`. The input schema carries the schemas it refers to, and takes no other argument: a misspelt `project` is refused, where ignoring it would change the key's own project. A `GET`, and an operation the document marks `x-iof-read-only` (the preview of a change to a flag), is marked read-only; every other tool is left as MCP's default, which a client may treat as destructive.
 
 A 2xx answer is the tool's result: the route's JSON, or "Done." when there is none. Any other answer fails the call with `{"status": 403, "error": "<the API's sentence>"}`. Arguments that make no call, and a server that gives no answer, fail it with a sentence.
 

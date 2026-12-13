@@ -1475,6 +1475,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "PUT /v1/flags/new-radio/limits",
             "DELETE /v1/flags/new-radio/owners/key/1",
             "PUT /v1/flags/new-radio/owners/key/1",
+            "POST /v1/flags/new-radio/preview",
             "POST /v1/flags/new-radio/retries",
             "PUT /v1/flags/new-radio/settings/all",
             "PUT /v1/flags/new-radio/settings/devices/d1",
@@ -1675,6 +1676,12 @@ async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) 
 /// A decision hook at `url`.
 fn decision_hook(url: &str) -> Value {
     json!({"url": url, "timeout_ms": 1000, "on_no_answer": "deny"})
+}
+
+/// Whether the row lifts a kill, or previews the lift, and so needs a killed flag.
+fn lifts(method: &Method, path: &str, body: &Option<Value>) -> bool {
+    (*method == Method::DELETE && path.ends_with("/kill"))
+        || body.as_ref().is_some_and(|body| body["change"] == "lift")
 }
 
 /// Every route of the role table: its method and path as the OpenAPI document writes
@@ -1935,6 +1942,97 @@ fn role_table() -> Vec<(
             "/v1/flags/{name}/state",
             "/v1/flags/new-radio/state",
             Some(json!({"state": "deprecated"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "set", "value": "on"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "set", "value": "on", "group": "lab"})),
+            "OAoa",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "set", "value": "on", "group": "beta"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "set", "value": "on", "device": "d1"})),
+            "OAoa",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "set", "value": "on", "device": "d2"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "kill"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "lift"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "limits", "hardware": ["A"]})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "retry"})),
+            "OAoa",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "retry", "device": "d1"})),
+            "OAoa",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "retry", "device": "d2"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "state", "state": "deprecated"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "delete"})),
             "OA",
         ),
         (
@@ -2218,8 +2316,9 @@ async fn each_route_allows_only_the_roles_and_groups_the_design_names() {
         for (letter, caller) in CALLERS {
             // Each call gets its own copy, so an allowed change can't spoil the next call.
             let api = fixture.copy().await;
-            if path.ends_with("/kill") && method == Method::DELETE {
-                api.expect(Method::PUT, path, None, StatusCode::NO_CONTENT)
+            if lifts(&method, path, &body) {
+                let kill = "/v1/flags/new-radio/kill";
+                api.expect(Method::PUT, kill, None, StatusCode::NO_CONTENT)
                     .await;
             }
             api.hook_to_change(path).await;
@@ -3377,8 +3476,20 @@ async fn a_caller_limited_to_groups_is_counted_only_the_devices_it_reaches() {
 // Custom roles: IOF-171, IOF-172, IOF-175. See design/roles.md.
 
 /// The permission each row of the role table needs, or `None` where any role may call it.
-fn needs(method: &Method, route: &str) -> Option<&'static str> {
+/// A preview needs what the change it previews needs.
+fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static str> {
     let get = *method == Method::GET;
+    if let Some(body) = body.filter(|_| route == "/v1/flags/{name}/preview") {
+        return Some(match body["change"].as_str().unwrap() {
+            "set" if body["group"].is_null() && body["device"].is_null() => "flags.set-all",
+            "set" => "flags.set",
+            "kill" | "lift" => "flags.kill",
+            "limits" => "flags.limits",
+            "retry" => "flags.retry",
+            "state" | "delete" => "flags.delete",
+            other => panic!("no permission listed for the change {other}"),
+        });
+    }
     Some(match route {
         "/v1/openapi.json" => return None,
         "/v1/projects" if get => return None,
@@ -3535,14 +3646,16 @@ async fn a_custom_role_gets_exactly_its_permissions() {
                 *role = json!("spare");
             }
             let api = base.copy().await;
-            if path.ends_with("/kill") && method == Method::DELETE {
-                api.expect(Method::PUT, path, None, StatusCode::NO_CONTENT)
+            if lifts(&method, path, &body) {
+                let kill = "/v1/flags/new-radio/kill";
+                api.expect(Method::PUT, kill, None, StatusCode::NO_CONTENT)
                     .await;
             }
             api.hook_to_change(path).await;
             let path = path.replace("{target}", &target.to_string());
+            let needed = needs(&method, route, body.as_ref());
             let (status, answer) = api.call_as(Some(&token), method.clone(), &path, body).await;
-            let allowed = needs(&method, route).is_none_or(|needed| needed == permission);
+            let allowed = needed.is_none_or(|needed| needed == permission);
             let fits = if allowed {
                 status.is_success()
             } else {
@@ -5571,4 +5684,301 @@ async fn a_device_removed_between_two_pages_moves_no_other_off_them() {
         [&json!("d3"), &json!("d4"), &json!("e5")]
     );
     assert_eq!(second["total"], 4);
+}
+
+// Previewing a change: IOF-320. The route's place in the role table is above.
+
+/// d1, d2 and d3 have checked in, and d1 and d2 reverted `new-radio`. The group `lab` holds
+/// d1 and d9, which never checked in.
+async fn fleet_to_preview() -> Api {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    api.device(
+        "d1",
+        "1.0.0",
+        "A",
+        &["new-radio"],
+        vec![reverted("new-radio", 1)],
+    )
+    .await;
+    api.device(
+        "d2",
+        "1.0.0",
+        "A",
+        &["new-radio"],
+        vec![reverted("new-radio", 1)],
+    )
+    .await;
+    api.device("d3", "1.0.0", "A", &["new-radio"], vec![]).await;
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "lab"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/groups/lab/devices",
+        Some(json!({"devices": ["d1", "d9"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api
+}
+
+const PREVIEW: &str = "/v1/flags/new-radio/preview";
+
+impl Api {
+    async fn preview(&self, change: Value) -> Value {
+        self.expect(Method::POST, PREVIEW, Some(change), StatusCode::OK)
+            .await
+    }
+
+    /// What `GET` shows of the project, and the retries asked for, which no route lists.
+    async fn everything(&self) -> Vec<Value> {
+        let mut shown = Vec::new();
+        for path in ["/v1/flags", "/v1/groups", "/v1/devices", "/v1/change-log"] {
+            shown.push(self.expect(Method::GET, path, None, StatusCode::OK).await);
+        }
+        let retries: i64 = sqlx::query_scalar("SELECT count(*) FROM retries")
+            .fetch_one(&self.pool)
+            .await
+            .unwrap();
+        shown.push(json!(retries));
+        shown
+    }
+}
+
+#[tokio::test]
+async fn every_kind_of_change_is_previewed_and_none_is_made() {
+    let api = fleet_to_preview().await;
+    let before = api.everything().await;
+    let all = json!({"reach": "all_devices", "devices": 3});
+
+    let cases = [
+        (json!({"change": "set", "value": "on"}), all.clone()),
+        (json!({"change": "set", "value": "off"}), all.clone()),
+        (json!({"change": "set", "value": "unset"}), all.clone()),
+        (
+            json!({"change": "set", "value": "100%"}),
+            json!({"reach": "all_devices", "devices": 3, "in": 3}),
+        ),
+        (
+            json!({"change": "set", "value": "on", "group": "lab"}),
+            json!({"reach": "group", "devices": 2}),
+        ),
+        (
+            json!({"change": "set", "value": "0%", "group": "lab"}),
+            json!({"reach": "group", "devices": 2, "in": 0}),
+        ),
+        (
+            json!({"change": "set", "value": "on", "device": "d9"}),
+            json!({"reach": "device", "devices": 1}),
+        ),
+        (json!({"change": "kill"}), all.clone()),
+        (
+            json!({"change": "limits", "firmware": [{"exact": "1.0.0"}], "hardware": ["A"]}),
+            all.clone(),
+        ),
+        (
+            json!({"change": "retry"}),
+            json!({"reach": "reverted", "devices": 2}),
+        ),
+        (
+            json!({"change": "retry", "device": "d1"}),
+            json!({"reach": "device", "devices": 1}),
+        ),
+        (
+            json!({"change": "state", "state": "deprecated"}),
+            all.clone(),
+        ),
+        (
+            json!({"change": "state", "state": "retired", "force": true}),
+            all.clone(),
+        ),
+        (json!({"change": "delete"}), all.clone()),
+    ];
+    for (change, reach) in cases {
+        assert_eq!(api.preview(change.clone()).await, reach, "{change}");
+    }
+    assert_eq!(api.everything().await, before);
+
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/kill",
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let killed = api.everything().await;
+    assert_eq!(api.preview(json!({"change": "lift"})).await, all);
+    assert_eq!(api.everything().await, killed);
+}
+
+#[tokio::test]
+async fn a_retry_preview_for_a_device_counts_what_the_retry_then_reaches() {
+    let api = fleet_to_preview().await;
+
+    // d1 reverted the flag, d3 did not, and d9 never checked in.
+    for (device, reached) in [("d1", 1), ("d3", 0), ("d9", 0)] {
+        let previewed = api
+            .preview(json!({"change": "retry", "device": device}))
+            .await;
+        let retried = api
+            .expect(
+                Method::POST,
+                "/v1/flags/new-radio/retries",
+                Some(json!({"device": device})),
+                StatusCode::OK,
+            )
+            .await;
+        assert_eq!(
+            (previewed, &retried["retried"]),
+            (
+                json!({"reach": "device", "devices": reached}),
+                &json!(reached)
+            ),
+            "{device}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_percentage_preview_counts_the_devices_the_percentage_then_takes_in() {
+    let api = fleet_to_preview().await;
+
+    let previewed = api.preview(json!({"change": "set", "value": "50%"})).await;
+    api.set("/v1/flags/new-radio/settings/all", "50%").await;
+
+    let flags = api
+        .expect(Method::GET, "/v1/flags", None, StatusCode::OK)
+        .await;
+    assert_eq!(
+        previewed["in"],
+        flags["flags"][0]["rollouts"]["all_devices"]["in"]
+    );
+}
+
+#[tokio::test]
+async fn a_preview_refuses_what_the_change_would_refuse() {
+    let api = fleet_to_preview().await;
+
+    for (change, status, message) in [
+        (
+            json!({"change": "set", "value": "on", "group": "none"}),
+            StatusCode::NOT_FOUND,
+            "no group is named \"none\"",
+        ),
+        (
+            json!({"change": "set", "value": "5%", "device": "d1"}),
+            StatusCode::BAD_REQUEST,
+            "a percentage is for all devices or a group, not for one device",
+        ),
+        (
+            json!({"change": "set", "value": "on", "group": "lab", "device": "d1"}),
+            StatusCode::BAD_REQUEST,
+            "a setting is for a group or a device, not both",
+        ),
+        (
+            json!({"change": "set", "value": "on", "device": ""}),
+            StatusCode::BAD_REQUEST,
+            "a device ID cannot be empty",
+        ),
+        (
+            json!({"change": "lift"}),
+            StatusCode::CONFLICT,
+            "the flag \"new-radio\" is not killed",
+        ),
+        (
+            json!({"change": "limits", "hardware": [""]}),
+            StatusCode::BAD_REQUEST,
+            "a hardware revision cannot be empty",
+        ),
+        (
+            json!({"change": "state", "state": "active", "force": true}),
+            StatusCode::BAD_REQUEST,
+            "\"force\" is only for retiring a flag",
+        ),
+        (
+            json!({"change": "state", "state": "retired"}),
+            StatusCode::CONFLICT,
+            "3 devices still report declaring the flag \"new-radio\", on firmware 1.0.0 (3); \
+             retire it with force to turn it off on them",
+        ),
+    ] {
+        let (got, answer) = api.call(Method::POST, PREVIEW, Some(change.clone())).await;
+        assert_eq!(
+            (got, answer),
+            (status, json!({"error": message})),
+            "{change}"
+        );
+    }
+    // A body that names no change, or says more than the change takes.
+    for change in [
+        json!({"change": "freeze"}),
+        json!({"change": "kill", "group": "lab"}),
+        json!({"change": "set"}),
+        json!({"change": "set", "value": "on", "devices": "d1"}),
+        json!({}),
+    ] {
+        let (status, answer) = api.call(Method::POST, PREVIEW, Some(change.clone())).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{change}: {answer}");
+    }
+    api.expect(
+        Method::POST,
+        "/v1/flags/none/preview",
+        Some(json!({"change": "kill"})),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn a_preview_needs_what_the_change_needs_and_counts_what_the_caller_reaches() {
+    let api = fleet_to_preview().await;
+    let (_, lab) = api
+        .key("lab", json!({"role": "operator", "groups": ["lab"]}))
+        .await;
+    api.role("blind", &["flags.set", "flags.set-all", "flags.retry"])
+        .await;
+    let (_, blind) = api.key("blind", json!({"role": "blind"})).await;
+
+    api.refused(
+        &lab,
+        Method::POST,
+        PREVIEW,
+        Some(json!({"change": "kill"})),
+        "this needs a role not limited to groups, and the key \"lab\" is limited to \"lab\"",
+    )
+    .await;
+    // Of the devices that reverted the flag, the limited key reaches d1 alone.
+    let (status, answer) = api
+        .call_as(
+            Some(&lab),
+            Method::POST,
+            PREVIEW,
+            Some(json!({"change": "retry"})),
+        )
+        .await;
+    assert_eq!(
+        (status, answer),
+        (StatusCode::OK, json!({"reach": "reverted", "devices": 1}))
+    );
+
+    // Without devices.read the reach is named and nothing is counted.
+    for (change, reach) in [
+        (json!({"change": "set", "value": "50%"}), "all_devices"),
+        (
+            json!({"change": "set", "value": "50%", "group": "lab"}),
+            "group",
+        ),
+        (json!({"change": "retry"}), "reverted"),
+        (json!({"change": "retry", "device": "d1"}), "device"),
+    ] {
+        let (status, answer) = api
+            .call_as(Some(&blind), Method::POST, PREVIEW, Some(change))
+            .await;
+        assert_eq!((status, answer), (StatusCode::OK, json!({"reach": reach})));
+    }
 }

@@ -454,7 +454,9 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     let mut called = BTreeSet::new();
     let mut run = async |tool: &str, arguments: Value| {
         called.insert(tool.to_owned());
+        // A preview only reads, though it is a POST.
         let read = tool.starts_with("list")
+            || tool.starts_with("preview")
             || tool.starts_with("get")
             || tool.starts_with("show")
             || tool.ends_with("hangeLog");
@@ -576,6 +578,12 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         json!({"name": "f", "device": "pump-3", "body": {"value": "on"}}),
     )
     .await;
+    let previewed = run(
+        "previewFlagChange",
+        json!({"name": "f", "body": {"change": "kill"}}),
+    )
+    .await;
+    assert_eq!(previewed, json!({"reach": "all_devices", "devices": 1}));
     run("kill", json!({"name": "f"})).await;
     run("lift", json!({"name": "f"})).await;
     run(
