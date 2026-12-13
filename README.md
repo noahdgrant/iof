@@ -59,7 +59,7 @@ flowchart LR
 |---|---|
 | Bare metal, with no operating system | [Guide](docs/bare-metal.md) and [sample](samples/baremetal/serial/README.md) |
 | ESP-IDF | [Guide](docs/esp-idf.md) and [sample](samples/esp-idf/serial/README.md) |
-| Embassy, in Rust | [Rust guide](agent/rust/README.md) and [sample](samples/embassy/serial/README.md) |
+| Embassy, in Rust | [Guide](agent/rust/README.md) and [sample](samples/embassy/serial/README.md) |
 | FreeRTOS | [Guide](docs/freertos.md) and [sample](samples/freertos/serial/README.md) |
 | Linux | [Guide](docs/linux.md) and [sample](samples/linux/serial/README.md), which needs no hardware |
 | NuttX | [Guide](docs/nuttx.md) and [sample](samples/nuttx/serial/README.md) |
