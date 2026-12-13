@@ -136,6 +136,13 @@ pub enum FlagVerb {
                             --limit 20"
     )]
     List(FlagList),
+    /// Show one flag with its kill, limits and settings
+    #[command(after_help = "Example:\n  iof flag show dark-mode")]
+    Show { name: String },
+    /// Count the devices a flag is on for, on trial, confirmed, reverted by reason, and
+    /// on for and not yet reporting it
+    #[command(after_help = "Example:\n  iof flag status dark-mode")]
+    Status { name: String },
     /// Create a flag. A name already used is refused
     #[command(after_help = "Example:\n  iof flag new dark-mode --description \"A darker screen\"")]
     New {
@@ -1305,6 +1312,8 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 };
                 printed(client.find_flags(&query).await?)
             }
+            FlagVerb::Show { name } => printed(client.flag(name).await?),
+            FlagVerb::Status { name } => printed(client.flag_status(name).await?),
             FlagVerb::New { name, description } => {
                 printed(client.create_flag(name, description).await?)
             }

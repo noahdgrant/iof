@@ -481,6 +481,8 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     run("getOpenApi", json!({})).await;
     run("createFlag", json!({"body": {"name": "f"}})).await;
     run("listFlags", json!({})).await;
+    run("showFlag", json!({"name": "f"})).await;
+    run("showFlagStatus", json!({"name": "f"})).await;
     run(
         "setLimits",
         json!({"name": "f", "body": {"hardware": ["B"]}}),

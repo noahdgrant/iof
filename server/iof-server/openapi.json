@@ -287,6 +287,77 @@
       }
     },
     "/v1/flags/{name}": {
+      "get": {
+        "operationId": "showFlag",
+        "summary": "One flag with its owners, kill, limits and settings",
+        "description": "The flag as `listFlags` has it.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag has that name or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "delete": {
         "operationId": "deleteFlag",
         "summary": "Delete a flag with its settings, limits, kill and retries",
@@ -330,6 +401,79 @@
           },
           "403": {
             "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/flags/{name}/status": {
+      "get": {
+        "operationId": "showFlagStatus",
+        "summary": "A flag's state across devices",
+        "description": "Counts of the devices the caller reaches. Needs `devices.read`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag has that name or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
             "content": {
               "application/json": {
                 "schema": {
@@ -5907,6 +6051,71 @@
       }
     },
     "schemas": {
+      "FlagStatus": {
+        "type": "object",
+        "description": "How many devices a flag is on for, and how many report it in each state",
+        "required": [
+          "on_for",
+          "on_trial",
+          "confirmed",
+          "reverted",
+          "not_yet_reported"
+        ],
+        "properties": {
+          "on_for": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices the flag resolves to on for"
+          },
+          "on_trial": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices that report it on trial"
+          },
+          "confirmed": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices that report it confirmed"
+          },
+          "reverted": {
+            "type": "object",
+            "description": "Devices that report it reverted. A report need not say why, so the reasons can add up to less than `devices`",
+            "required": [
+              "devices",
+              "reset",
+              "failure",
+              "lost_contact"
+            ],
+            "properties": {
+              "devices": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Devices that report it reverted"
+              },
+              "reset": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "After a crash or watchdog reset"
+              },
+              "failure": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "After the firmware reported a failure"
+              },
+              "lost_contact": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "After too long without server contact"
+              }
+            }
+          },
+          "not_yet_reported": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices it is on for that report it neither on nor reverted"
+          }
+        }
+      },
       "Error": {
         "type": "object",
         "required": [

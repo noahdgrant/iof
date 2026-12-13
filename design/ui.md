@@ -193,7 +193,7 @@ The [decision](ui/decisions/2026-12-12-react-app.md) says why each of these lost
 | A tab left open across an upgrade asks for a file that is gone | A page does not load | The application reloads itself once |
 | Someone else changes a list while a person edits it | The confirmed change replaces theirs | The confirmation names the whole new value, and the change log records both |
 | The count shown is stale by the time of confirming | The change reaches more or fewer devices | The preview is read when the confirmation opens; a device that checks in later is counted next time |
-| Counting what has not yet reported is slow on a large fleet | A flag's page is slow | See [Open questions](#open-questions) |
+| Counting what has not yet reported is slow on a large fleet | A flag's page is slow | The count is made on each read; an operator can raise `refresh_seconds` ([decision](server/decisions/2026-12-12-count-flag-status-on-read.md)) |
 
 ## Security
 
@@ -213,7 +213,6 @@ The application is built up beside the server-rendered pages, at `/ui/next`, whi
 
 ## Open questions
 
-- **Counting what has not yet reported.** It takes resolving the flag for each device. Whether that is done on each read or kept up to date is decided with a measurement from the load harness (IOF-248).
 - **A comment on a change**, shown in the change log, as the mockup has. It would be a new requirement.
 
 ## References

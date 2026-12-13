@@ -74,6 +74,14 @@ pub(super) struct Page {
 }
 
 impl Page {
+    /// A page of the one item `id`, as a route that shows a single item reads it.
+    pub(super) fn one(id: &str) -> Self {
+        Self {
+            ids: vec![Key::from(id)],
+            paged: None,
+        }
+    }
+
     /// The answer that holds `items` under `name`.
     pub(super) fn answer(&self, name: &str, items: impl Serialize) -> Value {
         let mut answer = Map::new();

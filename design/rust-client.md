@@ -56,6 +56,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 | `set_flag` with `Scope::AllDevices`, `Group` or `Device` | `PUT /v1/flags/{name}/settings/...` |
 | `kill_flag`, `lift_kill` | `PUT`, `DELETE /v1/flags/{name}/kill` |
 | `retry_flag` | `POST /v1/flags/{name}/retries` |
+| `flag`, `flag_status` | `GET /v1/flags/{name}`, `GET /v1/flags/{name}/status` |
 | `create_group`, `set_group_devices` | `POST /v1/groups`, `PUT /v1/groups/{group}/devices` |
 | `devices`, `device`, `remove_device` | `GET /v1/devices`, `GET`, `DELETE /v1/devices/{id}` |
 | `request_report` | `POST /v1/devices/{id}/report-requests` |

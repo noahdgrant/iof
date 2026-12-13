@@ -13,11 +13,11 @@ use sqlx::AnyPool;
 use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
-    FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagDetail, FlagQuery, FlagState, Flags,
-    Group, GroupDetail, Groups, Health, Key, KeyKind, Keys, Limits, ListedLimits, Member,
-    OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook, Project,
-    Refusal, Retried, Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings,
-    StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
+    FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagDetail, FlagQuery, FlagState,
+    FlagStatus, Flags, Group, GroupDetail, Groups, Health, Key, KeyKind, Keys, Limits,
+    ListedLimits, Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant,
+    PluginHook, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles, Rollout,
+    Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -849,6 +849,51 @@ async fn every_answer_round_trips_the_servers_json() {
         serde_json::to_value(server.client.keys().await.unwrap()).unwrap(),
         keys
     );
+}
+
+#[tokio::test]
+async fn flag_and_flag_status_read_one_flag_and_its_devices() {
+    let server = Server::start().await;
+    server.client.create_flag("dark-mode", "").await.unwrap();
+    server.client.create_flag("night-mode", "").await.unwrap();
+    server
+        .client
+        .set_flag("night-mode", Scope::AllDevices, Setting::On)
+        .await
+        .unwrap();
+    server.device("sensor-17").await;
+    sqlx::query("UPDATE devices SET declared_flags = '[[\"night-mode\",false]]'")
+        .execute(&server.pool)
+        .await
+        .unwrap();
+
+    let flag = server.client.flag("night-mode").await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&flag).unwrap(),
+        server
+            .raw(reqwest::Method::GET, "/v1/flags/night-mode", None)
+            .await
+    );
+    assert_eq!(flag.name, "night-mode");
+    assert_eq!(
+        server.client.flag_status("night-mode").await,
+        Ok(FlagStatus {
+            on_for: 1,
+            on_trial: 0,
+            confirmed: 0,
+            reverted: RevertedCounts {
+                devices: 0,
+                reset: 0,
+                failure: 0,
+                lost_contact: 0,
+            },
+            not_yet_reported: 1,
+        })
+    );
+    assert!(matches!(
+        server.client.flag_status("nothing").await,
+        Err(Error::NotFound(_))
+    ));
 }
 
 #[tokio::test]

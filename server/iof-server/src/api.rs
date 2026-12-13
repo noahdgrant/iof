@@ -30,8 +30,8 @@ use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use axum::{Json, Router};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{Any, AnyPool, Transaction};
 
@@ -41,7 +41,7 @@ use crate::decision_hooks::{self, Change};
 use crate::keys::{self, Caller, Kind};
 use crate::people;
 use crate::plugins::{Options, Plugins};
-use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text};
+use crate::reports::{self, Device, DeviceFlag, refusal_text, revert_reason_text, state_text};
 use crate::resolve::{self, Level, Resolution, Version};
 use crate::roles::{self, Access, Permission, Role};
 use crate::teams;
@@ -57,6 +57,7 @@ mod listing;
 use listing::{Key, List, Listing, number, text};
 mod ownership;
 mod plugins;
+mod status;
 mod webhooks;
 
 /// The request header that names the project a call acts in.
@@ -182,7 +183,10 @@ fn routes() -> Router<Api> {
     Router::new()
         .route("/v1/openapi.json", get(openapi))
         .route("/v1/flags", post(create_flag).get(list_flags))
-        .route("/v1/flags/{name}", axum::routing::delete(delete_flag))
+        .route(
+            "/v1/flags/{name}",
+            get(status::show_flag).delete(delete_flag),
+        )
         .route("/v1/flags/{name}/limits", put(set_limits))
         .route("/v1/flags/{name}/settings/all", put(set_all))
         .route("/v1/flags/{name}/settings/groups/{group}", put(set_group))
@@ -210,6 +214,7 @@ fn routes() -> Router<Api> {
         .merge(webhooks::routes())
         .merge(hooks::routes())
         .merge(plugins::routes())
+        .merge(status::routes())
 }
 
 /// What a route answers when it cannot do what was asked.
@@ -699,6 +704,16 @@ async fn list_flags(
     let asked = flags_asked(&caller.project, parameters(given)?)?;
     let mut connection = api.pool.acquire().await?;
     let page = asked.page(&mut connection).await?;
+    let flags = listed(&mut connection, &caller, &page).await?;
+    Ok(Json(page.answer("flags", flags)).into_response())
+}
+
+/// The flags on `page`, in its order, as `caller` sees them.
+async fn listed(
+    connection: &mut sqlx::AnyConnection,
+    caller: &Caller,
+    page: &listing::Page,
+) -> Result<Vec<Value>, Error> {
     let flags: Vec<(String, String, i64, String, i64)> = sqlx::query_as(
         "SELECT name, description, created_at, state, coalesce(state_since, created_at)
          FROM flags WHERE project = $1 ORDER BY name",
@@ -733,10 +748,10 @@ async fn list_flags(
             continue;
         }
         let sees = match scope.as_str() {
-            "group" => roles::group(&caller, &scope_id).is_ok(),
+            "group" => roles::group(caller, &scope_id).is_ok(),
             "device" => {
-                roles::has(&caller, Permission::DevicesRead)
-                    && roles::reaches(&mut connection, &caller, &scope_id).await?
+                roles::has(caller, Permission::DevicesRead)
+                    && roles::reaches(connection, caller, &scope_id).await?
             }
             _ => true,
         };
@@ -744,11 +759,11 @@ async fn list_flags(
             visible.push((flag, scope, scope_id, value));
         }
     }
-    let targets = Targets::read(&mut connection, &caller, &visible).await?;
-    let mut values = fields::values(&mut connection, &caller.project, fields::FLAG_VALUES).await?;
-    let owners = teams::owners(&mut connection, &caller.project).await?;
-    let owned = teams::owned(&mut connection, &caller).await?;
-    let listed: Vec<Value> = flags
+    let targets = Targets::read(connection, caller, &visible).await?;
+    let mut values = fields::values(connection, &caller.project, fields::FLAG_VALUES).await?;
+    let owners = teams::owners(connection, &caller.project).await?;
+    let owned = teams::owned(connection, caller).await?;
+    Ok(flags
         .into_iter()
         .map(|(name, description, created_at, state, state_since)| {
             let killed = kills
@@ -825,8 +840,7 @@ async fn list_flags(
             }
             flag
         })
-        .collect();
-    Ok(Json(page.answer("flags", listed)).into_response())
+        .collect())
 }
 
 /// The devices of each target a percentage can name, to count those it takes in.
@@ -2189,6 +2203,23 @@ type StoredLimit = (
     Option<String>,
 );
 
+/// Adds one stored limit of a flag to what resolves it.
+fn add_limit(inputs: &mut resolve::Inputs, (_, kind, value, min, max): StoredLimit) {
+    let version = |text: Option<String>| {
+        text.map(|text| Version::parse(&text).expect("the API stores only versions"))
+    };
+    match kind.as_str() {
+        "hardware" => inputs.hardware_limits.extend(value),
+        "firmware_exact" => inputs
+            .firmware_limits
+            .extend(value.map(resolve::Limit::Exact)),
+        _ => inputs.firmware_limits.push(resolve::Limit::Range {
+            min: version(min),
+            max: version(max),
+        }),
+    }
+}
+
 /// Reads what resolution needs for every flag of `project` on `device`, ordered by flag
 /// name.
 async fn load_inputs(
@@ -2256,22 +2287,9 @@ async fn load_inputs(
             (name.as_str(), flag)
         })
         .collect();
-    for (flag, kind, value, min, max) in limits {
-        let Some(inputs) = inputs.get_mut(flag.as_str()) else {
-            continue;
-        };
-        let version = |text: Option<String>| {
-            text.map(|text| Version::parse(&text).expect("the API stores only versions"))
-        };
-        match kind.as_str() {
-            "hardware" => inputs.hardware_limits.extend(value),
-            "firmware_exact" => inputs
-                .firmware_limits
-                .extend(value.map(resolve::Limit::Exact)),
-            _ => inputs.firmware_limits.push(resolve::Limit::Range {
-                min: version(min),
-                max: version(max),
-            }),
+    for limit in limits {
+        if let Some(inputs) = inputs.get_mut(limit.0.as_str()) {
+            add_limit(inputs, limit);
         }
     }
     for (flag, scope, value) in settings {

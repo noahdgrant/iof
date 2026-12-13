@@ -1228,3 +1228,119 @@ async fn an_install_admin_key_revoking_itself_is_in_the_install_log() {
         .await;
     assert_eq!(project, json!({"entries": []}));
 }
+
+/// A device's report of `new_ui`.
+fn says(state: FlagState, revert_reason: Option<RevertReason>) -> Vec<State> {
+    vec![State {
+        name: "new_ui".to_owned(),
+        state,
+        waiting_for_restart: false,
+        revert_reason,
+        revert_number: revert_reason.map(|_| 1),
+        confirmed_by_condition: false,
+    }]
+}
+
+/// The two projects hold the same flag, group and device IDs, and differ in every row the
+/// status is counted from (IOF-187, IOF-319).
+#[tokio::test]
+async fn a_flags_status_counts_only_its_own_projects_devices() {
+    const STATUS: &str = "/v1/flags/new_ui/status";
+    let install = Install::new().await;
+    for (project, name) in [
+        ("default", "new_ui"),
+        ("lab", "new_ui"),
+        ("lab", "lab_only"),
+    ] {
+        let flag = Some(json!({"name": name}));
+        install.ok(project, Method::POST, "/v1/flags", flag).await;
+    }
+
+    let failed = says(FlagState::Reverted, Some(RevertReason::Failure));
+    for (project, device, states) in [
+        ("default", "d1", says(FlagState::Confirmed, None)),
+        ("default", "d2", Vec::new()),
+        ("default", "d3", Vec::new()),
+        ("default", "d4", failed),
+        ("lab", "d1", Vec::new()),
+        ("lab", "d2", says(FlagState::OnTrial, None)),
+        ("lab", "d3", Vec::new()),
+        ("lab", "d4", Vec::new()),
+    ] {
+        install.report(project, device, states).await;
+    }
+    for (project, members) in [("default", vec!["d1"]), ("lab", vec!["d3", "d4"])] {
+        let group = Some(json!({"name": "beta"}));
+        install.ok(project, Method::POST, "/v1/groups", group).await;
+        let members = Some(json!({"devices": members}));
+        let path = "/v1/groups/beta/devices";
+        install.ok(project, Method::PUT, path, members).await;
+        let path = "/v1/flags/new_ui/settings/groups/beta";
+        install.ok(project, Method::PUT, path, on()).await;
+    }
+    let own = "/v1/flags/new_ui/settings/devices/d2";
+    install.ok("default", Method::PUT, own, on()).await;
+    install.ok("lab", Method::PUT, ALL, on()).await;
+
+    // On for d1 by its group and d2 by its own setting. d3 has no setting, so anything
+    // that leaks in from the other project turns it on, and d4 reverted the flag.
+    let here = json!({
+        "on_for": 2, "on_trial": 0, "confirmed": 1,
+        "reverted": {"devices": 1, "reset": 0, "failure": 1, "lost_contact": 0},
+        "not_yet_reported": 1
+    });
+    assert_eq!(install.ok("default", Method::GET, STATUS, None).await, here);
+    // On for all four.
+    assert_eq!(
+        install.ok("lab", Method::GET, STATUS, None).await,
+        json!({
+            "on_for": 4, "on_trial": 1, "confirmed": 0,
+            "reverted": {"devices": 0, "reset": 0, "failure": 0, "lost_contact": 0},
+            "not_yet_reported": 3
+        })
+    );
+
+    // A caller limited to the group reaches the members its own project gave it: d1.
+    let body = json!({"name": "field", "kind": "operator", "role": "operator", "groups": ["beta"]});
+    let created = install
+        .ok("default", Method::POST, "/v1/keys", Some(body))
+        .await;
+    let key = created["key"].as_str().unwrap();
+    let (status, answer) = install.call(key, None, Method::GET, STATUS, None).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(
+        answer,
+        json!({
+            "on_for": 1, "on_trial": 0, "confirmed": 1,
+            "reverted": {"devices": 0, "reset": 0, "failure": 0, "lost_contact": 0},
+            "not_yet_reported": 0
+        })
+    );
+
+    // A limit, a kill and a retirement in the other project leave these counts.
+    let limits = Some(json!({"firmware": [{"min": "2.0.0"}], "hardware": []}));
+    let path = "/v1/flags/new_ui/limits";
+    install.ok("lab", Method::PUT, path, limits).await;
+    install.ok("lab", Method::PUT, KILL, None).await;
+    let retire = Some(json!({"state": "retired", "force": true}));
+    let path = "/v1/flags/new_ui/state";
+    install.ok("lab", Method::PUT, path, retire).await;
+    assert_eq!(
+        install.ok("lab", Method::GET, STATUS, None).await["on_for"],
+        0
+    );
+    assert_eq!(install.ok("default", Method::GET, STATUS, None).await, here);
+
+    // One flag is read as its own project's list has it, and another's is not there.
+    let listed = install.ok("default", Method::GET, "/v1/flags", None).await;
+    let shown = install
+        .ok("default", Method::GET, "/v1/flags/new_ui", None)
+        .await;
+    assert_eq!(shown, listed["flags"][0]);
+    for path in ["/v1/flags/lab_only", "/v1/flags/lab_only/status"] {
+        let refused = install
+            .refusal(&install.root, Some("default"), Method::GET, path, None)
+            .await;
+        assert_eq!(refused, (404, "no flag is named \"lab_only\"".to_owned()));
+    }
+}

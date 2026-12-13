@@ -8,6 +8,8 @@
 //! readable by every role, so ownership is checked once the flag is found.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+
 use sqlx::AnyConnection;
 
 use crate::keys::Caller;
@@ -558,6 +560,26 @@ pub async fn reaches(
     .fetch_one(connection)
     .await?;
     Ok(held > 0)
+}
+
+/// The devices a caller limited to groups reaches, as [`reaches`] says of one, or `None`
+/// for a caller that reaches every device.
+pub async fn reached(
+    connection: &mut AnyConnection,
+    caller: &Caller,
+) -> Result<Option<HashSet<String>>, sqlx::Error> {
+    let Some(groups) = &caller.groups else {
+        return Ok(None);
+    };
+    let held: Vec<String> = sqlx::query_scalar(
+        "SELECT device_id FROM group_members
+         WHERE project = $1 AND group_name IN (SELECT value FROM json_each($2))",
+    )
+    .bind(&caller.project)
+    .bind(serde_json::to_string(groups).expect("names are JSON"))
+    .fetch_all(connection)
+    .await?;
+    Ok(Some(held.into_iter().collect()))
 }
 
 /// Refuses a caller that does not reach `device`. The outer error is the database's.
