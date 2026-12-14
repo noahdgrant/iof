@@ -568,7 +568,8 @@ impl Count {
         }
         let sql = format!(
             "SELECT group_name, device_id FROM group_members
-             WHERE project = $1 AND group_name IN (SELECT value FROM json_each($2)) AND {}",
+             WHERE project = $1 AND {} AND {}",
+            database::of_groups(connection, "$2"),
             up_to("device_id", until)
         );
         Ok(self

@@ -189,6 +189,18 @@ pub(crate) async fn serving_pool(
     Ok(pool)
 }
 
+/// The condition that holds `group_name` of the view `group_members` to the names in the
+/// JSON list bound as `parameter`, such as `$2`. PostgreSQL works out every group's
+/// members and then picks those of a subquery, but looks only at the groups of an array.
+pub(crate) fn of_groups(connection: &AnyConnection, parameter: &str) -> String {
+    let names = format!("(SELECT value FROM json_each({parameter}))");
+    if connection.backend_name() == "PostgreSQL" {
+        format!("group_name = ANY(ARRAY{names})")
+    } else {
+        format!("group_name IN {names}")
+    }
+}
+
 /// Begins a transaction that will write. On SQLite it takes the write lock at once, so
 /// two cannot both read what only one may change. On PostgreSQL the connection's data
 /// lock already does that.

@@ -12,6 +12,7 @@ use std::collections::HashSet;
 
 use sqlx::AnyConnection;
 
+use crate::database;
 use crate::keys::Caller;
 
 macro_rules! permissions {
@@ -573,10 +574,10 @@ pub async fn reached(
     let Some(groups) = &caller.groups else {
         return Ok(None);
     };
-    let held: Vec<String> = sqlx::query_scalar(
-        "SELECT device_id FROM group_members
-         WHERE project = $1 AND group_name IN (SELECT value FROM json_each($2))",
-    )
+    let held: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
+        "SELECT device_id FROM group_members WHERE project = $1 AND {}",
+        database::of_groups(connection, "$2")
+    )))
     .bind(&caller.project)
     .bind(serde_json::to_string(groups).expect("names are JSON"))
     .fetch_all(connection)

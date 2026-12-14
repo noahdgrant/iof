@@ -27,10 +27,21 @@ pub(crate) const SERVING: i32 = 3;
 /// Held while a copy joins, so that copies join one at a time.
 pub(crate) const JOINING: i32 = 4;
 
+/// Keeps PostgreSQL from compiling a connection's queries. It takes the view of each
+/// group's members for far more work than it is, and spent longer compiling each read of it
+/// than reading.
+pub(super) async fn without_jit(connection: &mut AnyConnection) -> Result<(), sqlx::Error> {
+    sqlx::raw_sql("SET jit = off")
+        .execute(connection)
+        .await
+        .map(drop)
+}
+
 /// Makes the pool's connection hold the data lock while a request has it.
 pub(super) fn taking_turns(pool: AnyPoolOptions, idle: Option<Duration>) -> AnyPoolOptions {
     pool.after_connect(move |connection, _| {
         Box::pin(async move {
+            without_jit(connection).await?;
             if let Some(idle) = idle {
                 // A number from a duration, so nothing but digits reaches the statement.
                 let milliseconds = idle.as_millis().max(1);
