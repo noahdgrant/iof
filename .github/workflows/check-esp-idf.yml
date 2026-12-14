@@ -1,8 +1,23 @@
 name: ESP-IDF
 
-# The ESP-IDF layer, built as a component into a test app, and the ESP-IDF samples, each run
-# on QEMU for the ESP32 (the esp-idf and esp-idf-sample parts of scripts/check.sh).
-# Espressif's image v5.4.2, by digest.
+# The ESP-IDF layer, built as a component into a test app and run on QEMU for the ESP32 (the
+# esp-idf part of scripts/check.sh). The ESP-IDF samples job (check-esp-idf-sample.yml) runs
+# the samples. Espressif's image v5.4.2, by digest.
+#
+# Most of what the part's builds compile is ESP-IDF's own code, so the builds share what they
+# compile through ccache, which the image has, and start from what a push to main compiled.
+# ccache gives back a file's object only when the compiler, its arguments and all the file
+# includes are the same, so an old cache, or none, changes how long the job takes and not its
+# result. Each build is in a temporary folder of its own name: CCACHE_BASEDIR makes the paths
+# in there relative, and CCACHE_NOHASHDIR leaves the folder a build runs in out of account. So
+# debug information may name another build's folder, which no check reads.
+#
+# The cache's key holds the image, which no older cache may differ in; then the files that
+# configure the builds, as ESP-IDF's code compiles anew when its configuration changes. The
+# agent's own code is little of it and is not in the key, so main saves one cache for each
+# state of those files and not one for each push. Without the exact key, a change request
+# restores the newest one with the same image, and a push to main none, as
+# .github/actions/rust-cache/restore does and says why.
 #
 # check.yml calls it when a part it runs has changed, with the changed parts.
 
@@ -27,8 +42,12 @@ jobs:
     name: ESP-IDF
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    strategy:
+      matrix:
+        # One image, here so that the caches' keys can name it.
+        image: ['espressif/idf@sha256:4317595a911886e04cbc6d731315d5fc2918e510b6733fc7d03381ab2d270082']
     container:
-      image: espressif/idf@sha256:4317595a911886e04cbc6d731315d5fc2918e510b6733fc7d03381ab2d270082
+      image: ${{ matrix.image }}
       options: --entrypoint /bin/bash
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -38,28 +57,30 @@ jobs:
       - name: Install QEMU's libraries
         timeout-minutes: 12
         run: scripts/apt-install.sh libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0
+      - name: Say where and how to cache what is compiled
+        run: |
+          {
+            echo "IDF_CCACHE_ENABLE=1"
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_BASEDIR=/tmp"
+            echo "CCACHE_NOHASHDIR=1"
+          } >>"$GITHUB_ENV"
+      - name: Restore what was compiled
+        id: ccache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/ccache
+          key: ccache-esp-idf-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/check-esp-idf.sh', 'scripts/footprint.sh', 'agent/ports/esp-idf/**/sdkconfig*', 'samples/esp-idf/ble/sdkconfig*', 'tests/footprint/esp-idf/sdkconfig*') }}
+          restore-keys: ${{ github.event_name != 'push' && format('ccache-esp-idf-{0}-{1}-', runner.os, matrix.image) || '' }}
       - name: Check the ESP-IDF layer
-        if: contains(format(' {0} ', inputs.parts), ' esp-idf ')
         run: |
           export IDF_PATH=/opt/esp/idf
           scripts/check.sh esp-idf
-      # The broker of the MQTT sample's run.
-      - name: Install Mosquitto
-        if: contains(format(' {0} ', inputs.parts), ' esp-idf-sample ')
-        timeout-minutes: 12
-        run: scripts/apt-install.sh mosquitto
-      # The samples run against iof-server, built here: rustup 1.28.2, checked against its
-      # checksum and downloaded again after a failure that can pass (scripts/fetch-pinned.py),
-      # installs the toolchain server/rust-toolchain.toml pins.
-      - name: Install rustup
-        if: contains(format(' {0} ', inputs.parts), ' esp-idf-sample ')
-        run: |
-          scripts/fetch-pinned.py https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init \
-            20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c "$RUNNER_TEMP/rustup-init"
-          chmod +x "$RUNNER_TEMP/rustup-init"
-          "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
-      - name: Check the ESP-IDF samples
-        if: contains(format(' {0} ', inputs.parts), ' esp-idf-sample ')
-        run: |
-          export IDF_PATH=/opt/esp/idf
-          scripts/check.sh esp-idf-sample
+      - name: Say how much was compiled before
+        run: ccache --show-stats
+      - name: Save what was compiled
+        if: github.event_name == 'push' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}

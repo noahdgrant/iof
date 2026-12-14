@@ -357,7 +357,7 @@ merged outputs
 got="$(outputs_of outputs)"
 has outputs-agent-core jobs "$got" docs agent-core rust-agent nuttx-sample zephyr esp-idf end-to-end fuzz site
 all_outputs="$(cd "$work/origin" && "$script" --outputs "")"
-expect outputs-push-jobs "agent-core connectors docs end-to-end esp-idf fuzz image java-connectors linux-sample nuttx-sample postgres rust-agent server site ui zephyr" \
+expect outputs-push-jobs "agent-core connectors docs end-to-end esp-idf esp-idf-sample fuzz image java-connectors linux-sample nuttx-sample postgres rust-agent server site ui zephyr" \
   "$(output jobs "$all_outputs" | LC_ALL=C sort | paste -sd' ')"
 has outputs-push parts "$all_outputs" docs server zephyr quickstart
 git clone -q "$work/origin" "$work/outputs-none"
