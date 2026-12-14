@@ -27,7 +27,7 @@ fn grant() -> Value {
         "projects": ["default"],
         "role": "operator",
         "events": [
-            "flag.setting_set", "flag.limits_set", "flag.killed", "flag.kill_lifted",
+            "flag.setting_set", "flag.limits_set", "flag.disabled", "flag.enabled",
             "flag.deleted", "flag.state_set",
         ],
         "storage_bytes": 1 << 20,
@@ -596,15 +596,15 @@ async fn a_schedule_is_refused_what_is_not_a_schedule() {
     assert_eq!(r.setting().await, Value::Null);
 }
 
-// A kill: IOF-214.
+// Disabling a flag: IOF-214.
 
 #[tokio::test]
-async fn a_kill_stops_a_schedule_for_good() {
+async fn disabling_stops_a_schedule_for_good() {
     let r = rollout().await;
     r.start(&[(50, 0), (100, 0)], 0, None).await;
 
     r.install
-        .ok(Method::PUT, &format!("/v1/flags/{FLAG}/kill"), None)
+        .ok(Method::PUT, &format!("/v1/flags/{FLAG}/disable"), None)
         .await;
     r.install.plugins.run_due().await;
     let stopped = r.schedule().await;
@@ -613,13 +613,13 @@ async fn a_kill_stops_a_schedule_for_good() {
         stopped["reason"]
             .as_str()
             .unwrap()
-            .contains("killed by root"),
+            .contains("disabled by root"),
         "{stopped}"
     );
 
-    // Lifting the kill does not start it again, and no later step runs.
+    // Enabling it does not start it again, and no later step runs.
     r.install
-        .ok(Method::DELETE, &format!("/v1/flags/{FLAG}/kill"), None)
+        .ok(Method::DELETE, &format!("/v1/flags/{FLAG}/disable"), None)
         .await;
     r.pass(10 * MINUTE).await;
     assert_eq!(r.state().await, "stopped");
@@ -629,13 +629,13 @@ async fn a_kill_stops_a_schedule_for_good() {
 }
 
 #[tokio::test]
-async fn a_kill_while_the_plugin_was_off_is_found_when_it_is_on_again() {
+async fn disabling_while_the_plugin_was_off_is_found_when_it_is_on_again() {
     let r = rollout().await;
     r.start(&[(50, 0), (100, 0)], 0, None).await;
 
     r.install.enable("rollout-schedules", false).await;
     r.install
-        .ok(Method::PUT, &format!("/v1/flags/{FLAG}/kill"), None)
+        .ok(Method::PUT, &format!("/v1/flags/{FLAG}/disable"), None)
         .await;
     r.install.enable("rollout-schedules", true).await;
     r.pass(LOOK).await;
@@ -696,7 +696,7 @@ async fn retiring_a_flag_stops_its_schedule() {
 #[tokio::test]
 async fn a_schedule_not_told_of_a_retirement_stops_when_it_next_looks() {
     let mut granted = grant();
-    granted["events"] = json!(["flag.killed"]);
+    granted["events"] = json!(["flag.disabled"]);
     let r = rollout_with(granted).await;
     r.start(&[(50, 60), (100, 0)], 0, None).await;
 
@@ -720,7 +720,7 @@ async fn a_schedule_not_told_of_a_retirement_stops_when_it_next_looks() {
 #[tokio::test]
 async fn a_paused_schedule_not_told_of_a_retirement_is_refused_a_resume() {
     let mut granted = grant();
-    granted["events"] = json!(["flag.killed"]);
+    granted["events"] = json!(["flag.disabled"]);
     let r = rollout_with(granted).await;
     r.start(&[(50, 60), (100, 0)], 0, None).await;
     r.ok("pause", json!({"flag": FLAG})).await;
@@ -946,13 +946,13 @@ async fn a_step_whose_record_was_lost_is_taken_once_and_the_schedule_goes_on() {
 }
 
 #[tokio::test]
-async fn a_flag_killed_after_a_step_whose_record_was_lost_stops_the_schedule_at_that_step() {
+async fn a_flag_disabled_after_a_step_whose_record_was_lost_stops_the_schedule_at_that_step() {
     let r = rollout().await;
     r.start(THREE_STEPS, 0, None).await;
     stop_writing(&r, AT_FORTY).await;
     r.pass(LOOK).await;
     r.install
-        .ok(Method::PUT, &format!("/v1/flags/{FLAG}/kill"), None)
+        .ok(Method::PUT, &format!("/v1/flags/{FLAG}/disable"), None)
         .await;
 
     take_over(&r).await;

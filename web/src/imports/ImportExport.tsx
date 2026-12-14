@@ -10,7 +10,7 @@ import { mayEverywhere, mayUnlimited } from "../lib/person.ts";
 import { ImportDialog } from "./ImportDialog.tsx";
 
 /** Any of these can be a change of a file. The server checks what each line needs. */
-const CHANGES = ["flags.create", "flags.delete", "flags.limits", "flags.set", "flags.set-all", "flags.kill", "groups.manage"];
+const CHANGES = ["flags.create", "flags.delete", "flags.limits", "flags.set", "flags.set-all", "flags.disable", "groups.manage"];
 
 export const mayImport = (session: Session) => CHANGES.some((permission) => mayUnlimited(session, permission));
 

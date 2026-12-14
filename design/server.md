@@ -15,7 +15,7 @@ Approved by Noah Grant's decisions of 2026-12-08 and 2026-12-09.
 
 ## Summary
 
-One Rust program holds flags, groups, settings and each device's reported state. At each check-in it works out the device's flags, signs a new set only when the result changed, and returns it. It uses SQLite, so a self-hosted install is one program and one data file, and it runs as a single copy. A kill waits for the signer, and a busy fleet will eventually need PostgreSQL.
+One Rust program holds flags, groups, settings and each device's reported state. At each check-in it works out the device's flags, signs a new set only when the result changed, and returns it. It uses SQLite, so a self-hosted install is one program and one data file, and it runs as a single copy. Disabling a flag waits for the signer, and a busy fleet will eventually need PostgreSQL.
 
 ## Problem
 
@@ -26,7 +26,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 ### Goals
 
 - IOF-1, IOF-4, IOF-5 to IOF-11, IOF-94: flags, groups and settings at three levels, with a fixed order of precedence.
-- IOF-34, IOF-35, IOF-70 to IOF-72: kill, lift and the restore option.
+- IOF-34, IOF-35, IOF-70 to IOF-72: disable, enable and the restore option ([why they are called that](../requirements/iof/decisions/2026-12-14-disable-and-enable.md)).
 - IOF-74 to IOF-81, IOF-98, IOF-99: version and hardware limits.
 - IOF-30, IOF-116, IOF-117: a flag IoF knows was reverted stays out of that device's set until retried.
 - IOF-12, IOF-13, IOF-14, IOF-95, IOF-96: devices appear at first check-in and can be removed.
@@ -95,7 +95,7 @@ For one device and one flag, the first matching step decides:
 |---|---|---|
 | 1 | The flag isn't declared by the device's firmware | Unsupported, left out (IOF-13, IOF-14) |
 | 2 | The flag is [closed as dropped](lifecycle.md#a-closed-flag) | Off, left out (IOF-265) |
-| 3 | The flag is killed | Off, listed as killed |
+| 3 | The flag is disabled | Off, listed as disabled |
 | 4 | The device's hardware revision isn't in the flag's limits | Off, left out |
 | 5 | IoF knows the device reverted the flag, and no retry exists | Off, left out |
 | 5a | The flag is [closed as kept](lifecycle.md#a-closed-flag) | On (IOF-265) |
@@ -104,9 +104,9 @@ For one device and one flag, the first matching step decides:
 | 8 | The all-devices setting | That setting |
 | 9 | Nothing | Off |
 
-A setting is on, off or unset, or for all devices and a group a percentage, which comes to on or off for each device before these steps run (IOF-57; see the [percentage rollout design](percentage.md)). A flag that comes out on is listed in the set with its firmware version limits, and the device enforces them, including after an offline firmware change (IOF-80). If the device's version is outside them, the flag stays off whatever its own setting says (IOF-78, IOF-79), and IoF shows that to operators (IOF-81). The result is the **desired content**: flags listed on, with limits and any retry, plus killed names.
+A setting is on, off or unset, or for all devices and a group a percentage, which comes to on or off for each device before these steps run (IOF-57; see the [percentage rollout design](percentage.md)). A flag that comes out on is listed in the set with its firmware version limits, and the device enforces them, including after an offline firmware change (IOF-80). If the device's version is outside them, the flag stays off whatever its own setting says (IOF-78, IOF-79), and IoF shows that to operators (IOF-81). The result is the **desired content**: flags listed on, with limits and any retry, plus disabled names.
 
-The same function answers API reads. "Pending" (IOF-21) is the desired content compared with the set number the device last reported holding and its reported states. Deleting a flag removes its settings, limits, kill and retries.
+The same function answers API reads. "Pending" (IOF-21) is the desired content compared with the set number the device last reported holding and its reported states. Deleting a flag removes its settings, limits and retries, disabled or not.
 
 ### What happens at a check-in
 
@@ -114,9 +114,9 @@ The same function answers API reads. "Pending" (IOF-21) is the desired content c
 2. A report in the body is applied (below).
 3. IoF resolves the device and compares the desired content with the content of the last set it built for the device. The content hash covers the set's payload numbered 0, full-report request included, so IoF compares it with the desired content both with and without the request.
 4. IoF builds a new set if the content differs, or if a full report is requested (IOF-126) and the stored set cannot deliver it: it does not ask for one, or the device already reported holding it. A refused set that asks for one is not rebuilt with the same content, which the device would refuse again; the request goes with the next set the content needs. With no request standing, a stored set that asks for one is not rebuilt. IoF also builds a new set when the device reported its key IDs and they leave out the key the stored set is signed with (IOF-135), unless that set was refused for its content, which it would be again whatever the key. A refusal on signature does not count as refused here: it names set 0, which anyone who can write to the device link can cause. IoF numbers the set, then asks the signer without holding the database, then stores the new set unless the device's stored set has a higher number, and returns it. Sets are numbered one at a time, so the higher number is the later decision. If another check-in decided later and stored its set first, that set is returned.
-5. If it hasn't changed, IoF returns the stored set unless the device reported holding it, refused it for a reason other than its signature, or reported key IDs that leave out the key it is signed with. When the signer holds none of the device's keys, the device gets no set, kills included, until the signer holds one of them.
+5. If it hasn't changed, IoF returns the stored set unless the device reported holding it, refused it for a reason other than its signature, or reported key IDs that leave out the key it is signed with. When the signer holds none of the device's keys, the device gets no set, not even one that disables a flag, until the signer holds one of them.
 
-Sets are built only when a device checks in, never in bulk. A kill therefore costs one signature per device that checks in, spread over time, and no signature for a device that never does.
+Sets are built only when a device checks in, never in bulk. Disabling a flag therefore costs one signature per device that checks in, spread over time, and no signature for a device that never does.
 
 **Choosing the key** follows the [protocol design](protocol.md) and IOF-135: the newest key ID that the signer offers and the device has reported holding.
 
@@ -149,7 +149,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `PUT /v1/flags/{name}/settings/all` | `on`, `off`, `unset` or a percentage such as `25%` | IOF-5, IOF-57 |
 | `PUT /v1/flags/{name}/settings/groups/{group}` | Same, for a group | IOF-7, IOF-57 |
 | `PUT /v1/flags/{name}/settings/devices/{device}` | `on`, `off` or `unset`, for one device | IOF-8 |
-| `PUT /v1/flags/{name}/kill`, `DELETE` the same | Kill, lift | IOF-34, IOF-70 |
+| `PUT /v1/flags/{name}/disable`, `DELETE` the same | Disable, enable | IOF-34, IOF-70 |
 | `POST /v1/flags/{name}/retries` | Retry on one device, or on all that reverted it | IOF-116, IOF-117 |
 | `POST /v1/flags/{name}/preview` | How many devices a change to the flag reaches, and for a percentage how many are in, without making it: nothing is changed or logged and no decision hook is asked. It refuses what the change would, but for a hook's denial. `iof` asks it with `--dry-run` | IOF-320 |
 | `POST /v1/groups`, `PUT /v1/groups/{group}/devices` | Create a group, set its devices | IOF-6 |
@@ -158,7 +158,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `POST /v1/devices/{id}/report-requests` | Ask for a full report | IOF-126 |
 | `POST /v1/keys`, `DELETE /v1/keys/{id}` | Create or revoke an operator or connector key | IOF-41, IOF-73, IOF-120 |
 | `GET /v1/change-log` | Read the log | IOF-42 |
-| `GET /v1/flags` | Every flag with its description, lifecycle state and since when, kill, limits and settings at each level, and its last entry in the change log, refused changes aside, for a caller who may read that. With `counts=true`, also its [state across devices](#a-flags-state-across-devices), and for a percentage how many devices are in. A caller limited to groups sees group settings for its own groups and device settings for the devices it reaches | IOF-1, IOF-59 |
+| `GET /v1/flags` | Every flag with its description, lifecycle state and since when, whether it is disabled, limits and settings at each level, and its last entry in the change log, refused changes aside, for a caller who may read that. With `counts=true`, also its [state across devices](#a-flags-state-across-devices), and for a percentage how many devices are in. A caller limited to groups sees group settings for its own groups and device settings for the devices it reaches | IOF-1, IOF-59 |
 | `GET /v1/groups` | Every group and its devices. A caller limited to groups sees only its own | IOF-6, IOF-59 |
 | `GET /v1/people`, `PUT /v1/people/{id}/access` | List the people who have signed in; set a person's role and groups in IoF. Needs `people.manage` | IOF-233, IOF-164 |
 | `GET`, `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}` | List, define and remove custom fields | IOF-225, IOF-237 |
@@ -169,11 +169,11 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 
 The web UI ([web UI design](ui.md)) calls these same routes in the server's own process, as the person signed in, so it can do nothing the API can't. The role each route needs is in the [roles design](roles.md).
 
-`iof` has one command for each route, for example `iof flag set`, `iof flag kill`, `iof device show`, so the two can't drift (IOF-43, IOF-44).
+`iof` has one command for each route, for example `iof flag set`, `iof flag disable`, `iof device show`, so the two can't drift (IOF-43, IOF-44).
 
 **Keys:** a key is a random token with a prefix for its kind, shown once. IoF stores only a fingerprint (SHA-256) and the key's name. The first operator key comes from a command run on the server, `iof-server init`, and is an install admin key. A connector key is refused on every route except the check-in call (IOF-120).
 
-**Lifting a kill:** a kill is an override and doesn't touch the flag's settings. Lifting removes the override and, by default, also deletes the flag's all-devices, group and device settings, keeping its limits (IOF-71). With `restore_on_lift = true`, the settings stay (IOF-72). A [closed flag](lifecycle.md#a-closed-flag) keeps its settings either way.
+**Disabling and enabling a flag:** disabling is an override and doesn't touch the flag's settings. Enabling it removes the override and, by default, also deletes the flag's all-devices, group and device settings, keeping its limits (IOF-71), so an active flag stays off until an operator chooses who gets it. That keeps enabling a flag apart from turning it on. With `restore_on_enable = true`, the settings stay (IOF-72). A [closed flag](lifecycle.md#a-closed-flag) keeps its settings either way.
 
 ### Lists
 
@@ -190,7 +190,7 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 
 | List | `q` searches | `sort`, the default first | Filters |
 |---|---|---|---|
-| Flags | name, description | `name`, `created_at`, `state` | `state`; `killed` (`true` or `false`); `owner` (`KIND:ID`, as the flag lists its owners). `counts` (`true` or `false`) narrows nothing: it asks for the counts of the flags on the page |
+| Flags | name, description | `name`, `created_at`, `state` | `state`; `disabled` (`true` or `false`); `owner` (`KIND:ID`, as the flag lists its owners). `counts` (`true` or `false`) narrows nothing: it asks for the counts of the flags on the page |
 | Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `group`, one of its own for a caller limited to groups; `field` (`NAME=VALUE`) |
 | Groups | name | `name`, `created_at` | |
 | People | name, subject | `id`, `name`, `first_sign_in`, `last_sign_in` | |
@@ -238,7 +238,7 @@ The signer returns the raw 64-byte ECDSA P-256 signature over the bytes (IOF-36)
 | `decision_hooks` | Optional. `allow_http` (default `false`): whether a decision hook may be `http`. See the [decision hooks design](decision-hooks.md) |
 | `plugins` | Optional. `[[plugins]]` entries, each with `name` and `file`, and optionally `memory_bytes` and `call_timeout_ms` (above 0, in place of what the plugin declares) and `enabled`. See "Installing" in the [plugins design](plugins.md) |
 | `plugin_maximum` | Optional. The most `memory_bytes` and `call_timeout_ms` (each optional, above 0) any plugin may be held to. IoF sets none. See "Limits and failure" in the [plugins design](plugins.md) |
-| `restore_on_lift` | Default `false` |
+| `restore_on_enable` | Default `false` |
 | `change_log_retention_days` | Optional. Without it, the log is kept forever |
 | `max_body_bytes` | Request size limit. No default; the server won't start without it |
 | `request_timeout_seconds` | How long a request may take: reading its headers, the TLS handshake, and the answer. No default, 0 refused; the server won't start without it |
@@ -251,7 +251,7 @@ The signer returns the raw 64-byte ECDSA P-256 signature over the bytes (IOF-36)
 Every request passes these before any route, outermost first (IOF-56):
 
 1. **Log:** one line on stderr with the peer address, method, path and status. The query string is left out.
-2. **Rate limit:** each peer, an IPv4 address or an IPv6 /64, may make `rate_limit_requests` requests in each fixed window of `rate_limit_window_seconds`. The rest get 429. Peers are counted apart, so one peer over its limit does not refuse an operator's kill or a connector's check-in from another address. A peer is forgotten once its window has ended.
+2. **Rate limit:** each peer, an IPv4 address or an IPv6 /64, may make `rate_limit_requests` requests in each fixed window of `rate_limit_window_seconds`. The rest get 429. Peers are counted apart, so one peer over its limit does not refuse an operator disabling a flag or a connector's check-in from another address. A peer is forgotten once its window has ended.
 3. **Timeout:** a request whose answer takes longer than `request_timeout_seconds` gets 408. The same value bounds reading a request's headers and the TLS handshake; past it the connection is closed.
 4. **Body limit:** a body over `max_body_bytes` gets 413.
 
@@ -263,7 +263,7 @@ SQLite tables, created by forward-only migrations:
 |---|---|
 | `flags`, `flag_limits` | Names, descriptions, version and hardware limits |
 | `settings` | Flag, scope (all, group, device), scope ID, value |
-| `kills` | Killed flags, who and when |
+| `disabled_flags` | Disabled flags, who and when |
 | `groups`, `group_devices` | Group names and listed members |
 | `field_definitions`, `device_fields`, `flag_fields`, `group_matches` | Custom fields, their values, and the groups they define |
 | `group_members` (a view) | Who is in each group, listed or matched |
@@ -283,7 +283,7 @@ SQLite tables, created by forward-only migrations:
 
 Each table a project owns has a `project` column that begins its keys.
 
-Only each device's latest reported state is kept, with no report history. Removing a device deletes its rows. Change log entries that name it stay. `iof-server backup <path>` writes a consistent copy with SQLite's `VACUUM INTO`, while the server runs or not, and refuses a file that already holds data. `iof-server restore <path>` puts a backup in place, with the server stopped. It brings back an older state, kills included. It refuses:
+Only each device's latest reported state is kept, with no report history. Removing a device deletes its rows. Change log entries that name it stay. `iof-server backup <path>` writes a consistent copy with SQLite's `VACUUM INTO`, while the server runs or not, and refuses a file that already holds data. `iof-server restore <path>` puts a backup in place, with the server stopped. It brings back an older state, disabling a flag included. It refuses:
 
 - while another copy holds the lock;
 - when a `-journal` or `-wal` file that the stopped server left beside the database cannot be rolled into the old database first, as when that is damaged. SQLite would roll it into the restored file;
@@ -303,11 +303,11 @@ Requests take one database connection in turn, so none sees what another is in t
 
 **Do nothing: send flags with a device platform's configuration sync.** No server to build. It lost because that is the do-nothing that the [protocol design](protocol.md) rejected: no per-device signed sets, no revert tracking.
 
-**Use an existing open-source flag platform for definitions and targeting.** Less to build, and a web interface for free. It lost because the operator would run and learn two systems, against a self-contained platform (Noah Grant, 2026-11-30); because several carry licences that need review (research, section 3a); and, as my reasoning and not something tried, because rules like "off wins", device-side version limits, kill and retry would map awkwardly onto their targeting.
+**Use an existing open-source flag platform for definitions and targeting.** Less to build, and a web interface for free. It lost because the operator would run and learn two systems, against a self-contained platform (Noah Grant, 2026-11-30); because several carry licences that need review (research, section 3a); and, as my reasoning and not something tried, because rules like "off wins", device-side version limits, disabling and retry would map awkwardly onto their targeting.
 
 **PostgreSQL first**, as the roadmap said. Several copies, and the usual choice. It lost because it is a second thing for every operator to run. It comes after the MVP.
 
-**Build every device's set the moment an operator changes something.** Operators would see the result sooner. It lost because it signs for devices that may never check in, and a kill would send a burst of signing calls.
+**Build every device's set the moment an operator changes something.** Operators would see the result sooner. It lost because it signs for devices that may never check in, and disabling a flag would send a burst of signing calls.
 
 **A gRPC operator API.** Typed. It lost because a JSON API is easier for the operator's own scripts.
 
@@ -317,12 +317,12 @@ Requests take one database connection in turn, so none sees what another is in t
 
 | Failure | Detection | Behaviour | Reach |
 |---|---|---|---|
-| Signer unreachable | Signing call fails | Sets already built are served, and no other request waits on the signer. New changes, **kills included**, wait | All devices |
+| Signer unreachable | Signing call fails | Sets already built are served, and no other request waits on the signer. New changes, **disabling a flag included**, wait | All devices |
 | Disk full or file damaged | Check-ins return 5xx; start-up checks | Devices keep their flags. Restore from a backup, which loses later actions | All devices |
-| Restore from an old backup | The operator performs it | Older settings return, **including kills** | All devices |
+| Restore from an old backup | The operator performs it | Older settings return, **including which flags are disabled** | All devices |
 | Clock behind the last set number | Start-up check; "older" refusals | The server logs an error at start; sets resume once the clock passes the number | All devices |
 | Two operators change the same flag | Change log order | Last write wins; both are logged | One flag |
-| Operator kills the wrong flag | Change log | Lift it. By default that clears its settings | All devices |
+| Operator disables the wrong flag | Change log | Enable it. By default that clears its settings | All devices |
 | Two copies on one data file | Lock file | The second refuses to start | None |
 | Check-in rate beyond what SQLite handles | Slow check-ins | Delays, then timeouts at connectors; devices keep their flags. PostgreSQL is the way out | All devices |
 | Report disagrees with the record | Sequence rules | A full report is requested | One device |
@@ -359,7 +359,7 @@ A release is blocked by a set that fails the schema, a connector key that reache
 3. The operator API and `iof`.
 4. Packaging as one binary and a container image.
 
-Each step runs its tests alone. **Back-out:** before the first release, change anything. After it, migrations only go forward, so take a backup before each upgrade; a downgrade means restoring that backup, which loses later actions, kills included.
+Each step runs its tests alone. **Back-out:** before the first release, change anything. After it, migrations only go forward, so take a backup before each upgrade; a downgrade means restoring that backup, which loses later actions, disabling a flag included.
 
 ## Open questions
 

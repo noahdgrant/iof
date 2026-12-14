@@ -88,7 +88,7 @@ pub fn system_time() -> i64 {
 #[derive(Clone)]
 struct Api {
     pool: AnyPool,
-    restore_on_lift: bool,
+    restore_on_enable: bool,
     clock: Clock,
     mapped_roles: Arc<[(String, Role)]>,
     /// `None` when webhooks are off.
@@ -105,38 +105,52 @@ struct Api {
 /// deleted.
 pub fn router(
     pool: AnyPool,
-    restore_on_lift: bool,
+    restore_on_enable: bool,
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
 ) -> Router {
     let webhooks = Some(Registration { allow_http: false });
     let hooks = decision_hooks::Settings::default();
-    router_with(pool, restore_on_lift, clock, mapped_roles, webhooks, hooks)
+    router_with(
+        pool,
+        restore_on_enable,
+        clock,
+        mapped_roles,
+        webhooks,
+        hooks,
+    )
 }
 
 /// As [`router`], with what may be registered as a decision hook and how one is asked.
 pub fn router_deciding(
     pool: AnyPool,
-    restore_on_lift: bool,
+    restore_on_enable: bool,
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
     hooks: decision_hooks::Settings,
 ) -> Router {
     let webhooks = Some(Registration { allow_http: false });
-    router_with(pool, restore_on_lift, clock, mapped_roles, webhooks, hooks)
+    router_with(
+        pool,
+        restore_on_enable,
+        clock,
+        mapped_roles,
+        webhooks,
+        hooks,
+    )
 }
 
 /// As [`router`], with what may be registered as a webhook and as a decision hook.
 pub(crate) fn router_with(
     pool: AnyPool,
-    restore_on_lift: bool,
+    restore_on_enable: bool,
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
 ) -> Router {
     let options = Options {
-        restore_on_lift,
+        restore_on_enable,
         mapped_roles,
         webhooks,
         decision_hooks,
@@ -160,13 +174,13 @@ pub fn router_hosting(plugins: &Plugins) -> Router {
 /// so the project header is not read.
 pub fn router_as(
     pool: AnyPool,
-    restore_on_lift: bool,
+    restore_on_enable: bool,
     clock: Clock,
     mapped_roles: Vec<(String, Role)>,
     caller: Caller,
 ) -> Router {
     let options = Options {
-        restore_on_lift,
+        restore_on_enable,
         mapped_roles,
         ..Options::default()
     };
@@ -211,7 +225,7 @@ fn routes() -> Router<Api> {
             "/v1/flags/{name}/settings/devices/{device}",
             put(set_device),
         )
-        .route("/v1/flags/{name}/kill", put(kill).delete(lift))
+        .route("/v1/flags/{name}/disable", put(disable).delete(enable))
         .route("/v1/flags/{name}/retries", post(retry))
         .route("/v1/groups", post(create_group).get(list_groups))
         .route("/v1/groups/{group}/devices", put(set_group_devices))
@@ -393,7 +407,7 @@ impl Api {
         let options = plugins.options();
         Self {
             pool: plugins.pool().clone(),
-            restore_on_lift: options.restore_on_lift,
+            restore_on_enable: options.restore_on_enable,
             clock: plugins.clock().clone(),
             mapped_roles: options.mapped_roles.clone().into(),
             webhooks: options.webhooks,
@@ -596,7 +610,7 @@ const FLAGS: List = List {
     searched: &["t.name", "t.description"],
 };
 
-/// The flags of the project that the request's `state`, `killed` and `owner` leave.
+/// The flags of the project that the request's `state`, `disabled` and `owner` leave.
 fn flags_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing, Error> {
     let mut list = Listing::new(FLAGS, given);
     let project = list.bind(project);
@@ -610,10 +624,10 @@ fn flags_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing, E
         let state = list.bind(state.as_str());
         list.only(format!("t.state = {state}"));
     }
-    if let Some(killed) = list.take_bool("killed")? {
-        let not = if killed { "" } else { "NOT " };
+    if let Some(disabled) = list.take_bool("disabled")? {
+        let not = if disabled { "" } else { "NOT " };
         list.only(format!(
-            "{not}EXISTS (SELECT 1 FROM kills k WHERE k.project = t.project AND k.flag = t.name)"
+            "{not}EXISTS (SELECT 1 FROM disabled_flags k WHERE k.project = t.project AND k.flag = t.name)"
         ));
     }
     if let Some(owner) = list.take("owner")? {
@@ -740,7 +754,7 @@ async fn may_delete(
     may_change(transaction, caller, flag).await
 }
 
-/// Deletes the flag with its settings, limits, kill and retries (the schema cascades).
+/// Deletes the flag with its settings, limits and retries (the schema cascades).
 async fn delete_flag(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -765,7 +779,7 @@ async fn delete_flag(
     no_content()
 }
 
-/// Every flag, ordered by name, with its owners, kill, limits and settings. Every role
+/// Every flag, ordered by name, with its owners, limits, settings and whether it is disabled. Every role
 /// reads every flag. A caller limited to groups sees the group settings of its own groups
 /// and the device settings of the devices it reaches; the all-devices setting and the
 /// limits apply to every device. Device settings name devices, so they need
@@ -819,11 +833,12 @@ async fn listed(
     let flags = page.of(flags, |(name, ..)| Key::from(name.as_str()));
     let on_page: std::collections::HashSet<&str> =
         flags.iter().map(|(name, ..)| name.as_str()).collect();
-    let kills: Vec<(String, String, i64)> =
-        sqlx::query_as("SELECT flag, killed_by, killed_at FROM kills WHERE project = $1")
-            .bind(&caller.project)
-            .fetch_all(&mut *connection)
-            .await?;
+    let disabled_flags: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT flag, disabled_by, disabled_at FROM disabled_flags WHERE project = $1",
+    )
+    .bind(&caller.project)
+    .fetch_all(&mut *connection)
+    .await?;
     let limits: Vec<StoredLimit> = sqlx::query_as(
         "SELECT flag, kind, value, range_min, range_max FROM flag_limits
          WHERE project = $1 ORDER BY id",
@@ -861,7 +876,7 @@ async fn listed(
     Ok(flags
         .into_iter()
         .map(|(name, description, created_at, state, state_since)| {
-            let killed = kills
+            let disabled = disabled_flags
                 .iter()
                 .find(|(flag, ..)| flag == &name)
                 .map(|(_, by, at)| json!({"by": by, "at": at}));
@@ -912,7 +927,7 @@ async fn listed(
                 "created_at": created_at,
                 "state": state,
                 "state_since": state_since,
-                "killed": killed,
+                "disabled": disabled,
                 "limits": {"firmware": firmware, "hardware": hardware},
                 "settings": {"all_devices": all, "groups": at("group"), "devices": at("device")},
             });
@@ -1346,27 +1361,27 @@ async fn set_device(
     set(&api, &caller, &name, "device", &device, setting.value).await
 }
 
-// Kill and lift: IOF-34, IOF-70, IOF-71, IOF-72.
+// Disable and enable: IOF-34, IOF-70, IOF-71, IOF-72.
 
-/// Refuses whatever killing the flag would be refused for.
-async fn may_kill(
+/// Refuses whatever disabling the flag would be refused for.
+async fn may_disable(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
     flag: &str,
 ) -> Result<(), Error> {
-    unlimited(caller, Permission::FlagsKill)?;
+    unlimited(caller, Permission::FlagsDisable)?;
     may_change(transaction, caller, flag).await
 }
 
-/// Kills the flag, or keeps the kill it has.
-async fn write_kill(
+/// Disables the flag, or keeps who disabled it and when.
+async fn write_disabled(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
     flag: &str,
     now: i64,
 ) -> Result<(), Error> {
     sqlx::query(
-        "INSERT INTO kills (flag, killed_by, killed_at, project) VALUES ($1, $2, $3, $4)
+        "INSERT INTO disabled_flags (flag, disabled_by, disabled_at, project) VALUES ($1, $2, $3, $4)
          ON CONFLICT (project, flag) DO NOTHING",
     )
     .bind(flag)
@@ -1378,69 +1393,74 @@ async fn write_kill(
     Ok(())
 }
 
-/// Kills the flag. A kill is an override: the flag's settings stay as they are. Killing a
-/// killed flag keeps the first kill's who and when.
-async fn kill(
+/// Disables the flag. That is an override: the flag's settings stay as they are. Disabling it
+/// again keeps who first disabled it and when.
+async fn disable(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
     let mut transaction = api.begin().await?;
-    may_kill(&mut transaction, &caller, &name).await?;
-    write_kill(&mut transaction, &caller, &name, (api.clock)()).await?;
-    api.log(&mut transaction, &caller, "kill", json!({"flag": name}))
-        .await?;
+    may_disable(&mut transaction, &caller, &name).await?;
+    write_disabled(&mut transaction, &caller, &name, (api.clock)()).await?;
+    api.log(
+        &mut transaction,
+        &caller,
+        "disable_flag",
+        json!({"flag": name}),
+    )
+    .await?;
     transaction.commit().await?;
     no_content()
 }
 
-/// Refuses whatever lifting the kill would be refused for before a hook is asked, and
+/// Refuses whatever enabling it would be refused for before a hook is asked, and
 /// returns what the change needs.
-async fn may_lift<'a>(
+async fn may_enable<'a>(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
     flag: &'a str,
 ) -> Result<Needs<'a>, Error> {
-    let needs = Needs::of_flag(Permission::FlagsKill, Reach::Unlimited, flag);
+    let needs = Needs::of_flag(Permission::FlagsDisable, Reach::Unlimited, flag);
     needs.access(transaction, caller).await?;
     may_change(transaction, caller, flag).await?;
-    let killed: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM kills WHERE project = $1 AND flag = $2")
+    let disabled: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM disabled_flags WHERE project = $1 AND flag = $2")
             .bind(&caller.project)
             .bind(flag)
             .fetch_optional(&mut **transaction)
             .await?;
-    if killed.is_none() {
+    if disabled.is_none() {
         return Err(Error::Conflict(format!(
-            "the flag \"{flag}\" is not killed"
+            "the flag \"{flag}\" is not disabled"
         )));
     }
     Ok(needs)
 }
 
-/// Lifts the kill. Unless `restore_on_lift` is set, it also deletes the flag's settings at
+/// Enables the flag. Unless `restore_on_enable` is set, it also deletes the flag's settings at
 /// every level, keeping its limits, so the flag stays off until an operator sets it again.
-/// A flag that is not killed is refused, so a mistaken lift cannot clear its settings.
-async fn lift(
+/// A flag that is not disabled is refused, so enabling it by mistake cannot clear its settings.
+async fn enable(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
 ) -> Answer {
     let Path(name) = name?;
     let mut transaction = api.begin().await?;
-    let needs = may_lift(&mut transaction, &caller, &name).await?;
-    let asked = json!({"flag": name, "settings_kept": api.restore_on_lift});
-    let asking = Proposed::new(&name, "lift_kill", asked, Change::LiftKill);
+    let needs = may_enable(&mut transaction, &caller, &name).await?;
+    let asked = json!({"flag": name, "settings_kept": api.restore_on_enable});
+    let asking = Proposed::new(&name, "enable_flag", asked, Change::Enable);
     let (mut transaction, caller) = api
         .decided(transaction, &caller, needs, vec![asking])
         .await?;
-    sqlx::query("DELETE FROM kills WHERE project = $1 AND flag = $2")
+    sqlx::query("DELETE FROM disabled_flags WHERE project = $1 AND flag = $2")
         .bind(&caller.project)
         .bind(&name)
         .execute(&mut *transaction)
         .await?;
-    let cleared = if api.restore_on_lift {
+    let cleared = if api.restore_on_enable {
         0
     } else {
         sqlx::query("DELETE FROM settings WHERE project = $1 AND flag = $2")
@@ -1451,8 +1471,8 @@ async fn lift(
             .rows_affected()
     };
     let detail =
-        json!({"flag": name, "settings_kept": api.restore_on_lift, "settings_cleared": cleared});
-    api.log(&mut transaction, &caller, "lift_kill", detail)
+        json!({"flag": name, "settings_kept": api.restore_on_enable, "settings_cleared": cleared});
+    api.log(&mut transaction, &caller, "enable_flag", detail)
         .await?;
     transaction.commit().await?;
     no_content()
@@ -1755,7 +1775,7 @@ fn describe(resolution: Resolution) -> (&'static str, Option<&'static str>) {
     match resolution {
         Resolution::Unsupported => ("unsupported", None),
         Resolution::Retired => ("retired", None),
-        Resolution::Killed => ("killed", None),
+        Resolution::Disabled => ("disabled", None),
         Resolution::OutsideHardwareLimits => ("outside_hardware_limits", None),
         Resolution::Reverted => ("reverted", None),
         Resolution::OutsideFirmwareLimits(by) => ("outside_firmware_limits", Some(level(by))),
@@ -2511,12 +2531,13 @@ async fn load_inputs(
             .await?
             .into_iter()
             .collect();
-    let killed: HashSet<String> = sqlx::query_scalar("SELECT flag FROM kills WHERE project = $1")
-        .bind(project)
-        .fetch_all(&mut *connection)
-        .await?
-        .into_iter()
-        .collect();
+    let disabled: HashSet<String> =
+        sqlx::query_scalar("SELECT flag FROM disabled_flags WHERE project = $1")
+            .bind(project)
+            .fetch_all(&mut *connection)
+            .await?
+            .into_iter()
+            .collect();
     let limits: Vec<StoredLimit> = sqlx::query_as(
         "SELECT flag, kind, value, range_min, range_max FROM flag_limits
          WHERE project = $1 ORDER BY id",
@@ -2545,7 +2566,7 @@ async fn load_inputs(
                     .flatten()
                     .any(|declared| &declared.name == name),
                 retired: retired.contains(name),
-                killed: killed.contains(name),
+                disabled: disabled.contains(name),
                 hardware_revision: device.hardware_revision.clone(),
                 firmware_version: device.firmware_version.clone(),
                 reverted_without_retry: device

@@ -144,7 +144,7 @@ A file you install yourself may be unsigned, and shows as unsigned. Give `--sign
 
 ```sh
 iof plugin grant watch --in-project default --role operator \
-  --event flag.killed --event flag.setting_set --storage-bytes 65536
+  --event flag.disabled --event flag.setting_set --storage-bytes 65536
 iof plugin set watch group=beta
 iof plugin enable watch
 iof plugin show watch
@@ -152,7 +152,7 @@ iof plugin show watch
 
 `grant` replaces the whole grant, so name everything the plugin is to have. `set` replaces its settings; `show` lists the ones it takes, with its status and, if it failed, why.
 
-This one counts the events it receives, and after a kill asks each device of the group `beta` for a full report. To use it as a decision hook that refuses every change while you say so, add `--hook deny` to the grant and set `freeze=true`. A hook's time limit must be under the server's `request_timeout_seconds`.
+This one counts the events it receives, and when a flag is disabled asks each device of the group `beta` for a full report. To use it as a decision hook that refuses every change while you say so, add `--hook deny` to the grant and set `freeze=true`. A hook's time limit must be under the server's `request_timeout_seconds`.
 
 `iof plugin disable watch` stops it, and `iof plugin remove watch --yes` removes it with its storage. The change log of the install, `iof install-log show`, records each of these.
 
@@ -172,8 +172,8 @@ Install it, then grant it a role that may set the flags it will change, the even
 ```sh
 iof plugin install iof-plugin-rollout-schedules.wasm
 iof plugin grant rollout-schedules --in-project default --role operator \
-    --event flag.setting_set --event flag.limits_set --event flag.killed \
-    --event flag.kill_lifted --event flag.deleted --event flag.state_set \
+    --event flag.setting_set --event flag.limits_set --event flag.disabled \
+    --event flag.enabled --event flag.deleted --event flag.state_set \
     --storage-bytes <bytes> --clock
 iof plugin enable rollout-schedules
 ```
@@ -188,11 +188,11 @@ iof schedule resume new-radio
 iof schedule stop new-radio
 ```
 
-A step is `PERCENT:WAIT_SECONDS`. `--confirmed` is the percentage of a step's devices that must have confirmed before the next step; it has no default. `--revert-limit` pauses the schedule when more than that many devices have reverted the flag; without it a schedule never pauses on reverts. `--group` schedules the percentage for a group. `iof schedule list` says each schedule's step and why it waits. The web UI has the same under Schedules. A kill, a change to the flag by anyone else, or a refused step stops or pauses the schedule, and it never turns a step back that a rollback has undone.
+A step is `PERCENT:WAIT_SECONDS`. `--confirmed` is the percentage of a step's devices that must have confirmed before the next step; it has no default. `--revert-limit` pauses the schedule when more than that many devices have reverted the flag; without it a schedule never pauses on reverts. `--group` schedules the percentage for a group. `iof schedule list` says each schedule's step and why it waits. The web UI has the same under Schedules. Disabling a flag, a change to the flag by anyone else, or a refused step stops or pauses the schedule, and it never turns a step back that a rollback has undone.
 
 ## Write your own
 
-The interface is [`plugin.wit`](../server/iof-plugin/wit/plugin.wit), the package `iof:plugin`. A plugin in any language that builds to a component can implement it.
+The interface is [`plugin.wit`](../server/iof-plugin/wit/plugin.wit), the package `iof:plugin`. The server runs only components built for the version of the interface it has, so a release that changes it needs your plugin built again. A plugin in any language that builds to a component can implement it.
 
 In Rust, the [`iof-plugin`](../server/iof-plugin) crate does the binding:
 
@@ -213,11 +213,11 @@ struct Mine;
 
 impl Plugin for Mine {
     fn describe() -> Description {
-        Description { summary: "Remembers the last kill".into(), settings: Vec::new() }
+        Description { summary: "Remembers the last flag disabled".into(), settings: Vec::new() }
     }
 
     fn on_event(event: Event) -> Result<(), String> {
-        if event.event_type == "flag.killed" {
+        if event.event_type == "flag.disabled" {
             host::storage_set("last", event.data["flag"].to_string().as_bytes())
                 .map_err(|error| format!("{error:?}"))?;
         }
@@ -226,7 +226,7 @@ impl Plugin for Mine {
 
     fn status() -> Vec<StatusLine> {
         let last = host::storage_get("last").ok().flatten().unwrap_or_default();
-        vec![line("last kill", String::from_utf8_lossy(&last))]
+        vec![line("last disabled", String::from_utf8_lossy(&last))]
     }
 }
 
@@ -235,7 +235,7 @@ iof_plugin::export!(Mine, name = "mine", memory_bytes = 67108864, call_timeout_m
 
 A plugin may also offer **actions**: things operators of a project ask of it, such as starting a schedule. List them in `Description.actions`, each with a name, a description and what it needs, `Access::Reading` (the caller holds `devices.read`) or `Access::SettingAFlag` (the caller may set the flag in the request's `flag` and optional `group`). Implement `Plugin::act`, which gets a `Request` with the action, project, caller and the caller's JSON body and answers with JSON or a refusal. Operators call one with `iof plugin act <name> <action> '<json>'` or `POST /v1/plugins/{name}/actions/{action}`. The server checks the caller's access before it calls you and logs the call, but you check what the body means, and treat it as untrusted.
 
-A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
+A plugin in another language declares the same in a custom section of the component named `iof:plugin-needs`, which holds JSON such as `{"name":"watch","interface":"0.3.0","memory_bytes":67108864,"call_timeout_ms":500}`, with a name of ASCII letters, digits, `-` and `_`, the version of the interface in `plugin.wit` you built it for, and both numbers above 0. Add it in your build, as a custom section at the top of the component or in its core module; the server reads it before it runs anything.
 
 Things to know:
 

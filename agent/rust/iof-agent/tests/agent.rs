@@ -272,14 +272,14 @@ fn the_handlers_get_each_reason_the_core_gives() {
     let _serial = serial();
     use iof_agent::sys;
     // The functions that app! defines, as the core calls them.
-    iof_app_flag_changed(sys::IOF_FLAG_FAST_BOOT, sys::IOF_REASON_KILL);
+    iof_app_flag_changed(sys::IOF_FLAG_FAST_BOOT, sys::IOF_REASON_DISABLE);
     iof_app_flag_changed(sys::IOF_FLAG_FAST_BOOT, sys::IOF_REASON_REVERT);
     iof_app_restart_pending(sys::IOF_FLAG_NEW_RADIO, sys::IOF_REASON_CHANGE);
     iof_app_report_ready();
     assert_eq!(
         events(),
         [
-            Event::Changed(FAST_BOOT, Reason::Kill),
+            Event::Changed(FAST_BOOT, Reason::Disable),
             Event::Changed(FAST_BOOT, Reason::Revert),
             Event::RestartPending(NEW_RADIO, Reason::Change),
             Event::ReportReady,

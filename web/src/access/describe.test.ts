@@ -20,9 +20,9 @@ it("says what a person or key reaches", () => {
 });
 
 it("finds what a person lacks to give a role", () => {
-  const role = { name: "stopper", built_in: false, permissions: ["flags.kill" as const, "flags.set" as const] };
-  expect(lacks(session({ permissions: ["flags.kill", "flags.set"] }), role)).toEqual([]);
-  expect(lacks(session({ permissions: ["flags.kill"] }), role)).toEqual(["flags.set"]);
+  const role = { name: "stopper", built_in: false, permissions: ["flags.disable" as const, "flags.set" as const] };
+  expect(lacks(session({ permissions: ["flags.disable", "flags.set"] }), role)).toEqual([]);
+  expect(lacks(session({ permissions: ["flags.disable"] }), role)).toEqual(["flags.set"]);
 });
 
 it("starts a form with what is there, inside the person's own limits", () => {

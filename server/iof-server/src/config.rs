@@ -42,9 +42,9 @@ pub struct Config {
     /// What signs each other project's flag sets, from its `[projects.<name>.signer]` table.
     /// A project with none gets no new sets, since no two projects share a key (IOF-190).
     pub project_signers: BTreeMap<String, SignerConfig>,
-    /// Lifting a kill keeps the flag's settings when `true`. By default it deletes them,
+    /// Enabling a flag keeps the flag's settings when `true`. By default it deletes them,
     /// so the flag stays off until an operator sets it again (IOF-71, IOF-72).
-    pub restore_on_lift: bool,
+    pub restore_on_enable: bool,
     /// Sign-in to the web UI. Without it, sign-in is off and only keys work (IOF-165).
     pub oidc: Option<Oidc>,
     /// How often a visible page of the web application reads what it shows again, from the
@@ -230,7 +230,7 @@ struct File {
     #[serde(default)]
     insecure_http: bool,
     #[serde(default)]
-    restore_on_lift: bool,
+    restore_on_enable: bool,
     signer: SignerConfig,
     #[serde(default)]
     projects: BTreeMap<String, ProjectTable>,
@@ -353,7 +353,7 @@ impl Config {
                 .into_iter()
                 .map(|(name, table)| (name, table.signer))
                 .collect(),
-            restore_on_lift: file.restore_on_lift,
+            restore_on_enable: file.restore_on_enable,
             oidc: file.oidc,
             ui_refresh: file
                 .ui

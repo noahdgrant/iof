@@ -42,11 +42,11 @@ stateDiagram-v2
 
 | State | What a device that declares the flag gets | What the firmware does next |
 |---|---|---|
-| `active` | What the flag's settings, kill and freeze say | Keeps the flag's check while the behaviour is proven |
-| `kept` | On, unless the flag is killed, the device reverted it or is outside its limits | Removes the check and keeps the behaviour |
+| `active` | What the flag's settings, its freeze and whether it is disabled say | Keeps the flag's check while the behaviour is proven |
+| `kept` | On, unless the flag is disabled, the device reverted it or is outside its limits | Removes the check and keeps the behaviour |
 | `dropped` | Off | Removes the check and the behaviour |
 
-Rolling out, a finished rollout, a freeze and a kill are not states of this lifecycle. They say what devices get now, and apply to an active flag; a kill applies to one closed as kept too.
+Rolling out, a finished rollout, a freeze and being disabled are not states of this lifecycle. They say what devices get now, and apply to an active flag; one closed as kept can be disabled too.
 
 ### From a new behaviour to clean firmware
 
@@ -54,7 +54,7 @@ Rolling out, a finished rollout, a freeze and a kill are not states of this life
 flowchart TD
     create["Create the flag and ship firmware that declares it"] --> roll["Roll it out: groups, then a rising percentage"]
     roll --> watch{"Does it work?"}
-    watch -- "a problem" --> stop["Lower the percentage, freeze or kill"]
+    watch -- "a problem" --> stop["Lower the percentage, freeze or disable"]
     stop --> fixed{"Fixed?"}
     fixed -- yes --> roll
     fixed -- no --> dropped["Close as dropped"]
@@ -74,9 +74,9 @@ Closing as kept and reopening a dropped flag can turn a flag on, so they are sen
 ### A closed flag
 
 - Its settings stay, unused, so reopening returns the flag to them.
-- It refuses with 409 a change of setting and a freeze, and closing ends a freeze. One closed as dropped also refuses a kill and a retry.
+- It refuses with 409 a change of setting and a freeze, and closing ends a freeze. One closed as dropped also refuses to be disabled and a retry.
 - Its limits, owners and custom fields can still change. A change of limits goes to decision hooks as it does for an active flag.
-- One closed as kept can be killed, have the kill lifted and be retried. Lifting the kill keeps its settings, whatever `restore_on_lift` says, and the flag is then on again, since it is closed. They turn nothing on that closing does not, and a later reopening returns to them.
+- One closed as kept can be disabled, enabled and retried. Enabling it keeps its settings, whatever `restore_on_enable` says, and the flag is then on again, since it is closed. They turn nothing on that closing does not, and a later reopening returns to them.
 - One closed as dropped is left out of every flag set, so a device turns it off at its next check-in.
 - Its name and its identifier in a flag set are not given to another flag.
 

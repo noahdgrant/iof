@@ -217,7 +217,7 @@ export function Rules(props: {
   const lifecycle = lifecycleOf(flag.state);
   const closed = lifecycle !== "active";
   const dropped = lifecycle === "dropped";
-  const killed = flag.killed;
+  const disabled = flag.disabled;
   let last = 0;
   const number = () => ++last;
   const { firmware = [], hardware = [] } = flag.limits;
@@ -241,15 +241,15 @@ export function Rules(props: {
       <Step
         number={number()}
         title="Disabled"
-        muted={!killed || dropped}
-        aside={killed && !dropped ? <Badge kind="crit">Off for every device</Badge> : <Unused />}
+        muted={!disabled || dropped}
+        aside={disabled && !dropped ? <Badge kind="crit">Off for every device</Badge> : <Unused />}
       >
-        {!killed && !dropped && (
+        {!disabled && !dropped && (
           <Note>Disabling turns the flag off on every device, whatever the rules below say, until someone enables it.</Note>
         )}
-        {killed && (
+        {disabled && (
           <Note>
-            Disabled by {killed.by}, <span title={utc(killed.at)}>{ago(killed.at)}</span>. The rules below are not reached until the
+            Disabled by {disabled.by}, <span title={utc(disabled.at)}>{ago(disabled.at)}</span>. The rules below are not reached until the
             flag is enabled.
           </Note>
         )}
@@ -335,8 +335,8 @@ export function Rules(props: {
       <Step
         number={number()}
         title="Closed as kept"
-        muted={lifecycle !== "kept" || Boolean(killed)}
-        aside={lifecycle === "kept" && !killed ? <Badge kind="good">On for every other device</Badge> : <Unused />}
+        muted={lifecycle !== "kept" || Boolean(disabled)}
+        aside={lifecycle === "kept" && !disabled ? <Badge kind="good">On for every other device</Badge> : <Unused />}
       />
 
       <Step

@@ -126,8 +126,8 @@ impl Install {
         self.ok(project, Method::POST, "/v1/flags", body).await;
     }
 
-    async fn kill(&self, project: &str, flag: &str) {
-        let path = format!("/v1/flags/{flag}/kill");
+    async fn disable(&self, project: &str, flag: &str) {
+        let path = format!("/v1/flags/{flag}/disable");
         self.ok(project, Method::PUT, &path, None).await;
     }
 
@@ -221,7 +221,7 @@ fn verifies(secret: &str, delivery: &Got) -> bool {
 #[test]
 fn the_signature_is_the_one_of_the_guides_example() {
     let secret: Vec<u8> = (0..32).collect();
-    let body = r#"{"id":"evt_00112233445566778899aabbccddeeff","type":"flag.killed","created_at":1764633600000,"project":"default","data":{"flag":"new-radio","by":"alice","by_kind":"key"}}"#;
+    let body = r#"{"id":"evt_00112233445566778899aabbccddeeff","type":"flag.disabled","created_at":1764633600000,"project":"default","data":{"flag":"new-radio","by":"alice","by_kind":"key"}}"#;
 
     let signature = sign(
         &secret,
@@ -230,7 +230,7 @@ fn the_signature_is_the_one_of_the_guides_example() {
         body,
     );
 
-    assert_eq!(signature, "v1,MqNTuFi1j8slOyEs0nl9esBQ2My56hd/PQbakfNORH4=");
+    assert_eq!(signature, "v1,nlVX5ni1ao5q53EAyFVbM4vBWWT8pWQ5oaKXoC5YPic=");
 }
 
 #[tokio::test]
@@ -239,13 +239,13 @@ async fn a_delivery_verifies_with_its_endpoints_secret_and_not_with_anothers() {
     let first = receiver(200).await;
     let second = receiver(204).await;
     let (_, mine) = install
-        .endpoint("default", &first.uri(), &["flag.killed"])
+        .endpoint("default", &first.uri(), &["flag.disabled"])
         .await;
     let (_, theirs) = install
-        .endpoint("default", &second.uri(), &["flag.killed"])
+        .endpoint("default", &second.uri(), &["flag.disabled"])
         .await;
     install.flag("default", "new-radio").await;
-    install.kill("default", "new-radio").await;
+    install.disable("default", "new-radio").await;
 
     install.at(5).await;
 
@@ -266,7 +266,7 @@ async fn a_delivery_verifies_with_its_endpoints_secret_and_not_with_anothers() {
 // The events: IOF-216, IOF-187.
 
 #[tokio::test]
-async fn each_flag_change_and_kill_makes_its_event() {
+async fn each_flag_change_and_disable_makes_its_event() {
     let install = Install::new().await;
     let all = receiver(200).await;
     install
@@ -307,9 +307,9 @@ async fn each_flag_change_and_kill_makes_its_event() {
             Some(json!({})),
         )
         .await;
-    install.kill("default", "new-radio").await;
+    install.disable("default", "new-radio").await;
     install
-        .ok("default", Method::DELETE, &format!("{flag}/kill"), None)
+        .ok("default", Method::DELETE, &format!("{flag}/disable"), None)
         .await;
     install.ok("default", Method::DELETE, flag, None).await;
     // Neither a group nor a key is a flag change.
@@ -335,8 +335,8 @@ async fn each_flag_change_and_kill_makes_its_event() {
             "flag.setting_set",
             "flag.setting_set",
             "flag.retried",
-            "flag.killed",
-            "flag.kill_lifted",
+            "flag.disabled",
+            "flag.enabled",
             "flag.deleted",
         ]
     );
@@ -363,21 +363,21 @@ async fn each_flag_change_and_kill_makes_its_event() {
 #[tokio::test]
 async fn an_endpoint_gets_only_the_events_it_chose_from_its_own_project() {
     let install = Install::new().await;
-    let kills = receiver(200).await;
+    let disabled = receiver(200).await;
     install
-        .endpoint("default", &kills.uri(), &["flag.killed"])
+        .endpoint("default", &disabled.uri(), &["flag.disabled"])
         .await;
     install.flag("default", "new-radio").await;
     install.flag("lab", "dark-mode").await;
-    install.kill("lab", "dark-mode").await;
-    install.kill("default", "new-radio").await;
+    install.disable("lab", "dark-mode").await;
+    install.disable("default", "new-radio").await;
 
     for _ in 0..3 {
         install.at(0).await;
     }
 
-    let got = got(&kills).await;
-    assert_eq!(types(&got), ["flag.killed"]);
+    let got = got(&disabled).await;
+    assert_eq!(types(&got), ["flag.disabled"]);
     assert_eq!(got[0].body["data"]["flag"], "new-radio");
 }
 
@@ -385,12 +385,12 @@ async fn an_endpoint_gets_only_the_events_it_chose_from_its_own_project() {
 async fn a_plugins_events_reach_the_endpoints_that_chose_plugin_events() {
     let install = Install::new().await;
     let plugins = receiver(200).await;
-    let kills = receiver(200).await;
+    let disabled = receiver(200).await;
     install
         .endpoint("default", &plugins.uri(), &["plugin"])
         .await;
     install
-        .endpoint("default", &kills.uri(), &["flag.killed"])
+        .endpoint("default", &disabled.uri(), &["flag.disabled"])
         .await;
     let mut connection = install.pool.acquire().await.unwrap();
     webhooks::emit(
@@ -407,7 +407,7 @@ async fn a_plugins_events_reach_the_endpoints_that_chose_plugin_events() {
     install.at(0).await;
 
     assert_eq!(types(&got(&plugins).await), ["plugin.schedule_paused"]);
-    assert!(got(&kills).await.is_empty());
+    assert!(got(&disabled).await.is_empty());
 }
 
 fn state(name: &str, state: FlagState, revert_number: Option<u64>) -> State {
@@ -1051,7 +1051,7 @@ async fn a_silent_endpoint_delays_no_change_check_in_or_other_endpoint() {
         )
         .await;
     install
-        .endpoint("default", &healthy.url, &["flag.killed"])
+        .endpoint("default", &healthy.url, &["flag.disabled"])
         .await;
     let mut connection = install.pool.acquire().await.unwrap();
     let (_, connector) = keys::create(
@@ -1086,12 +1086,12 @@ async fn a_silent_endpoint_delays_no_change_check_in_or_other_endpoint() {
         Some(body),
     )
     .await;
-    // Each kill reaches the healthy endpoint, the second after the dispatcher has looked
+    // Each flag disabled reaches the healthy endpoint, the second after the dispatcher has looked
     // at the queue again with the silent endpoint's delivery still under way.
-    install.kill("default", "new-radio").await;
+    install.disable("default", "new-radio").await;
     healthy.received.recv().await.unwrap();
     install.flag("default", "dark-mode").await;
-    install.kill("default", "dark-mode").await;
+    install.disable("default", "dark-mode").await;
     healthy.received.recv().await.unwrap();
 
     assert_eq!(status, StatusCode::OK);
@@ -1166,7 +1166,7 @@ impl Install {
 }
 
 fn endpoint(url: &str) -> Option<Value> {
-    Some(json!({"url": url, "events": ["flag.killed"]}))
+    Some(json!({"url": url, "events": ["flag.disabled"]}))
 }
 
 #[tokio::test]
@@ -1179,7 +1179,7 @@ async fn an_admin_registers_changes_and_removes_endpoints_and_the_secret_is_show
             "/v1/webhooks",
             Some(json!({
                 "url": "https://hooks.example.net/in/t0ken?key=s3cret",
-                "events": ["flag.killed", "flag.created", "flag.killed"],
+                "events": ["flag.disabled", "flag.created", "flag.disabled"],
             })),
         )
         .await;
@@ -1193,7 +1193,7 @@ async fn an_admin_registers_changes_and_removes_endpoints_and_the_secret_is_show
     assert_eq!(
         listed,
         json!({"webhooks": [{"id": 1, "url": "https://hooks.example.net/in/t0ken?key=s3cret",
-                             "events": ["flag.created", "flag.killed"], "created_at": START}]})
+                             "events": ["flag.created", "flag.disabled"], "created_at": START}]})
     );
     install
         .ok(
@@ -1235,7 +1235,7 @@ async fn an_admin_registers_changes_and_removes_endpoints_and_the_secret_is_show
             (
                 &json!("create_webhook"),
                 &json!({"id": 1, "url": "https://hooks.example.net",
-                        "events": ["flag.created", "flag.killed"]})
+                        "events": ["flag.created", "flag.disabled"]})
             ),
             (
                 &json!("set_webhook"),

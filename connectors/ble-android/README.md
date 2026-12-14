@@ -43,7 +43,7 @@ Your app scans, asks for the Bluetooth permissions, and decides when the gateway
 | `timeout` | How long to wait for IoF to answer one call |
 | `linger` | How long to keep a connection open for the device's next message |
 | `maxReportBytes` | The largest report to take from a device |
-| `holdAnswers` | How long after IoF answered the phone may still give that answer to the device with no network. A held flag set can predate a kill, so this bounds how stale it can be |
+| `holdAnswers` | How long after IoF answered the phone may still give that answer to the device with no network. A held flag set can be from before a flag was disabled, so this bounds how stale it can be |
 
 Every setting is required, because each depends on the fleet. The values above are only examples.
 

@@ -115,7 +115,7 @@ impl Ui {
                     own_flags: true,
                     ..mapping("devs", Role::Operator, None)
                 },
-                mapping("killers", Role::Custom("killer".to_owned()), None),
+                mapping("stoppers", Role::Custom("stopper".to_owned()), None),
             ],
         }
     }
@@ -831,16 +831,16 @@ impl Ui {
             .unwrap();
     }
 
-    /// Whether `new-radio` of `project` is killed.
-    async fn killed(&self, project: &str) -> bool {
-        let kills: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM kills WHERE project = $1 AND flag = 'new-radio'",
+    /// Whether `new-radio` of `project` is disabled.
+    async fn disabled(&self, project: &str) -> bool {
+        let rows: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM disabled_flags WHERE project = $1 AND flag = 'new-radio'",
         )
         .bind(project)
         .fetch_one(&self.pool)
         .await
         .unwrap();
-        kills == 1
+        rows == 1
     }
 
     /// Limits the person in `project` to `groups` and, when `own_flags`, to their flags.
@@ -918,7 +918,7 @@ impl Ui {
         let router = api::router(self.pool.clone(), false, Arc::new(|| START), Vec::new());
         let grant = json!({
             "projects": ["default"], "role": "operator", "storage_bytes": 1_048_576,
-            "clock": true, "events": ["flag.setting_set", "flag.limits_set", "flag.killed"],
+            "clock": true, "events": ["flag.setting_set", "flag.limits_set", "flag.disabled"],
         });
         for (path, body) in [
             ("/v1/plugins/rollout-schedules/grant", grant),
@@ -1071,13 +1071,18 @@ async fn a_custom_role_allows_only_its_permissions() {
     ui.api(
         Method::POST,
         "/v1/roles",
-        Some(json!({"name": "killer", "permissions": ["flags.kill"]})),
+        Some(json!({"name": "stopper", "permissions": ["flags.disable"]})),
     )
     .await;
-    let (_, cookie) = ui.signed_in("Kim", "killers").await;
+    let (_, cookie) = ui.signed_in("Kim", "stoppers").await;
 
-    let killed = ui
-        .app_change(&cookie, Method::PUT, "/api/v1/flags/new-radio/kill", None)
+    let disabled = ui
+        .app_change(
+            &cookie,
+            Method::PUT,
+            "/api/v1/flags/new-radio/disable",
+            None,
+        )
         .await;
     let made = ui
         .app_change(
@@ -1088,9 +1093,9 @@ async fn a_custom_role_allows_only_its_permissions() {
         )
         .await;
 
-    assert_eq!(killed.status, StatusCode::NO_CONTENT, "{}", killed.body);
+    assert_eq!(disabled.status, StatusCode::NO_CONTENT, "{}", disabled.body);
     refused_needing(&made, "flags.create");
-    assert_eq!(ui.flag("new-radio").await["killed"]["by"], "Kim");
+    assert_eq!(ui.flag("new-radio").await["disabled"]["by"], "Kim");
 }
 
 #[tokio::test]
@@ -1158,10 +1163,15 @@ async fn a_person_limited_to_their_own_flags_changes_only_those() {
         )
         .await;
     let own = ui
-        .app_change(&cookie, Method::PUT, "/api/v1/flags/new-led/kill", None)
+        .app_change(&cookie, Method::PUT, "/api/v1/flags/new-led/disable", None)
         .await;
     let other = ui
-        .app_change(&cookie, Method::PUT, "/api/v1/flags/new-radio/kill", None)
+        .app_change(
+            &cookie,
+            Method::PUT,
+            "/api/v1/flags/new-radio/disable",
+            None,
+        )
         .await;
     let session = ui.app_read("/api/session", &cookie).await;
 
@@ -1356,14 +1366,14 @@ async fn a_change_a_hook_allows_is_made_for_the_person() {
 #[tokio::test]
 async fn a_role_the_provider_mapping_names_is_not_deleted() {
     let ui = Ui::new().await;
-    for name in ["killer", "spare"] {
-        let role = json!({"name": name, "permissions": ["flags.kill"]});
+    for name in ["stopper", "spare"] {
+        let role = json!({"name": name, "permissions": ["flags.disable"]});
         ui.api(Method::POST, "/v1/roles", Some(role)).await;
     }
     let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
 
     let named = ui
-        .app_change(&cookie, Method::DELETE, "/api/v1/roles/killer", None)
+        .app_change(&cookie, Method::DELETE, "/api/v1/roles/stopper", None)
         .await;
     let spare = ui
         .app_change(&cookie, Method::DELETE, "/api/v1/roles/spare", None)
@@ -1384,13 +1394,18 @@ async fn a_name_with_markup_or_a_slash_reaches_its_own_flag() {
     }
     let (_, cookie) = ui.signed_in("Ann", "iof-ops").await;
 
-    let killed = ui
-        .app_change(&cookie, Method::PUT, "/api/v1/flags/a%2F%3Cb%3E/kill", None)
+    let disabled = ui
+        .app_change(
+            &cookie,
+            Method::PUT,
+            "/api/v1/flags/a%2F%3Cb%3E/disable",
+            None,
+        )
         .await;
 
-    assert_eq!(killed.status, StatusCode::NO_CONTENT, "{}", killed.body);
-    assert_eq!(ui.flag("a/<b>").await["killed"]["by"], "Ann");
-    assert_eq!(ui.flag("a").await["killed"], Value::Null);
+    assert_eq!(disabled.status, StatusCode::NO_CONTENT, "{}", disabled.body);
+    assert_eq!(ui.flag("a/<b>").await["disabled"]["by"], "Ann");
+    assert_eq!(ui.flag("a").await["disabled"], Value::Null);
 }
 
 #[tokio::test]
@@ -1431,8 +1446,8 @@ async fn a_person_of_one_project_can_neither_read_nor_change_another() {
             .await;
         refused_needing(&read, "no role");
     }
-    let kill = "/api/v1/flags/new-radio/kill?project=lab";
-    let killed = ui.app_change(&cookie, Method::PUT, kill, None).await;
+    let disable = "/api/v1/flags/new-radio/disable?project=lab";
+    let disabled = ui.app_change(&cookie, Method::PUT, disable, None).await;
     let made = ui
         .app_change(
             &cookie,
@@ -1441,15 +1456,15 @@ async fn a_person_of_one_project_can_neither_read_nor_change_another() {
             Some(json!({"name": "sneaky"})),
         )
         .await;
-    refused_needing(&killed, "no role");
+    refused_needing(&disabled, "no role");
     refused_needing(&made, "no role");
-    assert!(!ui.killed("lab").await && !ui.killed("default").await);
+    assert!(!ui.disabled("lab").await && !ui.disabled("default").await);
 
     // With a role there, the same calls reach that project and no other.
     ui.give("lab", person, Role::Operator).await;
-    let killed = ui.app_change(&cookie, Method::PUT, kill, None).await;
-    assert_eq!(killed.status, StatusCode::NO_CONTENT, "{}", killed.body);
-    assert!(ui.killed("lab").await && !ui.killed("default").await);
+    let disabled = ui.app_change(&cookie, Method::PUT, disable, None).await;
+    assert_eq!(disabled.status, StatusCode::NO_CONTENT, "{}", disabled.body);
+    assert!(ui.disabled("lab").await && !ui.disabled("default").await);
 }
 
 #[tokio::test]
@@ -1490,15 +1505,15 @@ async fn owning_a_flag_in_one_project_owns_no_flag_of_that_name_in_another() {
     let path = format!("/v1/flags/new-radio/owners/person/{person}");
     ui.api(Method::PUT, &path, None).await;
 
-    let there = "/api/v1/flags/new-radio/kill?project=lab";
+    let there = "/api/v1/flags/new-radio/disable?project=lab";
     let refused = ui.app_change(&cookie, Method::PUT, there, None).await;
     refused_needing(&refused, "own");
-    assert!(!ui.killed("lab").await);
+    assert!(!ui.disabled("lab").await);
 
-    let here = "/api/v1/flags/new-radio/kill";
+    let here = "/api/v1/flags/new-radio/disable";
     let done = ui.app_change(&cookie, Method::PUT, here, None).await;
     assert_eq!(done.status, StatusCode::NO_CONTENT, "{}", done.body);
-    assert!(ui.killed("default").await);
+    assert!(ui.disabled("default").await);
 }
 
 // Decision hooks and rollout schedules, when a person makes the change.

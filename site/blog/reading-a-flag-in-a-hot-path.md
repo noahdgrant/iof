@@ -53,7 +53,7 @@ A live flag can change between two reads, because nothing locks it. A reader tha
 bool use_new = iof_flag_is_on(IOF_FLAG_NEW_FILTER);
 ```
 
-Don't keep it longer than that. A live flag that was cached at startup stays on in your code after a kill or a revert has turned it off in the agent. A restart flag is different: its value holds for the whole boot.
+Don't keep it longer than that. A live flag that was cached at startup stays on in your code after it was disabled or reverted and the agent turned it off. A restart flag is different: its value holds for the whole boot.
 
 ## Confirming is a separate call
 
@@ -104,7 +104,7 @@ void give_verdict(void)
 
 This one judges the filter by a single block. Yours may need more. A filter that broke stops being used at once, without waiting for the agent to be told.
 
-Confirm late enough. A crash no longer reverts a confirmed flag, and `iof_flag_fail` is ignored on one. The operator can still set it off, or kill it. A firmware update puts confirmed flags back on trial.
+Confirm late enough. A crash no longer reverts a confirmed flag, and `iof_flag_fail` is ignored on one. The operator can still set it off, or disable it. A firmware update puts confirmed flags back on trial.
 
 ## When the agent writes flash
 

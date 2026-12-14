@@ -134,8 +134,8 @@ export const ACTIONS: Record<Action, Words> = {
       ? say`changed the limits of ${flagOf(given)}`
       : say`removed the limits of ${flagOf(given)}`,
   ),
-  kill: flags("Flag disabled", (given) => say`disabled ${flagOf(given)}`),
-  lift_kill: flags("Flag enabled", (given) =>
+  disable_flag: flags("Flag disabled", (given) => say`disabled ${flagOf(given)}`),
+  enable_flag: flags("Flag enabled", (given) =>
     given.settings_cleared ? say`enabled ${flagOf(given)}, which cleared its settings` : say`enabled ${flagOf(given)}`,
   ),
   retry: flags("Flag retried", (given) => {

@@ -43,7 +43,7 @@ To start from nothing, write what you need of this. `version` is the only part t
       "fields": {"ticket": "FW-12"}
     },
     {"name": "fast-join", "state": "made_default", "settings": {"all_devices": "on"}},
-    {"name": "old-radio", "state": "deprecated", "killed": true}
+    {"name": "old-radio", "state": "deprecated", "disabled": true}
   ],
   "devices": [
     {"id": "sensor-1", "fields": {"site": "oslo", "modem": "2.1.3"}},
@@ -79,7 +79,7 @@ This changes nothing. It prints how much of the file is new, changed or already 
 A warning refuses nothing. You get one when the file:
 
 - retires a flag that devices still declare, which turns it off on them. It says how many devices, by firmware version.
-- names a flag that is killed without saying so. The flag stays killed.
+- names a flag that is disabled without saying so. The flag stays disabled.
 
 ## 3. Import it
 
@@ -106,7 +106,7 @@ A file **creates** what it names and the project lacks, **changes** what exists 
 | `version` | The version of the format, `1` |
 | `fields` | Custom field definitions: `on` is `device` or `flag`. `version` marks a device field whose values are versions, and `reported` one that devices report. A field that exists must be defined the same way |
 | `groups` | Each group's `name` and how it is made up: `devices`, every device in it; `match`, the value each field equals; or `conditions`, written as `iof group match` takes them or as the API gives them, which a device meets all of, or with `"any": true` one of. What the file gives **replaces** what the group had |
-| `flags` | Each flag's `name`, and what to set of its `description`, `state`, `killed`, `limits`, `settings` and `fields` |
+| `flags` | Each flag's `name`, and what to set of its `description`, `state`, `disabled`, `limits`, `settings` and `fields` |
 | `devices` | Field values by device `id` |
 
 For a flag:
@@ -114,7 +114,7 @@ For a flag:
 | Part | Holds |
 |---|---|
 | `state` | `active`, `made_default`, `deprecated` or `retired`. A new flag is `active` when it is left out. A retired flag can't leave that state |
-| `killed` | Only `true`, which kills the flag. An import never lifts a kill |
+| `disabled` | Only `true`, which disables the flag. An import never enables a flag |
 | `limits` | `firmware`, a list of `{"exact": "1.4.0-rc1"}` or `{"min": "1.4.0", "max": "1.9.0"}` with either end left out, and `hardware`, a list of revisions. They replace all the flag's limits |
 | `settings` | `all_devices`, `groups` by name and `devices` by ID, each `on`, `off` or, except for a device, a percentage such as `25%` |
 | `fields` | Values of the fields defined on flags. Those left out stay |
@@ -137,7 +137,7 @@ You need a key or sign-in that isn't limited to groups or to its own flags, with
 | Limits | `flags.limits` |
 | A setting for all devices | `flags.set-all` |
 | A setting for a group or a device | `flags.set` |
-| Kill a flag | `flags.kill` |
+| Disable a flag | `flags.disable` |
 | Change a flag's state | `flags.delete` |
 
 A file that says what a group holds, a field value of a device or a setting for a device also needs `devices.read`, even if the project is already as it says, since the answer tells what the project holds.

@@ -48,7 +48,7 @@ enum Command {
     /// Put a backup in place of the database. Stop the server first.
     ///
     /// It brings back the state at the time of the backup and loses every later action,
-    /// kills included. It refuses a file that is not a whole backup of an IoF database,
+    /// disabling a flag included. It refuses a file that is not a whole backup of an IoF database,
     /// while another iof-server is serving the database, and, on SQLite, when what the
     /// stopped server left beside a damaged database cannot be rolled into it.
     ///

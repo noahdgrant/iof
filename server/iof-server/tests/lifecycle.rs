@@ -158,8 +158,8 @@ async fn a_retired_flag_is_refused_every_change_and_its_name_is_not_used_again()
         (Method::PUT, "settings/all", json!({"value": "50%"})),
         (Method::PUT, "settings/devices/d1", json!({"value": "on"})),
         (Method::PUT, "limits", json!({})),
-        (Method::PUT, "kill", Value::Null),
-        (Method::DELETE, "kill", Value::Null),
+        (Method::PUT, "disable", Value::Null),
+        (Method::DELETE, "disable", Value::Null),
         (Method::POST, "retries", json!({})),
     ] {
         let path = format!("/v1/flags/radio/{path}");
@@ -295,7 +295,7 @@ fn set(number: i64, flags: &[&str], full_report: bool) -> FlagSet {
                 retry: None,
             })
             .collect(),
-        killed: Vec::new(),
+        disabled: Vec::new(),
         full_report,
     }
 }

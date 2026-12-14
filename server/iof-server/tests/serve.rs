@@ -482,6 +482,7 @@ fn serve_applies_the_migrations_first() {
             "device_flags",
             "device_sets",
             "devices",
+            "disabled_flags",
             "field_definitions",
             "flag_fields",
             "flag_limits",
@@ -491,7 +492,6 @@ fn serve_applies_the_migrations_first() {
             "group_devices",
             "groups",
             "install_log",
-            "kills",
             "meta",
             "people",
             "person_access",
@@ -693,8 +693,8 @@ fn settings(database: &Path) -> Vec<(String, String, String)> {
 }
 
 /// Serves a configuration with `extra` keys, then over HTTP creates a flag, sets it on
-/// for all devices, kills it and lifts the kill. Returns the settings left afterwards.
-fn settings_after_a_lift(extra: &str) -> Vec<(String, String, String)> {
+/// for all devices, disables it and enables it. Returns the settings left afterwards.
+fn settings_after_enabling(extra: &str) -> Vec<(String, String, String)> {
     let workspace = Workspace::new();
     let config = workspace.config(&format!("insecure_http = true\n{extra}"));
     let init = run(&[Path::new("init"), &config, Path::new("alice")]);
@@ -709,8 +709,8 @@ fn settings_after_a_lift(extra: &str) -> Vec<(String, String, String)> {
             "/v1/flags/new-radio/settings/all",
             r#"{"value":"on"}"#,
         ),
-        ("PUT", "/v1/flags/new-radio/kill", ""),
-        ("DELETE", "/v1/flags/new-radio/kill", ""),
+        ("PUT", "/v1/flags/new-radio/disable", ""),
+        ("DELETE", "/v1/flags/new-radio/disable", ""),
     ]
     .map(|(method, path, body)| {
         status_line(&operator(&server, &token, method, path, body)).to_owned()
@@ -730,9 +730,9 @@ fn settings_after_a_lift(extra: &str) -> Vec<(String, String, String)> {
 }
 
 #[test]
-fn lifting_a_kill_follows_restore_on_lift_in_the_config() {
-    let kept = settings_after_a_lift("restore_on_lift = true\n");
-    let cleared = settings_after_a_lift("");
+fn enabling_a_flag_follows_restore_on_enable_in_the_config() {
+    let kept = settings_after_enabling("restore_on_enable = true\n");
+    let cleared = settings_after_enabling("");
 
     assert_eq!(
         kept,

@@ -15,7 +15,7 @@ Approved by Noah Grant's decisions of 2026-12-08.
 
 ## Summary
 
-Rollout schedules are a first-party [plugin](plugins.md) that ships with `iof-server` and is off until an install admin turns it on. An operator gives a flag's [percentage rollout](percentage.md) a schedule: ordered steps, each a percentage and a wait. The plugin sets the first step now. It sets each next one once the step's wait is over and an operator-set share of the step's devices have confirmed the flag. It pauses when more devices than an operator-set limit have reverted the flag, and when anyone else changes the flag. A kill stops it. Each step is an ordinary percentage change, made with the plugin's role, put to decision hooks and logged under the plugin's name.
+Rollout schedules are a first-party [plugin](plugins.md) that ships with `iof-server` and is off until an install admin turns it on. An operator gives a flag's [percentage rollout](percentage.md) a schedule: ordered steps, each a percentage and a wait. The plugin sets the first step now. It sets each next one once the step's wait is over and an operator-set share of the step's devices have confirmed the flag. It pauses when more devices than an operator-set limit have reverted the flag, and when anyone else changes the flag. Disabling a flag stops it. Each step is an ordinary percentage change, made with the plugin's role, put to decision hooks and logged under the plugin's name.
 
 ## Problem
 
@@ -29,7 +29,7 @@ A percentage can be raised by hand (IOF-57), which asks an operator to come back
 - IOF-210: a schedule of ordered steps, each a percentage and a wait, for all devices or one group.
 - IOF-211: a step moves on only after its wait and only once an operator-set share of its devices have confirmed.
 - IOF-212: an optional operator-set revert limit, with no default; a schedule with none never pauses itself on reverts.
-- IOF-213, IOF-214, IOF-235: pause, resume and stop; a kill stops a schedule; any change the schedule did not make pauses it.
+- IOF-213, IOF-214, IOF-235: pause, resume and stop; disabling a flag stops a schedule; any change the schedule did not make pauses it.
 - IOF-215: each step is an ordinary change, logged under the plugin and put to decision hooks (IOF-205, IOF-221).
 - IOF-236: managing a schedule needs what setting its flag needs, with the same limits.
 - IOF-216: steps and pauses reach webhooks as plugin events.
@@ -54,7 +54,7 @@ A percentage can be raised by hand (IOF-57), which asks an operator to come back
 
 The source is `server/plugins/rollout-schedules`, in the workspace of the plugins that build for WebAssembly, and CI builds it with the others. A release ships the component beside the server: as a release asset, `iof-plugin-rollout-schedules-<version>.wasm` with its checksum, that an install admin downloads and installs. It is installed under the name `rollout-schedules`, which `iof` and the web UI look for, and an install admin installs it, grants it and turns it on like any plugin.
 
-Its grant needs: the projects it works in; a role that may set flags and read devices, such as `operator`; storage; the clock; and the events `flag.setting_set`, `flag.limits_set`, `flag.killed`, `flag.kill_lifted`, `flag.deleted` and `flag.state_set`. The role is the plugin's own: it limits what a step can do, as a key's role does. The caller's access is checked apart (below).
+Its grant needs: the projects it works in; a role that may set flags and read devices, such as `operator`; storage; the clock; and the events `flag.setting_set`, `flag.limits_set`, `flag.disabled`, `flag.enabled`, `flag.deleted` and `flag.state_set`. The role is the plugin's own: it limits what a step can do, as a key's role does. The caller's access is checked apart (below).
 
 A new or upgraded install runs no schedule, since it has no plugin on (IOF-208).
 
@@ -80,8 +80,8 @@ The share is `confirmed × 100 ≥ confirmed_percent × counted`. A reverted dev
 
 A timer wakes the plugin, and a running schedule is looked at in this order. The first that applies decides.
 
-1. The flag is gone, [closed](lifecycle.md#a-closed-flag) or killed: **stop**.
-2. The flag is frozen, or its settings, limits or kill are not as the schedule left them: **pause**.
+1. The flag is gone, [closed](lifecycle.md#a-closed-flag) or disabled: **stop**.
+2. The flag is frozen, or its settings or limits are not as the schedule left them: **pause**.
 3. More devices have reverted the flag than the limit: **pause**.
 4. The step's wait is not over: wait.
 5. The share has not confirmed: wait, and say how many have.
@@ -100,8 +100,8 @@ A refusal of the first step, at the start, refuses the start and leaves no sched
 
 A schedule pauses on any change to its flag that it did not make, by whoever made it: a person, any key, another plugin or the MCP server. Two things catch it, so neither alone is relied on:
 
-- **Events.** The plugin hears of `flag.setting_set`, `flag.limits_set` and `flag.kill_lifted` for its flag and pauses. It is not sent the events it caused (plugins design), so what it hears is someone else's. `flag.killed`, `flag.deleted` and a `flag.state_set` that closes it stop it.
-- **A fingerprint** of the flag's settings, limits and kill, which the plugin stores each time it leaves the flag as it should be, and compares at each look. It catches a change made while the plugin was off or a missed event. It is a change detector and defends against no one. When one schedule starts or steps, every other running schedule of the flag that was in step with the flag before it takes the new fingerprint, so two schedules on one flag never take each other's steps for someone else's; one already out of step stays so and pauses. `list` shows a caller limited to groups only the schedules of those groups, and not the one for all devices.
+- **Events.** The plugin hears of `flag.setting_set`, `flag.limits_set` and `flag.enabled` for its flag and pauses. It is not sent the events it caused (plugins design), so what it hears is someone else's. `flag.disabled`, `flag.deleted` and a `flag.state_set` that closes it stop it.
+- **A fingerprint** of the flag's settings, limits and whether it is disabled, which the plugin stores each time it leaves the flag as it should be, and compares at each look. It catches a change made while the plugin was off or a missed event. It is a change detector and defends against no one. When one schedule starts or steps, every other running schedule of the flag that was in step with the flag before it takes the new fingerprint, so two schedules on one flag never take each other's steps for someone else's; one already out of step stays so and pauses. `list` shows a caller limited to groups only the schedules of those groups, and not the one for all devices.
 
 A pause holds the percentage, not the set of devices: a device that newly falls within it or joins the group still gets the flag. To give it to no other device, an operator [freezes](../requirements/iof.md#freezing-a-flag) it, which pauses the schedule. While a flag is frozen, `start` and `resume` are refused (IOF-272).
 
@@ -109,9 +109,9 @@ Only an explicit resume continues a paused schedule. A resume sets nothing: it t
 
 A resume while reverts are still past the limit pauses again at the next look. Retry the reverted devices (`iof flag retry`) first, or stop the schedule.
 
-### A kill (IOF-214)
+### Disabling a flag (IOF-214)
 
-A kill stops the schedule for good: no step runs after it, and lifting the kill does not start it again. A kill made while the plugin was off is found at its next look, since a killed flag stops a schedule.
+Disabling a flag stops the schedule for good: no step runs after it, and enabling it does not start it again. A flag disabled while the plugin was off is found at its next look, since a disabled flag stops a schedule.
 
 ### Operators' access (IOF-236)
 
@@ -162,7 +162,7 @@ Nothing in the database but the plugin's storage and timer, which the plugins de
 
 ## Security
 
-The plugin holds only its grant, and a step is an operation the API would allow its role. An operator can start a schedule only for a flag and target they could set (IOF-236), and the plugin's role is checked again for the step. A schedule can't raise a percentage against a hook's denial or past a kill. Names an operator gives are put in paths percent-encoded. What a plugin returns is shown with control characters removed, and the pages escape it.
+The plugin holds only its grant, and a step is an operation the API would allow its role. An operator can start a schedule only for a flag and target they could set (IOF-236), and the plugin's role is checked again for the step. A schedule can't raise a percentage against a hook's denial or of a disabled flag. Names an operator gives are put in paths percent-encoded. What a plugin returns is shown with control characters removed, and the pages escape it.
 
 ## Validation
 
@@ -171,7 +171,7 @@ The plugin holds only its grant, and a step is an operation the API would allow 
 - A schedule through its steps, with the wait alone and the share alone each moving nothing, and the shares at and below the needed one (IOF-210, IOF-211).
 - Pausing at and past the revert limit, and never with no limit (IOF-212).
 - Pause, resume and stop, and what each refuses (IOF-213).
-- A kill, a kill while the plugin was off, and a deleted flag (IOF-214).
+- A flag disabled, a flag disabled while the plugin was off, and a deleted flag (IOF-214).
 - Each kind of change by someone else, by a person, a key and another plugin, with and without events; no step until a resume; a resume that undoes no rollback (IOF-235).
 - A restart of the server and a plugin turned off and on mid-schedule.
 - A step denied by a decision hook, at the start and later (IOF-215).
@@ -182,7 +182,7 @@ The `iof` and web UI tests start, pause, resume and stop a schedule, and the web
 
 ## Rollout and back-out
 
-Install the component, grant it, turn it on. The upgrade has no migration beyond the plugins design's. Turning the plugin off stops every schedule where it is; what steps already took stays. Removing it removes its schedules with its storage.
+Install the component, grant it, turn it on. The upgrade has no migration beyond the plugins design's. A server whose plugin interface changed stops the plugin until a version built for it is installed ([plugins design](plugins.md)). If the names a fingerprint is made from changed too, as with interface 0.3.0, each schedule pauses at its next step, until an operator resumes it. Turning the plugin off stops every schedule where it is; what steps already took stays. Removing it removes its schedules with its storage.
 
 ## Open questions
 

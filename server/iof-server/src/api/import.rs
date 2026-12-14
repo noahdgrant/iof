@@ -27,8 +27,8 @@ use super::hooks::{self, Needs, Proposed, Reach};
 use super::import_file::{FieldValue, File, Flag, Group, Holds, Lined, undefined};
 use super::lifecycle::{self, Lifecycle};
 use super::{
-    Answer, Api, Arrived, Error, Limits, allowed, write_flag, write_group, write_group_devices,
-    write_kill, write_limits, write_settings,
+    Answer, Api, Arrived, Error, Limits, allowed, write_disabled, write_flag, write_group,
+    write_group_devices, write_limits, write_settings,
 };
 use crate::conditions::{self, Condition, FIRMWARE_VERSION};
 use crate::keys::Caller;
@@ -227,7 +227,7 @@ const CHANGES: [Permission; 7] = [
     Permission::FlagsLimits,
     Permission::FlagsSet,
     Permission::FlagsSetAll,
-    Permission::FlagsKill,
+    Permission::FlagsDisable,
     Permission::GroupsManage,
 ];
 
@@ -298,7 +298,7 @@ enum Write {
     FlagValues(Values),
     Limits(Limits),
     Setting(&'static str, String, String),
-    Kill,
+    Disable,
     State(Lifecycle),
     DeviceValues(Values),
 }
@@ -616,7 +616,7 @@ impl Write {
                 | Write::FlagValues(_)
                 | Write::Limits(_)
                 | Write::Setting(..)
-                | Write::Kill
+                | Write::Disable
                 | Write::State(_)
         )
     }
@@ -699,7 +699,7 @@ impl Change {
                 fields::write_flag_values(transaction, project, subject, values).await
             }
             Write::Limits(limits) => write_limits(transaction, project, subject, limits).await,
-            Write::Kill => write_kill(transaction, caller, subject, now).await,
+            Write::Disable => write_disabled(transaction, caller, subject, now).await,
             Write::State(state) => {
                 lifecycle::write_state(transaction, project, subject, state.as_str(), now).await
             }
@@ -974,18 +974,24 @@ impl Planner<'_> {
             let write = Write::Setting(scope, value.scope_id.clone(), value.value.clone());
             self.change(*line, name, needs(permission), does, write);
         }
-        if let Some(line) = flag.killed
-            && !stored.killed
+        if let Some(line) = flag.disabled
+            && !stored.disabled
         {
-            let does = ("kill", json!({"flag": name}), None);
-            self.change(line, name, needs(Permission::FlagsKill), does, Write::Kill);
+            let does = ("disable_flag", json!({"flag": name}), None);
+            self.change(
+                line,
+                name,
+                needs(Permission::FlagsDisable),
+                does,
+                Write::Disable,
+            );
         }
-        if stored.killed && flag.killed.is_none() {
+        if stored.disabled && flag.disabled.is_none() {
             self.plan.warnings.push(Warning {
                 line: flag.name.line,
                 flag: name.to_owned(),
                 message: format!(
-                    "the flag \"{name}\" is killed and stays killed: an import lifts no kill"
+                    "the flag \"{name}\" is disabled and stays disabled: an import enables no flag"
                 ),
                 declaring: None,
             });

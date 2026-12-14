@@ -115,7 +115,7 @@ async fn it_lists_the_servers_actions_and_calls_them_with_the_key() {
         .await;
     let tools = client.list_all_tools().await.unwrap();
     assert!(tools.iter().any(|tool| tool.name == "listFlags"));
-    assert!(tools.iter().any(|tool| tool.name == "kill"));
+    assert!(tools.iter().any(|tool| tool.name == "disableFlag"));
 
     let made = call(
         &client,
@@ -127,10 +127,10 @@ async fn it_lists_the_servers_actions_and_calls_them_with_the_key() {
         made.structured_content,
         Some(json!({"name": "dark-mode", "description": "", "created_at": 1}))
     );
-    call(&client, "kill", json!({"name": "dark-mode"})).await;
+    call(&client, "disableFlag", json!({"name": "dark-mode"})).await;
     let log = call(&client, "changeLog", json!({})).await;
     let log = log.structured_content.unwrap();
-    assert_eq!(log["entries"][1]["action"], "kill");
+    assert_eq!(log["entries"][1]["action"], "disable_flag");
     assert_eq!(log["entries"][1]["by"], "release-bot");
 
     // Closing stdin ends the server.
@@ -265,12 +265,12 @@ async fn a_preview_tool_is_read_only_and_is_retried_after_a_502() {
         tool.annotations.as_ref().unwrap().read_only_hint
     };
     assert_eq!(read_only("previewFlagChange"), Some(true));
-    assert_eq!(read_only("kill"), Some(false));
+    assert_eq!(read_only("disableFlag"), Some(false));
 
     let previewed = call(
         &client,
         "previewFlagChange",
-        json!({"name": "dark-mode", "body": {"change": "kill"}}),
+        json!({"name": "dark-mode", "body": {"change": "disable"}}),
     )
     .await;
     assert_eq!(

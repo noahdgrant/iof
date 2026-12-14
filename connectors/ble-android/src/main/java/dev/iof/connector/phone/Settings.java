@@ -135,7 +135,7 @@ public final class Settings {
 
         /**
          * How long after IoF answered the phone may still hand that answer to the device without
-         * asking IoF again. A held flag set can predate a kill, so this bounds how stale it is.
+         * asking IoF again. A held flag set can be from before a flag was disabled, so this bounds how stale it is.
          */
         public Builder holdAnswers(Duration age) {
             holdAnswers = age;

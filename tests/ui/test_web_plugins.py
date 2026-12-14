@@ -87,7 +87,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     app.confirm("Install")
     # It opens, off and granted nothing, so that it can be granted what it needs next.
     app.heading("example")
-    expect(main).to_contain_text("Counts events, asks a group for reports after a kill, and can freeze changes")
+    expect(main).to_contain_text("Counts events, asks a group for reports when a flag is disabled, and can freeze changes")
     expect(section(app, "Limits")).to_contain_text("Memory64 MiB64 MiBNo call yet")
     expect(section(app, "Component")).to_contain_text("Unsigned")
     assert app.installed_log("install_plugin")[0] == "Ada Admin"
@@ -102,7 +102,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     describes(dialog.get_by_label("Groups, one a line"), "Name at least one group.")
     dialog.get_by_label("Groups, one a line").fill("lab\n")
     dialog.get_by_label("Only the flags it owns").check()
-    dialog.get_by_label("flag.killed").check()
+    dialog.get_by_label("flag.disabled").check()
     dialog.get_by_label("Storage").fill("64 KB")
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
     describes(dialog.get_by_label("Storage"), "Type a size above 0 in KiB, MiB, GiB or bytes, such as 64 MiB.")
@@ -127,7 +127,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
         "Clock and timersYes",
         "api.example.net, tickets.example.net:8443",
         "Asked before changes in default, which are refused while it has failed",
-        "flag.killed",
+        "flag.disabled",
     ]:
         expect(granted).to_contain_text(says)
     by, detail = app.installed_log("set_plugin_grant")
@@ -152,8 +152,8 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     assert app.installed_log("set_plugin_enabled")[1] == {"name": "example", "enabled": True}
 
     # The page reads what it says of itself again, and what its calls used.
-    seeded.api("PUT", "/v1/flags/new-ui/kill")
-    expect(section(app, "Status")).to_contain_text("last eventflag.killed", timeout=30_000)
+    seeded.api("PUT", "/v1/flags/new-ui/disable")
+    expect(section(app, "Status")).to_contain_text("last eventflag.disabled", timeout=30_000)
     expect(section(app, "Limits")).not_to_contain_text("No call yet")
     app.check("running")
 

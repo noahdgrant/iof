@@ -58,9 +58,9 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | Remove a setting (`unset`) | The removed share is under 100% and under what the target's devices get once it is gone | `flag.setting_set` |
 | Remove a device, which removes its own settings | One of them is `off` and the all-devices setting takes the device in. One question for each such flag | `flag.setting_set`, as an `unset` |
 | Replace a flag's limits | The new limits admit a firmware version or hardware revision the old ones did not | `flag.limits_set` |
-| Lift a kill | Always | `flag.kill_lifted` |
+| Enable a flag | Always | `flag.enabled` |
 | Retry a flag | Always | `flag.retried` |
-| Set `off` or `0%`, lower a percentage, kill, delete a flag | Never (IOF-224) | |
+| Set `off` or `0%`, lower a percentage, disable, delete a flag | Never (IOF-224) | |
 | Create a flag, which is off everywhere | Never | |
 | Keys, people, roles, teams, owners, groups and their devices, projects, webhooks, decision hooks | Never (IOF-221) | |
 
@@ -90,7 +90,7 @@ webhook-signature: v1,<base64 HMAC-SHA256>
 {"id":"dec_…","type":"flag.setting_set","created_at":<Unix ms>,"project":"default","data":{"flag":"new-radio","scope":"all","value":"on","by":"alice","by_kind":"key"}}
 ```
 
-The headers and the signature are those of a [webhook delivery](webhooks.md#a-delivery), keyed with the hook's own secret. `data` has the fields of the webhook event of the same type, but for what is known only once the change is made: `settings_cleared` of a lifted kill and `retried` of a retry.
+The headers and the signature are those of a [webhook delivery](webhooks.md#a-delivery), keyed with the hook's own secret. `data` has the fields of the webhook event of the same type, but for what is known only once the change is made: `settings_cleared` of an enabled flag and `retried` of a retry.
 
 The answer is a 2xx whose body is `{"allow": true}`, or `{"allow": false, "reason": "…"}`. Other fields are ignored. A reason is cut to 500 characters and its control characters become spaces.
 
@@ -112,7 +112,7 @@ A [plugin](plugins.md) granted as a decision hook is asked beside the registered
 
 ### While the hooks decide
 
-The request reads what it needs, ends its transaction, asks, and starts another. In the new one it loads the caller again and repeats the route's checks, so a key revoked, a session ended, or a permission, group, device or ownership lost while the hooks decided refuses the change (IOF-73, IOF-161). If the flag was set, limited, killed, unkilled, retried, deleted or created again in between, or the device the change is for was removed, the change is refused with 409 and the caller tries again. So an approved `on` never lands after, and undoes, an `off` made while it waited. A device removal is also refused with 409 when a setting made meanwhile would turn on a flag no hook was asked about. A hook registered, changed or removed meanwhile counts from the next change.
+The request reads what it needs, ends its transaction, asks, and starts another. In the new one it loads the caller again and repeats the route's checks, so a key revoked, a session ended, or a permission, group, device or ownership lost while the hooks decided refuses the change (IOF-73, IOF-161). If the flag was set, limited, disabled, enabled, retried, deleted or created again in between, or the device the change is for was removed, the change is refused with 409 and the caller tries again. So an approved `on` never lands after, and undoes, an `off` made while it waited. A device removal is also refused with 409 when a setting made meanwhile would turn on a flag no hook was asked about. A hook registered, changed or removed meanwhile counts from the next change.
 
 ### State
 
@@ -147,7 +147,7 @@ allow_http = false   # the default
 ## Alternatives considered
 
 - **Asking inside the change's transaction:** every check-in would wait for the slowest hook, since there is one database connection.
-- **Queueing the change until the hook answers:** the caller would not learn the outcome, and a late `on` could follow a kill.
+- **Queueing the change until the hook answers:** the caller would not learn the outcome, and a late `on` could follow the flag being disabled.
 - **Applying an approved change over a newer one:** the last write would win, which is not safe when the newer one turned the flag off.
 - **A config table that turns hooks off:** a rule the admins set would stop applying without anyone seeing it.
 

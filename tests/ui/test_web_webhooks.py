@@ -27,7 +27,7 @@ def test_a_webhook_is_registered_and_its_secret_shown_once(app, seeded):
     dialog.get_by_label("URL").fill("ftp://127.0.0.1/iof")
     # It gets nothing until an event is chosen.
     expect(register).to_be_disabled()
-    dialog.get_by_label("flag.killed").check()
+    dialog.get_by_label("flag.disabled").check()
     dialog.get_by_label("device.flag_reverted").check()
     app.watch.expect_refusal(f"{app.server.url}/api/v1/webhooks", 400)
     register.click()
@@ -48,21 +48,21 @@ def test_a_webhook_is_registered_and_its_secret_shown_once(app, seeded):
     expect(app.dialog()).to_have_count(0)
 
     # It is nowhere on the page any more, nor once the page is read again.
-    expect(app.row(URL)).to_contain_text("flag.killed, device.flag_reverted")
+    expect(app.row(URL)).to_contain_text("flag.disabled, device.flag_reverted")
     assert value not in app.page.content()
     app.settle()
     app.page.reload()
     expect(app.row(URL)).to_be_visible()
     assert value not in app.page.content()
     by, detail = app.logged("create_webhook")
-    assert (by, detail["events"]) == ("Ada Admin", ["flag.killed", "device.flag_reverted"])
+    assert (by, detail["events"]) == ("Ada Admin", ["flag.disabled", "device.flag_reverted"])
     app.check("webhooks")
 
 
 @pytest.mark.changes("PUT /v1/webhooks/{id}", "DELETE /v1/webhooks/{id}")
 def test_a_webhook_shows_its_deliveries_and_is_changed_and_removed(app, seeded):
     # Nothing listens on port 1, so what is sent there fails.
-    seeded.api("POST", "/v1/webhooks", {"url": URL + "?token=hidden", "events": ["flag.killed", "flag.kill_lifted"]})
+    seeded.api("POST", "/v1/webhooks", {"url": URL + "?token=hidden", "events": ["flag.disabled", "flag.enabled"]})
     sign_in(app)
     app.page.get_by_role("link", name=URL).click()
     # The title, which the browser's history keeps, holds no part that may be a token.
@@ -71,10 +71,10 @@ def test_a_webhook_shows_its_deliveries_and_is_changed_and_removed(app, seeded):
     expect(main).to_contain_text("Nothing has been sent yet.")
     app.check("no-deliveries")
 
-    seeded.api("PUT", "/v1/flags/new-ui/kill")
+    seeded.api("PUT", "/v1/flags/new-ui/disable")
     # The server sends from its queue on its own, and the page reads it again.
     deliveries = app.page.get_by_role("table", name="Deliveries", exact=True)
-    expect(deliveries).to_contain_text("flag.killed", timeout=20_000)
+    expect(deliveries).to_contain_text("flag.disabled", timeout=20_000)
     expect(deliveries).to_contain_text("Failed", timeout=30_000)
     expect(deliveries).to_contain_text("cannot reach the receiver")
     app.check("delivery-failed")
@@ -83,17 +83,17 @@ def test_a_webhook_shows_its_deliveries_and_is_changed_and_removed(app, seeded):
     dialog = app.dialog()
     # It starts with what is there.
     expect(dialog.get_by_label("URL")).to_have_value(URL + "?token=hidden")
-    expect(dialog.get_by_label("flag.killed")).to_be_checked()
+    expect(dialog.get_by_label("flag.disabled")).to_be_checked()
     expect(dialog.get_by_label("flag.created")).not_to_be_checked()
     app.check("edit")
     dialog.get_by_label("URL").fill("https://hooks.example.net/iof")
-    dialog.get_by_label("flag.killed").uncheck()
+    dialog.get_by_label("flag.disabled").uncheck()
     dialog.get_by_label("flag.created").check()
     app.confirm("Save")
     app.heading("hooks.example.net")
     expect(app.page.get_by_role("region", name="Webhook")).to_contain_text("https://hooks.example.net/iof")
     by, detail = app.logged("set_webhook")
-    assert (by, detail["url"], detail["events"]) == ("Ada Admin", "https://hooks.example.net", ["flag.created", "flag.kill_lifted"])
+    assert (by, detail["url"], detail["events"]) == ("Ada Admin", "https://hooks.example.net", ["flag.created", "flag.enabled"])
 
     app.button("Remove").click()
     expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
@@ -113,13 +113,13 @@ def test_the_form_says_that_the_webhook_changed_meanwhile(app, seeded):
     seeded.api("POST", "/v1/webhooks", {"url": URL, "events": ["plugin"]})
     app.sign_in(path="webhooks/1", heading="127.0.0.1:1")
     app.button("Edit").click()
-    app.dialog().get_by_label("flag.killed").check()
+    app.dialog().get_by_label("flag.disabled").check()
     app.settle()
     expect(app.dialog()).not_to_contain_text("changed since")
     seeded.api("PUT", "/v1/webhooks/1", {"url": URL, "events": ["plugin", "flag.created"]})
     expect(app.dialog()).to_contain_text("changed since you opened it", timeout=15_000)
     # What was typed stays.
-    expect(app.dialog().get_by_label("flag.killed")).to_be_checked()
+    expect(app.dialog().get_by_label("flag.disabled")).to_be_checked()
 
 
 def test_a_new_secret_is_shown_though_the_page_cannot_be_read_again(app, seeded):

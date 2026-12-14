@@ -243,7 +243,7 @@ impl Fleet {
         .await
         .unwrap()
         .expect("the device holds no set, so it is offered one");
-        // No flag here is killed, so the set names `new-radio` only when it lists it on.
+        // No flag here is disabled, so the set names `new-radio` only when it lists it on.
         let (_, payload, _) = open_sign1(&message);
         let named = payload.windows(9).any(|bytes| bytes == b"new-radio");
         named.then(|| "new-radio".to_owned()).into_iter().collect()
@@ -1496,7 +1496,7 @@ async fn a_value_a_connector_reports_joins_the_device_to_a_group_and_turns_its_f
     let report = encoded("d1", &[("channel", "beta")]);
     let (status, answer) = fleet.connector_check_in("d1", &connector, &report).await;
     assert_eq!(status, StatusCode::OK);
-    // No flag here is killed, so the set carries `new-radio` only when it lists it on.
+    // No flag here is disabled, so the set carries `new-radio` only when it lists it on.
     // A set of protocol version [2, 0] carries a flag as its identifier, a CBOR uint32.
     let message = BASE64.decode(answer["flag_set"].as_str().unwrap()).unwrap();
     let (_, payload, _) = open_sign1(&message);

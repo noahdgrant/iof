@@ -76,6 +76,6 @@ docker compose -f samples/quickstart/compose.yaml down
 
 ## Next
 
-- `iof --help` lists everything else an operator can do, such as groups, single devices and the kill switch.
+- `iof --help` lists everything else an operator can do, such as groups, single devices and disabling a flag everywhere.
 - The [Linux sample](../samples/linux/serial/README.md) shows the program's code, and how to build and run each part yourself.
 - The [custom protocol guide](custom-protocol.md) carries IoF over your own device's link.

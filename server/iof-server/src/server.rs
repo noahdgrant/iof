@@ -89,7 +89,7 @@ impl App {
 
     /// The plugin host the operator API manages. Its options then stand in place of
     /// `webhooks`, `decision_hooks` and `mapped_roles`, and of `routes`' own
-    /// `restore_on_lift`.
+    /// `restore_on_enable`.
     pub fn plugins(mut self, plugins: Plugins) -> Self {
         self.plugins = Some(plugins);
         self
@@ -111,13 +111,13 @@ impl App {
 
 /// The APIs, without the edge. The check-in call takes a connector key. The operator
 /// API's routes and the MCP server take an operator key, so a connector key is refused on
-/// each of them (IOF-120). Lifting a kill follows `restore_on_lift`.
-pub fn routes(app: Arc<App>, restore_on_lift: bool) -> Router {
+/// each of them (IOF-120). Enabling a flag follows `restore_on_enable`.
+pub fn routes(app: Arc<App>, restore_on_enable: bool) -> Router {
     let operator = match &app.plugins {
         Some(plugins) => crate::api::router_hosting(plugins),
         None => crate::api::router_with(
             app.database.clone(),
-            restore_on_lift,
+            restore_on_enable,
             Arc::new(crate::api::system_time),
             app.mapped_roles.clone(),
             app.webhooks,
@@ -399,7 +399,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         pool.clone(),
         Arc::new(crate::api::system_time),
         Options {
-            restore_on_lift: config.restore_on_lift,
+            restore_on_enable: config.restore_on_enable,
             mapped_roles: mapped_roles.clone(),
             webhooks: registration,
             decision_hooks: hooks,
@@ -440,7 +440,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         .transpose()?;
     let ui = crate::ui::router(
         pool.clone(),
-        config.restore_on_lift,
+        config.restore_on_enable,
         Arc::new(crate::api::system_time),
         sign_in,
     );
@@ -468,7 +468,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
     let address = listener
         .local_addr()
         .map_err(|error| format!("cannot listen on {}: {error}", config.listen))?;
-    let service = router(routes(app, config.restore_on_lift).merge(ui), config)
+    let service = router(routes(app, config.restore_on_enable).merge(ui), config)
         .into_make_service_with_connect_info::<SocketAddr>();
     let mut server = axum_server::from_tcp(listener)
         .map_err(|error| format!("cannot listen on {address}: {error}"))?;
@@ -647,7 +647,7 @@ mod tests {
                 key_id: 1,
             },
             project_signers: Default::default(),
-            restore_on_lift: false,
+            restore_on_enable: false,
             oidc: None,
             ui_refresh: crate::config::DEFAULT_UI_REFRESH,
             webhooks: None,

@@ -118,7 +118,7 @@ sudo chmod 640 /etc/iof/iof.toml
 | `request_timeout_seconds` | How long the server waits for a request, from the TLS handshake to its answer; slower ones get 408. Allow for the slowest network between a connector and the server, and for the signer. |
 | `rate_limit_requests`, `rate_limit_window_seconds` | Each peer address (an IPv6 /64 counts as one) may make this many requests in each window; the rest get 429. A connector is one peer for all its devices, so allow the most check-ins one connector makes in a window, with room to spare. A connector tries a refused check-in again later. |
 | `[signer]` | `kind = "file"` with the key's `path` and its `key_id`, as above. Or `kind = "service"` with `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, for a signing service you run; the [server design](../design/server.md) gives the service's two calls. |
-| `restore_on_lift` | Optional. When a kill is lifted, IoF deletes the flag's settings, so it stays off until an operator sets it again. `true` keeps them instead. |
+| `restore_on_enable` | Optional. When a disabled flag is enabled, IoF deletes the flag's settings, so it stays off until an operator chooses who gets it. `true` keeps them instead. |
 | `[oidc]` | Optional. Sign-in to the web UI through your OIDC identity provider; without it, sign-in is off and keys still work. Register IoF with the provider as a confidential client whose redirect URL is this server's `/callback`, then set `issuer` (https), `client_id`, `client_secret_file` (a file only its owner can read, holding the client secret), `redirect_url` and `session_seconds`, how long a sign-in lasts. To give people their role from the provider's groups, set `groups_claim` to the ID token claim that lists them and add `[[oidc.map]]` entries with `provider_group`, `role` (a built-in or custom role) and, to limit it, `groups` or `own_flags = true`, and `project` for a [project](#projects) other than `default`; in each project, the first entry that matches wins. Otherwise an admin sets each person's role with `iof person set`. The [web UI design](../design/ui.md) has the details. |
 | `[ui]` | Optional. `refresh_seconds` is how often a page open in a visible tab of the web UI asks the server again, 10 when left out and never 0. Raise it if those reads slow a large fleet's server. |
 
@@ -235,7 +235,7 @@ The server answers [MCP](https://modelcontextprotocol.io) at `/mcp`, and `iof mc
 
 ## PostgreSQL and several copies
 
-SQLite keeps an install to one copy of the server. With PostgreSQL, several copies serve one install behind a load balancer: any copy answers any request and signs flag sets, so a kill does not wait for a particular one, and when a copy stops the others carry on. PostgreSQL 17 is the version IoF is tested with, and 16 is the oldest whose SQL it needs. Its own availability and backups' safekeeping are yours.
+SQLite keeps an install to one copy of the server. With PostgreSQL, several copies serve one install behind a load balancer: any copy answers any request and signs flag sets, so disabling a flag does not wait for a particular one, and when a copy stops the others carry on. PostgreSQL 17 is the version IoF is tested with, and 16 is the oldest whose SQL it needs. Its own availability and backups' safekeeping are yours.
 
 ### Choose PostgreSQL
 
@@ -279,7 +279,7 @@ Some settings apply to the copy that has them, and some to the whole install:
 
 | Setting | Applies to | When copies differ |
 |---|---|---|
-| `restore_on_lift`, `[webhooks]`, `[[oidc.map]]`, `[ui]` | The copy that answers | Nothing checks them: a request gets the behaviour of whichever copy answers it |
+| `restore_on_enable`, `[webhooks]`, `[[oidc.map]]`, `[ui]` | The copy that answers | Nothing checks them: a request gets the behaviour of whichever copy answers it |
 | `require_plugin_signatures`, `[plugin_maximum]` | The whole install. It keeps the values of the first copy to start or, after `move` or `restore`, the values that came with the data, until you apply others | A copy with another value refuses to start, and says both |
 | `[[publishers]]` | The whole install | A publisher in any copy's file is trusted by every copy |
 | `[[plugins]]` | The whole install | A copy installs or changes what its file names as it starts, so the last one to start wins |
@@ -313,11 +313,11 @@ sudo -u iof iof-server backup /etc/iof/iof.toml "$(sudo -u iof mktemp "/var/lib/
 
 With PostgreSQL, the same command writes a SQLite file, from one moment, while the copies serve, and the file is readable only by its owner.
 
-On SQLite, `iof-server backup` is the way to copy the database: the newest changes are in the file `iof.db-wal` beside `iof.db`, so a plain copy of `iof.db` alone can miss them, a kill among them. Keep both on a disk of the machine, not on a network file system.
+On SQLite, `iof-server backup` is the way to copy the database: the newest changes are in the file `iof.db-wal` beside `iof.db`, so a plain copy of `iof.db` alone can miss them, such as a flag being disabled. Keep both on a disk of the machine, not on a network file system.
 
-To restore, stop the server, every copy of it, and run `sudo -u iof iof-server restore /etc/iof/iof.toml <backup>`. It brings back the state at the time of the backup and loses every later change, kills included.
+To restore, stop the server, every copy of it, and run `sudo -u iof iof-server restore /etc/iof/iof.toml <backup>`. It brings back the state at the time of the backup and loses every later change, disabling a flag included.
 
-To upgrade, back up, stop every copy of the server, install the new binaries as in step 1, and start it. It applies the new release's migrations as it starts. They only go forward, so going back to the old release means restoring the backup. With PostgreSQL, the old release can't restore over the newer schema: create a new, empty database, put its URL in the `[postgres]` URL file of every copy, and restore into it. Upgrade the server before any device takes firmware built with the new release's agent: an older server may not read its reports. Upgrading from a release without projects puts everything in the project `default`.
+To upgrade, back up, stop every copy of the server, install the new binaries as in step 1, and start it. It applies the new release's migrations as it starts. They only go forward, so going back to the old release means restoring the backup. With PostgreSQL, the old release can't restore over the newer schema: create a new, empty database, put its URL in the `[postgres]` URL file of every copy, and restore into it. Upgrade the server before any device takes firmware built with the new release's agent: an older server may not read its reports. Upgrading from a release without projects puts everything in the project `default`. Upgrading from 0.2.0 or earlier stops each plugin that is on, since it was built for an older plugin interface: install its new version, such as the new release's `rollout-schedules`, and resume the rollout schedules that were running. In the configuration file, the key that keeps a flag's settings when it is enabled again is now `restore_on_enable`, and the server does not start with its old name.
 
 ## Run it in a container
 

@@ -1,6 +1,6 @@
 //! The example plugin of the plugin guide (`docs/plugins.md`). It counts the events it
 //! receives in its storage, and with the setting `group` it asks each device of that group
-//! for a full report whenever a flag is killed. As a decision hook it denies every change
+//! for a full report whenever a flag is disabled. As a decision hook it denies every change
 //! while the setting `freeze` is `true`.
 
 use iof_plugin::{
@@ -67,13 +67,14 @@ fn ask_for_reports(project: &str, group: &str) -> Result<usize, String> {
 impl Plugin for Example {
     fn describe() -> Description {
         Description {
-            summary: "Counts events, asks a group for reports after a kill, and can freeze \
+            summary:
+                "Counts events, asks a group for reports when a flag is disabled, and can freeze \
                       changes"
-                .to_owned(),
+                    .to_owned(),
             settings: vec![
                 Setting {
                     name: "group".to_owned(),
-                    description: "The group asked for a report after a kill".to_owned(),
+                    description: "The group asked for a report when a flag was disabled".to_owned(),
                     kind: SettingKind::Text,
                 },
                 Setting {
@@ -90,7 +91,7 @@ impl Plugin for Example {
         // Without storage the count stays at nothing, and the rest still works.
         let _ = host::storage_set("events", (count() + 1).to_string().as_bytes());
         let _ = host::storage_set("last", event.event_type.as_bytes());
-        if event.event_type == "flag.killed"
+        if event.event_type == "flag.disabled"
             && let Some(group) = setting("group")
         {
             let asked = ask_for_reports(&event.project, &group)?;

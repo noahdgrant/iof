@@ -12,7 +12,7 @@ use sqlx::{Any, Transaction};
 
 use super::lifecycle::{self, NewState};
 use super::{
-    Answer, Api, Body, Error, Limits, NewRetry, SettingValue, may_delete, may_kill, may_lift,
+    Answer, Api, Body, Error, Limits, NewRetry, SettingValue, may_delete, may_disable, may_enable,
     may_limit, may_retry, may_set, reached_devices,
 };
 use crate::keys::Caller;
@@ -34,8 +34,8 @@ enum Previewed {
         group: Option<String>,
         device: Option<String>,
     },
-    Kill {},
-    Lift {},
+    Disable {},
+    Enable {},
     Limits(Limits),
     Retry(NewRetry),
     State(NewState),
@@ -112,12 +112,12 @@ async fn reached(
             }
             reach
         }
-        Previewed::Kill {} => {
-            may_kill(transaction, caller, flag).await?;
+        Previewed::Disable {} => {
+            may_disable(transaction, caller, flag).await?;
             Reach::AllDevices
         }
-        Previewed::Lift {} => {
-            may_lift(transaction, caller, flag).await?;
+        Previewed::Enable {} => {
+            may_enable(transaction, caller, flag).await?;
             Reach::AllDevices
         }
         Previewed::Limits(limits) => {

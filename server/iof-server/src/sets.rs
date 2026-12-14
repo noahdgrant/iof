@@ -188,7 +188,7 @@ async fn decide(
         .await
         .map_err(CheckInError::Database)?
         .expect("apply creates the device");
-    let (flags, killed) = content(&mut transaction, project, &device).await?;
+    let (flags, disabled) = content(&mut transaction, project, &device).await?;
     let requested = device.full_report_requested;
     let protocol = match device.protocol_version {
         Some((2.., _)) => Protocol::V2,
@@ -199,7 +199,7 @@ async fn decide(
         device_id: device_id.to_owned(),
         number: 0,
         flags,
-        killed,
+        disabled,
         full_report: requested,
     };
     let carrying = content_hash(&set, protocol, true);
@@ -321,7 +321,7 @@ async fn stored(
 }
 
 /// The desired content of the device's set: the flags listed on, ordered by name, and
-/// the names of killed flags. Only flags the device declared and IoF has are resolved.
+/// the names of disabled flags. Only flags the device declared and IoF has are resolved.
 async fn content(
     connection: &mut AnyConnection,
     project: &str,
@@ -335,7 +335,7 @@ async fn content(
         .collect();
     let flags: Vec<(String, Bit)> = sqlx::query_as(
         "SELECT f.name, k.flag IS NOT NULL FROM flags f
-         LEFT JOIN kills k ON k.project = f.project AND k.flag = f.name
+         LEFT JOIN disabled_flags k ON k.project = f.project AND k.flag = f.name
          WHERE f.project = $1 AND f.state != 'retired'
          ORDER BY f.name",
     )
@@ -391,13 +391,13 @@ async fn content(
         }
     }
     let mut on = Vec::new();
-    let mut killed = Vec::new();
-    for (name, Bit(is_killed)) in flags {
+    let mut disabled = Vec::new();
+    for (name, Bit(is_disabled)) in flags {
         let reported = device.flags.iter().find(|flag| flag.name == name);
         let firmware_limits = firmware.remove(&name).unwrap_or_default();
         let inputs = Inputs {
             declared: declared.contains(name.as_str()),
-            killed: is_killed,
+            disabled: is_disabled,
             hardware_limits: hardware.remove(&name).unwrap_or_default(),
             hardware_revision: device.hardware_revision.clone(),
             reverted_without_retry: reported.is_some_and(|flag| flag.reverted_without_retry),
@@ -406,8 +406,8 @@ async fn content(
             ..settings.remove(&name).unwrap_or_default()
         };
         let resolution = resolve(&inputs);
-        if resolution == Resolution::Killed {
-            killed.push(name);
+        if resolution == Resolution::Disabled {
+            disabled.push(name);
         } else if resolution.listed_on() {
             on.push(flag_set::Flag {
                 limits: firmware_limits,
@@ -416,7 +416,7 @@ async fn content(
             });
         }
     }
-    Ok((on, killed))
+    Ok((on, disabled))
 }
 
 /// A row of `flag_limits`: flag, kind, value, range start and range end.

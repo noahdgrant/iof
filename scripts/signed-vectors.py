@@ -111,7 +111,7 @@ def payload(changes):
 CASES = [
     ("ok-new-device", "an empty set that asks for a full report, as a new device gets",
      payload({5: True}), 1, {}, "accept"),
-    ("ok-flags", "flags with an exact limit, a range limit and a retry; one killed flag",
+    ("ok-flags", "flags with an exact limit, a range limit and a retry; one disabled flag",
      payload({3: [{0: "fast-boot"},
                     {0: "new-radio", 1: ["2.1.0-rc1", [[2, 0, 0], None]]},
                     {0: "low-power", 1: [[None, [3, 4, 5]]], 2: 7}],
@@ -123,7 +123,7 @@ CASES = [
     ("ok-second-key", "signed with key 2, held by a device that holds keys 1 and 2",
      payload({3: [{0: "fast-boot"}]}), 2, {"keys": [1, 2]}, "accept"),
     ("ok-identifiers", "version 2.0: each flag as the identifier of its name; fast-boot, new-radio with a "
-     "range, low-power retried, old-sensor killed",
+     "range, low-power retried, old-sensor disabled",
      payload({0: [2, 0], 3: [{0: 0x397e43c2}, {0: 0xcc31f44f, 1: [[[2, 0, 0], None]]},
                             {0: 0x2abe3bcd, 2: 7}], 4: [0x4cf4ccdf]}),
      1, {}, "accept"),

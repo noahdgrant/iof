@@ -96,7 +96,7 @@ Each is in the operator API, its OpenAPI document, the Rust client and, where a 
 | Addition | What it does | Requirement |
 |---|---|---|
 | `limit` and `cursor` on the lists of flags, devices, groups, people, keys and the change log, with `q`, `sort` and filters | A page of a list, with `next_cursor` and the total. Without `limit` the whole list, as before. IoF sets no largest page | IOF-318 |
-| Filters | Flags: lifecycle state, killed, owner. Devices: health, firmware, hardware, group, custom field. Keys: revoked. Change log: flag, who, action | IOF-318 |
+| Filters | Flags: lifecycle state, disabled, owner. Devices: health, firmware, hardware, group, custom field. Keys: revoked. Change log: flag, who, action | IOF-318 |
 | `GET /v1/flags/{name}` | One flag, as the list has it | IOF-319 |
 | `counts` on the list of flags | Each flag's counts, as `GET /v1/flags/{name}/status` has them. The list always has each flag's last change | IOF-318, IOF-319 |
 | `GET /v1/flags/{name}/status` | How many devices the flag is on for, on trial, confirmed, reverted by reason, on for and not yet reporting it, and off for and still running it (`turning_off`) | IOF-319 |
@@ -124,7 +124,7 @@ A sign-in that fails leads back to the sign-in page as `/sign-in?failed=<code>`,
 | Page | Shows | Changes it makes |
 |---|---|---|
 | `/flags` | A dense list, two lines a flag: name and description; a switch for on, with a freeze control beside a flag that is on; who it is on for, with a tag where it is closed, disabled, rolling out or [rolled out](#the-flag-list); the state of its devices as one bar; owner; and last change. Searched, filtered and sorted | Create a flag; turn it on, disable or enable it; change its rollout; [import and export](#import-and-export) the project |
-| `/flags/{name}` | The flag's [state across its devices](#a-flags-page), the rules that decide it, its limits, lifecycle state, fields, owners and changes | Set it for all devices, a group or a device, or to a [percentage](percentage.md); kill it and lift the kill; retry it on one device or on every device that reverted it; set its limits and fields; add and remove owners; [close and reopen](lifecycle.md) it, and delete one made by mistake |
+| `/flags/{name}` | The flag's [state across its devices](#a-flags-page), the rules that decide it, its limits, lifecycle state, fields, owners and changes | Set it for all devices, a group or a device, or to a [percentage](percentage.md); disable it and enable it; retry it on one device or on every device that reverted it; set its limits and fields; add and remove owners; [close and reopen](lifecycle.md) it, and delete one made by mistake |
 | `/stale` | Each flag measured against what the person types in as [stale](lifecycle.md#stale-report) | |
 | `/groups` | Each group, its device count, and its devices or its match. Searched and sorted | Make a group |
 | `/groups/{name}` | One [group](ui/decisions/2026-12-13-group-page.md): its devices or its match, and those of its devices that have checked in, listed as on `/devices` | Set its devices or its match |
@@ -149,7 +149,7 @@ A page offers only the actions the person's permissions and limits allow, and th
 
 The list is read without its device counts, which take longer on a large fleet, and the counts of the page are then read in one call. A bar says it is being counted until then, or that it could not be, and no change waits for it. A count nobody waits for any more is stopped. A flag is said to be rolled out only by counts of the rules it has now ([decision](server/decisions/2026-12-14-counts-in-the-flag-list.md)). A person without `devices.read` sees no bar, and one who may not read the change log no last change.
 
-A flag is **rolled out** when its settings turn it on for all devices, none turns it off, at least one device has it on, and none is on trial, is yet to report it or has reverted it, so every one that has it on has confirmed it. It is then ready to close. A flag is **disabled** where the API says it is killed: the application says Disable and Enable for `kill` and its lifting ([#434](https://github.com/noahdgrant/iof/issues/434) renames the rest).
+A flag is **rolled out** when its settings turn it on for all devices, none turns it off, at least one device has it on, and none is on trial, is yet to report it or has reverted it, so every one that has it on has confirmed it. It is then ready to close. A flag is **disabled** when an operator has disabled it.
 
 Freezing and the closing of a flag are shown as far as the server has them: a freeze is not yet made ([#286](https://github.com/noahdgrant/iof/issues/286)), and closed as kept and dropped stand on the server's `made_default` and `retired` until [#433](https://github.com/noahdgrant/iof/issues/433).
 

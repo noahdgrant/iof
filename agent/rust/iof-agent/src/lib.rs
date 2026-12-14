@@ -82,8 +82,8 @@ pub const RETAINED_WORDS: usize = sys::RETAINED_BYTES / 4;
 pub enum Reason {
     /// A new flag set turned it on or off.
     Change,
-    /// A flag set killed it.
-    Kill,
+    /// A flag set disabled it.
+    Disable,
     /// The device reverted it.
     Revert,
 }
@@ -426,7 +426,7 @@ pub mod __private {
 
     fn reason(reason: sys::iof_reason) -> Reason {
         match reason {
-            sys::IOF_REASON_KILL => Reason::Kill,
+            sys::IOF_REASON_DISABLE => Reason::Disable,
             sys::IOF_REASON_REVERT => Reason::Revert,
             _ => Reason::Change,
         }

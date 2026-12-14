@@ -61,7 +61,7 @@ fn a_certificate_and_key_serve_https() {
                 key_id: 1,
             },
             project_signers: Default::default(),
-            restore_on_lift: false,
+            restore_on_enable: false,
             oidc: None,
             ui_refresh: Duration::from_secs(10),
             webhooks: None,
@@ -82,15 +82,15 @@ fn insecure_http_serves_plain_http() {
 }
 
 #[test]
-fn restore_on_lift_is_off_unless_the_file_sets_it() {
+fn restore_on_enable_is_off_unless_the_file_sets_it() {
     let default = load(&format!("{BASE}insecure_http = true\n")).unwrap();
     let set = load(&format!(
-        "{BASE}insecure_http = true\nrestore_on_lift = true\n"
+        "{BASE}insecure_http = true\nrestore_on_enable = true\n"
     ))
     .unwrap();
 
-    assert!(!default.restore_on_lift);
-    assert!(set.restore_on_lift);
+    assert!(!default.restore_on_enable);
+    assert!(set.restore_on_enable);
 }
 
 #[test]

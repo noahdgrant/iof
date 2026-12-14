@@ -19,7 +19,7 @@ fn granted(role: &str) -> Value {
     json!({
         "projects": ["default"],
         "role": role,
-        "events": ["flag.created", "flag.setting_set", "flag.killed"],
+        "events": ["flag.created", "flag.setting_set", "flag.disabled"],
         "storage_bytes": 65536,
     })
 }
@@ -84,6 +84,47 @@ async fn a_new_plugin_is_off_granted_nothing_and_describes_its_settings() {
         })
         .collect();
     assert_eq!(schema, [("group", "text"), ("freeze", "boolean")]);
+}
+
+/// A plugin built for the interface of before would look for a flag that is disabled under
+/// the name it had then and not see it, so it is not run.
+/// The text plugin imports nothing of the server, so only what it declares tells what it was
+/// built for. It answers `decide`, where one that does not know an event allows it.
+#[tokio::test]
+async fn a_plugin_built_for_an_earlier_interface_is_not_installed() {
+    let install = Install::new().await;
+    let current = "\\\"interface\\\":\\\"0.3.0\\\",";
+    let declaring = |interface: &str| {
+        let text = include_str!("support/text.wat");
+        assert!(text.contains(current));
+        let component = wat::parse_str(text.replace(current, interface)).unwrap();
+        let encoded = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, component);
+        Some(json!({"name": "watch", "component": encoded}))
+    };
+
+    for (interface, why) in [
+        (
+            "",
+            "built for a version before 0.3.0 of the plugin interface",
+        ),
+        (
+            "\\\"interface\\\":\\\"0.2.0\\\",",
+            "built for version 0.2.0 of the plugin interface",
+        ),
+    ] {
+        let said = install
+            .refused(
+                StatusCode::BAD_REQUEST,
+                Method::POST,
+                "/v1/plugins",
+                declaring(interface),
+            )
+            .await;
+        assert!(said.contains(why), "{said}");
+    }
+    install
+        .ok(Method::POST, "/v1/plugins", declaring(current))
+        .await;
 }
 
 #[tokio::test]
@@ -1093,7 +1134,9 @@ async fn the_example_receives_events_acts_in_its_grant_and_is_refused_outside_it
     install.enable("watch", true).await;
     install.plugins.run_due().await;
 
-    install.ok(Method::PUT, "/v1/flags/radio/kill", None).await;
+    install
+        .ok(Method::PUT, "/v1/flags/radio/disable", None)
+        .await;
     install.plugins.run_due().await;
 
     assert_eq!(
@@ -1102,7 +1145,7 @@ async fn the_example_receives_events_acts_in_its_grant_and_is_refused_outside_it
     );
     assert_eq!(
         install.status("watch", "last event").await.as_deref(),
-        Some("flag.killed")
+        Some("flag.disabled")
     );
     let asked = |log: Vec<(String, String, String, Value)>| {
         log.into_iter()
@@ -1117,9 +1160,11 @@ async fn the_example_receives_events_acts_in_its_grant_and_is_refused_outside_it
     install.grant("watch", granted("viewer")).await;
     install.plugins.run_due().await;
     install
-        .ok(Method::DELETE, "/v1/flags/radio/kill", None)
+        .ok(Method::DELETE, "/v1/flags/radio/disable", None)
         .await;
-    install.ok(Method::PUT, "/v1/flags/radio/kill", None).await;
+    install
+        .ok(Method::PUT, "/v1/flags/radio/disable", None)
+        .await;
     install.plugins.run_due().await;
     assert_eq!(asked(install.log("/v1/change-log").await), by_watch);
     assert_eq!(install.show("watch").await["state"], "running");

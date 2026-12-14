@@ -63,7 +63,7 @@ Three fixed roles can't express "this developer rolls out their own flags and no
 | `flags.limits` | set a flag's firmware-version and hardware-revision limits |
 | `flags.set` | set a flag for a group or a device |
 | `flags.set-all` | set a flag for every device |
-| `flags.kill` | kill a flag and lift a kill |
+| `flags.disable` | disable and enable a flag |
 | `flags.retry` | retry a reverted flag |
 | `flags.owners` | add and remove a flag's owners |
 | `groups.manage` | create a group, set its devices or its match, and set a device's custom field values, which decide the groups defined by fields that hold it |
@@ -81,7 +81,7 @@ The built-in roles are the server's own and can't be edited or deleted:
 | Role | Permissions |
 |---|---|
 | `viewer` | `devices.read`, `change-log.read` |
-| `operator` | the viewer's, `flags.create`, `flags.close`, `flags.delete`, `flags.limits`, `flags.set`, `flags.set-all`, `flags.kill`, `flags.retry`, `flags.owners`, `groups.manage`, `devices.remove`, `devices.request-report` |
+| `operator` | the viewer's, `flags.create`, `flags.close`, `flags.delete`, `flags.limits`, `flags.set`, `flags.set-all`, `flags.disable`, `flags.retry`, `flags.owners`, `groups.manage`, `devices.remove`, `devices.request-report` |
 | `admin` | every permission |
 
 Managing a project's custom field definitions is no permission: it needs the built-in `admin` role itself, which install admins have in every project (IOF-237). A custom role never does it, whatever it holds.
@@ -99,7 +99,7 @@ A key or a person has, next to its role:
 - **groups:** every device, or a list of groups (IOF-161). A limited caller **reaches** a device whose ID is a member of one of its groups.
 - **own_flags:** false for every flag, or true for only the flags it owns (IOF-173).
 
-With `own_flags`, every action that changes a flag (setting, limits, kill and lift, retry, delete, owners) works only on a flag the caller owns, itself or through a team. Reading is not limited by it. Creating a flag is allowed. The two limits combine: a change needs both to allow it.
+With `own_flags`, every action that changes a flag (setting, limits, disable and enable, retry, delete, owners) works only on a flag the caller owns, itself or through a team. Reading is not limited by it. Creating a flag is allowed. The two limits combine: a change needs both to allow it.
 
 Something is **within** a caller's limits when its groups are each one of the caller's (or the caller is not limited to groups), and it has `own_flags` if the caller has. A connector key counts as every device and every flag.
 
@@ -168,7 +168,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `PUT /v1/flags/{name}/settings/all` | `flags.set-all` | Refused (IOF-5) | Owned flags |
 | `PUT /v1/flags/{name}/settings/groups/{group}` | `flags.set` | Only its groups | Owned flags |
 | `PUT /v1/flags/{name}/settings/devices/{device}` | `flags.set` | Only a device it reaches | Owned flags |
-| `PUT`, `DELETE /v1/flags/{name}/kill` | `flags.kill` | Refused (IOF-34, IOF-70) | Owned flags |
+| `PUT`, `DELETE /v1/flags/{name}/disable` | `flags.disable` | Refused (IOF-34, IOF-70) | Owned flags |
 | `POST /v1/flags/{name}/preview` | what the previewed change needs | As the change | As the change |
 | `POST /v1/flags/{name}/retries` | `flags.retry` | A device it reaches; with none named, only the devices it reaches (IOF-117) | Owned flags |
 | `PUT`, `DELETE /v1/flags/{name}/owners/{kind}/{id}` | `flags.owners` | Refused: ownership reaches every device | Owned flags |
@@ -197,7 +197,7 @@ A plugin calls these routes in the server's process with the role, groups and `o
 
 A key that is missing, unknown or revoked gets 401. Any other refusal for what the caller may do is 403 with a sentence that names what was needed and what the caller has (IOF-162):
 
-- `this needs the permission flags.kill, and the key "bob" has the role "viewer"`
+- `this needs the permission flags.disable, and the key "bob" has the role "viewer"`
 - `this needs the permission flags.set, and the key "old" has no role: an admin gives it one`
 - `this needs the admin role, and the key "bob" has the role "operator"`
 - `this needs a role not limited to groups, and the key "bob" is limited to "beta"`
@@ -205,7 +205,7 @@ A key that is missing, unknown or revoked gets 401. Any other refusal for what t
 - `this needs a group that holds the device "d1", and the key "bob" is limited to "beta"`
 - `this needs ownership of the flag "dark-mode", and the key "bob" is limited to the flags it owns`
 - `this needs access to every flag, and the key "bob" is limited to the flags it owns`
-- `this needs the permission flags.kill to give the role "x", and the key "bob" does not hold it`
+- `this needs the permission flags.disable to give the role "x", and the key "bob" does not hold it`
 - `this needs the key 4 to be within the groups "beta" that the key "bob" is limited to`
 - `this needs the key 4 to be limited to its own flags, as the key "bob" is`
 - `a connector key reaches only the check-in call`

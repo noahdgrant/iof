@@ -45,7 +45,7 @@ pub(super) struct Group {
 pub(super) struct Flag {
     pub description: String,
     pub state: String,
-    pub killed: bool,
+    pub disabled: bool,
     pub limits: Limits,
     /// Settings by scope and its ID, which is empty for all devices.
     pub settings: BTreeMap<(String, String), String>,
@@ -139,13 +139,14 @@ impl State {
             };
             self.flags.insert(name, flag);
         }
-        let killed: Vec<String> = sqlx::query_scalar("SELECT flag FROM kills WHERE project = $1")
-            .bind(project)
-            .fetch_all(&mut *connection)
-            .await?;
-        for flag in killed {
+        let disabled: Vec<String> =
+            sqlx::query_scalar("SELECT flag FROM disabled_flags WHERE project = $1")
+                .bind(project)
+                .fetch_all(&mut *connection)
+                .await?;
+        for flag in disabled {
             if let Some(flag) = self.flags.get_mut(&flag) {
-                flag.killed = true;
+                flag.disabled = true;
             }
         }
         let limits: Vec<StoredLimit> = sqlx::query_as(
@@ -208,7 +209,7 @@ struct WrittenFlag<'a> {
     description: &'a str,
     state: &'a str,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
-    killed: bool,
+    disabled: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     limits: Option<&'a Limits>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -270,7 +271,7 @@ impl State {
                         name,
                         description: &flag.description,
                         state: &flag.state,
-                        killed: flag.killed,
+                        disabled: flag.disabled,
                         limits: (flag.limits != Limits::default()).then_some(&flag.limits),
                         settings: (!flag.settings.is_empty()).then(|| WrittenSettings {
                             all_devices: at("all").remove(""),

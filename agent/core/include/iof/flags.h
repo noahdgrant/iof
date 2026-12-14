@@ -26,8 +26,8 @@
 enum iof_kind { IOF_LIVE, IOF_RESTART };
 
 /* Why a flag changed, or why a change is waiting for a restart: a new flag set turned
- * it on or off, a flag set killed it, or the device reverted it. */
-enum iof_reason { IOF_REASON_CHANGE, IOF_REASON_KILL, IOF_REASON_REVERT };
+ * it on or off, a flag set disabled it, or the device reverted it. */
+enum iof_reason { IOF_REASON_CHANGE, IOF_REASON_DISABLE, IOF_REASON_REVERT };
 
 #define IOF_FLAG_ENUMERATOR_(id, name, kind) IOF_FLAG_##id,
 #define IOF_FLAG_ROW_(id, name, kind) {name, kind, IOF_HANDLER_##kind},

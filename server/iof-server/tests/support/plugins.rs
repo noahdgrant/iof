@@ -53,7 +53,7 @@ pub struct Install {
 
 pub fn options(request_timeout: Option<Duration>) -> Options {
     Options {
-        restore_on_lift: false,
+        restore_on_enable: false,
         mapped_roles: Vec::new(),
         webhooks: Some(Registration { allow_http: true }),
         decision_hooks: Settings {

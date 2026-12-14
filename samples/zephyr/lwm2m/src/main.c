@@ -87,7 +87,7 @@ void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
  * the application chooses when, such as at its next idle moment. */
 void iof_app_restart_pending(enum iof_flag flag, enum iof_reason reason)
 {
-	static const char *const why[] = {"a change", "a kill", "a revert"};
+	static const char *const why[] = {"a change", "a disabled flag", "a revert"};
 
 	LOG_INF("%s waits for a restart, after %s", iof_flag_table[flag].name, why[reason]);
 }

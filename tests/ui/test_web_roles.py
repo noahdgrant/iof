@@ -31,7 +31,7 @@ def test_a_role_is_made_edited_and_deleted(app, seeded):
     app.check("create")
     app.confirm("Create")
     expect(app.row("stopper")).to_contain_text("See devices and groupsDisable and enable flags")
-    assert app.logged("create_role") == ("Ada Admin", {"name": "stopper", "permissions": ["devices.read", "flags.kill"]})
+    assert app.logged("create_role") == ("Ada Admin", {"name": "stopper", "permissions": ["devices.read", "flags.disable"]})
 
     app.change("stopper", "Edit")
     expect(dialog.get_by_label("Disable and enable flags")).to_be_checked()
@@ -42,7 +42,7 @@ def test_a_role_is_made_edited_and_deleted(app, seeded):
     app.check("edit")
     app.confirm("Save")
     expect(app.row("stopper")).not_to_contain_text("See devices")
-    assert app.logged("set_role") == ("Ada Admin", {"name": "stopper", "permissions": ["flags.kill", "flags.retry"]})
+    assert app.logged("set_role") == ("Ada Admin", {"name": "stopper", "permissions": ["flags.disable", "flags.retry"]})
 
     key = seeded.api("POST", "/v1/keys", {"name": "stop", "kind": "operator", "role": "stopper"})["id"]
     app.change("stopper", "Delete")
@@ -59,8 +59,8 @@ def test_a_role_is_made_edited_and_deleted(app, seeded):
 
 
 def test_a_person_gives_a_role_only_what_they_have(app, seeded):
-    seeded.api("POST", "/v1/roles", {"name": "keeper", "permissions": ["roles.manage", "flags.kill"]})
-    seeded.api("POST", "/v1/roles", {"name": "mixed", "permissions": ["flags.kill", "flags.delete"]})
+    seeded.api("POST", "/v1/roles", {"name": "keeper", "permissions": ["roles.manage", "flags.disable"]})
+    seeded.api("POST", "/v1/roles", {"name": "mixed", "permissions": ["flags.disable", "flags.delete"]})
     app.sign_in(VIEWER)
     app.limit(VIEWER, {"role": "keeper", "groups": None, "own_flags": False})
     app.open("roles")
@@ -76,11 +76,11 @@ def test_a_person_gives_a_role_only_what_they_have(app, seeded):
     app.check("beyond")
     dialog.get_by_label("Close, reopen and delete flags").uncheck()
     app.confirm("Save")
-    assert app.logged("set_role") == ("Vic Viewer", {"name": "mixed", "permissions": ["flags.kill"]})
+    assert app.logged("set_role") == ("Vic Viewer", {"name": "mixed", "permissions": ["flags.disable"]})
 
 
 def test_a_viewer_and_a_limited_admin_change_no_role(app, seeded):
-    seeded.api("POST", "/v1/roles", {"name": "stopper", "permissions": ["flags.kill"]})
+    seeded.api("POST", "/v1/roles", {"name": "stopper", "permissions": ["flags.disable"]})
     seeded.api("POST", "/v1/roles", {"name": "idle", "permissions": []})
     sign_in(app, person=VIEWER)
     expect(app.row("stopper")).to_contain_text("Disable and enable flags")
@@ -98,9 +98,9 @@ def test_a_viewer_and_a_limited_admin_change_no_role(app, seeded):
 
 
 def test_another_persons_change_to_a_role_is_shown(app, seeded):
-    seeded.api("POST", "/v1/roles", {"name": "stopper", "permissions": ["flags.kill"]})
+    seeded.api("POST", "/v1/roles", {"name": "stopper", "permissions": ["flags.disable"]})
     sign_in(app)
-    seeded.api("PUT", "/v1/roles/stopper", {"permissions": ["flags.kill", "flags.retry"]})
+    seeded.api("PUT", "/v1/roles/stopper", {"permissions": ["flags.disable", "flags.retry"]})
     expect(app.row("stopper")).to_contain_text("Retry a flag", timeout=15_000)
 
     app.change("stopper", "Edit")

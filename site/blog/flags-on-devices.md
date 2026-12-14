@@ -48,9 +48,9 @@ In firmware this is a read and a verdict. Where the new behaviour would run, you
 Revert on the device is a net with a known shape.
 
 - It covers a flag **on trial**. Once the firmware confirms a flag, a crash no longer reverts it, so confirm only after the behaviour has done the thing that could have gone wrong. A firmware update puts confirmed flags back on trial.
-- A kill from the server waits for the device's next check-in. Nothing reaches a sleeping device sooner.
+- Disabling a flag from the server waits for the device's next check-in. Nothing reaches a sleeping device sooner.
 - A power cut on its own reverts nothing, since a device losing power is not evidence against the new code.
-- A fault that doesn't crash, isn't noticed by your firmware and leaves the server link working stays on until you kill the flag.
+- A fault that doesn't crash, isn't noticed by your firmware and leaves the server link working stays on until you disable the flag.
 
 ## Try it
 

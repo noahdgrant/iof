@@ -294,7 +294,7 @@ static void test_refuses_a_malformed_payload(void)
         /* a text key, a negative key */
         "a6 00 82 01 00 01 61 64 02 06 03 80 04 80 61 78 00",
         "a6 00 82 01 00 01 61 64 02 06 03 80 04 80 20 00",
-        /* device ID as bytes, number negative, killed name as a number */
+        /* device ID as bytes, number negative, disabled name as a number */
         "a5 00 82 01 00 01 41 64 02 06 03 80 04 80",
         "a5 00 82 01 00 01 61 64 02 25 03 80 04 80",
         "a5 00 82 01 00 01 61 64 02 06 03 80 04 81 01",
@@ -383,17 +383,17 @@ static struct iof_set_flag find(const char *payload_hex, const char *name, const
     return flag;
 }
 
-/* Key 4 before key 3: the kill still reaches the flag listed after it. */
-static void test_set_flag_find_kill_before_the_flags(void)
+/* Key 4 before key 3: a disabled name still reaches the flag listed after it. */
+static void test_set_flag_find_disable_before_the_flags(void)
 {
     const char *payload = "a5 00 82 01 00 01 61 64 02 06 04 81 61 61 03 82 a1 00 61 61"
                           " a1 00 61 62";
     struct iof_set_flag a = find(payload, "a", "1.0.0");
-    CHECK(a.listed && a.killed && a.in_limits && !a.has_retry);
+    CHECK(a.listed && a.disabled && a.in_limits && !a.has_retry);
     struct iof_set_flag b = find(payload, "b", "1.0.0");
-    CHECK(b.listed && !b.killed && b.in_limits);
+    CHECK(b.listed && !b.disabled && b.in_limits);
     struct iof_set_flag c = find(payload, "c", "1.0.0");
-    CHECK(!c.listed && !c.killed && !c.in_limits && !c.has_retry);
+    CHECK(!c.listed && !c.disabled && !c.in_limits && !c.has_retry);
 }
 
 /* A name listed twice: the first entry counts, in either order. */
@@ -418,7 +418,7 @@ static void test_set_flag_find_skips_unknown_keys(void)
     struct iof_set_flag f = find("a6 06 82 01 02 00 82 01 00 01 61 64 02 06 03 81 a3 09 a1 01"
                                  " 02 00 61 61 02 07 04 80",
                                  "a", "1.0.0");
-    CHECK(f.listed && !f.killed && f.in_limits && f.has_retry && f.retry == 7);
+    CHECK(f.listed && !f.disabled && f.in_limits && f.has_retry && f.retry == 7);
 }
 
 /* A payload cut short reads as nothing listed, so the flag is off. */
@@ -436,7 +436,7 @@ static void test_set_flag_find_payload_cut_short(void)
     CHECK(iof_set_check(&verify.platform, &rules, message, len, &set) == IOF_SET_ACCEPTED);
     set.payload_len--;
     CHECK(!iof_set_flag_find(&set, "a", "1.0.0", &flag));
-    CHECK(!flag.listed && !flag.killed && !flag.in_limits && !flag.has_retry && flag.retry == 0);
+    CHECK(!flag.listed && !flag.disabled && !flag.in_limits && !flag.has_retry && flag.retry == 0);
 }
 
 /* The number a check of `payload_hex`, signed with key 1, gives in its set, and its
@@ -467,15 +467,15 @@ static void test_flag_id(void)
 /* At major version 2 a set carries identifiers, matched to the declared names. */
 static void test_set_flag_find_by_identifier(void)
 {
-    /* "a" on, retrying 7; "b" killed */
+    /* "a" on, retrying 7; "b" disabled */
     const char *payload = "a5 00 82 02 00 01 61 64 02 06 03 81 a2 00 1a e4 0c 29 2c 02 07"
                           " 04 81 1a e7 0c 2d e5";
     struct iof_set_flag a = find(payload, "a", "1.0.0");
-    CHECK(a.listed && !a.killed && a.in_limits && a.has_retry && a.retry == 7);
+    CHECK(a.listed && !a.disabled && a.in_limits && a.has_retry && a.retry == 7);
     struct iof_set_flag b = find(payload, "b", "1.0.0");
-    CHECK(!b.listed && b.killed);
+    CHECK(!b.listed && b.disabled);
     struct iof_set_flag c = find(payload, "c", "1.0.0");
-    CHECK(!c.listed && !c.killed);
+    CHECK(!c.listed && !c.disabled);
 }
 
 /* A refusal of a validly signed set names it by the number under payload key 2, read
@@ -533,7 +533,7 @@ int main(int argc, char **argv)
     test_refuses_another_device();
     test_refuses_an_older_set();
     test_refuses_a_set_too_large();
-    test_set_flag_find_kill_before_the_flags();
+    test_set_flag_find_disable_before_the_flags();
     test_set_flag_find_first_entry_counts();
     test_set_flag_find_skips_unknown_keys();
     test_set_flag_find_payload_cut_short();

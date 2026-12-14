@@ -206,7 +206,7 @@ fn add(query: &mut Query, name: &'static str, value: Option<impl ToString>) {
 pub struct FlagQuery {
     pub page: Page,
     pub state: Option<FlagState>,
-    pub killed: Option<bool>,
+    pub disabled: Option<bool>,
     /// Flags this key, person, team or plugin is listed as an owner of.
     pub owner: Option<Party>,
     /// Whether each flag has its `counts` and `rollouts`. They take the longer the larger
@@ -265,7 +265,7 @@ pub struct ChangeLogQuery {
     pub flag: Option<String>,
     /// Entries of changes made under this name.
     pub by: Option<String>,
-    /// Entries of this action, such as `kill`.
+    /// Entries of this action, such as `disable_flag`.
     pub action: Option<String>,
 }
 
@@ -364,8 +364,8 @@ pub enum Scope<'a> {
 #[derive(Debug, Clone, Copy)]
 pub enum FlagChange<'a> {
     Set { scope: Scope<'a>, setting: Setting },
-    Kill,
-    Lift,
+    Disable,
+    Enable,
     Limits(&'a Limits),
     Retry { device: Option<&'a str> },
     State { state: FlagState, force: bool },
@@ -385,8 +385,8 @@ impl FlagChange<'_> {
                 }
                 body
             }
-            FlagChange::Kill => json!({"change": "kill"}),
-            FlagChange::Lift => json!({"change": "lift"}),
+            FlagChange::Disable => json!({"change": "disable"}),
+            FlagChange::Enable => json!({"change": "enable"}),
             FlagChange::Limits(limits) => {
                 let mut body = json!(limits);
                 body["change"] = json!("limits");
@@ -601,7 +601,17 @@ pub struct Flags {
     pub flags: Vec<FlagDetail>,
 }
 
-/// A flag with its kill, limits and settings at each level.
+/// Reads a member that may be null and must be there: one a server left out or calls by
+/// another name is refused, not taken for null.
+fn stated<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: Deserialize<'de>,
+{
+    Option::deserialize(deserializer)
+}
+
+/// A flag with its limits, its settings at each level and whether it is disabled.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlagDetail {
     pub name: String,
@@ -611,8 +621,9 @@ pub struct FlagDetail {
     pub state: FlagState,
     /// When the flag moved to its state, in Unix milliseconds.
     pub state_since: i64,
-    /// Who killed the flag and when, or `None` when it is not killed.
-    pub killed: Option<Kill>,
+    /// Who disabled the flag and when, or `None` when it is not disabled.
+    #[serde(deserialize_with = "stated")]
+    pub disabled: Option<Disabled>,
     pub limits: ListedLimits,
     pub settings: Settings,
     /// The flag's devices, as [`Client::flag_status`] counts them. `None` unless
@@ -676,7 +687,7 @@ pub struct Roles {
     pub roles: Vec<RoleDetail>,
 }
 
-/// A role and its permissions, such as `flags.kill`.
+/// A role and its permissions, such as `flags.disable`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RoleDetail {
     pub name: String,
@@ -720,9 +731,9 @@ pub struct Member {
     pub from_provider: bool,
 }
 
-/// Who killed a flag, and when in Unix milliseconds.
+/// Who disabled a flag, and when in Unix milliseconds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Kill {
+pub struct Disabled {
     pub by: String,
     pub at: i64,
 }
@@ -964,7 +975,7 @@ pub struct Refusal {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceFlag {
     pub name: String,
-    /// What IoF wants the device to run, and why: `unsupported`, `killed`,
+    /// What IoF wants the device to run, and why: `unsupported`, `disabled`,
     /// `outside_hardware_limits`, `reverted`, `outside_firmware_limits`, `on` or `off`.
     pub resolution: String,
     /// The level whose setting decided an `on`, `off` or `outside_firmware_limits`
@@ -1016,7 +1027,7 @@ pub struct Keys {
 pub struct Webhook {
     pub id: i64,
     pub url: String,
-    /// The events it gets, such as `flag.killed`.
+    /// The events it gets, such as `flag.disabled`.
     pub events: Vec<String>,
     pub created_at: i64,
 }
@@ -1084,7 +1095,7 @@ pub struct PluginGrant {
     pub groups: Option<Vec<String>>,
     /// Whether it is limited to the flags it owns.
     pub own_flags: bool,
-    /// The events it receives, such as `flag.killed`.
+    /// The events it receives, such as `flag.disabled`.
     pub events: Vec<String>,
     /// The size of its storage, or `None` for none.
     pub storage_bytes: Option<u64>,
@@ -1334,7 +1345,7 @@ pub struct Entry {
     pub by_kind: String,
     /// The key's or person's ID; `None` in entries made before roles.
     pub by_id: Option<i64>,
-    /// What was done, such as `create_flag` or `kill`.
+    /// What was done, such as `create_flag` or `disable_flag`.
     pub action: String,
     /// What it was done to, which differs by action.
     pub detail: Value,
@@ -1454,7 +1465,7 @@ impl Client {
         self.answer(Method::POST, &["flags"], Some(body)).await
     }
 
-    /// One flag with its kill, limits and settings, as [`Client::flags`] has it.
+    /// One flag with its limits, settings and whether it is disabled, as [`Client::flags`] has it.
     pub async fn flag(&self, name: &str) -> Result<FlagDetail, Error> {
         self.answer(Method::GET, &["flags", name], None).await
     }
@@ -1465,7 +1476,7 @@ impl Client {
             .await
     }
 
-    /// Removes a flag with its settings, limits, kill and retries.
+    /// Removes a flag with its settings, limits and retries.
     pub async fn remove_flag(&self, name: &str) -> Result<(), Error> {
         self.done(Method::DELETE, &["flags", name], None).await
     }
@@ -1524,15 +1535,17 @@ impl Client {
         self.done(Method::PUT, &path, Some(body)).await
     }
 
-    /// Kills the flag: off on every device, whatever its settings say.
-    pub async fn kill_flag(&self, name: &str) -> Result<(), Error> {
-        self.done(Method::PUT, &["flags", name, "kill"], None).await
+    /// Disables the flag: off on every device, whatever its settings say.
+    pub async fn disable_flag(&self, name: &str) -> Result<(), Error> {
+        self.done(Method::PUT, &["flags", name, "disable"], None)
+            .await
     }
 
-    /// Lifts the kill. Unless the server keeps settings on lift, this clears the flag's
-    /// settings.
-    pub async fn lift_kill(&self, name: &str) -> Result<(), Error> {
-        self.done(Method::DELETE, &["flags", name, "kill"], None)
+    /// Enables a disabled flag. By default this clears its settings, so it stays off until an
+    /// operator chooses who gets it. If the server has `restore_on_enable`, the settings stay
+    /// and the devices they turn on get it again.
+    pub async fn enable_flag(&self, name: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["flags", name, "disable"], None)
             .await
     }
 
@@ -1557,7 +1570,8 @@ impl Client {
         self.answer(Method::POST, &path, Some(change.body())).await
     }
 
-    /// Lists every flag with its kill, limits, settings and last change, and no counts.
+    /// Lists every flag with its limits, settings, last change and whether it is disabled, and
+    /// no counts.
     pub async fn flags(&self) -> Result<Flags, Error> {
         self.answer(Method::GET, &["flags"], None).await
     }
@@ -1572,7 +1586,7 @@ impl Client {
             FlagState::Retired => "retired",
         });
         add(&mut parameters, "state", state);
-        add(&mut parameters, "killed", query.killed);
+        add(&mut parameters, "disabled", query.disabled);
         let owner = query
             .owner
             .map(|owner| format!("{}:{}", owner.kind.as_str(), owner.id));
@@ -2295,7 +2309,7 @@ impl Client {
     ) -> Result<(StatusCode, String), Error> {
         // A read changes nothing, so it is made again after any failure that can pass. A
         // PUT or DELETE the server may have applied would get another answer made again (a
-        // lifted kill is refused, a removed flag is not found), so it is made again only
+        // flag enabled already is refused, a removed flag is not found), so it is made again only
         // when it can't have been applied. Another POST creates or asks for something, so
         // it is made once.
         let retries = |retry: Retry| match method {

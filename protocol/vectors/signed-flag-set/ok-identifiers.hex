@@ -1,4 +1,4 @@
-# version 2.0: each flag as the identifier of its name; fast-boot, new-radio with a range, low-power retried, old-sensor killed
+# version 2.0: each flag as the identifier of its name; fast-boot, new-radio with a range, low-power retried, old-sensor disabled
 # device: dev-1
 # keys: 1
 # held: 1764547100000

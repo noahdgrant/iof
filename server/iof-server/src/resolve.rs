@@ -73,7 +73,7 @@ pub struct Inputs {
     pub declared: bool,
     /// The flag is retired, which nothing turns on again (IOF-265).
     pub retired: bool,
-    pub killed: bool,
+    pub disabled: bool,
     /// The hardware revisions the flag is limited to. Empty is no hardware limit.
     pub hardware_limits: Vec<String>,
     /// The revision the device last reported, `None` before it reports one.
@@ -97,8 +97,8 @@ pub enum Resolution {
     Unsupported,
     /// Off and left out, as a deleted flag is: the flag is retired.
     Retired,
-    /// Off, and listed in the set as killed.
-    Killed,
+    /// Off, and listed in the set as disabled.
+    Disabled,
     /// Off and left out: the device's hardware revision is outside the flag's limits.
     OutsideHardwareLimits,
     /// Off and left out: the device reverted the flag and no retry exists.
@@ -134,8 +134,8 @@ pub fn resolve(inputs: &Inputs) -> Resolution {
     if inputs.retired {
         return Resolution::Retired;
     }
-    if inputs.killed {
-        return Resolution::Killed;
+    if inputs.disabled {
+        return Resolution::Disabled;
     }
     let hardware = inside(
         &inputs.hardware_limits,

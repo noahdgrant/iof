@@ -7,7 +7,7 @@ const WHOLE: Grant = {
   role: "operator",
   groups: ["lab", "north"],
   own_flags: true,
-  events: ["flag.killed", "plugin"],
+  events: ["flag.disabled", "plugin"],
   storage_bytes: 65536,
   clock: true,
   hosts: ["api.example.net", "tickets.example.net:8443"],

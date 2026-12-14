@@ -21,7 +21,7 @@ flag-set-1 = {
   1: tstr,                         ; device ID
   2: uint,                         ; set number, 64-bit
   3: [* flag-1],                   ; flags targeted on
-  4: [* tstr],                     ; names of killed flags
+  4: [* tstr],                     ; names of disabled flags
   ? 5: bool,                       ; send a full report
   * uint => any,
 }
@@ -31,7 +31,7 @@ flag-set-2 = {
   1: tstr,
   2: uint,
   3: [* flag-2],
-  4: [* flag-id],                  ; identifiers of killed flags
+  4: [* flag-id],                  ; identifiers of disabled flags
   ? 5: bool,
   * uint => any,
 }

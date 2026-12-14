@@ -132,8 +132,8 @@ fn steps_before_the_settings_win_in_order() {
     fn undeclared(i: &mut Inputs) {
         i.declared = false;
     }
-    fn killed(i: &mut Inputs) {
-        i.killed = true;
+    fn disabled(i: &mut Inputs) {
+        i.disabled = true;
     }
     fn reverted(i: &mut Inputs) {
         i.reverted_without_retry = true;
@@ -144,12 +144,12 @@ fn steps_before_the_settings_win_in_order() {
     let cases: Vec<(&str, Vec<Change>, Resolution)> = vec![
         ("inside every limit",             vec![],                                     Resolution::On(Level::Device)),
         ("undeclared",                     vec![undeclared as Change],                          Resolution::Unsupported),
-        ("undeclared and killed",          vec![undeclared as Change, killed as Change],                 Resolution::Unsupported),
+        ("undeclared and disabled",          vec![undeclared as Change, disabled as Change],                 Resolution::Unsupported),
         ("undeclared, outside both limits",vec![undeclared as Change, hardware_outside as Change, firmware_outside as Change], Resolution::Unsupported),
-        ("killed",                         vec![killed as Change],                              Resolution::Killed),
-        ("killed, outside hardware",       vec![killed as Change, hardware_outside as Change],           Resolution::Killed),
-        ("killed and reverted",            vec![killed as Change, reverted as Change],                   Resolution::Killed),
-        ("killed, outside firmware",       vec![killed as Change, firmware_outside as Change],           Resolution::Killed),
+        ("disabled",                         vec![disabled as Change],                              Resolution::Disabled),
+        ("disabled, outside hardware",       vec![disabled as Change, hardware_outside as Change],           Resolution::Disabled),
+        ("disabled and reverted",            vec![disabled as Change, reverted as Change],                   Resolution::Disabled),
+        ("disabled, outside firmware",       vec![disabled as Change, firmware_outside as Change],           Resolution::Disabled),
         ("outside hardware",               vec![hardware_outside as Change],                    Resolution::OutsideHardwareLimits),
         ("outside hardware, reverted",     vec![hardware_outside as Change, reverted as Change],         Resolution::OutsideHardwareLimits),
         ("outside both limits",            vec![hardware_outside as Change, firmware_outside as Change], Resolution::OutsideHardwareLimits),
@@ -312,10 +312,10 @@ fn outside_firmware_limits_names_the_level_that_set_it_on() {
     }
 }
 
-/// IOF-13, IOF-78, IOF-79, IOF-81: a kill, a hardware limit, an unretried revert or a
+/// IOF-13, IOF-78, IOF-79, IOF-81: disabling a flag, a hardware limit, an unretried revert or a
 /// firmware limit keeps a flag off when a group or all devices set it on.
 #[test]
-fn a_group_or_all_devices_setting_never_beats_a_kill_a_limit_or_a_revert() {
+fn a_group_or_all_devices_setting_never_beats_a_disable_a_limit_or_a_revert() {
     fn hardware_outside(i: &mut Inputs) {
         i.hardware_limits = vec!["A".to_owned()];
         i.hardware_revision = Some("B".to_owned());
@@ -324,8 +324,8 @@ fn a_group_or_all_devices_setting_never_beats_a_kill_a_limit_or_a_revert() {
         i.firmware_limits = vec![exact("2.0.0")];
         i.firmware_version = Some("1.0.0".to_owned());
     }
-    fn killed(i: &mut Inputs) {
-        i.killed = true;
+    fn disabled(i: &mut Inputs) {
+        i.disabled = true;
     }
     fn reverted(i: &mut Inputs) {
         i.reverted_without_retry = true;
@@ -334,9 +334,9 @@ fn a_group_or_all_devices_setting_never_beats_a_kill_a_limit_or_a_revert() {
     type Change = fn(&mut Inputs);
     #[rustfmt::skip]
     let cases: Vec<(&[Setting], Option<Setting>, Change, Resolution)> = vec![
-        (&[On], None,     killed,           Resolution::Killed),
-        (&[On], Some(On), killed,           Resolution::Killed),
-        (&[],   Some(On), killed,           Resolution::Killed),
+        (&[On], None,     disabled,           Resolution::Disabled),
+        (&[On], Some(On), disabled,           Resolution::Disabled),
+        (&[],   Some(On), disabled,           Resolution::Disabled),
         (&[On], None,     hardware_outside, Resolution::OutsideHardwareLimits),
         (&[On], Some(On), hardware_outside, Resolution::OutsideHardwareLimits),
         (&[],   Some(On), hardware_outside, Resolution::OutsideHardwareLimits),
@@ -359,10 +359,10 @@ fn a_group_or_all_devices_setting_never_beats_a_kill_a_limit_or_a_revert() {
 }
 
 /// The unit's rule: no setting of on, the device's own or a group's or all devices', beats
-/// a kill, a hardware limit, an unretried revert or a firmware limit, over every
+/// disabling a flag, a hardware limit, an unretried revert or a firmware limit, over every
 /// combination of the other inputs.
 #[test]
-fn a_device_setting_never_beats_a_kill_a_limit_or_a_revert() {
+fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
     let settings = [None, Some(On), Some(Off)];
     let groups: [&[Setting]; 5] = [&[], &[On], &[Off], &[On, Off], &[On, On]];
     let hardware = [
@@ -377,7 +377,7 @@ fn a_device_setting_never_beats_a_kill_a_limit_or_a_revert() {
     ];
     let mut checked = 0;
     let mut blocked_on = 0;
-    for killed in [false, true] {
+    for disabled in [false, true] {
         for reverted in [false, true] {
             for (hardware_limits, hardware_outside) in &hardware {
                 for (firmware_limits, firmware_outside) in &firmware {
@@ -387,7 +387,7 @@ fn a_device_setting_never_beats_a_kill_a_limit_or_a_revert() {
                                 let inputs = Inputs {
                                     declared: true,
                                     retired: false,
-                                    killed,
+                                    disabled,
                                     hardware_limits: hardware_limits.clone(),
                                     hardware_revision: Some("B".to_owned()),
                                     reverted_without_retry: reverted,
@@ -398,7 +398,7 @@ fn a_device_setting_never_beats_a_kill_a_limit_or_a_revert() {
                                     firmware_version: Some("1.0.0".to_owned()),
                                 };
                                 let blocked =
-                                    killed || reverted || *hardware_outside || *firmware_outside;
+                                    disabled || reverted || *hardware_outside || *firmware_outside;
                                 // On when some level sets it on and nothing blocks it: the
                                 // device's own setting, else the groups agreeing, else all devices.
                                 let set_on = match device_setting {
@@ -426,7 +426,7 @@ fn a_device_setting_never_beats_a_kill_a_limit_or_a_revert() {
         }
     }
     assert_eq!(checked, 2 * 2 * 3 * 3 * 3 * 5 * 3);
-    // 22 of the 45 combinations of settings set the flag on; 32 of the 36 of kill, revert
+    // 22 of the 45 combinations of settings set the flag on; 32 of the 36 of disabled, revert
     // and limits block it.
     assert_eq!(blocked_on, 22 * 32);
 }
@@ -438,7 +438,7 @@ fn what_runs_and_what_the_set_lists_on() {
     #[rustfmt::skip]
     let cases = [
         (Resolution::Unsupported,                               false, false),
-        (Resolution::Killed,                                    false, false),
+        (Resolution::Disabled,                                    false, false),
         (Resolution::OutsideHardwareLimits,                     false, false),
         (Resolution::Reverted,                                  false, false),
         (Resolution::OutsideFirmwareLimits(Level::Group),       false, true),

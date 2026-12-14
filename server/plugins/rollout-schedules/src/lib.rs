@@ -36,7 +36,7 @@ struct Step {
 enum State {
     Running,
     Paused,
-    /// By an operator, or by a kill or the deletion of the flag. Never runs again.
+    /// By an operator, or by the flag being disabled or deleted. Never runs again.
     Stopped,
     /// Every step has run, waited and been confirmed.
     Done,
@@ -71,7 +71,7 @@ struct Schedule {
     started_by: String,
     /// The setting this schedule last made, such as `25%`.
     applied: String,
-    /// Of the flag's settings, limits and kill as the schedule left them. A flag that is not
+    /// Of the flag's settings, limits and whether it is disabled, as the schedule left them. A flag that is not
     /// as left was changed by someone else.
     fingerprint: u64,
     /// A change a schedule of the flag was about to make, not yet seen to be made.
@@ -339,14 +339,14 @@ fn change(
 
 /// Settles a change that was coming when a call ended before seeing it made. A flag that
 /// now is as the change leaves it had it made, and a flag that isn't did not, or has been
-/// changed since, which the next look finds. A kill since is not such a change: the step
+/// changed since, which the next look finds. The flag being disabled since is not such a change: the step
 /// before it was still taken.
 fn settle(schedule: &mut Schedule, now: i64, reader: &mut Reader) -> Result<(), String> {
     let Some(coming) = schedule.coming else {
         return Ok(());
     };
     if let Some(mut flag) = reader.flag(&schedule.project, &schedule.flag)? {
-        flag["killed"] = Value::Null;
+        flag["disabled"] = Value::Null;
         // A change that leaves the flag as it was is made again, which changes nothing.
         if reader::fingerprint(&flag) == coming.fingerprint
             && coming.fingerprint != schedule.fingerprint
@@ -429,8 +429,8 @@ fn look(
         stop(schedule, reason, "rollout-schedules", events);
         return Ok(None);
     }
-    if !flag["killed"].is_null() {
-        let reason = "the flag was killed".to_owned();
+    if reader::disabled(&flag)? {
+        let reason = "the flag was disabled".to_owned();
         stop(schedule, reason, "rollout-schedules", events);
         return Ok(None);
     }
@@ -613,8 +613,8 @@ fn start(request: &Request) -> Result<Value, String> {
     if flag["state"] == "retired" {
         return Err("the flag is retired".to_owned());
     }
-    if !flag["killed"].is_null() {
-        return Err("the flag is killed".to_owned());
+    if reader::disabled(&flag)? {
+        return Err("the flag is disabled".to_owned());
     }
     let first = asked.steps[0].percent;
     let now = now()?;
@@ -701,8 +701,8 @@ fn resume(request: &Request) -> Result<Value, String> {
     if flag["state"] == "retired" {
         return Err("the flag is retired".to_owned());
     }
-    if !flag["killed"].is_null() {
-        return Err("the flag is killed".to_owned());
+    if reader::disabled(&flag)? {
+        return Err("the flag is disabled".to_owned());
     }
     // Resuming accepts the flag as it is now, and waits the step's time again from now. It
     // sets nothing, so a change someone made, a rollback included, stays.
@@ -766,8 +766,8 @@ fn heard(event: &Event) -> Result<(), String> {
             host::log(&format!("cannot settle a change: {trouble}"));
         }
         match event.event_type.as_str() {
-            "flag.killed" => {
-                let reason = format!("the flag was killed by {by}");
+            "flag.disabled" => {
+                let reason = format!("the flag was disabled by {by}");
                 stop(schedule, reason, by, &mut events);
             }
             "flag.state_set" if event.data["state"] == "retired" => {
@@ -778,7 +778,7 @@ fn heard(event: &Event) -> Result<(), String> {
                 let reason = format!("the flag was deleted by {by}");
                 stop(schedule, reason, by, &mut events);
             }
-            "flag.setting_set" | "flag.limits_set" | "flag.kill_lifted"
+            "flag.setting_set" | "flag.limits_set" | "flag.enabled"
                 if schedule.state == State::Running =>
             {
                 let reason = format!("{by} changed the flag ({})", event.event_type);

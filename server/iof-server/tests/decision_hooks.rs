@@ -298,7 +298,9 @@ async fn every_change_that_can_turn_a_flag_on_is_asked_about_before_it_takes_eff
             Some(json!({"hardware": ["A"]})),
         )
         .await;
-    install.ok(Method::PUT, "/v1/flags/radio/kill", None).await;
+    install
+        .ok(Method::PUT, "/v1/flags/radio/disable", None)
+        .await;
     let before = install.radio().await;
     let server = denying().await;
     install.hook(&server.uri(), 5000, "allow").await;
@@ -313,7 +315,7 @@ async fn every_change_that_can_turn_a_flag_on_is_asked_about_before_it_takes_eff
         (Method::PUT, "settings/groups/beta", setting("unset")),
         (Method::PUT, "limits", Some(json!({"hardware": ["A", "B"]}))),
         (Method::PUT, "limits", Some(json!({}))),
-        (Method::DELETE, "kill", None),
+        (Method::DELETE, "disable", None),
         (Method::POST, "retries", Some(json!({}))),
         (Method::POST, "retries", Some(json!({"device": "d1"}))),
     ];
@@ -343,7 +345,7 @@ async fn every_change_that_can_turn_a_flag_on_is_asked_about_before_it_takes_eff
             "flag.setting_set",
             "flag.limits_set",
             "flag.limits_set",
-            "flag.kill_lifted",
+            "flag.enabled",
             "flag.retried",
             "flag.retried",
         ]
@@ -410,7 +412,9 @@ async fn a_change_that_only_moves_devices_toward_off_never_reaches_a_hook() {
                 .ok(Method::PUT, "/v1/flags/radio/limits", Some(limits))
                 .await;
         }
-        install.ok(Method::PUT, "/v1/flags/radio/kill", None).await;
+        install
+            .ok(Method::PUT, "/v1/flags/radio/disable", None)
+            .await;
         install.ok(Method::DELETE, "/v1/flags/radio", None).await;
         install.flag("new").await;
 
@@ -1416,10 +1420,12 @@ async fn previewing_a_change_asks_no_hook() {
         let path = "/v1/flags/radio/preview";
         install.ok(Method::POST, path, Some(change)).await;
     }
-    install.ok(Method::PUT, "/v1/flags/radio/kill", None).await;
-    let lift = json!({"change": "lift"});
     install
-        .ok(Method::POST, "/v1/flags/radio/preview", Some(lift))
+        .ok(Method::PUT, "/v1/flags/radio/disable", None)
+        .await;
+    let enable = json!({"change": "enable"});
+    install
+        .ok(Method::POST, "/v1/flags/radio/preview", Some(enable))
         .await;
 
     assert_eq!(asked(&server).await, Vec::<Value>::new());

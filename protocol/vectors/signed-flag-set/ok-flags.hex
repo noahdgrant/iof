@@ -1,4 +1,4 @@
-# flags with an exact limit, a range limit and a retry; one killed flag
+# flags with an exact limit, a range limit and a retry; one disabled flag
 # device: dev-1
 # keys: 1
 # held: 1764547100000

@@ -19,6 +19,8 @@ scripts/test-check-unchanged.sh
 # set (scripts/checks/lib.sh).
 scripts/test-check-tools.sh
 scripts/test-check-docs.sh
+# The check of a name that was changed, which scripts/check.sh runs whatever the parts.
+scripts/test-check-old-words.sh
 # The lists every unit adds to stay sorted; the core part checks the agent build's.
 scripts/test-check-sorted-lists.sh
 scripts/check-sorted-lists.sh README.md docs/hardware-tests.md
