@@ -3,6 +3,8 @@
 # and one living design, then checks the checker passes it, or fails it naming the problem.
 # Then the real repository must pass.
 set -euo pipefail
+# What a case here leaves out, the part does not (pass_not_kept in scripts/checks/lib.sh).
+unset IOF_CHECK_NOT_KEPT
 cd "$(git rev-parse --show-toplevel)"
 failures=0
 work=$(mktemp -d)

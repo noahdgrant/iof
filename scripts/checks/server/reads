@@ -1,0 +1,5 @@
+# Cargo reads the README, which the packages hold, and server/iof-cli/tests/skills.rs the
+# others. In CI the docs and skills parts check them.
+^README\.md$
+^docs/mcp\.md$
+^skills/[^/]+/SKILL\.md$

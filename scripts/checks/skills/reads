@@ -1,0 +1,5 @@
+# The server workspace, which the evals are built from and run. In CI the server part runs
+# them on a change to it.
+^docs/import\.md$
+^protocol/
+^server/

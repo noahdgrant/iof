@@ -8,6 +8,8 @@ set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 . scripts/conformance-workspaces.sh
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 fail() { echo "test-conformance-server-program: $1" >&2; exit 1; }
@@ -20,7 +22,7 @@ for entry in "${conformance_workspaces[@]}"; do
   # Its directory now; the others it names are earlier releases'.
   dir=${dir%%|*}
   if [ "$needs" = docker ] && ! docker info >/dev/null 2>&1; then
-    echo "$dir not checked: Docker is not running"
+    pass_not_kept "$dir not checked: Docker is not running"
     continue
   fi
   rm -f "$work/started"

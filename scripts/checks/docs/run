@@ -13,6 +13,8 @@ scripts/test-check-path-edges.sh
 scripts/test-check-skip.sh
 # A part is added by its directory under scripts/checks/ alone.
 scripts/test-check-parts.sh
+# When check.sh runs a part again that has passed.
+scripts/test-check-unchanged.sh
 # How the parts find the pinned JDK, the Zephyr workspace and the Zephyr SDK with no variable
 # set (scripts/checks/lib.sh).
 scripts/test-check-tools.sh
@@ -20,7 +22,7 @@ scripts/test-check-docs.sh
 # The lists every unit adds to stay sorted; the core part checks the agent build's.
 scripts/test-check-sorted-lists.sh
 scripts/check-sorted-lists.sh README.md docs/hardware-tests.md
-scripts/check-sorted-lists.sh --paths scripts/checks/*/paths samples/*/*/check-paths
+scripts/check-sorted-lists.sh --paths scripts/checks/*/{paths,reads} samples/*/*/check-paths
 # The agent skills are in the Agent Skills format, and the firmware developer's names
 # only the agent's real calls and settings (IOF-167). The skills and conformance parts
 # run the other skills' evals.

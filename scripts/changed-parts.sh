@@ -27,9 +27,16 @@
 # each a line `<path><TAB><owner>` for every owner of a pattern that matches it: a part, `all`
 # or `none`. scripts/check-path-edges.py checks the lists against the code with it.
 #
+# With --reads it prints instead, each ended by a NUL, the files of the working tree, untracked
+# ones included, that can decide the part's result (scripts/part-fingerprint.sh): those its
+# patterns match, whatever Markdown files they name, those a pattern of its reads file matches
+# (scripts/checks/lib.sh), though a ! pattern leaves them out, those `all` matches, and its own
+# directory.
+#
 #   scripts/changed-parts.sh [--worktree | --outputs] [base commit]
 #   scripts/changed-parts.sh --unlisted
 #   scripts/changed-parts.sh --readers <paths
+#   scripts/changed-parts.sh --reads <part>
 #
 # Exits 0 when it prints the parts or --unlisted finds no file, 1 when --unlisted finds one,
 # and 2 when it cannot read the changes, or a part or a sample's check-paths is badly declared,
@@ -40,12 +47,13 @@ checks="$(dirname "$0")/checks"
 . "$checks/lib.sh"
 # shellcheck source=scripts/retry.sh
 . "$(dirname "$0")/retry.sh"
-worktree=false outputs=false unlisted=false readers=false
+worktree=false outputs=false unlisted=false readers=false reads=""
 case "${1:-}" in
   --worktree) worktree=true; shift ;;
   --outputs) outputs=true; shift ;;
   --unlisted) unlisted=true; shift ;;
   --readers) readers=true; shift ;;
+  --reads) reads="${2:?usage: scripts/changed-parts.sh --reads <part>}"; shift 2 ;;
 esac
 base="${1:-}"
 
@@ -126,24 +134,56 @@ leaves_out() {
 
 declare -A run=()
 # choose <file>: marks in `run` the owner of each pattern that matches the file, `all` and
-# `none` among them; with --unlisted it stops at the first. Fails when none matches.
+# `none` among them; with --unlisted and --reads it stops at the first. Fails when none matches.
 choose() {
   local i rest found=1
   for i in "${!patterns[@]}"; do
-    # A part reads a Markdown file only when its pattern names one.
-    if [[ "$1" == *.md && "${owners[$i]}" != @(all|none) && "${patterns[$i]}" != *'\.md'* ]]; then
+    # A part reads a Markdown file only when its pattern names one. --reads takes any, as a
+    # build can read one no pattern names.
+    if [[ -z "$reads" && "$1" == *.md && "${owners[$i]}" != @(all|none) && "${patterns[$i]}" != *'\.md'* ]]; then
       continue
     fi
     rest=${1#"${prefixes[$i]}"}
     if [[ "$1" == "${prefixes[$i]}"* && "$rest" =~ ${patterns[$i]} ]] &&
       ! leaves_out "${owners[$i]}" "$1"; then
-      ! "$unlisted" || return 0
+      if "$unlisted" || [ -n "$reads" ]; then return 0; fi
       found=0
       run[${owners[$i]}]=1
     fi
   done
   return "$found"
 }
+
+if [ -n "$reads" ]; then
+  if [[ " ${parts[*]} " != *" $reads "* ]]; then
+    echo "scripts/changed-parts.sh: no part '$reads'" >&2
+    exit 2
+  fi
+  # Only the part's patterns and the `all` ones count here, so a file is matched against few.
+  # Those of its reads file go first, with an owner that no ! pattern has.
+  all_owners=("${owners[@]}") all_patterns=("${patterns[@]}") all_prefixes=("${prefixes[@]}")
+  owners=() patterns=() prefixes=()
+  if [ -f "$checks/$reads/reads" ]; then
+    while read -r pattern || [ -n "$pattern" ]; do
+      [ -z "$pattern" ] || [[ "$pattern" == '#'* ]] && continue
+      owners+=(reads) patterns+=("$pattern") prefixes+=("")
+    done <"$checks/$reads/reads"
+  fi
+  for i in "${!all_patterns[@]}"; do
+    [[ "${all_owners[$i]}" == "$reads" || "${all_owners[$i]}" == all ]] || continue
+    owners+=("${all_owners[$i]}") patterns+=("${all_patterns[$i]}") prefixes+=("${all_prefixes[$i]}")
+  done
+  listed="$(mktemp)"
+  trap 'rm -f "$listed"' EXIT
+  cd "$(git rev-parse --show-toplevel)"
+  git ls-files -z --cached --others --exclude-standard --deduplicate >"$listed"
+  while IFS= read -r -d '' file; do
+    # A file deleted from the working tree but not yet from the index is not there.
+    [ -e "$file" ] || [ -L "$file" ] || continue
+    if [[ "$file" == "scripts/checks/$reads/"* ]] || choose "$file"; then printf '%s\0' "$file"; fi
+  done <"$listed"
+  exit 0
+fi
 
 if "$readers"; then
   while IFS= read -r file || [ -n "$file" ]; do

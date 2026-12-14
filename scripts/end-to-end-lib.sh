@@ -19,6 +19,8 @@
 #                      unset; a test empties its own folder there as it starts
 #   IOF_E2E_BUILD_DIR  a folder to build the devices in and keep them, as CI does to cache
 #                      them; unset, they go in the test's temporary folder
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/checks/lib.sh"
 
 # e2e_dirs <test>: sets builds, cases and port_dir for the test of that name, which has set
 # out to its temporary folder.
@@ -272,7 +274,7 @@ datagram_case() {
   else
     [ "$drop" -gt "$least" ] ||
       fail "LwM2M $version, dropping datagram $drop: it never came in $attempts runs"
-    echo "SKIP LwM2M $version, datagram $drop: it came only in slow runs"
+    pass_not_kept "SKIP LwM2M $version, datagram $drop: it came only in slow runs"
   fi
 }
 

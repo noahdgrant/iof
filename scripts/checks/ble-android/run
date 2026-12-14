@@ -18,6 +18,6 @@ set -euo pipefail
     echo "ANDROID_HOME is not set, so CI would not build the Android BLE gateway's Android code (see scripts/checks/ble-android/run)" >&2
     exit 1
   else
-    echo "Android BLE gateway's Android binding and example app not built: ANDROID_HOME is not set"
+    pass_not_kept "Android BLE gateway's Android binding and example app not built: ANDROID_HOME is not set"
   fi
 )

@@ -35,6 +35,7 @@ runs() { [ -z "$scenario" ] || [ "$scenario" = "$1" ]; }
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 use_zephyr_workspace || true
 
+[ -z "$scenario" ] || pass_not_kept "Only the end-to-end scenario $scenario is run: IOF_E2E_SCENARIO names it"
 if [ -n "${ZEPHYR_BASE:-}" ]; then
   if [ -z "$scenario" ] || [ ${#versions[@]} -gt 0 ]; then
     scripts/test-end-to-end.sh "${versions[@]}"
@@ -54,12 +55,12 @@ if [ -n "${ZEPHYR_BASE:-}" ]; then
       echo "Neither mosquitto nor Docker is there, so CI would not run the MQTT end-to-end test (see scripts/checks/end-to-end/run)" >&2
       exit 1
     else
-      echo "MQTT end-to-end test not run: neither mosquitto nor Docker is there"
+      pass_not_kept "MQTT end-to-end test not run: neither mosquitto nor Docker is there"
     fi
   fi
 elif [ -n "${CI:-}" ]; then
   echo "$(zephyr_workspace_hint), so CI would not run the end-to-end test (see scripts/checks/end-to-end/run)" >&2
   exit 1
 else
-  echo "End-to-end test not run: $(zephyr_workspace_hint)"
+  pass_not_kept "End-to-end test not run: $(zephyr_workspace_hint)"
 fi

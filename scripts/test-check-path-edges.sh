@@ -177,6 +177,9 @@ file dead app/a.c 'a'
 paths dead app '!^app/test/' '^app/' '^gone/'
 check "a part's pattern with no file" dead 1 "scripts/checks/app/paths:3: no file matches ^gone/; remove the line or correct it"
 check "a ! pattern with no file" dead 1 "scripts/checks/app/paths:1: no file matches !^app/test/;"
+file dead scripts/checks/app/reads '^gone-too/'
+check "a pattern with no file of what else a part reads" dead 1 "scripts/checks/app/reads:1: no file matches ^gone-too/;"
+rm "$work/dead/scripts/checks/app/reads"
 paths dead app '^app/'
 check "patterns that each match a file" dead 0 ""
 file dead samples/os/app/check-paths 'app ^app/'

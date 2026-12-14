@@ -3,6 +3,8 @@
 # that cannot get the tools (exit 3) skips the website, CI fails, and any other failure of
 # the build fails both.
 set -euo pipefail
+# What a case here leaves out, the part does not (pass_not_kept in scripts/checks/lib.sh).
+unset IOF_CHECK_NOT_KEPT
 cd "$(git rev-parse --show-toplevel)"
 part="$PWD/scripts/checks/site/run"
 work="$(mktemp -d)"
