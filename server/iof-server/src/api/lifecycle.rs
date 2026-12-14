@@ -16,6 +16,7 @@ use super::hooks::{Needs, Proposed, Reach};
 use super::{Answer, Api, Body, Error, allowed, may_change, may_own, no_content, unlimited};
 use crate::conditions;
 use crate::decision_hooks::Change;
+use crate::freezes;
 use crate::keys::Caller;
 use crate::resolve::{self, Outcome};
 use crate::roles::{self, Permission};
@@ -177,10 +178,18 @@ async fn detail(
 ) -> Result<Value, Error> {
     let from = state_of(transaction, project, name).await?;
     let devices: u64 = declaring(transaction, project, name).await?.values().sum();
-    Ok(json!({"flag": name, "state": to.as_str(), "from": from, "devices": devices}))
+    let mut detail = json!({"flag": name, "state": to.as_str(), "from": from, "devices": devices});
+    if freezes::current(transaction, project, name)
+        .await?
+        .is_some()
+    {
+        detail["unfrozen"] = json!(true);
+    }
+    Ok(detail)
 }
 
-/// Stores the flag's state and when it moved to it.
+/// Stores the flag's state and when it moved to it. Closing a flag ends its freeze
+/// (IOF-265).
 pub(super) async fn write_state(
     transaction: &mut Transaction<'static, Any>,
     project: &str,
@@ -188,6 +197,7 @@ pub(super) async fn write_state(
     state: &str,
     now: i64,
 ) -> Result<(), Error> {
+    freezes::end(transaction, project, flag).await?;
     sqlx::query("UPDATE flags SET state = $1, state_since = $2 WHERE project = $3 AND name = $4")
         .bind(state)
         .bind(now)
@@ -225,6 +235,7 @@ async fn set_state(
     api.log(&mut transaction, &caller, "set_state", detail)
         .await?;
     transaction.commit().await?;
+    api.clear_freezes();
     no_content()
 }
 

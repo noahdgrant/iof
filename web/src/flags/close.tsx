@@ -1,6 +1,6 @@
 /** Closing a flag, reopening it, and what a closed flag's page says (design/lifecycle.md).
  * Closing is never refused for what devices have not proven, so the dialog says it first. */
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { operator } from "../api/client.ts";
 import { Dialog, Failure, useMake, type Context } from "../components/dialog.tsx";
@@ -13,6 +13,7 @@ import type { DeviceCounts } from "./cells.tsx";
 import { useDeclared, Versions } from "./declared.tsx";
 import { targeting, type Flag } from "./describe.ts";
 import { useReach } from "./dialogs.tsx";
+import { Fact } from "./fact.tsx";
 import { CLOSED, olderGets, type Lifecycle, type Outcome } from "./lifecycle.ts";
 import { limited } from "./limits.ts";
 
@@ -39,30 +40,6 @@ function move(flag: string, state: Lifecycle, { project, csrf }: Context) {
       headers: { "X-IoF-CSRF": csrf },
       body: { state },
     });
-}
-
-/** One number a person should see before closing, and what it means. */
-function Fact({ number, words, tone, children }: { number: number; words: string; tone?: "warn" | "crit"; children?: ReactNode }) {
-  return (
-    <li className="grid grid-cols-[3.5rem_1fr] gap-x-3 border-t border-line py-2.5">
-      <b
-        className={cn(
-          "text-right text-xl leading-6 font-semibold tabular-nums",
-          tone === "warn" && "text-warn",
-          tone === "crit" && "text-crit",
-        )}
-      >
-        {count(number)}
-      </b>
-      <div className="min-w-0 leading-6">
-        <p className="font-medium">
-          <span className="sr-only">{count(number)} </span>
-          {words}
-        </p>
-        {children && <div className="text-xs leading-normal text-ink-muted">{children}</div>}
-      </div>
-    </li>
-  );
 }
 
 /** What each count means for a move to each state. */
@@ -156,6 +133,7 @@ function Closing({ flag, outcome, context, readsDevices }: { flag: Flag; outcome
           It is disabled, so it stays off until it is enabled. It is then on for every device that declares it.
         </p>
       )}
+      {flag.frozen && <p className="border-t border-line py-2.5">It is frozen, and closing it ends the freeze.</p>}
       <p className="rounded-md bg-surface-muted px-3 py-2">
         <b className="font-semibold">Then</b> {OUTCOMES[outcome].then}
         {outcome === "kept" && " It runs there with no automatic revert."}
@@ -229,7 +207,7 @@ export function Reopen(props: Context & { flag: Flag; readsDevices: boolean }) {
   const { flag, readsDevices, project, onClose } = props;
   const making = useMake(onClose);
   const preview = useReach(flag.name, { change: "reopen" }, props);
-  const settings = targeting({ ...flag, state: "active", disabled: null });
+  const settings = targeting({ ...flag, state: "active", disabled: null, frozen: null });
   return (
     <Dialog title={`Reopen ${flag.name}`} project={project} onClose={onClose} className="w-[min(560px,94%)]">
       <div aria-live="polite">

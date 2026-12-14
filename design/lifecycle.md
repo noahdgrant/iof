@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md): IOF-94, IOF-263 to IOF-268, and IOF-295 for these |
 | Code | [`api/lifecycle.rs`](../server/iof-server/src/api/lifecycle.rs), [`api/moves.rs`](../server/iof-server/src/api/moves.rs), [`0024_close_with_an_outcome.sql`](../server/iof-server/migrations/0024_close_with_an_outcome.sql), [`check.rs`](../server/iof-cli/src/check.rs) |
-| Related | [Server design](server.md); [roles design](roles.md); [webhooks design](webhooks.md); [rollout schedules design](rollout-schedules.md); [web UI design](ui.md) |
+| Related | [Server design](server.md); [roles design](roles.md); [webhooks design](webhooks.md); [freezing design](freezing.md); [rollout schedules design](rollout-schedules.md); [web UI design](ui.md) |
 
 Its decisions are in the [lifecycle records](lifecycle/decisions/2026-12-13-close-flags-with-an-outcome.md), among them [where a deleted name is kept and what a disabled flag does when it is closed](lifecycle/decisions/2026-12-14-deleted-names-and-disabled-flags.md).
 
@@ -42,7 +42,7 @@ stateDiagram-v2
 
 | State | What a device that declares the flag gets | What the firmware does next |
 |---|---|---|
-| `active` | What the flag's settings, its freeze and whether it is disabled say | Keeps the flag's check while the behaviour is proven |
+| `active` | What the flag's settings, its [freeze](freezing.md) and whether it is disabled say | Keeps the flag's check while the behaviour is proven |
 | `kept` | On, unless the flag is disabled, the device reverted it or is outside its limits | Removes the check and keeps the behaviour |
 | `dropped` | Off | Removes the check and the behaviour |
 
@@ -74,7 +74,7 @@ Closing as kept and reopening a dropped flag can turn a flag on, so they are sen
 ### A closed flag
 
 - Its settings stay, unused, so reopening returns the flag to them.
-- It refuses with 409 a change of setting and a freeze, and closing ends a freeze. One closed as dropped also refuses to be disabled or enabled and a retry. One that was disabled when it was closed stays so, and is still disabled once reopened.
+- It refuses with 409 a change of setting and a freeze, and closing ends a freeze, which reopening does not bring back. One closed as dropped also refuses to be disabled or enabled and a retry. One that was disabled when it was closed stays so, and is still disabled once reopened.
 - Its limits, owners and custom fields can still change. A change of limits goes to decision hooks as it does for an active flag.
 - One closed as kept can be disabled, enabled and retried. Closing a disabled flag as kept turns nothing on: it stays off until it is enabled, and the confirmation says so. Enabling it keeps its settings, whatever `restore_on_enable` says, and the flag is then on for every device that declares it, since it is closed. So that enabling needs `flags.set-all` beside `flags.disable`, says so before it is confirmed, and is put to decision hooks. A later reopening returns to them.
 - One closed as dropped is left out of every flag set, so a device turns it off at its next check-in.

@@ -63,7 +63,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Noun {
-    /// Create, set, disable and remove flags, and set their owners
+    /// Create, set, freeze, disable and remove flags, and set their owners
     #[command(subcommand)]
     Flag(FlagVerb),
     /// Create groups and set their devices
@@ -147,14 +147,15 @@ pub enum Noun {
 
 #[derive(Subcommand)]
 pub enum FlagVerb {
-    /// List every flag with its limits, settings, last change and whether it is disabled, or
-    /// those asked for
+    /// List every flag with its limits, settings, last change and whether it is disabled or
+    /// frozen, or those asked for
     #[command(
-        after_help = "Example:\n  iof flag list --disabled true --sort -created_at \
+        after_help = "Example:\n  iof flag list --disabled --sort -created_at \
                             --limit 20"
     )]
     List(FlagList),
-    /// Show one flag with its limits, settings, last change and whether it is disabled
+    /// Show one flag with its limits, settings, last change and whether it is disabled or
+    /// frozen
     #[command(after_help = "Example:\n  iof flag show dark-mode")]
     Show { name: String },
     /// Count the devices a flag is on for, on trial, confirmed, reverted by reason, on for
@@ -230,9 +231,29 @@ pub enum FlagVerb {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Enable a disabled flag. By default this clears its settings, so it stays off until you
-    /// choose who gets it. If the server has restore_on_enable, the settings stay and the
-    /// devices they turn on get it again. A flag closed as kept keeps its settings either way
+    /// Freeze the flag: the devices that have it keep it, and no other device gets it. What you
+    /// set while it is frozen takes effect once you unfreeze it
+    #[command(after_help = "Example:\n  iof flag freeze dark-mode")]
+    Freeze {
+        name: String,
+        /// Say how many devices keep the flag, without freezing it
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Unfreeze a frozen flag, which its settings then decide again
+    #[command(after_help = "Example:\n  iof flag unfreeze dark-mode --yes")]
+    Unfreeze {
+        name: String,
+        /// Confirm unfreezing it
+        #[arg(long)]
+        yes: bool,
+        /// Say what the change reaches, without making it
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Enable a disabled flag. By default this clears its settings and ends its freeze, so it
+    /// stays off until you choose who gets it. If the server has restore_on_enable, both stay
+    /// and the devices they turn on get it again. A flag closed as kept keeps its settings either way
     /// and is on again for every device that declares it
     #[command(after_help = "Example:\n  iof flag enable dark-mode --yes")]
     Enable {
@@ -545,9 +566,12 @@ pub struct FlagList {
     /// Only flags in this lifecycle state
     #[arg(long, value_enum)]
     state: Option<ListedState>,
-    /// Only flags that are disabled (true) or are not (false)
-    #[arg(long, value_name = "BOOL")]
+    /// Only flags that are disabled; `--disabled false` for those that are not
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
     disabled: Option<bool>,
+    /// Only flags that are frozen; `--frozen false` for those that are not
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
+    frozen: Option<bool>,
     /// Only flags this owns, as KIND:ID, such as team:3
     #[arg(long, value_name = "KIND:ID", value_parser = owner)]
     owner: Option<Party>,
@@ -561,8 +585,8 @@ pub struct FlagList {
 pub struct KeyList {
     #[command(flatten)]
     paging: Paging,
-    /// Only keys that are revoked (true) or are not (false)
-    #[arg(long, value_name = "BOOL")]
+    /// Only keys that are revoked; `--revoked false` for those that are not
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
     revoked: Option<bool>,
 }
 
@@ -615,6 +639,9 @@ pub struct DeviceList {
     /// Only devices whose custom field NAME has this value
     #[arg(long, value_name = "NAME=VALUE", value_parser = pair)]
     field: Option<(String, String)>,
+    /// Only devices that keep this flag while it is frozen
+    #[arg(long, value_name = "FLAG")]
+    keeps: Option<String>,
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1416,6 +1443,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     page: Page::from(&list.paging),
                     state: list.state.map(FlagState::from),
                     disabled: list.disabled,
+                    frozen: list.frozen,
                     owner: list.owner,
                     counts: list.counts,
                 };
@@ -1486,6 +1514,21 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.disable_flag(name).await?;
                 Ok(None)
             }
+            FlagVerb::Freeze { name, dry_run } => {
+                if *dry_run {
+                    return preview(client, name, FlagChange::Freeze).await;
+                }
+                printed(client.freeze_flag(name).await?)
+            }
+            FlagVerb::Unfreeze { name, yes, dry_run } => {
+                let change = FlagChange::Unfreeze;
+                if *dry_run {
+                    return preview(client, name, change).await;
+                }
+                moves::confirmed(client, name, change, *yes).await?;
+                client.unfreeze_flag(name).await?;
+                Ok(None)
+            }
             FlagVerb::Enable { name, yes, dry_run } => {
                 if *dry_run {
                     return preview(client, name, FlagChange::Enable).await;
@@ -1493,10 +1536,10 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 confirmed(
                     *yes,
                     format!(
-                        "enables flag \"{name}\". By default this clears its settings, so it \
-                         stays off until you choose who gets it; if the server has \
-                         restore_on_enable, the settings stay and the devices they turn on get \
-                         it again. A flag closed as kept keeps its settings either way and is on \
+                        "enables flag \"{name}\". By default this clears its settings and ends \
+                         its freeze, so it stays off until you choose who gets it; if the server \
+                         has restore_on_enable, both stay and the devices they turn on get it \
+                         again. A flag closed as kept keeps its settings either way and is on \
                          again for every device that declares it"
                     ),
                 )?;
@@ -1599,6 +1642,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     hardware: list.hardware.clone(),
                     group: list.group.clone(),
                     field: list.field.clone(),
+                    keeps: list.keeps.clone(),
                 };
                 printed(client.find_devices(&query).await?)
             }

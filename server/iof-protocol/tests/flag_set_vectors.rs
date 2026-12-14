@@ -3,7 +3,8 @@
 //! byte for byte, and the vector's signature verifies over the bytes `to_be_signed` gives.
 
 use iof_protocol::flag_set::{
-    Flag, FlagSet, Limit, Protocol, Version, encode, envelope, flag_id, protected, to_be_signed,
+    Flag, FlagSet, Limit, Protocol, Version, encode, envelope, flag_id, listed_on, protected,
+    to_be_signed,
 };
 use iof_protocol::vectors::{open_sign1, read};
 use p256::ecdsa::signature::Verifier;
@@ -37,7 +38,8 @@ fn version(major: u64, minor: u64, patch: u64) -> Version {
     }
 }
 
-/// Encodes `set`, signed by `key_id`, and checks it against the vector `name`.
+/// Encodes `set`, signed by `key_id`, and checks it against the vector `name`, which must
+/// read back as listing the flags of `set` on and no others.
 fn check(name: &str, set: &FlagSet, key_id: u64) {
     let message = read(&format!("signed-flag-set/{name}.hex"));
     let (vector_protected, vector_payload, signature) = open_sign1(&message);
@@ -54,6 +56,13 @@ fn check(name: &str, set: &FlagSet, key_id: u64) {
         .unwrap_or_else(|error| panic!("{name}: {error}"));
     let rebuilt = envelope(&header, &payload, &signature.to_bytes().into());
     assert_eq!(rebuilt, message, "{name}: envelope");
+    for flag in &set.flags {
+        let limits = listed_on(&message, &flag.name).unwrap();
+        assert_eq!(limits.as_ref(), Some(&flag.limits), "{name}: {}", flag.name);
+    }
+    for other in set.disabled.iter().map(String::as_str).chain(["unlisted"]) {
+        assert_eq!(listed_on(&message, other).unwrap(), None, "{name}: {other}");
+    }
 }
 
 #[test]
@@ -134,4 +143,11 @@ fn a_set_signed_with_the_second_key_names_it() {
         ..base()
     };
     check("ok-second-key", &set, 2);
+}
+
+#[test]
+fn bytes_that_are_no_set_list_nothing() {
+    let message = read("signed-flag-set/ok-flags.hex");
+    assert!(listed_on(&[], "fast_sleep").is_err());
+    assert!(listed_on(&message[..message.len() / 2], "fast_sleep").is_err());
 }

@@ -18,12 +18,13 @@ export function reaches({ reach, devices }: Preview): string {
   return `Reaches ${count(devices)} ${devicesWord(devices)} at ${devices === 1 ? "its" : "their"} next check-in.`;
 }
 
-/** How many of those a share of `percent` takes in. */
-export function takesIn(preview: Preview, percent: number): string {
+/** How many of those a share of `percent` takes in, which a frozen flag's devices do not see
+ * until it is unfrozen. */
+export function takesIn(preview: Preview, percent: number, frozen = false): string {
   const { devices } = preview;
-  if (devices === undefined) return reaches(preview);
+  if (devices === undefined) return frozen ? "" : reaches(preview);
   const within = preview.in ?? (percent >= 100 ? devices : 0);
-  return `Takes in ${count(within)} of ${count(devices)} ${devicesWord(devices)} at their next check-in.`;
+  return `Takes in ${count(within)} of ${count(devices)} ${devicesWord(devices)}${frozen ? "" : " at their next check-in"}.`;
 }
 
 /** The share typed, a whole number from 0 to 100, or nothing while it is none. */

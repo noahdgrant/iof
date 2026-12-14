@@ -281,7 +281,8 @@ pub(super) fn limits_replaced(old: &super::Limits, new: &super::Limits) -> Chang
 
 /// The settings of `device`'s own that removing the device would unmask, turning a flag on.
 /// A removed device is in no group, so only the all-devices setting is left for it. A closed
-/// flag's settings are unused, and reopening one closed as kept turns nothing on.
+/// flag's settings are unused, and reopening one closed as kept turns nothing on. So are a
+/// frozen one's, and unfreezing it is asked about itself.
 pub(super) async fn unmasked(
     connection: &mut AnyConnection,
     project: &str,
@@ -291,7 +292,10 @@ pub(super) async fn unmasked(
         "SELECT s.flag, s.value, a.value FROM settings s
          JOIN flags f ON f.project = s.project AND f.name = s.flag AND f.state = 'active'
          LEFT JOIN settings a ON a.project = s.project AND a.flag = s.flag AND a.scope = 'all'
-         WHERE s.project = $1 AND s.scope = 'device' AND s.scope_id = $2 ORDER BY s.flag",
+         WHERE s.project = $1 AND s.scope = 'device' AND s.scope_id = $2
+             AND NOT EXISTS (SELECT 1 FROM frozen_flags z
+                 WHERE z.project = s.project AND z.flag = s.flag)
+         ORDER BY s.flag",
     )
     .bind(project)
     .bind(device)
@@ -378,7 +382,7 @@ async fn changed_since(
     let entries: Vec<(String, String)> = sqlx::query_as(
         "SELECT action, detail FROM change_log WHERE id > $1 AND project = $2 AND action IN
              ('create_flag', 'delete_flag', 'set_limits', 'set_setting', 'retry', 'disable_flag',
-              'enable_flag', 'set_state', 'import')",
+              'enable_flag', 'freeze_flag', 'unfreeze_flag', 'set_state', 'import')",
     )
     .bind(last)
     .bind(project)

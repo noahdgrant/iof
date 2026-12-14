@@ -17,10 +17,11 @@ import { mayEverywhere, useSession } from "../lib/person.ts";
 import { utc } from "../lib/time.ts";
 import { CloseFlag, ClosedBanner, Reopen } from "./close.tsx";
 import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.tsx";
-import { rolledOut, sameRules, status, type Flag } from "./describe.ts";
+import { isOn, rolledOut, sameRules, status, type Flag } from "./describe.ts";
 import { AddTarget, Confirm, Retry, Rollout, SettingChange } from "./dialogs.tsx";
 import { flagQuery } from "./editing.tsx";
 import { Fields, SetFields } from "./fields.tsx";
+import { Freeze, FrozenBadge, Unfreeze } from "./freeze.tsx";
 import { CLOSED } from "./lifecycle.ts";
 import { SetLimits } from "./limits-dialog.tsx";
 import { AddOwner, Owners, RemoveOwner } from "./owners.tsx";
@@ -42,6 +43,8 @@ function permissions(flag: Flag, session: Session): May {
   return {
     // Enabling one closed as kept turns it on for every device that declares it.
     disable: has("flags.disable") && unlimited && (!(flag.disabled && lifecycle === "kept") || holds("flags.set-all")),
+    // Only a flag that is on has devices to keep.
+    freeze: unlimited && (flag.frozen ? sets("flags.set-all") : isOn(flag) && sets("flags.disable")),
     limits: holds("flags.limits") && unlimited,
     setAll: sets("flags.set-all") && unlimited,
     setGroup: (group) => sets("flags.set") && (session.groups?.includes(group) ?? true),
@@ -185,8 +188,10 @@ export function FlagPage() {
           {done ? (
             <Badge kind="good">Rolled out</Badge>
           ) : (
+            word !== "Frozen" &&
             (lifecycle === "active" || word === "Disabled") && <Badge kind={TAGS[word]}>{word}</Badge>
           )}
+          {flag.frozen && <FrozenBadge />}
           <span className="mr-auto" />
           {closes && lifecycle === "active" && (
             <ChangeButton offer="Close" onClick={() => setMoving("close")}>
@@ -196,6 +201,14 @@ export function FlagPage() {
           {closes && setsAll && lifecycle !== "active" && (
             <ChangeButton offer="Reopen" onClick={() => setMoving("reopen")}>
               Reopen
+            </ChangeButton>
+          )}
+          {may.freeze && (
+            <ChangeButton
+              offer={flag.frozen ? "Unfreeze" : "Freeze"}
+              onClick={() => setAsked({ kind: "freeze", change: flag.frozen ? "unfreeze" : "freeze" })}
+            >
+              {flag.frozen ? "Unfreeze" : "Freeze"}
             </ChangeButton>
           )}
           {may.disable && (
@@ -301,9 +314,17 @@ export function FlagPage() {
       )}
 
       {asked?.kind === "switch" && <Confirm {...context} flag={flag} change={asked.change} />}
-      {asked?.kind === "set" && <SettingChange {...context} flag={flag.name} target={asked.target} value={asked.value} />}
+      {asked?.kind === "freeze" &&
+        (asked.change === "freeze" ? (
+          <Freeze {...context} flag={flag} readsDevices={readsDevices} />
+        ) : (
+          <Unfreeze {...context} flag={flag} readsDevices={readsDevices} />
+        ))}
+      {asked?.kind === "set" && (
+        <SettingChange {...context} flag={flag.name} target={asked.target} value={asked.value} waits={flag.frozen !== null} />
+      )}
       {asked?.kind === "rollout" && <Rollout {...context} flag={flag} group={asked.group} />}
-      {asked?.kind === "retry" && <Retry {...context} flag={flag.name} device={asked.device} asks={asked.asks} />}
+      {asked?.kind === "retry" && <Retry {...context} flag={flag.name} device={asked.device} asks={asked.asks} frozen={flag.frozen !== null} />}
       {asked?.kind === "add" && (
         <AddTarget
           {...context}
@@ -311,6 +332,7 @@ export function FlagPage() {
           kind={asked.add}
           taken={Object.keys(asked.add === "group" ? flag.settings.groups : flag.settings.devices)}
           reads={readsDevices}
+          waits={flag.frozen !== null}
         />
       )}
       {asked?.kind === "limits" && <SetLimits {...context} name={flag.name} />}

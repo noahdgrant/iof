@@ -61,7 +61,8 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | Enable a flag | Always | `flag.enabled` |
 | Retry a flag | Always | `flag.retried` |
 | [Close a flag as kept](lifecycle.md), or reopen one closed as dropped | Always | `flag.state_set` |
-| Set `off` or `0%`, lower a percentage, disable or delete a flag, close it as dropped, reopen one closed as kept | Never (IOF-224) | |
+| Unfreeze a [frozen flag](freezing.md) | Always | `flag.unfrozen` |
+| Set `off` or `0%`, lower a percentage, freeze, disable or delete a flag, close it as dropped, reopen one closed as kept | Never (IOF-224) | |
 | Create a flag, which is off everywhere | Never | |
 | Keys, people, roles, teams, owners, groups and their devices, projects, webhooks, decision hooks | Never (IOF-221) | |
 

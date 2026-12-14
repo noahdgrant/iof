@@ -98,10 +98,14 @@ fn creates_the_database_with_every_table_in_the_design() {
             "flag_limits",
             "flag_owners",
             "flags",
+            "frozen_devices",
+            "frozen_flags",
             "group_conditions",
             "group_devices",
             "groups",
             "install_log",
+            "loose_devices",
+            "loose_freezes",
             "meta",
             "people",
             "person_access",
@@ -135,7 +139,7 @@ fn running_it_again_changes_nothing() {
     let again = migrate(&config);
 
     assert_eq!(again.status.code(), Some(0), "stderr: {}", stderr(&again));
-    assert_eq!(tables(&workspace.database()).len(), 39);
+    assert_eq!(tables(&workspace.database()).len(), 43);
 }
 
 #[test]

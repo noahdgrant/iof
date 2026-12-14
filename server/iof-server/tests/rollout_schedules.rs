@@ -28,7 +28,7 @@ fn grant() -> Value {
         "role": "operator",
         "events": [
             "flag.setting_set", "flag.limits_set", "flag.disabled", "flag.enabled",
-            "flag.deleted", "flag.state_set",
+            "flag.deleted", "flag.state_set", "flag.frozen",
         ],
         "storage_bytes": 1 << 20,
         "clock": true,
@@ -737,6 +737,60 @@ async fn a_paused_schedule_not_told_of_a_closing_is_refused_a_resume() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert_eq!(answer["error"], "the flag is closed as dropped");
     assert_eq!(r.state().await, "paused");
+}
+
+// Freezing: IOF-272.
+
+/// The plugin granted the event, and one granted before there were freezes, which finds the
+/// flag frozen the next time it looks.
+#[tokio::test]
+async fn freezing_a_flag_pauses_its_schedule_and_nothing_starts_or_resumes_one_until_it_ends() {
+    let mut earlier = grant();
+    earlier["events"] = json!(["flag.disabled"]);
+    let freeze = format!("/v1/flags/{FLAG}/freeze");
+    for (granted, reason) in [
+        (grant(), "the flag was frozen by root"),
+        (earlier, "the flag was frozen"),
+    ] {
+        let r = rollout_with(granted).await;
+        r.start(&[(50, 60), (100, 0)], 0, None).await;
+
+        r.install.ok(Method::PUT, &freeze, None).await;
+        r.pass(10 * MINUTE).await;
+
+        let paused = r.schedule().await;
+        assert_eq!(paused["state"], "paused");
+        assert_eq!(paused["reason"], reason);
+        assert_eq!(r.setting().await, "50%");
+        let refusal = "the flag is frozen: unfreeze it first";
+        let flag = json!({"flag": FLAG});
+        let (status, answer) = r.act(&r.operator, "resume", flag.clone()).await;
+        assert_eq!(
+            (status, &answer["error"]),
+            (StatusCode::BAD_REQUEST, &json!(refusal))
+        );
+        r.ok("stop", flag.clone()).await;
+        let start = json!({"flag": FLAG, "steps": [{"percent": 50, "wait_seconds": 60},
+            {"percent": 100, "wait_seconds": 0}], "confirmed_percent": 0});
+        let (status, answer) = r.act(&r.operator, "start", start.clone()).await;
+        assert_eq!(
+            (status, &answer["error"]),
+            (StatusCode::BAD_REQUEST, &json!(refusal))
+        );
+
+        // Unfreezing it resumes nothing by itself.
+        r.install.ok(Method::DELETE, &freeze, None).await;
+        r.ok("start", start).await;
+        r.install.ok(Method::PUT, &freeze, None).await;
+        r.pass(MINUTE / 2).await;
+        r.install.ok(Method::DELETE, &freeze, None).await;
+        r.pass(10 * MINUTE).await;
+        assert_eq!(r.state().await, "paused");
+        assert_eq!(r.setting().await, "50%");
+        r.ok("resume", flag).await;
+        r.pass(10 * MINUTE).await;
+        assert_eq!(r.setting().await, "100%");
+    }
 }
 
 // A change the schedule did not make: IOF-235.

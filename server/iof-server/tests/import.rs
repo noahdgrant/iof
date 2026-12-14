@@ -304,7 +304,7 @@ async fn the_sample_in_the_guide_is_imported() {
     let answer = install.import(&sample()).await;
 
     let count = |created| json!({"created": created, "changed": 0, "unchanged": 0});
-    let mut summary = json!({"fields": count(4), "groups": count(4), "flags": count(3)});
+    let mut summary = json!({"fields": count(4), "groups": count(4), "flags": count(4)});
     // A device is made by checking in, so one the file names is changed.
     summary["devices"] = json!({"created": 0, "changed": 2, "unchanged": 0});
     assert_eq!(answer["summary"], summary);
@@ -352,6 +352,7 @@ async fn the_sample_in_the_guide_is_imported() {
                     "fields": {"ticket": "FW-12"},
                 },
                 {"name": "fast-join", "state": "kept", "settings": {"all_devices": "on"}},
+                {"name": "new-codec", "state": "active", "frozen": true},
                 {"name": "old-radio", "state": "active", "disabled": true},
             ],
             "devices": [
@@ -365,7 +366,8 @@ async fn the_sample_in_the_guide_is_imported() {
     let flags = install.ok(Method::GET, "/v1/flags", Value::Null).await;
     assert_eq!(flags["flags"][0]["owners"][0]["name"], "root");
     assert_eq!(flags["flags"][0]["created_at"], NOW);
-    assert_eq!(flags["flags"][2]["disabled"]["by"], "root");
+    assert_eq!(flags["flags"][2]["frozen"]["by"], "root");
+    assert_eq!(flags["flags"][3]["disabled"]["by"], "root");
 }
 
 #[tokio::test]
@@ -403,7 +405,7 @@ async fn an_export_imported_into_a_new_project_exports_the_same() {
     // And it changes nothing of the project it came from.
     let again = install.import(&exported).await;
     assert_eq!(again["changes"], json!([]));
-    assert_eq!(again["summary"]["flags"]["unchanged"], 5);
+    assert_eq!(again["summary"]["flags"]["unchanged"], 6);
 }
 
 #[tokio::test]
@@ -562,7 +564,7 @@ async fn each_error_is_refused_at_its_line() {
         ),
         (
             r#""flags": [{"name": "a", "colour": "red"}]"#,
-            "a flag has no \"colour\": it has name, description, state, disabled, limits, \
+            "a flag has no \"colour\": it has name, description, state, disabled, frozen, limits, \
              settings, fields",
         ),
         (
@@ -1009,7 +1011,7 @@ async fn a_disabled_flag_stays_disabled_with_a_warning() {
         json!([{"line": 2, "flag": "old-radio", "message":
             "the flag \"old-radio\" is disabled and stays disabled: an import enables no flag"}])
     );
-    assert_eq!(install.state().await["flags"][2]["disabled"], true);
+    assert_eq!(install.state().await["flags"][3]["disabled"], true);
 }
 
 /// Each kind of change needs the permission its own route needs, and a caller with every
@@ -1060,6 +1062,10 @@ async fn each_change_needs_its_permission() {
         (
             "flags.disable",
             r#""flags": [{"name": "dark-mode", "disabled": true}]"#,
+        ),
+        (
+            "flags.disable",
+            r#""flags": [{"name": "dark-mode", "frozen": true}]"#,
         ),
         (
             "flags.close",
@@ -1226,7 +1232,7 @@ async fn hooks_that_allow_let_the_file_through() {
     let install = Install::new().await;
     let service = install.hook(true).await;
     install.import(&sample()).await;
-    assert_eq!(install.state().await["flags"].as_array().unwrap().len(), 3);
+    assert_eq!(install.state().await["flags"].as_array().unwrap().len(), 4);
     let asked: Vec<Value> = service
         .received_requests()
         .await
@@ -1597,7 +1603,7 @@ async fn an_import_is_one_log_entry_with_every_change() {
     assert_eq!(action, "import");
     assert_eq!(
         detail["flags"],
-        json!(["dark-mode", "fast-join", "old-radio"])
+        json!(["dark-mode", "fast-join", "new-codec", "old-radio"])
     );
     // As answered, but for the lines, which are the file's.
     let mut changes = answer["changes"].clone();
@@ -1627,6 +1633,7 @@ async fn webhooks_are_told_of_each_change_to_a_flag() {
         "flag.limits_set",
         "flag.setting_set",
         "flag.disabled",
+        "flag.frozen",
         "flag.state_set",
     ];
     let hook = json!({"url": "https://hooks.example.net", "events": events});
@@ -1642,8 +1649,8 @@ async fn webhooks_are_told_of_each_change_to_a_flag() {
         .map(|delivery| delivery["type"].as_str().unwrap())
         .collect();
     told.sort_unstable();
-    let mut expected = vec!["flag.created"; 3];
-    expected.extend(["flag.disabled", "flag.limits_set"]);
+    let mut expected = vec!["flag.created"; 4];
+    expected.extend(["flag.disabled", "flag.frozen", "flag.limits_set"]);
     expected.extend(["flag.setting_set"; 5]);
     expected.push("flag.state_set");
     assert_eq!(told, expected);

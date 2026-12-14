@@ -123,8 +123,8 @@ A sign-in that fails leads back to the sign-in page as `/sign-in?failed=<code>`,
 
 | Page | Shows | Changes it makes |
 |---|---|---|
-| `/flags` | A dense list, two lines a flag: name and description; a switch for on, with a freeze control beside a flag that is on; who it is on for, with a tag where it is closed, disabled, rolling out or [rolled out](#the-flag-list); the state of its devices as one bar; owner; and last change. Searched, filtered and sorted | Create a flag; turn it on, disable or enable it; change its rollout; [import and export](#import-and-export) the project |
-| `/flags/{name}` | The flag's [state across its devices](#a-flags-page), the rules that decide it, its limits, lifecycle state, fields, owners and changes | Set it for all devices, a group or a device, or to a [percentage](percentage.md); disable it and enable it; retry it on one device or on every device that reverted it; set its limits and fields; add and remove owners; [close and reopen](lifecycle.md) it, and delete one made by mistake |
+| `/flags` | A dense list, two lines a flag: name and description; a switch for on, with a freeze control beside a flag that is on or frozen; who it is on for, with a tag where it is closed, disabled, frozen, rolling out or [rolled out](#the-flag-list); the state of its devices as one bar; owner; and last change. Searched, filtered and sorted | Create a flag; turn it on, disable or enable it; [freeze or unfreeze](freezing.md) it; change its rollout; [import and export](#import-and-export) the project |
+| `/flags/{name}` | The flag's [state across its devices](#a-flags-page), the rules that decide it, its limits, lifecycle state, fields, owners and changes | Set it for all devices, a group or a device, or to a [percentage](percentage.md); disable it and enable it; [freeze and unfreeze](freezing.md) it; retry it on one device or on every device that reverted it; set its limits and fields; add and remove owners; [close and reopen](lifecycle.md) it, and delete one made by mistake |
 | `/stale` | Each flag measured against what the person types in as [stale](lifecycle.md#stale-report) | |
 | `/groups` | Each group, its device count, and its devices or its match. Searched and sorted | Make a group |
 | `/groups/{name}` | One [group](ui/decisions/2026-12-13-group-page.md): its devices or its match, and those of its devices that have checked in, listed as on `/devices` | Set its devices or its match |
@@ -151,7 +151,9 @@ The list is read without its device counts, which take longer on a large fleet, 
 
 A flag is **rolled out** when its settings turn it on for all devices, none turns it off, at least one device has it on, and none is on trial, is yet to report it or has reverted it, so every one that has it on has confirmed it. It is then ready to close. A flag is **disabled** when an operator has disabled it.
 
-The list shows active flags, and closed ones, as kept or as dropped, where the person asks for them. A freeze is not shown until the server has one.
+The list shows active flags, and closed ones, as kept or as dropped, where the person asks for them.
+
+A [frozen](freezing.md) flag has a snowflake and the word Frozen, in the list, where the snowflake is the button that unfreezes it, and on its page, and is said to be on only for the devices that had it. It is never said to be rolled out. Its settings are shown as unused, and can still be changed: the confirmation says that the change does nothing until the flag is unfrozen. Freezing says how many devices keep the flag, how many of those the settings would turn off, and how many others they would have given it to. Unfreezing says how many devices turn on and off, and the settings the flag returns to.
 
 ### Import and export
 
@@ -159,10 +161,10 @@ Import and Export are on the flag list ([decision](ui/decisions/2026-12-14-impor
 
 A file is chosen or dropped, read once, and sent to the [dry run](import.md#the-dry-run). Its answer is shown before anything can be confirmed:
 
-- **What the changes mean, and not their list.** They are grouped, what takes most away first: flags that turn off on some or all devices, flags that turn on for more, flags whose devices change in a way the dry run can't tell, flags that stay disabled, new flags, other changes to flags, groups, field values and fields. Each group has its count, and the counts are together at the top.
-- **What a flag ends as decides its group.** A setting of a flag that is disabled or closed as dropped after the import turns nothing on, and is shown as unused.
+- **What the changes mean, and not their list.** They are grouped, what takes most away first: flags that turn off on some or all devices, flags that turn on for more, flags whose devices change in a way the dry run can't tell, flags that stay disabled or frozen, new flags, other changes to flags, groups, field values and fields. Each group has its count, and the counts are together at the top.
+- **What a flag ends as decides its group.** A setting of a flag that is disabled, frozen or closed as dropped after the import turns nothing on, and is shown as unused.
 - **A fleet is counted.** A flag's setting for many devices is one line with a few of their IDs, and field values are counted by value. A group lists its first few, and a line its first few names, with the rest on request: the devices that leave a group are not in the file. Each has its line in the file.
-- **The server's warnings are said where they matter:** the devices that still declare a flag about to be dropped, by firmware version, and the flags that stay disabled because an import never enables one.
+- **The server's warnings are said where they matter:** the devices that still declare a flag about to be dropped, by firmware version, and the flags that stay disabled or frozen because an import never enables or unfreezes one.
 
 Confirming sends the same bytes with the dry run's `digest`. On 409 nothing was imported, and the dialog shows a new dry run in place of the old and says why, also where the changes read the same and only what devices have before them is different. It does the same when no answer of the server came back, a proxy's 504 included, so the person sees whether anything is left to import. Where that dry run fails too, the dialog goes on saying that the import may have been made, and offers to compare again. It can't be closed while an import runs, so the outcome is always seen. A refused file is shown with the lines around the one at fault, and can be corrected and chosen again.
 

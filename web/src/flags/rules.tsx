@@ -14,6 +14,7 @@ import { count, devicesWord } from "../lib/count.ts";
 import { utc } from "../lib/time.ts";
 import { Toggle, type DeviceCounts } from "./cells.tsx";
 import type { Flag } from "./describe.ts";
+import { keptWords } from "./freeze.tsx";
 import { percentOf, type Switch, type Target } from "./dialogs.tsx";
 import { limited, limitWords } from "./limits.ts";
 import type { Owner } from "./owners.tsx";
@@ -21,6 +22,7 @@ import type { Owner } from "./owners.tsx";
 /** What a press on the page asks for, each confirmed before it is made. */
 export type Ask =
   | { kind: "switch"; change: Switch }
+  | { kind: "freeze"; change: "freeze" | "unfreeze" }
   | { kind: "set"; target: Target; value: "on" | "off" | "unset" }
   | { kind: "rollout"; group?: string }
   | { kind: "add"; add: "group" | "device" }
@@ -33,6 +35,7 @@ export type Ask =
 /** The changes this person may make to this flag. The server checks each again. */
 export interface May {
   disable: boolean;
+  freeze: boolean;
   limits: boolean;
   setAll: boolean;
   setGroup: (group: string) => boolean;
@@ -217,6 +220,9 @@ export function Rules(props: {
   const closed = lifecycle !== "active";
   const dropped = lifecycle === "dropped";
   const disabled = flag.disabled;
+  const frozen = flag.frozen;
+  // What a freeze or a closing decides before any setting does.
+  const over = closed || frozen !== null;
   let last = 0;
   const number = () => ++last;
   const { firmware = [], hardware = [] } = flag.limits;
@@ -340,11 +346,30 @@ export function Rules(props: {
 
       <Step
         number={number()}
+        title="Frozen"
+        muted={!frozen || Boolean(disabled)}
+        aside={frozen && !disabled ? <Badge>Off for every other device</Badge> : <Unused />}
+      >
+        {frozen ? (
+          <>
+            <p className="mt-1">{keptWords(disabled ? undefined : counts?.on_for)}</p>
+            <Note>
+              Frozen by {frozen.by}, <span title={utc(frozen.at)}>{ago(frozen.at)}</span>. The rules below are not used until the flag is
+              unfrozen, and changing them does nothing until then.
+            </Note>
+          </>
+        ) : (
+          !closed && <Note>Freezing keeps the flag on the devices that have it and gives it to no other, whatever the rules below say.</Note>
+        )}
+      </Step>
+
+      <Step
+        number={number()}
         title="Individual devices"
-        muted={closed || devices.length === 0}
+        muted={over || devices.length === 0}
         aside={
           <>
-            {(closed || devices.length === 0) && <Unused />}
+            {(over || devices.length === 0) && <Unused />}
             {may.setDevice && (
               <ChangeButton offer="Add device" className={small} onClick={() => ask({ kind: "add", add: "device" })}>
                 Add device
@@ -383,10 +408,10 @@ export function Rules(props: {
       <Step
         number={number()}
         title="Device groups"
-        muted={closed || grouped.length === 0}
+        muted={over || grouped.length === 0}
         aside={
           <>
-            {(closed || grouped.length === 0) && <Unused />}
+            {(over || grouped.length === 0) && <Unused />}
             {may.addGroup && (
               <ChangeButton offer="Add group" className={small} onClick={() => ask({ kind: "add", add: "group" })}>
                 Add group
@@ -438,7 +463,7 @@ export function Rules(props: {
         })}
       </Step>
 
-      <Step number={number()} title="All devices" muted={closed || all === null} aside={(closed || all === null) && <Unused />}>
+      <Step number={number()} title="All devices" muted={over || all === null} aside={(over || all === null) && <Unused />}>
         <div className={cn("mt-2 flex flex-wrap items-center gap-2.5", closed && "text-ink-muted")}>
           <span>Turn on for</span>
           {may.setAll ? (
@@ -485,8 +510,8 @@ export function Rules(props: {
         {all === null && <Note>No setting for all devices.</Note>}
       </Step>
 
-      <Step number={number()} title="Otherwise off" muted={closed} aside={closed ? <Unused /> : <Badge>Off</Badge>}>
-        {!closed && <Note>A device that no rule above matches runs with the flag off.</Note>}
+      <Step number={number()} title="Otherwise off" muted={over} aside={over ? <Unused /> : <Badge>Off</Badge>}>
+        {!over && <Note>A device that no rule above matches runs with the flag off.</Note>}
       </Step>
     </ol>
   );

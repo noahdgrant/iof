@@ -434,6 +434,10 @@ fn look(
         stop(schedule, reason, "rollout-schedules", events);
         return Ok(None);
     }
+    if reader::frozen(&flag)? {
+        pause(schedule, "the flag was frozen".to_owned(), events);
+        return Ok(None);
+    }
     if reader::fingerprint(&flag) != schedule.fingerprint {
         let reason = "the flag was changed by something other than the schedule".to_owned();
         pause(schedule, reason, events);
@@ -616,6 +620,9 @@ fn start(request: &Request) -> Result<Value, String> {
     if reader::disabled(&flag)? {
         return Err("the flag is disabled".to_owned());
     }
+    if reader::frozen(&flag)? {
+        return Err("the flag is frozen: unfreeze it first".to_owned());
+    }
     let first = asked.steps[0].percent;
     let now = now()?;
     let mut schedules = all()?;
@@ -704,6 +711,9 @@ fn resume(request: &Request) -> Result<Value, String> {
     if reader::disabled(&flag)? {
         return Err("the flag is disabled".to_owned());
     }
+    if reader::frozen(&flag)? {
+        return Err("the flag is frozen: unfreeze it first".to_owned());
+    }
     // Resuming accepts the flag as it is now, and waits the step's time again from now. It
     // sets nothing, so a change someone made, a rollback included, stays.
     let now = now()?;
@@ -753,7 +763,7 @@ fn closed(state: &Value) -> Option<&str> {
     state.as_str().filter(|state| *state != "active")
 }
 
-/// What an event of a flag does to the flag's schedules (IOF-214, IOF-235). The schedule
+/// What an event of a flag does to the flag's schedules (IOF-214, IOF-235, IOF-272). The schedule
 /// is not told of its own changes, so anything it hears of is someone else's.
 fn heard(event: &Event) -> Result<(), String> {
     let Some(flag) = event.data["flag"].as_str() else {
@@ -786,6 +796,13 @@ fn heard(event: &Event) -> Result<(), String> {
             "flag.deleted" => {
                 let reason = format!("the flag was deleted by {by}");
                 stop(schedule, reason, by, &mut events);
+            }
+            "flag.frozen" if schedule.state == State::Running => {
+                let reason = format!("the flag was frozen by {by}");
+                pause(schedule, reason, &mut events);
+                if let Some(event) = events.last_mut() {
+                    event.data["by"] = json!(by);
+                }
             }
             "flag.setting_set" | "flag.limits_set" | "flag.enabled"
                 if schedule.state == State::Running =>

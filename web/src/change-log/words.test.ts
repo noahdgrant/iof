@@ -17,6 +17,14 @@ it("says what was done to a flag, and for whom", () => {
     "cleared the setting of new-ui for the device s-1",
   );
   expect(words("enable_flag", { flag, settings_cleared: 2 })).toBe("enabled new-ui, which cleared its settings");
+  expect(words("enable_flag", { flag, settings_cleared: 1, unfrozen: true })).toBe(
+    "enabled new-ui, which cleared its settings and ended its freeze",
+  );
+  expect(words("freeze_flag", { flag, devices: 1200 })).toBe("froze new-ui on the 1,200 devices that have it");
+  expect(words("freeze_flag", { flag, devices: 1 })).toBe("froze new-ui on the 1 device that has it");
+  expect(words("freeze_flag", { flag, devices: 0 })).toBe("froze new-ui on the 0 devices that have it");
+  expect(words("unfreeze_flag", { flag })).toBe("unfroze new-ui");
+  expect(words("set_state", { flag, state: "kept", from: "active", unfrozen: true })).toBe("closed new-ui as kept, which ended its freeze");
   expect(words("retry", { flag, device: null, retried: 1 })).toBe("retried new-ui on 1 device");
   expect(words("set_state", { flag, state: "kept", from: "active" })).toBe("closed new-ui as kept");
   expect(words("set_state", { flag, state: "dropped", from: "active" })).toBe("closed new-ui as dropped");
@@ -77,7 +85,7 @@ it("says what was done to a schedule, and by name what another plugin did", () =
 
 it("has words for every action, whatever its detail lacks, and for one it does not know", () => {
   for (const action of Object.keys(ACTIONS)) expect(words(action), action).not.toMatch(/undefined|null|\[object|_/);
-  expect(words("freeze_flag")).toBe("freeze flag");
+  expect(words("paint_flag")).toBe("paint flag");
 });
 
 it("offers each of the project's actions once, and none of the install's", () => {

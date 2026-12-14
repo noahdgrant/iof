@@ -1479,6 +1479,8 @@ async fn the_document_describes_every_route_in_the_design() {
             "DELETE /v1/flags/new-radio/disable",
             "PUT /v1/flags/new-radio/disable",
             "PUT /v1/flags/new-radio/fields",
+            "DELETE /v1/flags/new-radio/freeze",
+            "PUT /v1/flags/new-radio/freeze",
             "PUT /v1/flags/new-radio/limits",
             "DELETE /v1/flags/new-radio/owners/key/1",
             "PUT /v1/flags/new-radio/owners/key/1",
@@ -1779,10 +1781,15 @@ fn decision_hook(url: &str) -> Value {
     json!({"url": url, "timeout_ms": 1000, "on_no_answer": "deny"})
 }
 
-/// Whether the row enables a flag, or previews that, and so needs a disabled flag.
-fn enables(method: &Method, path: &str, body: &Option<Value>) -> bool {
-    (*method == Method::DELETE && path.ends_with("/disable"))
-        || body.as_ref().is_some_and(|body| body["change"] == "enable")
+/// What the row undoes, or previews undoing, and so must have been done to the flag first.
+fn undoes(method: &Method, path: &str, body: &Option<Value>) -> Option<&'static str> {
+    let undone = |change: &str, route: &'static str| {
+        let is = (*method == Method::DELETE && path == route)
+            || body.as_ref().is_some_and(|body| body["change"] == change);
+        is.then_some(route)
+    };
+    undone("enable", "/v1/flags/new-radio/disable")
+        .or_else(|| undone("unfreeze", "/v1/flags/new-radio/freeze"))
 }
 
 /// Every route of the role table: its method and path as the OpenAPI document writes
@@ -2055,6 +2062,20 @@ fn role_table() -> Vec<(
         ),
         (
             Method::PUT,
+            "/v1/flags/{name}/freeze",
+            "/v1/flags/new-radio/freeze",
+            None,
+            "OA",
+        ),
+        (
+            Method::DELETE,
+            "/v1/flags/{name}/freeze",
+            "/v1/flags/new-radio/freeze",
+            None,
+            "OA",
+        ),
+        (
+            Method::PUT,
             "/v1/flags/{name}/state",
             "/v1/flags/new-radio/state",
             Some(json!({"state": "dropped"})),
@@ -2107,6 +2128,20 @@ fn role_table() -> Vec<(
             "/v1/flags/{name}/preview",
             "/v1/flags/new-radio/preview",
             Some(json!({"change": "enable"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "freeze"})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flags/{name}/preview",
+            "/v1/flags/new-radio/preview",
+            Some(json!({"change": "unfreeze"})),
             "OA",
         ),
         (
@@ -2432,10 +2467,9 @@ async fn each_route_allows_only_the_roles_and_groups_the_design_names() {
         for (letter, caller) in CALLERS {
             // Each call gets its own copy, so an allowed change can't spoil the next call.
             let api = fixture.copy().await;
-            if enables(&method, path, &body) {
-                let disable = "/v1/flags/new-radio/disable";
-                api.expect(Method::PUT, disable, None, StatusCode::NO_CONTENT)
-                    .await;
+            if let Some(done) = undoes(&method, path, &body) {
+                let (status, answer) = api.call(Method::PUT, done, None).await;
+                assert!(status.is_success(), "{answer}");
             }
             api.hook_to_change(path).await;
             let path = path.replace("{target}", &target.to_string());
@@ -2898,6 +2932,7 @@ async fn the_flag_list_shows_each_flags_disable_limits_and_settings() {
                 "state": "active",
                 "state_since": START,
                 "disabled": {"by": "alice", "at": START},
+                "frozen": null,
                 "limits": {"firmware": [], "hardware": []},
                 "settings": {"all_devices": null, "groups": {}, "devices": {}},
                 "last_change": log["entries"][0],
@@ -2911,6 +2946,7 @@ async fn the_flag_list_shows_each_flags_disable_limits_and_settings() {
                 "state": "active",
                 "state_since": START,
                 "disabled": null,
+                "frozen": null,
                 "limits": {
                     "firmware": [{"exact": "2.0.0-rc1"}, {"min": "2.1.0"}],
                     "hardware": ["B"],
@@ -3963,7 +3999,8 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         return Some(match body["change"].as_str().unwrap() {
             "set" if body["group"].is_null() && body["device"].is_null() => "flags.set-all",
             "set" => "flags.set",
-            "disable" | "enable" => "flags.disable",
+            "disable" | "enable" | "freeze" => "flags.disable",
+            "unfreeze" => "flags.set-all",
             "limits" => "flags.limits",
             "retry" => "flags.retry",
             // As kept, and reopening, need flags.set-all too: tests/lifecycle.rs.
@@ -3997,6 +4034,8 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/flags/{name}/settings/groups/{group}"
         | "/v1/flags/{name}/settings/devices/{device}" => "flags.set",
         "/v1/flags/{name}/disable" => "flags.disable",
+        "/v1/flags/{name}/freeze" if *method == Method::DELETE => "flags.set-all",
+        "/v1/flags/{name}/freeze" => "flags.disable",
         "/v1/flags/{name}/retries" => "flags.retry",
         "/v1/flags/{name}/owners/{kind}/{id}" => "flags.owners",
         "/v1/groups" if get => "devices.read",
@@ -4133,10 +4172,9 @@ async fn a_custom_role_gets_exactly_its_permissions() {
                 *role = json!("spare");
             }
             let api = base.copy().await;
-            if enables(&method, path, &body) {
-                let disable = "/v1/flags/new-radio/disable";
-                api.expect(Method::PUT, disable, None, StatusCode::NO_CONTENT)
-                    .await;
+            if let Some(done) = undoes(&method, path, &body) {
+                let (status, answer) = api.call(Method::PUT, done, None).await;
+                assert!(status.is_success(), "{answer}");
             }
             api.hook_to_change(path).await;
             let path = path.replace("{target}", &target.to_string());
@@ -4515,8 +4553,9 @@ async fn a_caller_limited_to_its_own_flags_cannot_reach_beyond_them_through_acce
 
 // Flag owners and teams: IOF-173, IOF-176 to IOF-179.
 
-/// Every change to a flag, each on `flag`. Enabling follows disabling.
-fn flag_changes(flag: &str) -> [(Method, String, Option<Value>); 11] {
+/// Every change to a flag, each on `flag`. Enabling follows disabling, and unfreezing
+/// follows freezing.
+fn flag_changes(flag: &str) -> [(Method, String, Option<Value>); 13] {
     let path = |rest: &str| format!("/v1/flags/{flag}{rest}");
     let on = || Some(json!({"value": "on"}));
     [
@@ -4528,6 +4567,8 @@ fn flag_changes(flag: &str) -> [(Method, String, Option<Value>); 11] {
             path("/limits"),
             Some(json!({"hardware": ["A"]})),
         ),
+        (Method::PUT, path("/freeze"), None),
+        (Method::DELETE, path("/freeze"), None),
         (Method::PUT, path("/disable"), None),
         (Method::DELETE, path("/disable"), None),
         (Method::POST, path("/retries"), Some(json!({}))),
@@ -6430,6 +6471,11 @@ async fn a_preview_refuses_what_the_change_would_refuse() {
             "the flag \"new-radio\" is not disabled",
         ),
         (
+            json!({"change": "unfreeze"}),
+            StatusCode::CONFLICT,
+            "the flag \"new-radio\" is not frozen",
+        ),
+        (
             json!({"change": "limits", "hardware": [""]}),
             StatusCode::BAD_REQUEST,
             "a hardware revision cannot be empty",
@@ -6450,7 +6496,8 @@ async fn a_preview_refuses_what_the_change_would_refuse() {
     }
     // A body that names no change, or says more than the change takes.
     for change in [
-        json!({"change": "freeze"}),
+        json!({"change": "thaw"}),
+        json!({"change": "freeze", "group": "lab"}),
         json!({"change": "disable", "group": "lab"}),
         json!({"change": "set"}),
         json!({"change": "set", "value": "on", "devices": "d1"}),

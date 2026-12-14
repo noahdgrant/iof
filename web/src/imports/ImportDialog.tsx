@@ -10,7 +10,7 @@ import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count } from "../lib/count.ts";
-import { disabledIn, sections, takesAway, unchanged, type Imported, type Section } from "./changes.ts";
+import { heldIn, sections, takesAway, unchanged, type Imported, type Section } from "./changes.ts";
 import { Sections } from "./Sections.tsx";
 
 interface Chosen {
@@ -157,7 +157,7 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
       const none = `No answer came back from the server, only a ${response.status} on the way to it.`;
       return refuse(unanswered(response.status, error) ? { message: lost ? none : `${none} Nothing was changed.` } : why(response.status, error));
     }
-    const shown = sections(data, disabledIn(file.text));
+    const shown = sections(data, heldIn(file.text));
     const same = before !== undefined && JSON.stringify(shown) === JSON.stringify(before);
     setStep({ at: "shown", file, preview: data, shown, notice: same ? CHANGED_BENEATH : notice, lost });
   };

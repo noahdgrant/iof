@@ -64,6 +64,7 @@
 ^server/iof-server/(migrations/0008_webhooks\.sql|src/(api/webhooks|webhooks(/delivery)?)\.rs)$
 ^server/iof-server/(migrations/0009_decision_hooks\.sql|src/(api/hooks|decision_hooks)\.rs)$
 ^server/iof-server/(migrations/0024_close_with_an_outcome\.sql|src/api/(lifecycle|moves)\.rs)$
+^server/iof-server/(migrations/0025_freeze_flags\.sql|src/(api/freeze|freezes)\.rs)$
 ^server/iof-server/config-keys\.txt$
 ^server/iof-server/openapi\.json$
 ^server/iof-server/src/(api/(export|import|import_file)|lined)\.rs$

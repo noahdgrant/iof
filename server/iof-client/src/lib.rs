@@ -217,6 +217,7 @@ pub struct FlagQuery {
     pub page: Page,
     pub state: Option<FlagState>,
     pub disabled: Option<bool>,
+    pub frozen: Option<bool>,
     /// Flags this key, person, team or plugin is listed as an owner of.
     pub owner: Option<Party>,
     /// Whether each flag has its `counts` and `rollouts`. They take the longer the larger
@@ -265,6 +266,8 @@ pub struct DeviceQuery {
     pub group: Option<String>,
     /// Devices whose custom field of this name has this value.
     pub field: Option<(String, String)>,
+    /// Devices that keep this flag while it is frozen.
+    pub keeps: Option<String>,
 }
 
 /// Which entries [`Client::find_change_log`] answers.
@@ -383,6 +386,8 @@ pub enum FlagChange<'a> {
     },
     /// Closes the flag as kept or dropped, or reopens it for [`FlagState::Active`].
     State(FlagState),
+    Freeze,
+    Unfreeze,
     Delete {
         force: bool,
     },
@@ -414,6 +419,8 @@ impl FlagChange<'_> {
             } => json!({"change": "retry", "device": device}),
             FlagChange::State(FlagState::Active) => json!({"change": "reopen"}),
             FlagChange::State(outcome) => json!({"change": "close", "outcome": outcome}),
+            FlagChange::Freeze => json!({"change": "freeze"}),
+            FlagChange::Unfreeze => json!({"change": "unfreeze"}),
             FlagChange::Delete { force } => json!({"change": "delete", "force": force}),
         }
     }
@@ -622,7 +629,7 @@ where
     Option::deserialize(deserializer)
 }
 
-/// A flag with its limits, its settings at each level and whether it is disabled.
+/// A flag with its limits, its settings at each level and whether it is disabled or frozen.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlagDetail {
     pub name: String,
@@ -635,6 +642,9 @@ pub struct FlagDetail {
     /// Who disabled the flag and when, or `None` when it is not disabled.
     #[serde(deserialize_with = "stated")]
     pub disabled: Option<Disabled>,
+    /// Who froze the flag and when, or `None` when it is not frozen.
+    #[serde(deserialize_with = "stated")]
+    pub frozen: Option<Frozen>,
     pub limits: ListedLimits,
     pub settings: Settings,
     /// The flag's devices, as [`Client::flag_status`] counts them. `None` unless
@@ -745,6 +755,13 @@ pub struct Member {
 /// Who disabled a flag, and when in Unix milliseconds.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Disabled {
+    pub by: String,
+    pub at: i64,
+}
+
+/// Who froze a flag, and when in Unix milliseconds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Frozen {
     pub by: String,
     pub at: i64,
 }
@@ -877,17 +894,21 @@ pub struct Preview {
     /// How many of them a percentage takes in.
     #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
     pub taken_in: Option<u64>,
-    /// What closing, reopening or deleting the flag does, or `None` for another change and
-    /// for a caller that may not read devices.
+    /// What closing, reopening, deleting, freezing or unfreezing the flag does, or `None`
+    /// for another change and for a caller that may not read devices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effect: Option<FlagEffect>,
+    /// For a freeze or its end, how many devices keep the flag while it is frozen. `None`
+    /// for a caller that may not read devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub keeps: Option<u64>,
     /// For a deletion, whether devices have declared the flag, so that its name is never
     /// used again.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name_stays_taken: Option<bool>,
 }
 
-/// What closing, reopening or deleting a flag does, by what each device last reported.
+/// What closing, reopening, deleting, freezing or unfreezing a flag does, by what each device last reported.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlagEffect {
     /// Devices that come to run the flag on.
@@ -958,6 +979,12 @@ pub struct ImportWarning {
     pub effect: Option<FlagEffect>,
 }
 
+/// How many devices keep a flag that was frozen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Kept {
+    pub devices: u64,
+}
+
 /// How many devices a retry reached.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Retried {
@@ -1014,7 +1041,8 @@ pub struct DeviceFlag {
     /// `outside_hardware_limits`, `reverted`, `outside_firmware_limits`, `on` or `off`.
     pub resolution: String,
     /// The level whose setting decided an `on`, `off` or `outside_firmware_limits`
-    /// resolution: `device`, `group` or `all_devices`. `closed` for a flag closed as kept.
+    /// resolution: `device`, `group` or `all_devices`. `closed` for a flag closed as kept,
+    /// and `frozen` for a frozen one.
     pub level: Option<String>,
     /// The state the device last reported: `off`, `on_trial`, `confirmed` or `reverted`.
     pub state: Option<String>,
@@ -1500,7 +1528,8 @@ impl Client {
         self.answer(Method::POST, &["flags"], Some(body)).await
     }
 
-    /// One flag with its limits, settings and whether it is disabled, as [`Client::flags`] has it.
+    /// One flag with its limits, settings and whether it is disabled or frozen, as [`Client::flags`]
+    /// has it.
     pub async fn flag(&self, name: &str) -> Result<FlagDetail, Error> {
         self.answer(Method::GET, &["flags", name], None).await
     }
@@ -1575,11 +1604,24 @@ impl Client {
             .await
     }
 
-    /// Enables a disabled flag. By default this clears its settings, so it stays off until an
-    /// operator chooses who gets it. If the server has `restore_on_enable`, the settings stay
-    /// and the devices they turn on get it again.
+    /// Enables a disabled flag. By default this clears its settings and ends its freeze, so it
+    /// stays off until an operator chooses who gets it. If the server has `restore_on_enable`,
+    /// both stay and the devices they turn on get it again.
     pub async fn enable_flag(&self, name: &str) -> Result<(), Error> {
         self.done(Method::DELETE, &["flags", name, "disable"], None)
+            .await
+    }
+
+    /// Freezes the flag: the devices whose latest flag set has it on keep it, and no other
+    /// device gets it. Answers how many keep it. Freezing a frozen flag changes nothing.
+    pub async fn freeze_flag(&self, name: &str) -> Result<Kept, Error> {
+        self.answer(Method::PUT, &["flags", name, "freeze"], None)
+            .await
+    }
+
+    /// Unfreezes the flag, which its settings then decide again.
+    pub async fn unfreeze_flag(&self, name: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["flags", name, "freeze"], None)
             .await
     }
 
@@ -1604,8 +1646,8 @@ impl Client {
         self.answer(Method::POST, &path, Some(change.body())).await
     }
 
-    /// Lists every flag with its limits, settings, last change and whether it is disabled, and
-    /// no counts.
+    /// Lists every flag with its limits, settings, last change and whether it is disabled or
+    /// frozen, and no counts.
     pub async fn flags(&self) -> Result<Flags, Error> {
         self.answer(Method::GET, &["flags"], None).await
     }
@@ -1616,6 +1658,7 @@ impl Client {
         let state = query.state.map(FlagState::as_str);
         add(&mut parameters, "state", state);
         add(&mut parameters, "disabled", query.disabled);
+        add(&mut parameters, "frozen", query.frozen);
         let owner = query
             .owner
             .map(|owner| format!("{}:{}", owner.kind.as_str(), owner.id));
@@ -1729,6 +1772,7 @@ impl Client {
         let field = query.field.as_ref();
         let field = field.map(|(name, value)| format!("{name}={value}"));
         add(&mut parameters, "field", field);
+        add(&mut parameters, "keeps", query.keeps.as_deref());
         self.list(&["devices"], &parameters).await
     }
 

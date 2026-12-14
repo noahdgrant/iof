@@ -43,9 +43,21 @@ fn hash(text: &str) -> u64 {
 /// Whether the flag is disabled. A server that does not say is an error, not a no: a
 /// schedule must never run on past a flag an operator disabled.
 pub fn disabled(flag: &Value) -> Result<bool, String> {
-    match flag.get("disabled") {
-        Some(disabled) => Ok(!disabled.is_null()),
-        None => Err("the server does not say whether the flag is disabled".to_owned()),
+    is(flag, "disabled")
+}
+
+/// Whether the flag is frozen, as [`disabled`] says it. It is no part of the
+/// [`fingerprint`], so a step whose record was lost is found taken on a flag frozen since.
+pub fn frozen(flag: &Value) -> Result<bool, String> {
+    is(flag, "frozen")
+}
+
+fn is(flag: &Value, what: &str) -> Result<bool, String> {
+    match flag.get(what) {
+        Some(since) => Ok(!since.is_null()),
+        None => Err(format!(
+            "the server does not say whether the flag is {what}"
+        )),
     }
 }
 

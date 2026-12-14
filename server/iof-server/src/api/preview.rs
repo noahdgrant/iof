@@ -10,6 +10,7 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::{Any, Transaction};
 
+use super::freeze::{may_freeze, may_unfreeze};
 use super::lifecycle::{self, Lifecycle};
 use super::moves::{self, Effect, Fleet};
 use super::{
@@ -43,6 +44,8 @@ enum Previewed {
         outcome: Closing,
     },
     Reopen {},
+    Freeze {},
+    Unfreeze {},
     Delete {
         #[serde(default)]
         force: bool,
@@ -67,6 +70,13 @@ enum Reach<'a> {
     Reverted(Option<&'a str>),
 }
 
+/// What a flag becomes by a move whose effect is counted over the fleet.
+enum Becomes {
+    InState(Lifecycle),
+    Frozen(bool),
+    Deleted,
+}
+
 #[derive(Serialize)]
 struct Preview {
     reach: &'static str,
@@ -76,9 +86,12 @@ struct Preview {
     /// How many of them a percentage takes in.
     #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
     taken_in: Option<usize>,
-    /// What closing, reopening or deleting the flag does to them.
+    /// What closing, reopening, deleting, freezing or unfreezing the flag does to them.
     #[serde(skip_serializing_if = "Option::is_none")]
     effect: Option<Effect>,
+    /// For a freeze or its end, how many devices the freeze keeps the flag on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    keeps: Option<u64>,
     /// For a deletion, whether the name stays taken.
     #[serde(skip_serializing_if = "Option::is_none")]
     name_stays_taken: Option<bool>,
@@ -107,8 +120,8 @@ async fn reached(
     change: &Previewed,
 ) -> Result<Preview, Error> {
     let mut share = None;
-    // For a change of the flag's state, the state it ends in, or `None` for a deletion.
-    let mut ends: Option<Option<Lifecycle>> = None;
+    // For a move, what the flag becomes.
+    let mut becomes: Option<Becomes> = None;
     let mut name_stays_taken = None;
     let reach = match change {
         Previewed::Set {
@@ -163,14 +176,24 @@ async fn reached(
                 _ => Lifecycle::Active,
             };
             lifecycle::may_move(transaction, caller, flag, to).await?;
-            ends = Some(Some(to));
+            becomes = Some(Becomes::InState(to));
+            Reach::AllDevices
+        }
+        Previewed::Freeze {} => {
+            may_freeze(transaction, caller, flag).await?;
+            becomes = Some(Becomes::Frozen(true));
+            Reach::AllDevices
+        }
+        Previewed::Unfreeze {} => {
+            may_unfreeze(transaction, caller, flag).await?;
+            becomes = Some(Becomes::Frozen(false));
             Reach::AllDevices
         }
         Previewed::Delete { force } => {
             let declared = lifecycle::may_delete(transaction, caller, flag, *force).await?;
             let was = lifecycle::was_declared(transaction, &caller.project, flag).await?;
             name_stays_taken = Some(was || !declared.is_empty());
-            ends = Some(None);
+            becomes = Some(Becomes::Deleted);
             Reach::AllDevices
         }
     };
@@ -214,24 +237,36 @@ async fn reached(
             (reach, reverted, None)
         }
     };
-    let effect = match ends {
+    let (effect, keeps) = match becomes {
         Some(to) if counts => {
             let project = &caller.project;
             let before = moves::stored(transaction, project, flag).await?;
-            let after = to.map(|to| moves::Flag {
-                state: to.as_str().to_owned(),
-                ..before.clone()
-            });
-            let fleet = Fleet::read(transaction, project, &[(flag, vec![&before])]).await?;
-            Some(fleet.moved(flag, Some(&before), after.as_ref()))
+            let after = match to {
+                Becomes::Deleted => None,
+                Becomes::Frozen(frozen) => Some(moves::Flag {
+                    frozen,
+                    ..before.clone()
+                }),
+                Becomes::InState(state) => Some(moves::Flag {
+                    state: state.as_str().to_owned(),
+                    frozen: false,
+                    ..before.clone()
+                }),
+            };
+            let flags = [&before].into_iter().chain(&after).collect();
+            let fleet = Fleet::read(transaction, project, &[(flag, flags)]).await?;
+            let keeps = matches!(to, Becomes::Frozen(_)).then(|| fleet.keeps(flag));
+            let effect = fleet.moved(flag, Some(&before), after.as_ref());
+            (Some(effect), keeps)
         }
-        _ => None,
+        _ => (None, None),
     };
     Ok(Preview {
         reach,
         devices,
         taken_in,
         effect,
+        keeps,
         name_stays_taken,
     })
 }

@@ -44,7 +44,7 @@ The [guide](../docs/import.md#what-the-file-says) describes each part and holds 
 
 - **What is left out stays.** Every member but `version` and a thing's name is optional. An empty file is valid and changes nothing.
 - **A value that is one thing is replaced whole:** a flag's limits, a group's list of devices and its match or conditions, as the routes for each replace them. Settings and field values are many things, each with a name, and are merged.
-- **Nothing is undone.** `unset` and `"disabled": false` are refused, since the file says what is so and not what to remove. A flag that is disabled and in the file without `disabled` stays disabled, with a warning: an import must never turn on a flag someone turned off in an emergency.
+- **Nothing is undone.** `unset` and `"disabled": false` are refused, since the file says what is so and not what to remove. A flag that is disabled and in the file without `disabled` stays disabled, with a warning: an import must never turn on a flag someone turned off in an emergency. A [frozen](freezing.md) flag stays frozen in the same way.
 - **A typo is refused.** A member the format lacks, a member given twice and a thing named twice are errors.
 - **A lifecycle state is a word** of the list `FlagState` has, so a state the [lifecycle design](lifecycle.md) adds is added there and nowhere else in the format.
 - `version` is 1. A change that an older server would read wrongly raises it.

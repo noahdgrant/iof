@@ -75,6 +75,8 @@ Without the table, registering or changing an endpoint is refused with 409. Endp
 | `flag.retried` | A flag is retried | `flag`, `device`, `retried` |
 | `flag.disabled` | A flag is disabled | `flag` |
 | `flag.enabled` | A disabled flag is enabled | `flag`, `settings_kept`, `settings_cleared` |
+| `flag.frozen` | A flag is [frozen](freezing.md) | `flag` and `devices`, how many keep it |
+| `flag.unfrozen` | A flag is unfrozen | `flag` |
 | `flag.state_set` | A flag is [closed or reopened](lifecycle.md) | `flag`, `state`, `from` and `devices` |
 | `device.flag_confirmed` | A report first shows a flag confirmed | `device`, `flag` |
 | `device.flag_reverted` | A report first shows a revert | `device`, `flag`, `reason`, `revert_number` |

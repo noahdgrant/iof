@@ -131,6 +131,14 @@ def test_a_flag_is_created_and_switched_from_the_list(app, seeded):
     # The focus goes back to the control that makes the change.
     expect(app.page.get_by_role("switch", name="dark-mode on")).to_be_focused()
 
+    app.ask("freeze new", "Freeze new-ui")
+    app.make("Freeze", says="1 device keeps it")
+    app.made("freeze_flag", {"flag": "new-ui", "devices": 1})
+    expect(app.button("Unfreeze new-ui")).to_be_focused()
+    app.ask("unfreeze", "Unfreeze new-ui")
+    app.make("Unfreeze", says="No device is turned on or off.")
+    app.made("unfreeze_flag", {"flag": "new-ui"})
+
     app.ask("disable new", "Disable new-ui")
     expect(app.dialog().get_by_role("button", name="Cancel")).to_be_focused()
     app.make("Disable", says="Reaches 2 devices")
@@ -471,7 +479,8 @@ def test_the_palette_offers_the_changes_of_the_page_shown_and_each_page(app, see
 
     app.find("")
     expect(app.choices("On this page")).to_have_text(
-        ["Close", "Disable", "Edit limits", "Add device", "Add group", "Change the share of all devices"]
+        ["Close", "Freeze", "Disable", "Edit limits", "Add device", "Add group"]
+        + ["Change the share of all devices"]
         + ["Turn on for all devices", "Turn off for all devices", "Add owner", "Edit fields", "Delete"]
     )
     # As in the rail, schedules are left out where their plugin is not on.
@@ -480,9 +489,14 @@ def test_the_palette_offers_the_changes_of_the_page_shown_and_each_page(app, see
     expect(app.choices("Pages").filter(has_text="Rollout schedules")).to_have_count(0)
     app.check("palette")
 
-    # It follows the page: someone else disables the flag.
+    # It follows the page: someone else freezes the flag, and then disables it.
+    look_again = "document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))"
+    app.server.api("PUT", "/v1/flags/new-ui/freeze")
+    app.page.evaluate(look_again)
+    expect(app.choices("On this page").nth(1)).to_have_text("Unfreeze")
+    app.server.api("DELETE", "/v1/flags/new-ui/freeze")
     app.server.api("PUT", "/v1/flags/new-ui/disable")
-    app.page.evaluate("document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))")
+    app.page.evaluate(look_again)
     expect(app.choices("On this page").nth(1)).to_have_text("Enable")
     app.press("Escape")
     expect(app.palette()).to_have_count(0)

@@ -143,6 +143,7 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
         json!({
             "name": "new_ui", "description": "The UI", "created_at": 1,
             "disabled": {"by": "boss", "at": 2},
+            "frozen": null,
             "limits": {"firmware": [], "hardware": ["A"]},
             "settings": {"all_devices": "on", "groups": {}, "devices": {}},
             "owners": [{"kind": "team", "id": 1, "name": "radio"}],

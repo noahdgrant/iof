@@ -54,7 +54,7 @@ A percentage can be raised by hand (IOF-57), which asks an operator to come back
 
 The source is `server/plugins/rollout-schedules`, in the workspace of the plugins that build for WebAssembly, and CI builds it with the others. A release ships the component beside the server: as a release asset, `iof-plugin-rollout-schedules-<version>.wasm` with its checksum, that an install admin downloads and installs. It is installed under the name `rollout-schedules`, which `iof` and the web UI look for, and an install admin installs it, grants it and turns it on like any plugin.
 
-Its grant needs: the projects it works in; a role that may set flags and read devices, such as `operator`; storage; the clock; and the events `flag.setting_set`, `flag.limits_set`, `flag.disabled`, `flag.enabled`, `flag.deleted` and `flag.state_set`. The role is the plugin's own: it limits what a step can do, as a key's role does. The caller's access is checked apart (below).
+Its grant needs: the projects it works in; a role that may set flags and read devices, such as `operator`; storage; the clock; and the events `flag.setting_set`, `flag.limits_set`, `flag.disabled`, `flag.enabled`, `flag.deleted`, `flag.state_set` and `flag.frozen`. The role is the plugin's own: it limits what a step can do, as a key's role does. The caller's access is checked apart (below).
 
 A new or upgraded install runs no schedule, since it has no plugin on (IOF-208).
 
@@ -100,10 +100,10 @@ A refusal of the first step, at the start, refuses the start and leaves no sched
 
 A schedule pauses on any change to its flag that it did not make, by whoever made it: a person, any key, another plugin or the MCP server. Two things catch it, so neither alone is relied on:
 
-- **Events.** The plugin hears of `flag.setting_set`, `flag.limits_set` and `flag.enabled` for its flag and pauses. It is not sent the events it caused (plugins design), so what it hears is someone else's. `flag.disabled`, `flag.deleted` and a `flag.state_set` that closes it stop it.
+- **Events.** The plugin hears of `flag.setting_set`, `flag.limits_set`, `flag.enabled` and `flag.frozen` for its flag and pauses. It is not sent the events it caused (plugins design), so what it hears is someone else's. `flag.disabled`, `flag.deleted` and a `flag.state_set` that closes it stop it.
 - **A fingerprint** of the flag's settings, limits and whether it is disabled, which the plugin stores each time it leaves the flag as it should be, and compares at each look. It catches a change made while the plugin was off or a missed event. It is a change detector and defends against no one. When one schedule starts or steps, every other running schedule of the flag that was in step with the flag before it takes the new fingerprint, so two schedules on one flag never take each other's steps for someone else's; one already out of step stays so and pauses. `list` shows a caller limited to groups only the schedules of those groups, and not the one for all devices.
 
-A pause holds the percentage, not the set of devices: a device that newly falls within it or joins the group still gets the flag. To give it to no other device, an operator [freezes](../requirements/iof.md#freezing-a-flag) it, which pauses the schedule. While a flag is frozen, `start` and `resume` are refused (IOF-272).
+A pause holds the percentage, not the set of devices: a device that newly falls within it or joins the group still gets the flag. To give it to no other device, an operator [freezes](freezing.md) it, which pauses the schedule. While a flag is frozen, `start` and `resume` are refused (IOF-272), and unfreezing it resumes nothing. A flag frozen and unfrozen again while the plugin was off is not noticed: the flag is then as the schedule left it.
 
 Only an explicit resume continues a paused schedule. A resume sets nothing: it takes the flag as it is now, so a rollback stays rolled back, and it waits the step's time again from that moment. A schedule never undoes a rollback, because it never writes anything but its own next step.
 

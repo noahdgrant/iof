@@ -257,6 +257,7 @@ struct Rules {
     /// Whether the flag is disabled, its state and its limits.
     inputs: resolve::Inputs,
     all_devices: Option<String>,
+    frozen: bool,
 }
 
 /// Whether a flag a setting turns on is on for a device.
@@ -383,6 +384,7 @@ impl Count {
             }
         }
 
+        let kept = self.kept(transaction, until).await?;
         let mut reports = self.reports(transaction, until).await?;
         let mut alike = Alike::default();
         // Borrowed apart from what is found, which changes below.
@@ -436,9 +438,16 @@ impl Count {
                         all_devices,
                     )
                 };
-                // One closed as kept is on whatever its settings say.
-                let kept = rules[flag].inputs.closed == Some(Outcome::Kept);
-                let on = open && (kept || matches!(decided(), Some((Setting::On, _))));
+                // One closed as kept is on whatever its settings say, and a frozen one for
+                // the devices it keeps.
+                let on = open
+                    && if rules[flag].inputs.closed == Some(Outcome::Kept) {
+                        true
+                    } else if rules[flag].frozen {
+                        kept[flag].contains(&device.0)
+                    } else {
+                        matches!(decided(), Some((Setting::On, _)))
+                    };
                 found.counts.add(on, reported);
             }
             for (flag, _) in grouped {
@@ -481,19 +490,21 @@ impl Count {
     async fn rules(&self, connection: &mut sqlx::AnyConnection) -> Result<Vec<Rules>, Error> {
         let places = places(&self.flags);
         let mut rules = vec![Rules::default(); self.flags.len()];
-        let stored: Vec<(String, String, Option<String>)> = sqlx::query_as(
-            "SELECT f.name, f.state, k.flag FROM flags f
+        let stored: Vec<(String, String, Option<String>, Option<String>)> = sqlx::query_as(
+            "SELECT f.name, f.state, k.flag, z.flag FROM flags f
              LEFT JOIN disabled_flags k ON k.project = f.project AND k.flag = f.name
+             LEFT JOIN frozen_flags z ON z.project = f.project AND z.flag = f.name
              WHERE f.project = $1 AND f.name IN (SELECT value FROM json_each($2))",
         )
         .bind(&self.project)
         .bind(self.names())
         .fetch_all(&mut *connection)
         .await?;
-        for (name, state, disabled) in stored {
+        for (name, state, disabled, frozen) in stored {
             let Some(place) = places.get(name.as_str()) else {
                 continue;
             };
+            rules[*place].frozen = frozen.is_some();
             let inputs = &mut rules[*place].inputs;
             inputs.closed = resolve::closed(&state);
             inputs.disabled = disabled.is_some();
@@ -564,6 +575,34 @@ impl Count {
             .asked(&sql, &groups, until)
             .fetch_all(connection)
             .await?)
+    }
+
+    /// The devices up to `until` that each flag's freeze keeps it on, in the order of the
+    /// flags.
+    async fn kept(
+        &self,
+        connection: &mut sqlx::AnyConnection,
+        until: Option<&str>,
+    ) -> Result<Vec<HashSet<String>>, Error> {
+        let places = places(&self.flags);
+        let sql = format!(
+            "SELECT y.flag, y.device_id FROM frozen_flags z
+             JOIN frozen_devices y
+                 ON y.project = z.project AND y.flag = z.flag AND y.number = z.number
+             WHERE z.project = $1 AND z.flag IN (SELECT value FROM json_each($2)) AND {}",
+            up_to("y.device_id", until)
+        );
+        let rows: Vec<(String, String)> = self
+            .asked(&sql, &self.flags, until)
+            .fetch_all(connection)
+            .await?;
+        let mut kept = vec![HashSet::new(); self.flags.len()];
+        for (flag, device) in rows {
+            if let Some(place) = places.get(flag.as_str()) {
+                kept[*place].insert(device);
+            }
+        }
+        Ok(kept)
     }
 
     /// What the devices up to `until` last reported of the flags: a text for each device,

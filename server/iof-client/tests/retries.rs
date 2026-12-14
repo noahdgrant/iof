@@ -166,6 +166,7 @@ async fn a_preview_is_retried_after_a_502() {
             devices: None,
             taken_in: None,
             effect: None,
+            keeps: None,
             name_stays_taken: None,
         })
     );

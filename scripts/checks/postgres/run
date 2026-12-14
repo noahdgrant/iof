@@ -47,5 +47,5 @@ fi
 # all again. The workspace's tests that use no database run again too.
 (
   cd server
-  cargo test --workspace --locked
+  cargo test --workspace --locked --no-fail-fast
 )

@@ -18,6 +18,7 @@ The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated devic
 - **On/off flags** for new behaviour, off until you turn them on.
 - **Targeting** of all devices, named groups or single devices, with limits by firmware version and hardware revision. A group lists its devices, or holds those whose custom fields match.
 - **Percentage rollout:** a flag on for a share of all devices or of a group, raised or lowered as you go.
+- **Freezing a flag:** it stays on for the devices that have it and no other gets it, whatever its settings say, until you unfreeze it.
 - **Signed flag sets**, one per device, that the device verifies before it changes anything.
 - **Revert on the device.** A new flag is on trial until the firmware confirms it worked, or until a condition the firmware developer set holds, such as a time running or a number of boots with no crash. A crash, a failure the firmware reports, or too long without server contact turns it off, with no help from the server. The firmware developer sets how long is too long, or "never".
 - **Flag lifecycle:** close a flag once its behaviour is proven or given up, as kept, which leaves it on, or dropped, which leaves it off, for firmware that still asks. Reopen it if that was wrong, report the stale ones, and check a firmware's flags in its CI.

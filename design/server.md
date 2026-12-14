@@ -99,6 +99,7 @@ For one device and one flag, the first matching step decides:
 | 4 | The device's hardware revision isn't in the flag's limits | Off, left out |
 | 5 | IoF knows the device reverted the flag, and no retry exists | Off, left out |
 | 5a | The flag is [closed as kept](lifecycle.md#a-closed-flag) | On (IOF-265) |
+| 5b | The flag is [frozen](freezing.md) | On for a device the freeze keeps, off for any other (IOF-269) |
 | 6 | The device has its own setting | That setting (IOF-9) |
 | 7 | Any group of the device, listed or defined by fields, sets it off | Off. Otherwise any group sets it on: on (IOF-10, IOF-11) |
 | 8 | The all-devices setting | That setting |
@@ -150,6 +151,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `PUT /v1/flags/{name}/settings/groups/{group}` | Same, for a group | IOF-7, IOF-57 |
 | `PUT /v1/flags/{name}/settings/devices/{device}` | `on`, `off` or `unset`, for one device | IOF-8 |
 | `PUT /v1/flags/{name}/disable`, `DELETE` the same | Disable, enable | IOF-34, IOF-70 |
+| `PUT /v1/flags/{name}/freeze`, `DELETE` the same | [Freeze](freezing.md), unfreeze | IOF-269, IOF-271 |
 | `POST /v1/flags/{name}/retries` | Retry on one device, or on all that reverted it | IOF-116, IOF-117 |
 | `POST /v1/flags/{name}/preview` | How many devices a change to the flag reaches, and for a percentage how many are in, without making it: nothing is changed or logged and no decision hook is asked. It refuses what the change would, but for a hook's denial. `iof` asks it with `--dry-run` | IOF-320 |
 | `POST /v1/groups`, `PUT /v1/groups/{group}/devices` | Create a group, set its devices | IOF-6 |
@@ -158,7 +160,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `POST /v1/devices/{id}/report-requests` | Ask for a full report | IOF-126 |
 | `POST /v1/keys`, `DELETE /v1/keys/{id}` | Create or revoke an operator or connector key | IOF-41, IOF-73, IOF-120 |
 | `GET /v1/change-log` | Read the log | IOF-42 |
-| `GET /v1/flags` | Every flag with its description, lifecycle state and since when, whether it is disabled, limits and settings at each level, and its last entry in the change log, refused changes aside, for a caller who may read that. With `counts=true`, also its [state across devices](#a-flags-state-across-devices), and for a percentage how many devices are in. A caller limited to groups sees group settings for its own groups and device settings for the devices it reaches | IOF-1, IOF-59 |
+| `GET /v1/flags` | Every flag with its description, lifecycle state and since when, whether it is disabled, whether it is frozen, limits and settings at each level, and its last entry in the change log, refused changes aside, for a caller who may read that. With `counts=true`, also its [state across devices](#a-flags-state-across-devices), and for a percentage how many devices are in. A caller limited to groups sees group settings for its own groups and device settings for the devices it reaches | IOF-1, IOF-59 |
 | `GET /v1/groups` | Every group and its devices. A caller limited to groups sees only its own | IOF-6, IOF-59 |
 | `GET /v1/people`, `PUT /v1/people/{id}/access` | List the people who have signed in; set a person's role and groups in IoF. Needs `people.manage` | IOF-233, IOF-164 |
 | `GET`, `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}` | List, define and remove custom fields | IOF-225, IOF-237 |
@@ -173,7 +175,7 @@ The web UI ([web UI design](ui.md)) calls these same routes in the server's own 
 
 **Keys:** a key is a random token with a prefix for its kind, shown once. IoF stores only a fingerprint (SHA-256) and the key's name. The first operator key comes from a command run on the server, `iof-server init`, and is an install admin key. A connector key is refused on every route except the check-in call (IOF-120).
 
-**Disabling and enabling a flag:** disabling is an override and doesn't touch the flag's settings. Enabling it removes the override and, by default, also deletes the flag's all-devices, group and device settings, keeping its limits (IOF-71), so an active flag stays off until an operator chooses who gets it. That keeps enabling a flag apart from turning it on. With `restore_on_enable = true`, the settings stay (IOF-72). A [closed flag](lifecycle.md#a-closed-flag) keeps its settings either way.
+**Disabling and enabling a flag:** disabling is an override and doesn't touch the flag's settings. Enabling it removes the override and, by default, also deletes the flag's all-devices, group and device settings, keeping its limits (IOF-71), so an active flag stays off until an operator chooses who gets it. That keeps enabling a flag apart from turning it on. It ends a [freeze](freezing.md#with-the-other-changes) too. With `restore_on_enable = true`, the settings and the freeze stay (IOF-72). A [closed flag](lifecycle.md#a-closed-flag) keeps its settings either way.
 
 ### Lists
 
@@ -190,8 +192,8 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 
 | List | `q` searches | `sort`, the default first | Filters |
 |---|---|---|---|
-| Flags | name, description | `name`, `created_at`, `state` | `state`; `disabled` (`true` or `false`); `owner` (`KIND:ID`, as the flag lists its owners). `counts` (`true` or `false`) narrows nothing: it asks for the counts of the flags on the page |
-| Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `group`, one of its own for a caller limited to groups; `field` (`NAME=VALUE`) |
+| Flags | name, description | `name`, `created_at`, `state` | `state`; `disabled` and `frozen` (`true` or `false`); `owner` (`KIND:ID`, as the flag lists its owners). `counts` (`true` or `false`) narrows nothing: it asks for the counts of the flags on the page |
+| Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `group`, one of its own for a caller limited to groups; `field` (`NAME=VALUE`); `keeps`, a flag whose [freeze](freezing.md) keeps the device |
 | Groups | name | `name`, `created_at` | |
 | People | name, subject | `id`, `name`, `first_sign_in`, `last_sign_in` | |
 | Keys | name | `id`, `name`, `created_at` | `revoked` (`true` or `false`) |
@@ -264,6 +266,7 @@ SQLite tables, created by forward-only migrations:
 | `flags`, `flag_limits` | Names, descriptions, version and hardware limits |
 | `settings` | Flag, scope (all, group, device), scope ID, value |
 | `disabled_flags` | Disabled flags, who and when |
+| `frozen_flags`, `frozen_devices`, `loose_freezes`, `loose_devices` | [Frozen flags](freezing.md), who and when, the devices each is kept on, the freezes whose devices are being written or cleared, and the devices whose firmware changed meanwhile |
 | `deleted_flags` | The names of [deleted flags](lifecycle.md#deleting-for-mistakes-only) that a device had declared, which stay taken |
 | `groups`, `group_devices` | Group names and listed members |
 | `field_definitions`, `device_fields`, `flag_fields`, `group_matches` | Custom fields, their values, and the groups they define |
@@ -280,7 +283,7 @@ SQLite tables, created by forward-only migrations:
 | `api_keys` | Name, kind, fingerprint, created by and when, revoked when, project, whether an install admin key |
 | `change_log`, `install_log` | Time, key name, action, detail; a project's changes, and the install's. An index finds the entries about a flag |
 | `change_log_flags` | The flags each import changed, by its entry in the change log |
-| `meta` | The last set number issued, for every project |
+| `meta` | The last set number issued, for every project, and the one up to which a set not yet stored is decided again |
 
 Each table a project owns has a `project` column that begins its keys.
 
@@ -292,7 +295,7 @@ Only each device's latest reported state is kept, with no report history. Removi
 
 The backup is copied beside the database, with what a `-wal` file beside the backup holds, checked, and renamed over it, so the database is either the old file or the whole backup.
 
-A check-in applies its report and decides its set in one transaction, and stores a newly signed set in a second, which writes only if the device's stored set has a lower number. A crash or a signer failure between the two leaves the report recorded, a set number skipped and the old set stored. Each operator change runs in one transaction. IoF takes a lock on a file next to the database, so a second copy on the same data is refused.
+A check-in applies its report and decides its set in one transaction, and stores a newly signed set in a second, which writes only if the device's stored set has a lower number and no [freeze](freezing.md#freezing-a-large-fleet) began or took effect since it was decided. A set refused for a freeze is decided again. A crash or a signer failure between the two leaves the report recorded, a set number skipped and the old set stored. Each operator change runs in one transaction. IoF takes a lock on a file next to the database, so a second copy on the same data is refused.
 
 SQLite keeps its changes in a write-ahead log, so the database is its file with the `-wal` and `-shm` files beside it, on a disk of the machine itself and not a network file system. The server does not start where SQLite can't keep one. A read beside check-ins first empties a log that has grown long, so reads that follow each other do not let it grow without end.
 

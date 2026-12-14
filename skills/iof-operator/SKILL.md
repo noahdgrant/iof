@@ -1,6 +1,6 @@
 ---
 name: iof-operator
-description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, disable, enable, retry, close, reopen or delete a flag, find stale flags, manage groups, devices, custom fields or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
+description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, disable, enable, freeze, unfreeze, retry, close, reopen or delete a flag, find stale flags, manage groups, devices, custom fields or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
 ---
 
 # Operate IoF with `iof`
@@ -19,7 +19,7 @@ A project may have [decision hooks](../../docs/decision-hooks.md), which can ref
 
 ## Over MCP instead
 
-If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `disableFlag`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState`, `removeDevice`, `enableFlag`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
+If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `disableFlag`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState`, `removeDevice`, `enableFlag`, `unfreezeFlag`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
 
 ```sh
 iof mcp
@@ -61,6 +61,19 @@ iof flag enable dark-mode --yes
 ```
 
 Disabling a flag turns it off on every device, whatever its settings say. Disable first when a flag misbehaves and the person asks to stop it. By default enabling it clears its settings, so it stays off until someone chooses who gets it. If the server is configured to restore settings on enable, they stay and the devices they turn on get the flag again. Ask before enabling a flag, and say both, unless you know which the server does. A flag closed as kept keeps its settings either way and is on again for every device that declares it, so enabling one takes the permission to set a flag for all devices too.
+
+## Freeze and unfreeze
+
+```sh
+iof flag freeze dark-mode
+iof flag unfreeze dark-mode --yes
+iof flag list --frozen
+iof device list --keeps dark-mode
+```
+
+Freezing a flag keeps it on for the devices that have it and gives it to no other, whatever its settings say, later members of a group or a percentage included ([freezing design](../../design/freezing.md)). Use it when a rollout may have a problem and the person wants no new device to get the flag; disable the flag when they want it off everywhere. A device has the flag when the last flag set the server made for it has it on, reported or not. `--dry-run` says how many devices keep it.
+
+A setting changed while a flag is frozen does nothing until it is unfrozen, so say so when asked for one. Disabling a frozen flag turns it off everywhere, enabling it again ends the freeze along with the settings it clears, and closing it ends the freeze. Unfreezing returns the flag to its settings, which can turn it on or off on many devices: run it without `--yes` first, which says how many, and tell the person. A frozen flag's schedule is paused, and unfreezing does not resume it.
 
 ## Lifecycle
 
@@ -153,4 +166,4 @@ It lists every change, oldest first, with who made it and when. Read it to find 
 
 ## Removing things
 
-`iof flag close`, `iof flag reopen`, `iof flag delete`, `iof device remove`, `iof flag enable`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.
+`iof flag close`, `iof flag reopen`, `iof flag delete`, `iof device remove`, `iof flag enable`, `iof flag unfreeze`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.

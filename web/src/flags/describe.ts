@@ -8,16 +8,20 @@ export type Flag = components["schemas"]["FlagDetail"];
 
 type Rollout = { in: number; devices: number } | null | undefined;
 
+/** Who a frozen flag is on for. */
+const KEPT = "Only devices that had it";
+
 const off = (value: string) => value === "off" || value === "0%";
 
 /** The targets whose settings turn the flag on, and those whose settings turn it off.
- * A disabled flag, or one closed as dropped, is on for none, and one closed as kept is on
- * for all, whatever is set. */
-function targets({ state, disabled, settings, rollouts }: Flag) {
+ * A disabled flag, or one closed as dropped, is on for none, one closed as kept is on for
+ * all, and a frozen one for the devices that had it, whatever is set. */
+function targets({ state, disabled, frozen, settings, rollouts }: Flag) {
   const on: string[] = [];
   const except: string[] = [];
   if (disabled || state === "dropped") return { on, except };
   if (state === "kept") return { on: ["All devices"], except };
+  if (frozen) return { on: [KEPT], except };
   /** A target's name, with its percentage and, where the person may count, how many of
    * its devices are in. */
   const add = (name: string, value: string, rollout?: Rollout) => {
@@ -33,18 +37,20 @@ function targets({ state, disabled, settings, rollouts }: Flag) {
   return { on, except };
 }
 
-export type Status = "Disabled" | "On" | "Rolling out" | "Off";
+export type Status = "Disabled" | "Frozen" | "On" | "Rolling out" | "Off";
 
 /** Where the flag stands, in one word. */
 export function status(flag: Flag): Status {
   if (flag.disabled) return "Disabled";
+  if (flag.frozen) return "Frozen";
   if (targets(flag).on.length === 0) return "Off";
   return flag.state === "kept" || flag.settings.all_devices === "on" ? "On" : "Rolling out";
 }
 
 /** Whether what decides a flag on its devices is the same in two reads of it. */
 export function sameRules(one: Flag, other: Flag): boolean {
-  const rules = ({ state, disabled, limits, settings }: Flag) => hashKey([state, Boolean(disabled), limits, settings]);
+  const rules = ({ state, disabled, frozen, limits, settings }: Flag) =>
+    hashKey([state, Boolean(disabled), Boolean(frozen), limits, settings]);
   return rules(one) === rules(other);
 }
 
@@ -55,7 +61,7 @@ export function rolledOut(
   flag: Flag,
   counts: { on_for: number; on_trial: number; not_yet_reported: number; reverted: { devices: number } } | undefined,
 ): boolean {
-  if (!counts || flag.disabled || flag.state !== "active") return false;
+  if (!counts || flag.disabled || flag.frozen || flag.state !== "active") return false;
   const { all_devices: all, groups, devices } = flag.settings;
   const full = (value: string | null) => value === "on" || value === "100%";
   if (!full(all) || ![...Object.values(groups), ...Object.values(devices)].every(full)) return false;
@@ -67,6 +73,7 @@ export function rolledOut(
 export function targeting(flag: Flag): string {
   if (flag.state !== "active") return olderGets(flag.state, Boolean(flag.disabled));
   if (flag.disabled) return "Off everywhere";
+  if (flag.frozen) return KEPT;
   const { all_devices: all, groups, devices } = flag.settings;
   const without = Object.keys(groups).filter((group) => off(groups[group]!));
   const except = without.length ? `, not ${without.join(", ")}` : "";

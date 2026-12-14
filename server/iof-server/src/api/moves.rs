@@ -1,7 +1,7 @@
-//! What closing, reopening or deleting a flag does to the fleet, counted before it is done
-//! (IOF-266). See "Warnings before a move" in `design/lifecycle.md`.
+//! What closing, reopening, deleting, freezing or unfreezing a flag does to the fleet,
+//! counted before it is done (IOF-266). See "Warnings before a move" in `design/lifecycle.md`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use iof_protocol::report::FlagState;
 use serde::Serialize;
@@ -11,6 +11,7 @@ use sqlx::AnyConnection;
 pub(super) use super::export::Flag;
 use super::lifecycle::{self, Declaration, Lifecycle};
 use super::{Error, FirmwareLimit, Limits, StoredLimit, add_limit};
+use crate::freezes;
 use crate::reports::{self, DeviceFlag};
 use crate::resolve::{self, Inputs};
 
@@ -110,11 +111,13 @@ pub(super) struct Fleet {
     groups: HashMap<String, Vec<String>>,
     /// What each device last reported of each flag.
     reported: HashMap<String, HashMap<String, DeviceFlag>>,
+    /// The devices that keep each flag that is frozen before or after the move.
+    kept: HashMap<String, HashSet<String>>,
 }
 
 impl Fleet {
     /// Reads what [`Fleet::moved`] needs for each of `flags`, each with the flag as it is
-    /// before or after the move when that is active, so its settings count.
+    /// before and after the move.
     pub(super) async fn read(
         connection: &mut AnyConnection,
         project: &str,
@@ -122,6 +125,7 @@ impl Fleet {
     ) -> Result<Self, Error> {
         let mut set: BTreeSet<&str> = BTreeSet::new();
         let mut reported = HashMap::new();
+        let mut kept = HashMap::new();
         for (name, settings) in flags {
             for flag in settings {
                 let groups = flag.settings.keys().filter(|(scope, _)| scope == "group");
@@ -129,6 +133,10 @@ impl Fleet {
             }
             let of_flag = reports::flag_on_devices(connection, project, name).await?;
             reported.insert((*name).to_owned(), of_flag);
+            if settings.iter().any(|flag| flag.frozen) {
+                let devices = freezes::kept(connection, project, name).await?;
+                kept.insert((*name).to_owned(), devices);
+            }
         }
         let mut groups: HashMap<String, Vec<String>> = HashMap::new();
         if !set.is_empty() {
@@ -148,7 +156,15 @@ impl Fleet {
             devices: lifecycle::declarations(connection, project).await?,
             groups,
             reported,
+            kept,
         })
+    }
+
+    /// How many devices keep the flag `name`, when it is frozen before or after the move.
+    pub(super) fn keeps(&self, name: &str) -> u64 {
+        self.kept
+            .get(name)
+            .map_or(0, |devices| devices.len() as u64)
     }
 
     /// What changing the flag `name` from `before` to `after` does. `None` is no flag.
@@ -163,7 +179,7 @@ impl Fleet {
             let on = |rules: &Option<Rules>| {
                 rules
                     .as_ref()
-                    .is_some_and(|rules| rules.on(name, device, declared, reported, &self.groups))
+                    .is_some_and(|rules| rules.on(name, device, declared, reported, self))
             };
             let (was, is) = (on(&before), on(&after));
             effect.turns_on += u64::from(is && !was);
@@ -217,7 +233,7 @@ impl<'a> Rules<'a> {
         device: &Declaration,
         declared: bool,
         reported: Option<&DeviceFlag>,
-        groups: &HashMap<String, Vec<String>>,
+        fleet: &Fleet,
     ) -> bool {
         if !declared {
             return false;
@@ -226,13 +242,19 @@ impl<'a> Rules<'a> {
             let value = self.flag.settings.get(&(scope.to_owned(), id.to_owned()))?;
             Some(resolve::setting_for(value, name, &device.id))
         };
+        let keeps = || {
+            let kept = fleet.kept.get(name);
+            kept.is_some_and(|kept| kept.contains(&device.id))
+        };
         let inputs = Inputs {
             declared,
+            frozen: self.flag.frozen.then(keeps),
             hardware_revision: device.hardware_revision.clone(),
             firmware_version: device.firmware_version.clone(),
             reverted_without_retry: reported.is_some_and(|flag| flag.reverted_without_retry),
             device_setting: setting("device", &device.id),
-            group_settings: groups
+            group_settings: fleet
+                .groups
                 .get(&device.id)
                 .into_iter()
                 .flatten()
@@ -264,6 +286,7 @@ pub(super) async fn stored(
             .fetch_optional(&mut *connection)
             .await?;
     flag.disabled = disabled.is_some();
+    flag.frozen = freezes::current(connection, project, name).await?.is_some();
     let limits: Vec<StoredLimit> = sqlx::query_as(
         "SELECT flag, kind, value, range_min, range_max FROM flag_limits
          WHERE project = $1 AND flag = $2 ORDER BY id",

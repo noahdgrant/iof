@@ -83,13 +83,14 @@ def test_the_rules_stand_in_the_order_the_server_resolves_them(app, seeded):
             "Unsupported devices",
             "Devices that reverted it stay off",
             "Closed as kept",
+            "Frozen",
             "Individual devices",
             "Device groups",
             "All devices",
             "Otherwise off",
         ]
     )
-    for unused in ["Closed as dropped", "Disabled", "Unsupported devices", "Closed as kept", "Individual devices", "All devices"]:
+    for unused in ["Closed as dropped", "Disabled", "Unsupported devices", "Closed as kept", "Frozen", "Individual devices", "All devices"]:
         expect(app.rule(unused)).to_contain_text("Not in use")
     expect(app.rule("Device groups")).not_to_contain_text("Not in use")
     expect(app.rule("Device groups")).to_contain_text("1 device checked in")

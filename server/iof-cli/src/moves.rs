@@ -1,4 +1,4 @@
-//! What closing, reopening or deleting a flag does to devices, told before it is done
+//! What closing, reopening, unfreezing or deleting a flag does to devices, told before it is done
 //! (IOF-266).
 
 use iof_client::{Client, FlagChange, FlagDetail, FlagEffect, FlagState, Preview};
@@ -39,7 +39,9 @@ fn told(flag: &FlagDetail, change: &FlagChange<'_>, preview: &Preview) -> Vec<St
         FlagChange::State(state) => Some(*state),
         _ => None,
     };
+    let unfreezes = matches!(change, FlagChange::Unfreeze);
     let mut lines = vec![match to {
+        _ if unfreezes => format!("unfreezes flag \"{name}\""),
         Some(FlagState::Kept) => format!("closes flag \"{name}\" as kept"),
         Some(FlagState::Dropped) => format!("closes flag \"{name}\" as dropped"),
         Some(FlagState::Active) => format!("reopens flag \"{name}\""),
@@ -59,9 +61,14 @@ fn told(flag: &FlagDetail, change: &FlagChange<'_>, preview: &Preview) -> Vec<St
                 .to_owned(),
         ),
         Some(FlagState::Active) => lines.push(format!("it returns to {}", settings(flag))),
+        _ if unfreezes => lines.push(format!("it returns to {}", settings(flag))),
         _ => {}
     }
-    if flag.disabled.is_some() && matches!(to, Some(FlagState::Kept | FlagState::Active)) {
+    if flag.frozen.is_some() && matches!(to, Some(FlagState::Kept | FlagState::Dropped)) {
+        lines.push("it is frozen, and this ends the freeze".to_owned());
+    }
+    let turns_on = unfreezes || matches!(to, Some(FlagState::Kept | FlagState::Active));
+    if flag.disabled.is_some() && turns_on {
         lines.push("it is disabled, so it stays off until it is enabled".to_owned());
     }
     match preview.name_stays_taken {
@@ -112,7 +119,7 @@ fn counted(effect: &FlagEffect) -> Vec<String> {
     lines
 }
 
-/// The settings a reopened flag works by.
+/// The settings a reopened or unfrozen flag works by.
 fn settings(flag: &FlagDetail) -> String {
     let settings = &flag.settings;
     let all = settings.all_devices.as_deref().unwrap_or("not set");

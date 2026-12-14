@@ -174,6 +174,7 @@ iof plugin install iof-plugin-rollout-schedules.wasm
 iof plugin grant rollout-schedules --in-project default --role operator \
     --event flag.setting_set --event flag.limits_set --event flag.disabled \
     --event flag.enabled --event flag.deleted --event flag.state_set \
+    --event flag.frozen \
     --storage-bytes <bytes> --clock
 iof plugin enable rollout-schedules
 ```

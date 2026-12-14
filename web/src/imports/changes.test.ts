@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
 
-import { disabledIn, inWords, sections, takesAway, unchanged, type Imported } from "./changes.ts";
+import { heldIn, inWords, sections, takesAway, unchanged, type Imported } from "./changes.ts";
 
 /** The sections of a preview, each as its count and title over its rows in words. */
 function said(changes: object[], warnings: object[] = [], file: object = {}) {
   const preview = { changes: changes.map((change, at) => ({ line: at + 2, ...change })), warnings } as unknown as Imported;
-  const shown = sections(preview, disabledIn(JSON.stringify({ version: 1, ...file })));
+  const shown = sections(preview, heldIn(JSON.stringify({ version: 1, ...file })));
   return Object.fromEntries(shown.map(({ number, title, rows }) => [`${number} ${title}`, rows.map(({ name, says }) => [name, ...says.map(inWords)])]));
 }
+
+const NONE = { disabled: new Set<string>(), frozen: new Set<string>() };
 
 const set = (flag: string, scope: string, from: string, value: string, target = {}) => ({ action: "set_setting", flag, scope, from, value, ...target });
 
@@ -68,6 +70,21 @@ describe("a flag that is off whatever is set", () => {
     });
   });
 
+  it("turns nothing on: frozen by the file", () => {
+    expect(said([on, { action: "freeze_flag", flag: "a" }], [], { flags: [{ name: "a", frozen: true }] })).toEqual({
+      "1 flag changes which devices get it": [["a", "Frozen: the devices that have it keep it, and no other gets it"]],
+      "1 flag changes in other ways": [["a", "Unused while frozen: on for all devices"]],
+    });
+  });
+
+  it("turns nothing on: frozen before, as the server warns", () => {
+    const warning = { line: 4, flag: "a", message: 'the flag "a" is frozen and stays frozen: an import unfreezes no flag' };
+    expect(said([on], [warning])).toEqual({
+      "1 flag stays frozen": [["a"]],
+      "1 flag changes in other ways": [["a", "Unused while frozen: on for all devices"]],
+    });
+  });
+
   it("turns nothing on: closed by the file", () => {
     const state = { action: "set_state", flag: "a", state: "dropped", from: "active" };
     expect(said([on, state])).toEqual({
@@ -113,7 +130,7 @@ describe("a flag closed or reopened", () => {
 
   it("names the firmware that declares it", () => {
     const changes = [{ line: 4, ...move("active", "dropped") }];
-    const [off] = sections({ changes, warnings: [warning({ turns_off: 1 })] } as unknown as Imported, new Set());
+    const [off] = sections({ changes, warnings: [warning({ turns_off: 1 })] } as unknown as Imported, NONE);
     expect(off!.rows[0]!.versions).toEqual([{ firmware_version: "1.4.0", devices: 5 }]);
   });
 });
@@ -161,7 +178,7 @@ it("says what a group gains, loses and was", () => {
 it("keeps the name of every device a group loses", () => {
   const removed = ["a", "b", "c", "d", "e"];
   const changes = [{ line: 1, action: "set_group_devices", group: "lab", added: [], removed }];
-  const [says] = sections({ changes, warnings: [] } as unknown as Imported, new Set())[0]!.rows[0]!.says;
+  const [says] = sections({ changes, warnings: [] } as unknown as Imported, NONE)[0]!.rows[0]!.says;
   expect(inWords(says!)).toBe("Removes 5 devices: a, b, c and 2 more");
   expect(says).toMatchObject({ names: removed });
 });
@@ -175,7 +192,7 @@ it("counts a fleet's field values", () => {
 });
 
 it("takes something away where a flag can turn off", () => {
-  const shown = (change: object) => sections({ changes: [{ line: 1, ...change }], warnings: [] } as unknown as Imported, new Set());
+  const shown = (change: object) => sections({ changes: [{ line: 1, ...change }], warnings: [] } as unknown as Imported, NONE);
   expect(takesAway(shown(set("a", "all", "on", "off")))).toBe(true);
   expect(takesAway(shown({ action: "set_group_devices", group: "g", added: [], removed: ["d"] }))).toBe(true);
   // It can take the device out of a group a flag is on for.
@@ -186,7 +203,7 @@ it("takes something away where a flag can turn off", () => {
 
 it("says each section in short", () => {
   const changes = [set("a", "all", "on", "off"), set("b", "all", "off", "on"), set("c", "all", "off", "on"), { action: "create_field", on: "flag", name: "ticket" }];
-  expect(sections({ changes, warnings: [] } as unknown as Imported, new Set()).map(({ brief }) => brief)).toEqual(["1 turns off", "2 turn on", "1 new field"]);
+  expect(sections({ changes, warnings: [] } as unknown as Imported, NONE).map(({ brief }) => brief)).toEqual(["1 turns off", "2 turn on", "1 new field"]);
 });
 
 it("says what is so already", () => {

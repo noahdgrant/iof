@@ -15,10 +15,11 @@ use iof_client::{
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
     FlagQuery, FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, ImportChange,
-    ImportCounts, ImportSummary, Imported, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits,
-    Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook,
-    Preview, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles, Rollout, Rollouts,
-    Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
+    ImportCounts, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits,
+    ListedLimits, Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant,
+    PluginHook, Preview, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles,
+    Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
+    Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -578,6 +579,40 @@ async fn disable_and_enable() {
 }
 
 #[tokio::test]
+async fn freeze_and_unfreeze() {
+    let server = Server::start().await;
+    let client = &server.client;
+    client.create_flag("dark-mode", "").await.unwrap();
+    let preview = client.preview_flag("dark-mode", &FlagChange::Freeze).await;
+    assert_eq!(preview.unwrap().keeps, Some(0));
+
+    let kept = client.freeze_flag("dark-mode").await;
+    assert_eq!(kept, Ok(Kept { devices: 0 }));
+    assert_eq!(
+        server.last().await,
+        log("freeze_flag", json!({"flag": "dark-mode", "devices": 0}))
+    );
+    let frozen = client.flag("dark-mode").await.unwrap().frozen.unwrap();
+    assert_eq!(frozen.by, "alice");
+    let keeps = DeviceQuery {
+        keeps: Some("dark-mode".to_owned()),
+        ..DeviceQuery::default()
+    };
+    let devices = client.find_devices(&keeps).await.unwrap();
+    assert_eq!(devices.list.devices, []);
+
+    let preview = client.preview_flag("dark-mode", &FlagChange::Unfreeze);
+    assert_eq!(preview.await.unwrap().keeps, Some(0));
+    assert_eq!(client.unfreeze_flag("dark-mode").await, Ok(()));
+    assert_eq!(
+        server.last().await,
+        log("unfreeze_flag", json!({"flag": "dark-mode"}))
+    );
+    let again = client.unfreeze_flag("dark-mode").await;
+    assert!(matches!(again, Err(Error::Conflict(_))), "{again:?}");
+}
+
+#[tokio::test]
 async fn retry_flag_on_every_device_or_one() {
     let server = Server::start().await;
     server.client.create_flag("dark-mode", "").await.unwrap();
@@ -684,6 +719,7 @@ async fn preview_each_change_to_a_flag() {
             devices: Some(devices),
             taken_in,
             effect: None,
+            keeps: None,
             name_stays_taken: None,
         })
     };
@@ -702,6 +738,7 @@ async fn preview_each_change_to_a_flag() {
                 declaring: 0,
                 versions: vec![],
             }),
+            keeps: None,
             name_stays_taken,
         })
     };
@@ -1186,6 +1223,7 @@ async fn flags_and_groups_list_what_the_server_holds() {
                 state: FlagState::Active,
                 state_since: NOW,
                 disabled: None,
+                frozen: None,
                 limits: ListedLimits {
                     firmware: vec![],
                     hardware: vec![],
@@ -2108,6 +2146,7 @@ async fn find_flags_sends_its_page_and_filters() {
         page: first("ui", "-name"),
         state: Some(FlagState::Active),
         disabled: Some(false),
+        frozen: Some(false),
         owner: Some(Party {
             kind: PartyKind::Key,
             id: 1,
@@ -2179,6 +2218,7 @@ async fn find_devices_sends_its_page_and_filters() {
         hardware: Some("C".to_owned()),
         group: Some("lab".to_owned()),
         field: Some(("site".to_owned(), "north".to_owned())),
+        keeps: None,
     };
 
     let page = client.find_devices(&query).await.unwrap();

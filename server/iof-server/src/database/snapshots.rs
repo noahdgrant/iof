@@ -110,7 +110,7 @@ async fn start_log_over(connection: &mut AnyConnection) -> Result<(), sqlx::Erro
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
@@ -121,7 +121,7 @@ mod tests {
     const PATIENCE: Duration = Duration::from_secs(60);
 
     /// The pool requests take in turn, on a migrated database, and the snapshots of it.
-    async fn opened() -> (tempfile::TempDir, AnyPool, Snapshots) {
+    pub(crate) async fn opened() -> (tempfile::TempDir, AnyPool, Snapshots) {
         let dir = tempfile::tempdir().unwrap();
         let location = match std::env::var("IOF_TEST_POSTGRES") {
             Err(_) => Location::Sqlite(dir.path().join("iof.db")),
