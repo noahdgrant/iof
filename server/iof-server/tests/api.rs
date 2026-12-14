@@ -7,6 +7,7 @@ use iof_server_test_support::database as test_database;
 mod schema;
 use schema::misfits;
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
@@ -1373,7 +1374,7 @@ async fn each_change_is_logged_with_who_and_when() {
             Method::DELETE,
             "/v1/keys/3",
             None,
-            json!({"action": "revoke_key", "detail": {"id": 3}}),
+            json!({"action": "revoke_key", "detail": {"id": 3, "name": "gateway"}}),
         ),
     ];
     for (step, (who, method, path, body, mut expected)) in steps.into_iter().enumerate() {
@@ -1573,6 +1574,54 @@ async fn the_document_is_served_to_an_operator() {
 
     assert_eq!(served, serde_json::from_str::<Value>(api::OPENAPI).unwrap());
     assert_eq!(served["openapi"], "3.1.0");
+}
+
+/// The web UI has words for each action the document names, so it must name every one the
+/// source logs.
+#[test]
+fn the_openapi_document_names_every_action_the_change_logs_hold() {
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+    let named: BTreeSet<&str> =
+        document["components"]["schemas"]["LogEntry"]["properties"]["action"]["enum"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|action| action.as_str().unwrap())
+            .collect();
+    let mut found = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let mut files = Vec::new();
+    while let Some(path) = found.pop() {
+        if path.is_dir() {
+            let held = std::fs::read_dir(path).unwrap();
+            found.extend(held.map(|entry| entry.unwrap().path()));
+        } else if path.extension().is_some_and(|kind| kind == "rs") {
+            files.push(path);
+        }
+    }
+    let mut logged = BTreeSet::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        // The first text a call that logs is given, the entries `log_hooks` makes, and the
+        // import's, which has a name of its own.
+        for call in [".log(", "log_install(", "(project, ", "LOGGED: &str = "] {
+            for given in text.split(call).skip(1) {
+                let mut quoted = given.split(';').next().unwrap().split('"');
+                let before = quoted.next().unwrap_or_default();
+                let action = quoted.next().unwrap_or_default();
+                // A closure's body is no argument, and a detail's member has a colon after it.
+                let is_argument = !before.contains('{')
+                    && quoted
+                        .next()
+                        .is_some_and(|after| after.is_empty() || after.starts_with(','));
+                if is_argument && action.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
+                    logged.insert(action.to_owned());
+                }
+            }
+        }
+    }
+
+    let logged: BTreeSet<&str> = logged.iter().map(String::as_str).collect();
+    assert_eq!(logged, named);
 }
 
 // Roles and group scope: IOF-233, IOF-120, IOF-158 to IOF-162. See "Each route" in
@@ -2749,7 +2798,7 @@ async fn a_change_of_access_is_logged() {
             "by_kind": "key",
             "by_id": 1,
             "action": "set_key_access",
-            "detail": {"id": target, "role": "operator", "groups": ["beta", "lab"], "own_flags": false},
+            "detail": {"id": target, "name": "target", "role": "operator", "groups": ["beta", "lab"], "own_flags": false},
         })
     );
 }
@@ -2948,7 +2997,7 @@ async fn an_admin_sets_a_persons_access_in_iof_and_it_is_logged() {
     assert_eq!(logged["action"], "set_person_access");
     assert_eq!(
         logged["detail"],
-        json!({"id": 1, "role": "operator", "groups": null, "own_flags": false})
+        json!({"id": 1, "name": "Pat", "role": "operator", "groups": null, "own_flags": false})
     );
 }
 
@@ -3186,7 +3235,7 @@ async fn a_missing_flag_is_not_found_and_neither_is_its_status() {
 /// Whatever holds the database's turn, such as a check-in, and these reads do not wait for
 /// each other.
 #[tokio::test]
-async fn a_status_and_a_preview_take_no_turn_of_the_database() {
+async fn reads_of_the_whole_fleet_take_no_turn_of_the_database() {
     let api = Api::new().await;
     api.create_flag("new-radio").await;
     api.set("/v1/flags/new-radio/settings/all", "on").await;
@@ -3209,11 +3258,16 @@ async fn a_status_and_a_preview_take_no_turn_of_the_database() {
     let (code, counts) = read(Method::GET, "/v1/flags/new-radio/status", None).await;
     let kill = Some(json!({"change": "kill"}));
     let (previewed, preview) = read(Method::POST, "/v1/flags/new-radio/preview", kill).await;
+    let (reported, stale) = read(Method::GET, "/v1/stale-flags?on_at_most=0", None).await;
     turn.commit().await.unwrap();
 
     assert_eq!((code, &counts["on_for"]), (StatusCode::OK, &json!(1)));
     assert_eq!(
         (previewed, &preview["devices"]),
+        (StatusCode::OK, &json!(1))
+    );
+    assert_eq!(
+        (reported, &stale["flags"][0]["declaring"]),
         (StatusCode::OK, &json!(1))
     );
     // A change that has been answered is counted.
@@ -4328,7 +4382,7 @@ async fn an_owner_that_does_not_fit_is_refused_and_a_revoked_one_stays_listed() 
         (&logged["action"], &logged["detail"]),
         (
             &json!("add_owner"),
-            &json!({"flag": "new-radio", "kind": "key", "id": gone})
+            &json!({"flag": "new-radio", "kind": "key", "id": gone, "name": "gone"})
         )
     );
     api.expect(
@@ -4440,7 +4494,9 @@ async fn teams_are_made_renamed_and_given_members_and_logged() {
     )
     .await;
 
-    assert_eq!(api.last_logged().await["action"], "set_team_members");
+    let logged = api.last_logged().await;
+    assert_eq!(logged["action"], "set_team_members");
+    assert_eq!(logged["detail"]["name"], "modem");
     let listed = api
         .expect(Method::GET, "/v1/teams", None, StatusCode::OK)
         .await;

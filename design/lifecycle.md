@@ -107,7 +107,7 @@ The `flags` table records whether any device has ever declared the flag. The nam
 
 ### Stale report
 
-`GET /v1/stale-flags` needs `devices.read` and answers every flag with its state, the days in it, how many devices the caller reaches, how many declare the flag, how many of those report it on trial or confirmed, and the declaring devices by firmware version.
+`GET /v1/stale-flags` needs `devices.read` and answers every flag with its state, the days in it, how many devices the caller reaches, how many declare the flag, how many of those report it on trial or confirmed, and the declaring devices by firmware version. It reads every device, [beside check-ins](server.md#reads-beside-check-ins), which do not wait for it.
 
 The caller says what is stale in the query, and nothing is stored, so there is no default:
 

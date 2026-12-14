@@ -253,12 +253,12 @@ def test_freezing_is_drawn_but_cannot_be_done_yet(app, seeded):
 def test_a_flags_page_leads_to_the_groups_and_devices_it_names(app, seeded):
     app.server.api("PUT", "/v1/flags/fast-boot/settings/devices/sensor-2", {"value": "on"})
     app.sign_in()
-    main = app.page.get_by_role("main")
+    rules = app.page.get_by_role("list", name="Targeting rules", exact=True)
 
     app.page.get_by_role("link", name="new-ui", exact=True).click()
     app.heading("new-ui")
     app.settle()
-    main.get_by_role("link", name="lab", exact=True).click()
+    rules.get_by_role("link", name="lab", exact=True).click()
     app.heading("lab")
     app.settle()
 
@@ -266,7 +266,7 @@ def test_a_flags_page_leads_to_the_groups_and_devices_it_names(app, seeded):
     for device in ["sensor-2", "sensor-1"]:
         app.open("flags/fast-boot")
         app.heading("fast-boot")
-        main.get_by_role("link", name=device, exact=True).click()
+        rules.get_by_role("link", name=device, exact=True).click()
         app.heading(device)
         app.settle()
 

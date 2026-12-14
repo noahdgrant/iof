@@ -5,6 +5,8 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { answered, operator } from "../api/client.ts";
+import { Said } from "../change-log/Said.tsx";
+import { MADE } from "../change-log/words.ts";
 import { Ago } from "../components/ago.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
@@ -13,7 +15,6 @@ import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
-import { didToInstall, MADE } from "./history.ts";
 
 /** The changes shown at first, and at each press for more. */
 const CHANGES = 20;
@@ -90,12 +91,6 @@ function InstallLog() {
     queryFn: () => answered(operator(undefined).GET("/v1/install/change-log")),
   });
   const entries = [...(data?.entries ?? [])].reverse();
-  const people = useQuery({
-    queryKey: ["people", "all"],
-    enabled: entries.some((entry) => (entry.action as string) === "set_install_admin"),
-    queryFn: () => answered(operator(undefined).GET("/v1/people")),
-  });
-  const person = (id: number) => people.data?.people.find((each) => each.id === id)?.name;
   if (!data) return error ? <p role="alert">{error.message}</p> : <p>Loading…</p>;
   return (
     <>
@@ -106,7 +101,7 @@ function InstallLog() {
             <li key={entry.id} className="flex items-baseline gap-2.5 border-b border-line px-3 py-2 last:border-b-0">
               <details className="mr-auto min-w-0">
                 <summary className="cursor-pointer break-words">
-                  <b className="font-semibold">{entry.by}</b> {didToInstall(entry, person)}
+                  <b className="font-semibold">{entry.by}</b> <Said entry={entry} project={undefined} />
                 </summary>
                 <p className="mt-1 text-xs text-ink-muted">{MADE[entry.by_kind]}</p>
                 <pre className="mt-1 font-mono text-xs break-all whitespace-pre-wrap text-ink-muted">{JSON.stringify(entry.detail, null, 2)}</pre>

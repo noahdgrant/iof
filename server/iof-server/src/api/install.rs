@@ -14,6 +14,7 @@ use serde_json::json;
 use super::{Answer, Api, Body, Error, LogRow, allowed, entries, no_content, person_error};
 use crate::keys::{Caller, Holder};
 use crate::projects::{self, Project};
+use crate::teams::{self, Party};
 use crate::{people, roles};
 
 pub(super) fn routes() -> Router<Api> {
@@ -105,7 +106,14 @@ async fn set_install_admin(
     people::set_install_admin(&mut transaction, id, asked.install_admin)
         .await
         .map_err(person_error)?;
-    let detail = json!({"id": id, "install_admin": asked.install_admin});
+    let person = Party {
+        kind: teams::Kind::Person,
+        id,
+    };
+    let name = teams::name(&mut transaction, person)
+        .await
+        .map_err(|error| Error::Internal(error.to_string()))?;
+    let detail = json!({"id": id, "name": name, "install_admin": asked.install_admin});
     api.log_install(&mut transaction, &caller, "set_install_admin", detail)
         .await?;
     transaction.commit().await?;

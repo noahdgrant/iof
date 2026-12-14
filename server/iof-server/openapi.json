@@ -7648,6 +7648,9 @@
               "kill",
               "lift_kill",
               "retry",
+              "set_state",
+              "deny_change",
+              "hook_unanswered",
               "create_group",
               "set_group_devices",
               "remove_device",
@@ -7668,6 +7671,9 @@
               "create_webhook",
               "set_webhook",
               "delete_webhook",
+              "create_decision_hook",
+              "set_decision_hook",
+              "delete_decision_hook",
               "create_field",
               "delete_field",
               "set_device_fields",
@@ -7676,11 +7682,25 @@
               "import",
               "add_plugin_hook",
               "remove_plugin_hook",
-              "plugin_action"
+              "plugin_action",
+              "create_project",
+              "set_install_admin",
+              "install_plugin",
+              "update_plugin",
+              "remove_plugin",
+              "set_plugin_enabled",
+              "set_plugin_grant",
+              "set_plugin_limits",
+              "set_plugin_settings",
+              "set_plugin_maximum",
+              "set_require_plugin_signatures",
+              "add_publisher",
+              "remove_publisher"
             ]
           },
           "detail": {
-            "type": "object"
+            "type": "object",
+            "description": "What was changed, and to what. A key, person, team or owner is given by its ID, with the name it had then"
           }
         }
       },

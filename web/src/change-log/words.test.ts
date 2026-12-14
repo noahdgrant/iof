@@ -1,0 +1,106 @@
+import { expect, it } from "vitest";
+
+import { ACTIONS, said, sections, type Action, type Entry } from "./words.ts";
+
+/** The words as the change log shows them. */
+const words = (action: string, detail: Record<string, unknown> = {}) =>
+  said({ action: action as Action, detail: detail as Entry["detail"] })
+    .map((part) => (typeof part === "string" ? part : `${part.noun ? `the ${part.kind} ` : ""}${part.name}`))
+    .join("");
+
+it("says what was done to a flag, and for whom", () => {
+  const flag = "new-ui";
+  expect(words("create_flag", { name: flag })).toBe("created the flag new-ui");
+  expect(words("set_setting", { flag, scope: "all", value: "on" })).toBe("turned new-ui on for all devices");
+  expect(words("set_setting", { flag, scope: "group", group: "lab", value: "25%" })).toBe("set new-ui to 25% of the group lab");
+  expect(words("set_setting", { flag, scope: "device", device: "s-1", value: "unset" })).toBe(
+    "cleared the setting of new-ui for the device s-1",
+  );
+  expect(words("lift_kill", { flag, settings_cleared: 2 })).toBe("enabled new-ui, which cleared its settings");
+  expect(words("retry", { flag, device: null, retried: 1 })).toBe("retried new-ui on 1 device");
+  expect(words("set_state", { flag, state: "retired", from: "active" })).toBe("closed new-ui as dropped");
+  expect(words("set_state", { flag, state: "active", from: "made_default" })).toBe("reopened new-ui");
+  expect(words("set_flag_fields", { flag, fields: { area: "power" } })).toBe("set the fields of new-ui to area = power");
+  expect(words("set_flag_fields", { flag, fields: {} })).toBe("cleared the fields of new-ui");
+});
+
+it("names who denied a change and why", () => {
+  const hooks = [{ id: 1, url: "https://gate.example", reason: "not on a Friday" }];
+  expect(words("deny_change", { flag: "new-ui", hooks })).toBe(
+    "was denied a change to new-ui by the decision hook at https://gate.example: not on a Friday",
+  );
+  expect(words("hook_unanswered", { flag: "new-ui", hooks: [{ plugin: "freeze" }] })).toBe(
+    "changed new-ui with no answer from the plugin freeze",
+  );
+});
+
+it("says what a group holds", () => {
+  expect(words("set_group_devices", { group: "lab", devices: ["a", "b"] })).toBe("set the group lab to 2 devices");
+  expect(words("set_group_match", { group: "north", match: { site: "oslo" } })).toBe(
+    "set the group north to the devices whose site is oslo",
+  );
+  const conditions = [
+    { field: "site", op: "equals", value: "oslo" },
+    { field: "modem", op: "at_least", value: "2.0.0" },
+  ];
+  expect(words("set_group_match", { group: "north", conditions, any: true })).toBe(
+    "set the group north to the devices whose site is oslo or modem is at least 2.0.0",
+  );
+  expect(words("set_group_match", { group: "north", conditions: [] })).toBe("removed the conditions of the group north");
+});
+
+it("says who was given what access, by name", () => {
+  expect(words("create_key", { id: 3, name: "ci", kind: "operator", role: "operator", groups: ["lab", "beta"], own_flags: true })).toBe(
+    "created the key ci with the role operator, limited to lab, beta, on its own flags only",
+  );
+  expect(words("set_person_access", { id: 1, name: "Ada", role: null, groups: null, own_flags: false })).toBe("gave Ada no role");
+  expect(words("add_owner", { flag: "new-ui", kind: "team", id: 2, name: "Modem" })).toBe("made the team Modem an owner of new-ui");
+  // An entry from before the log kept names.
+  expect(words("revoke_key", { id: 3 })).toBe("revoked the key 3");
+});
+
+it("says what was done to a schedule, and by name what another plugin did", () => {
+  const schedule = { plugin: "rollout-schedules", flag: "new-ui" };
+  expect(words("plugin_action", { ...schedule, action: "start", group: null })).toBe("started the rollout schedule of new-ui for all devices");
+  expect(words("plugin_action", { ...schedule, action: "stop", group: "lab" })).toBe("stopped the rollout schedule of new-ui for the group lab");
+  expect(words("plugin_action", { plugin: "canary", action: "probe", flag: "new-ui" })).toBe("used probe of the plugin canary on new-ui");
+});
+
+it("has words for every action, whatever its detail lacks, and for one it does not know", () => {
+  for (const action of Object.keys(ACTIONS)) expect(words(action), action).not.toMatch(/undefined|null|\[object|_/);
+  expect(words("freeze_flag")).toBe("freeze flag");
+});
+
+it("offers each of the project's actions once, and none of the install's", () => {
+  const offered = sections().flatMap(({ actions }) => actions.map(({ action }) => action));
+  expect(new Set(offered).size).toBe(offered.length);
+  expect(offered).toContain("set_state");
+  expect(offered).not.toContain("create_project");
+});
+
+it("does not say a retry was made where none was", () => {
+  expect(words("retry", { flag: "new-ui", device: "sensor-1", retried: 1 })).toBe("retried new-ui on sensor-1");
+  expect(words("retry", { flag: "new-ui", device: "sensor-1", retried: 0 })).toBe("asked to retry new-ui on sensor-1, which needed no retry");
+  expect(words("retry", { flag: "new-ui", device: null, retried: 12 })).toBe("retried new-ui on 12 devices");
+  expect(words("retry", { flag: "new-ui", device: null, retried: 0 })).toBe("asked to retry new-ui, and no device needed it");
+});
+
+it("says what a plugin's decision hook does without an answer, whether it is new or only its rule is", () => {
+  expect(words("add_plugin_hook", { plugin: "canary", on_no_answer: "deny" })).toBe(
+    "set the plugin canary as a decision hook that denies a change it does not answer",
+  );
+  expect(words("add_plugin_hook", { plugin: "canary", on_no_answer: "allow" })).toBe(
+    "set the plugin canary as a decision hook that allows a change it does not answer",
+  );
+});
+
+it("names who became an install admin", () => {
+  expect(words("set_install_admin", { id: 2, name: "Vic Viewer", install_admin: true })).toBe("made Vic Viewer an install admin");
+});
+
+it("says what an import changed, or the one flag it is asked of", () => {
+  const changes = [{ flag: "new-ui" }, { flag: "new-ui" }, { group: "lab" }];
+  expect(words("import", { flags: ["new-ui"], changes })).toBe("imported a file that made 3 changes");
+  expect(words("import", { flags: ["new-ui"], changes: changes.slice(0, 2) })).toBe("imported a file that changed new-ui");
+  expect(words("import", { flags: [], changes: changes.slice(2) })).toBe("imported a file that made 1 change");
+});

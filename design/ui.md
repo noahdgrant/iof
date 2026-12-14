@@ -126,7 +126,7 @@ The sign-in page is the application's; `/sign-in/start`, `/callback` and `/sign-
 | `/groups/{name}` | One [group](ui/decisions/2026-12-13-group-page.md): its devices or its match, and those of its devices that have checked in, listed as on `/devices` | Set its devices or its match |
 | `/devices` | Devices, searched and filtered: health, firmware, hardware, last check-in | Remove a device by its ID |
 | `/devices/{id}` | One device: also its first check-in, protocol version, key IDs, held set, refusal, fields, whether a full report is asked for, the flags it declares that IoF lacks, and how each flag resolves for it and why | Set its fields; ask for a full report; remove it |
-| `/change-log` | Every change, newest first, in words, with who made it and the detail on request. Filtered by flag, person and action | |
+| `/change-log` | Every change, newest first, [in words](ui/decisions/2026-12-13-change-log-names.md), with who made it and the detail on request. Searched, and filtered by flag, person and action. A flag's page leads to its part of it | |
 | `/roles` | Each role and its permissions | Make, edit and delete custom roles |
 | `/teams` | Each team, its provider group and members | Make, rename, link, fill and delete teams |
 | `/access` | People, and live keys, connector keys among them | Set a person's or key's role and limits; make and revoke keys; for an install admin, make people install admins and make install admin keys |
@@ -164,6 +164,8 @@ A new key or secret is shown in the answer to its creation and nowhere else: it 
 ### Keeping pages current
 
 While a tab is visible, the application reads what it shows again every `refresh_seconds`, set in the server's `[ui]` table, 10 when left out and never at 0, and whenever the tab gains focus. `/api/session` says how often ([decision](ui/decisions/2026-12-14-refresh-from-the-session.md)). A value that changed is updated where it stands, and nothing a person is typing is replaced. A dialog whose change replaces a set says so when that set has changed since the dialog opened, and for a flag's limits and fields holds the change until the person starts again from what is there. A read that fails leaves what the page shows.
+
+A read that costs the server much is not made again on a timer. The stale report measures the whole fleet, so it is made when the page opens or a criterion changes. The change log's page reads again only the newest changes, unsearched and unfiltered: another page of it, a search or a filter is read when it is asked for. Neither are the names a box suggests read again.
 
 ### The keyboard
 

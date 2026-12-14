@@ -1,0 +1,287 @@
+/** A change log entry in words (design/ui.md, "Pages"). Every action has its own here, so
+ * the change log, a flag's history and the install's log say the same of it. */
+import type { components } from "../api/schema";
+import { count, devicesWord } from "../lib/count.ts";
+import { lifecycleOf } from "../flags/lifecycle.ts";
+import { conditionsOf, conditionWords, type Condition } from "../groups/conditions.ts";
+
+export type Entry = components["schemas"]["LogEntry"];
+export type Action = Entry["action"];
+
+/** Something an entry names. A flag, a group and a device have a page of their own. */
+export interface Thing {
+  kind: "flag" | "group" | "device" | "other";
+  name: string;
+  /** Whether the change removed it, so that it has no page to go to. */
+  gone?: boolean;
+  /** Whether to say what it is before its name: "the flag new-ui". */
+  noun?: boolean;
+}
+
+/** What an entry says, to follow the name of who made the change. */
+export type Phrase = (string | Thing)[];
+
+/** The parts of a detail the words use. Each action gives its own, and an entry an earlier
+ * version wrote may lack some. */
+interface Detail {
+  flag?: string;
+  name?: string;
+  id?: number;
+  kind?: string;
+  scope?: "all" | "group" | "device";
+  value?: string;
+  group?: string | null;
+  device?: string | null;
+  devices?: string[];
+  retried?: number;
+  settings_cleared?: number;
+  state?: string;
+  from?: string;
+  firmware?: unknown[];
+  hardware?: unknown[];
+  fields?: Record<string, string>;
+  match?: Record<string, string>;
+  conditions?: Condition[];
+  any?: boolean;
+  role?: string | null;
+  groups?: string[] | null;
+  own_flags?: boolean;
+  install_admin?: boolean;
+  provider_group?: string | null;
+  members?: unknown[];
+  on?: string;
+  values_removed?: number;
+  url?: string;
+  plugin?: string;
+  action?: string;
+  enabled?: boolean;
+  require_plugin_signatures?: boolean;
+  on_no_answer?: "allow" | "deny";
+  flags?: string[];
+  changes?: { flag?: string }[];
+  hooks?: { url?: string; plugin?: string; reason?: string }[];
+}
+
+function say(text: TemplateStringsArray, ...said: (string | Thing | Phrase)[]): Phrase {
+  return text.flatMap((words, at) => [words, ...(at < said.length ? [said[at]!].flat() : [])]).filter((part) => part !== "");
+}
+
+const flagOf = ({ flag, name }: Detail): Thing => ({ kind: "flag", name: flag ?? name ?? "" });
+const group = (name: string): Thing => ({ kind: "group", name });
+const device = (name: string): Thing => ({ kind: "device", name });
+const other = (name: string): Thing => ({ kind: "other", name });
+
+/** What has an ID, by its name. An entry from before the log kept names has the ID alone. */
+const named = ({ name, id }: Detail): Thing => other(name ?? String(id ?? ""));
+
+function target({ scope, group: to, device: on }: Detail): Phrase {
+  if (scope === "device") return say`the device ${device(on ?? "")}`;
+  return scope === "group" || (scope === undefined && to) ? say`the group ${group(to ?? "")}` : say`all devices`;
+}
+
+const listed = (parts: Phrase[]): Phrase => parts.flatMap((part, at) => (at === 0 ? part : [", ", ...part]));
+
+/** A role with its limits. */
+function access({ role, groups, own_flags }: Detail): Phrase {
+  return [
+    ...(role ? say`the role ${other(role)}` : say`no role`),
+    ...(groups ? say`, limited to ${groups.length ? listed(groups.map((name) => [group(name)])) : "no group"}` : []),
+    ...(own_flags ? [", on its own flags only"] : []),
+  ];
+}
+
+function fields(of: Phrase, { fields = {} }: Detail): Phrase {
+  const values = Object.entries(fields).map(([name, value]) => `${name} = ${value}`);
+  return values.length ? say`set the fields of ${of} to ${values.join(", ")}` : say`cleared the fields of ${of}`;
+}
+
+/** The decision hooks of an entry: by the plugin's name, or by where the hook is. */
+const hooksOf = ({ hooks = [] }: Detail): Phrase =>
+  listed(hooks.map(({ plugin, url }) => (plugin ? say`the plugin ${other(plugin)}` : say`the decision hook at ${other(url ?? "")}`)));
+
+const reasons = ({ hooks = [] }: Detail) => [...new Set(hooks.map(({ reason }) => reason).filter(Boolean))].join("; ");
+
+const SCHEDULE: Record<string, string> = { start: "started", pause: "paused", resume: "resumed", stop: "stopped" };
+
+/** Where an action belongs in the filter's list. The install's are in its own log alone. */
+export type Section = "Flags" | "Devices and groups" | "Access" | "Webhooks, hooks and plugins" | "Install";
+
+interface Words {
+  section: Section;
+  /** The action in the filter's list. */
+  label: string;
+  says: (detail: Detail) => Phrase;
+}
+
+const flags = (label: string, says: Words["says"]): Words => ({ section: "Flags", label, says });
+const fleet = (label: string, says: Words["says"]): Words => ({ section: "Devices and groups", label, says });
+const people = (label: string, says: Words["says"]): Words => ({ section: "Access", label, says });
+const links = (label: string, says: Words["says"]): Words => ({ section: "Webhooks, hooks and plugins", label, says });
+/** The install's log has no filter, so its actions need no label. */
+const install = (says: Words["says"]): Words => ({ section: "Install", label: "", says });
+
+export const ACTIONS: Record<Action, Words> = {
+  create_flag: flags("Flag created", (given) => say`created ${{ ...flagOf(given), noun: true }}`),
+  delete_flag: flags("Flag deleted", (given) => say`deleted ${{ ...flagOf(given), gone: true, noun: true }}`),
+  set_setting: flags("Setting changed", (given) => {
+    const { value = "" } = given;
+    if (value === "unset") return say`cleared the setting of ${flagOf(given)} for ${target(given)}`;
+    if (value === "on" || value === "off") return say`turned ${flagOf(given)} ${value} for ${target(given)}`;
+    return say`set ${flagOf(given)} to ${value} of ${target(given)}`;
+  }),
+  set_limits: flags("Limits changed", (given) =>
+    given.firmware?.length || given.hardware?.length
+      ? say`changed the limits of ${flagOf(given)}`
+      : say`removed the limits of ${flagOf(given)}`,
+  ),
+  kill: flags("Flag disabled", (given) => say`disabled ${flagOf(given)}`),
+  lift_kill: flags("Flag enabled", (given) =>
+    given.settings_cleared ? say`enabled ${flagOf(given)}, which cleared its settings` : say`enabled ${flagOf(given)}`,
+  ),
+  retry: flags("Flag retried", (given) => {
+    const { device: on, retried = 0 } = given;
+    if (retried === 0) {
+      return on
+        ? say`asked to retry ${flagOf(given)} on ${device(on)}, which needed no retry`
+        : say`asked to retry ${flagOf(given)}, and no device needed it`;
+    }
+    return say`retried ${flagOf(given)} on ${on ? device(on) : `${count(retried)} ${devicesWord(retried)}`}`;
+  }),
+  set_state: flags("Flag closed or reopened", (given) => {
+    const now = lifecycleOf(given.state ?? "");
+    if (now !== "active") return say`closed ${flagOf(given)} as ${now}`;
+    const was = given.from === undefined ? now : lifecycleOf(given.from);
+    return was === "active" ? say`left ${flagOf(given)} active` : say`reopened ${flagOf(given)}`;
+  }),
+  add_owner: flags("Owner added", (given) => say`made the ${given.kind ?? ""} ${named(given)} an owner of ${flagOf({ flag: given.flag })}`),
+  remove_owner: flags(
+    "Owner removed",
+    (given) => say`removed the ${given.kind ?? ""} ${named(given)} from the owners of ${flagOf({ flag: given.flag })}`,
+  ),
+  set_flag_fields: flags("Flag's fields set", (given) => fields([flagOf(given)], given)),
+  import: flags("File imported", ({ flags: [name] = [], changes }) => {
+    if (changes === undefined) return say`imported a file`;
+    // The log of one flag holds only what the file changed of that flag.
+    if (name !== undefined && changes.every(({ flag }) => flag === name)) return say`imported a file that changed ${flagOf({ flag: name })}`;
+    return say`imported a file that made ${count(changes.length)} ${changes.length === 1 ? "change" : "changes"}`;
+  }),
+  deny_change: flags("Change denied", (given) => {
+    const why = reasons(given);
+    return say`was denied a change to ${flagOf(given)} by ${hooksOf(given)}${why ? `: ${why}` : ""}`;
+  }),
+  hook_unanswered: flags(
+    "Change made without an answer",
+    (given) => say`changed ${flagOf(given)} with no answer from ${hooksOf(given)}`,
+  ),
+
+  create_group: fleet("Group created", ({ name = "" }) => say`created the group ${group(name)}`),
+  set_group_devices: fleet("Group's devices set", ({ group: name, devices = [] }) =>
+    say`set the group ${group(name ?? "")} to ${devices.length ? `${count(devices.length)} ${devicesWord(devices.length)}` : "no devices"}`,
+  ),
+  set_group_match: fleet("Group's conditions set", ({ group: name, any, match, conditions }) => {
+    const all = conditionsOf({ match, conditions }).map(conditionWords);
+    return all.length
+      ? say`set the group ${group(name ?? "")} to the devices whose ${all.join(any ? " or " : " and ")}`
+      : say`removed the conditions of the group ${group(name ?? "")}`;
+  }),
+  remove_device: fleet("Device removed", (given) => say`removed the device ${{ ...device(given.device ?? ""), gone: true }}`),
+  request_full_report: fleet("Full report requested", (given) => say`requested a full report from the device ${device(given.device ?? "")}`),
+  set_device_fields: fleet("Device's fields set", (given) => fields(say`the device ${device(given.device ?? "")}`, given)),
+  create_field: fleet("Field created", ({ on = "", name = "" }) => say`created the ${on} field ${other(name)}`),
+  delete_field: fleet("Field removed", ({ on = "", name = "", values_removed: values = 0 }) =>
+    values
+      ? say`removed the ${on} field ${other(name)} and its value on ${count(values)} ${on}${values === 1 ? "" : "s"}`
+      : say`removed the ${on} field ${other(name)}`,
+  ),
+
+  create_key: people("Key created", (given) => {
+    if (given.kind === "connector") return say`created the connector key ${named(given)}`;
+    return given.install_admin
+      ? say`created the install admin key ${named(given)}`
+      : say`created the key ${named(given)} with ${access(given)}`;
+  }),
+  revoke_key: people("Key revoked", (given) => say`revoked the key ${named(given)}`),
+  set_key_access: people("Key's access set", (given) => say`gave the key ${named(given)} ${access(given)}`),
+  set_person_access: people("Person's access set", (given) => say`gave ${named(given)} ${access(given)}`),
+  create_role: people("Role created", (given) => say`created the role ${named(given)}`),
+  set_role: people("Role changed", (given) => say`changed the permissions of the role ${named(given)}`),
+  delete_role: people("Role deleted", (given) => say`deleted the role ${named(given)}`),
+  create_team: people("Team created", (given) => say`created the team ${named(given)}${linked(given)}`),
+  update_team: people("Team changed", (given) => say`changed the team ${named(given)}${linked(given)}`),
+  delete_team: people("Team deleted", (given) => say`deleted the team ${named(given)}`),
+  set_team_members: people("Team's members set", (given) => {
+    const members = given.members?.length ?? 0;
+    return say`set the team ${named(given)} to ${members === 0 ? "no members" : members === 1 ? "1 member" : `${count(members)} members`}`;
+  }),
+
+  create_webhook: links("Webhook created", ({ url = "" }) => say`created the webhook to ${other(url)}`),
+  set_webhook: links("Webhook changed", ({ url = "" }) => say`changed the webhook to ${other(url)}`),
+  delete_webhook: links("Webhook removed", ({ url = "" }) => say`removed the webhook to ${other(url)}`),
+  create_decision_hook: links("Decision hook created", ({ url = "" }) => say`created the decision hook at ${other(url)}`),
+  set_decision_hook: links("Decision hook changed", ({ url = "" }) => say`changed the decision hook at ${other(url)}`),
+  delete_decision_hook: links("Decision hook removed", ({ url = "" }) => say`removed the decision hook at ${other(url)}`),
+  // Logged for a new hook and for a change of its rule alone.
+  add_plugin_hook: links(
+    "Plugin set as a decision hook",
+    ({ plugin = "", on_no_answer: rule }) =>
+      say`set the plugin ${other(plugin)} as a decision hook${rule ? ` that ${rule === "deny" ? "denies" : "allows"} a change it does not answer` : ""}`,
+  ),
+  remove_plugin_hook: links(
+    "Plugin no longer a decision hook",
+    ({ plugin = "" }) => say`stopped the plugin ${other(plugin)} being a decision hook`,
+  ),
+  plugin_action: links("Schedule or plugin action", (given) => {
+    const { plugin = "", action = "" } = given;
+    const done = plugin === "rollout-schedules" ? SCHEDULE[action] : undefined;
+    return done
+      ? say`${done} the rollout schedule of ${flagOf(given)} for ${target(given)}`
+      : say`used ${other(action)} of the plugin ${other(plugin)} on ${flagOf(given)}`;
+  }),
+
+  create_project: install((given) => say`created the project ${named(given)}`),
+  set_install_admin: install((given) =>
+    given.install_admin ? say`made ${named(given)} an install admin` : say`stopped ${named(given)} being an install admin`,
+  ),
+  install_plugin: install((given) => say`installed the plugin ${named(given)}`),
+  update_plugin: install((given) => say`updated the plugin ${named(given)}`),
+  remove_plugin: install((given) => say`removed the plugin ${named(given)}`),
+  set_plugin_enabled: install((given) => say`turned the plugin ${named(given)} ${given.enabled ? "on" : "off"}`),
+  set_plugin_grant: install((given) => say`set what the plugin ${named(given)} may do`),
+  set_plugin_limits: install((given) => say`set the limits of the plugin ${named(given)}`),
+  set_plugin_settings: install((given) => say`set the settings of the plugin ${named(given)}`),
+  set_plugin_maximum: install(() => say`set the most a plugin may be allowed`),
+  set_require_plugin_signatures: install((given) =>
+    given.require_plugin_signatures ? say`required plugins to be signed` : say`stopped requiring plugins to be signed`,
+  ),
+  add_publisher: install((given) => say`trusted the publisher ${named(given)}`),
+  remove_publisher: install((given) => say`stopped trusting the publisher ${named(given)}`),
+};
+
+/** What kind of caller made a change, since a key and a person can have the same name. */
+export const MADE: Record<Entry["by_kind"], string> = {
+  key: "Made with a key",
+  person: "Made by a person",
+  plugin: "Made by a plugin",
+  configuration: "Set by the server's configuration file",
+};
+
+function linked({ provider_group: to }: Detail): Phrase {
+  return to ? say`, linked to the provider group ${other(to)}` : [];
+}
+
+/** What the entry did. An action from a newer server than these words is said by its name. */
+export function said({ action, detail }: Pick<Entry, "action" | "detail">): Phrase {
+  const words = ACTIONS[action] as Words | undefined;
+  return words ? words.says(detail as Detail) : [String(action).replaceAll("_", " ")];
+}
+
+/** The project's actions by section, for the filter. */
+export function sections(): { section: Section; actions: { action: Action; label: string }[] }[] {
+  const all = Object.entries(ACTIONS) as [Action, Words][];
+  return [...new Set(all.map(([, { section }]) => section))]
+    .filter((section) => section !== "Install")
+    .map((section) => ({
+      section,
+      actions: all.filter(([, words]) => words.section === section).map(([action, { label }]) => ({ action, label })),
+    }));
+}

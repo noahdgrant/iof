@@ -963,7 +963,10 @@ fn key_new_prints_the_key_once_and_revoke_refuses_it() {
     assert_eq!(server.ok(&["key", "revoke", &id, "--yes"]), Value::Null);
     assert_eq!(
         server.last(),
-        ("revoke_key".to_owned(), json!({"id": created["id"]}))
+        (
+            "revoke_key".to_owned(),
+            json!({"id": created["id"], "name": "bob"})
+        )
     );
 
     let connector = server.ok(&["key", "new", "bridge", "connector"]);
@@ -1004,7 +1007,7 @@ fn key_new_with_groups_then_list_and_set_change_its_access() {
         server.last(),
         (
             "set_key_access".to_owned(),
-            json!({"id": id, "role": "admin", "groups": ["beta", "lab"], "own_flags": true})
+            json!({"id": id, "name": "bob", "role": "admin", "groups": ["beta", "lab"], "own_flags": true})
         )
     );
     let listed = server.ok(&["key", "list"]);
@@ -1097,7 +1100,7 @@ fn person_list_and_set_change_a_persons_access() {
         server.last(),
         (
             "set_person_access".to_owned(),
-            json!({"id": id, "role": "operator", "groups": ["beta"], "own_flags": false})
+            json!({"id": id, "name": "Ann", "role": "operator", "groups": ["beta"], "own_flags": false})
         )
     );
 }

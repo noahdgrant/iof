@@ -1,0 +1,195 @@
+/** The rollout schedules: each with its state, its steps and why it waits. It is offered only
+ * where the rollout schedules plugin is on (IOF-210, IOF-213, IOF-230). */
+import { useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+
+import { answered, type Session } from "../api/client.ts";
+import { Ago } from "../components/ago.tsx";
+import { PageHeader } from "../components/page-heading.tsx";
+import { Badge } from "../components/ui/badge.tsx";
+import { Button } from "../components/ui/button.tsx";
+import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
+import { flagQuery } from "../flags/editing.tsx";
+import { cn } from "../lib/cn.ts";
+import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { useProject } from "../lib/project.ts";
+import { MoveSchedule, StartSchedule, type Move } from "./dialogs.tsx";
+import { act, duration, isLive, liveFirst, rule, STATES, why, type Schedule } from "./schedule.ts";
+
+type Ask = (schedule: Schedule, move: Move) => void;
+
+/** Whether the person may set the schedule's flag where the schedule does, as far as their
+ * role and groups say. */
+const maySet = (session: Session, { group }: Schedule) =>
+  group === null ? mayEverywhere(session, "flags.set-all") : may(session, "flags.set") && (session.groups?.includes(group) ?? true);
+
+/** The schedule's steps in order, with the one it is at. */
+function Steps({ schedule }: { schedule: Schedule }) {
+  return (
+    <ol aria-label="Steps" className="flex flex-wrap items-center gap-1 text-xs tabular-nums">
+      {schedule.steps.map(({ percent, wait_seconds: wait }, at) => {
+        const current = at + 1 === schedule.step;
+        return (
+          <li key={at} aria-current={current ? "step" : undefined} title={`Step ${at + 1}: ${percent}%, then waits ${duration(wait)}`} className="flex items-center gap-1">
+            {at > 0 && (
+              <span aria-hidden="true" className="text-ink-muted">
+                →
+              </span>
+            )}
+            <span
+              className={cn(
+                "rounded border px-1.5",
+                current ? "border-primary bg-primary font-medium text-on-primary" : at + 1 < schedule.step ? "border-line text-ink" : "border-line text-ink-muted",
+              )}
+            >
+              {percent}%
+            </span>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Moves({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
+  const sets = maySet(session, schedule);
+  // Some people change only the flags they own, which the flag says.
+  const owned = useQuery({
+    ...flagQuery(schedule.flag, project),
+    enabled: sets && session.own_flags,
+  });
+  if (!sets || (session.own_flags && !owned.data?.owned)) return null;
+  return (
+    <span className="flex justify-end gap-1.5">
+      {schedule.state === "running" ? (
+        <Button onClick={() => ask(schedule, "pause")}>Pause</Button>
+      ) : (
+        <Button onClick={() => ask(schedule, "resume")}>Resume</Button>
+      )}
+      <Button variant="warning" onClick={() => ask(schedule, "stop")}>
+        Stop
+      </Button>
+    </span>
+  );
+}
+
+function Row({ schedule, session, project, ask }: { schedule: Schedule; session: Session; project: string | undefined; ask: Ask }) {
+  const { flag, group, state, step, steps, since } = schedule;
+  const { words, kind } = STATES[state];
+  const wait = steps[step - 1]?.wait_seconds ?? 0;
+  return (
+    <tr className="hover:bg-surface-hover">
+      <TableCell>
+        <Link to="/flags/$name" params={{ name: flag }} search={{ project }} title={flag} className="block truncate font-semibold no-underline hover:underline">
+          {flag}
+        </Link>
+        <span className="block truncate text-xs text-ink-muted">{group === null ? "All devices" : `Group ${group}`}</span>
+      </TableCell>
+      <TableCell>
+        <Badge kind={kind}>{words}</Badge>
+      </TableCell>
+      <TableCell>
+        <Steps schedule={schedule} />
+        <span className="mt-1 block truncate text-xs text-ink-muted" title={rule(schedule)}>
+          {rule(schedule)}
+        </span>
+      </TableCell>
+      <TableCell>
+        <span className="block text-xs [overflow-wrap:anywhere]">{why(schedule)}</span>
+        <span className="block text-xs text-ink-muted">
+          {isLive(schedule) ? (
+            <>
+              Step {step} of {steps.length}, which waits {duration(wait)}, since <Ago at={since} />
+            </>
+          ) : (
+            `At step ${step} of ${steps.length}`
+          )}
+        </span>
+      </TableCell>
+      <TableCell>{isLive(schedule) && <Moves schedule={schedule} session={session} project={project} ask={ask} />}</TableCell>
+    </tr>
+  );
+}
+
+const HEADS = ["Flag", "State", "Steps", "Why"];
+
+function List({ session, project, ask }: { session: Session; project: string | undefined; ask: Ask }) {
+  const read = useQuery({
+    queryKey: ["schedules", project],
+    queryFn: () => answered(act<{ schedules: Schedule[] }>(project, session.csrf, "list", {})),
+  });
+  const schedules = read.data && liveFirst(read.data.schedules);
+  return (
+    <>
+      {read.isError && <p role="alert">{read.error.message}</p>}
+      {read.isPending && <p>Loading…</p>}
+      {schedules?.length === 0 && (
+        <p className="rounded-lg border border-line bg-surface px-3 py-4">
+          No schedules yet. A schedule raises a flag's share of devices step by step, and waits for devices to confirm it.
+        </p>
+      )}
+      {schedules && schedules.length > 0 && (
+        <div className="rounded-lg border border-line bg-surface">
+          <Table aria-label="Schedules" className="min-w-[60rem] [&_tr:last-child>td]:border-b-0">
+            <colgroup>
+              <col />
+              <col width="90px" />
+              <col width="28%" />
+              <col width="32%" />
+              <col width="170px" />
+            </colgroup>
+            <thead>
+              <tr>
+                {HEADS.map((head) => (
+                  <TableHead key={head} scope="col">
+                    {head}
+                  </TableHead>
+                ))}
+                <TableHead scope="col">
+                  <span className="sr-only">Changes</span>
+                </TableHead>
+              </tr>
+            </thead>
+            <tbody>
+              {schedules.map((schedule) => (
+                <Row key={`${schedule.flag} ${schedule.group ?? ""}`} schedule={schedule} session={session} project={project} ask={ask} />
+              ))}
+            </tbody>
+          </Table>
+        </div>
+      )}
+    </>
+  );
+}
+
+export function SchedulesPage() {
+  const project = useProject();
+  const { data: session } = useSession(project);
+  const [asked, setAsked] = useState<"start" | { schedule: Schedule; move: Move }>();
+  const reads = may(session, "devices.read");
+  const on = session?.schedules ?? false;
+  if (!session) return <PageHeader title="Rollout schedules" />;
+  const everywhere = mayEverywhere(session, "flags.set-all");
+  const starts = on && (everywhere || may(session, "flags.set"));
+  const close = () => setAsked(undefined);
+  const context = { project, csrf: session.csrf, onClose: close };
+  // A person limited to groups may give a schedule to those groups only, and one without
+  // flags.set to none.
+  const groups = may(session, "flags.set") ? (session.groups ?? undefined) : [];
+  return (
+    <>
+      <PageHeader title="Rollout schedules">
+        {starts && (
+          <Button variant="primary" onClick={() => setAsked("start")}>
+            Start
+          </Button>
+        )}
+      </PageHeader>
+      {!on && <p>Rollout schedules are not on in this project. An install admin turns on their plugin.</p>}
+      {on && (reads ? <List session={session} project={project} ask={(schedule, move) => setAsked({ schedule, move })} /> : <p>You can't see schedules.</p>)}
+      {asked === "start" && <StartSchedule {...context} everywhere={everywhere} groups={groups} reads={reads} />}
+      {typeof asked === "object" && <MoveSchedule {...context} {...asked} />}
+    </>
+  );
+}

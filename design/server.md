@@ -293,7 +293,7 @@ SQLite keeps its changes in a write-ahead log, so the database is its file with 
 
 #### Reads beside check-ins
 
-Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices) and [previewing](#operator-api) a change read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops.
+Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices), [previewing](#operator-api) a change and the [stale report](lifecycle.md#stale-report) read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops.
 
 ## Alternatives considered
 
@@ -326,7 +326,7 @@ Requests take one database connection in turn, so none sees what another is in t
 
 ## Privacy
 
-IoF stores device IDs, firmware and hardware versions, flag names and states, and operator key names. It has no location or user data. A device ID can be personal data if the operator links it to a person elsewhere. Latest state only is kept, and removing a device deletes it (IOF-95). The change log keeps device IDs and key names indefinitely unless `change_log_retention_days` is set, so a removed device's ID stays in old entries.
+IoF stores device IDs, firmware and hardware versions, flag names and states, and operator key names. It has no location or user data. A device ID can be personal data if the operator links it to a person elsewhere. Latest state only is kept, and removing a device deletes it (IOF-95). The change log keeps device IDs and the names of keys, people and teams indefinitely unless `change_log_retention_days` is set, so a removed device's ID stays in old entries.
 
 ## Security
 

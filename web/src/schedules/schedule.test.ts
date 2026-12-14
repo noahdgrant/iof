@@ -1,0 +1,61 @@
+import { expect, it } from "vitest";
+
+import { barred, duration, limitOf, liveFirst, pausesOn, resumes, rule, settingNow, shareNow, shareOf, stepOf, why, type Schedule } from "./schedule.ts";
+
+it("says a wait in the largest unit that keeps it whole", () => {
+  expect([0, 1, 90, 3600, 5400, 172800].map(duration)).toEqual(["0 seconds", "1 second", "90 seconds", "1 hour", "90 minutes", "2 days"]);
+});
+
+it("makes a step of what is typed only once it is whole", () => {
+  expect(stepOf({ percent: "25", wait: "2", unit: "hours" })).toEqual({ percent: 25, wait_seconds: 7200 });
+  for (const wrong of [{ percent: "" }, { percent: "101" }, { percent: "2.5" }, { wait: "" }, { wait: "-1" }]) {
+    expect(stepOf({ percent: "25", wait: "2", unit: "hours", ...wrong })).toBeUndefined();
+  }
+});
+
+it("tells no revert limit from one that is not a number, and a share from none", () => {
+  expect([limitOf(" "), limitOf("0"), limitOf("few")]).toEqual([null, 0, undefined]);
+  expect([shareOf("0"), shareOf("100"), shareOf(""), shareOf("101")]).toEqual([0, 100, undefined, undefined]);
+});
+
+it("says what a step needs, and whether reverts pause it", () => {
+  expect(rule({ confirmed_percent: 90, revert_limit: 1 })).toBe("90% must confirm · pauses past 1 revert");
+  expect(rule({ confirmed_percent: 0, revert_limit: null })).toBe("0% must confirm · no revert limit");
+});
+
+it("lists the schedules that are over last", () => {
+  const given = ["done", "paused", "stopped", "running"].map((state) => ({ state }) as Schedule);
+  expect(liveFirst(given).map(({ state }) => state)).toEqual(["paused", "running", "done", "stopped"]);
+});
+
+it("says what is left of a step's wait, then what the plugin says", () => {
+  const running = { state: "running", step: 1, steps: [{ percent: 5, wait_seconds: 86400 }], since: 0, waiting: "waiting for 90%", reason: "" };
+  const at = (hours: number, given: object = {}) => why({ ...running, ...given } as Schedule, hours * 3_600_000);
+  expect(at(0)).toBe("Waits another 1 day");
+  expect(at(1.5)).toBe("Waits another 23 hours");
+  expect(at(25)).toBe("Waiting for 90%");
+  expect(at(1, { state: "paused", reason: "paused by Ada" })).toBe("Paused by Ada");
+});
+
+it("says what is set now where a schedule starts, and measures its first step against that", () => {
+  const set = (all_devices: string | null, groups = {}) => ({ settings: { all_devices, groups, devices: {} } });
+  expect(settingNow(set("25%"), "")).toBe("It is set to 25% for all devices now.");
+  expect(settingNow(set(null), "lab")).toBe("It has no setting for the group lab now.");
+  expect(settingNow(set("on"), "lab")).toBe("It has no setting for the group lab now, so the one for all devices, on, decides.");
+  expect([shareNow(set("on"), "lab"), shareNow(set("on", { lab: "10%" }), "lab"), shareNow(set(null), "")]).toEqual([100, 10, 0]);
+});
+
+it("starts no schedule for a flag that is closed or disabled", () => {
+  const flag = { name: "new-ui", state: "active", killed: null } as Parameters<typeof barred>[0];
+  expect(barred(flag)).toBeUndefined();
+  expect(barred({ ...flag, state: "made_default" })).toContain("closed");
+  expect(barred({ ...flag, killed: {} as never })).toContain("disabled");
+});
+
+it("says what a resumed schedule sets next, and when reverts pause one", () => {
+  const steps = [10, 50].map((percent) => ({ percent, wait_seconds: 3600 }));
+  expect(resumes({ step: 1, steps, confirmed_percent: 90 })).toContain("Its next step then sets 50%, once 90% of");
+  expect(resumes({ step: 2, steps, confirmed_percent: 90 })).toContain("It is at its last step");
+  expect(pausesOn(1)).toBe("It pauses itself once more than 1 device has reverted the flag.");
+  expect(pausesOn(null)).toContain("never pauses itself");
+});

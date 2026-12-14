@@ -181,7 +181,10 @@ async fn add_owner(
     teams::add_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
         .await
         .map_err(team_error)?;
-    let detail = json!({"flag": flag, "kind": kind, "id": id});
+    let name = teams::name(&mut transaction, Party { kind, id })
+        .await
+        .map_err(team_error)?;
+    let detail = json!({"flag": flag, "kind": kind, "id": id, "name": name});
     api.log(&mut transaction, &caller, "add_owner", detail)
         .await?;
     transaction.commit().await?;
@@ -200,7 +203,10 @@ async fn remove_owner(
     teams::remove_owner(&mut transaction, &caller.project, &flag, Party { kind, id })
         .await
         .map_err(team_error)?;
-    let detail = json!({"flag": flag, "kind": kind, "id": id});
+    let name = teams::name(&mut transaction, Party { kind, id })
+        .await
+        .map_err(team_error)?;
+    let detail = json!({"flag": flag, "kind": kind, "id": id, "name": name});
     api.log(&mut transaction, &caller, "remove_owner", detail)
         .await?;
     transaction.commit().await?;
@@ -327,7 +333,14 @@ async fn set_members(
     teams::set_members(&mut transaction, &caller.project, id, &members.members)
         .await
         .map_err(team_error)?;
-    let detail = json!({"id": id, "members": members.members});
+    let team = Party {
+        kind: teams::Kind::Team,
+        id,
+    };
+    let name = teams::name(&mut transaction, team)
+        .await
+        .map_err(team_error)?;
+    let detail = json!({"id": id, "name": name, "members": members.members});
     api.log(&mut transaction, &caller, "set_team_members", detail)
         .await?;
     transaction.commit().await?;

@@ -1,0 +1,61 @@
+import { useState } from "react";
+
+import { operator } from "../api/client.ts";
+import { ChangeDialog, type Context } from "../components/dialog.tsx";
+import { Choice, field as box, Labelled } from "../components/form.tsx";
+import type { Field } from "./fields.ts";
+
+export function CreateField({ project, csrf, onClose }: Context) {
+  const [typed, setTyped] = useState("");
+  const [on, setOn] = useState<Field["on"]>("device");
+  const [holds, setHolds] = useState<"text" | "version">("text");
+  const [setBy, setSetBy] = useState<"operators" | "device">("operators");
+  const name = typed.trim();
+  const device = on === "device";
+  return (
+    <ChangeDialog
+      title="Create field"
+      project={project}
+      onClose={onClose}
+      label="Create"
+      ready={name !== ""}
+      change={() =>
+        operator(project).POST("/v1/fields", {
+          headers: { "X-IoF-CSRF": csrf },
+          body: { on, name, version: device && holds === "version", reported: device && setBy === "device" },
+        })
+      }
+    >
+      <Labelled label="Name">
+        <input data-start required autoComplete="off" spellCheck={false} className={box} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="site" />
+      </Labelled>
+      <Choice label="On" value={on} onPick={setOn} options={{ device: "Devices", flag: "Flags" }} />
+      {device && (
+        <>
+          <Choice label="Holds" value={holds} onPick={setHolds} options={{ text: "Text", version: "A version, which groups can compare" }} />
+          <Choice label="Set by" value={setBy} onPick={setSetBy} options={{ operators: "Operators", device: "The device" }} />
+        </>
+      )}
+    </ChangeDialog>
+  );
+}
+
+export function RemoveField({ field: { on, name }, project, csrf, onClose }: Context & { field: Field }) {
+  return (
+    <ChangeDialog
+      title={`Remove ${name}`}
+      project={project}
+      onClose={onClose}
+      label="Remove"
+      danger
+      change={() =>
+        operator(project).DELETE("/v1/fields/{on}/{name}", { params: { path: { on, name } }, headers: { "X-IoF-CSRF": csrf } })
+      }
+    >
+      <p>
+        Removes the {on} field and its value on every {on} that has one.
+        {on === "device" && " A field that defines a group can't be removed."}
+      </p>
+    </ChangeDialog>
+  );
+}

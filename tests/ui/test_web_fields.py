@@ -1,0 +1,93 @@
+"""The fields page of the web application (design/ui.md, "Pages")."""
+from playwright.sync_api import expect
+
+from people import VIEWER
+
+
+def sign_in(app, **options):
+    app.sign_in(path="fields", heading="Fields", **options)
+
+
+def row(app, name):
+    return app.page.locator("tbody tr").filter(has=app.page.get_by_role("cell", name=name, exact=True))
+
+
+def test_fields_are_made_and_removed(app, seeded):
+    sign_in(app)
+    dialog = app.dialog()
+    expect(app.page.get_by_role("main")).to_contain_text("No fields yet.")
+    app.check("no-fields")
+
+    def create(name, *choices):
+        app.button("Create").click()
+        dialog.get_by_label("Name").fill(name)
+        for choice in choices:
+            dialog.get_by_label(choice).check()
+
+    create("site")
+    app.confirm("Create")
+    expect(row(app, "site")).to_contain_text("siteDevicesTextOperators")
+    assert app.logged("create_field") == ("Ada Admin", {"on": "device", "name": "site"})
+
+    create("modem", "A version", "The device")
+    app.check("create")
+    app.confirm("Create")
+    expect(row(app, "modem")).to_contain_text("modemDevicesA versionThe device")
+    assert app.logged("create_field")[1] == {"on": "device", "name": "modem", "version": True, "reported": True}
+
+    create("area", "A version", "Flags")
+    # Only a device's field holds a version or is reported.
+    expect(dialog.get_by_label("A version")).to_have_count(0)
+    app.confirm("Create")
+    expect(row(app, "area")).to_contain_text("areaFlagsTextOperators")
+    assert app.logged("create_field")[1] == {"on": "flag", "name": "area"}
+
+    app.button("Create").click()
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields", 409)
+    dialog.get_by_label("Name").fill("site")
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("already exists")
+    dialog.get_by_role("button", name="Cancel").click()
+    app.check("fields")
+
+    seeded.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"site": "oslo"}})
+    app.button("Remove site from devices").click()
+    expect(dialog).to_contain_text("Removes the device field and its value on every device that has one.")
+    expect(dialog.get_by_role("button", name="Cancel")).to_be_focused()
+    app.check("remove")
+    app.confirm("Remove")
+    expect(row(app, "site")).to_have_count(0)
+    assert app.logged("delete_field") == ("Ada Admin", {"on": "device", "name": "site", "values_removed": 1})
+
+
+def test_a_field_that_defines_a_group_is_kept(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
+    seeded.api("POST", "/v1/groups", {"name": "north"})
+    seeded.api("PUT", "/v1/groups/north/match", {"match": {"site": "oslo"}})
+    sign_in(app)
+
+    app.button("Remove site from devices").click()
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields/device/site", 409)
+    app.dialog().get_by_role("button", name="Remove").click()
+    expect(app.dialog().get_by_role("alert")).to_contain_text("north")
+    app.dialog().get_by_role("button", name="Cancel").click()
+    expect(row(app, "site")).to_have_count(1)
+
+
+def test_only_an_unlimited_admin_is_offered_changes(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
+    sign_in(app, person=VIEWER)
+    for access in [None, {"role": "admin", "groups": None, "own_flags": True}]:
+        if access:
+            app.limit(VIEWER, access)
+        expect(row(app, "site")).to_have_count(1)
+        app.settle()
+        for change in ["Create", "Remove site from devices"]:
+            expect(app.button(change)).to_have_count(0)
+    app.check("viewer")
+
+    # The server tells the fields to nobody limited to groups, so the rail does not lead here.
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/fields", 403)
+    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
+    expect(app.page.get_by_role("alert")).to_be_visible()
+    expect(app.page.get_by_role("navigation", name="Pages").get_by_text("Fields")).to_have_count(0)

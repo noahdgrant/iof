@@ -107,7 +107,7 @@ A device and a flag carry `fields`, and a group carries `match`, each left out w
 | `iof device fields <id> [name=value]...`, `iof flag fields <name> [name=value]...` | Replace the values; with none and `--yes`, remove them all |
 | `iof group match <group> [name=value]...` | Replace the match; with none and `--yes`, remove it |
 
-The web UI has `/ui/fields` for the definitions, shows values on the Flags, Devices and device pages and a match on the Groups page, and changes each, one `name=value` a line, after a confirmation, as the [web UI design](ui.md) says.
+The web UI has `/fields` for the definitions, shows values on the Flags, Devices and device pages and a match on the Groups page, and changes each, one `name=value` a line, after a confirmation, as the [web UI design](ui.md) says.
 
 ### Storage
 

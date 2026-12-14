@@ -347,9 +347,6 @@ struct Measured {
     versions: BTreeMap<Option<String>, u64>,
 }
 
-/// Every flag with how long it has been in its state, the share of the devices declaring
-/// it that report it on, the firmware versions that declare it, and which of the caller's
-/// criteria it meets.
 async fn stale_flags(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -359,21 +356,38 @@ async fn stale_flags(
     let Query(stale) = stale.map_err(|rejection| Error::BadRequest(rejection.body_text()))?;
     stale.check()?;
     let now = (api.clock)();
-    let mut connection = api.pool.acquire().await?;
+    let listed = api
+        .plugins
+        .snapshots()
+        .read(async move |transaction| measure(transaction, &caller, &stale, now).await)
+        .await?;
+    Ok(Json(json!({"flags": listed})).into_response())
+}
+
+/// Every flag with how long it has been in its state, the share of the devices declaring
+/// it that report it on, the firmware versions that declare it, and which of the caller's
+/// criteria it meets.
+async fn measure(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    stale: &Stale,
+    now: i64,
+) -> Result<Vec<Value>, Error> {
     let flags: Vec<(String, String, i64)> = sqlx::query_as(
         "SELECT name, state, coalesce(state_since, created_at) FROM flags
          WHERE project = $1 ORDER BY name",
     )
     .bind(&caller.project)
-    .fetch_all(&mut *connection)
+    .fetch_all(&mut **transaction)
     .await?;
-    let devices = declarations(&mut connection, &caller.project).await?;
+    let devices = declarations(transaction, &caller.project).await?;
+    let within = roles::reached(transaction, caller).await?;
     let on: HashSet<(String, String)> = sqlx::query_as(
         "SELECT device_id, flag FROM device_flags
          WHERE project = $1 AND state IN ('on_trial', 'confirmed')",
     )
     .bind(&caller.project)
-    .fetch_all(&mut *connection)
+    .fetch_all(&mut **transaction)
     .await?
     .into_iter()
     .collect();
@@ -388,7 +402,7 @@ async fn stale_flags(
             flags: declared,
             ..
         } = device;
-        if !roles::reaches(&mut connection, &caller, &id).await? {
+        if within.as_ref().is_some_and(|ids| !ids.contains(&id)) {
             continue;
         }
         reached += 1;
@@ -400,7 +414,7 @@ async fn stale_flags(
             *versions.entry(version.clone()).or_default() += 1;
         }
     }
-    let listed: Vec<Value> = flags
+    let listed = flags
         .into_iter()
         .map(|(name, state, since)| {
             let (declaring, on, versions) = counts.remove(&name).unwrap_or_default();
@@ -431,5 +445,5 @@ async fn stale_flags(
             })
         })
         .collect();
-    Ok(Json(json!({"flags": listed})).into_response())
+    Ok(listed)
 }

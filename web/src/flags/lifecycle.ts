@@ -37,9 +37,11 @@ export const canReopen = (outcome: Outcome) => outcome === "kept";
 export const serverState = (lifecycle: Lifecycle) =>
   (({ active: "active", kept: "made_default", dropped: "retired" }) as const)[lifecycle];
 
-/** A move between two of the server's states, as the history says it. */
-export function moved(from: string | undefined, to: string): string {
-  const now = lifecycleOf(to);
-  if (now !== "active") return `closed it as ${now}`;
-  return from !== undefined && lifecycleOf(from) !== "active" ? "reopened it" : "left it active";
-}
+/** The days in each lifecycle state after which a flag in it is stale, as the API's stale
+ * report takes them. */
+export const staleAges = (days: Partial<Record<Lifecycle, number>>) => ({
+  active_days: days.active,
+  deprecated_days: days.active,
+  made_default_days: days.kept,
+  retired_days: days.dropped,
+});

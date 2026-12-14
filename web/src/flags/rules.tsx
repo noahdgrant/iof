@@ -223,7 +223,7 @@ export function Rules(props: {
   const share = percentOf(all);
 
   return (
-    <ol>
+    <ol aria-label="Targeting rules">
       <Step
         number={number()}
         title="Closed as dropped"

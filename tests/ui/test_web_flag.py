@@ -45,7 +45,7 @@ class FlagPage(App):
         by, logged = self.logged(action)
         assert (by, {key: logged[key] for key in detail}) == ("Ada Admin", detail)
         if says:
-            history = self.page.get_by_role("main").locator("ol").last.get_by_role("listitem")
+            history = self.page.get_by_role("list", name="History", exact=True).get_by_role("listitem")
             expect(history.first).to_contain_text(f"Ada Admin {says}")
 
 
@@ -125,12 +125,12 @@ def test_a_flag_is_set_for_all_devices(app, seeded):
     button("Turn on").click()
     app.confirms("The setting for all devices becomes on.", "Reaches 2 devices at their next check-in.")
     app.confirm("Turn on")
-    app.made("set_setting", {"scope": "all", "value": "on"}, says="turned it on for all devices")
+    app.made("set_setting", {"scope": "all", "value": "on"}, says="turned the flag on for all devices")
 
     button("Turn off").click()
     app.confirms("The setting for all devices becomes off.", "Reaches 2 devices", off=True)
     app.confirm("Turn off")
-    app.made("set_setting", {"scope": "all", "value": "off"}, says="turned it off for all devices")
+    app.made("set_setting", {"scope": "all", "value": "off"}, says="turned the flag off for all devices")
 
     button("Change the share of all devices, now 0%").click()
     share = app.dialog().get_by_label("Share of all devices, in percent")
@@ -145,13 +145,13 @@ def test_a_flag_is_set_for_all_devices(app, seeded):
     expect(app.dialog()).not_to_contain_text("The rest")
     app.check("rollout")
     app.confirm("Set to 60%")
-    app.made("set_setting", {"scope": "all", "value": "60%"}, says="set it to 60% of all devices")
+    app.made("set_setting", {"scope": "all", "value": "60%"}, says="set the flag to 60% of all devices")
     expect(rule).to_contain_text("(1 of 2 picked)")
 
     button("Clear").click()
     app.confirms("so the rules below it decide", "Reaches 2 devices", off=True)
     app.confirm("Clear setting")
-    app.made("set_setting", {"scope": "all", "value": "unset"}, says="cleared the setting for all devices")
+    app.made("set_setting", {"scope": "all", "value": "unset"}, says="cleared the setting of the flag for all devices")
     expect(rule).to_contain_text("No setting for all devices.")
 
 
@@ -176,7 +176,7 @@ def test_a_flag_is_set_for_a_group(app, seeded):
     app.confirms("Takes in 1 of 2 devices", "The rest of the group gets it off.")
     app.check("add-group")
     app.confirm("Add group")
-    app.made("set_setting", {"scope": "group", "group": "field", "value": "50%"}, says="set it to 50% of group field")
+    app.made("set_setting", {"scope": "group", "group": "field", "value": "50%"}, says="set the flag to 50% of the group field")
     expect(rule).to_contain_text("1 of 2 devices in, the rest off")
 
     app.button("Add group").click()
@@ -194,16 +194,16 @@ def test_a_flag_is_set_for_a_group(app, seeded):
     switch.click()
     app.confirms("Off wins over another group's on.", "Reaches 2 devices", off=True)
     app.confirm("Turn off")
-    app.made("set_setting", {"scope": "group", "group": "field", "value": "off"}, says="turned it off for group field")
+    app.made("set_setting", {"scope": "group", "group": "field", "value": "off"}, says="turned the flag off for the group field")
     switch.click()
     app.confirms("Reaches 2 devices")
     app.confirm("Turn on")
-    app.made("set_setting", {"scope": "group", "group": "field", "value": "on"}, says="turned it on for group field")
+    app.made("set_setting", {"scope": "group", "group": "field", "value": "on"}, says="turned the flag on for the group field")
 
     app.button("Clear the setting of group field").click()
     app.confirms("Reaches 2 devices", off=True)
     app.confirm("Clear setting")
-    app.made("set_setting", {"scope": "group", "group": "field", "value": "unset"}, says="cleared the setting for group field")
+    app.made("set_setting", {"scope": "group", "group": "field", "value": "unset"}, says="cleared the setting of the flag for the group field")
     expect(rule).to_contain_text("Not in use")
 
 
@@ -219,17 +219,17 @@ def test_a_flag_is_set_for_a_device(app, seeded):
     app.check("add-device")
     app.confirm("Add device")
     device = {"scope": "device", "device": "sensor-2"}
-    app.made("set_setting", {**device, "value": "off"}, says="turned it off for device sensor-2")
+    app.made("set_setting", {**device, "value": "off"}, says="turned the flag off for the device sensor-2")
 
     switch = rule.get_by_role("switch", name="device sensor-2 on", exact=True)
     switch.click()
     app.confirms("Reaches 1 device")
     app.confirm("Turn on")
-    app.made("set_setting", {**device, "value": "on"}, says="turned it on for device sensor-2")
+    app.made("set_setting", {**device, "value": "on"}, says="turned the flag on for the device sensor-2")
     app.button("Clear the setting of device sensor-2").click()
     app.confirms("Reaches 1 device", off=True)
     app.confirm("Clear setting")
-    app.made("set_setting", {**device, "value": "unset"}, says="cleared the setting for device sensor-2")
+    app.made("set_setting", {**device, "value": "unset"}, says="cleared the setting of the flag for the device sensor-2")
 
 
 def test_a_flag_is_retried_on_one_device_and_on_all(app, seeded):
@@ -244,14 +244,14 @@ def test_a_flag_is_retried_on_one_device_and_on_all(app, seeded):
     app.dialog().get_by_role("button", name="Retry").click()
     expect(app.dialog().get_by_role("status")).to_have_text("Retried on 1 device.")
     app.confirm("Close")
-    app.made("retry", {"flag": "fast-boot", "device": "sensor-3"}, says="retried it on sensor-3")
+    app.made("retry", {"flag": "fast-boot", "device": "sensor-3"}, says="retried the flag on sensor-3")
 
     app.button("Retry all").click()
     app.confirms("Each device that reverted it takes the flag on trial again.", "Reaches 3 devices")
     app.dialog().get_by_role("button", name="Retry").click()
     expect(app.dialog().get_by_role("status")).to_have_text("Retried on 3 devices.")
     app.confirm("Close")
-    app.made("retry", {"flag": "fast-boot", "device": None}, says="retried it on 3 devices")
+    app.made("retry", {"flag": "fast-boot", "device": None}, says="retried the flag on 3 devices")
 
 
 def test_a_flags_limits_are_set(app, seeded):
@@ -274,7 +274,7 @@ def test_a_flags_limits_are_set(app, seeded):
     app.check("limits")
     app.confirm("Save")
     limits = {"firmware": [{"exact": "1.3.0"}, {"min": "1.4.0"}], "hardware": ["rev-b", "rev-c"]}
-    app.made("set_limits", {"flag": "new-ui", **limits}, says="changed the limits")
+    app.made("set_limits", {"flag": "new-ui", **limits}, says="changed the limits of the flag")
     expect(rule).to_contain_text("1.3.0, 1.4.0 and later")
     expect(rule).to_contain_text("rev-b, rev-c")
 
@@ -290,7 +290,7 @@ def test_a_flags_limits_are_set(app, seeded):
     dialog.get_by_label("Hardware revisions").fill("")
     app.confirms("With no limits, the flag works on every firmware version", "Reaches 2 devices")
     app.confirm("Save")
-    app.made("set_limits", {"firmware": [], "hardware": []}, says="removed the limits")
+    app.made("set_limits", {"firmware": [], "hardware": []}, says="removed the limits of the flag")
     expect(rule).to_contain_text("Not in use")
 
 
@@ -311,7 +311,7 @@ def test_a_flags_fields_are_set(app, seeded):
     dialog.get_by_label("area").fill("display")
     app.check("fields")
     app.confirm("Save")
-    app.made("set_flag_fields", {"fields": {"ticket": "FW-212", "area": "display"}}, says="changed its fields")
+    app.made("set_flag_fields", {"fields": {"ticket": "FW-212", "area": "display"}}, says="set the fields of the flag to area = display, ticket = FW-212")
     expect(fields).to_contain_text("FW-212")
 
     # It starts with what is there, so changing one keeps the other.
@@ -416,13 +416,13 @@ def test_a_flags_owners_are_added_and_removed(app, seeded):
     pick("Team", "disp", "Displays")
     app.check("add-owner")
     app.confirm("Add")
-    app.made("add_owner", {"kind": "team", "id": team}, says="added the owner Displays")
+    app.made("add_owner", {"kind": "team", "id": team}, says="made the team Displays an owner of the flag")
     pick("Person", "ada", "Ada Admin")
     app.confirm("Add")
-    app.made("add_owner", {"kind": "person"}, says="added the owner Ada Admin")
+    app.made("add_owner", {"kind": "person"}, says="made the person Ada Admin an owner of the flag")
     pick("Key", "script", "ci-script")
     app.confirm("Add")
-    app.made("add_owner", {"kind": "key"}, says="added the owner ci-script")
+    app.made("add_owner", {"kind": "key"}, says="made the key ci-script an owner of the flag")
     expect(owners.get_by_role("listitem")).to_have_count(4)
     app.check("owners")
 
@@ -495,7 +495,7 @@ def test_a_flag_is_closed_as_kept_reopened_and_closed_as_dropped(app, seeded):
     app.confirms("1 more device turned on", "1 device still on trial", "2 devices still declare it")
     app.check("close-kept")
     app.confirm("Close as kept")
-    app.made("set_state", {"flag": "new-ui"}, says="closed it as kept")
+    app.made("set_state", {"flag": "new-ui"}, says="closed the flag as kept")
     expect(app.region("Closed: kept")).to_contain_text("Older firmware gets it on until the device updates.")
     expect(app.rule("Closed as kept")).to_contain_text("On for every other device")
     for unused in ["Closed as dropped", "Device groups", "Otherwise off"]:
@@ -506,14 +506,14 @@ def test_a_flag_is_closed_as_kept_reopened_and_closed_as_dropped(app, seeded):
     app.confirms("turned off", "The flag returns to: lab.", off=True)
     app.check("reopen")
     app.confirm("Reopen")
-    app.made("set_state", {"flag": "new-ui"}, says="reopened it")
+    app.made("set_state", {"flag": "new-ui"}, says="reopened the flag")
 
     app.button("Close").click()
     dialog.get_by_label("Drop the behaviour").check()
     app.confirms("turned off", "2 devices still declare it")
     app.check("close-dropped")
     app.confirm("Close as dropped")
-    app.made("set_state", {"flag": "new-ui"}, says="closed it as dropped")
+    app.made("set_state", {"flag": "new-ui"}, says="closed the flag as dropped")
     expect(app.rule("Closed as dropped")).to_contain_text("Off for every device")
     for gone in ["Disable", "Edit limits", "Add group", "Add device", "Reopen"]:
         button = app.button(gone)
