@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`server/iof-server/src/ui.rs`](../server/iof-server/src/ui.rs), [`oidc.rs`](../server/iof-server/src/oidc.rs), [`people.rs`](../server/iof-server/src/people.rs); the application in `web/` |
-| Related | [Projects design](projects.md); [server design](server.md); [percentage rollout design](percentage.md); [roles design](roles.md); [webhooks design](webhooks.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [plugins design](plugins.md); [rollout schedules design](rollout-schedules.md) |
+| Related | [Projects design](projects.md); [server design](server.md); [percentage rollout design](percentage.md); [roles design](roles.md); [webhooks design](webhooks.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [plugins design](plugins.md); [rollout schedules design](rollout-schedules.md); [import design](import.md) |
 
 Approved by Noah Grant's decisions of 2026-12-12.
 
@@ -35,6 +35,7 @@ The pages the server rendered cover every operator action, but load every flag a
 - IOF-194: projects, as the [projects design](projects.md) has them.
 - IOF-230: webhooks and their deliveries, as the [webhooks design](webhooks.md) has them, and decision hooks, as the [decision hooks design](decision-hooks.md) has them.
 - IOF-225, IOF-230: custom fields and the groups they define, as the [custom fields design](fields.md) has them.
+- IOF-295: import and export, as the [import design](import.md) has them.
 - IOF-233, IOF-160, IOF-161, IOF-162: a person is checked by the same permission and limit rules as a key, and a refusal names the person.
 - IOF-42: a person's change is logged as theirs.
 
@@ -119,7 +120,7 @@ The sign-in page is the application's; `/sign-in/start`, `/callback` and `/sign-
 
 | Page | Shows | Changes it makes |
 |---|---|---|
-| `/flags` | A dense list, two lines a flag: name and description; a switch for on, with a freeze control beside a flag that is on; who it is on for, with a tag where it is closed, disabled, rolling out or [rolled out](#the-flag-list); the state of its devices as one bar; owner; and last change. Searched, filtered and sorted | Create a flag; turn it on, disable or enable it; change its rollout |
+| `/flags` | A dense list, two lines a flag: name and description; a switch for on, with a freeze control beside a flag that is on; who it is on for, with a tag where it is closed, disabled, rolling out or [rolled out](#the-flag-list); the state of its devices as one bar; owner; and last change. Searched, filtered and sorted | Create a flag; turn it on, disable or enable it; change its rollout; [import and export](#import-and-export) the project |
 | `/flags/{name}` | The flag's [state across its devices](#a-flags-page), the rules that decide it, its limits, lifecycle state, fields, owners and changes | Set it for all devices, a group or a device, or to a [percentage](percentage.md); kill it and lift the kill; retry it on one device or on every device that reverted it; set its limits and fields; add and remove owners; [close and reopen](lifecycle.md) it, and delete one made by mistake |
 | `/stale` | Each flag measured against what the person types in as [stale](lifecycle.md#stale-report) | |
 | `/groups` | Each group, its device count, and its devices or its match. Searched and sorted | Make a group |
@@ -146,6 +147,19 @@ A page offers only the actions the person's permissions and limits allow, and th
 A flag is **rolled out** when its settings turn it on for all devices, none turns it off, at least one device has it on, and none is on trial, is yet to report it or has reverted it, so every one that has it on has confirmed it. It is then ready to close. A flag is **disabled** where the API says it is killed: the application says Disable and Enable for `kill` and its lifting ([#434](https://github.com/noahdgrant/iof/issues/434) renames the rest).
 
 Freezing and the closing of a flag are shown as far as the server has them: a freeze is not yet made ([#286](https://github.com/noahdgrant/iof/issues/286)), and closed as kept and dropped stand on the server's `made_default` and `retired` until [#433](https://github.com/noahdgrant/iof/issues/433).
+
+### Import and export
+
+Import and Export are on the flag list ([decision](ui/decisions/2026-12-14-import-from-the-flag-list.md)). Export saves what `GET /v1/export` answers, byte for byte, as `iof-<project>.json`. Each is offered to whoever the [import design](import.md#who-may) says may use it. The file goes to the server's two import routes and nowhere else.
+
+A file is chosen or dropped, read once, and sent to the [dry run](import.md#the-dry-run). Its answer is shown before anything can be confirmed:
+
+- **What the changes mean, and not their list.** They are grouped, what takes most away first: flags that turn off on some or all devices, flags that turn on for more, flags whose devices change in a way the dry run can't tell, flags that stay disabled, new flags, other changes to flags, groups, field values and fields. Each group has its count, and the counts are together at the top.
+- **What a flag ends as decides its group.** A setting of a flag that is disabled or closed as dropped after the import turns nothing on, and is shown as unused.
+- **A fleet is counted.** A flag's setting for many devices is one line with a few of their IDs, and field values are counted by value. A group lists its first few, and a line its first few names, with the rest on request: the devices that leave a group are not in the file. Each has its line in the file.
+- **The server's warnings are said where they matter:** the devices that still declare a flag about to be dropped, by firmware version, and the flags that stay disabled because an import never enables one.
+
+Confirming sends the same bytes with the dry run's `digest`. On 409 nothing was imported, and the dialog shows a new dry run in place of the old and says why, also where the changes read the same and only what devices have before them is different. It does the same when no answer of the server came back, a proxy's 504 included, so the person sees whether anything is left to import. Where that dry run fails too, the dialog goes on saying that the import may have been made, and offers to compare again. It can't be closed while an import runs, so the outcome is always seen. A refused file is shown with the lines around the one at fault, and can be corrected and chosen again.
 
 ### A flag's page
 

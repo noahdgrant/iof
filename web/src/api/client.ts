@@ -34,7 +34,8 @@ export function operator(project: string | undefined) {
       url.searchParams.set("project", project);
       const { method, headers, signal } = request;
       // The body is read first: one handed on as a stream is sent over HTTP/2 only.
-      return new Request(url, { method, headers, signal, body: (await request.text()) || undefined });
+      const body = await request.arrayBuffer();
+      return new Request(url, { method, headers, signal, body: body.byteLength > 0 ? body : undefined });
     },
   });
   return client;
