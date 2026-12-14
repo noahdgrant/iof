@@ -3,7 +3,7 @@
 //! See "Reads beside check-ins" in `design/server.md`.
 
 use sqlx::any::{AnyConnectOptions, AnyPoolOptions};
-use sqlx::{Any, AnyPool, Transaction};
+use sqlx::{Any, AnyConnection, AnyPool, Row, Transaction};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
@@ -32,6 +32,15 @@ impl Snapshots {
                         .execute(connection)
                         .await
                         .map(drop)
+                })
+            })
+            .before_acquire(move |connection, _| {
+                Box::pin(async move {
+                    if sqlite {
+                        // The log is tried again at the next read, and this one goes on.
+                        let _ = start_log_over(connection).await;
+                    }
+                    Ok(true)
                 })
             });
         Self(pool.connect_lazy_with(options))
@@ -68,6 +77,36 @@ impl Snapshots {
             .await
             .unwrap_or_else(|_| Err(sqlx::Error::WorkerCrashed.into()))
     }
+}
+
+/// How many pages SQLite's write-ahead log may hold before a read starts it over: what
+/// SQLite itself writes back at.
+const LOG_PAGES: i64 = 1000;
+
+/// Empties SQLite's write-ahead log once it is long. SQLite writes the log back by itself,
+/// but uses its space again only when a change finds nobody reading from it, which reads
+/// that follow each other may never allow. This runs between two of them, on their own connection.
+async fn start_log_over(connection: &mut AnyConnection) -> Result<(), sqlx::Error> {
+    // Most of the work, and no change waits for it.
+    let pages: i64 = sqlx::query("PRAGMA wal_checkpoint(PASSIVE)")
+        .fetch_one(&mut *connection)
+        .await?
+        .try_get(1)?;
+    if pages < LOG_PAGES {
+        return Ok(());
+    }
+    // Changes wait for the rest, so it waits for nobody: while a backup reads, it is left.
+    sqlx::raw_sql("PRAGMA busy_timeout = 0")
+        .execute(&mut *connection)
+        .await?;
+    let emptied = sqlx::raw_sql("PRAGMA wal_checkpoint(TRUNCATE)")
+        .execute(&mut *connection)
+        .await;
+    // What sqlx opens a connection with.
+    sqlx::raw_sql("PRAGMA busy_timeout = 5000")
+        .execute(&mut *connection)
+        .await?;
+    emptied.map(drop)
 }
 
 #[cfg(test)]
@@ -179,5 +218,50 @@ mod tests {
 
         let why = written.unwrap_err().to_string();
         assert!(why.contains("read"), "{why}");
+    }
+
+    /// Two callers that read again and again, so one read begins as another ends. Several
+    /// changes are made during each and few between two, so SQLite finds no moment to start
+    /// its log over by itself.
+    #[tokio::test]
+    async fn the_write_ahead_log_stays_small_while_reads_follow_each_other() {
+        let (dir, pool, snapshots) = opened().await;
+        // PostgreSQL has no such log.
+        if !dir.path().join("iof.db").exists() {
+            return;
+        }
+        add_flag(&pool, "f").await;
+        let log = dir.path().join("iof.db-wal");
+        let written = std::cell::Cell::new(false);
+        let reader = async || {
+            while !written.get() {
+                let read = snapshots.read(async |transaction| {
+                    let read = flags(transaction).await;
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                    read
+                });
+                assert_eq!(read.await.unwrap(), ["f"]);
+            }
+        };
+        let writer = async {
+            let mut largest = 0;
+            for change in 0..200 {
+                sqlx::query("UPDATE flags SET description = $1")
+                    .bind(format!("{change:04}").repeat(50_000))
+                    .execute(&pool)
+                    .await
+                    .unwrap();
+                largest = largest.max(std::fs::metadata(&log).unwrap().len());
+                tokio::time::sleep(Duration::from_millis(30)).await;
+            }
+            written.set(true);
+            largest
+        };
+
+        let (largest, (), ()) = tokio::join!(writer, reader(), reader());
+
+        // 40 MB were written, and SQLite writes its log back from 4 MB.
+        println!("the log reached {largest} bytes");
+        assert!(largest < 12_000_000, "{largest} bytes");
     }
 }

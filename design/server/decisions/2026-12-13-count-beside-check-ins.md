@@ -16,11 +16,14 @@
 - **The work is done off the thread that serves requests**, which is one thread. Resolving the flag for a whole fleet there would hold up check-ins even with the database free.
 - **A count stops when nobody waits for it**, as after `request_timeout_seconds`.
 - **A SQLite file keeps a write-ahead log.** Without one, SQLite finishes a change only when every read has ended. `iof-server` turns it on as it migrates, and refuses to start where the file system cannot hold one.
+- **A count empties the log first when it is long**, past the 1,000 pages (4 MB) at which SQLite itself writes it back. SQLite uses the log's space again only when a change finds nobody reading from it, which counts that follow each other may never allow, and a full disk stops check-ins. Most of the writing back is done while changes go on, the rest holds them up briefly, and where a backup is reading the log is left for the next count.
 - **On PostgreSQL the connection does not take the lock** by which copies [take the database in turn](2026-12-09-postgresql-and-several-copies.md), and its transactions are `REPEATABLE READ, READ ONLY`.
 
 The authentication before a count still takes a turn, which is short.
 
 `iof-server restore` no longer refuses when a `-wal` or `-journal` file is beside the database. A stopped server now always leaves a `-wal`, so the restore first rolls it into the old database. It refuses only when that fails, as on a damaged database, and then says to move the old files away.
+
+It also takes a plain copy of a stopped server's files: what the `-wal` file beside the copy holds is restored with it. Without that a kill still in the log would be lost, and its flag turned on again.
 
 ## Context
 
@@ -50,6 +53,16 @@ The load harness of IOF-248 is not built yet, so this was measured with a one-of
 
 A check-in on SQLite with no reads is faster because a write-ahead log takes fewer waits for the disk.
 
+**Emptying the log** was measured apart, on SQLite with the same fleet and four callers reading the status, in three rounds of 50 seconds with and without it, one after the other:
+
+| | Not emptied | Emptied |
+|---|---|---|
+| Longest the log got | 10.1, 10.8 and 12.5 MB, growing with time | 5.0, 4.7 and 5.5 MB |
+| Time of a check-in, median | 20, 19 and 17 ms | 19, 19 and 17 ms |
+| Slowest check-in | 854, 74 and 254 ms | 264, 140 and 124 ms |
+
+The slowest are the shared machine's disk more than either way of working: in an earlier 60 seconds single check-ins took 1.5 s with nothing emptied and no reads, and 2.7 s with the log emptied beside four callers.
+
 ## What the flag list can build on this
 
 The list is to show, for each flag of a page, its device counts, counting for a caller limited to groups only the devices it reaches. That can be one more read of this kind:
@@ -73,6 +86,6 @@ The list is to show, for each flag of a page, its device counts, counting for a 
 
 The time of a count still grows with the fleet, and counts asked for at once queue.
 
-The database of a SQLite install is the file and, beside it, its `-wal` and `-shm` files. A copy of the file alone can miss the latest changes; `iof-server backup` writes a whole one in a single file, as before. A write-ahead log needs a disk of the machine itself, not a network file system. While a long count runs, the log grows by what is written meanwhile, and SQLite reuses the space after.
+The database of a SQLite install is the file and, beside it, its `-wal` and `-shm` files. A copy of the file alone can miss the latest changes, and a restore cannot tell; `iof-server backup` writes a whole one in a single file, as before. A write-ahead log needs a disk of the machine itself, not a network file system. While a count or a backup runs, the log grows by what is written meanwhile, and the next count empties it.
 
 Each copy of the server holds one more connection to PostgreSQL once it has counted. A long count also keeps PostgreSQL from clearing away rows replaced since it began, until it ends.

@@ -315,7 +315,8 @@ pub async fn backup(location: impl Into<Location>, target: &Path) -> Result<(), 
 /// Puts the backup at `backup` in place of the database at `path`. The caller holds the
 /// lock, so no server is using the database.
 ///
-/// The backup is copied beside the database, checked, and renamed over it, so the database
+/// The backup is copied beside the database, with what a log beside it holds, so a copy of
+/// a stopped server's files is restored whole. The copy is checked, and renamed over it, so the database
 /// is either the old file or the whole backup. The check is on the copy, so what is checked
 /// is what goes in place: it must be an SQLite file that passes `PRAGMA quick_check` and
 /// holds IoF's migration record. Anything else, such as the configuration file or a
@@ -346,9 +347,9 @@ async fn restore_sqlite(path: &Path, backup: &Path) -> Result<(), String> {
         )
     };
     let staged = beside(path, ".restoring");
-    let result = match std::fs::copy(backup, &staged) {
-        Err(error) => Err(failed(&error)),
-        Ok(_) => match is_iof_database(&staged).await {
+    let result = match stage(backup, &staged).await {
+        Err(why) => Err(failed(&why)),
+        Ok(()) => match is_iof_database(&staged).await {
             Err(reason) => Err(failed(&format_args!(
                 "it is not a backup of an IoF database ({reason})"
             ))),
@@ -362,6 +363,46 @@ async fn restore_sqlite(path: &Path, backup: &Path) -> Result<(), String> {
         let _ = std::fs::remove_file(&staged);
     }
     result
+}
+
+/// Makes `staged` the database at `backup` in one file. It holds secrets, so it has the
+/// backup's permissions.
+async fn stage(backup: &Path, staged: &Path) -> Result<(), String> {
+    let text = |error: std::io::Error| error.to_string();
+    let permissions = std::fs::metadata(backup).map_err(text)?.permissions();
+    let file = File::create(staged).map_err(text)?;
+    file.set_permissions(permissions).map_err(text)?;
+    vacuum_into(backup, staged)
+        .await
+        .map_err(|why| format!("it is not a backup of an IoF database ({why})"))?;
+    // On the disk before it takes the place of the old database.
+    file.sync_all().map_err(text)
+}
+
+/// Copies the database at `source` to the file `target`, which holds nothing yet, with what
+/// a write-ahead log beside it holds. `source` and its log are only read.
+async fn vacuum_into(source: &Path, target: &Path) -> Result<(), String> {
+    let text = target.to_str().ok_or("the path is not UTF-8")?;
+    let [log, shared] = ["-wal", "-shm"].map(|suffix| beside(source, suffix));
+    let (no_log, no_shared) = (!log.exists(), !shared.exists());
+    let copied = async {
+        let options = sqlite_options(source).read_only(true);
+        let mut connection = SqliteConnection::connect_with(&options).await?;
+        sqlx::query("VACUUM INTO ?")
+            .bind(text)
+            .execute(&mut connection)
+            .await?;
+        connection.close().await
+    }
+    .await;
+    // A connection that only reads leaves the files it made to read by, its log empty.
+    if no_log && std::fs::metadata(&log).is_ok_and(|log| log.len() == 0) {
+        let _ = std::fs::remove_file(log);
+    }
+    if no_shared {
+        let _ = std::fs::remove_file(shared);
+    }
+    copied.map_err(reason)
 }
 
 /// Leaves the database at `path` in one file, with what its server left beside it in it.

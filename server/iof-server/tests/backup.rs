@@ -286,6 +286,77 @@ fn a_restore_after_a_server_was_stopped_brings_back_the_backup_alone() {
     );
 }
 
+/// The names of the files in the workspace, but for the lock.
+fn files(workspace: &Workspace) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(workspace.dir.path())
+        .unwrap()
+        .map(|file| file.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.ends_with(".lock"))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn a_restore_from_a_copy_of_a_stopped_servers_files_holds_its_last_change() {
+    use std::os::unix::fs::PermissionsExt;
+    let workspace = Workspace::new();
+    let (config, backup) = backed_up(&workspace);
+    stop_after_a_change(&workspace);
+    for side in ["", "-wal"] {
+        std::fs::copy(
+            workspace.path(&format!("iof.db{side}")),
+            workspace.path(&format!("copy.db{side}")),
+        )
+        .unwrap();
+    }
+    let copy = workspace.path("copy.db");
+    std::fs::set_permissions(&copy, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let copied =
+        ["copy.db", "copy.db-wal"].map(|name| std::fs::read(workspace.path(name)).unwrap());
+    let back = run(&[Path::new("restore"), &config, &backup]);
+    assert_eq!(back.status.code(), Some(0), "stderr: {}", stderr(&back));
+
+    let output = run(&[Path::new("restore"), &config, &copy]);
+
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    assert_eq!(
+        files(&workspace),
+        ["backup.db", "copy.db", "copy.db-wal", "iof.db", "iof.toml"]
+    );
+    for (name, before) in ["copy.db", "copy.db-wal"].iter().zip(copied) {
+        assert_eq!(
+            std::fs::read(workspace.path(name)).unwrap(),
+            before,
+            "{name}"
+        );
+    }
+    let database = workspace.path("iof.db");
+    let mode = database.metadata().unwrap().permissions().mode();
+    assert_eq!(mode & 0o777, 0o600, "as the copy's, which may be secret");
+    assert_eq!(
+        flags_and_kills(&database),
+        ["flags: 'late'|''|2|'default'|'active'|NULL"]
+    );
+}
+
+#[test]
+fn a_restore_leaves_no_other_file_beside_a_copy_with_no_log() {
+    let workspace = Workspace::new();
+    let (config, _) = backed_up(&workspace);
+    // In the write-ahead mode, as a database is whose last connection closed.
+    let copy = workspace.path("copy.db");
+    std::fs::copy(workspace.path("iof.db"), &copy).unwrap();
+
+    let output = run(&[Path::new("restore"), &config, &copy]);
+
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    assert_eq!(
+        files(&workspace),
+        ["backup.db", "copy.db", "iof.db", "iof.toml"]
+    );
+}
+
 #[test]
 fn a_restore_after_a_migration_was_cut_off_brings_back_the_backup_alone() {
     let workspace = Workspace::new();

@@ -281,11 +281,11 @@ Only each device's latest reported state is kept, with no report history. Removi
 - when a `-journal` or `-wal` file that the stopped server left beside the database cannot be rolled into the old database first, as when that is damaged. SQLite would roll it into the restored file;
 - a file that is not a whole IoF database: not SQLite, failing `PRAGMA quick_check`, or without IoF's migration record.
 
-The backup is copied beside the database, checked, and renamed over it, so the database is either the old file or the whole backup.
+The backup is copied beside the database, with what a `-wal` file beside the backup holds, checked, and renamed over it, so the database is either the old file or the whole backup.
 
 A check-in applies its report and decides its set in one transaction, and stores a newly signed set in a second, which writes only if the device's stored set has a lower number. A crash or a signer failure between the two leaves the report recorded, a set number skipped and the old set stored. Each operator change runs in one transaction. IoF takes a lock on a file next to the database, so a second copy on the same data is refused.
 
-SQLite keeps its changes in a write-ahead log, so the database is its file with the `-wal` and `-shm` files beside it, on a disk of the machine itself and not a network file system. The server does not start where SQLite can't keep one.
+SQLite keeps its changes in a write-ahead log, so the database is its file with the `-wal` and `-shm` files beside it, on a disk of the machine itself and not a network file system. The server does not start where SQLite can't keep one. A read beside check-ins first empties a log that has grown long, so reads that follow each other do not let it grow without end.
 
 #### Reads beside check-ins
 
