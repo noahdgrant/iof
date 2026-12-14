@@ -3,7 +3,7 @@ import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
 import { Snowflake } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { operator, readSession, refusal } from "../api/client.ts";
 import { Badge } from "../components/ui/badge.tsx";
@@ -128,10 +128,11 @@ function columns({ project, readsLog, may, flip, rollOut, freeze, filterByOwner 
         return (
           <button
             type="button"
-            aria-label={`Change rollout of ${original.name}: ${line}`}
             onClick={() => rollOut(original)}
-            className="group -mx-2 -my-1 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-1 rounded-md border border-transparent px-2 py-1 text-left hover:border-line hover:bg-surface"
+            className="group relative -mx-2 -my-1 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-1 rounded-md border border-transparent px-2 py-1 text-left hover:border-line hover:bg-surface"
           >
+            {/* Not an aria-label: the name has to hold the words shown, tags included (WCAG 2.5.3). */}
+            <span className="sr-only">Change rollout of {original.name}: </span>
             <span className="min-w-0 flex-1">{said}</span>
             <span aria-hidden="true" className="text-ink-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
               ▾
@@ -186,6 +187,8 @@ async function readPage(search: FlagsSearch) {
 }
 
 const NONE: Flag[] = [];
+/** The permission each press of a flag's switch or rollout needs. */
+const NEEDS = { disable: "flags.kill", enable: "flags.kill", on: "flags.set-all" } as const;
 const control = "min-h-8 rounded-md border border-outline bg-surface px-2.5 text-ink";
 
 /** The one filter of the mockup's "status". Its first choice, the active flags, leaves the
@@ -207,15 +210,21 @@ export function FlagsPage() {
 
   /** Makes `change` to what the URL asks for when this runs, not when the caller rendered:
    * a search still waiting must keep a filter picked after it was typed. */
-  const change = (changes: Partial<FlagsSearch>, options: { replace?: boolean; trail?: string[] } = {}) =>
-    void navigate({
-      to: "/flags",
-      search: (current: Record<string, unknown>) => ({ ...flagsSearch(current), ...changes }),
-      replace: options.replace,
-      state: (state) => ({ ...state, trail: options.trail }),
-    });
+  const change = useCallback(
+    (changes: Partial<FlagsSearch>, options: { replace?: boolean; trail?: string[] } = {}) =>
+      void navigate({
+        to: "/flags",
+        search: (current: Record<string, unknown>) => ({ ...flagsSearch(current), ...changes }),
+        replace: options.replace,
+        state: (state) => ({ ...state, trail: options.trail }),
+      }),
+    [navigate],
+  );
   /** Asks for another list, which starts at its first page. */
-  const ask = (changes: Partial<FlagsSearch>, replace = false) => change({ cursor: undefined, ...changes }, { replace });
+  const ask = useCallback(
+    (changes: Partial<FlagsSearch>, replace = false) => change({ cursor: undefined, ...changes }, { replace }),
+    [change],
+  );
 
   const [typed, setTyped] = useState(search.q ?? "");
   // The URL can change under the box, as when the person goes back.
@@ -242,21 +251,28 @@ export function FlagsPage() {
   const [creating, setCreating] = useState(false);
   const [rolling, setRolling] = useState<Flag>();
   const [freezing, setFreezing] = useState<Flag>();
-  const permitted = (permission: string) => session.data?.permissions.includes(permission) ?? false;
-  const NEEDS = { disable: "flags.kill", enable: "flags.kill", on: "flags.set-all" } as const;
+  const person = session.data;
+  const permitted = useCallback((permission: string) => person?.permissions.includes(permission) ?? false, [person]);
 
+  // The table renders each cell function as a component. New ones at every render would
+  // mount every cell again, and ask the server for every flag's status at each key typed.
+  const cells = useMemo(
+    () =>
+      columns({
+        project: search.project,
+        // The log names devices and groups, so the server refuses a person limited to some.
+        readsLog: person?.groups === null && permitted("change-log.read"),
+        may: (change) => permitted(NEEDS[change]),
+        flip: (flag, change) => setConfirming({ flag, change }),
+        rollOut: setRolling,
+        freeze: setFreezing,
+        filterByOwner: (owner) => ask({ owner }),
+      }),
+    [search.project, person, permitted, ask],
+  );
   const table = useTable({
     features,
-    columns: columns({
-      project: search.project,
-      // The log names devices and groups, so the server refuses a person limited to some.
-      readsLog: session.data?.groups === null && permitted("change-log.read"),
-      may: (change) => permitted(NEEDS[change]),
-      flip: (flag, change) => setConfirming({ flag, change }),
-      rollOut: setRolling,
-      freeze: setFreezing,
-      filterByOwner: (owner) => ask({ owner }),
-    }),
+    columns: cells,
     data: page.data?.flags ?? NONE,
   });
 
