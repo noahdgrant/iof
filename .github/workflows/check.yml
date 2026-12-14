@@ -4,7 +4,7 @@ name: Check
 # scripts/check.sh --list describes. Each part names the job that runs it
 # (scripts/checks/<part>/job), and the jobs run at the same time, each named for what it
 # checks. Parts that build the same Rust workspace share a job, so that it builds once, and
-# each job that builds Rust starts from what the last push to main built
+# each job that builds Rust starts from what a push to main built
 # (.github/actions/rust-cache/restore says how).
 #
 # Each job is a workflow of its own, check-<job>.yml, which each part it runs lists in its
@@ -30,11 +30,20 @@ name: Check
 # Maven Central throttles downloads (429 Too Many Requests), so the jobs that run Maven,
 # Connectors (Java) and End to end's LwM2M shards, run their builds with --offline. Each caches Maven (~/.m2/wrapper)
 # and its repository (~/.m2/repository) under a key of its own, which changes with a pom.xml,
-# the wrapper's Maven or scripts/prefetch-maven.sh. When no cache has that key, the job
-# restores an older one, runs that script, which downloads whatever the builds use that is
-# not there, and saves the result before any check runs (End to end only on a push to main,
-# as its job says). A build that wants an artifact the
-# script did not fetch fails every time: add its Maven command to the script.
+# the recorded checksums, the wrapper's Maven or scripts/prefetch-maven.sh. When no cache has
+# that key, the job restores an older one and runs that script, which downloads whatever the
+# builds use that is not there, and a push to main saves the result before any check runs. It
+# downloads from Google's copy of Maven Central first, and from Maven Central when that fails
+# (scripts/maven-sources.txt), and checks each artifact against a checksum in this
+# repository, so that a job whose cache is gone does not need Maven Central. Only that script
+# does so: a release (scripts/publish-maven.sh) and a person's own ./mvnw download from Maven
+# Central, with no checksum of this repository's for the artifacts. A build that wants an
+# artifact the script did not fetch fails every time: add its Maven command to the script.
+#
+# GitHub keeps 10 GB of caches for the repository and drops what was used longest ago, so
+# what main saves has to fit with room to spare, or Maven's caches go with the rest. Only a
+# push to main saves a build, at most once for each state of the Cargo.lock files, and jobs
+# that build the same share one.
 #
 # A stalled package mirror once held a job until it was cancelled, so every package install
 # goes through scripts/apt-install.sh, which gives up on a stall and tries another mirror,
@@ -43,7 +52,8 @@ name: Check
 # and a restored package would skip apt's own checks. The Arm compiler, the large one,
 # comes from Arm's downloads and its archive is cached (scripts/fetch-arm-toolchain.sh).
 #
-# What does download (the script, and Maven runs outside these jobs, local ones included)
+# Maven itself comes through scripts/fetch-maven.sh, from the same two places. What Maven
+# downloads (the script, and Maven runs outside these jobs, local ones included) it
 # retries as connectors/lwm2m-leshan/.mvn/maven.config sets, which the Android BLE gateway
 # links to: after a 429 or a 5xx it tries eight more times, waiting 5 seconds longer each
 # time, three minutes in all (scripts/test-maven-retry.sh).
@@ -53,7 +63,8 @@ name: Check
 # scripts/network-retries.env sets, which scripts/check.sh exports and a job that runs them
 # outside it adds to its environment first; git, west, docker and Playwright through
 # scripts/retry.sh; CMake's archives through agent/download.cmake; and single files with
-# their checksums through scripts/fetch-pinned.py.
+# their checksums through scripts/fetch-pinned.py, which also tries a 404 again and waits as
+# long as a server that limits it asks.
 
 on:
   pull_request:

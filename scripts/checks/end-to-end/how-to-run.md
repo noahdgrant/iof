@@ -9,7 +9,7 @@ Run it alone: `scripts/check.sh end-to-end`. [What holds for every part](../../.
 - A C compiler that builds 32-bit programs, for `native_sim` (`gcc-multilib` on Debian and Ubuntu).
 - For `ble`, BabbleSim built in the workspace (`scripts/zephyr-workspace.sh` builds it).
 - Rust, through rustup, and `python3`.
-- For `lwm2m-1.0` and `lwm2m-1.1`: the JDK release `connectors/lwm2m-leshan/.java-version` names, from any vendor, installed anywhere usual: [The JDK](../../../docs/agents/how-to-run.md#the-jdk). Also `unzip`, `wget` or `curl`, and the network on the first run, for Maven.
+- For `lwm2m-1.0` and `lwm2m-1.1`: the JDK release `connectors/lwm2m-leshan/.java-version` names, from any vendor, installed anywhere usual: [The JDK](../../../docs/agents/how-to-run.md#the-jdk). Also `unzip`, `python3`, and the network on the first run, for Maven.
 - For `mqtt`, `mosquitto` on `PATH`, or Docker running, which Mosquitto then runs in. Without either, that scenario is not run.
 
 Without a workspace the part passes, runs nothing and says how to make one; in CI it fails.

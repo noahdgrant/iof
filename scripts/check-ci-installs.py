@@ -1,12 +1,16 @@
 #!/usr/bin/env python3
-"""Checks that a stalled download cannot hang a CI job until it is cancelled.
+"""Checks that a download cannot hang a CI job, nor a change request push out main's caches.
 
 Usage: check-ci-installs.py [repository]
 
 Fails when a workflow, a script or a Dockerfile runs apt itself instead of
 scripts/apt-install.sh, which gives up on a stalled mirror and retries, or when a workflow
-step that installs has no timeout-minutes of its own below its job's. Comment lines and
-documents are not read. Exits 0 when all hold and 1 otherwise, naming each line.
+step that installs has no timeout-minutes of its own below its job's. Fails too when a step
+of a workflow or of an action in .github/actions saves a cache on a change request: no other
+change request can read it, and it takes the place of main's, which they all read. So
+actions/cache/save is for a push alone, and actions/cache, which always saves, only for the
+small tools in SMALL_TOOLS. What the setup actions cache themselves, such as setup-python's
+pip cache, is not looked at. Comment lines and documents are not read. Exits 0 when all hold and 1 otherwise, naming each line.
 """
 import pathlib
 import re
@@ -18,6 +22,9 @@ INSTALLS = re.compile(r'\b(apt-install\.sh|fetch-arm-toolchain\.sh)\b')
 # The script that runs apt, and this check and the tests, which name its commands.
 EXEMPT = {'scripts/apt-install.sh', 'scripts/test-apt-install.sh',
           'scripts/check-ci-installs.py', 'scripts/test-check-ci-installs.sh'}
+
+# How the key starts of each cache actions/cache may keep, a pinned tool that seldom changes.
+SMALL_TOOLS = ('arm-gnu-toolchain-', 'cargo-deny-', 'cddl-')
 
 
 def runs_commands(path):
@@ -42,6 +49,27 @@ def blocks(lines, start):
         if found:
             found[-1].append(line)
     return found
+
+
+def unguarded_saves(path, lines):
+    # An action's steps are two levels further out than a workflow's.
+    indent = '    ' if path.startswith('.github/actions/') else '      '
+    keys = indent + '  '
+    for step in blocks([line for line in lines if not line.lstrip().startswith('#')], rf'{indent}- '):
+        step = [keys + step[0][len(keys):], *step[1:]]
+
+        def value(key, inside=keys):
+            return next((m[1] for line in step if (m := re.match(rf'{inside}{key}:\s*(.+)', line))), '')
+
+        uses, name = value('uses').strip('\'"'), value('name') or '?'
+        if uses.startswith('actions/cache@') and not value('key', keys + '  ').startswith(SMALL_TOOLS):
+            yield (f"{path}: step '{name}' uses actions/cache, which saves on a change request too; "
+                   'use actions/cache/restore, and actions/cache/save on a push')
+        if not uses.startswith('actions/cache/save@'):
+            continue
+        condition = value('if')
+        if not re.match(r"github\.event_name == 'push'( && |$)", condition) or '||' in condition:
+            yield f"{path}: step '{name}' saves a cache on more than a push; start its if with github.event_name == 'push' &&"
 
 
 def unbounded_steps(path, lines):
@@ -79,10 +107,12 @@ def main(root):
                 failures.append(f'{path}:{number}: runs apt itself; use scripts/apt-install.sh')
         if path.startswith('.github/workflows/'):
             failures.extend(unbounded_steps(path, lines))
+        if path.startswith(('.github/workflows/', '.github/actions/')):
+            failures.extend(unguarded_saves(path, lines))
     if failures:
         print('\n'.join(failures), file=sys.stderr)
         return 1
-    print('check-ci-installs: every install gives up on a stall')
+    print('check-ci-installs: every install gives up on a stall, and only a push saves a cache')
     return 0
 
 

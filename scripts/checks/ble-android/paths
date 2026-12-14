@@ -9,6 +9,9 @@
 ^connectors/lwm2m-leshan/(mvnw$|\.mvn/|\.java-version$)
 ^protocol/
 ^scripts/(test-)?fetch-maven\.sh$
+^scripts/(test-)?maven-from-sources\.sh$
+^scripts/fetch-pinned\.py$
+^scripts/maven-sources\.txt$
 ^scripts/prefetch-maven\.sh$
 ^server/
 ^tests/conformance/

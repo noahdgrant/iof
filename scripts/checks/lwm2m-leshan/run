@@ -3,8 +3,9 @@
 # connectors/lwm2m-leshan/.java-version names. CI installs that Temurin build; elsewhere a JDK of
 # the same release, from any vendor, in JAVA_HOME, on PATH or where JDKs are usually installed
 # (use_jdk in scripts/checks/lib.sh).
-# The wrapper's download of Maven is tried again when the network drops it
-# (scripts/fetch-maven.sh), and Maven's of dependencies as connectors/lwm2m-leshan/.mvn/maven.config sets
+# The wrapper's Maven comes from a second place when the first limits or drops the download
+# (scripts/fetch-maven.sh), and so does what CI's builds use (scripts/maven-from-sources.sh).
+# Maven itself tries a download again as connectors/lwm2m-leshan/.mvn/maven.config sets
 # (scripts/test-maven-retry.sh). CI runs the builds offline, so a Maven command added here goes in
 # scripts/prefetch-maven.sh too.
 set -euo pipefail
@@ -16,6 +17,7 @@ scripts/test-fetch-maven.sh
   cd connectors/lwm2m-leshan
   ../../scripts/fetch-maven.sh .
   ../../scripts/test-maven-retry.sh
+  ../../scripts/test-maven-from-sources.sh
   ./mvnw --batch-mode --no-transfer-progress verify
   # The release profile (sources, javadoc, signing) is what a release publishes; build it with
   # signing skipped, so a javadoc or pom break shows here and not after the release is tagged.

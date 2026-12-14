@@ -8,12 +8,16 @@ name: End to end
 # - The Zephyr workspace, keyed on the image that builds BabbleSim and on
 #   scripts/zephyr-workspace.sh, which pins Zephyr's commit, whose west.yml pins each
 #   module. Only that exact key is restored.
-# - Each shard's builds: cargo's registry and target folders, and the devices' build
-#   folders. The key holds the image, the workspace script, the Rust toolchains and the
-#   tests' scripts, which no older cache may differ in; then the Cargo.lock files; then
-#   the sources. Without the exact key the newest one with the same lock files, or else
-#   the same first part, is restored, and cargo and ninja build what changed:
-#   scripts/cache-mtimes.py tells them which files did, by content.
+# - The server's build, which every shard starts from, so it is kept once. The key holds
+#   the image and the Rust toolchains, then the server's Cargo.lock.
+# - Each shard's other builds: cargo's registry, the connectors' target folders, and the
+#   devices' build folders. The key holds the image, the workspace script, the Rust
+#   toolchains and the tests' scripts, which no older cache may differ in; then the
+#   Cargo.lock files.
+#   Main saves either once for each state of the lock files, and cargo and ninja build what
+#   changed since: scripts/cache-mtimes.py tells them which files did, by content. Without
+#   the exact key, a change request restores the newest one with the same first part, and a
+#   push to main none, as .github/actions/rust-cache/restore does and says why.
 # - Maven and its repository, for the LwM2M shards, as the top of check.yml says.
 #
 # check.yml calls it when a part it runs has changed, with the changed parts.
@@ -88,8 +92,17 @@ jobs:
           {
             echo "tools=e2e-build-${{ matrix.scenario }}-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/zephyr-workspace.sh', '**/rust-toolchain.toml', 'scripts/test-end-to-end*.sh', 'scripts/test-ble-*.sh', 'scripts/end-to-end-lib.sh') }}"
             echo "locks=${{ hashFiles('server/Cargo.lock', 'connectors/ble-gateway/Cargo.lock', 'connectors/mqtt/Cargo.lock') }}"
-            echo "sources=${{ hashFiles('agent/**', 'connectors/**', 'protocol/**', 'server/**', 'tests/end-to-end/**', 'zephyr/**') }}"
+            echo "server-tools=e2e-server-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('**/rust-toolchain.toml') }}"
           } >>"$GITHUB_OUTPUT"
+      - name: Restore the server's build
+        id: server-cache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            server/target
+            build/end-to-end-server-cache
+          key: ${{ steps.build-key.outputs.server-tools }}-${{ hashFiles('server/Cargo.lock') }}
+          restore-keys: ${{ github.event_name != 'push' && format('{0}-', steps.build-key.outputs.server-tools) || '' }}
       - name: Restore the builds
         id: build-cache
         uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
@@ -97,17 +110,14 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            server/target
             connectors/ble-gateway/target
             connectors/mqtt/target
             build/end-to-end
             build/end-to-end-cache
-          key: ${{ steps.build-key.outputs.tools }}-${{ steps.build-key.outputs.locks }}-${{ steps.build-key.outputs.sources }}
-          restore-keys: |
-            ${{ steps.build-key.outputs.tools }}-${{ steps.build-key.outputs.locks }}-
-            ${{ steps.build-key.outputs.tools }}-
+          key: ${{ steps.build-key.outputs.tools }}-${{ steps.build-key.outputs.locks }}
+          restore-keys: ${{ github.event_name != 'push' && format('{0}-', steps.build-key.outputs.tools) || '' }}
       - name: Give unchanged files the times of the cached builds
-        run: scripts/cache-mtimes.py restore build/end-to-end-cache/mtimes.json
+        run: scripts/cache-mtimes.py restore build/end-to-end-cache/mtimes.json build/end-to-end-server-cache/mtimes.json
       # The LwM2M tests build the Leshan connector with Maven on this JDK.
       - uses: actions/setup-java@c5195efecf7bdfc987ee8bae7a71cb8b11521c00 # v4.7.1
         if: startsWith(matrix.scenario, 'lwm2m-')
@@ -127,7 +137,7 @@ jobs:
           path: |
             ~/.m2/wrapper
             ~/.m2/repository
-          key: maven-end-to-end-${{ runner.os }}-${{ hashFiles('connectors/lwm2m-leshan/pom.xml', 'connectors/ble-android/pom.xml', 'connectors/lwm2m-leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
+          key: maven-end-to-end-${{ runner.os }}-${{ hashFiles('connectors/lwm2m-leshan/pom.xml', 'connectors/ble-android/pom.xml', 'connectors/lwm2m-leshan/.mvn/checksums/*', 'connectors/lwm2m-leshan/.mvn/wrapper/maven-wrapper.properties', 'scripts/prefetch-maven.sh') }}
           restore-keys: maven-end-to-end-${{ runner.os }}-
       - name: Download what the Maven builds use
         if: startsWith(matrix.scenario, 'lwm2m-') && steps.maven-cache.outputs.cache-hit != 'true'
@@ -175,8 +185,19 @@ jobs:
           # A run again of the job replaces the artifact of the run before.
           overwrite: true
       - name: Record the sources the builds are of
-        if: github.event_name == 'push' && steps.build-cache.outputs.cache-hit != 'true'
-        run: scripts/cache-mtimes.py save build/end-to-end-cache/mtimes.json
+        if: github.event_name == 'push'
+        run: |
+          scripts/cache-mtimes.py save build/end-to-end-cache/mtimes.json
+          scripts/cache-mtimes.py save build/end-to-end-server-cache/mtimes.json
+      # The shards that find none all make one, and the first to save it wins.
+      - name: Save the server's build
+        if: github.event_name == 'push' && steps.server-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: |
+            server/target
+            build/end-to-end-server-cache
+          key: ${{ steps.server-cache.outputs.cache-primary-key }}
       - name: Save the builds
         if: github.event_name == 'push' && steps.build-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
@@ -184,7 +205,6 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            server/target
             connectors/ble-gateway/target
             connectors/mqtt/target
             build/end-to-end

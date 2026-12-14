@@ -15,7 +15,7 @@ deps=()
 # Chromium is downloaded, so the install is tried again as scripts/retry.sh says.
 scripts/retry.sh "$bin/playwright" install "${deps[@]}" --only-shell chromium
 scripts/build-web.sh
-(cd server && IOF_REQUIRE_UI=1 cargo build --locked -p iof-server)
+(cd server && IOF_REQUIRE_UI=1 cargo build --locked --bins)
 target="${CARGO_TARGET_DIR:-$PWD/server/target}"
 rm -rf tests/ui/screenshots
 IOF_SERVER="$(realpath "$target")/debug/iof-server" IOF_AXE="$PWD/web/node_modules/axe-core/axe.min.js" \

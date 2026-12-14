@@ -31,6 +31,7 @@ jobs:
       # cargo, pip and rustup try a download again as scripts/network-retries.env says.
       - name: Retry downloads
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
+      # The Web UI job restores this job's cache too, with the same path.
       - uses: ./.github/actions/rust-cache/restore
         with:
           name: linux-sample

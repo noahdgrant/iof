@@ -72,7 +72,8 @@ saves="$(awk '
   sub(/^        if: /, "") { condition = $0 }
   /uses: actions\/cache\/save@/ { saving = 1 }
   END { step() }' <<<"$job")"
-for name in 'Save the Zephyr workspace' 'Save Maven and its repository' 'Save the builds'; do
+for name in 'Save the Zephyr workspace' 'Save Maven and its repository' "Save the server's build" \
+  'Save the builds'; do
   grep -q "^$name: " <<<"$saves" || fail "the shards have no step '$name' that saves a cache"
 done
 unguarded="$(grep -vE "^[^:]+: github\.event_name == 'push' && " <<<"$saves" || true)"
@@ -82,9 +83,9 @@ unguarded+="$(grep -F '||' <<<"$saves" || true)"
   fail "a step of the shards uses actions/cache, which saves on a change request too"
 
 # The image holds the compilers and the SDK, and the builds do not notice a new compiler at
-# the same path, so no workspace or build made by another image may be restored. Both keys,
-# and every restore key that starts as the builds' key does, name it.
-for line in 'key: zephyr-ws-' 'echo "tools=e2e-build-'; do
+# the same path, so no workspace or build made by another image may be restored. The keys,
+# and every restore key that starts as a builds' key does, name it.
+for line in 'key: zephyr-ws-' 'echo "tools=e2e-build-' 'echo "server-tools=e2e-server-'; do
   grep -F "$line" .github/workflows/check-end-to-end.yml | grep -qF '${{ matrix.image }}' ||
     fail "the cache key at '$line' in .github/workflows/check-end-to-end.yml does not name the image"
 done
