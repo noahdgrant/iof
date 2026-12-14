@@ -1,9 +1,9 @@
 /** The project's teams, whose members own the flags a team owns (design/roles.md). */
 import { useState } from "react";
 
+import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { RowMenu } from "../components/row-menu.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { mayUnlimited, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
@@ -53,9 +53,9 @@ export function TeamsPage() {
     <>
       <PageHeader title="Teams">
         {manages && (
-          <Button variant="primary" onClick={() => setAsked({ kind: "create" })}>
+          <ChangeButton offer="Create team" variant="primary" onClick={() => setAsked({ kind: "create" })}>
             Create
-          </Button>
+          </ChangeButton>
         )}
       </PageHeader>
       {error && <p role="alert">{error.message}</p>}

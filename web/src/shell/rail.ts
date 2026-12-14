@@ -49,3 +49,7 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     ],
   },
 ];
+
+/** The pages the person is shown, of those whose area is built: `built` holds their paths. */
+export const pagesFor = (session: Session, built: object) =>
+  RAIL.flatMap(({ pages }) => pages).filter((page) => page.to in built && (page.shown?.(session) ?? true));

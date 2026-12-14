@@ -8,6 +8,7 @@ import { answered, operator } from "../api/client.ts";
 import { Said } from "../change-log/Said.tsx";
 import { MADE } from "../change-log/words.ts";
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { PageHeader, SectionHeading } from "../components/page-heading.tsx";
@@ -135,9 +136,9 @@ export function ProjectsPage() {
   return (
     <>
       <PageHeader title="Projects">
-        <Button variant="primary" onClick={() => setCreating(true)}>
+        <ChangeButton offer="Create project" variant="primary" onClick={() => setCreating(true)}>
           Create
-        </Button>
+        </ChangeButton>
       </PageHeader>
       <Projects />
       <SectionHeading>Changes to the install</SectionHeading>

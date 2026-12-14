@@ -2,10 +2,10 @@
 import { useState } from "react";
 
 import { operator } from "../api/client.ts";
+import { ChangeButton } from "../components/change-button.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { SectionHeading } from "../components/page-heading.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { useFields } from "../lib/reads.ts";
 import type { Flag } from "./describe.ts";
 import { Editing, type Held } from "./editing.tsx";
@@ -18,7 +18,11 @@ export function Fields({ flag, onEdit }: { flag: Flag; onEdit: (() => void) | un
         <div className="mr-auto">
           <SectionHeading>Fields</SectionHeading>
         </div>
-        {onEdit && <Button onClick={onEdit}>Edit</Button>}
+        {onEdit && (
+          <ChangeButton offer="Edit fields" onClick={onEdit}>
+            Edit
+          </ChangeButton>
+        )}
       </div>
       <div className="rounded-lg border border-line bg-surface">
         {fields.length === 0 ? (

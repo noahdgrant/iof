@@ -4,9 +4,9 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
@@ -76,9 +76,9 @@ export function PluginsPage() {
   return (
     <>
       <PageHeader title="Plugins">
-        <Button variant="primary" onClick={() => setInstalling(true)}>
+        <ChangeButton offer="Install plugin" variant="primary" onClick={() => setInstalling(true)}>
           Install
-        </Button>
+        </ChangeButton>
       </PageHeader>
       {error && <p role="alert">{error.message}</p>}
       {!data && !error && <p>Loading…</p>}

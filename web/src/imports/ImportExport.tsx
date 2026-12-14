@@ -3,6 +3,7 @@
 import { useState } from "react";
 
 import { answered, operator, type Session } from "../api/client.ts";
+import { ChangeButton } from "../components/change-button.tsx";
 import { Dialog, Failure } from "../components/dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { mayEverywhere, mayUnlimited } from "../lib/person.ts";
@@ -42,9 +43,9 @@ function Export({ session, project }: { session: Session; project: string | unde
   return (
     <>
       {/* Not disabled while it reads, which would take the focus from it. */}
-      <Button variant="quiet" aria-busy={reading} onClick={() => void start()}>
+      <ChangeButton offer="Export" variant="quiet" aria-busy={reading} onClick={() => void start()}>
         {reading ? "Exporting…" : "Export"}
-      </Button>
+      </ChangeButton>
       {failed !== undefined && (
         <Dialog title="Not exported" project={project} onClose={() => setFailed(undefined)}>
           <Failure message={failed} />
@@ -64,7 +65,11 @@ export function ImportExport({ session, project }: { session: Session; project: 
   return (
     <>
       {mayEverywhere(session, "devices.read") && <Export session={session} project={project} />}
-      {mayImport(session) && <Button onClick={() => setImporting(true)}>Import</Button>}
+      {mayImport(session) && (
+        <ChangeButton offer="Import" onClick={() => setImporting(true)}>
+          Import
+        </ChangeButton>
+      )}
       {importing && <ImportDialog project={project} csrf={session.csrf} onClose={() => setImporting(false)} />}
     </>
   );

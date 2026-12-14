@@ -15,9 +15,18 @@ export interface Context {
 }
 
 /** A dialog, open for as long as it is rendered. The focus starts on the first element in it
- * with `data-start`. While it is `held`, Escape does not close it. */
-export function Dialog(props: { held?: boolean; title: string; project?: string; onClose: () => void; className?: string; children: ReactNode }) {
-  const { held = false, title, project, onClose, className, children } = props;
+ * with `data-start`. A `light` one asks nothing: its title is read out and not shown, and a
+ * press outside closes it. While it is `held`, Escape does not close it. */
+export function Dialog(props: {
+  held?: boolean;
+  title: string;
+  project?: string;
+  light?: boolean;
+  onClose: () => void;
+  className?: string;
+  children: ReactNode;
+}) {
+  const { held = false, title, project, light = false, onClose, className, children } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const before = document.activeElement;
@@ -43,9 +52,12 @@ export function Dialog(props: { held?: boolean; title: string; project?: string;
       // A browser lets a page refuse `cancel` once only, so the key is refused too.
       onKeyDown={(event) => held && event.key === "Escape" && event.preventDefault()}
       onCancel={(event) => held && event.preventDefault()}
+      // What is in it covers it whole, so a press on the dialog itself is one outside. Not a
+      // click, which a press in it let go of outside makes too.
+      onMouseDown={(event) => light && event.target === event.currentTarget && onClose()}
       className={cn("m-auto w-[min(460px,90%)] rounded-[10px] bg-surface p-[22px] text-ink shadow-2xl", className)}
     >
-      <h2 className="mb-2 text-[17px] font-semibold break-words">{title}</h2>
+      <h2 hidden={light} className="mb-2 text-[17px] font-semibold break-words">{title}</h2>
       {project !== undefined && project !== "default" && <p className="mb-2 text-xs text-ink-muted">In the project {project}</p>}
       {children}
     </dialog>

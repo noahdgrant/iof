@@ -5,10 +5,10 @@ import { useState } from "react";
 
 import { answered, operator } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { RowMenu } from "../components/row-menu.tsx";
 import { ShownOnce } from "../components/secret.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { count } from "../lib/count.ts";
 import { admin, useSession } from "../lib/person.ts";
@@ -62,9 +62,9 @@ export function DecisionHooksPage() {
     <>
       <PageHeader title="Decision hooks">
         {manages && (
-          <Button variant="primary" onClick={() => ask({ kind: "register" })}>
+          <ChangeButton offer="Register decision hook" variant="primary" onClick={() => ask({ kind: "register" })}>
             Register
-          </Button>
+          </ChangeButton>
         )}
       </PageHeader>
       <p className="-mt-1.5 text-ink-muted">

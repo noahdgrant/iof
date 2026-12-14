@@ -3,10 +3,10 @@ import { useParams } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { Fact, Facts } from "../components/facts.tsx";
 import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { admin, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
@@ -112,10 +112,10 @@ export function WebhookPage() {
       <header className="-mt-1 flex flex-wrap items-center gap-2.5">
         <PageHeading title={host(webhook.url)} />
         <span className="mr-auto" />
-        {session.webhooks && <Button onClick={() => setAsked("edit")}>Edit</Button>}
-        <Button variant="warning" onClick={() => setAsked("remove")}>
+        {session.webhooks && <ChangeButton offer="Edit" onClick={() => setAsked("edit")}>Edit</ChangeButton>}
+        <ChangeButton offer="Remove" variant="warning" onClick={() => setAsked("remove")}>
           Remove
-        </Button>
+        </ChangeButton>
       </header>
       {/* What was last read stays, and so does a change under way, when reading it again fails. */}
       {error && <p role="alert">{error.message}</p>}

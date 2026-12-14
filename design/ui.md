@@ -185,7 +185,11 @@ A read that costs the server much is not made again on a timer. The stale report
 
 ### The keyboard
 
-`Ctrl K` (`Cmd K` on a Mac) opens a command palette that finds flags, devices, groups and pages by part of their name, and offers the changes that apply to the page. In a list, `/` searches, `J` and `K` move and `Enter` opens. `Escape` goes back or closes. `?` lists the shortcuts. The single-key shortcuts can be turned off, as WCAG 2.2 asks. A change chosen from the palette is confirmed like any other.
+`Ctrl K` (`Cmd K` on a Mac) opens a command palette that finds flags, devices, groups and pages by part of their name, and [offers the changes](ui/decisions/2026-12-14-command-palette.md) that apply to the page. The server searches, and answers a few of each kind. A change chosen from the palette is confirmed like any other.
+
+In a list, `/` searches, `J` and `K` move and `Enter` opens. `Escape` goes back or closes. `?` lists the shortcuts. The shortcuts of a single key do nothing while a person types or a dialog is open, and can be turned off in Settings, as WCAG 2.2 asks. The choice is kept in the browser.
+
+A page the person goes to takes the focus on its heading, where the link that led there is gone.
 
 ### The look
 

@@ -2,6 +2,7 @@
 import { Ellipsis } from "lucide-react";
 import { useRef } from "react";
 
+import { useOffers } from "../palette/offers.ts";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "./ui/dropdown-menu.tsx";
 
 export interface RowChange {
@@ -15,6 +16,7 @@ export interface RowChange {
 export function RowMenu({ of, changes }: { of: string; changes: RowChange[] }) {
   const button = useRef<HTMLButtonElement>(null);
   const picked = useRef<RowChange>(undefined);
+  useOffers(button, changes.map(({ label, onSelect }) => ({ label, of, run: onSelect })));
   if (changes.length === 0) return null;
   return (
     <DropdownMenu>

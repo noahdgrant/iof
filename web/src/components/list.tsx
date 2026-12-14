@@ -7,6 +7,7 @@ import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { count } from "../lib/count.ts";
 import { cn } from "../lib/cn.ts";
+import { BELOW_ROW, SEARCHES } from "../lib/moving.ts";
 import { asking, direction, own, sortedBy, type ListSearch } from "../lib/search.ts";
 import { useTyped } from "../lib/typed.ts";
 import { inline } from "./form.tsx";
@@ -61,6 +62,7 @@ export function ListFilters({ list, find, children }: { list: Pick<Shown, "typed
   return (
     <form role="search" aria-label={find} className="flex flex-wrap gap-2" onSubmit={(event) => event.preventDefault()}>
       <input
+        {...SEARCHES}
         type="search"
         aria-label="Search"
         placeholder={find}
@@ -216,7 +218,7 @@ export function ListTable<Row extends object>(props: {
                     ))}
                   </tr>
                   {under && (
-                    <tr>
+                    <tr {...BELOW_ROW}>
                       <TableCell colSpan={columns.length} className="pt-0">
                         {under}
                       </TableCell>

@@ -3,9 +3,9 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { ShownOnce } from "../components/secret.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { admin, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
@@ -58,9 +58,9 @@ export function WebhooksPage() {
     <>
       <PageHeader title="Webhooks">
         {manages && session.webhooks && (
-          <Button variant="primary" onClick={() => setRegistering(true)}>
+          <ChangeButton offer="Register webhook" variant="primary" onClick={() => setRegistering(true)}>
             Register
-          </Button>
+          </ChangeButton>
         )}
       </PageHeader>
       {!manages && <p>Only the project's admins, not limited to groups, can see webhooks.</p>}

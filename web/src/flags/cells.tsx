@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 
 import { answered, operator } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 
@@ -62,11 +63,15 @@ export function Health({ name, project, dropped, enabled }: { name: string; proj
   );
 }
 
-/** The switch of the mockup: a press asks for the other side, which is then confirmed. */
-export function Toggle({ on, label, disabled, onClick }: { on: boolean; label: string; disabled?: boolean; onClick: () => void }) {
+/** The switch of the mockup: a press asks for the other side, which is then confirmed. The
+ * palette calls that `offer`, of what the switch is for. */
+export function Toggle(props: { on: boolean; label: string; offer: string; of: string; disabled?: boolean; onClick: () => void }) {
+  const { on, label, offer, of, disabled, onClick } = props;
   return (
-    <button
-      type="button"
+    <ChangeButton
+      plain
+      offer={offer}
+      of={of}
       role="switch"
       aria-checked={on}
       aria-label={label}
@@ -75,7 +80,7 @@ export function Toggle({ on, label, disabled, onClick }: { on: boolean; label: s
       className="relative block h-5 w-[34px] shrink-0 cursor-pointer rounded-full bg-state-waiting aria-checked:bg-state-confirmed disabled:cursor-default disabled:opacity-40"
     >
       <span className={cn("absolute top-[3px] size-3.5 rounded-full bg-white transition-[left]", on ? "left-[17px]" : "left-[3px]")} />
-    </button>
+    </ChangeButton>
   );
 }
 

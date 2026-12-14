@@ -3,10 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { answered, operator, type Session } from "../api/client.ts";
+import { ChangeButton } from "../components/change-button.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { SectionHeading } from "../components/page-heading.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { may } from "../lib/person.ts";
 import { useTeams } from "../lib/reads.ts";
@@ -26,7 +26,11 @@ export function Owners(props: { flag: Flag; changes: boolean; onAdd: () => void;
         <div className="mr-auto">
           <SectionHeading>Owners</SectionHeading>
         </div>
-        {changes && <Button onClick={onAdd}>Add owner</Button>}
+        {changes && (
+          <ChangeButton offer="Add owner" onClick={onAdd}>
+            Add owner
+          </ChangeButton>
+        )}
       </div>
       <div className="rounded-lg border border-line bg-surface">
         {flag.owners.length === 0 && <p className="px-4 py-2.5">It has no owner.</p>}
@@ -37,9 +41,15 @@ export function Owners(props: { flag: Flag; changes: boolean; onAdd: () => void;
                 {owner.name} <span className="text-xs text-ink-muted">{KINDS[owner.kind]}</span>
               </span>
               {changes && (
-                <Button className="min-h-7 px-2.5 py-0.5 text-xs" aria-label={`Remove ${owner.name}`} onClick={() => onRemove(owner)}>
+                <ChangeButton
+                  offer="Remove owner"
+                  of={owner.name}
+                  className="min-h-7 px-2.5 py-0.5 text-xs"
+                  aria-label={`Remove ${owner.name}`}
+                  onClick={() => onRemove(owner)}
+                >
                   Remove
-                </Button>
+                </ChangeButton>
               )}
             </li>
           ))}

@@ -7,9 +7,9 @@ import { useState } from "react";
 
 import { answered, operator } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { count } from "../lib/count.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
@@ -120,14 +120,18 @@ export function GroupsPage() {
         {/* With no list to open a group from, its changes are made here by its name. */}
         {manages && !reads && (
           <>
-            <Button onClick={() => setAsked("devices")}>Set devices</Button>
-            <Button onClick={() => setAsked("conditions")}>Set conditions</Button>
+            <ChangeButton offer="Set the devices of a group" onClick={() => setAsked("devices")}>
+              Set devices
+            </ChangeButton>
+            <ChangeButton offer="Set the conditions of a group" onClick={() => setAsked("conditions")}>
+              Set conditions
+            </ChangeButton>
           </>
         )}
         {manages && (
-          <Button variant="primary" onClick={() => setAsked("create")}>
+          <ChangeButton offer="Create group" variant="primary" onClick={() => setAsked("create")}>
             Create
-          </Button>
+          </ChangeButton>
         )}
       </PageHeader>
       {reads ? <GroupList /> : <p>You can't see groups.</p>}

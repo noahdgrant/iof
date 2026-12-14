@@ -2,6 +2,8 @@
  * signed in (design/ui.md, "The look"). */
 import { Link, Navigate, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 
+import { useState } from "react";
+
 import logoDark from "../../../docs/assets/logo-dark.svg";
 import { ApiError, type Session } from "../api/client.ts";
 import { PageHeading } from "../components/page-heading.tsx";
@@ -12,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.tsx";
 import { useSession } from "../lib/person.ts";
+import { Keyboard, paletteKeys, type Open } from "./Keyboard.tsx";
 import { RAIL } from "./rail.ts";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 
@@ -29,6 +32,7 @@ export function Shell() {
   const project = useRouterState({ select: (state) => (state.location.search as { project?: string }).project });
   const session = useSession(project);
   const built = useRouter().routesByPath;
+  const [open, setOpen] = useState<Open>();
 
   // A session that has ended sends the person to sign in (main.tsx), which is no failure to show.
   const leaving = session.error instanceof ApiError && session.error.status === 401;
@@ -93,6 +97,15 @@ export function Shell() {
               <p className={box}>{current}</p>
             )}
           </nav>
+          <button
+            type="button"
+            aria-keyshortcuts="Control+K Meta+K"
+            onClick={() => setOpen("palette")}
+            className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 rounded-md border border-nav-line px-2 text-nav-ink-muted hover:bg-nav-hover hover:text-nav-ink"
+          >
+            Find
+            <kbd className="font-sans text-[11px]">{paletteKeys()}</kbd>
+          </button>
           <nav aria-label="Pages">
             {sections.filter(({ pages }) => pages.length > 0).map(({ heading, pages }) => (
               <div key={heading}>
@@ -124,13 +137,14 @@ export function Shell() {
             <span className="break-words">
               {data.name} ({standing(data)})
             </span>
-            <SettingsMenu csrf={data.csrf} />
+            <SettingsMenu csrf={data.csrf} onShortcuts={() => setOpen("shortcuts")} />
           </div>
         </div>
         <main id="content" className="flex min-w-0 flex-1 flex-col gap-3 px-5 pt-[18px] pb-8">
           <Outlet />
         </main>
       </div>
+      <Keyboard session={data} open={open} setOpen={setOpen} />
     </>
   );
 }

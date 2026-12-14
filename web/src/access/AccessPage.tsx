@@ -6,12 +6,12 @@ import { useState, type ReactNode } from "react";
 
 import { answered, operator, type Session } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader, SectionHeading } from "../components/page-heading.tsx";
 import { RowMenu, type RowChange } from "../components/row-menu.tsx";
 import { ShownOnce } from "../components/secret.tsx";
 import { Badge } from "../components/ui/badge.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { may, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { reach, type Holder, type Key, type Person } from "./describe.ts";
@@ -216,9 +216,9 @@ export function AccessPage() {
       {people && <People session={session} ask={setAsked} />}
       {keys && (
         <Keys ask={setAsked}>
-          <Button variant="primary" onClick={() => setAsked({ kind: "create" })}>
+          <ChangeButton offer="Create key" variant="primary" onClick={() => setAsked({ kind: "create" })}>
             Create
-          </Button>
+          </ChangeButton>
         </Keys>
       )}
       {!people && !keys && <p>You can't see who has access.</p>}

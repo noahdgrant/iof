@@ -8,7 +8,7 @@ export function Table({ className, ...props }: ComponentProps<"table">) {
     // Focusable, so that the keyboard can scroll a table wider than the window.
     // What it hides from sight is placed in it, or that would widen the page.
     <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Table">
-      <table className={cn("w-full table-fixed border-collapse text-left", className)} {...props} />
+      <table className={cn("w-full table-fixed border-collapse text-left [&_tbody>tr:focus-within]:bg-surface-hover", className)} {...props} />
     </div>
   );
 }

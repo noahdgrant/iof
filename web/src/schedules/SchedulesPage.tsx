@@ -6,9 +6,9 @@ import { useState } from "react";
 
 import { answered, type Session } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { flagQuery } from "../flags/editing.tsx";
 import { cn } from "../lib/cn.ts";
@@ -60,16 +60,21 @@ function Moves({ schedule, session, project, ask }: { schedule: Schedule; sessio
     enabled: sets && session.own_flags,
   });
   if (!sets || (session.own_flags && !owned.data?.owned)) return null;
+  const of = schedule.group === null ? schedule.flag : `${schedule.flag} for group ${schedule.group}`;
   return (
     <span className="flex justify-end gap-1.5">
       {schedule.state === "running" ? (
-        <Button onClick={() => ask(schedule, "pause")}>Pause</Button>
+        <ChangeButton offer="Pause schedule" of={of} onClick={() => ask(schedule, "pause")}>
+          Pause
+        </ChangeButton>
       ) : (
-        <Button onClick={() => ask(schedule, "resume")}>Resume</Button>
+        <ChangeButton offer="Resume schedule" of={of} onClick={() => ask(schedule, "resume")}>
+          Resume
+        </ChangeButton>
       )}
-      <Button variant="warning" onClick={() => ask(schedule, "stop")}>
+      <ChangeButton offer="Stop schedule" of={of} variant="warning" onClick={() => ask(schedule, "stop")}>
         Stop
-      </Button>
+      </ChangeButton>
     </span>
   );
 }
@@ -181,9 +186,9 @@ export function SchedulesPage() {
     <>
       <PageHeader title="Rollout schedules">
         {starts && (
-          <Button variant="primary" onClick={() => setAsked("start")}>
+          <ChangeButton offer="Start schedule" variant="primary" onClick={() => setAsked("start")}>
             Start
-          </Button>
+          </ChangeButton>
         )}
       </PageHeader>
       {!on && <p>Rollout schedules are not on in this project. An install admin turns on their plugin.</p>}

@@ -1,8 +1,8 @@
 /** The devices that have checked in, and the removal of one by its ID. */
 import { useState } from "react";
 
+import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { DeviceList } from "./DeviceList.tsx";
@@ -19,12 +19,20 @@ export function DevicesPage() {
     <>
       <PageHeader title="Devices">
         {/* With no list to open a device from, its changes are made here by its ID. */}
-        {!reads && mayEverywhere(session, "groups.manage") && <Button onClick={() => setAsked("fields")}>Set fields</Button>}
-        {!reads && may(session, "devices.request-report") && <Button onClick={() => setAsked("report")}>Request report</Button>}
+        {!reads && mayEverywhere(session, "groups.manage") && (
+          <ChangeButton offer="Set the fields of a device" onClick={() => setAsked("fields")}>
+            Set fields
+          </ChangeButton>
+        )}
+        {!reads && may(session, "devices.request-report") && (
+          <ChangeButton offer="Request a report from a device" onClick={() => setAsked("report")}>
+            Request report
+          </ChangeButton>
+        )}
         {may(session, "devices.remove") && (
-          <Button variant="warning" onClick={() => setAsked("remove")}>
+          <ChangeButton offer="Remove a device" variant="warning" onClick={() => setAsked("remove")}>
             Remove
-          </Button>
+          </ChangeButton>
         )}
       </PageHeader>
       {reads ? <DeviceList /> : <p>You can't see devices.</p>}

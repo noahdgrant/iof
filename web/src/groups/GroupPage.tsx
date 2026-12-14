@@ -5,10 +5,10 @@ import { useState } from "react";
 
 import { answered, operator } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { field } from "../components/form.tsx";
 import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
@@ -93,8 +93,16 @@ export function GroupPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <PageHeading title={group.name} />
           <span className="mr-auto" />
-          {manages && !matches && <Button onClick={() => setAsked("devices")}>Set devices</Button>}
-          {manages && (matches || group.devices.length === 0) && <Button onClick={() => setAsked("conditions")}>Set conditions</Button>}
+          {manages && !matches && (
+            <ChangeButton offer="Set devices" onClick={() => setAsked("devices")}>
+              Set devices
+            </ChangeButton>
+          )}
+          {manages && (matches || group.devices.length === 0) && (
+            <ChangeButton offer="Set conditions" onClick={() => setAsked("conditions")}>
+              Set conditions
+            </ChangeButton>
+          )}
         </div>
         <p className="text-xs text-ink-muted">
           Created <Ago at={group.created_at} />

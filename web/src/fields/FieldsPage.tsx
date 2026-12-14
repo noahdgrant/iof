@@ -1,8 +1,8 @@
 /** The custom fields the project's devices and flags can have (design/fields.md). */
 import { useState } from "react";
 
+import { ChangeButton } from "../components/change-button.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { admin, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
@@ -45,9 +45,15 @@ function FieldTable({ fields, remove }: { fields: Field[]; remove: ((field: Fiel
               <TableCell>{field.reported ? "The device" : "Operators"}</TableCell>
               {remove && (
                 <TableCell className="py-1.5 text-right">
-                  <Button variant="warning" aria-label={`Remove ${field.name} from ${field.on}s`} onClick={() => remove(field)}>
+                  <ChangeButton
+                    offer="Remove"
+                    of={`${field.name} from ${field.on}s`}
+                    variant="warning"
+                    aria-label={`Remove ${field.name} from ${field.on}s`}
+                    onClick={() => remove(field)}
+                  >
                     Remove
-                  </Button>
+                  </ChangeButton>
                 </TableCell>
               )}
             </tr>
@@ -69,9 +75,9 @@ export function FieldsPage() {
     <>
       <PageHeader title="Fields">
         {manages && (
-          <Button variant="primary" onClick={() => setAsked("create")}>
+          <ChangeButton offer="Create field" variant="primary" onClick={() => setAsked("create")}>
             Create
-          </Button>
+          </ChangeButton>
         )}
       </PageHeader>
       {error && <p role="alert">{error.message}</p>}
