@@ -30,6 +30,48 @@ add_test(NAME build_esp_idf_retained_size_of_6
 set_tests_properties(build_esp_idf_retained_size_of_6 PROPERTIES
   PASS_REGULAR_EXPRESSION "#error \"IOF_RETAINED_SIZE must be a multiple of 4")
 
+# The BLE transport, with stand-ins for NimBLE and FreeRTOS's task, on the real core and
+# the Linux port, under flags that the shared vector signed-flag-set/ok-large lists. Built
+# again requiring encryption.
+find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
+find_package(Threads REQUIRED)
+set(agent ${CMAKE_CURRENT_SOURCE_DIR}/../../..)
+include(${agent}/core/sources.cmake)
+foreach(build "ble" "ble_encrypted;IOF_BLE_REQUIRE_ENCRYPTION")
+  list(POP_FRONT build name)
+  set(test esp_idf_${name}_test)
+  add_executable(${test} esp_idf_ble_test.c nimble_stub.c ${esp_idf}/src/esp_idf_ble.c
+    ${agent}/core/src/ble_link.c ${IOF_CORE_SOURCES}
+    ${agent}/ports/linux/src/linux_port.c ${agent}/ports/posix/src/posix_port.c)
+  target_include_directories(${test} PRIVATE ble_stubs ${CMAKE_CURRENT_SOURCE_DIR}
+    ${esp_idf}/include ${esp_idf}/shim ${agent}/ports/freertos/include
+    ${agent}/ports/chip/include ${agent}/core/include ${agent}/core/test/firmware
+    ${agent}/test-support ${agent}/ports/linux/include ${agent}/ports/posix/include)
+  target_compile_definitions(${test} PRIVATE
+    "IOF_FLAGS_HEADER=\"large_flags.h\"" IOF_CONTACT_LIMIT_S=3600 IOF_CONTACT_SAVE_S=600
+    IOF_SET_SLOT_SIZE=1024 IOF_SET_PIECE_SIZE=256 IOF_RECEIVE_BUFFER_SIZE=512
+    IOF_FREERTOS_TICK_S=2 IOF_BLE_TASK_STACK=4096 IOF_BLE_REPORT_SIZE=256 ${build})
+  target_link_libraries(${test} PRIVATE zcbor OpenSSL::Crypto Threads::Threads)
+  add_test(NAME esp_idf_${name} COMMAND ${test} ${agent}/../protocol/vectors)
+endforeach()
+
+# The transport's settings have no default: each missing one stops the build.
+foreach(setting IOF_BLE_TASK_STACK IOF_BLE_REPORT_SIZE IOF_RECEIVE_BUFFER_SIZE
+    IOF_FREERTOS_TICK_S)
+  set(settings -DIOF_BLE_TASK_STACK=4096 -DIOF_BLE_REPORT_SIZE=256
+    -DIOF_RECEIVE_BUFFER_SIZE=512 -DIOF_FREERTOS_TICK_S=1)
+  list(FILTER settings EXCLUDE REGEX "^-D${setting}=")
+  string(TOLOWER ${setting} name)
+  add_test(NAME build_esp_idf_ble_without_${name}
+    COMMAND ${CMAKE_C_COMPILER} -std=c99 -fsyntax-only -Wall -Wextra -Werror
+      -I${CMAKE_CURRENT_SOURCE_DIR}/ble_stubs -I${esp_idf}/include -I${esp_idf}/shim
+      -I${agent}/ports/freertos/include -I${agent}/ports/chip/include -I${agent}/core/include
+      -I${agent}/test-support "-DIOF_FLAGS_HEADER=\"test_flags.h\""
+      ${settings} ${esp_idf}/src/esp_idf_ble.c)
+  set_tests_properties(build_esp_idf_ble_without_${name} PROPERTIES
+    PASS_REGULAR_EXPRESSION "#error \"Define ${setting},")
+endforeach()
+
 # The MQTT transport's host test: the real core, shared MQTT rules and FreeRTOS transport,
 # on FreeRTOS's POSIX port, with a fake esp-mqtt client. The fuzz build has no FreeRTOS.
 if(IOF_FUZZ)

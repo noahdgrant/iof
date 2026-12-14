@@ -130,4 +130,36 @@ config IOF_MQTT
 	  the client report a message it drops from its outbox, so that a check-in
 	  the broker never acknowledges ends its wait.
 
+# The BLE transport (include/iof/esp_idf_ble.h; design/transports.md).
+
+config IOF_BLE
+	bool "The BLE transport, on NimBLE"
+	help
+	  The GATT service of design/ble.md, through which a gateway in radio range
+	  carries flag sets and reports. It needs BT_ENABLED and BT_NIMBLE_ENABLED;
+	  Bluedroid is not supported.
+
+if IOF_BLE
+
+config IOF_BLE_TASK_STACK
+	int "Stack of the BLE transport's task, in bytes"
+	help
+	  The task checks each flag set and calls iof_core_tick, so the firmware's
+	  flag callbacks run on it. There is no default.
+
+config IOF_BLE_REPORT_SIZE
+	int "Bytes of RAM for a report sent over BLE"
+	help
+	  The largest report the BLE transport sends. There is no default.
+
+config IOF_BLE_REQUIRE_ENCRYPTION
+	bool "Require an encrypted link"
+	help
+	  A gateway must encrypt the link, pairing or bonding with the device,
+	  before it can use the service. Without it, anyone in radio range can
+	  write Control, which counts as server contact. The flag sets are signed
+	  either way.
+
+endif
+
 endmenu

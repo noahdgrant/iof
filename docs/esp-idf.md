@@ -2,7 +2,11 @@
 
 This guide is for the firmware developer who adds the IoF agent to a firmware on ESP-IDF 5.3 or later. It says how to add the component and what your firmware sets. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and what each setting weighs. The [ESP-IDF design](../design/esp-idf.md) says why the component is shaped this way.
 
-Two firmwares are there to copy, each lighting an LED on an ESP32 while a flag is on: [`samples/esp-idf/mqtt`](../samples/esp-idf/mqtt/README.md) checks in over MQTT, and [`samples/esp-idf/serial`](../samples/esp-idf/serial/README.md) over a serial link. The checks run both on QEMU; neither has run on a real board yet.
+Three firmwares to copy light an LED on an ESP32 while a flag is on. None has run on a real board yet.
+
+- [`samples/esp-idf/mqtt`](../samples/esp-idf/mqtt/README.md) checks in over MQTT. The checks run it on QEMU.
+- [`samples/esp-idf/ble`](../samples/esp-idf/ble/README.md) checks in over BLE, through a gateway. The checks build it; QEMU emulates no radio.
+- [`samples/esp-idf/serial`](../samples/esp-idf/serial/README.md) checks in over a serial link. The checks run it on QEMU.
 
 ## 1. Add the component
 
@@ -34,6 +38,8 @@ Set these in `sdkconfig.defaults` or `idf.py menuconfig`. None has a default, so
 | `CONFIG_IOF_TRANSPORT_TICK_S` | The seconds between the task's `iof_core_tick` calls, shorter than the save settings. |
 | `CONFIG_IOF_REPORT_SIZE` | The largest report the transport sends. |
 | `CONFIG_IOF_MQTT` | Optional: builds the [MQTT transport](#mqtt). Off unless set. |
+| `CONFIG_IOF_BLE_TASK_STACK` | With `CONFIG_IOF_BLE`: the stack of the [BLE transport](#ble)'s task, in bytes. Your flag callbacks run on it. |
+| `CONFIG_IOF_BLE_REPORT_SIZE` | With `CONFIG_IOF_BLE`: the largest report the BLE transport sends. |
 
 ## 3. Start the agent
 
@@ -57,7 +63,7 @@ There is nothing to call: a panic, a watchdog reset and a CPU lockup are crashes
 
 ## 5. Connect a transport
 
-Two transports are ready: MQTT and, as an example, a serial link.
+Three transports are ready: MQTT, BLE and, as an example, a serial link.
 
 ### MQTT
 
@@ -93,10 +99,27 @@ Call `iof_esp_idf_mqtt_check_in` when your policy says, such as from `iof_app_re
 - `CONFIG_IOF_MQTT` also sets `CONFIG_MQTT_REPORT_DELETED_MESSAGES`, so your handler may get `MQTT_EVENT_DELETED` for your own messages too.
 - ESP-IDF 5 includes esp-mqtt. From ESP-IDF 6 the component takes `espressif/mqtt` from the registry. The checks run ESP-IDF 5; the transport has not been built or run on ESP-IDF 6.
 
+### BLE
+
+A device with no IP connection reaches IoF through a gateway in radio range. The BLE transport, in [`iof/esp_idf_ble.h`](../agent/ports/esp-idf/iof/include/iof/esp_idf_ble.h), adds the one GATT service of the [BLE design](../design/ble.md) to your application's own NimBLE host, so it works with every gateway of that design. Bluedroid is not supported.
+
+Set `CONFIG_BT_ENABLED=y`, `CONFIG_BT_NIMBLE_ENABLED=y` and `CONFIG_IOF_BLE=y`, with `CONFIG_IOF_BLE_TASK_STACK` and `CONFIG_IOF_BLE_REPORT_SIZE`. Your application:
+
+1. Calls `iof_ble_init` with the device ID and the priority of the transport's task, after `iof_init`, `nimble_port_init` and your GAP and GATT services, and before `nimble_port_freertos_init`: NimBLE takes no service once its host runs.
+2. Calls `iof_ble_advertise`, once the host has synced, when your own policy says the device should reach IoF. You pass it your address type, your advertising parameters, connectable, and your GAP event callback.
+3. Passes each event of that callback to `iof_ble_gap_event`.
+4. Calls `iof_ble_report_send` when your policy says, such as from `iof_app_report_ready`.
+
+The transport's task checks each flag set, so your flag callbacks run on it. They, `iof_app_report_ready` among them, can also run on NimBLE's host task as a write to Control is handled, with the transport's lock held: call `iof_ble_report_send` there if you like, but don't wait for anything another task holds while it calls the transport. The transport's task also calls `iof_core_tick`, so you start no FreeRTOS transport. The component still needs `CONFIG_IOF_TRANSPORT_TASK_STACK` and `CONFIG_IOF_REPORT_SIZE` set; the build leaves out what you do not start. NimBLE's host task makes some of the agent's calls, which read and write NVS, so give `CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE` room for them.
+
+The transport serves one gateway at a time and disconnects any other. Set `CONFIG_IOF_BLE_REQUIRE_ENCRYPTION=y` to make a gateway encrypt the link before it can use the service; your application sets NimBLE's security (`ble_hs_cfg`) and stores the bonds. Without it, anyone in radio range can write the service's Control characteristic, which counts as server contact. The flag sets are signed either way.
+
+On the gateway side, the integrator runs the [BLE gateway](../connectors/ble-gateway/README.md) on a Linux computer with BlueZ, the [Zephyr gateway](../connectors/ble-gateway/zephyr-radio/README.md) with the same program on a host, or the [Android library](../connectors/ble-android/README.md) in a phone app.
+
 ### Serial link, and a link of your own
 
 The component holds the [FreeRTOS transport](freertos.md#5-connect-a-transport), which carries the bytes between the core and a link you supply, through [`iof/freertos.h`](../agent/ports/freertos/include/iof/freertos.h).
 
 The ready link is the serial example transport, [`iof/freertos_serial.h`](../agent/ports/freertos/include/iof/freertos_serial.h), for the [serial connector](../connectors/serial/README.md). The component does not build it: your component adds `freertos_serial.c` and `serial_frame.c`, a small include shim and the sizes `IOF_SERIAL_TASK_STACK_WORDS` and `IOF_SERIAL_RX_QUEUE_BYTES`, as [the sample's `main/CMakeLists.txt`](../samples/esp-idf/serial/main/CMakeLists.txt) does.
 
-For BLE, LwM2M or a protocol of your own, such as over Wi-Fi, the link is yours to write: see the [custom protocol guide](custom-protocol.md).
+For LwM2M or a protocol of your own, such as over Wi-Fi, the link is yours to write: see the [custom protocol guide](custom-protocol.md).
