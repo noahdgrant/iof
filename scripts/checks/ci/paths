@@ -3,8 +3,11 @@
 ^\.github/actions/rust-cache/
 ^\.github/workflows/
 ^\.github/workflows/check-docs\.yml$
+^\.nightshift/check$
 ^scripts/(test-)?check-ci-installs\.(py|sh)$
+^scripts/(test-)?check-new-base\.sh$
 ^scripts/(test-)?fetch-arm-toolchain\.sh$
 ^scripts/fetch-pinned\.py$
 ^scripts/test-apt-install\.sh$
+^scripts/test-ci-passes\.sh$
 ^scripts/test-retry\.sh$

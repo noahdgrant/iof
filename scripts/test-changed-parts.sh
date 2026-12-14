@@ -185,7 +185,8 @@ only part-declaration $'docs\nserver' scripts/checks/server/description scripts/
 only part-gone 'docs' scripts/checks/gone/run
 # The test of the choice, which scripts/check.sh runs, and .nightshift/check, which it reads,
 # on every run, run docs, which checks the lists.
-only choice-test 'docs' scripts/test-changed-parts.sh .nightshift/check
+only choice-test 'docs' scripts/test-changed-parts.sh
+only check-command $'docs\nci' .nightshift/check
 # The workflow that chooses the parts runs every part. Another runs the parts that read it,
 # and ci, which checks how every workflow installs: the release workflow's footprint table is
 # tested in core, and a document links to the website's. check.yml only calls the jobs'
@@ -265,6 +266,19 @@ only ui-tests 'ui' tests/ui/conftest.py tests/ui/requirements.txt
 only web-application $'web\nui\nimage' web/src/main.tsx web/package-lock.json web/.node-version
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml
 case_ none-with-part 'protocol' .claude/hooks/x.sh scripts/test-check-schema.sh
+# A name git would quote chooses its file's parts as any other: one with a character that is not
+# ASCII, with a quote, a backslash, a tab or a newline, or that is not valid UTF-8. A part of a
+# name after a newline is no file of its own.
+core_parts=$'docs\ncore\nrust-agent\nnuttx-sample\nzephyr\nesp-idf\nend-to-end\nfuzz'
+odd=0
+for name in é.c 'a"b.c' 'a\b.c' $'a\tb.c' $'a\nb.c' $'a\xe9.c' $'a\nsite/blog/b.c'; do
+  odd=$((odd + 1))
+  case_ "odd-name-$odd" "$core_parts" "agent/core/src/$name"
+  # Beside a file whose name git does not quote, and before it in git's order.
+  case_ "odd-name-with-part-$odd" $'protocol\nfuzz' "tests/fuzz/$name" scripts/test-check-schema.sh
+done
+worktree odd-names-worktree $'docs\nlwm2m-leshan\nend-to-end\nfuzz' 'docs/"a".md' $'tests/fuzz/\né.c' \
+  $'connectors/lwm2m-leshan/src/main/java/dev/iof/connector/leshan/\n"é".java'
 # A file no pattern matches runs docs, which fails naming it, and not every part.
 only unlisted-file 'docs' some/new/file
 case_ unlisted-with-part $'docs\nprotocol' scripts/test-check-schema.sh some/new/file
@@ -289,7 +303,13 @@ expect unlisted-fails 1 "$status"
 expect unlisted-names $'some/new/file: no pattern matches it\nsome/untracked: no pattern matches it' \
   "$(grep ': no pattern matches it$' <<<"$got")"
 grep -q 'shared-paths\.txt' <<<"$got" || expect unlisted-says-where "where a pattern belongs" "$got"
-rm -r "$work/unlisted/some"
+# An odd name is named too, on one line when it has a newline.
+mkdir "$work/unlisted/odd"
+echo file | tee "$work/unlisted/odd/é" >"$work/unlisted/odd/"$'a\nb'
+got="$(cd "$work/unlisted" && "$script" --unlisted 2>&1)" || true
+grep -qxF 'odd/é: no pattern matches it' <<<"$got" || expect unlisted-not-ascii "odd/é" "$got"
+grep -qF "\$'odd/a\\nb': no pattern matches it" <<<"$got" || expect unlisted-newline "odd/a\\nb on a line" "$got"
+rm -r "$work/unlisted/some" "$work/unlisted/odd"
 status=0
 got="$(cd "$work/unlisted" && "$script" --unlisted 2>&1)" || status=$?
 expect unlisted-passes "0 " "$status $got"
@@ -297,11 +317,22 @@ expect unlisted-passes "0 " "$status $got"
 # --readers, which scripts/check-path-edges.py runs, prints each owner of a pattern that
 # matches a path read on stdin, whether the file is there or not, but no part that leaves it
 # out. Of the parts, only those in `known` count.
-got="$(printf '%s\n' server/iof-server/tests/new.rs .claude/new some/new/file | "$script" --readers)"
-expect readers $'.claude/new\tnone\nserver/iof-server/tests/new.rs\tpostgres\nserver/iof-server/tests/new.rs\tserver' \
-  "$(while IFS=$'\t' read -r path owner; do
-    [[ $owner == none || $owner == all || $known == *" $owner "* ]] && printf '%s\t%s\n' "$path" "$owner"
-  done <<<"$got" | LC_ALL=C sort)"
+# readers <path>...: its output for those paths, each entry quoted on a line of its own.
+readers() {
+  local owner path
+  printf '%s\0' "$@" | "$script" --readers | while IFS=$'\t' read -r -d '' owner path; do
+    [[ $owner != none && $owner != all && $known != *" $owner "* ]] || printf '%s %q\n' "$owner" "$path"
+  done | LC_ALL=C sort
+}
+expect readers $'none .claude/new\npostgres server/iof-server/tests/new.rs\nserver server/iof-server/tests/new.rs' \
+  "$(readers server/iof-server/tests/new.rs .claude/new some/new/file)"
+expect readers-odd-name "$(printf 'fuzz %q\n' $'tests/fuzz/a\tb\nc.c')" "$(readers $'tests/fuzz/a\tb\nc.c')"
+
+# --reads holds what a part's scripts read though no change to it chooses the part.
+for read in 'rust-agent .release-please-manifest.json' 'ci .nightshift/check'; do
+  grep -qxF "${read#* }" <<<"$("$script" --reads "${read% *}" | tr '\0' '\n')" ||
+    expect "what ${read% *} reads" "${read#* }" "not there"
+done
 
 # Every file a document links to that is not a document runs the docs part, whose link
 # check reads it. A directory is left out, as it goes only with the documents in it.
@@ -492,7 +523,7 @@ for dir in scripts/checks/*/; do
   workflow=.github/workflows/check-$job.yml
   if [ -f "$workflow" ]; then
     given='${{ inputs.parts }}'
-    grep -qx "$part" <<<"$(echo "$workflow" | "$script" --readers | cut -f2)" ||
+    grep -qx "$part" <<<"$(printf '%s\0' "$workflow" | "$script" --readers | tr '\0' '\n' | cut -f1)" ||
       expect "paths of $part" "a pattern for $workflow" "none"
   else
     workflow=
@@ -527,9 +558,9 @@ unlisted_actions() {
         seen+="$action "
         queue+=("$action"/action.y*ml)
         # A pattern of `all` runs every part.
-        printf '%s\n' "$workflow" "$action/a-file" | scripts/changed-parts.sh --readers |
+        printf '%s\0' "$workflow" "$action/a-file" | scripts/changed-parts.sh --readers | tr '\0' '\n' |
           awk -F'\t' -v workflow="$workflow" -v action="$action" '
-            $1 == workflow { reads[$2] } $1 != workflow { lists[$2] }
+            $2 == workflow { reads[$1] } $2 != workflow { lists[$1] }
             END { if (!("all" in lists)) for (part in reads) if (!(part in lists))
               print workflow " uses " action ", which the patterns of " part " do not match" }' |
           LC_ALL=C sort
@@ -583,8 +614,17 @@ expect all-checks-needs "$others" \
 expect all-checks-head "name: All checks
 if: always()" "$(job_block all-checks "$workflow" | sed -nE 's/^    ((name|if): .*)/\1/p')"
 in_job all-checks 'NEEDS: ${{ toJSON(needs) }}'
+# It saves the passes each job hands it, whatever became of the jobs, and names those it took.
+expect all-checks-saves $'      - if: always() && github.event_name == \'pull_request\'\n        continue-on-error: true\n        uses: ./.github/actions/check-passes/save' \
+  "$(job_block all-checks "$workflow" | grep -B2 'check-passes/save')"
+in_job all-checks 'REUSED: ${{ needs.changed.outputs.reused }}'
+for workflow in $(grep -l 'scripts/check\.sh' .github/workflows/check-*.yml); do
+  grep -A1 -x '      - if: always()' "$workflow" | grep -qx '        uses: ./.github/actions/check-passes/keep' ||
+    expect "$workflow" "a step that keeps its parts' passes, always" "none"
+done
+workflow=.github/workflows/check.yml
 # Its step's script, run as the workflow's shell runs it, with results a job can have.
-script_of_all="$(job_block all-checks "$workflow" | sed -n '/^        run: |$/,$ s/^          //p')"
+script_of_all="$(job_block all-checks "$workflow" | sed -n '/^        run: |$/,/^      - / s/^          //p')"
 for case in 'success skipped:0' 'skipped skipped:0' 'success failure:1' 'success cancelled:1' 'failure skipped:1'; do
   results="${case%:*}"
   needs="$(printf '"%s": {"result": "%s", "outputs": {}},' first "${results% *}" second "${results#* }")"
@@ -618,18 +658,23 @@ in_job changed 'fetch-depth: 2'
 expect "changed job's checkout" "" "$(job_block changed "$first" | grep -E '^ +ref:' || true)"
 in_job changed 'id: changed'
 in_job changed 'outputs="$(scripts/changed-parts.sh --outputs "$HEAD")"'
+# Less those that passed on the same content (scripts/ci-passes.py).
+in_job changed 'HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}'
+in_job changed 'outputs="$(scripts/ci-passes.py reuse build/check-passes/kept/passes.tsv <<<"$outputs")"'
 in_job changed 'echo "$outputs" >>"$GITHUB_OUTPUT"'
 expect step-to-job-outputs 'parts: ${{ steps.changed.outputs.parts }}
-jobs: ${{ steps.changed.outputs.jobs }}' \
-  "$(job_block changed "$first" | sed -nE 's/^      ((parts|jobs): .*)/\1/p')"
+jobs: ${{ steps.changed.outputs.jobs }}
+reused: ${{ steps.changed.outputs.reused }}' \
+  "$(job_block changed "$first" | sed -nE 's/^      ((parts|jobs|reused): .*)/\1/p')"
 expect job-to-workflow-outputs 'parts: ${{ jobs.changed.outputs.parts }}
-jobs: ${{ jobs.changed.outputs.jobs }}' \
+jobs: ${{ jobs.changed.outputs.jobs }}
+reused: ${{ jobs.changed.outputs.reused }}' \
   "$(awk '/^      [a-z]+:$/ { name = $1 } sub(/^        value: /, "") { print name, $0 }' "$first")"
 for workflow in $(grep -l 'needs\.changed\.' .github/workflows/*.yml); do
   expect "changed job of $workflow" 'uses: ./.github/workflows/changed-parts.yml' \
     "$(job_block changed "$workflow" | sed -n 's/^    \(uses: .*\)/\1/p')"
 done
-expect outputs-read $'jobs\nparts' \
+expect outputs-read $'jobs\nparts\nreused' \
   "$(grep -ohE 'needs\.changed\.outputs\.[A-Za-z0-9_-]+' .github/workflows/*.yml |
     cut -d. -f4 | LC_ALL=C sort -u)"
 

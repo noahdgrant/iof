@@ -4,4 +4,4 @@ Run it alone: `scripts/check.sh ci`. [What holds for every part](../../../docs/a
 
 ## Needs
 
-- bash, `python3` and `xz` (`xz-utils` on Debian and Ubuntu). No network: the downloads and installs are faked.
+- bash, `python3`, `jq` and `xz` (`xz-utils` on Debian and Ubuntu). No network: the downloads and installs are faked.

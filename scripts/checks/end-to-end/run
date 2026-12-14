@@ -35,7 +35,8 @@ runs() { [ -z "$scenario" ] || [ "$scenario" = "$1" ]; }
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 use_zephyr_workspace || true
 
-[ -z "$scenario" ] || pass_not_kept "Only the end-to-end scenario $scenario is run: IOF_E2E_SCENARIO names it"
+# The shards of CI's job run every scenario between them (scripts/ci-passes.py).
+[ -z "$scenario" ] || [ -n "${IOF_CHECK_SHARD:-}" ] || pass_not_kept "Only the end-to-end scenario $scenario is run: IOF_E2E_SCENARIO names it"
 if [ -n "${ZEPHYR_BASE:-}" ]; then
   if [ -z "$scenario" ] || [ ${#versions[@]} -gt 0 ]; then
     scripts/test-end-to-end.sh "${versions[@]}"

@@ -68,8 +68,8 @@ class Tree:
         self.root = root
         listed = subprocess.run(
             ['git', '-C', root, 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-            check=True, capture_output=True, text=True).stdout
-        self.files = sorted(f for f in listed.split('\0')
+            check=True, capture_output=True).stdout
+        self.files = sorted(f for f in os.fsdecode(listed).split('\0')
                             if f and os.path.lexists(os.path.join(root, f)))
         self.file_set = set(self.files)
         self.dirs = set()
@@ -347,14 +347,14 @@ def ere(path):
 def owners(root, paths):
     """For each path, the owners of the patterns that match it (scripts/changed-parts.sh)."""
     found = subprocess.run([os.path.join(root, 'scripts/changed-parts.sh'), '--readers'],
-                           cwd=root, input=''.join(p + '\n' for p in paths),
-                           capture_output=True, text=True)
+                           cwd=root, input=b''.join(os.fsencode(p) + b'\0' for p in paths),
+                           capture_output=True)
     if found.returncode != 0:
-        sys.stderr.write(found.stderr)
+        sys.stderr.write(os.fsdecode(found.stderr))
         raise SystemExit(2)
     matched = {path: set() for path in paths}
-    for line in found.stdout.splitlines():
-        path, owner = line.split('\t')
+    for entry in os.fsdecode(found.stdout).split('\0')[:-1]:
+        owner, path = entry.split('\t', 1)
         matched[path].add(owner)
     return matched
 

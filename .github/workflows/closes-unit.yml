@@ -1,6 +1,13 @@
 name: PR closes a unit
 
 # A change request must close the unit it answers (.nightshift/coding-standards.md).
+#
+# It also fails from a change of base branch until the checks have started again
+# (scripts/check-new-base.sh), as All checks still holds the result for the old base.
+# check.yml cannot run on `edited` to do that itself. Every edit of a title would start it too,
+# and GitHub takes a required check from the newest run of its workflow: with the jobs of that
+# run skipped, All checks is either missing, which blocks the merge, or skipped, which passes.
+# This job does all its work on every event, is required, and takes seconds.
 
 on:
   pull_request:
@@ -10,6 +17,8 @@ on:
 # a failure, so this file has no cancel setting. The check is stateless and takes seconds.
 
 permissions:
+  contents: read
+  actions: read
   pull-requests: read
   issues: read
 
@@ -25,6 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Closes a unit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,3 +54,13 @@ jobs:
           done
           echo "::error::The PR body must end with 'Closes #<unit>', naming a unit that exists. See .nightshift/coding-standards.md."
           exit 1
+      - name: The checks ran for this base branch
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          NEW_BASE: ${{ github.event.changes.base.ref.from }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check-new-base.sh "$PR"

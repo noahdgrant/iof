@@ -59,4 +59,7 @@ jobs:
         run: |
           read -ra parts <<<"$PARTS"
           scripts/check.sh --job server "${parts[@]}"
+      # What passed does not run again on the same content (scripts/ci-passes.py).
+      - if: always()
+        uses: ./.github/actions/check-passes/keep
       - uses: ./.github/actions/rust-cache/save

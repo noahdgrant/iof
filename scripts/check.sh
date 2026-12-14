@@ -21,7 +21,8 @@
 # recorded, and counts for a week, in iof/check-passes in the user's cache directory
 # (XDG_CACHE_HOME, or ~/.cache), so every checkout on the machine shares it. A part that left
 # work out (pass_not_kept in scripts/checks/lib.sh), or whose files changed while it ran, is
-# not recorded. With CI set, no pass is read or recorded.
+# not recorded. With CI set, no pass is read or recorded there: a pull request's runs keep
+# theirs with scripts/ci-passes.py, and leave out a part that passed before its job starts.
 #
 # A run writes all it prints to .check.log at the repository's root too, and says so first. A
 # line starting `check: ` says when each part starts and how it ends, and the last one how
@@ -163,6 +164,8 @@ run_checks() {
       continue
     fi
     echo "check: $part: started"
+    # Its record is of a part that passed only once it has (scripts/ci-passes.py).
+    [ -z "${GITHUB_RUN_ID:-}" ] || scripts/ci-passes.py keep "$part" started || true
     status=0
     not_kept="$(mktemp)"
     IOF_CHECK_NOT_KEPT="$not_kept" bash "scripts/checks/$part/run" || status=$?
@@ -174,7 +177,13 @@ run_checks() {
     fi
     echo "check: $part: passed"
     if [ -z "$before" ]; then
-      # CI records nothing, and says nothing of it.
+      if [ -n "${GITHUB_RUN_ID:-}" ]; then
+        if [ -n "$why" ]; then
+          echo "check: $part: no record of its pass is kept: ${why%%$'\n'*}"
+        else
+          scripts/ci-passes.py keep "$part" passed || echo "check: $part: no record of its pass is kept"
+        fi
+      fi
       [ -n "${CI:-}" ] || echo "check: $part: runs again next time: scripts/part-fingerprint.sh cannot tell what decides it"
     elif [ -n "$why" ]; then
       echo "check: $part: runs again next time: ${why%%$'\n'*}"

@@ -11,15 +11,18 @@
 # pattern in the paths of each part that reads it.
 
 # How the checks are chosen and run: the workflow that chooses them, the script that chooses
-# and what it reads (the library, these patterns and the retries), and scripts/check.sh,
-# which runs every part with the retry settings it exports. Not check.yml, which only calls
-# each job's workflow; each part lists its own job's workflow, and the actions under
+# and what it reads (the library, these patterns and the retries), the script and the actions
+# by which CI does not run again what passed, and scripts/check.sh, which runs every part with
+# the retry settings it exports. Not check.yml, which only calls
+# each job's workflow; each part lists its own job's workflow, and the other actions under
 # .github/actions that workflow uses. scripts/test-changed-parts.sh holds them to that.
+all ^\.github/actions/check-passes/
 all ^\.github/workflows/changed-parts\.yml$
 all ^scripts/changed-parts\.sh$
 all ^scripts/check\.sh$
 all ^scripts/checks/lib\.sh$
 all ^scripts/checks/shared-paths\.txt$
+all ^scripts/ci-passes\.py$
 all ^scripts/network-retries\.env$
 all ^scripts/retry\.sh$
 # Jobs of many parts, in containers and not, install with it.

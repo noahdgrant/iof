@@ -17,6 +17,10 @@ name: Check
 # to run is skipped before it takes a runner or pulls its image. A change to how the parts
 # are chosen or run (scripts/checks/shared-paths.txt) runs every part, and so does a push to
 # main; a change to one job's workflow, or to one part's or sample's list of files, does not.
+# On a change request a part that has passed on the same content does not run again, so a rebase
+# or a change of a comment runs only the parts that read what changed. Each job keeps the passes
+# of its parts, All checks saves them, and Changed parts looks them up (scripts/ci-passes.py).
+# All checks names the parts it takes from an earlier run; `Re-run all jobs` runs them all.
 # A skipped job counts as passing, and a
 # job is skipped too when one it needs fails, so the last job, All checks, is the one that
 # branch protection requires: it always runs, and fails unless every other job passed or
@@ -249,3 +253,11 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
       - name: Check how CI installs
         run: scripts/check-ci-installs.py
+      - name: Name the parts that passed in an earlier run
+        if: always() && needs.changed.outputs.reused != ''
+        env:
+          REUSED: ${{ needs.changed.outputs.reused }}
+        run: echo "$REUSED" | sed 's/^/- /' | tee -a "$GITHUB_STEP_SUMMARY"
+      - if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: ./.github/actions/check-passes/save

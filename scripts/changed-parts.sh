@@ -29,9 +29,9 @@
 # With --unlisted it prints instead, on stderr, each file of the working tree that no pattern
 # matches, untracked ones included, and where a pattern for it belongs. The docs part runs it.
 #
-# With --readers it reads paths from stdin, one a line, which need not exist, and prints for
-# each a line `<path><TAB><owner>` for every owner of a pattern that matches it: a part, `all`
-# or `none`. scripts/check-path-edges.py checks the lists against the code with it.
+# With --readers it reads paths from stdin, each ended by a NUL, which need not exist, and prints
+# for each `<owner><TAB><path>`, ended by a NUL, for every owner of a pattern that matches it: a
+# part, `all` or `none`. scripts/check-path-edges.py checks the lists against the code with it.
 #
 # With --reads it prints instead, each ended by a NUL, the files of the working tree, untracked
 # ones included, that can decide the part's result (scripts/part-fingerprint.sh): those its
@@ -45,10 +45,16 @@
 #   scripts/changed-parts.sh --readers <paths
 #   scripts/changed-parts.sh --reads <part>
 #
+# It takes every file name from git ended by a NUL (-z): without it git quotes a name with a
+# character that is not ASCII, a quote, a backslash or a control character, which then matches
+# no pattern, and a name can hold a newline.
+#
 # Exits 0 when it prints the parts or --unlisted finds no file, 1 when --unlisted finds one,
 # and 2 when a part or a sample's check-paths is badly declared, or, with --outputs, a part
 # to run names no job.
 set -euo pipefail
+# A file name is bytes, which need not be valid in any other locale, where . does not match them.
+export LC_ALL=C
 checks="$(dirname "$0")/checks"
 # shellcheck source=scripts/checks/lib.sh
 . "$checks/lib.sh"
@@ -161,6 +167,11 @@ choose() {
   return "$found"
 }
 
+# What git lists goes through a file: a variable holds no NUL, and a process substitution hides
+# that git failed.
+listed="$(mktemp)"
+trap 'rm -f "$listed"' EXIT
+
 if [ -n "$reads" ]; then
   if [[ " ${parts[*]} " != *" $reads "* ]]; then
     echo "scripts/changed-parts.sh: no part '$reads'" >&2
@@ -180,8 +191,6 @@ if [ -n "$reads" ]; then
     [[ "${all_owners[$i]}" == "$reads" || "${all_owners[$i]}" == all ]] || continue
     owners+=("${all_owners[$i]}") patterns+=("${all_patterns[$i]}") prefixes+=("${all_prefixes[$i]}")
   done
-  listed="$(mktemp)"
-  trap 'rm -f "$listed"' EXIT
   cd "$(git rev-parse --show-toplevel)"
   git ls-files -z --cached --others --exclude-standard --deduplicate >"$listed"
   while IFS= read -r -d '' file; do
@@ -193,11 +202,10 @@ if [ -n "$reads" ]; then
 fi
 
 if "$readers"; then
-  while IFS= read -r file || [ -n "$file" ]; do
-    [ -n "$file" ] || continue
+  while IFS= read -r -d '' file; do
     run=()
     choose "$file" || true
-    for owner in "${!run[@]}"; do printf '%s\t%s\n' "$file" "$owner"; done
+    for owner in "${!run[@]}"; do printf '%s\t%s\0' "$owner" "$file"; done
   done
   exit 0
 fi
@@ -208,13 +216,18 @@ if "$unlisted"; then
   # run is said below.
   lists='^(scripts/checks/[^/]+/.+|samples/[^/]+/[^/]+/check-paths)$'
   missing=()
+  git -C "$top" ls-files -z --cached --others --exclude-standard >"$listed"
   while IFS= read -r -d '' file; do
     # A file deleted from the working tree but not yet from the index is not there.
     [ -e "$top/$file" ] || [ -L "$top/$file" ] || continue
     [[ "$file" =~ $lists ]] || choose "$file" || missing+=("$file")
-  done < <(git -C "$top" ls-files -z --cached --others --exclude-standard)
+  done <"$listed"
   [ ${#missing[@]} -gt 0 ] || exit 0
-  printf '%s: no pattern matches it\n' "${missing[@]}" | LC_ALL=C sort >&2
+  # A name with a control character is quoted, so that each file stays a line of its own.
+  for i in "${!missing[@]}"; do
+    [[ "${missing[$i]}" != *[[:cntrl:]]* ]] || printf -v "missing[$i]" %q "${missing[$i]}"
+  done
+  printf '%s: no pattern matches it\n' "${missing[@]}" | sort >&2
   cat >&2 <<'EOF'
 Give each file a pattern (scripts/checks/lib.sh says how): in scripts/checks/<part>/paths of
 each part that reads it, in the check-paths of the sample it belongs to
@@ -242,18 +255,17 @@ if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
   retry git fetch -q --depth=1 origin "$base" || cannot_tell "cannot fetch the base commit $base from origin"
 fi
 if "$worktree"; then
-  changed="$(git diff --name-only --no-renames "$base" && git ls-files --others --exclude-standard)" ||
+  { git diff -z --name-only --no-renames "$base" && git ls-files -z --others --exclude-standard; } >"$listed" ||
     cannot_tell "cannot read the changes since $base"
 else
-  changed="$(git diff --name-only --no-renames "$base" HEAD)" || cannot_tell "cannot read the changes since $base"
+  git diff -z --name-only --no-renames "$base" HEAD >"$listed" || cannot_tell "cannot read the changes since $base"
 fi
 
 # committed <commit>:<file>: its content there, or nothing when it is not there.
 committed() { ! git cat-file -e "$1" 2>/dev/null || git show "$1"; }
 
 unmatched=false
-while IFS= read -r file; do
-  [ -n "$file" ] || continue
+while IFS= read -r -d '' file; do
   # A part's own files: its run script, its paths and the rest of its declaration. A part
   # that is gone has none to run.
   if [[ "$file" =~ ^scripts/checks/([^/]+)/(.+)$ ]]; then
@@ -275,7 +287,7 @@ while IFS= read -r file; do
     continue
   fi
   choose "$file" || unmatched=true
-done <<<"$changed"
+done <"$listed"
 [ -z "${run[all]:-}" ] || every
 # A file no pattern matches runs docs, which names it and fails (--unlisted).
 ! "$unmatched" || run[docs]=1

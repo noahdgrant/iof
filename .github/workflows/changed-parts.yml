@@ -10,6 +10,10 @@ name: Changed parts
 # the base branch as it was merged into, the merge's first parent. Not from the event's
 # base.sha, which can be older than that: the parts of what main gained since would run too.
 # A run again of an old run checks out the same merge, so it chooses the same parts.
+#
+# Of those it leaves out each part that has passed on the same content in an earlier run of the
+# change request (scripts/ci-passes.py), so that a job with nothing else to run costs
+# nothing. `Re-run all jobs` runs them all. Only check.yml's runs keep such passes.
 
 on:
   workflow_call:
@@ -20,6 +24,9 @@ on:
       jobs:
         description: The jobs that have a part to run
         value: ${{ jobs.changed.outputs.jobs }}
+      reused:
+        description: A line for each part that does not run as it has passed, with the run it passed in
+        value: ${{ jobs.changed.outputs.reused }}
 
 permissions:
   contents: read
@@ -32,17 +39,28 @@ jobs:
     outputs:
       parts: ${{ steps.changed.outputs.parts }}
       jobs: ${{ steps.changed.outputs.jobs }}
+      reused: ${{ steps.changed.outputs.reused }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           # The merge and its parents.
           fetch-depth: 2
+      - name: Restore the passes of earlier runs
+        if: github.event_name == 'pull_request' && github.run_attempt == 1
+        continue-on-error: true
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: build/check-passes/kept/passes.tsv
+          key: check-passes-${{ github.event.pull_request.number }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: check-passes-${{ github.event.pull_request.number }}-
       - name: Changed parts
         id: changed
         env:
           HEAD: ${{ github.event.pull_request.head.sha }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
         shell: bash
         run: |
           outputs="$(scripts/changed-parts.sh --outputs "$HEAD")"
+          outputs="$(scripts/ci-passes.py reuse build/check-passes/kept/passes.tsv <<<"$outputs")"
           echo "$outputs"
           echo "$outputs" >>"$GITHUB_OUTPUT"

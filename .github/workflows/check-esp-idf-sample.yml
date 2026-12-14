@@ -79,6 +79,9 @@ jobs:
         run: |
           export IDF_PATH=/opt/esp/idf
           scripts/check.sh esp-idf-sample
+      # What passed does not run again on the same content (scripts/ci-passes.py).
+      - if: always()
+        uses: ./.github/actions/check-passes/keep
       - name: Say how much was compiled before
         run: ccache --show-stats
       - name: Save what was compiled

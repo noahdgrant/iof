@@ -8,3 +8,7 @@ scripts/test-check-ci-installs.sh
 scripts/test-fetch-arm-toolchain.sh
 # What tries a download again when it fails in a way that passes (scripts/retry.sh).
 scripts/test-retry.sh
+# What fails a change request whose base branch changed until its checks run again.
+scripts/test-check-new-base.sh
+# What keeps a part that passed from running again on the same content.
+scripts/test-ci-passes.sh
