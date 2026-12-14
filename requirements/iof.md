@@ -3,13 +3,13 @@
 | | |
 |---|---|
 | Kind | Standalone |
-| Scope | The MVP, and the transports, ready-made ones included, platforms, Rust support, operator access, distribution, rollout, projects, extension points, fleet scale and plugin sources that follow it |
+| Scope | The MVP, and the transports, ready-made ones included, platforms, Rust support, operator access, distribution, rollout, projects, extension points, fleet scale, plugin sources and looked-up field values that follow it |
 | Key | IOF |
 | Owner | Noah Grant |
 | Google Doc | None yet |
 | Related | [Roadmap](../research/2026-11-18-iot-feature-flags-roadmap.md); research [1] [2] |
 
-Approved by Noah Grant from the interviews of 2026-12-01 and 2026-12-04 the decisions of 2026-12-07 to 2026-12-09, and those of 2026-12-12 and 2026-12-13.
+Approved by Noah Grant from the interviews of 2026-12-01 and 2026-12-04 the decisions of 2026-12-07 to 2026-12-09, and those of 2026-12-12 to 2026-12-14.
 
 ## Summary
 
@@ -36,6 +36,7 @@ Everything in this scope is a Must (Noah Grant, 2026-12-01). Automatic health ga
 - **Live flag**: a flag whose changes take effect at once.
 - **Restart flag**: a flag whose changes take effect at the next restart.
 - **Report**: what a device sends back to IoF about its firmware and flags.
+- **Lookup service**: a service the consumer runs that IoF asks for a device's field values.
 - **Retry**: an operator's instruction to try a reverted flag again.
 - **Disabled flag**: a flag an operator has turned off on every device, whatever its settings say. Enabling it ends that, which is not turning it on: the flag's settings, if it has any left, decide who gets it.
 - **Closed flag**: a flag whose outcome is recorded: kept or dropped.
@@ -58,6 +59,7 @@ Everything in this scope is a Must (Noah Grant, 2026-12-01). Automatic health ga
 14. S14. As an operator moving from another flag tool, I want to bring my flags, groups and settings with me, so that I don't recreate them by hand or roll every flag out again.
 15. S15. As an install admin, I want to find a plugin and install it from where it is published, knowing who made it, so that I don't download files by hand or run one that somebody else altered.
 16. S16. As a firmware developer, I want the transport my product uses to come with IoF, so that I don't write one before my first flag reaches a device.
+17. S17. As an operator, I want IoF to get what I know about a device from where I already keep it, so that I target devices by my own records without copying them.
 
 ## Must have
 
@@ -434,6 +436,22 @@ A "ready-made" transport is one a firmware developer wires to their client or po
 | IOF-260 | A device's report can carry field values. The server accepts one only for a field an operator has defined as reported by devices, and only through an authenticated connector. An earlier agent, which reports none, keeps working (IOF-108). | S4, S11. Noah Grant, 2026-12-09 | Tests: a value is accepted from a connector's key; refused for a field no operator defined, for a field an operator sets, and with no key or a wrong one; an earlier agent's report is accepted |
 | IOF-261 | An operator can't set the value of a field defined as reported by devices, and a device can't set that of an operator-set field. IoF shows where each value came from, an operator or a device, and when. A connector's key can make this change to a device's fields and no other; IOF-301 refuses it every other. | S5, S11. Noah Grant, 2026-12-09 | Tests: an operator's attempt and a device's attempt are each refused; the source and time are read through the API, CLI and web UI; a connector's key is refused every other change |
 | IOF-262 | A field defined as reported by devices can be matched like any other, versions included (IOF-226, IOF-256 to IOF-259), and the web UI, `iof` and API show the field and its value on the device. | S1, S4, S11. Noah Grant, 2026-12-09 | A device reports a value, joins a field-defined group, and gets the flag on at its next check-in |
+
+### Looking up field values
+
+| ID | Requirement | Why / source | Verified by |
+|---|---|---|---|
+| IOF-337 | A project can register one lookup service, which IoF asks over HTTP for a device's field values. The consumer names the fields. A project without one works as before, and neither the agent nor the protocol changes. | S17. A device commonly knows only its ID, firmware version and hardware revision, and what else matters differs between consumers. Noah Grant, 2026-12-14 | Projects with and without a service: two that name different fields, and an agent of an earlier release |
+| IOF-338 | A device field can be defined as looked up. Only the lookup service sets its values: an operator, a device and an import can't. IoF shows where each value came from and when, and matches it like any other (IOF-226, IOF-256 to IOF-259). | S17, S5. Noah Grant, 2026-12-14 | Each other way of setting one is refused; a looked-up value puts a device in a group |
+| IOF-339 | IoF asks about a device at its check-in when it has no answer, or its answer is older than the operator allows or than a looked-up field's definition, or its firmware version or hardware revision has changed, or a caller has said it changed. That check-in's flag set follows the answer. | S1, S17. A new device is known at its first check-in. Noah Grant, 2026-12-14 | Check-ins that meet each reason and none |
+| IOF-340 | A caller can say that chosen devices, or every device, changed, so that each is asked about at its next check-in. | S1, S17. Noah Grant, 2026-12-14 | Change a device's answer, say it changed, and check it in |
+| IOF-341 | The operator sets how long a request may take, how long an answer stays good, how long to wait after no answer and how many requests are out at once. IoF sets no default. | S9, S17. Noah Grant, 2026-12-14 | Registration without any one of them is refused; tests at each |
+| IOF-342 | When the lookup service gives no answer, the check-in still succeeds and the device keeps the values of its last answer. | S3, S17. Noah Grant, 2026-12-14 | Stop the service: check-ins succeed and known devices keep their flags |
+| IOF-343 | A device with no answer for a looked-up field that a group's conditions use gets off a flag that the group sets off, or to a percentage under 100%. The device's own setting (IOF-9) and a flag closed as kept (IOF-265) still decide for it. | S3, S17. Off is the safe state: a device that may be excluded is excluded. Noah Grant, 2026-12-14 | With a flag on for all devices and off for a group, a new device gets off while the service is down |
+| IOF-344 | IoF signs each request, so that the service can tell it came from that project's IoF. | S5. Noah Grant, 2026-12-14 | The service verifies each request and refuses one that is changed |
+| IOF-345 | Registering, changing, removing and trying a lookup service needs the admin role, not limited to groups. Saying that devices changed needs the permission to manage groups, and is refused to a caller limited to groups. A connector's key can do neither (IOF-301). Each change to a registration goes in the change log. | S5, S6. It decides which devices a group holds (IOF-238, IOF-240). Noah Grant, 2026-12-14 | API tests with each role and limit, and a read of the log |
+| IOF-346 | An operator with the admin role can ask the lookup service about one device and see what IoF would take from the answer, changing nothing. | S17. Noah Grant, 2026-12-14 | A test request with a good, a bad and a silent service |
+| IOF-347 | Every operator action of looking up field values can be done through the API, the `iof` tool, the web UI and the MCP server, as IOF-43, IOF-44, IOF-59 and IOF-227 require. | S1, S17. Noah Grant, 2026-12-14 | API, CLI, web UI and MCP tests cover each action |
 
 ### Flag lifecycle
 
