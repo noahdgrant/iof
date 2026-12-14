@@ -1,5 +1,5 @@
 /* The device of the BLE end-to-end test (scripts/test-ble-end-to-end.sh): the agent and the
- * BLE transport's rules (agent/ports/zephyr/src/ble_link.c) on native_sim, with a simulated
+ * BLE transport's rules (agent/core/src/ble_link.c) on native_sim, with a simulated
  * gateway board where the radio would be. The board plays the Zephyr gateway's side of the
  * frames in design/ble.md: it listens on the host port given as the first test argument
  * (-testargs <port>), and the gateway program connects to it as it does to a real board.
@@ -20,7 +20,7 @@
 #include <cmdline.h>
 #include <stdlib.h>
 
-#include "ble_link.h"
+#include "iof/ble_link.h"
 #include "iof/core.h"
 #include "iof/iof.h"
 #include "iof/transport.h"
@@ -75,7 +75,7 @@ static void crash_handled(void *ctx)
 
 static uint8_t set_buffer[CONFIG_IOF_RECEIVE_BUFFER_SIZE];
 static uint8_t report_buffer[512];
-static struct ble_link link;
+static struct iof_ble_link link;
 /* Guards link, connected and client. */
 static K_MUTEX_DEFINE(lock);
 static K_MUTEX_DEFINE(send_lock);
@@ -148,7 +148,7 @@ static void send_chunks(void)
 	uint8_t chunk[PAYLOAD + 1];
 	size_t n;
 
-	while ((n = ble_link_next_chunk(&link, chunk, PAYLOAD)) > 0) {
+	while ((n = iof_ble_link_next_chunk(&link, chunk, PAYLOAD)) > 0) {
 		if (send_frame(REPORT_CHUNK, chunk, n) != 0) {
 			return;
 		}
@@ -162,12 +162,12 @@ static void contact(void)
 	uint8_t body[3 + sizeof(DEVICE_ID) - 1] = {0, PAYLOAD, ++number};
 
 	memcpy(&body[3], DEVICE_ID, sizeof(DEVICE_ID) - 1);
-	ble_link_disconnected(&link);
+	iof_ble_link_disconnected(&link);
 	if (send_frame(CONNECTED, body, sizeof(body)) != 0) {
 		return;
 	}
 	connected = true;
-	if (ble_link_begin_check_in(&link) == 0) {
+	if (iof_ble_link_begin_check_in(&link) == 0) {
 		send_chunks();
 	}
 }
@@ -176,7 +176,7 @@ static void check_flag_set(struct k_work *work)
 {
 	ARG_UNUSED(work);
 	k_mutex_lock(&lock, K_FOREVER);
-	(void)ble_link_check_set(&link);
+	(void)iof_ble_link_check_set(&link);
 	k_mutex_unlock(&lock);
 }
 static K_WORK_DEFINE(check_work, check_flag_set);
@@ -206,18 +206,18 @@ static bool handle_frame(void)
 	}
 	switch (head[2]) {
 	case FLAG_SET_CHUNK:
-		rc = ble_link_flag_set_chunk(&link, body + 1, len - 2);
-		if (rc == BLE_LINK_SET_COMPLETE) {
+		rc = iof_ble_link_flag_set_chunk(&link, body + 1, len - 2);
+		if (rc == IOF_BLE_LINK_SET_COMPLETE) {
 			k_work_submit(&check_work);
 			rc = 0;
 		}
 		break;
 	case CONTROL:
-		rc = ble_link_control(&link, body + 1, len - 2);
+		rc = iof_ble_link_control(&link, body + 1, len - 2);
 		break;
 	case DISCONNECT:
 		connected = false;
-		ble_link_disconnected(&link);
+		iof_ble_link_disconnected(&link);
 		k_mutex_unlock(&lock);
 		(void)send_frame(DISCONNECTED, NULL, 0);
 		return true;
@@ -269,7 +269,7 @@ static void board(void *listener, void *unused1, void *unused2)
 		k_mutex_lock(&lock, K_FOREVER);
 		client = -1;
 		connected = false;
-		ble_link_disconnected(&link);
+		iof_ble_link_disconnected(&link);
 		k_mutex_unlock(&lock);
 		zsock_close(fd);
 	}
@@ -324,7 +324,8 @@ int main(void)
 		LOG_ERR("the agent failed to start");
 		return 1;
 	}
-	ble_link_init(&link, set_buffer, sizeof(set_buffer), report_buffer, sizeof(report_buffer));
+	iof_ble_link_init(&link, set_buffer, sizeof(set_buffer), report_buffer,
+			  sizeof(report_buffer));
 
 	int listener = listen_on((uint16_t)atoi(argv[0]));
 
@@ -361,7 +362,7 @@ int main(void)
 			/* The firmware's policy: reach IoF every two seconds. */
 			last_contact = k_uptime_get();
 			contact();
-		} else if (connected && pending && ble_link_begin_report(&link) == 0) {
+		} else if (connected && pending && iof_ble_link_begin_report(&link) == 0) {
 			/* The report waits for the open connection, once the agent says it is
 			 * ready. */
 			send_chunks();

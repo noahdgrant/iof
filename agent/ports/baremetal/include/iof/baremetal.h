@@ -21,12 +21,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "iof/busy.h"
 #include "iof/chip.h"
 #include "iof/core.h"
-
-/* What iof_baremetal_deliver returns besides 0 and the codes of iof/core.h, with the
- * same value as in the other layers. */
-enum { IOF_ERR_BUSY = -5 };
 
 /* Fills `platform` from `chip`: lock and unlock do nothing, uptime_s is the time of the
  * last iof_baremetal_poll, and the rest is the chip's. Call it before iof_init, and

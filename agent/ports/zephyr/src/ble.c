@@ -1,8 +1,8 @@
-/* The BLE transport (design/ble.md). The rules are in ble_link.c; this file is the GATT
- * service, advertising and the connection around them. */
+/* The BLE transport (design/ble.md). The rules are in the core's ble_link.c; this file is
+ * the GATT service, advertising and the connection around them. */
 #include "iof/ble.h"
 
-#include "ble_link.h"
+#include "iof/ble_link.h"
 #include "iof/core.h"
 
 #include <errno.h>
@@ -37,7 +37,7 @@ static const char *device_id;
 
 static uint8_t set_buffer[CONFIG_IOF_RECEIVE_BUFFER_SIZE];
 static uint8_t report_buffer[CONFIG_IOF_BLE_REPORT_SIZE];
-static struct ble_link link;
+static struct iof_ble_link link;
 /* Guards link, active and subscribed. It is never held across a call into the stack. */
 static K_MUTEX_DEFINE(lock);
 /* The gateway being served, if any, and whether it has subscribed to Report. */
@@ -49,7 +49,7 @@ static void check_flag_set(struct k_work *work)
 	ARG_UNUSED(work);
 	k_mutex_lock(&lock, K_FOREVER);
 	/* The core's calls take their own locks, and a set may take a flash write. */
-	(void)ble_link_check_set(&link);
+	(void)iof_ble_link_check_set(&link);
 	k_mutex_unlock(&lock);
 }
 static K_WORK_DEFINE(check_work, check_flag_set);
@@ -73,7 +73,7 @@ static void notify_chunks(struct k_work *work)
 			/* The ATT header takes 3 bytes and the flags byte one. */
 			size_t payload = mtu > 4 ? MIN(mtu - 4, sizeof(chunk) - 1) : 0;
 
-			len = ble_link_next_chunk(&link, chunk, payload);
+			len = iof_ble_link_next_chunk(&link, chunk, payload);
 		}
 		k_mutex_unlock(&lock);
 		if (conn == NULL || len == 0) {
@@ -114,14 +114,14 @@ static ssize_t write_flag_set(struct bt_conn *conn, const struct bt_gatt_attr *a
 	}
 	k_mutex_lock(&lock, K_FOREVER);
 	if (conn != active) {
-		rc = BLE_LINK_ERR_INVALID;
+		rc = IOF_BLE_LINK_ERR_INVALID;
 	} else {
-		rc = ble_link_flag_set_chunk(&link, buf, len);
+		rc = iof_ble_link_flag_set_chunk(&link, buf, len);
 	}
 	k_mutex_unlock(&lock);
-	if (rc == BLE_LINK_SET_COMPLETE) {
+	if (rc == IOF_BLE_LINK_SET_COMPLETE) {
 		k_work_submit(&check_work);
-	} else if (rc == BLE_LINK_ERR_BUSY) {
+	} else if (rc == IOF_BLE_LINK_ERR_BUSY) {
 		return BT_GATT_ERR(BT_ATT_ERR_INSUFFICIENT_RESOURCES);
 	} else if (rc < 0) {
 		return BT_GATT_ERR(BT_ATT_ERR_UNLIKELY);
@@ -140,7 +140,7 @@ static ssize_t write_control(struct bt_conn *conn, const struct bt_gatt_attr *at
 		return BT_GATT_ERR(BT_ATT_ERR_INVALID_OFFSET);
 	}
 	k_mutex_lock(&lock, K_FOREVER);
-	rc = conn == active ? ble_link_control(&link, buf, len) : BLE_LINK_ERR_INVALID;
+	rc = conn == active ? iof_ble_link_control(&link, buf, len) : IOF_BLE_LINK_ERR_INVALID;
 	k_mutex_unlock(&lock);
 	return rc < 0 ? BT_GATT_ERR(BT_ATT_ERR_UNLIKELY) : len;
 }
@@ -153,7 +153,7 @@ static void report_subscribed(const struct bt_gatt_attr *attr, uint16_t value)
 	if (subscribed) {
 		/* The gateway's subscription is the check-in: it gets the pending report, or a
 		 * message of no bytes. */
-		int rc = ble_link_begin_check_in(&link);
+		int rc = iof_ble_link_begin_check_in(&link);
 
 		if (rc != 0) {
 			LOG_WRN("no report for the check-in: %d", rc);
@@ -186,7 +186,7 @@ static void connected(struct bt_conn *conn, uint8_t err)
 	if (active == NULL) {
 		active = bt_conn_ref(conn);
 		subscribed = false;
-		ble_link_disconnected(&link);
+		iof_ble_link_disconnected(&link);
 		k_mutex_unlock(&lock);
 		return;
 	}
@@ -205,7 +205,7 @@ static void disconnected(struct bt_conn *conn, uint8_t reason)
 		ended = active;
 		active = NULL;
 		subscribed = false;
-		ble_link_disconnected(&link);
+		iof_ble_link_disconnected(&link);
 	}
 	k_mutex_unlock(&lock);
 	if (ended != NULL) {
@@ -224,7 +224,8 @@ int iof_ble_init(const char *id)
 		return -EINVAL;
 	}
 	device_id = id;
-	ble_link_init(&link, set_buffer, sizeof(set_buffer), report_buffer, sizeof(report_buffer));
+	iof_ble_link_init(&link, set_buffer, sizeof(set_buffer), report_buffer,
+			  sizeof(report_buffer));
 	return 0;
 }
 
@@ -252,7 +253,7 @@ int iof_ble_report_send(void)
 	if (active == NULL || !subscribed) {
 		rc = IOF_ERR_SEND;
 	} else {
-		rc = ble_link_begin_report(&link);
+		rc = iof_ble_link_begin_report(&link);
 	}
 	k_mutex_unlock(&lock);
 	if (rc == 0) {

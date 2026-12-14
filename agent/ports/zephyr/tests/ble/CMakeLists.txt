@@ -28,6 +28,4 @@ foreach(vector signed-flag-set/ok-large keys/key-1-public)
 endforeach()
 target_include_directories(app PRIVATE ${generated})
 
-# The link's rules are private to the package, so the test reaches them by their header.
-target_include_directories(app PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../../src)
 target_sources(app PRIVATE src/main.c)
