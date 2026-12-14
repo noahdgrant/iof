@@ -38,6 +38,27 @@ mtime() { stat -c %Y "$1"; }
 python3 -I "$script" restore "$tmp/none.json"
 [ "$(mtime same)" = 1000000000 ] || fail "a missing record changed a file"
 
+# Builds from two caches: a file only one of them has seen as it is now stays new, or the
+# other would keep what it built of the old one.
+other="$tmp/record/other.json"
+git add -A
+touch -d @900000000 same
+touch -d @1500000000 changed new "dir/with space"
+echo deeper >"dir/with space"
+git add -A
+python3 -I "$script" save "$other"
+echo deep >"dir/with space"
+git add -A
+touch -d @2000000000 same changed new "dir/with space"
+python3 -I "$script" restore "$tmp/record/mtimes.json" "$other"
+[ "$(mtime same)" = 900000000 ] || fail "a file both records have did not get the older of its times"
+[ "$(mtime changed)" = 2000000000 ] || fail "a file one build saw with other content got an old time"
+[ "$(mtime "dir/with space")" = 2000000000 ] || fail "a file the other build saw with other content got an old time"
+[ "$(mtime new)" = 2000000000 ] || fail "a file only one record has got an old time"
+# A cache that was not restored has no record, and no say.
+python3 -I "$script" restore "$tmp/none.json" "$other"
+[ "$(mtime changed)" = 1500000000 ] || fail "a missing record kept a file from getting its time back"
+
 status=0
 python3 -I "$script" forget "$tmp/none.json" >/dev/null 2>&1 || status=$?
 [ "$status" = 2 ] || fail "an unknown command exits $status, not 2"

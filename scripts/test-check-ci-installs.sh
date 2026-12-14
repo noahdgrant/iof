@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Tests scripts/check-ci-installs.py on a repository made for each case: an apt command
 # anywhere but scripts/apt-install.sh fails it, and so does a workflow step that installs
-# with no timeout of its own below its job's.
+# with no timeout of its own below its job's, or that saves a cache on a change request.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 script="$PWD/scripts/check-ci-installs.py"
@@ -59,7 +59,7 @@ $step")"
 check cache-key 0 'every' .github/workflows/w.yml \
   "$(workflow '    timeout-minutes: 20' "      - uses: actions/cache@c
         with:
-          key: \${{ hashFiles('scripts/fetch-arm-toolchain.sh') }}")"
+          key: arm-gnu-toolchain-\${{ hashFiles('scripts/fetch-arm-toolchain.sh') }}")"
 # A step's limit is its own, not the next step's.
 check next-steps-limit 1 "step 'I'" .github/workflows/w.yml \
   "$(workflow '    timeout-minutes: 20' '      - name: I
@@ -67,6 +67,38 @@ check next-steps-limit 1 "step 'I'" .github/workflows/w.yml \
       - name: J
         timeout-minutes: 1
         run: true')"
+
+# save <condition line>: a step that saves a cache, with that condition.
+save() { workflow '    timeout-minutes: 20' "      - name: S
+$1        uses: actions/cache/save@c
+        with:
+          path: a"; }
+check save-on-push 0 'every' .github/workflows/w.yml \
+  "$(save "        if: github.event_name == 'push' && steps.a.outputs.cache-hit != 'true'"$'\n')"
+check save-always 1 "step 'S' saves a cache on more than a push" .github/workflows/w.yml "$(save '')"
+check save-on-miss 1 "step 'S' saves a cache on more than a push" .github/workflows/w.yml \
+  "$(save "        if: steps.a.outputs.cache-hit != 'true'"$'\n')"
+check save-on-push-or-else 1 "step 'S' saves a cache on more than a push" .github/workflows/w.yml \
+  "$(save "        if: github.event_name == 'push' && a || b"$'\n')"
+# An action's steps save too. The real one fails once its guards are gone.
+action=.github/actions/rust-cache/save/action.yml
+check action-on-push 0 'every' "$action" "$(cat "$action")"
+check action-always 1 "step 'Save the build' saves a cache on more than a push" "$action" \
+  "$(sed "/if: github.event_name == 'push'/d" "$action")"
+# actions/cache saves on every event, so only a small tool may use it.
+check cache-tool 0 'every' .github/workflows/w.yml "$(workflow '    timeout-minutes: 20' '      - name: C
+        uses: actions/cache@c
+        with:
+          key: cddl-1')"
+check cache-build 1 "step 'C' uses actions/cache, which saves" .github/workflows/w.yml \
+  "$(workflow '    timeout-minutes: 20' '      - name: C
+        uses: actions/cache@c
+        with:
+          key: maven-1')"
+check cache-first 1 "uses actions/cache, which saves" .github/workflows/w.yml \
+  "$(workflow '    timeout-minutes: 20' '      - uses: actions/cache@c
+        with:
+          key: maven-1')"
 
 [ "$status" != 0 ] || echo "check-ci-installs: every case passes"
 exit "$status"

@@ -1,0 +1,7 @@
+# Where scripts/fetch-maven.sh and scripts/maven-from-sources.sh download Maven and what its
+# builds use, in the order they are asked, one URL a line. Each is Maven Central's repository:
+# first the copy Google hosts for builds (https://storage-download.googleapis.com/maven-central/),
+# which does not throttle CI's shared addresses as Maven Central does, then Maven Central.
+# What comes from either is checked against a SHA-256 in this repository.
+https://maven-central.storage-download.googleapis.com/maven2
+https://repo.maven.apache.org/maven2

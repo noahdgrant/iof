@@ -33,6 +33,7 @@ jobs:
       # cargo, pip and rustup try a download again as scripts/network-retries.env says.
       - name: Retry downloads
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
+      # The PostgreSQL job restores this job's cache too, with the same paths.
       - uses: ./.github/actions/rust-cache/restore
         with:
           name: server

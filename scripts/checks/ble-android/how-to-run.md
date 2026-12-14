@@ -6,6 +6,6 @@ Run it alone: `scripts/check.sh ble-android`. [What holds for every part](../../
 
 - The JDK release `connectors/lwm2m-leshan/.java-version` names, from any vendor, installed anywhere usual: [The JDK](../../../docs/agents/how-to-run.md#the-jdk). `connectors/ble-android/.java-version` links to that file.
 - Rust, through rustup, and a C compiler, for the conformance suite and `iof-server`.
-- `unzip`, and `wget` or `curl`, for Maven's wrapper.
+- `unzip` and `python3`, for Maven's wrapper.
 - The network on the first run, for Maven and the dependencies.
 - `ANDROID_HOME`, an Android SDK with the platform and build tools `connectors/ble-android/example/build-apk.sh` names. Without it the example app is not built.

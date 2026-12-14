@@ -1,19 +1,26 @@
 name: Restore a Rust build
 description: >-
-  Restores what a job's Rust builds made, as the last push to main saved it for that job:
+  Restores what a job's Rust builds made, as a push to main saved it under the cache's name:
   cargo's registry and the target folders the job names. Says where and how to build, and
   sets what ./.github/actions/rust-cache/save, the job's last step, saves on a push to main.
 
-# The key holds the job's name, the runner's image, the Rust toolchain files and these
-# actions, which no older cache may differ in; then the Cargo.lock files; then the commit's
-# tree. Without the exact key the newest cache with the same lock files, or else the same
-# first part, is restored, and cargo builds what changed: scripts/cache-mtimes.py tells it
-# which files did, by content. A change request restores only, so it cannot push main's
-# caches out of the repository's cache, and a check passes the same with no cache.
+# The key holds the cache's name, the runner's image, the Rust toolchain files and these
+# actions, which no older cache may differ in; then the Cargo.lock files. So main saves one
+# cache for each state of the lock files, not one for each push, which together pushed every
+# other cache, Maven's too, out of the repository's cache within the hour (GitHub keeps 10 GB
+# and drops what was used longest ago). It holds the dependencies' builds, and the
+# repository's own code as it was at that push, of which cargo builds what changed since:
+# scripts/cache-mtimes.py tells it which files did, by content. A change request whose lock
+# files have no cache yet restores the newest with the same first part. A push to main does
+# not: it would save the builds of the dependencies it no longer has with the rest, and the
+# cache would grow with each change. A change request restores only, so it cannot push
+# main's caches out, and a check passes the same with no cache.
 
 inputs:
   name:
-    description: The cache's name, the job's id, which no other job's cache has
+    description: >-
+      The cache's name, the id of the job that saves it. A job that builds the same as another
+      can restore that one's, with the same paths, and leaves out the save
     required: true
   paths:
     description: The target folders the job's builds write, one a line, from the repository's root
@@ -38,9 +45,8 @@ runs:
           echo "CARGO_INCREMENTAL=0"
           echo "CARGO_PROFILE_DEV_DEBUG=0"
           echo "IOF_RUST_CACHE_RECORD=$record"
-          echo "IOF_RUST_CACHE_TOOLS=$tools"
-          echo "IOF_RUST_CACHE_LOCKS=$locks"
-          echo "IOF_RUST_CACHE_KEY=$tools-$locks-$(git rev-parse 'HEAD^{tree}')"
+          echo "IOF_RUST_CACHE_KEY=$tools-$locks"
+          [ "$GITHUB_EVENT_NAME" = push ] || echo "IOF_RUST_CACHE_FALLBACK=$tools-"
           echo "IOF_RUST_CACHE_PATHS<<IOF_RUST_CACHE_PATHS_END"
           echo "${CARGO_HOME:-$HOME/.cargo}/registry"
           echo "${CARGO_HOME:-$HOME/.cargo}/git"
@@ -54,9 +60,7 @@ runs:
       with:
         path: ${{ env.IOF_RUST_CACHE_PATHS }}
         key: ${{ env.IOF_RUST_CACHE_KEY }}
-        restore-keys: |
-          ${{ env.IOF_RUST_CACHE_TOOLS }}-${{ env.IOF_RUST_CACHE_LOCKS }}-
-          ${{ env.IOF_RUST_CACHE_TOOLS }}-
+        restore-keys: ${{ env.IOF_RUST_CACHE_FALLBACK }}
     - name: Give unchanged files the times of the cached build
       shell: bash
       env:

@@ -25,14 +25,18 @@ jobs:
   postgres:
     name: PostgreSQL
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # What the Server job builds for the same cargo test, so this job saves nothing. The
+      # paths are that job's, as the cache action asks for.
       - uses: ./.github/actions/rust-cache/restore
         with:
-          name: postgres
-          paths: server/target
+          name: server
+          paths: |
+            server/target
+            server/plugins/target
+            tests/poor-link/device/target
       - name: Test the server against PostgreSQL
-        timeout-minutes: 28
+        timeout-minutes: 38
         run: scripts/check.sh postgres
-      - uses: ./.github/actions/rust-cache/save
