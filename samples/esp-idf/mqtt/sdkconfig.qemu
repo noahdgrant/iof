@@ -1,0 +1,6 @@
+# Added on QEMU only (scripts/test-esp-idf-sample.sh): its emulated Ethernet in place of
+# Wi-Fi, and for the reasons agent/ports/esp-idf/test_app/sdkconfig.qemu gives, one core
+# and no interrupt watchdog.
+CONFIG_SAMPLE_NET_QEMU=y
+CONFIG_FREERTOS_UNICORE=y
+CONFIG_ESP_INT_WDT=n

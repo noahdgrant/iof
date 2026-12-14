@@ -1,6 +1,6 @@
 # IoF for ESP-IDF
 
-IoF (Internet of Flags) turns new firmware behaviour on and off on IoT devices. This component is the IoF agent for ESP-IDF 5.3 or later: it verifies a signed set of on/off flags, keeps it in NVS, and turns a flag on trial off again after a crash.
+IoF (Internet of Flags) turns new firmware behaviour on and off on IoT devices. This component is the IoF agent for ESP-IDF 5.3 or later: it verifies a signed set of on/off flags, keeps it in NVS, and turns a flag on trial off again after a crash. With `CONFIG_IOF_MQTT` set, [`iof/esp_idf_mqtt.h`](https://github.com/noahdgrant/iof/blob/main/agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h) carries them over your application's esp-mqtt client.
 
 Add it to a project:
 

@@ -1,0 +1,40 @@
+menu "IoF sample"
+
+config SAMPLE_BROKER_URI
+	string "The MQTT broker's URI"
+	help
+	  Such as mqtt://192.168.1.10:1883: the broker the MQTT connector uses.
+	  There is no default.
+
+config SAMPLE_TOPIC_ROOT
+	string "The topic levels every topic is under"
+	help
+	  The connector's --topic-root, such as iof. There is no default.
+
+choice SAMPLE_NET
+	prompt "How the board reaches the broker"
+
+config SAMPLE_NET_WIFI
+	bool "Wi-Fi"
+
+config SAMPLE_NET_QEMU
+	bool "The Ethernet QEMU emulates"
+	select ETH_USE_OPENETH
+
+endchoice
+
+if SAMPLE_NET_WIFI
+
+config SAMPLE_WIFI_SSID
+	string "The Wi-Fi network's name"
+
+config SAMPLE_WIFI_PASSWORD
+	string "The Wi-Fi network's password"
+
+endif
+
+config SAMPLE_LED_GPIO
+	int "The LED's GPIO, or -1 for a board with none"
+	range -1 33
+
+endmenu

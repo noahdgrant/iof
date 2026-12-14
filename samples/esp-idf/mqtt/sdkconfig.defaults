@@ -1,0 +1,30 @@
+# The sample's build settings: what your product changes. IoF has no default for the
+# CONFIG_IOF_ ones (agent/ports/esp-idf/iof/Kconfig). The broker and the Wi-Fi network
+# are yours to give (README.md).
+CONFIG_IOF_MQTT=y
+CONFIG_IOF_FLAGS_DIR="flags"
+CONFIG_IOF_RETAINED_SIZE=64
+CONFIG_IOF_STORE_RECORD_MAX=269
+CONFIG_IOF_RECEIVE_BUFFER_SIZE=1024
+CONFIG_IOF_SET_SLOT_SIZE=1024
+CONFIG_IOF_SET_PIECE_SIZE=256
+CONFIG_IOF_CONTACT_LIMIT_S=3600
+CONFIG_IOF_CONTACT_SAVE_S=600
+CONFIG_IOF_TRANSPORT_TASK_STACK=8192
+CONFIG_IOF_TRANSPORT_TICK_S=1
+CONFIG_IOF_REPORT_SIZE=512
+
+# The connector's --topic-root.
+CONFIG_SAMPLE_TOPIC_ROOT="iof"
+CONFIG_SAMPLE_LED_GPIO=2
+
+# The agent's start checks a signature on the main task.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# A hang ends in a panic, and the panic handler reboots.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y
+# The app with Wi-Fi does not fit the default partition table's 1 MB.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
