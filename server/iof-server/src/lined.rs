@@ -1,5 +1,7 @@
 //! JSON whose values know the line they start on, so a refusal can name it.
 
+use std::collections::HashSet;
+
 use serde::de::{DeserializeOwned, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::value::RawValue;
@@ -106,24 +108,30 @@ impl<'a> At<'a> {
         Ok(items.into_iter().map(|raw| self.inside(raw)).collect())
     }
 
-    /// The members of an object in the order the text has them. A name given twice is
-    /// refused, since only one of the two could be meant.
-    pub fn members(&self) -> Result<Vec<(String, At<'a>)>, Refusal> {
-        let Members(members) =
+    /// Whether the value is an object.
+    pub fn is_object(&self) -> bool {
+        self.raw.starts_with('{')
+    }
+
+    /// The members of an object in the order the text has them. A name given again is
+    /// refused, since only one of the two could be meant, and left out of the members, so
+    /// that the rest can still be read.
+    pub fn members(&self, refusals: &mut Vec<Refusal>) -> Result<Vec<(String, At<'a>)>, Refusal> {
+        let Members(given) =
             serde_json::from_str(self.raw).map_err(|error| self.refusal(&error))?;
-        let mut seen = std::collections::HashSet::new();
-        for (name, value) in &members {
-            if !seen.insert(name) {
-                return Err(Refusal::new(
-                    self.inside(value).line(),
-                    format!("\"{name}\" is given twice"),
-                ));
+        let mut seen = HashSet::new();
+        let mut members = Vec::new();
+        for (name, raw) in given {
+            let value = self.inside(raw);
+            if seen.contains(&name) {
+                let message = format!("\"{name}\" is given twice");
+                refusals.push(Refusal::new(value.line(), message));
+                continue;
             }
+            seen.insert(name.clone());
+            members.push((name, value));
         }
-        Ok(members
-            .into_iter()
-            .map(|(name, raw)| (name, self.inside(raw)))
-            .collect())
+        Ok(members)
     }
 }
 
@@ -155,17 +163,25 @@ impl<'de> Deserialize<'de> for Members<'de> {
 mod tests {
     use super::*;
 
+    /// The members of an object that names each once.
+    fn members(at: At<'_>) -> Vec<(String, At<'_>)> {
+        let mut refusals = Vec::new();
+        let members = at.members(&mut refusals).unwrap();
+        assert_eq!(refusals, []);
+        members
+    }
+
     #[test]
     fn each_value_knows_the_line_it_starts_on() {
         let text = Text::new("\n{\n \"a\": [1,\n\n  2], \"b\":\n   {\"c\": true}}\n");
-        let members = text.value().unwrap().members().unwrap();
+        let members = members(text.value().unwrap());
         let names: Vec<&str> = members.iter().map(|(name, _)| name.as_str()).collect();
         assert_eq!(names, ["a", "b"]);
         let (a, b) = (members[0].1, members[1].1);
         assert_eq!((a.line(), b.line()), (3, 6));
         let lines: Vec<usize> = a.list().unwrap().iter().map(At::line).collect();
         assert_eq!(lines, [3, 5]);
-        assert!(b.members().unwrap()[0].1.read::<bool>().unwrap());
+        assert!(self::members(b)[0].1.read::<bool>().unwrap());
     }
 
     #[test]
@@ -174,17 +190,17 @@ mod tests {
         assert_eq!(broken.value().err().unwrap().line, 3);
 
         let text = Text::new("{\n\"a\":\n[\n\"x\",\n5]}");
-        let a = text.value().unwrap().members().unwrap()[0].1;
+        let a = members(text.value().unwrap())[0].1;
         assert_eq!(
             a.read::<Vec<String>>().unwrap_err(),
             Refusal::new(5, "invalid type: integer `5`, expected a string")
         );
 
         let twice = Text::new("{\"a\": 1,\n\"a\": 2}");
-        assert_eq!(
-            twice.value().unwrap().members().err().unwrap(),
-            Refusal::new(2, "\"a\" is given twice")
-        );
+        let mut refusals = Vec::new();
+        let kept = twice.value().unwrap().members(&mut refusals).unwrap();
+        assert_eq!(refusals, [Refusal::new(2, "\"a\" is given twice")]);
+        assert_eq!((kept.len(), kept[0].1.read::<u8>().unwrap()), (1, 1));
         assert_eq!(Text::of(b"{\n\xff}").err().unwrap().line, 2);
     }
 }

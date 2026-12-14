@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
 
 use super::fields::{NewField, Target};
 use super::lifecycle::Lifecycle;
@@ -28,6 +28,16 @@ pub(super) struct File {
     pub groups: Vec<Group>,
     pub flags: Vec<Flag>,
     pub devices: Vec<Device>,
+    broken: Broken,
+}
+
+/// The definitions that are refused, as far as each could be read: `None` is what could
+/// not. What uses one is not at fault, so it is not refused for it.
+#[derive(Debug, Default)]
+struct Broken {
+    fields: Vec<(Option<Target>, Option<String>)>,
+    /// A refused group whose name was read is in the file's groups.
+    unnamed_group: bool,
 }
 
 #[derive(Debug)]
@@ -83,6 +93,35 @@ pub(super) struct FieldValue {
 }
 
 impl File {
+    /// Whether the file may define the field, in a part that is refused.
+    pub(super) fn breaks_field(&self, on: Target, name: &str) -> bool {
+        self.broken.fields.iter().any(|(of, named)| {
+            of.is_none_or(|of| of == on) && named.as_ref().is_none_or(|named| named == name)
+        })
+    }
+
+    /// Whether any group may be one the file makes, in a part that is refused.
+    pub(super) fn breaks_groups(&self) -> bool {
+        self.broken.unnamed_group
+    }
+
+    /// The first line that says what a group holds, a value of a device or a device's
+    /// setting. What an import of it changes tells what the project held of them.
+    pub(super) fn of_devices(&self) -> Option<usize> {
+        let groups = self.groups.iter().filter_map(|group| group.holds.as_ref());
+        let devices = self.devices.iter().flat_map(|device| &device.fields);
+        let settings = self.flags.iter().flat_map(|flag| &flag.settings);
+        groups
+            .map(|holds| holds.line)
+            .chain(devices.map(|value| value.line))
+            .chain(
+                settings
+                    .filter(|setting| setting.value.scope == "device")
+                    .map(|setting| setting.line),
+            )
+            .min()
+    }
+
     /// Reads the file, or refuses it for the first line that is wrong in itself. What is
     /// wrong later in the file is in `refusals` too, for the caller to weigh against what
     /// it finds: a file is refused for the first of all its errors.
@@ -93,9 +132,15 @@ impl File {
             return file;
         };
         let known = ["version", "fields", "groups", "flags", "devices"];
+        let before = reader.refusals.len();
         let Some(mut members) = reader.object(root, "the file", &known) else {
             return file;
         };
+        if reader.refusals.len() > before {
+            // A misspelt or repeated part could define anything.
+            file.broken.fields.push((None, None));
+            file.broken.unnamed_group = true;
+        }
         match members.remove("version") {
             Some(version) => {
                 let given = reader.keep(version.read::<Value>());
@@ -106,19 +151,31 @@ impl File {
             }
             None => reader.refuse(root, format!("the file needs \"version\": {VERSION}")),
         }
-        let fields = reader.section(&mut members, "fields");
-        let groups = reader.section(&mut members, "groups");
-        let flags = reader.section(&mut members, "flags");
-        let devices = reader.section(&mut members, "devices");
-
-        file.fields = fields
-            .into_iter()
-            .filter_map(|at| reader.field(at))
-            .collect();
-        file.groups = groups
-            .into_iter()
-            .filter_map(|at| reader.group(at))
-            .collect();
+        match reader.section(&mut members, "fields") {
+            Some(fields) => {
+                for at in fields {
+                    match reader.field(at) {
+                        Ok(field) => file.fields.push(field),
+                        Err(broken) => file.broken.fields.push(broken),
+                    }
+                }
+            }
+            None => file.broken.fields.push((None, None)),
+        }
+        match reader.section(&mut members, "groups") {
+            Some(groups) => {
+                for at in groups {
+                    let group = reader.group(at);
+                    file.broken.unnamed_group |= group
+                        .as_ref()
+                        .is_none_or(|group| group.name.value.is_empty());
+                    file.groups.extend(group);
+                }
+            }
+            None => file.broken.unnamed_group = true,
+        }
+        let flags = reader.section(&mut members, "flags").unwrap_or_default();
+        let devices = reader.section(&mut members, "devices").unwrap_or_default();
         file.flags = flags.into_iter().filter_map(|at| reader.flag(at)).collect();
         file.devices = devices
             .into_iter()
@@ -130,15 +187,15 @@ impl File {
             (field.line, format!("the {} field \"{name}\"", on.as_str()))
         }));
         let named = |what: &'static str, name: &Lined<String>| {
-            (name.line, format!("the {what} \"{}\"", name.value))
+            let given = !name.value.is_empty();
+            given.then(|| (name.line, format!("the {what} \"{}\"", name.value)))
         };
-        reader.each_once(file.groups.iter().map(|group| named("group", &group.name)));
-        reader.each_once(file.flags.iter().map(|flag| named("flag", &flag.name)));
-        reader.each_once(
-            file.devices
-                .iter()
-                .map(|device| named("device", &device.id)),
-        );
+        let groups = file.groups.iter();
+        reader.each_once(groups.filter_map(|group| named("group", &group.name)));
+        let flags = file.flags.iter();
+        reader.each_once(flags.filter_map(|flag| named("flag", &flag.name)));
+        let devices = file.devices.iter();
+        reader.each_once(devices.filter_map(|device| named("device", &device.id)));
         file
     }
 }
@@ -160,9 +217,15 @@ impl Reader<'_> {
         read.map_err(|refusal| self.refusals.push(refusal)).ok()
     }
 
+    /// The members of an object, refusing any given twice.
+    fn members<'a>(&mut self, at: At<'a>) -> Option<Vec<(String, At<'a>)>> {
+        let members = at.members(self.refusals);
+        self.keep(members)
+    }
+
     /// The members of `what`, refusing any it does not have.
     fn object<'a>(&mut self, at: At<'a>, what: &str, known: &[&str]) -> Option<Members<'a>> {
-        let members = self.keep(at.members())?;
+        let members = self.members(at)?;
         for (name, value) in &members {
             if !known.contains(&name.as_str()) {
                 let known = known.join(", ");
@@ -172,33 +235,40 @@ impl Reader<'_> {
         Some(members.into_iter().collect())
     }
 
-    /// The items of one of the file's lists, which may be left out.
-    fn section<'a>(&mut self, members: &mut Members<'a>, name: &str) -> Vec<At<'a>> {
-        let section = members.remove(name);
-        section
-            .and_then(|at| self.keep(at.list()))
-            .unwrap_or_default()
+    /// The items of one of the file's lists, which may be left out, or `None` when it is
+    /// no list.
+    fn section<'a>(&mut self, members: &mut Members<'a>, name: &str) -> Option<Vec<At<'a>>> {
+        match members.remove(name) {
+            Some(at) => self.keep(at.list()),
+            None => Some(Vec::new()),
+        }
     }
 
-    /// The name or ID in the member `key` of `what`, which is not blank.
+    /// The name or ID in the member `key` of `what`. One that is missing or blank is
+    /// refused and read as empty, so that the rest of `what` is still read: an earlier line
+    /// of it can be wrong too.
     fn name(
         &mut self,
         at: At<'_>,
         members: &mut Members<'_>,
         what: &str,
         key: &str,
-    ) -> Option<Lined<String>> {
+    ) -> Lined<String> {
+        let mut value = String::new();
         let Some(given) = members.remove(key) else {
             self.refuse(at, format!("{what} needs \"{key}\""));
-            return None;
+            let line = at.line();
+            return Lined { line, value };
         };
-        let value: String = self.keep(given.read())?;
-        if value.trim().is_empty() {
-            self.refuse(given, format!("the \"{key}\" of {what} cannot be empty"));
-            return None;
+        if let Some(name) = self.keep(given.read::<String>()) {
+            if name.trim().is_empty() {
+                self.refuse(given, format!("the \"{key}\" of {what} cannot be empty"));
+            } else {
+                value = name;
+            }
         }
         let line = given.line();
-        Some(Lined { line, value })
+        Lined { line, value }
     }
 
     /// Refuses a thing named twice, at its second line.
@@ -213,20 +283,29 @@ impl Reader<'_> {
         }
     }
 
-    fn field(&mut self, at: At<'_>) -> Option<Lined<NewField>> {
-        let value: NewField = self.keep(at.read())?;
+    /// The definition of a field, or what could be read of one that is refused.
+    fn field(&mut self, at: At<'_>) -> Result<Lined<NewField>, (Option<Target>, Option<String>)> {
+        let Some(value) = self.keep(at.read::<NewField>()) else {
+            // The definition has its refusal, so what is wrong with a member says no more.
+            let members = at.members(&mut Vec::new()).unwrap_or_default();
+            let member = |key: &str| members.iter().find(|(name, _)| name == key);
+            return Err((
+                member("on").and_then(|(_, at)| at.read().ok()),
+                member("name").and_then(|(_, at)| at.read().ok()),
+            ));
+        };
         if let Err(message) = value.check() {
             self.refuse(at, message);
-            return None;
+            return Err((Some(value.on), Some(value.name)));
         }
         let line = at.line();
-        Some(Lined { line, value })
+        Ok(Lined { line, value })
     }
 
     fn group(&mut self, at: At<'_>) -> Option<Group> {
         let known = ["name", "devices", "match", "conditions", "any"];
         let mut members = self.object(at, "a group", &known)?;
-        let name = self.name(at, &mut members, "a group", "name")?;
+        let name = self.name(at, &mut members, "a group", "name");
         let given: Vec<(&str, At<'_>)> = ["devices", "match", "conditions"]
             .into_iter()
             .filter_map(|key| Some((key, members.remove(key)?)))
@@ -290,7 +369,7 @@ impl Reader<'_> {
     /// A group's `conditions`, or with `equal` its `match`: the value each field equals.
     fn conditions(&mut self, at: At<'_>, equal: bool) -> Option<Holds> {
         let given: Vec<(At<'_>, Option<Value>)> = if equal {
-            self.keep(at.members())?
+            self.members(at)?
                 .into_iter()
                 .map(|(field, at)| {
                     let value = self.keep(at.read::<String>());
@@ -302,7 +381,7 @@ impl Reader<'_> {
         } else {
             self.keep(at.list())?
                 .into_iter()
-                .map(|at| (at, self.keep(at.read::<Value>())))
+                .map(|at| (at, self.condition(at)))
                 .collect()
         };
         let mut conditions = Vec::new();
@@ -318,6 +397,18 @@ impl Reader<'_> {
         Some(Holds::Match { conditions, any })
     }
 
+    /// A condition as it is given, a line of text or an object.
+    fn condition(&mut self, at: At<'_>) -> Option<Value> {
+        if !at.is_object() {
+            return self.keep(at.read());
+        }
+        let mut condition = Map::new();
+        for (name, at) in self.members(at)? {
+            condition.insert(name, self.keep(at.read())?);
+        }
+        Some(Value::Object(condition))
+    }
+
     fn flag(&mut self, at: At<'_>) -> Option<Flag> {
         let known = [
             "name",
@@ -329,7 +420,7 @@ impl Reader<'_> {
             "fields",
         ];
         let mut members = self.object(at, "a flag", &known)?;
-        let name = self.name(at, &mut members, "a flag", "name")?;
+        let name = self.name(at, &mut members, "a flag", "name");
         let mut flag = Flag {
             name,
             description: None,
@@ -382,7 +473,7 @@ impl Reader<'_> {
             given.push(("all", String::new(), all));
         }
         for (key, scope) in [("groups", "group"), ("devices", "device")] {
-            let targets = members.remove(key).and_then(|at| self.keep(at.members()));
+            let targets = members.remove(key).and_then(|at| self.members(at));
             for (target, at) in targets.unwrap_or_default() {
                 given.push((scope, target, at));
             }
@@ -424,7 +515,7 @@ impl Reader<'_> {
 
     fn device(&mut self, at: At<'_>) -> Option<Device> {
         let mut members = self.object(at, "a device", &["id", "fields"])?;
-        let id = self.name(at, &mut members, "a device", "id")?;
+        let id = self.name(at, &mut members, "a device", "id");
         let fields = members.remove("fields");
         let fields = fields.map(|at| self.values(at)).unwrap_or_default();
         Some(Device { id, fields })
@@ -432,7 +523,7 @@ impl Reader<'_> {
 
     fn values(&mut self, at: At<'_>) -> Vec<FieldValue> {
         let mut values = Vec::new();
-        for (name, at) in self.keep(at.members()).unwrap_or_default() {
+        for (name, at) in self.members(at).unwrap_or_default() {
             let Some(value) = self.keep(at.read::<String>()) else {
                 continue;
             };

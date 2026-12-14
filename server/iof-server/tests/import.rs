@@ -489,6 +489,10 @@ async fn each_error_is_refused_at_its_line() {
             "the field \"site\" is not marked as a version",
         ),
         (
+            r#""groups": [{"name": "a", "conditions": [{"field": "site", "op": "equals", "value": "a", "op": "not_equals"}]}]"#,
+            "\"op\" is given twice",
+        ),
+        (
             r#""flags": [{"name": " "}]"#,
             "the \"name\" of a flag cannot be empty",
         ),
@@ -587,6 +591,92 @@ async fn the_first_error_by_line_is_the_one_named() {
             "no device field is named \"colour\", in the project or in the file",
         )
         .await;
+}
+
+/// A definition that is wrong is the error, and not the earlier lines that use it.
+#[tokio::test]
+async fn what_uses_a_broken_definition_is_not_blamed() {
+    let install = Install::new().await;
+    let uses = [
+        r#""devices": [{"id": "d", "fields": {"modem": "1.0.0"}}]"#,
+        r#""groups": [{"name": "a", "conditions": ["modem>=1.0.0"]}]"#,
+    ];
+    for (definitions, reason) in [
+        (
+            r#""fields": [{"on": "device", "name": "modem", "verson": true}]"#,
+            "unknown field `verson`, expected one of `on`, `name`, `version`, `reported`",
+        ),
+        (
+            r#""fields": [{"on": "device", "nam": "modem"}]"#,
+            "unknown field `nam`, expected one of `on`, `name`, `version`, `reported`",
+        ),
+        (
+            r#""fields": [{"on": "device", "name": "modem", "version": "yes"}]"#,
+            "invalid type: string \"yes\", expected a boolean",
+        ),
+        (r#""fields": {}"#, "invalid type: map, expected a sequence"),
+        (
+            r#""feilds": [{"on": "device", "name": "modem"}]"#,
+            "the file has no \"feilds\": it has version, fields, groups, flags, devices",
+        ),
+    ] {
+        let text = file(&[uses[0], uses[1], definitions]);
+        install.refuses(&text, 4, reason).await;
+    }
+    let flag = r#""flags": [{"name": "f", "settings": {"groups": {"bench": "on"}}}]"#;
+    for (groups, reason) in [
+        (
+            r#""groups": [{"name": ["bench"]}]"#,
+            "invalid type: sequence, expected a string",
+        ),
+        (
+            r#""groups": ["bench"]"#,
+            "invalid type: string \"bench\", expected an object",
+        ),
+        (
+            r#""groups": [{"name": "bench", "device": []}]"#,
+            "a group has no \"device\": it has name, devices, match, conditions, any",
+        ),
+    ] {
+        install.refuses(&file(&[flag, groups]), 3, reason).await;
+    }
+    // A use of another name is still at fault.
+    let text = file(&[
+        r#""devices": [{"id": "d", "fields": {"colour": "red"}}]"#,
+        r#""fields": [{"on": "device", "name": "modem", "version": "yes"}]"#,
+    ]);
+    let unknown = "no device field is named \"colour\", in the project or in the file";
+    install.refuses(&text, 2, unknown).await;
+}
+
+/// A part whose name is wrong is read to its end, since an earlier line of it can be wrong.
+#[tokio::test]
+async fn an_error_before_a_bad_name_is_the_one_named() {
+    let install = Install::new().await;
+    for (part, reason) in [
+        (
+            "\"flags\": [{\"killed\": false,\n\"name\": \"\"}]",
+            "\"killed\" is only true: an import lifts no kill, so leave it out",
+        ),
+        (
+            "\"groups\": [{\"devices\": [\"\"],\n\"name\": 5}]",
+            "a device ID cannot be empty",
+        ),
+        (
+            "\"devices\": [{\"fields\": {\"site\": \"a\\u0000\"},\n\"id\": \"\"}]",
+            "the value of the field \"site\" must be text with no control characters",
+        ),
+        (
+            "\"flags\": [{\"killed\": false,\n\"name\": \"a\",\n\"name\": \"b\"}]",
+            "\"killed\" is only true: an import lifts no kill, so leave it out",
+        ),
+        (
+            "\"flags\": [{\"name\": \"costarring\"}, {\"fields\": {\"x\": \"y\"},\n\"name\": \"liquid\"}]",
+            "no flag field is named \"x\", in the project or in the file",
+        ),
+    ] {
+        install.refuses(&file(&[part]), 2, reason).await;
+    }
 }
 
 #[tokio::test]
@@ -726,7 +816,7 @@ async fn each_change_needs_its_permission() {
     for (number, (needed, part)) in cases.iter().enumerate() {
         let others: Vec<&str> = all.into_iter().filter(|one| one != needed).collect();
         let mut tokens = Vec::new();
-        for (name, permissions) in [("one", vec![*needed]), ("others", others)] {
+        for (name, permissions) in [("one", vec!["devices.read", *needed]), ("others", others)] {
             let role = format!("{name}-{number}");
             let body = json!({"name": role, "permissions": permissions});
             install.ok(Method::POST, "/v1/roles", body).await;
@@ -789,25 +879,43 @@ async fn a_caller_limited_to_groups_or_its_own_flags_imports_nothing() {
     }
 }
 
-/// What a file replaces of a group or a device is for a caller that reads devices.
+/// What an import changes tells what the project held, so a file that states a group's
+/// contents, a device's values or a device's setting is for a caller that reads devices,
+/// right or wrong.
 #[tokio::test]
-async fn without_devices_read_an_answer_holds_no_device_the_file_does_not_name() {
+async fn without_devices_read_no_file_tells_what_the_project_holds_of_devices() {
     let install = Install::new().await;
     install.import(&sample()).await;
-    let role = json!({"name": "blind", "permissions": ["groups.manage", "flags.set"]});
-    install.ok(Method::POST, "/v1/roles", role).await;
-    let key = install.key("blind", json!({"role": "blind"})).await;
-    let text = file(&[
-        r#""groups": [{"name": "bench", "devices": []}, {"name": "oslo", "match": {"site": "x"}}]"#,
-        r#""flags": [{"name": "dark-mode", "settings": {"devices": {"sensor-9": "on"}}}]"#,
-        r#""devices": [{"id": "sensor-1", "fields": {"site": "x"}}]"#,
-    ]);
-    let (status, answer) = install.post(&key, "/v1/import/preview", &text).await;
-    assert_eq!(status, StatusCode::OK, "{answer}");
-    assert_eq!(answer["changes"].as_array().unwrap().len(), 4);
-    let text = answer.to_string();
-    for held in ["from", "removed", "sensor-2"] {
-        assert!(!text.contains(held), "{held} is in {text}");
+    let retired = r#"{"version": 1, "flags": [{"name": "gone", "state": "retired",
+        "settings": {"devices": {"d": "on"}}}]}"#;
+    install.import(retired).await;
+    for permission in ["groups.manage", "flags.create", "flags.set"] {
+        let role = json!({"name": permission, "permissions": [permission]});
+        install.ok(Method::POST, "/v1/roles", role).await;
+        let key = install.key(permission, json!({"role": permission})).await;
+        for part in [
+            r#""groups": [{"name": "bench", "devices": ["sensor-1", "x", "y"]}]"#,
+            r#""groups": [{"name": "bench", "devices": ["sensor-1", "sensor-2"]}]"#,
+            r#""groups": [{"name": "oslo", "match": {"site": "oslo"}}]"#,
+            r#""groups": [{"name": "oslo", "match": {"site": "x"}}]"#,
+            r#""devices": [{"id": "sensor-1", "fields": {"site": "oslo"}}]"#,
+            r#""devices": [{"id": "sensor-1", "fields": {"site": "x"}}]"#,
+            r#""flags": [{"name": "dark-mode", "settings": {"devices": {"sensor-9": "off"}}}]"#,
+            r#""flags": [{"name": "dark-mode", "settings": {"devices": {"sensor-9": "on"}}}]"#,
+            r#""flags": [{"name": "gone", "settings": {"devices": {"d": "on"}}}]"#,
+            r#""flags": [{"name": "gone", "settings": {"devices": {"d": "off"}}}]"#,
+        ] {
+            for path in ["/v1/import", "/v1/import/preview"] {
+                let (status, answer) = install.post(&key, path, &file(&[part])).await;
+                let said = answer["error"].as_str().unwrap_or_default();
+                assert!(
+                    status == StatusCode::FORBIDDEN
+                        && said.starts_with("line 2: ")
+                        && said.contains("devices.read"),
+                    "{permission} {part}: {status} {answer}"
+                );
+            }
+        }
     }
 }
 

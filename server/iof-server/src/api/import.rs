@@ -59,7 +59,7 @@ async fn preview(
     let mut transaction = api.begin().await?;
     let plan = Plan::of(&mut transaction, &caller, &file, refusals).await?;
     transaction.rollback().await?;
-    Ok(Json(plan.shown(&caller)).into_response())
+    Ok(Json(plan.shown()).into_response())
 }
 
 /// Makes every change the file asks for, or none.
@@ -73,7 +73,7 @@ async fn import(
     let mut transaction = api.begin().await?;
     let plan = Plan::of(&mut transaction, &caller, &file, refusals).await?;
     if plan.changes.is_empty() {
-        return Ok(Json(plan.shown(&caller)).into_response());
+        return Ok(Json(plan.shown()).into_response());
     }
     let (asked, permission) = plan.asked(&mut transaction, &caller.project).await?;
     let (mut transaction, caller) = match permission {
@@ -111,7 +111,7 @@ async fn import(
     api.log(&mut transaction, &caller, LOGGED, plan.logged())
         .await?;
     transaction.commit().await?;
-    Ok(Json(plan.shown(&caller)).into_response())
+    Ok(Json(plan.shown()).into_response())
 }
 
 /// What an import can need. A caller with none of these could import nothing.
@@ -148,6 +148,14 @@ fn read(given: Given) -> Result<(File, Vec<Refusal>), Error> {
 
 fn refused(refusal: Refusal) -> Error {
     Error::Line(StatusCode::BAD_REQUEST, refusal)
+}
+
+fn forbidden(line: usize, message: String) -> Error {
+    Error::Line(StatusCode::FORBIDDEN, Refusal::new(line, message))
+}
+
+fn first_of(refusals: Vec<Refusal>) -> Option<Refusal> {
+    refusals.into_iter().min_by_key(|refusal| refusal.line)
 }
 
 /// What a change needs of its caller.
@@ -220,6 +228,14 @@ impl Plan {
         refusals: Vec<Refusal>,
     ) -> Result<Self, Error> {
         let project = &caller.project;
+        // Before the file is compared: whether a line is a change, or is refused for what
+        // the project holds, tells what it holds.
+        if let Some(line) = file.of_devices()
+            && let Err(message) = roles::permission(caller, Permission::DevicesRead)
+        {
+            let wrong = first_of(refusals).map(refused);
+            return Err(wrong.unwrap_or_else(|| forbidden(line, message)));
+        }
         let state = State::read(transaction, project).await?;
         let retires = |flag: &Flag| {
             let asked = flag.state.as_ref().map(|state| state.value);
@@ -248,7 +264,7 @@ impl Plan {
         let Planner {
             refusals, mut plan, ..
         } = planner;
-        if let Some(first) = refusals.into_iter().min_by_key(|refusal| refusal.line) {
+        if let Some(first) = first_of(refusals) {
             return Err(refused(first));
         }
         let mut by_line: Vec<&Change> = plan.changes.iter().collect();
@@ -258,9 +274,7 @@ impl Plan {
                 Needed::Admin => roles::admin(caller),
                 Needed::Permission(permission) => roles::permission(caller, permission),
             };
-            check.map_err(|message| {
-                Error::Line(StatusCode::FORBIDDEN, Refusal::new(change.line, message))
-            })?;
+            check.map_err(|message| forbidden(change.line, message))?;
         }
         plan.summarise(file);
         Ok(plan)
@@ -342,15 +356,13 @@ impl Plan {
         Ok((asked, permission))
     }
 
-    /// The plan as the route answers it. A caller that may not read devices is told what
-    /// the file says of devices and groups, and not what the project holds.
-    fn shown(&self, caller: &Caller) -> Value {
-        let reads = roles::has(caller, Permission::DevicesRead);
+    /// The plan as the route answers it.
+    fn shown(&self) -> Value {
         let changes: Vec<Value> = self
             .changes
             .iter()
             .map(|change| {
-                let mut shown = change.shown(reads);
+                let mut shown = change.shown();
                 shown["line"] = json!(change.line);
                 shown
             })
@@ -388,11 +400,7 @@ impl Plan {
             .filter(|change| change.write.is_to_a_flag())
             .map(|change| change.subject.as_str())
             .collect();
-        let changes: Vec<Value> = self
-            .changes
-            .iter()
-            .map(|change| change.shown(true))
-            .collect();
+        let changes: Vec<Value> = self.changes.iter().map(Change::shown).collect();
         json!({"flags": flags, "changes": changes})
     }
 }
@@ -420,29 +428,14 @@ impl Write {
                 | Write::State(_)
         )
     }
-
-    /// Whether what it replaces is for a caller that may read devices.
-    fn is_of_devices(&self) -> bool {
-        matches!(
-            self,
-            Write::GroupDevices(_)
-                | Write::GroupMatch(..)
-                | Write::DeviceValues(_)
-                | Write::Setting("device", ..)
-        )
-    }
 }
 
 impl Change {
-    fn shown(&self, reads: bool) -> Value {
+    fn shown(&self) -> Value {
         let mut shown = self.detail.clone();
         shown["action"] = json!(self.action);
-        if reads || !self.write.is_of_devices() {
-            if let Some(from) = &self.from {
-                shown["from"] = from.clone();
-            }
-        } else if let Some(shown) = shown.as_object_mut() {
-            shown.remove("removed");
+        if let Some(from) = &self.from {
+            shown["from"] = from.clone();
         }
         shown
     }
@@ -624,7 +617,7 @@ impl Planner<'_> {
     /// Refuses a condition on a field no one defines, and a comparison of versions of one
     /// that is not marked as a version.
     fn fits(&mut self, Lined { line, value }: &Lined<Condition>) {
-        if value.field == FIRMWARE_VERSION {
+        if value.field == FIRMWARE_VERSION || self.file.breaks_field(Target::Device, &value.field) {
             return;
         }
         let message = match self.defined(Target::Device, &value.field) {
@@ -664,7 +657,6 @@ impl Planner<'_> {
                     name.value
                 );
                 self.refuse(name.line, message);
-                continue;
             }
             self.flag(flag, &groups);
         }
@@ -723,6 +715,9 @@ impl Planner<'_> {
         for Lined { line, value } in &flag.settings {
             let scope = value.scope;
             if scope == "group" && !groups.contains(value.scope_id.as_str()) {
+                if self.file.breaks_groups() {
+                    continue;
+                }
                 let message = format!(
                     "no group is named \"{}\", in the project or in the file",
                     value.scope_id
@@ -844,6 +839,9 @@ impl Planner<'_> {
         let mut values = Values::new();
         let mut from = Values::new();
         for FieldValue { line, name, value } in given {
+            if self.file.breaks_field(on, name) {
+                continue;
+            }
             match self.defined(on, name) {
                 None => {
                     self.refuse(*line, undefined(on, name));
