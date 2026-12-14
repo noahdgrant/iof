@@ -192,7 +192,7 @@ only choice-test 'docs' scripts/test-changed-parts.sh .nightshift/check
 # workflows, as the cases below hold it to, so it runs no part that builds anything, and a
 # job's workflow runs that job's parts and no other.
 only check-workflow 'ci' .github/workflows/check.yml
-only job-workflow $'ci\nui' .github/workflows/check-ui.yml
+only job-workflow $'ci\nweb\nui' .github/workflows/check-ui.yml
 only shared-job-workflow $'ci\nimage\nquickstart' .github/workflows/check-image.yml
 case_ choosing-workflow "$every" .github/workflows/changed-parts.yml
 only release-workflow $'ci\ncore' .github/workflows/release.yml
