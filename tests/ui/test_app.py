@@ -41,8 +41,16 @@ class App:
     def sign_in(self, person=ADMIN, path="flags"):
         self.server.provider.person = person
         self.open(path)
-        self.page.get_by_role("link", name="Sign in").click()
+        self.follow_sign_in()
         self.loaded()
+
+    def follow_sign_in(self):
+        """Leaves the sign-in page by its link, once its fonts are there: the link shows
+        before they are, and leaving then drops them, which counts as trouble."""
+        link = self.page.get_by_role("link", name="Sign in")
+        expect(link).to_be_visible()
+        self.settle()
+        link.click()
 
     def loaded(self):
         """The flag list has its answer. Leaving before it would drop the request, which
@@ -152,8 +160,9 @@ def test_a_session_that_ends_sends_the_person_to_sign_in_and_back(app, seeded):
     app.page.get_by_label("Search").fill("boot")
 
     app.heading("Sign in")
-    app.page.get_by_role("link", name="Sign in").click()
+    app.follow_sign_in()
     expect(app.names()).to_have_text(["fast-boot"])
+    expect(app.page.get_by_label("Search")).to_have_value("boot")
 
 
 def test_sign_in_off(tmp_path, page, shot, watch, axe, context):

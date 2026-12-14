@@ -102,7 +102,7 @@ function Setting(props: {
       {may && (
         <span className="flex gap-1">
           {onPercent && (
-            <Button className={small} aria-label={`Roll out to a share of ${words}`} onClick={onPercent}>
+            <Button className={small} aria-label={`Percentage for ${words}`} onClick={onPercent}>
               Percentage
             </Button>
           )}

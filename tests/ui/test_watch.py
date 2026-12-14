@@ -60,3 +60,39 @@ def test_notes_a_request_to_another_host(context):
     page.route("http://other.test/**", lambda route: route.fulfill(status=200, body=""))
     page.goto(ORIGIN, wait_until="networkidle")
     assert watch.problems == ["request to another host: http://other.test/logo.png"]
+
+
+FONT = f"{ORIGIN}/text.woff2"
+WITH_FONT = f'<style>@font-face {{ font-family: F; src: url("{FONT}") }} p {{ font-family: F }}</style><p>text</p>'
+
+
+@pytest.mark.parametrize(
+    "then, body, noted",
+    [
+        ("/sign-in", WITH_FONT, []),
+        ("/sign-in", "<p>text</p>", [f"failed request: GET {FONT}: net::ERR_ABORTED"]),
+        ("/flags", WITH_FONT, [f"failed request: GET {FONT}: net::ERR_ABORTED"]),
+    ],
+    ids=["loaded-by-sign-in", "never-loaded", "loaded-elsewhere"],
+)
+def test_a_dropped_font_is_trouble_unless_the_sign_in_page_loads_it(context, then, body, noted):
+    watch = Watch(context)
+    page = context.new_page()
+    asked = []
+
+    def font(route):
+        # The first page's never comes, so leaving that page drops it.
+        asked.append(route)
+        if len(asked) > 1:
+            route.fulfill(status=200, content_type="font/woff2", body="")
+
+    serve(page, WITH_FONT)
+    page.route(ORIGIN + then, lambda route: route.fulfill(content_type="text/html", body=body))
+    page.route(FONT, font)
+    page.goto(ORIGIN, wait_until="commit")
+    while not asked:
+        page.wait_for_timeout(20)
+
+    page.goto(ORIGIN + then, wait_until="networkidle")
+
+    assert watch.problems == noted
