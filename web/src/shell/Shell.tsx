@@ -33,7 +33,8 @@ export function Shell() {
   // A session that has ended sends the person to sign in (main.tsx), which is no failure to show.
   const leaving = session.error instanceof ApiError && session.error.status === 401;
   if (session.isPending || leaving) return <p className="p-4">Loading…</p>;
-  if (session.isError) {
+  // One read again and not answered leaves what the page shows, and what is typed in it.
+  if (!session.data) {
     return (
       <main className="p-4">
         <PageHeading title="Not loaded" />

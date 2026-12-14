@@ -54,11 +54,11 @@ class App:
         expect(self.page.get_by_role("heading", level=1, name=name, exact=True)).to_be_visible()
         expect(self.page).to_have_title(f"{name} · IoF")
 
-    def check(self, state, without=()):
+    def check(self, state, without=(), **options):
         """A screenshot of the page in each theme, no accessibility violation in either, of
         any rule but those `without` names, and no sideways scrolling in a window 320 pixels
-        wide (WCAG 1.4.10)."""
-        self.shot(state)
+        wide (WCAG 1.4.10). `options` are the screenshot's, such as what it covers."""
+        self.shot(state, **options)
         for scheme in ("light", "dark"):
             self.page.emulate_media(color_scheme=scheme)
             dark = re.compile(r"\bdark\b")
@@ -109,6 +109,12 @@ class App:
     def button(self, name):
         return self.page.get_by_role("button", name=name, exact=True)
 
+    def change(self, name, change):
+        """Asks for a `change` from the menu at the end of the row of `name`."""
+        self.button(f"Change {name}").click()
+        self.page.get_by_role("menuitem", name=change, exact=True).click()
+        expect(self.dialog()).to_be_visible()
+
     def confirm(self, button):
         """Makes the change the open dialog holds, which closes it."""
         self.dialog().get_by_role("button", name=button, exact=True).click()
@@ -120,10 +126,19 @@ class App:
         assert entries, f"the change log has no {action}"
         return entries[0]["by"], entries[0]["detail"]
 
+    def id_of(self, person):
+        """The ID of `person`, who has signed in before."""
+        people = self.server.api("GET", "/v1/people")["people"]
+        return next(each["id"] for each in people if each["name"] == person["name"])
+
     def limit(self, person, access, project="default"):
         """Gives `person`, who has signed in before, the `access` of `PUT /v1/people/{id}/access`."""
-        people = self.server.api("GET", "/v1/people")["people"]
-        found = next(each["id"] for each in people if each["name"] == person["name"])
-        self.server.api("PUT", f"/v1/people/{found}/access", access, project=project)
+        self.server.api("PUT", f"/v1/people/{self.id_of(person)}/access", access, project=project)
+        self.settle()
+        self.page.reload()
+
+    def install_admin(self, person):
+        """Makes `person`, who has signed in before, an install admin."""
+        self.server.api("PUT", f"/v1/people/{self.id_of(person)}/install-admin", {"install_admin": True})
         self.settle()
         self.page.reload()

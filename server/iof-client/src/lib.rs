@@ -210,6 +210,14 @@ pub struct FlagQuery {
     pub owner: Option<Party>,
 }
 
+/// Which keys [`Client::find_keys`] answers.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct KeyQuery {
+    pub page: Page,
+    /// Keys that are revoked, or are not.
+    pub revoked: Option<bool>,
+}
+
 /// What is wrong with a device, as [`Client::find_devices`] filters by it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Health {
@@ -1650,9 +1658,11 @@ impl Client {
         self.answer(Method::GET, &["keys"], None).await
     }
 
-    /// Lists the keys `page` asks for.
-    pub async fn find_keys(&self, page: &Page) -> Result<Paged<Keys>, Error> {
-        self.list(&["keys"], &page.query()).await
+    /// Lists the keys `query` asks for, or one page of them.
+    pub async fn find_keys(&self, query: &KeyQuery) -> Result<Paged<Keys>, Error> {
+        let mut parameters = query.page.query();
+        add(&mut parameters, "revoked", query.revoked);
+        self.list(&["keys"], &parameters).await
     }
 
     /// Replaces an operator key's role and limits.

@@ -13,3 +13,8 @@ export const may = (session: Session | undefined, permission: string) => session
 /** Whether they have it for every device, which a person limited to groups does not. */
 export const mayEverywhere = (session: Session | undefined, permission: string) =>
   session?.groups === null && may(session, permission);
+
+/** Whether they have it limited neither to groups nor to their own flags, which what could
+ * widen a person's own reach needs. */
+export const mayUnlimited = (session: Session | undefined, permission: string) =>
+  mayEverywhere(session, permission) && !session?.own_flags;

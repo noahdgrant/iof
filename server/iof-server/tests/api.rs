@@ -5483,6 +5483,22 @@ async fn groups_keys_and_people_are_searched_sorted_and_paged() {
         .pages("/v1/keys?limit=1&q=site&sort=name", "keys", "name", 2)
         .await;
     assert_eq!(pages, [[json!("site-a")], [json!("site-b")]]);
+    let revoked = api.get("/v1/keys?q=lab").await["keys"][0]["id"].clone();
+    let path = format!("/v1/keys/{revoked}");
+    api.expect(Method::DELETE, &path, None, StatusCode::NO_CONTENT)
+        .await;
+    for (query, expected) in [("revoked=true", 1), ("revoked=false", 3)] {
+        let found = api.get(&format!("/v1/keys?limit=5&{query}")).await;
+        assert_eq!(found["total"], expected, "{query}");
+        for key in found["keys"].as_array().unwrap() {
+            assert_eq!(key["id"] == revoked, query == "revoked=true", "{key}");
+        }
+    }
+    let refused = StatusCode::BAD_REQUEST;
+    let answer = api
+        .expect(Method::GET, "/v1/keys?revoked=yes", None, refused)
+        .await;
+    assert_eq!(answer["error"], "revoked is true or false");
 
     let pages = api.pages("/v1/people?limit=2", "people", "name", 3).await;
     assert_eq!(pages, [vec![json!("Cy"), json!("ann")], vec![json!("Bo")]]);

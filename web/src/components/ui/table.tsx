@@ -6,7 +6,8 @@ import { cn } from "../../lib/cn.ts";
 export function Table({ className, ...props }: ComponentProps<"table">) {
   return (
     // Focusable, so that the keyboard can scroll a table wider than the window.
-    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Table">
+    // What it hides from sight is placed in it, or that would widen the page.
+    <div className="relative overflow-x-auto" tabIndex={0} role="region" aria-label="Table">
       <table className={cn("w-full table-fixed border-collapse text-left", className)} {...props} />
     </div>
   );

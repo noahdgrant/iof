@@ -36,7 +36,7 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     heading: "Govern",
     pages: [
       { to: "/change-log", label: "Change log" },
-      { to: "/access", label: "Access" },
+      { to: "/access", label: "Access", shown: (session) => may(session, "people.manage") || may(session, "keys.manage") },
       { to: "/teams", label: "Teams" },
       { to: "/roles", label: "Roles" },
       { to: "/webhooks", label: "Webhooks", shown: admin },

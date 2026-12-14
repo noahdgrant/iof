@@ -6,7 +6,8 @@ export function PageHeading({ title }: { title: string }) {
   useEffect(() => {
     document.title = `${title} · IoF`;
   }, [title]);
-  return <h1 className="min-w-0 break-words">{title}</h1>;
+  // It takes the focus where a change removed what had it (components/dialog.tsx).
+  return <h1 tabIndex={-1} className="min-w-0 break-words">{title}</h1>;
 }
 
 /** The top of a list's page: its heading, with what the page does at the other side. */

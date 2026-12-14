@@ -2278,6 +2278,19 @@
                 "-created_at"
               ]
             }
+          },
+          {
+            "name": "revoked",
+            "in": "query",
+            "required": false,
+            "description": "Keys that are revoked, or are not.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
           }
         ]
       }

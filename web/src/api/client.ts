@@ -26,11 +26,13 @@ export function refusal(status: number, body: unknown): ApiError {
 export function operator(project: string | undefined) {
   const client = createClient<paths>({ baseUrl: "/api" });
   client.use({
-    onRequest({ request }) {
+    async onRequest({ request }) {
       if (project === undefined) return request;
       const url = new URL(request.url);
       url.searchParams.set("project", project);
-      return new Request(url, request);
+      const { method, headers, signal } = request;
+      // The body is read first: one handed on as a stream is sent over HTTP/2 only.
+      return new Request(url, { method, headers, signal, body: (await request.text()) || undefined });
     },
   });
   return client;

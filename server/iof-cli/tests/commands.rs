@@ -2515,6 +2515,12 @@ fn group_key_and_person_lists_search_sort_and_page() {
         );
         assert_eq!(server.ok(&args)["total"], 2, "{noun}");
     }
+    server.ok(&["key", "revoke", "2", "--yes"]);
+    for (revoked, name) in [("true", "ci-a"), ("false", "ci-b")] {
+        let args = ["key", "list", "--search", "ci", "--revoked", revoked];
+        let found = printed_column(&server.ok(&args), "keys", "name");
+        assert_eq!(found, [json!(name)], "{revoked}");
+    }
 }
 
 #[test]
