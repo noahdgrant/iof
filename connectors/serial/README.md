@@ -64,4 +64,4 @@ cargo build --release
 target/release/iof-conformance connector check path/to/iof-server -- ../../connectors/serial/adapter.py
 ```
 
-`python3 -m unittest` in this directory tests the framing and the connector against a fake IoF. `scripts/test-end-to-end-serial.sh` runs the agent's transport against it on `native_sim`, `scripts/test-linux-sample.sh` on Linux and `scripts/test-nuttx-serial.sh` on NuttX's simulator.
+`python3 -m unittest` in this directory tests the framing and the connector against a fake IoF. `scripts/test-end-to-end-serial.sh` runs the agent's transport against it on `native_sim`, `scripts/test-linux-sample.sh` on Linux, `scripts/test-nuttx-serial.sh` on NuttX's simulator and `scripts/test-threadx-serial.sh` on ThreadX's Linux port.

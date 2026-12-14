@@ -208,7 +208,7 @@ only earlier-connectors-workflow $'ci\nearlier-connectors' .github/workflows/ear
 case_ server-test $'server\npostgres' server/iof-server/tests/postgres.rs \
   server/iof-server-test-support/src/database.rs server/iof-protocol/examples/vectors.rs
 # A sample's own check-paths names the parts that read it.
-case_ sample-source $'core\nzephyr' samples/threadx/serial/src/serial_link.c
+case_ sample-source $'core\nzephyr' samples/threadx/serial/src/verify.h
 case_ sample-linked-file $'docs\ncore\nzephyr' samples/freertos/serial/src/verify_p256.c
 case_ sample-of-another-part '' samples/linux/serial/src/operator_key.inc
 case_ sample-of-no-test $'docs\nzephyr' samples/zephyr/lwm2m/west.yml

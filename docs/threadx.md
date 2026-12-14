@@ -67,4 +67,10 @@ static void stack_overflowed(TX_THREAD *thread)
 
 The ThreadX transport carries the bytes between the core and a link you supply. Start it with `iof_threadx_transport_start`, giving it a `struct iof_threadx_link` whose `send` returns 0 only once the server has the report. Hand each whole flag set to `iof_threadx_deliver`, call `iof_core_contact` at each server contact, and call `iof_threadx_report_send` when your policy says to send a report.
 
-No link ships with the port. The sample's [serial link](../samples/threadx/serial/src/serial_link.h), for the [serial connector](../connectors/serial/README.md), is one to copy. For LwM2M, BLE, MQTT or a protocol of your own, the link is yours to write: see the [custom protocol guide](custom-protocol.md).
+One link is ready, as an example: a serial link. For LwM2M, BLE, MQTT or a protocol of your own, the link is yours to write: see the [custom protocol guide](custom-protocol.md).
+
+### Serial
+
+The serial example transport, [`iof/threadx_serial.h`](../agent/ports/threadx/include/iof/threadx_serial.h), is for the [serial connector](../connectors/serial/README.md). Add `ports/threadx/src/threadx_serial.c` and `core/src/serial_frame.c` to the build, define `IOF_SERIAL_THREAD_STACK_BYTES` (the link thread's stack, in bytes) and `IOF_SERIAL_RX_QUEUE_BYTES` (the received bytes that can wait), and use `iof_serial_start` and `iof_serial_report_send` instead of the calls above.
+
+Give `iof_serial_start` a function that writes to your UART, and hand it what arrives: each byte from the receive interrupt with `iof_serial_received_from_isr`, or what a thread read from a driver with `iof_serial_received`. Call `iof_serial_report_send` from `iof_app_report_ready`, and again now and then, as a report the connector did not acknowledge waits for the next call. [The sample](../samples/threadx/serial/src/main.c) does all of this.

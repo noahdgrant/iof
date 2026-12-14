@@ -1,12 +1,13 @@
 # The devices build the Zephyr package, which builds the core. The tests build iof-server
 # and the Rust connectors, but run none of their tests; they run the Leshan connector's. The
-# device on NuttX's simulator is the linux-sample part's.
+# devices on NuttX's simulator and ThreadX's Linux port are the linux-sample part's.
 # Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
 # the server, postgres, ui and image parts build and start the server with it.
 !^connectors/(ble-gateway|mqtt)/tests/
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 !^server/iof-server/src/ui(\.rs$|/.*\.rs$)
 !^tests/end-to-end/nuttx-serial-device/
+!^tests/end-to-end/threadx-serial-device/
 ^\.github/workflows/check-end-to-end\.yml$
 ^agent/core/
 ^agent/ports/zephyr/

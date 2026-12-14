@@ -57,3 +57,27 @@ foreach(setting IOF_THREADX_THREAD_STACK_BYTES IOF_THREADX_TICK_S IOF_THREADX_RE
   set_tests_properties(build_threadx_without_${name} PROPERTIES
     PASS_REGULAR_EXPRESSION "#error \"Define ${setting},")
 endforeach()
+
+# The serial example's ThreadX transport (src/threadx_serial.c), with the test as the other
+# end of the link. The wrap counts its server contacts.
+set(iof_serial_settings IOF_SERIAL_THREAD_STACK_BYTES=16384 IOF_SERIAL_RX_QUEUE_BYTES=2048)
+add_executable(threadx_link_test test/serial_test.c src/threadx_serial.c)
+target_include_directories(threadx_link_test PRIVATE ../../core/src)
+target_compile_definitions(threadx_link_test PRIVATE ${iof_serial_settings})
+target_compile_options(threadx_link_test PRIVATE -Wno-unused-function)
+target_link_libraries(threadx_link_test PRIVATE iof_threadx iof_serial_frame iof_linux
+  iof_test_support -Wl,--wrap=iof_core_contact)
+add_test(NAME threadx_serial_link COMMAND threadx_link_test)
+set_tests_properties(threadx_serial_link PROPERTIES TIMEOUT 120)
+
+# The link's own settings have no default either.
+foreach(setting IOF_SERIAL_THREAD_STACK_BYTES IOF_SERIAL_RX_QUEUE_BYTES)
+  set(settings ${iof_serial_settings})
+  list(FILTER settings EXCLUDE REGEX "^${setting}=")
+  list(TRANSFORM settings PREPEND -D)
+  string(TOLOWER ${setting} name)
+  add_test(NAME build_threadx_without_${name} COMMAND ${iof_threadx_syntax}
+    ${iof_threadx_all} ${settings} ${CMAKE_CURRENT_SOURCE_DIR}/src/threadx_serial.c)
+  set_tests_properties(build_threadx_without_${name} PROPERTIES
+    PASS_REGULAR_EXPRESSION "#error \"Define ${setting},")
+endforeach()

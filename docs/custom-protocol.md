@@ -48,8 +48,9 @@ Follow the [connector guide](connector.md): the one call a connector makes, what
 
 | Piece | Folder | Language |
 |---|---|---|
-| Agent transport over a Zephyr UART or on FreeRTOS, and its framing | [Serial example transport](../design/agent.md#serial-example-transport): a transport in each of [`agent/ports/zephyr`](../agent/ports/zephyr/README.md) and [`agent/ports/freertos`](../agent/ports/freertos/README.md), and the framing in `agent/core` | C |
+| Agent transport over a Zephyr UART, on FreeRTOS or on ThreadX, and its framing | [Serial example transport](../design/agent.md#serial-example-transport): a transport in each of [`agent/ports/zephyr`](../agent/ports/zephyr/README.md), [`agent/ports/freertos`](../agent/ports/freertos/README.md) and [`agent/ports/threadx`](../agent/ports/threadx/include/iof/threadx_serial.h), and the framing in `agent/core` | C |
 | FreeRTOS firmware for the STM32L476 Discovery kit | [`samples/freertos/serial`](../samples/freertos/serial/README.md) | C |
+| ThreadX firmware for the STM32L476 Discovery kit | [`samples/threadx/serial`](../samples/threadx/serial/README.md) | C |
 | ESP-IDF firmware for the ESP32, run on QEMU with no board | [`samples/esp-idf/serial`](../samples/esp-idf/serial/README.md) | C |
 | Connector for devices on serial ports, and its adapter | [`connectors/serial`](../connectors/serial/README.md) | Python |
 | The same transport for a main loop with no operating system, in [`agent/ports/baremetal`](../agent/ports/baremetal/README.md), and a firmware on it that lights an LED from a flag | [`samples/baremetal/serial`](../samples/baremetal/serial/README.md) | C |
