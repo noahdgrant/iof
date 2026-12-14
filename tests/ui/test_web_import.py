@@ -68,6 +68,7 @@ FLEET = written(
 )
 
 
+@pytest.mark.changes("POST /v1/import")
 def test_a_file_is_shown_confirmed_and_imported_as_one_entry(app, fleet):
     app.sign_in()
     before = state(fleet)

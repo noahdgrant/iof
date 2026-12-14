@@ -7,12 +7,13 @@ import pathlib
 import re
 import shutil
 import subprocess
+import urllib.parse
 
 import pytest
 from playwright.sync_api import expect
 
+import routes
 from app import App
-from people import ADMIN
 from server import CONFIRMED, ON_TRIAL, REPOSITORY, REVERTED, Server
 from source import Source
 from watch import Watch
@@ -93,6 +94,24 @@ def watch(context, server):
     return Watch(context, hosts=[server.url, server.provider.issuer])
 
 
+@pytest.fixture(autouse=True)
+def changes_made(request):
+    """Holds a test marked `changes` to its word (routes.py): the browser made a change with
+    each route the mark names, and the server accepted it."""
+    named = routes.marked(request.function)
+    if not named:
+        yield
+        return
+    made = []
+    request.getfixturevalue("context").on("response", lambda response: made.append(response))
+    yield
+    accepted = [
+        (response.request.method, urllib.parse.urlsplit(response.url).path) for response in made if response.ok
+    ]
+    missing = [route for route in named if not any(routes.answers(route, *each) for each in accepted)]
+    assert missing == [], "the test is marked with routes its browser made no change with"
+
+
 @pytest.fixture
 def page(context, watch):
     context.set_default_timeout(10_000)
@@ -120,44 +139,6 @@ def shot(page, request):
     return take
 
 
-class Browser:
-    """What a person does in the UI: sign in, go to a page, confirm a change."""
-
-    def __init__(self, page, server, shot, watch):
-        self.page, self.server, self.shot, self.watch = page, server, shot, watch
-
-    def sign_in(self, person=ADMIN):
-        self.server.provider.person = person
-        self.page.goto(f"{self.server.url}/ui/sign-in")
-        self.page.get_by_role("link", name="Sign in").click()
-        self.heading("Flags")
-        # Signing in lands on the web application; these pages are the server's own.
-        self.watch.settle(self.page)
-        self.page.goto(f"{self.server.url}/ui/flags")
-        self.heading("Flags")
-
-    def heading(self, name):
-        expect(self.page.get_by_role("heading", level=1, name=name, exact=True)).to_be_visible()
-
-    def visit(self, link, heading=None):
-        """Follows the navigation's link."""
-        self.page.get_by_role("navigation").get_by_role("link", name=link, exact=True).click()
-        self.heading(heading or link)
-
-    def row(self, text):
-        """The table row with a cell that holds exactly `text`."""
-        return self.page.locator("tbody tr").filter(has=self.page.get_by_text(text, exact=True))
-
-    def confirm(self, state, *says):
-        """The page between a form and its change: it says what the change does, and only
-        its button makes it."""
-        self.heading("Confirm the change")
-        for text in says:
-            expect(self.page.get_by_role("main")).to_contain_text(text)
-        self.shot(f"{state}-confirm")
-        self.page.get_by_role("button", name="Confirm").click()
-
-
 @pytest.fixture(scope="session")
 def axe():
     """The source of axe-core, which the web application's packages hold."""
@@ -170,8 +151,3 @@ def axe():
 @pytest.fixture
 def app(page, server, shot, watch, axe):
     return App(page, server, shot, watch, axe)
-
-
-@pytest.fixture
-def ui(page, server, shot, watch):
-    return Browser(page, server, shot, watch)

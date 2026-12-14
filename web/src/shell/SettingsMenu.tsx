@@ -52,7 +52,6 @@ export function SettingsMenu({ csrf }: { csrf: string }) {
           the menu, which is gone by the time the form is sent. */}
       <form ref={leave} method="post" action="/sign-out" hidden>
         <input type="hidden" name="csrf" value={csrf} />
-        <input type="hidden" name="next" value="/sign-in" />
       </form>
     </>
   );

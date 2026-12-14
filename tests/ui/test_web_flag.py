@@ -54,6 +54,7 @@ def app(page, server, shot, watch, axe):
     return FlagPage(page, server, shot, watch, axe)
 
 
+@pytest.mark.changes("POST /v1/flags")
 def test_a_flag_is_created_from_the_list(app, seeded):
     app.sign_in()
 
@@ -94,6 +95,7 @@ def test_the_rules_stand_in_the_order_the_server_resolves_them(app, seeded):
     expect(app.rule("Device groups")).to_contain_text("1 device checked in")
 
 
+@pytest.mark.changes("PUT /v1/flags/{name}/kill", "DELETE /v1/flags/{name}/kill")
 def test_a_flag_is_disabled_and_enabled(app, seeded):
     app.open_flag("new-ui")
 
@@ -115,6 +117,7 @@ def test_a_flag_is_disabled_and_enabled(app, seeded):
     expect(app.rule("Device groups")).to_contain_text("Not in use")
 
 
+@pytest.mark.changes("PUT /v1/flags/{name}/settings/all")
 def test_a_flag_is_set_for_all_devices(app, seeded):
     app.open_flag("new-ui")
     rule = app.rule("All devices")
@@ -155,6 +158,7 @@ def test_a_flag_is_set_for_all_devices(app, seeded):
     expect(rule).to_contain_text("No setting for all devices.")
 
 
+@pytest.mark.changes("PUT /v1/flags/{name}/settings/groups/{group}")
 def test_a_flag_is_set_for_a_group(app, seeded):
     app.server.api("POST", "/v1/groups", {"name": "field"})
     app.server.api("PUT", "/v1/groups/field/devices", {"devices": ["sensor-1", "sensor-2"]})
@@ -207,6 +211,7 @@ def test_a_flag_is_set_for_a_group(app, seeded):
     expect(rule).to_contain_text("Not in use")
 
 
+@pytest.mark.changes("PUT /v1/flags/{name}/settings/devices/{device}")
 def test_a_flag_is_set_for_a_device(app, seeded):
     app.open_flag("new-ui")
     rule, dialog = app.rule("Individual devices"), app.dialog()
@@ -232,6 +237,7 @@ def test_a_flag_is_set_for_a_device(app, seeded):
     app.made("set_setting", {**device, "value": "unset"}, says="cleared the setting of the flag for the device sensor-2")
 
 
+@pytest.mark.changes("POST /v1/flags/{name}/retries")
 def test_a_flag_is_retried_on_one_device_and_on_all(app, seeded):
     for device in ["sensor-3", "sensor-4"]:
         app.server.check_in(device, ["fast-boot"], {"fast-boot": REVERTED})
@@ -254,6 +260,7 @@ def test_a_flag_is_retried_on_one_device_and_on_all(app, seeded):
     app.made("retry", {"flag": "fast-boot", "device": None}, says="retried the flag on 3 devices")
 
 
+@pytest.mark.changes("PUT /v1/flags/{name}/limits")
 def test_a_flags_limits_are_set(app, seeded):
     app.open_flag("new-ui")
     rule, dialog = app.rule("Unsupported devices"), app.dialog()
@@ -294,6 +301,7 @@ def test_a_flags_limits_are_set(app, seeded):
     expect(rule).to_contain_text("Not in use")
 
 
+@pytest.mark.changes("PUT /v1/flags/{name}/fields")
 def test_a_flags_fields_are_set(app, seeded):
     app.open_flag("new-ui")
     fields, dialog = app.region("Fields"), app.dialog()
@@ -397,6 +405,7 @@ def test_a_change_that_was_made_is_not_then_called_refused(app, seeded):
     expect(app.dialog()).to_have_count(0)
 
 
+@pytest.mark.changes("PUT /v1/flags/{name}/owners/{kind}/{id}", "DELETE /v1/flags/{name}/owners/{kind}/{id}")
 def test_a_flags_owners_are_added_and_removed(app, seeded):
     team = app.server.api("POST", "/v1/teams", {"name": "Displays"})["id"]
     app.server.api("POST", "/v1/teams", {"name": "Radio"})
@@ -485,6 +494,7 @@ def test_keys_past_a_page_that_can_own_nothing_are_not_said_to_be_none(app, seed
     expect(keys).not_to_contain_text("No keys")
 
 
+@pytest.mark.changes("PUT /v1/flags/{name}/state")
 def test_a_flag_is_closed_as_kept_reopened_and_closed_as_dropped(app, seeded):
     app.open_flag("new-ui")
     dialog = app.dialog()
@@ -523,6 +533,7 @@ def test_a_flag_is_closed_as_kept_reopened_and_closed_as_dropped(app, seeded):
     app.check("dropped")
 
 
+@pytest.mark.changes("DELETE /v1/flags/{name}")
 def test_a_flag_made_by_mistake_is_deleted(app, seeded):
     app.server.api("POST", "/v1/flags", {"name": "oops"})
     app.open_flag("oops")

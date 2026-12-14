@@ -1,4 +1,4 @@
-# The server image builds from web/, server/ and the logos and favicon in docs/assets; the quickstart stage also needs the Linux
+# The server image builds from web/, server/ and the logos and favicon in docs/assets, which web/ shows; the quickstart stage also needs the Linux
 # sample, the parts of the agent it is built from, the serial connector and the
 # script it installs packages with.
 *

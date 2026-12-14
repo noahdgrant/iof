@@ -14,6 +14,7 @@ def sign_in(app, **options):
     app.sign_in(path="webhooks", heading="Webhooks", **options)
 
 
+@pytest.mark.changes("POST /v1/webhooks")
 def test_a_webhook_is_registered_and_its_secret_shown_once(app, seeded):
     sign_in(app)
     expect(app.page.get_by_role("main")).to_contain_text("No webhooks yet.")
@@ -58,6 +59,7 @@ def test_a_webhook_is_registered_and_its_secret_shown_once(app, seeded):
     app.check("webhooks")
 
 
+@pytest.mark.changes("PUT /v1/webhooks/{id}", "DELETE /v1/webhooks/{id}")
 def test_a_webhook_shows_its_deliveries_and_is_changed_and_removed(app, seeded):
     # Nothing listens on port 1, so what is sent there fails.
     seeded.api("POST", "/v1/webhooks", {"url": URL + "?token=hidden", "events": ["flag.killed", "flag.kill_lifted"]})

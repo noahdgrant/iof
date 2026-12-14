@@ -1,4 +1,5 @@
 """The fields page of the web application (design/ui.md, "Pages")."""
+import pytest
 from playwright.sync_api import expect
 
 from people import VIEWER
@@ -12,6 +13,7 @@ def row(app, name):
     return app.page.locator("tbody tr").filter(has=app.page.get_by_role("cell", name=name, exact=True))
 
 
+@pytest.mark.changes("POST /v1/fields", "DELETE /v1/fields/{on}/{name}")
 def test_fields_are_made_and_removed(app, seeded):
     sign_in(app)
     dialog = app.dialog()

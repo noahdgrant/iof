@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use axum::body::Body;
-use axum::http::{Method, Request, StatusCode};
+use axum::http::{Method, Request, StatusCode, header};
 use serde_json::{Value, json};
 use sqlx::AnyPool;
 use tower::ServiceExt;
@@ -1574,6 +1574,50 @@ async fn the_document_is_served_to_an_operator() {
 
     assert_eq!(served, serde_json::from_str::<Value>(api::OPENAPI).unwrap());
     assert_eq!(served["openapi"], "3.1.0");
+}
+
+/// The web UI's tests take the routes that change something from the document (`tests/ui`),
+/// so it must leave none out: neither a path the API's source routes, nor a method one of its
+/// paths answers.
+#[tokio::test]
+async fn the_openapi_document_leaves_out_no_route_that_changes_something() {
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+    let paths = document["paths"].as_object().unwrap();
+    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = vec![source.join("api.rs")];
+    files.extend(
+        std::fs::read_dir(source.join("api"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path()),
+    );
+    let mut routed = 0;
+    for file in files {
+        let text = std::fs::read_to_string(&file).unwrap();
+        for call in text.split(".route(").skip(1) {
+            let path = call.split('"').nth(1).unwrap();
+            assert!(paths.contains_key(path), "{path} is not in openapi.json");
+            routed += 1;
+        }
+    }
+    assert!(routed >= paths.len(), "{routed} routes found in the source");
+
+    let api = Api::new().await;
+    let router = api::router(api.pool.clone(), false, Arc::new(|| START), Vec::new());
+    for (path, item) in paths {
+        for method in [Method::POST, Method::PUT, Method::PATCH, Method::DELETE] {
+            if item.get(method.as_str().to_lowercase()).is_some() {
+                continue;
+            }
+            let request = Request::builder()
+                .method(method.clone())
+                .uri(path.replace(['{', '}'], ""))
+                .header(header::AUTHORIZATION, format!("Bearer {}", api.alice))
+                .body(Body::empty())
+                .unwrap();
+            let status = router.clone().oneshot(request).await.unwrap().status();
+            assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED, "{method} {path}");
+        }
+    }
 }
 
 /// The web UI has words for each action the document names, so it must name every one the

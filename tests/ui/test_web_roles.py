@@ -1,4 +1,5 @@
 """The roles page of the web application (design/ui.md, "Pages"; design/roles.md)."""
+import pytest
 from playwright.sync_api import expect
 
 from people import VIEWER
@@ -8,6 +9,7 @@ def sign_in(app, **options):
     app.sign_in(path="roles", heading="Roles", **options)
 
 
+@pytest.mark.changes("POST /v1/roles", "PUT /v1/roles/{name}", "DELETE /v1/roles/{name}")
 def test_a_role_is_made_edited_and_deleted(app, seeded):
     sign_in(app)
     expect(app.page.locator("tbody tr")).to_have_count(3)

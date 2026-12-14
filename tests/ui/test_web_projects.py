@@ -1,10 +1,12 @@
 """The projects page of the web application, and the install's change log (design/ui.md,
 "Pages"; design/projects.md)."""
+import pytest
 from playwright.sync_api import expect
 
 from people import ADMIN
 
 
+@pytest.mark.changes("POST /v1/projects")
 def test_a_project_is_made_and_opened_and_the_installs_changes_listed(app, seeded):
     app.sign_in()
     app.install_admin(ADMIN)

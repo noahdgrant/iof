@@ -9,7 +9,6 @@
 ^agent/(download|zcbor)\.cmake$
 ^agent/ports/nuttx/
 ^connectors/(serial|tcp)/
-^docs/assets/(favicon\.ico|logo-(dark|light)\.svg)$
 ^protocol/
 ^samples/linux/
 ^scripts/(nuttx-lib|test-nuttx-serial)\.sh$

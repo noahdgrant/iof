@@ -2,6 +2,7 @@
 that refuses a change shows whoever asked for it."""
 import re
 
+import pytest
 from playwright.sync_api import expect
 
 from people import VIEWER
@@ -13,6 +14,7 @@ def sign_in(app, **options):
     app.sign_in(path="decision-hooks", heading="Decision hooks", **options)
 
 
+@pytest.mark.changes("POST /v1/decision-hooks", "PUT /v1/decision-hooks/{id}", "DELETE /v1/decision-hooks/{id}")
 def test_a_decision_hook_is_registered_changed_and_removed(app, seeded):
     sign_in(app)
     main = app.page.get_by_role("main")
@@ -50,6 +52,7 @@ def test_a_decision_hook_is_registered_changed_and_removed(app, seeded):
     dialog.get_by_role("button", name="Done").click()
     expect(app.dialog()).to_have_count(0)
     row = app.row(URL)
+    expect(row).to_contain_text("ID 1")
     expect(row).to_contain_text("2,000 msRefuse the change")
     assert value not in app.page.content()
     by, detail = app.logged("create_decision_hook")

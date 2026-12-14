@@ -339,7 +339,7 @@ call default PUT /v1/flags/radio/settings/all {\"value\":\"on\"}
 call default POST /v1/flags {\"name\":\"gps\"}
 call default GET /v1/plugins
 call default POST /v1/projects {\"name\":\"mine\"}
-call default GET /ui/flags
+call default GET /api/v1/flags
 projects";
     install
         .probe("a", granted("viewer"), json!({"on_start": commands}))

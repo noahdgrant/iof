@@ -91,6 +91,56 @@ def test_a_person_sent_to_sign_in_sees_no_failure_on_the_way(app, server):
     assert set(headings) == {"Sign in", ""}
 
 
+def test_a_sign_in_that_fails_says_why_and_can_be_tried_again(app, seeded):
+    app.server.provider.person = ADMIN
+    main = app.page.get_by_role("main")
+
+    # The provider sends the browser back with its refusal, whose words are anyone's.
+    app.page.context.add_cookies([{"name": "iof_return", "value": "%2Fflags%3Fq%3Dboot", "url": app.server.url}])
+    app.open("callback?error=call+555+for+help&state=s")
+
+    app.heading("Sign in")
+    expect(main.get_by_role("alert")).to_have_text("The identity provider refused the sign-in.")
+    expect(main).not_to_contain_text("555")
+    app.check("sign-in-refused")
+
+    app.follow_sign_in()
+    app.heading("Flags")
+    expect(app.names()).to_have_text(["fast-boot"])
+    assert app.page.url == f"{app.server.url}/flags?q=boot"
+
+
+def test_each_way_a_sign_in_fails_has_its_own_words(app, server):
+    alert = app.page.get_by_role("main").get_by_role("alert")
+    state = {"name": "iof_sign_in", "value": "s", "url": server.url}
+
+    app.open("callback")
+    expect(alert).to_have_text("The identity provider sent you back without an answer.")
+    app.open("callback?code=c&state=s")
+    expect(alert).to_have_text("That sign-in was not begun in this browser.")
+    app.settle()
+    app.page.context.add_cookies([state])
+    app.open("callback?code=c&state=s")
+    expect(alert).to_have_text("That sign-in has expired or was already used.")
+
+    # A sign-in begun here, whose code the provider never gave.
+    begun = app.page.request.get(f"{server.url}/sign-in/start", max_redirects=0).headers["location"]
+    asked = dict(urllib.parse.parse_qsl(urllib.parse.urlsplit(begun).query))
+    app.open(f"callback?code=c&state={asked['state']}")
+    expect(alert).to_have_text("The identity provider's answer could not be checked. The server's log says why.")
+
+
+def test_a_provider_out_of_reach_is_said_on_the_sign_in_page(app, server):
+    app.open("sign-in")
+    server.provider.close()
+
+    app.follow_sign_in()
+
+    alert = app.page.get_by_role("main").get_by_role("alert")
+    expect(alert).to_have_text("The server could not reach the identity provider. Its log says why.")
+    expect(app.page.get_by_role("link", name="Sign in")).to_be_visible()
+
+
 def test_sign_in_off(tmp_path, page, shot, watch, axe, context):
     (tmp_path / "off").mkdir()
     server = Server(tmp_path / "off", sign_in=False)
@@ -573,6 +623,16 @@ def test_the_licence_notices_are_offered(app, server):
     notices = app.page.request.get(urllib.parse.urljoin(server.url, link))
 
     assert "react 19" in notices.text()
+
+
+def test_the_page_has_an_icon_that_is_served(app, server):
+    app.open("sign-in")
+    app.heading("Sign in")
+
+    icon = app.page.locator("link[rel=icon]").get_attribute("href")
+    served = app.page.request.get(urllib.parse.urljoin(server.url, icon))
+
+    assert served.headers["content-type"] == "image/x-icon"
 
 
 def test_a_path_that_is_no_page_says_so(app, server):

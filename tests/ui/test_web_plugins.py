@@ -67,6 +67,13 @@ def describes(box, text):
     expect(box).to_have_accessible_description(text)
 
 
+@pytest.mark.changes(
+    "POST /v1/plugins",
+    "PUT /v1/plugins/{name}/grant",
+    "PUT /v1/plugins/{name}/settings",
+    "PUT /v1/plugins/{name}/enabled",
+    "DELETE /v1/plugins/{name}",
+)
 def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, component):
     open_plugins(app)
     main = app.page.get_by_role("main")
@@ -179,6 +186,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     assert app.installed_log("remove_plugin")[0] == "Ada Admin"
 
 
+@pytest.mark.changes("PUT /v1/plugins/{name}/limits")
 def test_a_plugins_limits_are_the_ones_it_asks_for_until_others_are_given(app, seeded, component):
     open_plugins(app)
     plugins = f"{app.server.url}/api/v1/plugins"
@@ -298,6 +306,7 @@ def test_a_plugin_that_failed_says_why_and_is_run_again(app, seeded, component):
     assert (by, detail["enabled"]) == ("Ada Admin", True)
 
 
+@pytest.mark.changes("POST /v1/publishers", "DELETE /v1/publishers/{name}")
 def test_a_plugin_comes_from_a_url_signed_by_a_trusted_publisher(app, seeded, component, source, tmp_path):
     open_plugins(app)
     dialog, acme, built = app.dialog(), Publisher(), component.read_bytes()
@@ -394,6 +403,7 @@ def test_a_publisher_is_shown_by_the_fingerprint_the_server_has(app, seeded):
     expect(app.page.get_by_role("region", name="Table")).to_be_focused()
 
 
+@pytest.mark.changes("POST /v1/plugins/{name}/update")
 def test_a_plugin_from_a_release_is_updated(app, seeded, component, source, forge):
     open_plugins(app)
     dialog, acme, next_key, built = app.dialog(), Publisher(), Publisher(), component.read_bytes()

@@ -61,6 +61,7 @@ def test_signing_in_returns_to_a_groups_page(app, sited):
     expect(app.page.get_by_role("main")).to_contain_text("It lists no devices and has no conditions.")
 
 
+@pytest.mark.changes("POST /v1/groups", "PUT /v1/groups/{group}/devices")
 def test_a_group_is_made_and_given_devices(app, seeded):
     sign_in(app)
 
@@ -107,6 +108,7 @@ def test_a_group_is_made_and_given_devices(app, seeded):
     expect(app.button("Set conditions")).to_have_count(0)
 
 
+@pytest.mark.changes("PUT /v1/groups/{group}/match")
 def test_a_group_is_defined_by_each_condition(app, sited):
     sign_in(app)
     open_group(app, "north")

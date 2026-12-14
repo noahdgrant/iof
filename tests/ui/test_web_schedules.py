@@ -35,6 +35,7 @@ def quick(page):
     return until
 
 
+@pytest.mark.changes("POST /v1/plugins/{name}/actions/{action}")
 def test_a_schedule_is_started_paused_resumed_and_stopped(app, schedules_on, quick):
     sign_in(app)
     main, dialog = app.page.get_by_role("main"), app.dialog()

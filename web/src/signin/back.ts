@@ -1,6 +1,6 @@
 /** The first part of a path that is the server's and no page of the application. The server
  * holds the same list. */
-const SERVER_PATHS = ["api", "connector", "mcp", "ui", "v1"];
+const SERVER_PATHS = ["api", "connector", "mcp", "v1"];
 
 /** `path` if it is a page of the application, which sign-in may return to, and nothing
  * otherwise. The server checks the same. */

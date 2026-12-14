@@ -1,20 +1,21 @@
 //! The web application's files, served from `/`: every path that is no route of the server
-//! and none of its interfaces. The pages the server renders stay under `/ui` until the
-//! application replaces them. See "Building and shipping", "Safety of the pages" and
-//! "Rollout and back-out" in `design/ui.md`.
+//! and none of its interfaces. See "Building and shipping" and "Safety of the pages" in
+//! `design/ui.md`.
 
 use axum::Router;
-use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
-use axum::response::{IntoResponse, Response};
+use axum::http::{Method, StatusCode, Uri, header};
+use axum::response::{Html, IntoResponse, Response};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
+
+use super::{LOADS_NOTHING, private, secured};
 
 /// A file of the built application: its path from the application's root, and its content.
 pub type File = (&'static str, &'static [u8]);
 
 /// The first part of a path that belongs to the server's other interfaces, so that an
 /// unknown route of one is not found, not answered with a page.
-const SERVER_PATHS: &[&str] = &["api", "connector", "mcp", "ui", "v1"];
+const SERVER_PATHS: &[&str] = &["api", "connector", "mcp", "v1"];
 
 /// Whether `path` may name a page of the application, on this server and no other.
 pub(super) fn is_page(path: &str) -> bool {
@@ -61,20 +62,13 @@ fn answer(files: &'static [File], path: &str) -> Response {
             } else {
                 "no-store"
             };
-            secured(
-                (StatusCode::OK, *content).into_response(),
-                content_type(name),
-                cache,
-                POLICY,
-            )
+            let typed = [(header::CONTENT_TYPE, content_type(name))];
+            secured((typed, *content).into_response(), cache, LOADS_NOTHING)
         }
         None if hashed => plain(StatusCode::NOT_FOUND, "No such file.\n"),
         _ => page(index),
     }
 }
-
-/// What an answer that is no page of the application may load: nothing.
-const POLICY: &str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'";
 
 /// The application's page, with a policy and a nonce of its own.
 fn page(index: &[u8]) -> Response {
@@ -92,21 +86,11 @@ fn page(index: &[u8]) -> Response {
          img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; \
          frame-ancestors 'none'; base-uri 'none'"
     );
-    secured(
-        (StatusCode::OK, html).into_response(),
-        "text/html; charset=utf-8",
-        "no-store",
-        &policy,
-    )
+    secured(Html(html).into_response(), "no-store", &policy)
 }
 
-fn plain(status: StatusCode, message: &'static str) -> Response {
-    secured(
-        (status, message).into_response(),
-        "text/plain; charset=utf-8",
-        "no-store",
-        POLICY,
-    )
+pub(super) fn plain(status: StatusCode, message: &'static str) -> Response {
+    private((status, message).into_response())
 }
 
 fn content_type(name: &str) -> &'static str {
@@ -119,23 +103,4 @@ fn content_type(name: &str) -> &'static str {
         Some("woff2") => "font/woff2",
         _ => "application/octet-stream",
     }
-}
-
-/// `response` as the type it is, neither framed, sniffed nor sent on as a referrer.
-fn secured(mut response: Response, content_type: &str, cache: &str, policy: &str) -> Response {
-    let headers = response.headers_mut();
-    for (name, value) in [
-        (header::CONTENT_TYPE, content_type),
-        (header::CACHE_CONTROL, cache),
-        (header::CONTENT_SECURITY_POLICY, policy),
-        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
-        (header::REFERRER_POLICY, "no-referrer"),
-        (header::X_FRAME_OPTIONS, "DENY"),
-    ] {
-        // Each is this module's own words, or base64.
-        if let Ok(value) = HeaderValue::from_str(value) {
-            headers.insert(name, value);
-        }
-    }
-    response
 }

@@ -142,7 +142,7 @@ allow_http = false   # the default
 
 ### In the web UI
 
-`/ui/decision-hooks` lists the hooks with the forms that register, change and remove them, for a project's admins not limited to groups. The form for a new hook has no timeout or rule filled in.
+`/decision-hooks` lists the hooks, and registers, changes and removes them, for a project's admins not limited to groups. The form for a new hook has no timeout or rule filled in.
 
 ## Alternatives considered
 

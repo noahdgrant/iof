@@ -69,7 +69,7 @@ A **project name** is one or more ASCII letters, digits, `-` and `_`, so it read
 | A check-in | The connector key's (IOF-187). A device is the pair of that project and its ID |
 | The operator API | The `IoF-Project` request header. Without it, the key's own, which for an install admin key is `default` |
 | `iof` | `--project`, or `IOF_PROJECT` when the option is left out, sent as that header. With neither, no header |
-| The web UI | `?project=` on a page's URL and a form's action; without it, `default` |
+| The web UI | `?project=` on a page's URL and on each call it makes; without it, `default` |
 
 A key of one project that names another gets 403, whether or not the other exists: `this needs access to the project "lab", and the key "bob" belongs to the project "default"`. An install admin that names a project that does not exist gets 404. `/v1/projects` and `/v1/install/change-log` act on the install and ignore the header.
 
@@ -147,7 +147,7 @@ A key or a person that is an install admin carries `"install_admin": true` where
 
 ### In the web UI
 
-The page's URL names the project, so choosing one in a tab can't move a change confirmed in another, as a cookie could. When the person can use a project other than `default`, the navigation lists their projects. A page asked for with no project, by a person with no role in `default`, goes to their first. A confirmation outside `default` names the project, and counts only its devices. Install admins also have `/ui/projects`, which lists the projects, creates one and shows the install's change log, and on the Access page make people install admins and make install admin keys.
+The page's URL names the project, so choosing one in a tab can't move a change confirmed in another, as a cookie could. When the person can use a project other than `default`, the navigation lists their projects. A page asked for with no project, by a person with no role in `default`, goes to their first. A confirmation outside `default` names the project, and counts only its devices. Install admins also have `/projects`, which lists the projects, creates one and shows the install's change log, and on the Access page make people install admins and make install admin keys.
 
 ## Alternatives considered
 

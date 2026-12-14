@@ -1,4 +1,5 @@
 """The teams page of the web application (design/ui.md, "Pages"; design/roles.md)."""
+import pytest
 from playwright.sync_api import expect
 
 from people import ADMIN, VIEWER
@@ -8,6 +9,7 @@ def sign_in(app, **options):
     app.sign_in(path="teams", heading="Teams", **options)
 
 
+@pytest.mark.changes("POST /v1/teams", "PUT /v1/teams/{id}", "PUT /v1/teams/{id}/members", "DELETE /v1/teams/{id}")
 def test_a_team_is_made_filled_linked_and_deleted(app, seeded):
     # Vic joins the team of a provider group by signing in.
     linked = seeded.api("POST", "/v1/teams", {"name": "watchers", "provider_group": "iof-viewers"})["id"]

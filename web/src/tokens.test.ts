@@ -26,6 +26,13 @@ function contrast(first: string, second: string): number {
   return (high! + 0.05) / (low! + 0.05);
 }
 
+/** The angle of `colour` on the colour wheel. */
+function hue(colour: string): number {
+  const [red, green, blue] = [1, 3, 5].map((at) => parseInt(colour.slice(at, at + 2), 16));
+  const angle = Math.atan2(Math.sqrt(3) * (green! - blue!), 2 * red! - green! - blue!);
+  return ((angle * 180) / Math.PI + 360) % 360;
+}
+
 const themes = { light: tokens(":root"), dark: tokens(".dark") };
 const BACKGROUNDS = ["canvas", "surface", "surface-muted", "surface-raised"];
 const TEXT = ["ink", "ink-muted", "ink-faint", "primary", "good", "warn", "crit"];
@@ -70,5 +77,10 @@ describe.each(Object.entries(themes))("in the %s theme", (_theme, colours) => {
 
   it.each(EDGES)("%s stands out on %s", (edge, background) => {
     expect(contrast(colours[edge!]!, colours[background!]!)).toBeGreaterThanOrEqual(3);
+  });
+
+  it("does not draw a state that is on as a button or a link", () => {
+    const gap = Math.abs(hue(colours.good!) - hue(colours.primary!));
+    expect(Math.min(gap, 360 - gap)).toBeGreaterThanOrEqual(60);
   });
 });
