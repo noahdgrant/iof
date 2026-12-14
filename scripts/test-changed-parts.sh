@@ -233,9 +233,9 @@ only packaged-client-readme $'docs\nserver' server/iof-client/README.md
 only packaged-suite-readme $'docs\nconformance' tests/conformance/README.md
 only protocol-design $'docs\ncore' design/protocol.md
 only protocol-decision $'docs\nsite' design/protocol/decisions/2026-01-01-x.md
-# The server's tests read them, and the postgres part runs the same tests.
-only server-design $'docs\nserver\npostgres' design/server.md
-only server-decision $'docs\nsite\nserver\npostgres' design/server/decisions/2026-01-01-x.md
+# The docs check holds them to the server's configuration keys, so no server test runs.
+only server-design $'docs' design/server.md
+only server-decision $'docs\nsite' design/server/decisions/2026-01-01-x.md
 only requirements-decision $'docs\nsite' requirements/iof/decisions/2026-01-01-x.md
 only integrator-skill $'docs\nserver\npostgres\nconformance\nearlier-connectors' skills/iof-integrator/SKILL.md
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part

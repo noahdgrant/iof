@@ -6,7 +6,8 @@ by a decision, each row of its platform table links a sample, every sample has a
 README.md, each guarantee in docs/poor-links.md names a test that
 exists, design/ and requirements/
 hold only living documents and decisions, every route of the operator API is in a table of
-the server or roles design and every webhook event in the webhooks design, and each decision is named by a date and a
+the server or roles design, every webhook event in the webhooks design and every key of the server's configuration
+file in the server design, and each decision is named by a date and a
 topic, has a Status, and is not edited once Accepted but for its Status. Prints each
 problem and exits 1, or prints a count and exits 0. scripts/test-check-docs.sh tests it.
 
@@ -101,6 +102,33 @@ if webhooks.is_file():
         if not re.search(rf'^\| `{re.escape(event)}(`|\.<name>`) \|', text, re.M):
             problems.append(f'design/webhooks.md: no row for the event {event}, '
                             f'which {webhooks.as_posix()} offers')
+
+# The server design's Configuration table names every key the server's configuration file
+# takes, so an operator can write the file from it. A decision not yet written into the
+# design holds the keys it adds. The server's tests keep config-keys.txt as the server
+# reads them.
+def configuration_keys(design):
+    """The `code` words of the first column of the table under a Configuration heading."""
+    section = re.search(r'^#+ Configuration *\n((?:(?!#).*\n?)*)', design, re.M)
+    cells = [line.split('|')[1] for line in section.group(1).splitlines() if line.startswith('|')] if section else []
+    return {key for cell in cells for key in re.findall(r'`([^`]+)`', cell)}
+
+
+keys = root / 'server/iof-server/config-keys.txt'
+if keys.is_file():
+    design = root / 'design/server.md'
+    designed = configuration_keys(design.read_text()) if design.is_file() else set()
+    if not designed:
+        problems.append('design/server.md: no table under a Configuration heading names a key')
+    for path in sorted((root / 'design/server/decisions').glob('*.md')):
+        text = path.read_text()
+        status = STATUS.search(text)
+        if not (status and status.group(1).startswith(('Rejected', 'Superseded'))):
+            designed |= configuration_keys(text)
+    for key in keys.read_text().split():
+        if key not in designed:
+            problems.append(f'{keys.as_posix()}: no Configuration table of design/server.md '
+                            f'or a decision about it has the key {key}')
 
 # Each guarantee docs/poor-links.md states names the tests that show it (IOF-282), so a
 # test renamed or removed does not leave one shown by nothing.
