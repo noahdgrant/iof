@@ -18,7 +18,7 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     heading: "Release",
     pages: [
       { to: "/flags", label: "Flags" },
-      { to: "/schedules", label: "Rollout schedules", shown: (session) => session.schedules && may(session, "devices.read") },
+      { to: "/schedules", label: "Rollout schedules", shown: (session) => session.schedules },
       { to: "/stale", label: "Stale flags", shown: (session) => may(session, "devices.read") },
     ],
   },

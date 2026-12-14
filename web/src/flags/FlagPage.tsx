@@ -109,7 +109,7 @@ function History({ flag, project }: { flag: Flag; project: string | undefined })
         {pages.isPending && <p className="px-4 py-2.5">Loading…</p>}
         {pages.isError && <p role="alert" className="px-4 py-2.5">{pages.error.message}</p>}
         {pages.data && entries.length === 0 && <p className="px-4 py-2.5">No changes yet.</p>}
-        <ol>
+        <ol aria-label="History">
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-baseline gap-2.5 border-b border-line px-4 py-2 last:border-b-0">
               <span className="mr-auto break-words">
