@@ -33,9 +33,10 @@ def _secret(path, content):
 
 
 class Server:
-    def __init__(self, directory, environment=None, sign_in=True):
+    def __init__(self, directory, environment=None, sign_in=True, refresh_seconds=None):
         """`environment` adds variables to those the server runs with. With `sign_in` off
-        the configuration has no `[oidc]` table."""
+        the configuration has no `[oidc]` table. `refresh_seconds` is how often a page
+        reads again, the server's default when left out."""
         program = os.environ.get("IOF_SERVER")
         if not program:
             raise RuntimeError("IOF_SERVER names no iof-server; run the tests with scripts/check.sh ui")
@@ -91,6 +92,7 @@ attempts = 1
 first_retry_seconds = 1
 keep_seconds = 3600
 
+{f"[ui]{chr(10)}refresh_seconds = {refresh_seconds}" if refresh_seconds else ""}
 {oidc if sign_in else ""}
 """
         )

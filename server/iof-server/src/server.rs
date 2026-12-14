@@ -430,7 +430,10 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         .as_ref()
         .map(|oidc| {
             crate::ui::SignIn::open(oidc, config.request_timeout).map(|sign_in| {
-                let sign_in = sign_in.webhooks(registration).decision_hooks(hooks);
+                let sign_in = sign_in
+                    .webhooks(registration)
+                    .decision_hooks(hooks)
+                    .refresh(config.ui_refresh);
                 Arc::new(sign_in.plugins(plugins.clone()))
             })
         })
@@ -646,6 +649,7 @@ mod tests {
             project_signers: Default::default(),
             restore_on_lift: false,
             oidc: None,
+            ui_refresh: crate::config::DEFAULT_UI_REFRESH,
             webhooks: None,
             decision_hooks_allow_http: false,
             plugins: Vec::new(),

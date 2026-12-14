@@ -5,6 +5,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { ApiError } from "./api/client.ts";
+import { refreshInterval } from "./lib/polling.ts";
 import { router } from "./router.tsx";
 import { signInPage } from "./signin/back.ts";
 import "./styles.css";
@@ -15,7 +16,7 @@ const nonce = document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?
 if (nonce) setNonce(nonce);
 startTheme();
 
-const queries = new QueryClient({
+const queries: QueryClient = new QueryClient({
   queryCache: new QueryCache({
     onError(error) {
       const { pathname, search } = window.location;
@@ -26,7 +27,7 @@ const queries = new QueryClient({
     },
   }),
   // The API's answer is final: a refusal asked again is refused again.
-  defaultOptions: { queries: { retry: false } },
+  defaultOptions: { queries: { retry: false, refetchInterval: () => refreshInterval(queries) } },
 });
 
 createRoot(document.getElementById("root")!).render(

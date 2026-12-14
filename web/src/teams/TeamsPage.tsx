@@ -6,7 +6,6 @@ import { RowMenu } from "../components/row-menu.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { mayUnlimited, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
 import { useTeams } from "../lib/reads.ts";
 import { DeleteTeam, EditTeam, SetMembers } from "./dialogs.tsx";
@@ -44,7 +43,7 @@ function Members({ members }: { members: Team["members"] }) {
 export function TeamsPage() {
   const project = useProject();
   const { data: session } = useSession(project);
-  const { data, error } = useTeams(project, { refetchInterval: REFRESH_MS });
+  const { data, error } = useTeams(project);
   const [asked, setAsked] = useState<Ask>();
   if (!session) return <PageHeader title="Teams" />;
   const manages = mayUnlimited(session, "teams.manage");

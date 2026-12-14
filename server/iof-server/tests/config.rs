@@ -63,6 +63,7 @@ fn a_certificate_and_key_serve_https() {
             project_signers: Default::default(),
             restore_on_lift: false,
             oidc: None,
+            ui_refresh: Duration::from_secs(10),
             webhooks: None,
             decision_hooks_allow_http: false,
             plugins: Vec::new(),
@@ -258,6 +259,24 @@ fn refuses_an_unknown_key_in_the_signer() {
         .unwrap_err();
 
     assert!(error.contains("unknown field `keyid`"), "{error}");
+}
+
+#[test]
+fn the_ui_table_sets_how_often_pages_read_again_and_never_at_0() {
+    let refresh = |table: &str| {
+        load(&format!("{BASE}insecure_http = true\n{table}")).map(|config| config.ui_refresh)
+    };
+
+    assert_eq!(refresh(""), Ok(Duration::from_secs(10)));
+    assert_eq!(refresh("[ui]\n"), Ok(Duration::from_secs(10)));
+    assert_eq!(
+        refresh("[ui]\nrefresh_seconds = 60\n"),
+        Ok(Duration::from_secs(60))
+    );
+    let zero = refresh("[ui]\nrefresh_seconds = 0\n").unwrap_err();
+    assert!(zero.contains("refresh_seconds"), "{zero}");
+    let unknown = refresh("[ui]\nrefresh = 5\n").unwrap_err();
+    assert!(unknown.contains("unknown field `refresh`"), "{unknown}");
 }
 
 /// The docs check holds the server design's configuration table to `config-keys.txt`

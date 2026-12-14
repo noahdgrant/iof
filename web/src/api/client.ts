@@ -56,6 +56,8 @@ export interface Session {
   own_flags: boolean;
   install_admin: boolean;
   schedules: boolean;
+  /** How often a visible page reads what it shows again. */
+  refresh_seconds: number;
   csrf: string;
 }
 

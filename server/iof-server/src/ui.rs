@@ -102,6 +102,7 @@ pub struct SignIn {
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
     plugins: Option<Plugins>,
+    refresh: std::time::Duration,
 }
 
 impl SignIn {
@@ -129,7 +130,14 @@ impl SignIn {
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
             plugins: None,
+            refresh: crate::config::DEFAULT_UI_REFRESH,
         }
+    }
+
+    /// How often a visible page of the web application reads what it shows again.
+    pub fn refresh(mut self, every: std::time::Duration) -> Self {
+        self.refresh = every;
+        self
     }
 
     /// What may be registered as a decision hook through the pages, and how one is asked.

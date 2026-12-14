@@ -12,7 +12,6 @@ import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
 import { DeviceList } from "../devices/DeviceList.tsx";
 import { conditionsOf, conditionWords, type Group } from "./conditions.ts";
@@ -66,7 +65,6 @@ export function GroupPage() {
   const { data: groups, error } = useQuery({
     queryKey: ["group", project, name],
     enabled: reads,
-    refetchInterval: REFRESH_MS,
     // The API has no route for one group: these are the few whose name holds this one.
     queryFn: async () => (await answered(operator(project).GET("/v1/groups", { params: { query: { q: name } } }))).groups,
   });

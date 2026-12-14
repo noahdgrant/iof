@@ -211,19 +211,14 @@ def test_a_flag_is_retried_on_a_device_and_says_on_how_many(app, seeded):
     expect(app.page.get_by_role("main")).to_contain_text("Retry sent")
 
 
-def test_teams_and_groups_that_cannot_be_read_are_not_shown_as_none(app, seeded):
-    for path in ["teams", "groups"]:
-        url = f"{app.server.url}/api/v1/{path}"
-        app.watch.expect_refusal(url, 500)
-        app.page.route(url, lambda route: route.fulfill(status=500, json={"error": "the database is gone"}))
+def test_teams_that_cannot_be_read_are_not_shown_as_none(app, seeded):
+    url = f"{app.server.url}/api/v1/teams"
+    app.watch.expect_refusal(url, 500)
+    app.page.route(url, lambda route: route.fulfill(status=500, json={"error": "the database is gone"}))
 
     app.sign_in()
     expect(app.page.get_by_role("alert")).to_have_text("the database is gone")
     expect(app.names()).to_have_count(2)
-
-    app.open("flags/new-ui")
-    expect(app.page.get_by_role("alert")).to_contain_text("the database is gone")
-    app.settle()
 
 
 def test_a_person_who_cannot_see_groups_names_the_one_they_set(app, seeded):

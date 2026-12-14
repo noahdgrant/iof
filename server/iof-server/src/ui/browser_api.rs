@@ -17,6 +17,7 @@ use tower::ServiceExt;
 
 use super::{Session, Ui, Unanswered, secured};
 use crate::api;
+use crate::config::DEFAULT_UI_REFRESH;
 
 /// The header that carries the session's form token.
 const CSRF_HEADER: &str = "X-IoF-CSRF";
@@ -60,14 +61,18 @@ async fn signed_in(ui: &Ui, headers: &HeaderMap, uri: &Uri) -> Result<Session, R
         })
 }
 
-/// `GET /api/session`: the person, as they stand in the project the URL names, and the
-/// token their changes carry. A route of the UI and not of the operator API.
+/// `GET /api/session`: the person, as they stand in the project the URL names, the token
+/// their changes carry, and how often their pages read again. A route of the UI and not of the operator API.
 async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
     let session = match signed_in(&ui, &headers, &uri).await {
         Ok(session) => session,
         Err(response) => return response,
     };
     let caller = &session.caller;
+    let refresh = ui
+        .sign_in
+        .as_ref()
+        .map_or(DEFAULT_UI_REFRESH, |sign_in| sign_in.refresh);
     secured(
         Json(json!({
             "name": caller.name,
@@ -79,6 +84,7 @@ async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response
             "own_flags": caller.own_flags,
             "install_admin": caller.install_admin,
             "schedules": session.schedules,
+            "refresh_seconds": refresh.as_secs(),
             "csrf": session.csrf(),
         }))
         .into_response(),

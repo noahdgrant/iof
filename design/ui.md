@@ -84,7 +84,7 @@ The image builds the application in a stage of its own, from a Node.js image pin
 
 The operator API's routes are served again under `/api`, so `/api/v1/flags` is `GET /v1/flags`, called in the server's process as the person signed in (`api::router_as`). Each route checks the person's role and groups exactly as it checks a key's, so a refusal in the UI is the API's refusal. `?project=` names the project, `default` when left out. `/v1` itself takes only keys.
 
-`GET /api/session` answers with the person's name, their projects, their role, permissions and limits in the project, whether they are an install admin, whether rollout schedules are on, and the token the next paragraph describes. It is a route of the UI and not of the operator API.
+`GET /api/session` answers with the person's name, their projects, their role, permissions and limits in the project, whether they are an install admin, whether rollout schedules are on, how often its pages [read again](#keeping-pages-current), and the token the next paragraph describes. It is a route of the UI and not of the operator API.
 
 The session cookie is sent by the browser. Every request made with it that changes something also carries a token derived from the session token (SHA-256) in the header `X-IoF-CSRF`, and is refused without it. Another site can read no answer of `/api` and set no such header, since the server allows no cross-origin request.
 
@@ -143,13 +143,13 @@ A page offers only the actions the person's permissions and limits allow, and th
 
 ### The flag list
 
-A flag is **rolled out** when its settings turn it on for all devices, none turns it off, at least one device has it on, every one that does has confirmed it and none has reverted it. It is then ready to close. A flag is **disabled** where the API says it is killed: the application says Disable and Enable for `kill` and its lifting ([#434](https://github.com/noahdgrant/iof/issues/434) renames the rest).
+A flag is **rolled out** when its settings turn it on for all devices, none turns it off, at least one device has it on, and none is on trial, is yet to report it or has reverted it, so every one that has it on has confirmed it. It is then ready to close. A flag is **disabled** where the API says it is killed: the application says Disable and Enable for `kill` and its lifting ([#434](https://github.com/noahdgrant/iof/issues/434) renames the rest).
 
 Freezing and the closing of a flag are shown as far as the server has them: a freeze is not yet made ([#286](https://github.com/noahdgrant/iof/issues/286)), and closed as kept and dropped stand on the server's `made_default` and `retired` until [#433](https://github.com/noahdgrant/iof/issues/433).
 
 ### A flag's page
 
-The page starts with the flag's state across its devices: one bar and a count each for confirmed, on trial, not yet reporting and reverted, and why devices reverted it.
+The page starts with the flag's state across its devices: one bar and a count each for confirmed, on trial, not yet reported and reverted, and why devices reverted it. It says apart how many devices the rules turn the flag on for now and how many last reported it on, since a device the rules turn off goes on running the flag until it checks in.
 
 Below are the rules that decide what a device gets, in the order the [server design](server.md#resolving-a-devices-flags) resolves them: closed as dropped, disabled, unsupported devices, reverted, closed as kept, individual devices, device groups (off wins), all devices, and otherwise off. Each rule holds its own controls, so a person changes a rule where they read it. A rule that does nothing for this flag is shown as not in use.
 
@@ -157,13 +157,13 @@ Below are the rules that decide what a device gets, in the order the [server des
 
 Choosing a change opens a confirmation that says what it does and, for a flag, how many devices it reaches, from the preview route. Only confirming calls the API. A confirmation outside the default project names the project. In a confirmation that turns something off or removes it, the focus starts on Cancel. A refusal, a decision hook's included, is shown in the confirmation with the API's message. Each change is made on its own.
 
-A control that replaces a list or a set of values (limits, a group's devices, a role's permissions, a team's members, access) starts with what is there, so changing one part keeps the rest.
+A control that replaces a list or a set of values (limits, a group's devices, a role's permissions, a team's members, access) starts with what is there, so changing one part keeps the rest. A flag's limits and fields are read again as their dialog opens.
 
 A new key or secret is shown in the answer to its creation and nowhere else: it is held in memory only, and leaving the page loses it. A retry shows how many devices it was made on, since that may be none.
 
 ### Keeping pages current
 
-While a tab is visible, the application reads what it shows again every `refresh_seconds`, set in the server's `[ui]` table, 10 when left out and never at 0, and whenever the tab gains focus. A value that changed is updated where it stands, and nothing a person is typing is replaced. A dialog whose change replaces a set says so when that set has changed since the dialog opened. A read that fails leaves what the page shows.
+While a tab is visible, the application reads what it shows again every `refresh_seconds`, set in the server's `[ui]` table, 10 when left out and never at 0, and whenever the tab gains focus. `/api/session` says how often ([decision](ui/decisions/2026-12-14-refresh-from-the-session.md)). A value that changed is updated where it stands, and nothing a person is typing is replaced. A dialog whose change replaces a set says so when that set has changed since the dialog opened, and for a flag's limits and fields holds the change until the person starts again from what is there. A read that fails leaves what the page shows.
 
 ### The keyboard
 
@@ -200,7 +200,7 @@ The [decision](ui/decisions/2026-12-12-react-app.md) says why each of these lost
 | A person is removed from the provider group | They keep their access until their session ends | The operator sets `session_seconds` |
 | The server was built without the application | There is no web UI | `/` says so; release builds fail without it |
 | A tab left open across an upgrade asks for a file that is gone | A page does not load | The application reloads itself once |
-| Someone else changes a list while a person edits it | The confirmed change replaces theirs | The confirmation names the whole new value, and the change log records both |
+| Someone else changes a list while a person edits it | The confirmed change replaces theirs | For a flag's limits and fields, the dialog holds the change once the page has read theirs. The change log records both |
 | The count shown is stale by the time of confirming | The change reaches more or fewer devices | The preview is read when the confirmation opens; a device that checks in later is counted next time |
 | Counting what has not yet reported is slow on a large fleet | A flag's page is slow | The count is made on each read, [beside check-ins](server.md#reads-beside-check-ins), which do not wait for it; an operator can raise `refresh_seconds` |
 

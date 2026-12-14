@@ -10,7 +10,6 @@ import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { cn } from "../lib/cn.ts";
 import { may } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useRoles } from "../lib/reads.ts";
 import { accessOf, draftOf, lacks, whole, type Draft, type Holder, type Key, type Person } from "./describe.ts";
 
@@ -104,7 +103,6 @@ function useLast(kind: "person" | "key", holder: Holder & { id: number; name: st
   const { data } = useQuery({
     queryKey: ["access", project, kind, holder.id],
     gcTime: 0,
-    refetchInterval: REFRESH_MS,
     queryFn: async () => {
       const held: (Holder & { id: number })[] =
         kind === "person"

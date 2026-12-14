@@ -42,13 +42,17 @@ export function status(flag: Flag): Status {
 }
 
 /** Whether the flag is finished rolling out: its settings turn it on for every device, and
- * every device that has it on has confirmed it. It is then ready to close. */
-export function rolledOut(flag: Flag, counts: { on_for: number; confirmed: number; reverted: { devices: number } } | undefined): boolean {
+ * every device that has it on has confirmed it. It is then ready to close. How many confirmed
+ * it does not tell: a device the rules now turn off counts there until it reports again. */
+export function rolledOut(
+  flag: Flag,
+  counts: { on_for: number; on_trial: number; not_yet_reported: number; reverted: { devices: number } } | undefined,
+): boolean {
   if (!counts || flag.killed || lifecycleOf(flag.state) !== "active") return false;
   const { all_devices: all, groups, devices } = flag.settings;
   const full = (value: string | null) => value === "on" || value === "100%";
   if (!full(all) || ![...Object.values(groups), ...Object.values(devices)].every(full)) return false;
-  return counts.on_for > 0 && counts.confirmed === counts.on_for && counts.reverted.devices === 0;
+  return counts.on_for > 0 && counts.on_trial === 0 && counts.not_yet_reported === 0 && counts.reverted.devices === 0;
 }
 
 /** Who the flag reaches, short enough for a table's cell. A closed flag's settings are

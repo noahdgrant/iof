@@ -5156,6 +5156,7 @@ async fn the_session_route_says_who_is_signed_in_and_what_they_may_do() {
             "own_flags": false,
             "install_admin": false,
             "schedules": false,
+            "refresh_seconds": 10,
         })
     );
 }

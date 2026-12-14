@@ -6,13 +6,15 @@ import { Ago } from "../components/ago.tsx";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 
+export const readStatus = (name: string, project: string | undefined) =>
+  answered(operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } }));
+
 /** A flag's state across its devices. */
-export function useStatus(name: string, project: string | undefined, { enabled = true, refetchInterval }: { enabled?: boolean; refetchInterval?: number } = {}) {
+export function useStatus(name: string, project: string | undefined, options: { enabled?: boolean; refetchInterval?: false } = {}) {
   return useQuery({
     queryKey: ["status", project, name],
-    enabled,
-    refetchInterval,
-    queryFn: () => answered(operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } })),
+    ...options,
+    queryFn: () => readStatus(name, project),
   });
 }
 
@@ -22,7 +24,7 @@ export type DeviceCounts = NonNullable<ReturnType<typeof useStatus>["data"]>;
 export const healthParts = (data: DeviceCounts | undefined) => [
   { devices: data?.confirmed ?? 0, words: "confirmed", label: "Confirmed", colour: "bg-state-confirmed" },
   { devices: data?.on_trial ?? 0, words: "on trial", label: "On trial", colour: "bg-state-trial" },
-  { devices: data?.not_yet_reported ?? 0, words: "waiting for check-in", label: "Waiting for check-in", colour: "bg-state-waiting" },
+  { devices: data?.not_yet_reported ?? 0, words: "not yet reported", label: "Not yet reported", colour: "bg-state-waiting" },
   { devices: data?.reverted.devices ?? 0, words: "reverted", label: "Reverted", colour: "bg-state-reverted" },
 ];
 
@@ -40,8 +42,9 @@ export function HealthBar({ data, big = false }: { data: DeviceCounts | undefine
 
 /** The devices a flag is on for, as one bar: confirmed, on trial, yet to report, reverted. */
 export function Health({ name, project, dropped, enabled }: { name: string; project: string | undefined; dropped: boolean; enabled: boolean }) {
-  // One call a flag. A list that returns the counts itself replaces this.
-  const { data } = useStatus(name, project, { enabled });
+  // One call a flag, so it is not made again on a timer. A list that returns the counts
+  // itself replaces this.
+  const { data } = useStatus(name, project, { enabled, refetchInterval: false });
   if (!enabled) return <span className="text-xs text-ink-muted">—</span>;
   return (
     <>
@@ -81,6 +84,8 @@ export function Changed({ name, project, enabled }: { name: string; project: str
   const { data } = useQuery({
     queryKey: ["changed", project, name],
     enabled,
+    // One call a flag, as for its counts.
+    refetchInterval: false,
     queryFn: async () => {
       const log = await answered(
         operator(project).GET("/v1/change-log", { params: { query: { flag: name, limit: 1, sort: "-at" } as never } }),

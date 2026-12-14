@@ -37,19 +37,32 @@ it.each([
   expect(isOn(flag({ all_devices: "on" }, rest))).toBe(false);
 });
 
-const counted = (on_for: number, confirmed: number, reverted = 0) => ({ on_for, confirmed, reverted: { devices: reverted } });
+const counted = (on_for: number, rest: { confirmed?: number; on_trial?: number; not_yet_reported?: number; reverted?: number } = {}) => ({
+  on_for,
+  confirmed: on_for,
+  on_trial: 0,
+  not_yet_reported: 0,
+  ...rest,
+  reverted: { devices: rest.reverted ?? 0 },
+});
 
 it.each(["on", "100%"])("is rolled out once all devices have %s and each has confirmed it", (value) => {
-  expect(rolledOut(flag({ all_devices: value }), counted(3, 3))).toBe(true);
+  expect(rolledOut(flag({ all_devices: value }), counted(3))).toBe(true);
+});
+
+it("is rolled out although a device the limits now leave out confirmed it before", () => {
+  expect(rolledOut(flag({ all_devices: "on" }), counted(3, { confirmed: 4 }))).toBe(true);
 });
 
 it.each([
-  ["a device is yet to confirm it", flag({ all_devices: "on" }), counted(3, 2)],
-  ["a device reverted it", flag({ all_devices: "on" }), counted(3, 3, 1)],
-  ["no device has it", flag({ all_devices: "on" }), counted(0, 0)],
-  ["only a group has it", flag({ groups: { lab: "on" } }), counted(3, 3)],
-  ["a group is left out", flag({ all_devices: "on", groups: { lab: "off" } }), counted(3, 3)],
-  ["it is closed", flag({ all_devices: "on" }, { state: "made_default" }), counted(3, 3)],
+  ["a device is on trial", flag({ all_devices: "on" }), counted(3, { confirmed: 2, on_trial: 1 })],
+  // The one that confirmed it is one the limits now leave out.
+  ["as many confirmed it as have it, but not the same ones", flag({ all_devices: "on" }), counted(1, { not_yet_reported: 1 })],
+  ["a device reverted it", flag({ all_devices: "on" }), counted(3, { reverted: 1 })],
+  ["no device has it", flag({ all_devices: "on" }), counted(0)],
+  ["only a group has it", flag({ groups: { lab: "on" } }), counted(3)],
+  ["a group is left out", flag({ all_devices: "on", groups: { lab: "off" } }), counted(3)],
+  ["it is closed", flag({ all_devices: "on" }, { state: "made_default" }), counted(3)],
 ])("is not rolled out when %s", (_, subject, counts) => {
   expect(rolledOut(subject, counts)).toBe(false);
 });

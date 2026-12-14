@@ -66,16 +66,22 @@ FONT = f"{ORIGIN}/text.woff2"
 WITH_FONT = f'<style>@font-face {{ font-family: F; src: url("{FONT}") }} p {{ font-family: F }}</style><p>text</p>'
 
 
+WITHOUT_FONT = "<p>text</p>"
+
+
 @pytest.mark.parametrize(
-    "then, body, noted",
+    "then, noted",
     [
-        ("/sign-in", WITH_FONT, []),
-        ("/sign-in", "<p>text</p>", [f"failed request: GET {FONT}: net::ERR_ABORTED"]),
-        ("/flags", WITH_FONT, [f"failed request: GET {FONT}: net::ERR_ABORTED"]),
+        ([("/sign-in", WITH_FONT)], []),
+        # The sign-in page need not show text in every font the page before it did.
+        ([("/sign-in", WITHOUT_FONT), ("/flags", WITH_FONT)], []),
+        ([("/sign-in", WITHOUT_FONT), ("/flags", WITHOUT_FONT)], [f"failed request: GET {FONT}: net::ERR_ABORTED"]),
+        ([("/flags", WITH_FONT)], [f"failed request: GET {FONT}: net::ERR_ABORTED"]),
+        ([("/flags", WITHOUT_FONT), ("/sign-in", WITH_FONT)], [f"failed request: GET {FONT}: net::ERR_ABORTED"]),
     ],
-    ids=["loaded-by-sign-in", "never-loaded", "loaded-elsewhere"],
+    ids=["loaded-by-sign-in", "loaded-after-sign-in", "never-loaded", "left-for-another-page", "then-loaded-by-sign-in"],
 )
-def test_a_dropped_font_is_trouble_unless_the_sign_in_page_loads_it(context, then, body, noted):
+def test_a_font_dropped_for_the_sign_in_page_is_trouble_unless_it_loads_later(context, then, noted):
     watch = Watch(context)
     page = context.new_page()
     asked = []
@@ -87,12 +93,15 @@ def test_a_dropped_font_is_trouble_unless_the_sign_in_page_loads_it(context, the
             route.fulfill(status=200, content_type="font/woff2", body="")
 
     serve(page, WITH_FONT)
-    page.route(ORIGIN + then, lambda route: route.fulfill(content_type="text/html", body=body))
+    bodies = {ORIGIN + path: body for path, body in then}
+    for url in bodies:
+        page.route(url, lambda route: route.fulfill(content_type="text/html", body=bodies[route.request.url]))
     page.route(FONT, font)
     page.goto(ORIGIN, wait_until="commit")
     while not asked:
         page.wait_for_timeout(20)
 
-    page.goto(ORIGIN + then, wait_until="networkidle")
+    for url in bodies:
+        page.goto(url, wait_until="networkidle")
 
     assert watch.problems == noted

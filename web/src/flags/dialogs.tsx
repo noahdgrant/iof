@@ -1,34 +1,43 @@
 /** The dialogs of the flag list and a flag's page: each change is shown before it is made,
  * with its reach, and each is made on its own. */
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 
 import { answered, operator } from "../api/client.ts";
 import type { components } from "../api/schema";
-import { ChangeDialog, Dialog, type Call, type Context } from "../components/dialog.tsx";
+import { ChangeDialog, Dialog, PREVIEW, type Call, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { devicesWord } from "../lib/count.ts";
+import { useDeviceSearch, useGroupSearch } from "../lib/reads.ts";
+import { useSettled } from "../lib/settled.ts";
 import type { Flag } from "./describe.ts";
 import { lifecycleOf } from "./lifecycle.ts";
+import { reaches, shareTyped, takesIn } from "./reach.ts";
 
-type Change = components["schemas"]["FlagChange"];
+export type Change = components["schemas"]["FlagChange"];
 
-/** What the change reaches, read from the preview when the dialog opens or the change does. */
-export function useReach(flag: string, change: Change | undefined, { project, csrf }: Context) {
+/** For what a dialog reads when it opens, and not again while the person reads it. */
+export const ONCE = { gcTime: 0, refetchInterval: false, refetchOnWindowFocus: false } as const;
+
+export const readReach = (flag: string, change: Change, { project, csrf }: Context) =>
+  answered(
+    operator(project).POST("/v1/flags/{name}/preview", {
+      params: { path: { name: flag } },
+      headers: { "X-IoF-CSRF": csrf },
+      body: change,
+    }),
+  );
+
+/** What the change reaches, read from the preview when the dialog opens or the change does,
+ * and not again while the person reads it. */
+export function useReach(flag: string, change: Change | undefined, context: Context) {
   return useQuery({
-    queryKey: ["preview", project, flag, change],
+    ...ONCE,
+    queryKey: [PREVIEW, context.project, flag, change],
     enabled: change !== undefined,
-    gcTime: 0,
-    queryFn: () =>
-      answered(
-        operator(project).POST("/v1/flags/{name}/preview", {
-          params: { path: { name: flag } },
-          headers: { "X-IoF-CSRF": csrf },
-          body: change!,
-        }),
-      ),
+    queryFn: () => readReach(flag, change!, context),
   });
 }
 
@@ -64,6 +73,13 @@ function putSetting(flag: string, target: Target, value: string, { project, csrf
 
 const settingChange = (target: Target, value: string): Change => ({ change: "set", value, ...(target === "all" ? {} : target) });
 
+/** What a change reaches, where a dialog says it: once it is known, it is read out. */
+export const ReachLine = ({ children }: { children: ReactNode }) => (
+  <p className="mt-2 min-h-5 font-medium" aria-live="polite">
+    {children}
+  </p>
+);
+
 /** Confirms a change to a flag, with how many devices it reaches. */
 function FlagChange(
   props: Context & {
@@ -79,7 +95,6 @@ function FlagChange(
 ) {
   const { flag, title, says, label, off, change, project, onClose, make } = props;
   const reach = useReach(flag, change, props);
-  const devices = reach.data?.devices;
   return (
     <ChangeDialog
       title={title}
@@ -92,9 +107,7 @@ function FlagChange(
       change={make}
     >
       <p>{says}</p>
-      <p className="mt-2 min-h-5 font-medium" aria-live="polite">
-        {typeof devices === "number" && `Reaches ${devices} ${devicesWord(devices)} at their next check-in.`}
-      </p>
+      <ReachLine>{reach.data && reaches(reach.data)}</ReachLine>
     </ChangeDialog>
   );
 }
@@ -166,12 +179,17 @@ export function SettingChange(props: Context & { flag: string; target: Target; v
 }
 
 /** Retries the flag on one device, or on every device that reverted it. A retry says how
- * many devices it was made on, since that may be none. */
-export function Retry(props: Context & { flag: string; device?: string }) {
-  const { flag, device, project, csrf, onClose } = props;
-  const reach = useReach(flag, { change: "retry", device }, props);
+ * many devices it was made on, since that may be none. With `asks` the device is typed in, by
+ * a person who may not read which reverted it. */
+export function Retry(props: Context & { flag: string; device?: string; asks?: boolean }) {
+  const { flag, asks = false, project, csrf, onClose } = props;
+  const [typed, setTyped] = useState("");
+  const device = asks ? typed.trim() : props.device;
+  const settled = useSettled(device ?? "");
+  const asked = !asks || (device !== "" && device === settled);
+  const reach = useReach(flag, asked ? { change: "retry", device } : undefined, props);
   const [retried, setRetried] = useState<number>();
-  const title = `Retry ${flag}${device ? ` on ${device}` : ""}`;
+  const title = `Retry ${flag}${asks ? " on a device" : device ? ` on ${device}` : ""}`;
   if (retried !== undefined) {
     return (
       <Dialog title={title} project={project} onClose={onClose}>
@@ -186,15 +204,14 @@ export function Retry(props: Context & { flag: string; device?: string }) {
       </Dialog>
     );
   }
-  const devices = reach.data?.devices;
   return (
     <ChangeDialog
       title={title}
       project={project}
       onClose={onClose}
       label="Retry"
-      ready={reach.isSuccess}
-      refused={reach.error?.message}
+      ready={asked && reach.isSuccess}
+      refused={asked ? reach.error?.message : undefined}
       change={() =>
         operator(project).POST("/v1/flags/{name}/retries", {
           params: { path: { name: flag } },
@@ -204,10 +221,27 @@ export function Retry(props: Context & { flag: string; device?: string }) {
       }
       onDone={(made) => setRetried(made.retried)}
     >
-      <p>
-        {device ? "The device" : "Each device that reverted it"} takes the flag on again at its next check-in.
-        {typeof devices === "number" && ` Reaches ${devices} ${devicesWord(devices)}.`}
-      </p>
+      <p>{asks || device ? "The device takes" : "Each device that reverted it takes"} the flag on trial again.</p>
+      {asks && (
+        <Labelled label="Device ID" className="mt-3">
+          <input
+            data-start
+            required
+            autoComplete="off"
+            spellCheck={false}
+            className={cn(field, "font-mono")}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </Labelled>
+      )}
+      <ReachLine>
+        {asked &&
+          reach.data &&
+          (device && reach.data.devices === undefined
+            ? "Reaches the device at its next check-in, if it reverted the flag."
+            : reaches(reach.data))}
+      </ReachLine>
     </ChangeDialog>
   );
 }
@@ -246,7 +280,7 @@ const valueOf = (percent: number) => (percent >= 100 ? "on" : percent <= 0 ? "of
 
 const PRESETS = [0, 1, 5, 10, 25, 50, 100];
 
-const PercentChips = ({ percent, onPick }: { percent: number; onPick: (percent: number) => void }) => (
+const PercentChips = ({ percent, onPick }: { percent: number | undefined; onPick: (percent: number) => void }) => (
   <div role="group" aria-label="Common shares" className="mb-2 flex flex-wrap gap-1">
     {PRESETS.map((preset) => (
       <button
@@ -262,6 +296,11 @@ const PercentChips = ({ percent, onPick }: { percent: number; onPick: (percent: 
   </div>
 );
 
+/** What a group's percentage does to those it leaves out: it decides for them too, so they do
+ * not get what all devices get. */
+const Rest = ({ percent }: { percent: number | undefined }) =>
+  percent !== undefined && percent > 0 && percent < 100 ? <p>The rest of the group gets it off.</p> : null;
+
 /** Changes the share of all devices, or of a group, a flag is on for, showing what it
  * reaches first. */
 export function Rollout(props: Context & { flag: Flag; group?: string }) {
@@ -270,60 +309,53 @@ export function Rollout(props: Context & { flag: Flag; group?: string }) {
   const of = group === undefined ? "all devices" : `group ${group}`;
   const now = percentOf(group === undefined ? flag.settings.all_devices : flag.settings.groups[group]);
   const [typed, setTyped] = useState(String(now));
-  const percent = Number(typed);
-  const valid = typed.trim() !== "" && percent >= 0 && percent <= 100;
-  const value = valueOf(percent);
-  const lowers = valid && percent < now;
-  const reach = useReach(flag.name, valid ? settingChange(target, value) : undefined, props);
-  const { devices, in: taken } = reach.data ?? {};
+  const percent = shareTyped(typed);
+  const value = percent === undefined ? undefined : valueOf(percent);
+  const reach = useReach(flag.name, value === undefined ? undefined : settingChange(target, value), props);
   return (
     <ChangeDialog
       title={`Roll out ${flag.name}`}
       project={props.project}
       onClose={onClose}
-      label={valid ? `Set to ${percent}%` : "Set"}
-      danger={lowers}
-      ready={valid && percent !== now && !reach.isFetching && !reach.isError}
+      label={percent === undefined ? "Set" : `Set to ${percent}%`}
+      danger={percent !== undefined && percent < now}
+      ready={percent !== undefined && percent !== now && reach.isSuccess}
       refused={reach.error?.message}
-      change={() => putSetting(flag.name, target, value, props)}
+      change={() => putSetting(flag.name, target, value!, props)}
     >
       <p className="mb-3 text-ink-muted">
         On for {now}% of {of} now.{" "}
         {group === undefined ? "Group and device settings still override this." : "Device settings still override this."}
       </p>
-      <PercentChips percent={valid ? percent : -1} onPick={(preset) => setTyped(String(preset))} />
+      <PercentChips percent={percent} onPick={(preset) => setTyped(String(preset))} />
       <Labelled label={`Share of ${of}, in percent`}>
-        <input data-start type="number" min="0" max="100" step="any" className={cn(field, "block w-28")} value={typed} onChange={(e) => setTyped(e.target.value)} />
+        <input data-start type="number" min="0" max="100" step="1" className={cn(field, "block w-28")} value={typed} onChange={(e) => setTyped(e.target.value)} />
       </Labelled>
-      <p className="min-h-6 font-medium" aria-live="polite">
-        {valid && typeof devices === "number" && `${taken ?? (percent >= 100 ? devices : 0)} of ${devices} devices get it at their next check-in.`}
-      </p>
+      {group !== undefined && <Rest percent={percent} />}
+      <ReachLine>{percent !== undefined && reach.data && takesIn(reach.data, percent)}</ReachLine>
     </ChangeDialog>
   );
 }
 
-/** Gives a group or one device a setting it has not got yet. */
-export function AddTarget(
-  props: Context & { flag: string; kind: "group" | "device"; taken: string[]; groups: { name: string; devices: string[] }[] | undefined },
-) {
-  const { flag, kind, taken, groups, project, onClose } = props;
-  const offered = groups?.filter((group) => !taken.includes(group.name));
+/** Gives a group or one device a setting it has not got yet. It is typed in, with the ones
+ * the server finds for what is typed suggested where the person may read them. */
+export function AddTarget(props: Context & { flag: string; kind: "group" | "device"; taken: string[]; reads: boolean }) {
+  const { flag, kind, taken, reads, project, onClose } = props;
   const [name, setName] = useState("");
   const [serve, setServe] = useState<"on" | "off" | "percent">("on");
-  const [percent, setPercent] = useState("10");
+  const [share, setShare] = useState("10");
   const chosen = name.trim();
-  const value = serve === "percent" ? (percent.trim() === "" ? undefined : valueOf(Number(percent))) : serve;
+  const settled = useSettled(chosen);
+  const percent = serve === "percent" ? shareTyped(share) : undefined;
+  const value = serve !== "percent" ? serve : percent === undefined ? undefined : valueOf(percent);
   const target: Target = kind === "group" ? { group: chosen } : { device: chosen };
-  const ready = chosen !== "" && value !== undefined;
+  const has = taken.includes(chosen);
+  const ready = chosen !== "" && chosen === settled && !has && value !== undefined;
   const reach = useReach(flag, ready ? settingChange(target, value) : undefined, props);
-  // Devices to suggest for what is typed, where the person may read them.
-  const found = useQuery({
-    queryKey: ["devices", project, "suggest", chosen],
-    enabled: kind === "device",
-    queryFn: async () =>
-      (await operator(project).GET("/v1/devices", { params: { query: { q: chosen || undefined, limit: 20 } } })).data?.devices ?? [],
-  });
-  const { devices, in: within } = reach.data ?? {};
+  const groups = useGroupSearch(project, settled, { enabled: reads && kind === "group" });
+  const devices = useDeviceSearch(project, settled, { enabled: reads && kind === "device" });
+  const found = (kind === "group" ? groups.data?.groups.map((group) => group.name) : devices.data?.devices.map((device) => device.id)) ?? [];
+  const unread = (kind === "group" ? groups : devices).error;
   return (
     <ChangeDialog
       title={kind === "group" ? `Add a group to ${flag}` : `Add a device to ${flag}`}
@@ -331,31 +363,29 @@ export function AddTarget(
       onClose={onClose}
       label={`Add ${kind}`}
       danger={value === "off"}
-      ready={ready && !reach.isFetching && !reach.isError}
-      refused={ready ? reach.error?.message : undefined}
+      ready={ready && reach.isSuccess}
+      refused={has ? `The ${kind} ${chosen} has a setting already.` : ((ready ? reach.error : null) ?? unread)?.message}
       change={() => putSetting(flag, target, value!, props)}
     >
       <Labelled label={kind === "group" ? "Group" : "Device ID"}>
-        {kind === "group" && offered ? (
-          <select data-start required className={field} value={name} onChange={(e) => setName(e.target.value)}>
-            <option value="">Choose a group</option>
-            {offered.map((group) => (
-              <option key={group.name} value={group.name}>
-                {group.name} ({group.devices.length} {devicesWord(group.devices.length)})
-              </option>
-            ))}
-          </select>
-        ) : (
-          <input data-start required list="device-ids" autoComplete="off" className={`${field} font-mono`} value={name} onChange={(e) => setName(e.target.value)} />
-        )}
+        <input
+          data-start
+          required
+          list="targets"
+          autoComplete="off"
+          spellCheck={false}
+          className={cn(field, kind === "device" && "font-mono")}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+        />
       </Labelled>
-      {kind === "device" && (
-        <datalist id="device-ids">
-          {found.data?.map((device) => (
-            <option key={device.id} value={device.id} />
+      <datalist id="targets">
+        {found
+          .filter((each) => !taken.includes(each))
+          .map((each) => (
+            <option key={each} value={each} />
           ))}
-        </datalist>
-      )}
+      </datalist>
       <fieldset className="mb-3 flex flex-wrap items-center gap-4">
         <legend className="mb-1 text-xs text-ink-muted">Serve</legend>
         {(kind === "group" ? (["on", "off", "percent"] as const) : (["on", "off"] as const)).map((each) => (
@@ -369,21 +399,16 @@ export function AddTarget(
             type="number"
             min="0"
             max="100"
-            step="any"
+            step="1"
             aria-label="Share of the group, in percent"
             className="w-20 rounded-md border border-outline bg-surface px-2 py-1"
-            value={percent}
-            onChange={(e) => setPercent(e.target.value)}
+            value={share}
+            onChange={(event) => setShare(event.target.value)}
           />
         )}
       </fieldset>
-      <p className="min-h-5 font-medium" aria-live="polite">
-        {ready &&
-          typeof devices === "number" &&
-          (typeof within === "number"
-            ? `${within} of ${devices} devices get it at their next check-in.`
-            : `Reaches ${devices} ${devicesWord(devices)} at their next check-in.`)}
-      </p>
+      <Rest percent={percent} />
+      <ReachLine>{ready && reach.data && (percent === undefined ? reaches(reach.data) : takesIn(reach.data, percent))}</ReachLine>
     </ChangeDialog>
   );
 }

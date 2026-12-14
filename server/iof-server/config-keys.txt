@@ -17,4 +17,5 @@ restore_on_lift
 signer
 tls_cert
 tls_key
+ui
 webhooks
