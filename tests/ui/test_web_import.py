@@ -468,8 +468,10 @@ def test_a_file_is_imported_with_the_keyboard_alone_and_by_dropping_it(app, flee
     app.button("Import").focus()
     keyboard.press("Enter")
     chooser = app.dialog().get_by_label("Choose a file")
-    expect(chooser).to_be_focused()
     with app.page.expect_file_chooser() as choosing:
+        # Read after asking for the chooser, since the page hears of both in that order. A key
+        # comes another way, and on a busy page would open the chooser before it is listened for.
+        expect(chooser).to_be_focused()
         keyboard.press("Enter")
     text = written(groups=[{"name": "south"}])
     choosing.value.set_files({"name": "fleet.json", "mimeType": "application/json", "buffer": text.encode()})
