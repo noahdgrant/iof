@@ -399,7 +399,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: check-\${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  group: check-\${{ github.ref }}
   cancel-in-progress: true
 defaults:
   run:
