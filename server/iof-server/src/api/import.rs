@@ -6,6 +6,7 @@
 //! known, allowed and put to the decision hooks.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::sync::Arc;
 
 use axum::body::Bytes;
 use axum::extract::rejection::{BytesRejection, QueryRejection};
@@ -51,16 +52,13 @@ pub(super) fn routes() -> Router<Api> {
 
 type Given = Result<Bytes, BytesRejection>;
 
-/// What of the project a file is compared with. It is read at once and the database let go,
-/// so nobody waits while a large file is compared.
+/// What of the project a file is compared with.
 struct View {
     state: State,
     /// What devices declare, read only for a file that retires a flag.
     devices: Vec<lifecycle::Declaration>,
     /// The groups of each device the file has a setting for.
     groups: HashMap<String, Vec<String>>,
-    /// The newest change log entry of the install.
-    last: i64,
 }
 
 impl View {
@@ -69,9 +67,6 @@ impl View {
         project: &str,
         file: &File,
     ) -> Result<Self, Error> {
-        let last = sqlx::query_scalar("SELECT coalesce(max(id), 0) FROM change_log")
-            .fetch_one(&mut *connection)
-            .await?;
         let state = State::read(connection, project).await?;
         let retires = |flag: &Flag| {
             let asked = flag.state.as_ref().map(|state| state.value);
@@ -109,35 +104,26 @@ impl View {
             state,
             devices,
             groups,
-            last,
         })
     }
+}
 
-    /// As `read`, in a turn of its own with the database.
-    async fn taken(api: &Api, project: &str, file: &File) -> Result<Self, Error> {
-        let mut transaction = api.begin().await?;
-        let view = Self::read(&mut transaction, project, file).await?;
-        transaction.rollback().await?;
-        Ok(view)
-    }
-
-    /// Whether the project may have changed since. What the hooks said of a change that was
-    /// not made is logged too, and changes nothing.
-    async fn is_old(
-        &self,
-        connection: &mut AnyConnection,
-        project: &str,
-    ) -> Result<bool, sqlx::Error> {
-        let newer: Option<i64> = sqlx::query_scalar(
-            "SELECT id FROM change_log WHERE id > $1 AND project = $2
-             AND action NOT IN ('deny_change', 'hook_unanswered') LIMIT 1",
-        )
-        .bind(self.last)
-        .bind(project)
-        .fetch_optional(connection)
-        .await?;
-        Ok(newer.is_some())
-    }
+/// What `file` would change now. The project is read beside check-ins, so nobody waits
+/// while a large file is compared, and it can change as soon as this is answered.
+async fn compared(
+    api: &Api,
+    caller: &Caller,
+    file: &Arc<File>,
+    refusals: Vec<Refusal>,
+) -> Result<Plan, Error> {
+    let (caller, file) = (caller.clone(), file.clone());
+    api.plugins
+        .snapshots()
+        .read(async move |transaction| {
+            let view = View::read(transaction, &caller.project, &file).await?;
+            Plan::of(&view, &caller, &file, refusals)
+        })
+        .await
 }
 
 /// Says what the file would change, and changes nothing. It refuses what the import would,
@@ -150,8 +136,7 @@ async fn preview(
     may_import(&caller)?;
     let (file, refusals) = read(given)?;
     may_tell(&caller, &file, &refusals)?;
-    let view = View::taken(&api, &caller.project, &file).await?;
-    let plan = Plan::of(&view, &caller, &file, refusals)?;
+    let plan = compared(&api, &caller, &Arc::new(file), refusals).await?;
     Ok(Json(plan.shown()).into_response())
 }
 
@@ -165,8 +150,10 @@ struct Held {
 
 /// Makes every change the file asks for, or none.
 ///
-/// Comparing the file and asking the hooks hold no connection. The project is then free to
-/// change, so once the import has its turn to write it compares again if it did.
+/// The file is compared twice. The first time says what is wrong, whether it is what a
+/// person confirmed and what to ask the decision hooks, and holds nobody up. The project can
+/// change meanwhile, by a change or by a check-in, so only the second, in the transaction
+/// that writes, says what is changed. It must do all the first did and nothing else.
 async fn import(
     Routed(api): Routed<Api>,
     Extension(caller): Extension<Caller>,
@@ -179,11 +166,11 @@ async fn import(
     may_import(&caller)?;
     let (file, refusals) = read(given)?;
     may_tell(&caller, &file, &refusals)?;
-    let view = View::taken(&api, &caller.project, &file).await?;
-    let mut plan = Plan::of(&view, &caller, &file, refusals)?;
+    let file = Arc::new(file);
+    let before = compared(&api, &caller, &file, refusals).await?;
     if held
         .expected
-        .is_some_and(|expected| expected != plan.digest)
+        .is_some_and(|expected| expected != before.digest)
     {
         return Err(Error::Conflict(
             "the project or the file has changed since the dry run, so the import would not do \
@@ -191,12 +178,12 @@ async fn import(
                 .to_owned(),
         ));
     }
-    if plan.changes.is_empty() {
-        return Ok(Json(plan.shown()).into_response());
+    if before.changes.is_empty() {
+        return Ok(Json(before.shown()).into_response());
     }
-    let (asked, permission) = plan.asked(&view);
+    let (asked, permission) = before.asked();
     let transaction = api.begin().await?;
-    let (mut transaction, mut caller) = match permission {
+    let (mut transaction, caller) = match permission {
         None => (transaction, caller),
         Some(permission) => {
             let needs = Needs {
@@ -213,26 +200,19 @@ async fn import(
                 .await?
         }
     };
-    let old = view.is_old(&mut transaction, &caller.project).await?;
-    if old {
-        caller = api.current(&mut transaction, &caller).await?;
-    }
+    let caller = api.current(&mut transaction, &caller).await?;
     may_import(&caller)?;
     may_tell(&caller, &file, &[])?;
-    if old {
-        let view = View::read(&mut transaction, &caller.project, &file).await?;
-        let now = Plan::of(&view, &caller, &file, Vec::new())?;
-        // The hooks and the person who imports decided on other changes.
-        if now.digest != plan.digest {
-            return Err(Error::Conflict(
-                "the project changed while the file was compared with it, so the import would \
-                 do something else; nothing was changed: try again"
-                    .to_owned(),
-            ));
-        }
-        plan = now;
+    let view = View::read(&mut transaction, &caller.project, &file).await?;
+    let plan = Plan::of(&view, &caller, &file, Vec::new())?;
+    // The hooks were asked, and the person who imports confirmed, what `before` does.
+    if plan.digest != before.digest {
+        return Err(Error::Conflict(
+            "the project changed while the file was compared with it, so the import would \
+             do something else; nothing was changed: try again"
+                .to_owned(),
+        ));
     }
-    plan.allowed(&caller)?;
     plan.make(&mut transaction, &api, &caller).await?;
     api.log(&mut transaction, &caller, LOGGED, plan.logged())
         .await?;
@@ -339,6 +319,8 @@ struct Change {
     write: Write,
     /// Whether the flag is off everywhere after the import, whatever its settings say.
     stays_off: bool,
+    /// What a setting or limits do to the devices they are for, given what those have now.
+    does: Option<decision_hooks::Change>,
 }
 
 /// What the person who imports should know of a change, which refuses nothing.
@@ -355,8 +337,8 @@ struct Plan {
     changes: Vec<Change>,
     warnings: Vec<Warning>,
     summary: Map<String, Value>,
-    /// What the changes do, whatever the lines that ask for them: the same for two plans
-    /// that do the same.
+    /// What the plan tells and what its changes do, whatever the lines that ask for them:
+    /// the same for two plans that do the same.
     digest: String,
 }
 
@@ -374,6 +356,7 @@ impl Plan {
             file,
             state: &view.state,
             devices: &view.devices,
+            contradicted: BTreeSet::new(),
             refusals,
             plan: Self::default(),
         };
@@ -389,6 +372,9 @@ impl Plan {
         }
         plan.allowed(caller)?;
         plan.summarise(file);
+        for change in &mut plan.changes {
+            change.does = change.effect(view);
+        }
         plan.digest = plan.digested();
         Ok(plan)
     }
@@ -408,23 +394,35 @@ impl Plan {
         }
     }
 
+    /// Hashes all that a person is told of the plan but the lines and what moves with each
+    /// check-in, and what the devices a setting is for have now. With that gone, a setting
+    /// that turned nothing on could come to turn a flag on.
     fn digested(&self) -> String {
-        let mut changes: Vec<String> = self
-            .changes
-            .iter()
-            .map(|change| {
-                let mut does = change.shown();
-                // How many devices declare a flag that is retired moves as they check in.
-                // Whether any does is `forced`, and stays.
-                if let (Write::State(_), Some(does)) = (&change.write, does.as_object_mut()) {
-                    does.remove("devices");
-                }
-                does.to_string()
-            })
-            .collect();
-        changes.sort_unstable();
+        let changes = self.changes.iter().map(|change| {
+            let mut told = change.shown();
+            // How many devices declare a flag that is retired moves as they check in.
+            // Whether any does is `forced`, and stays.
+            if let (Write::State(_), Some(told)) = (&change.write, told.as_object_mut()) {
+                told.remove("devices");
+            }
+            if let Some(decision_hooks::Change::Set {
+                current, beneath, ..
+            }) = &change.does
+            {
+                told["before"] = json!(current.unwrap_or(*beneath));
+            }
+            told.to_string()
+        });
+        let warnings = self.warnings.iter().map(|warning| {
+            // The message of one with a count holds the count. `forced` tells the same.
+            let message = warning.declaring.is_none().then_some(&warning.message);
+            json!({"flag": warning.flag, "message": message}).to_string()
+        });
+        let mut told: Vec<String> = changes.chain(warnings).collect();
+        told.sort_unstable();
+        told.push(json!(self.summary).to_string());
         // Each is one line, since JSON escapes a line break.
-        hex::encode(Sha256::digest(changes.join("\n")))
+        hex::encode(Sha256::digest(told.join("\n")))
     }
 
     /// Counts what the file names: what is created, what is changed and what is as it says.
@@ -471,46 +469,18 @@ impl Plan {
     }
 
     /// The changes to put to the decision hooks, and what the first of them needs.
-    fn asked(&self, view: &View) -> (Vec<Proposed>, Option<Permission>) {
-        let unmade = super::export::Flag::default();
+    fn asked(&self) -> (Vec<Proposed>, Option<Permission>) {
         let mut asked = Vec::new();
         let mut permission = None;
         for change in self.changes.iter().filter(|change| !change.stays_off) {
-            let flag = change.subject.as_str();
-            let stored = view.state.flags.get(flag).unwrap_or(&unmade);
-            let setting = |scope: &str, id: &str| -> Option<&String> {
-                stored.settings.get(&(scope.to_owned(), id.to_owned()))
-            };
-            let does = match &change.write {
-                Write::Setting(scope, id, value) => {
-                    let all = setting("all", "").map(String::as_str);
-                    let beneath = match *scope {
-                        "device" => {
-                            let groups = view.groups.get(id).into_iter().flatten();
-                            let groups: Vec<String> = groups
-                                .filter_map(|group| setting("group", group).cloned())
-                                .collect();
-                            hooks::taken(flag, id, &groups, all)
-                        }
-                        "group" => all.map_or(0, decision_hooks::share),
-                        _ => 0,
-                    };
-                    decision_hooks::Change::Set {
-                        current: setting(scope, id).map(|value| decision_hooks::share(value)),
-                        new: decision_hooks::share(value),
-                        beneath,
-                    }
-                }
-                Write::Limits(limits) => hooks::limits_replaced(&stored.limits, limits),
-                _ => continue,
-            };
-            if !does.can_turn_on() {
+            let Some(does) = change.does.as_ref().filter(|does| does.can_turn_on()) else {
                 continue;
-            }
+            };
             if let (None, Needed::Permission(needed)) = (permission, change.needs) {
                 permission = Some(needed);
             }
-            let proposed = Proposed::new(flag, change.action, change.detail.clone(), does);
+            let (flag, detail) = (change.subject.as_str(), change.detail.clone());
+            let proposed = Proposed::new(flag, change.action, detail, does.clone());
             asked.push(proposed.on_line(change.line));
         }
         (asked, permission)
@@ -653,6 +623,40 @@ impl Write {
 }
 
 impl Change {
+    /// What a setting or limits do to the devices they are for, and `None` for any other
+    /// change.
+    fn effect(&self, view: &View) -> Option<decision_hooks::Change> {
+        let unmade = super::export::Flag::default();
+        let flag = self.subject.as_str();
+        let stored = view.state.flags.get(flag).unwrap_or(&unmade);
+        let setting = |scope: &str, id: &str| -> Option<&String> {
+            stored.settings.get(&(scope.to_owned(), id.to_owned()))
+        };
+        match &self.write {
+            Write::Setting(scope, id, value) => {
+                let all = setting("all", "").map(String::as_str);
+                let beneath = match *scope {
+                    "device" => {
+                        let groups = view.groups.get(id).into_iter().flatten();
+                        let groups: Vec<String> = groups
+                            .filter_map(|group| setting("group", group).cloned())
+                            .collect();
+                        hooks::taken(flag, id, &groups, all)
+                    }
+                    "group" => all.map_or(0, decision_hooks::share),
+                    _ => 0,
+                };
+                Some(decision_hooks::Change::Set {
+                    current: setting(scope, id).map(|value| decision_hooks::share(value)),
+                    new: decision_hooks::share(value),
+                    beneath,
+                })
+            }
+            Write::Limits(limits) => Some(hooks::limits_replaced(&stored.limits, limits)),
+            _ => None,
+        }
+    }
+
     fn shown(&self) -> Value {
         let mut shown = self.detail.clone();
         shown["action"] = json!(self.action);
@@ -712,6 +716,8 @@ struct Planner<'a> {
     file: &'a File,
     state: &'a State,
     devices: &'a [lifecycle::Declaration],
+    /// The fields the file defines otherwise than the project does, which is refused.
+    contradicted: BTreeSet<(Target, String)>,
     refusals: Vec<Refusal>,
     plan: Plan,
 }
@@ -738,6 +744,7 @@ impl Planner<'_> {
             needs,
             write,
             stays_off: false,
+            does: None,
         });
     }
 
@@ -749,6 +756,12 @@ impl Planner<'_> {
             .map(|field| &field.value)
             .find(|field| field.on == on && field.name == name)
             .or_else(|| self.state.fields.get(&(on, name.to_owned())))
+    }
+
+    /// Whether the field's definition in the file is refused, so what uses the field is not
+    /// to blame.
+    fn is_broken(&self, on: Target, name: &str) -> bool {
+        self.contradicted.contains(&(on, name.to_owned())) || self.file.breaks_field(on, name)
     }
 
     fn fields(&mut self) {
@@ -770,6 +783,7 @@ impl Planner<'_> {
                         field.name
                     );
                     self.refuse(*line, message);
+                    self.contradicted.insert(key);
                 }
                 Some(_) => {}
             }
@@ -834,7 +848,7 @@ impl Planner<'_> {
     /// Refuses a condition on a field no one defines, and a comparison of versions of one
     /// that is not marked as a version.
     fn fits(&mut self, Lined { line, value }: &Lined<Condition>) {
-        if value.field == FIRMWARE_VERSION || self.file.breaks_field(Target::Device, &value.field) {
+        if value.field == FIRMWARE_VERSION || self.is_broken(Target::Device, &value.field) {
             return;
         }
         let message = match self.defined(Target::Device, &value.field) {
@@ -1056,7 +1070,7 @@ impl Planner<'_> {
         let mut values = Values::new();
         let mut from = Values::new();
         for FieldValue { line, name, value } in given {
-            if self.file.breaks_field(on, name) {
+            if self.is_broken(on, name) {
                 continue;
             }
             match self.defined(on, name) {

@@ -3,6 +3,7 @@
 //! and none of them is ever asked about. See `design/decision-hooks.md`.
 
 use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
@@ -12,6 +13,7 @@ use axum::routing::{get, put};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -316,8 +318,9 @@ async fn registered_answers(
     body: String,
     settings: decision_hooks::Settings,
     clock: Clock,
+    questions: Arc<Semaphore>,
 ) -> Vec<Heard> {
-    decision_hooks::ask(hooks, id, body, settings, clock)
+    decision_hooks::ask(hooks, id, body, settings, clock, questions)
         .await
         .into_iter()
         .map(|answer| {
@@ -388,10 +391,6 @@ async fn changed_since(
     Ok(changed.pop_first())
 }
 
-/// How many questions are out at a time. More would run a server out of connections, and
-/// a hook with them, and a question that can't be sent looks like a hook that is down.
-const AT_ONCE: usize = 16;
-
 /// A change that has been decided, with its event and what each hook said.
 type Decided = (Proposed, &'static str, Vec<Heard>);
 
@@ -433,8 +432,8 @@ impl Deciders<'_> {
         let (host, plugin_hooks) = (self.api.plugins.clone(), self.plugins.clone());
         Ok(async move {
             let (mut heard, of_plugins) = tokio::join!(
-                registered_answers(hooks, id, body.clone(), settings, clock),
-                plugin_answers(host, plugin_hooks, body),
+                registered_answers(hooks, id, body.clone(), settings, clock, host.questions()),
+                plugin_answers(host.clone(), plugin_hooks, body),
             );
             heard.extend(of_plugins);
             (proposed, event_type, heard)
@@ -454,7 +453,7 @@ impl Deciders<'_> {
     ) -> Result<Vec<Decided>, Error> {
         let changes = proposed.len();
         let hooks = self.registered.len() + self.plugins.len();
-        let at_once = (AT_ONCE / hooks).max(1);
+        let at_once = (decision_hooks::AT_ONCE / hooks).max(1);
         let mut decided = Vec::new();
         let mut denied = false;
         let asking = async {
@@ -552,6 +551,7 @@ impl Api {
         let mut sentences: Vec<(Option<usize>, String)> = Vec::new();
         let mut denied = Vec::new();
         let mut unanswered = Vec::new();
+        let mut unasked = None;
         for (proposed, event_type, answers) in decided {
             let mut refusals = Vec::new();
             let mut silent = Vec::new();
@@ -574,6 +574,10 @@ impl Api {
                     }
                     Verdict::Unanswered(why, Rule::Allow) => {
                         silent.push(entry(why));
+                        continue;
+                    }
+                    Verdict::Unasked(why) => {
+                        unasked.get_or_insert_with(|| format!("{who} could not be asked ({why})"));
                         continue;
                     }
                 };
@@ -615,6 +619,11 @@ impl Api {
                 Some(line) => Error::Line(StatusCode::FORBIDDEN, Refusal::new(line, message)),
                 None => Error::Forbidden(message),
             });
+        }
+        if let Some(unasked) = unasked {
+            return Err(Error::Unable(format!(
+                "{unasked}; nothing was changed: try again"
+            )));
         }
         let caller = self.current(&mut transaction, caller).await?;
         needs.access(&mut transaction, &caller).await?;

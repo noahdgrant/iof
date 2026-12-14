@@ -567,6 +567,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -645,6 +655,16 @@
           },
           "409": {
             "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -747,6 +767,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "description": "A percentage takes in the devices a hash of the device ID and the flag's name picks, so raising it keeps every device already in. It needs the permission and limits that on there needs."
@@ -835,6 +865,16 @@
           },
           "409": {
             "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -1196,6 +1236,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1399,6 +1449,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1505,6 +1565,16 @@
           },
           "413": {
             "description": "The file is larger than the server's max_body_bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -2236,6 +2306,16 @@
           },
           "409": {
             "description": "A flag or setting changed while the project's decision hooks were deciding; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -7031,7 +7111,7 @@
           },
           "digest": {
             "type": "string",
-            "description": "Names what the changes do and replace, whatever the file's lines and order. importProject takes it as expected"
+            "description": "Names all this tells and what the changes do to devices, whatever the file's lines and order. importProject takes it as expected"
           }
         }
       },

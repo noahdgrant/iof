@@ -14,11 +14,11 @@ A project's state is one versioned JSON file, whose schema is in the OpenAPI doc
 
 An import undoes nothing: it removes no setting and lifts no kill. Limits, a group's device list and its conditions are each replaced whole, and settings and field values are merged.
 
-The dry run answers a digest of what its changes do, and an import may be held to it: it is refused when it would do anything else.
+The dry run answers a digest of what it tells and what its changes do, and an import may be held to it: it is refused when it would do anything else. The import always compares the file again in the transaction that writes, and writes only what the hooks were asked about.
 
 A file that says what a group holds, a value of a device or a device's setting needs `devices.read` beside the permission to change it, whether or not it changes anything.
 
-The decision hooks are asked about a file's changes a few at a time, and a file they can't all decide in one request is refused. A change that was never asked about is never taken for one without an answer.
+The decision hooks are asked about a file's changes a few at a time, and a file they can't all decide in one request is refused. A change that was never asked about is never taken for one without an answer, and neither is one the server had no socket to ask about. The server has a fixed number of questions out at a time, over all requests.
 
 A device's custom field values may be set by an import before the device has checked in, so they no longer reference its row.
 

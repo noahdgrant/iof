@@ -246,6 +246,8 @@ enum Error {
     Conflict(String),
     /// It can't be done in the time the server gives a request.
     OutOfTime(String),
+    /// The server is short of what it needs for it now.
+    Unable(String),
     /// A file is refused for what is on this line of it.
     Line(StatusCode, Refusal),
     Internal(String),
@@ -264,6 +266,7 @@ impl IntoResponse for Error {
             Error::NotFound(message) => (StatusCode::NOT_FOUND, message),
             Error::Conflict(message) => (StatusCode::CONFLICT, message),
             Error::OutOfTime(message) => (StatusCode::REQUEST_TIMEOUT, message),
+            Error::Unable(message) => (StatusCode::SERVICE_UNAVAILABLE, message),
             Error::Internal(message) => {
                 // The detail goes to the server's log, not to the caller.
                 eprintln!("iof-server: {message}");

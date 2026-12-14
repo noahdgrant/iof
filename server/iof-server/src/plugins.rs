@@ -1456,6 +1456,15 @@ struct Inner {
     /// One for each plugin, held while its `start`, events, timers and actions run, so
     /// that none of them reads what another is writing.
     turns: Mutex<HashMap<i64, Arc<tokio::sync::Mutex<()>>>>,
+    /// A permit for each question to a decision hook the server has out.
+    questions: Arc<tokio::sync::Semaphore>,
+}
+
+/// Why a plugin's component could not be made ready to run.
+enum NotReady {
+    /// The database did not give it, which says nothing of the plugin.
+    Unread(String),
+    Broken(String),
 }
 
 async fn compile(component: Vec<u8>) -> Result<(sandbox::Compiled, Vec<u8>), String> {
@@ -1473,6 +1482,7 @@ impl Plugins {
             options,
             compiled: Mutex::default(),
             turns: Mutex::default(),
+            questions: Arc::new(tokio::sync::Semaphore::new(decision_hooks::AT_ONCE)),
         }))
     }
 
@@ -1485,6 +1495,11 @@ impl Plugins {
         self.0
             .snapshots
             .get_or_init(|| Snapshots::of(self.pool().connect_options().as_ref().clone()))
+    }
+
+    /// A permit for each question to a decision hook the server may have out.
+    pub(crate) fn questions(&self) -> Arc<tokio::sync::Semaphore> {
+        self.0.questions.clone()
     }
 
     pub(crate) fn clock(&self) -> &Clock {
@@ -2151,7 +2166,7 @@ impl Plugins {
     }
 
     /// The plugin's compiled component, compiling it the first time.
-    async fn ready(&self, row: &Row) -> Result<sandbox::Compiled, String> {
+    async fn ready(&self, row: &Row) -> Result<sandbox::Compiled, NotReady> {
         if let Some(compiled) = self.compiled().get(&row.sha256) {
             return Ok(compiled.clone());
         }
@@ -2159,8 +2174,8 @@ impl Plugins {
             .bind(row.id)
             .fetch_one(self.pool())
             .await
-            .map_err(|error| format!("cannot read it: {error}"))?;
-        let (compiled, _) = compile(component).await?;
+            .map_err(|error| NotReady::Unread(format!("cannot read it: {error}")))?;
+        let (compiled, _) = compile(component).await.map_err(NotReady::Broken)?;
         self.compiled().insert(row.sha256.clone(), compiled.clone());
         Ok(compiled)
     }
@@ -2179,7 +2194,9 @@ impl Plugins {
             deciding,
             memory_bytes: limits.memory_bytes,
         });
-        let compiled = self.ready(row).await?;
+        let compiled = self.ready(row).await.map_err(|error| match error {
+            NotReady::Unread(why) | NotReady::Broken(why) => why,
+        })?;
         let (result, used) = sandbox::call(compiled, sandbox_limits(limits), context, export).await;
         self.keep_usage(row, used).await;
         result
@@ -2488,8 +2505,11 @@ impl Plugins {
     }
 
     /// What the plugin of `hook` says of the change `question` describes. A plugin that has
-    /// failed, or fails now, gives no answer, so its rule applies (IOF-206).
+    /// failed, or fails now, gives no answer, so its rule applies (IOF-206). One the
+    /// database does not give was never asked.
     pub(crate) async fn decide(&self, hook: Hook, question: String) -> Verdict {
+        // It is never closed.
+        let _turn = self.questions().acquire_owned().await;
         let unanswered = |why: String| Verdict::Unanswered(why, hook.on_no_answer);
         let row = match self.pool().acquire().await {
             Ok(mut connection) => by_id(&mut connection, hook.id).await,
@@ -2499,10 +2519,13 @@ impl Plugins {
             Ok(Some(row)) if row.enabled => row,
             // Turned off or removed since the hooks were listed, so it is a hook no more.
             Ok(_) => return Verdict::Allowed,
-            Err(error) => return unanswered(format!("cannot read the plugin: {error}")),
+            Err(error) => return Verdict::Unasked(format!("cannot read the plugin: {error}")),
         };
         if let Some(why) = &row.failure {
             return unanswered(format!("the plugin has failed: {why}"));
+        }
+        if let Err(NotReady::Unread(why)) = self.ready(&row).await {
+            return Verdict::Unasked(why);
         }
         match self.call(&row, sandbox::Export::Decide(question)).await {
             Ok(sandbox::Output::Decided(sandbox::Decision::Allow)) => Verdict::Allowed,
@@ -2528,6 +2551,24 @@ fn sandbox_limits(limits: Limits) -> sandbox::Limits {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A database that does not give the plugin says nothing of it, so its rule is not used.
+    #[tokio::test]
+    async fn a_hook_plugin_that_cannot_be_read_was_not_asked() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("iof.db");
+        crate::database::migrate(path.as_path()).await.unwrap();
+        let pool = crate::database::pool(path.as_path()).await.unwrap();
+        pool.close().await;
+        let plugins = Plugins::new(pool, Arc::new(|| 0), Options::default());
+        let hook = Hook {
+            id: 1,
+            name: "gate".to_owned(),
+            on_no_answer: Rule::Allow,
+        };
+        let verdict = plugins.decide(hook, "{}".to_owned()).await;
+        assert!(matches!(verdict, Verdict::Unasked(_)), "{verdict:?}");
+    }
 
     #[test]
     fn a_granted_host_is_a_name_or_a_name_and_a_port() {

@@ -93,6 +93,11 @@ pub(super) struct FieldValue {
 }
 
 impl File {
+    fn defines(&self, on: Target, name: &str) -> bool {
+        let mut fields = self.fields.iter().map(|field| &field.value);
+        fields.any(|field| field.on == on && field.name == name)
+    }
+
     /// Whether the file may define the field, in a part that is refused.
     pub(super) fn breaks_field(&self, on: Target, name: &str) -> bool {
         self.broken.fields.iter().any(|(of, named)| {
@@ -155,7 +160,15 @@ impl File {
             Some(fields) => {
                 for at in fields {
                     match reader.field(at) {
-                        Ok(field) => file.fields.push(field),
+                        Ok(field) => {
+                            let NewField { on, name, .. } = &field.value;
+                            if file.defines(*on, name) {
+                                // Which of the two is meant is not known.
+                                let name = Some(name.clone());
+                                file.broken.fields.push((Some(*on), name));
+                            }
+                            file.fields.push(field);
+                        }
                         Err(broken) => file.broken.fields.push(broken),
                     }
                 }

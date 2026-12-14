@@ -70,7 +70,7 @@ This changes nothing. It prints how much of the file is new, changed or already 
     {"line": 22, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
   ],
   "warnings": [],
-  "digest": "5b5df33d368c64f7221387f8a6c2424e38fd7758d4c929d49af177efc77a4ba3"
+  "digest": "cb6f939e57e72a9034b0a1b37e88eded26f2f8bdfc080a0885b2c4d31248f54d"
 }
 ```
 
@@ -161,7 +161,7 @@ Don't split a group's `devices` list: each file replaces the whole list, so only
 
 ## Over the API
 
-`POST /v1/import` and `POST /v1/import/preview` take the file as the request body, and `GET /v1/export` answers with one. The dry run's `digest` names what it would change. Give it to the import, as `POST /v1/import?expected=<digest>`, to do exactly that: if the project or the file has changed so that the import would do something else, it is refused with 409 and changes nothing. A refusal names the line as `line` beside `error`:
+`POST /v1/import` and `POST /v1/import/preview` take the file as the request body, and `GET /v1/export` answers with one. The dry run's `digest` names what it would change. Give it to the import, as `POST /v1/import?expected=<digest>`, to do exactly that: if the project or the file has changed so that the import would do something else, or the same change would now turn a flag on or off for other devices, it is refused with 409 and changes nothing. A refusal names the line as `line` beside `error`:
 
 ```json
 {"error": "line 23: no group is named \"olso\", in the project or in the file", "line": 23}

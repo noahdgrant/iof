@@ -54,10 +54,10 @@ Devices are never created: they appear by checking in (IOF-12). A file may hold 
 ### An import
 
 1. **Read.** The whole file is read and each part keeps its line. Every error is collected, not only the first met. A definition that is refused is kept by name, as far as it could be read, so the lines that use it are not blamed for it.
-2. **Compare.** The project is read at once and the database let go, so nobody waits while a large file is compared. The comparison gives the changes in the order they are made: field definitions, groups, flags, then device values, and a flag's state after its other changes, since a retired flag takes none. What does not fit the project, such as a group nobody made or a change to a retired flag, joins the errors.
+2. **Compare.** The project is [read beside check-ins](server.md#reads-beside-check-ins), so nobody waits while a large file is compared. The comparison gives the changes in the order they are made: field definitions, groups, flags, then device values, and a flag's state after its other changes, since a retired flag takes none. What does not fit the project, such as a group nobody made or a change to a retired flag, joins the errors.
 3. **Refuse or go on.** The error with the lowest line is the answer, 400. With none, the first change by line that the caller may not make is refused with 403. An import given the `digest` of a [dry run](#the-dry-run) is refused with 409 when it would do anything else.
 4. **Ask.** The changes that can turn a flag on go to the decision hooks, each as its own question, as the [decision hooks design](decision-hooks.md) has it. A denial refuses the file and names the line of the change. A flag the file retires is off afterwards, so nothing of it is asked. A few questions are out at a time, in the order of the lines, and the first denial ends the asking. The hooks have what the request timeout leaves after twice what reading and comparing took, which is kept for comparing again and writing. If some change is undecided by then the import is refused with 408, whatever the hooks' rules: a question never sent is not one without an answer.
-5. **Write.** The project was free until now, so if its change log has a new entry the file is compared again, and the import is refused with 409 when the changes are no longer the same. Then each change is made as its own route makes it, but that a group's devices, the settings and the devices' values are each written in one statement, not one for each row. Webhooks and plugins are told of each change to a flag, since whoever listens for a kill must hear of it however it was made.
+5. **Write.** The project was free until now, so in the transaction that writes, the file is compared again with what the project then holds, always: a check-in can change what a setting does, or that a device declares a flag, and no log entry tells of it. The import is refused with 409 when this comparison's digest is not the first one's. So what is written is what the hooks were asked about and the person saw. Then each change is made as its own route makes it, but that a group's devices, the settings and the devices' values are each written in one statement, not one for each row. Webhooks and plugins are told of each change to a flag, since whoever listens for a kill must hear of it however it was made.
 6. **Log.** One entry, `import`, holds every change as its own entry's detail would, with what it replaced, and the names of the `flags` it changed. The log filtered by a flag finds the entry and shows that flag's changes only. An import that changes nothing is not logged.
 
 The line is in the sentence and beside it: `{"error": "line 12: ...", "line": 12}`.
@@ -66,7 +66,7 @@ The line is in the sentence and beside it: `{"error": "line 12: ...", "line": 12
 
 `POST /v1/import/preview` does the first three steps and answers what the import would: `summary`, how many fields, groups, flags and devices of the file are created, changed and unchanged; `changes`, each with its `line`, its `action` as the change log names it, and what it sets and replaces; and `warnings`. It is a route of its own, and not a parameter, so that a client can know it only reads: `iof` makes it again after a failure, and an MCP client need not ask before it. No hook is asked, as for the [preview of a change to a flag](server.md#operator-api), so a file it accepts may still be denied.
 
-Its `digest` is a hash of what the changes do and replace. The import takes it as `expected`, so that what a person confirmed is what is done, or nothing: the project and the file can both change between the two. The file's lines and order are not in it, nor how many devices declare a flag that is retired, which moves with every check-in; whether any does is. It is optional, since a script that imports a file from version control has nobody to confirm it.
+Its `digest` is a hash of everything the answer tells: the changes with what they replace, the counts and the warnings, such as that a flag stays killed. It also has, for each setting, what its devices have now from the settings beneath it: without that, a setting that changed nothing in the dry run could come to turn a flag on. The import takes it as `expected`, so that what a person confirmed is what is done, or nothing: the project and the file can both change between the two. The file's lines and order are not in it, nor how many devices declare a flag that is retired, which moves with every check-in; whether any does is. It is optional, since a script that imports a file from version control has nobody to confirm it.
 
 Warnings refuse nothing. Retiring a flag that devices declare is one, with how many devices by firmware version, and takes no `force`: the dry run is where the operator learns of it.
 
@@ -86,7 +86,7 @@ The export is the state in the order it reads best, names sorted, indented with 
 
 The operator sets what limits a file: `max_body_bytes` its size, and `request_timeout_seconds` the time to send it, compare it, ask the hooks and write it. A file that takes longer changes nothing. The file is held in memory.
 
-Reading the project and writing the changes each hold the database, so check-ins and every other request wait for them, as for any transaction. Comparing and asking hold nothing. A first import of two field values for each of 100,000 devices held it for one second on SQLite and seven on PostgreSQL, where checking foreign keys and writing indexes are most of it, on a development machine. The [guide](../docs/import.md#a-large-fleet) says how to split a fleet over several files, each an import.
+The last comparison and the writing hold the database, so check-ins and every other change wait for them, as for any transaction. The first comparison and the hooks hold nothing. A first import of two field values for each of 100,000 devices held it for two seconds on SQLite and eleven on PostgreSQL, where checking foreign keys and writing indexes are most of it, on a development machine. The [guide](../docs/import.md#a-large-fleet) says how to split a fleet over several files, each an import.
 
 ### Storage
 
@@ -99,6 +99,7 @@ A device's values no longer reference its row: a migration drops that, and remov
 - **`iof` makes the calls one by one,** with no route. It can't be one transaction or one log entry, and the web UI and MCP would each need it again.
 - **Make the project equal to the file,** removing the rest. IOF-276 rules it out, and a file that lists half the fleet would turn flags off for the other half.
 - **A `dry_run` parameter on the import.** The caller that forgets it changes a fleet, and the API document could not mark the read as one.
+- **Compare again only when the change log has a new entry.** It holds the database for less. It lost because check-ins are not logged, and one can change what a setting turns on.
 - **A lock on the project from the dry run to the import.** It would need no digest, but a person who leaves the dialog open would hold up everyone.
 - **All of a file's questions to the hooks at once.** The wait is the shortest, but a large file runs the server out of connections, and a question that could not be sent looks like a hook that gave no answer. With the rule `allow` that let changes through that no hook had seen.
 - **One log entry for each change.** An import of a fleet would bury every other entry.
@@ -109,6 +110,7 @@ A device's values no longer reference its row: a migration drops that, and remov
 |---|---|---|
 | The server stops during an import | Nothing is changed | One transaction |
 | The connection breaks before the answer | The caller does not know whether it was applied | Importing the same file again changes nothing the second time |
+| The server has no socket left to ask a hook with | Nothing is changed | 503, whatever the hook's rule |
 | A file makes more changes than the hooks can decide in one request | Nothing is changed | 408 says how many were decided; split the file or raise the timeout |
 | A file is imported into the wrong project | Flags and groups are made there | The dry run; the log entry holds what each change replaced |
 | A device's ID is mistyped | Its values and settings wait for a device that never comes | Remove it by its ID, as for a setting (IOF-95) |

@@ -671,6 +671,23 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
         let text = file(&[uses[0], uses[1], definitions]);
         install.refuses(&text, 4, reason).await;
     }
+    // Nor one that is wrong only beside the project's, or beside the file's own.
+    let modem = r#"{"on": "device", "name": "modem"}"#;
+    let twice = file(&[
+        uses[1],
+        &format!(
+            "\"fields\": [{modem},\n{{\"on\": \"device\", \"name\": \"modem\", \"version\": true}}]"
+        ),
+    ]);
+    let reason = "the device field \"modem\" is in the file twice";
+    install.refuses(&twice, 4, reason).await;
+    let defined = r#""fields": [{"on": "device", "name": "modem", "version": true}]"#;
+    install.import(&file(&[defined])).await;
+    let reason = "the device field \"modem\" is defined already, and its version and reported \
+                  marks never change";
+    let other = file(&[uses[1], &format!("\"fields\": [{modem}]")]);
+    install.refuses(&other, 3, reason).await;
+
     let flag = r#""flags": [{"name": "f", "settings": {"groups": {"bench": "on"}}}]"#;
     for (groups, reason) in [
         (
@@ -1039,6 +1056,20 @@ async fn a_few_questions_of_a_large_file_are_asked_at_a_time() {
     assert_eq!(logged, ["create_decision_hook", "import"]);
 }
 
+/// The questions of every request together are few, or several files at once would still
+/// run the server out of connections.
+#[tokio::test]
+async fn files_imported_at_once_share_the_questions_the_server_has_out() {
+    let install = Install::new().await;
+    let busy = Busy::hook(&install, true, Duration::from_millis(5), "deny").await;
+    let [f, g, h] = ["f", "g", "h"].map(|flag| {
+        fleet_settings(200).replace("\"name\": \"f\"", &format!("\"name\": \"{flag}\""))
+    });
+    tokio::join!(install.import(&f), install.import(&g), install.import(&h));
+    assert_eq!(busy.asked.load(Ordering::SeqCst), 600);
+    assert!(busy.most.load(Ordering::SeqCst) <= 16, "{:?}", busy.most);
+}
+
 /// A hook that denies is heard whatever its rule for no answer, and the first denial ends
 /// the asking.
 #[tokio::test]
@@ -1127,6 +1158,145 @@ async fn a_project_that_changes_while_the_hooks_decide_refuses_another_import() 
             assert_eq!(state["groups"][1]["devices"], json!(["sensor-1"]));
             assert_eq!(state["flags"][0]["settings"]["all_devices"], "25%");
         }
+    }
+}
+
+impl Install {
+    /// Imports `text` while a hook decides, and makes `change` meanwhile.
+    async fn import_while<T>(
+        &self,
+        busy: &Busy,
+        path: &str,
+        text: &str,
+        change: impl Future<Output = T>,
+    ) -> (StatusCode, Value) {
+        let asked = busy.asked.load(Ordering::SeqCst);
+        let meanwhile = async {
+            while busy.asked.load(Ordering::SeqCst) == asked {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            change.await;
+        };
+        tokio::join!(self.post(&self.root, path, text), meanwhile).0
+    }
+}
+
+/// Whether a change needs a hook depends on what is beneath it, which can change while the
+/// hooks decide on another: by a person's change, or by a check-in no log entry tells of.
+#[tokio::test]
+async fn a_change_that_comes_to_turn_a_flag_on_while_others_are_decided_is_not_made() {
+    let install = Install::new().await;
+    install.check_in("d", "1.0.0", &["b"]).await;
+    let setup = file(&[
+        r#""groups": [{"name": "bench", "devices": ["x"]},
+            {"name": "old", "conditions": ["firmware.version<2.0.0"]}]"#,
+        r#""flags": [{"name": "a"}, {"name": "b", "settings": {"all_devices": "on"}},
+            {"name": "c", "settings": {"groups": {"old": "on"}}}]"#,
+    ]);
+    install.import(&setup).await;
+    let busy = Busy::hook(&install, true, Duration::from_millis(300), "deny").await;
+    let asked = r#"{"name": "a", "settings": {"all_devices": "on"}}"#;
+
+    let text = file(&[&format!(
+        "\"flags\": [{asked}, {{\"name\": \"b\", \"settings\": {{\"groups\": {{\"bench\": \"on\"}}}}}}]"
+    )]);
+    let off = install.ok(
+        Method::PUT,
+        "/v1/flags/b/settings/all",
+        json!({"value": "off"}),
+    );
+    let (status, answer) = install.import_while(&busy, "/v1/import", &text, off).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+
+    let text = file(&[&format!(
+        "\"flags\": [{asked}, {{\"name\": \"c\", \"settings\": {{\"devices\": {{\"d\": \"on\"}}}}}}]"
+    )]);
+    let updated = sqlx::query("UPDATE devices SET firmware_version = '2.0.0' WHERE id = 'd'")
+        .execute(&install.pool);
+    let (status, answer) = install
+        .import_while(&busy, "/v1/import", &text, updated)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+
+    let state = install.state().await;
+    assert_eq!(state["flags"][0].get("settings"), None);
+    assert_eq!(state["flags"][1]["settings"], json!({"all_devices": "off"}));
+    assert_eq!(
+        state["flags"][2]["settings"],
+        json!({"groups": {"old": "on"}})
+    );
+}
+
+/// A device that comes to declare a flag while the hooks decide is one it is closed on.
+#[tokio::test]
+async fn a_retirement_is_not_made_on_what_devices_declared_before() {
+    let install = Install::new().await;
+    install
+        .import(&file(&[r#""flags": [{"name": "a"}, {"name": "b"}]"#]))
+        .await;
+    let busy = Busy::hook(&install, true, Duration::from_millis(300), "deny").await;
+    let text = file(&[
+        r#""flags": [{"name": "a", "settings": {"all_devices": "on"}},
+        {"name": "b", "state": "retired"}]"#,
+    ]);
+    let path = held(&install.preview(&text).await);
+
+    let declares = install.check_in("d1", "1.0.0", &["b"]);
+    let (status, answer) = install.import_while(&busy, &path, &text, declares).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+
+    // One more makes no difference, and the log has it.
+    let path = held(&install.preview(&text).await);
+    let declares = install.check_in("d2", "1.0.0", &["b"]);
+    let (status, answer) = install.import_while(&busy, &path, &text, declares).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let log = install.log("").await;
+    let changes = log.last().unwrap().1["changes"].as_array().unwrap().clone();
+    let closed = changes.iter().find(|one| one["flag"] == "b").unwrap();
+    assert_eq!(
+        (&closed["forced"], &closed["devices"]),
+        (&json!(true), &json!(2))
+    );
+}
+
+/// The import held to the dry run `preview`.
+fn held(preview: &Value) -> String {
+    format!(
+        "/v1/import?expected={}",
+        preview["digest"].as_str().unwrap()
+    )
+}
+
+/// What a dry run tells and what its changes do can change though the changes don't.
+#[tokio::test]
+async fn an_import_is_not_made_when_its_changes_come_to_do_something_else() {
+    let install = Install::new().await;
+    let setup = file(&[
+        r#""groups": [{"name": "bench", "devices": ["x"]}]"#,
+        r#""flags": [{"name": "a", "killed": true}, {"name": "b", "settings": {"all_devices": "50%"}}]"#,
+    ]);
+    install.import(&setup).await;
+    for (part, method, path, body) in [
+        (
+            r#""flags": [{"name": "a", "settings": {"all_devices": "on"}}]"#,
+            Method::DELETE,
+            "/v1/flags/a/kill",
+            Value::Null,
+        ),
+        (
+            r#""flags": [{"name": "b", "settings": {"groups": {"bench": "60%"}}}]"#,
+            Method::PUT,
+            "/v1/flags/b/settings/all",
+            json!({"value": "10%"}),
+        ),
+    ] {
+        let text = file(&[part]);
+        let path_held = held(&install.preview(&text).await);
+        install.ok(method, path, body).await;
+        let before = install.everything().await;
+        let (status, answer) = install.post(&install.root, &path_held, &text).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{part}: {answer}");
+        assert_eq!(install.everything().await, before);
     }
 }
 
