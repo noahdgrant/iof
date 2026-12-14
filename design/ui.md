@@ -156,10 +156,10 @@ A file is chosen or dropped, read once, and sent to the [dry run](import.md#the-
 
 - **What the changes mean, and not their list.** They are grouped, what takes most away first: flags that turn off on some or all devices, flags that turn on for more, flags whose devices change in a way the dry run can't tell, flags that stay disabled, new flags, other changes to flags, groups, field values and fields. Each group has its count, and the counts are together at the top.
 - **What a flag ends as decides its group.** A setting of a flag that is disabled or closed as dropped after the import turns nothing on, and is shown as unused.
-- **A fleet is counted.** A flag's setting for many devices is one line with a few of their IDs, and field values are counted by value. A group lists its first few, and more on request. Each has its line in the file.
+- **A fleet is counted.** A flag's setting for many devices is one line with a few of their IDs, and field values are counted by value. A group lists its first few, and a line its first few names, with the rest on request: the devices that leave a group are not in the file. Each has its line in the file.
 - **The server's warnings are said where they matter:** the devices that still declare a flag about to be dropped, by firmware version, and the flags that stay disabled because an import never enables one.
 
-Confirming sends the same bytes with the dry run's `digest`. On 409 nothing was imported, and the dialog shows a new dry run in place of the old and says why, also where the changes read the same and only what devices have before them is different. It does the same when no answer came back, so the person sees whether anything is left to import. A refused file is shown with the lines around the one at fault, and can be corrected and chosen again.
+Confirming sends the same bytes with the dry run's `digest`. On 409 nothing was imported, and the dialog shows a new dry run in place of the old and says why, also where the changes read the same and only what devices have before them is different. It does the same when no answer of the server came back, a proxy's 504 included, so the person sees whether anything is left to import. Where that dry run fails too, the dialog goes on saying that the import may have been made, and offers to compare again. It can't be closed while an import runs, so the outcome is always seen. A refused file is shown with the lines around the one at fault, and can be corrected and chosen again.
 
 ### A flag's page
 

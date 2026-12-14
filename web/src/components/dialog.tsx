@@ -15,9 +15,9 @@ export interface Context {
 }
 
 /** A dialog, open for as long as it is rendered. The focus starts on the first element in it
- * with `data-start`. */
-export function Dialog(props: { title: string; project?: string; onClose: () => void; className?: string; children: ReactNode }) {
-  const { title, project, onClose, className, children } = props;
+ * with `data-start`. While it is `held`, Escape does not close it. */
+export function Dialog(props: { held?: boolean; title: string; project?: string; onClose: () => void; className?: string; children: ReactNode }) {
+  const { held = false, title, project, onClose, className, children } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const before = document.activeElement;
@@ -40,6 +40,9 @@ export function Dialog(props: { title: string; project?: string; onClose: () => 
       ref={dialog}
       aria-label={title}
       onClose={onClose}
+      // A browser lets a page refuse `cancel` once only, so the key is refused too.
+      onKeyDown={(event) => held && event.key === "Escape" && event.preventDefault()}
+      onCancel={(event) => held && event.preventDefault()}
       className={cn("m-auto w-[min(460px,90%)] rounded-[10px] bg-surface p-[22px] text-ink shadow-2xl", className)}
     >
       <h2 className="mb-2 text-[17px] font-semibold break-words">{title}</h2>

@@ -11,12 +11,21 @@ export type Imported = components["schemas"]["Imported"];
 type Change = components["schemas"]["ImportChange"];
 type Warning = components["schemas"]["ImportWarning"];
 
+/** A line about many things: the words before their names, every name, and the words after. */
+export interface Named {
+  before: string;
+  names: string[];
+  after: string;
+}
+
+export type Say = string | Named;
+
 /** One flag, group or field, and what happens to it. */
 export interface Row {
   name: string;
   /** The first line of the file that asks for it. */
   line: number;
-  says: string[];
+  says: Say[];
   /** For a flag turned off on devices that still declare it, those devices. */
   versions?: Warning["versions"];
 }
@@ -35,12 +44,14 @@ export interface Section {
 
 const word = (number: number, one: string, many: string) => (number === 1 ? one : many);
 
-/** How many names or values stand for all of them. */
-const MOST = 3;
+/** How many names or values are said at first, for all of them. */
+export const MOST = 3;
 
-function few(names: string[]): string {
-  const more = names.length - MOST;
-  return more > 0 ? `${names.slice(0, MOST).join(", ")} and ${count(more)} more` : names.join(", ");
+/** A line as it is first shown. */
+export function inWords(say: Say): string {
+  if (typeof say === "string") return say;
+  const more = say.names.length - MOST;
+  return `${say.before}${say.names.slice(0, MOST).join(", ")}${more > 0 ? ` and ${count(more)} more` : ""}${say.after}`;
 }
 
 /** The share of devices a setting turns the flag on for, in percent. */
@@ -53,7 +64,7 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 /** Rows by name, each with what is said of it, in the order they are first named. */
 class Rows {
   readonly #rows = new Map<string, Row>();
-  say(name: string, line: number, ...says: string[]): Row {
+  say(name: string, line: number, ...says: Say[]): Row {
     const row = this.#rows.get(name) ?? { name, line, says: [] };
     row.line = Math.min(row.line, line);
     row.says.push(...says);
@@ -94,14 +105,13 @@ function moved(scope: Change["scope"], from: string, to: string, created: boolea
 }
 
 /** A setting given to one target, or the same one to several. */
-function settingWords(scope: Change["scope"], names: string[], { value, was }: Move): string {
-  const targets =
-    scope === "all"
-      ? "all devices"
-      : names.length === 1
-        ? `${scope} ${names[0]}`
-        : `${count(names.length)} ${scope}s: ${few(names)}`;
-  return `${value} ${value === "on" || value === "off" ? "for" : "of"} ${targets}${was === undefined ? "" : `, was ${was}`}`;
+function settingWords(scope: Change["scope"], names: string[], { way, value, was }: Move, off: string | undefined): Say {
+  const start = `${value} ${value === "on" || value === "off" ? "for" : "of"} `;
+  const before = off ? off + start : capital(start);
+  const after = (was === undefined ? "" : `, was ${was}`) + (way === "shifts" ? ", in place of the setting for all devices" : "");
+  if (scope === "all") return `${before}all devices${after}`;
+  if (names.length === 1) return `${before}${scope} ${names[0]}${after}`;
+  return { before: `${before}${count(names.length)} ${scope}s: `, names, after };
 }
 
 const limitsWords = ({ firmware = [], hardware = [] }: Limits) =>
@@ -193,11 +203,11 @@ function flagSections(changes: Change[], warnings: Warning[], disabled: Set<stri
     }
   }
   for (const { flag, line, scope, names, move } of alike.values()) {
-    const says = settingWords(scope, names, move) + (move.way === "shifts" ? ", in place of the setting for all devices" : "");
     const isNew = created.has(flag);
     const off = unused(flag);
-    if (off) (isNew ? rows.created : rows.others).say(flag, line, off + says);
-    else rows[isNew && move.way !== "on" ? "created" : move.way].say(flag, line, capital(says));
+    const says = settingWords(scope, names, move, off);
+    if (off) (isNew ? rows.created : rows.others).say(flag, line, says);
+    else rows[isNew && move.way !== "on" ? "created" : move.way].say(flag, line, says);
   }
   for (const flag of stays) rows.stays.say(flag, warnings.find((warning) => warning.flag === flag)!.line);
   for (const { name, says } of rows.created.list()) {
@@ -231,8 +241,9 @@ function groupSection(changes: Change[]): Section {
       created.add(group!);
       rows.say(group!, line, "New");
     } else if (action === "set_group_devices") {
-      if (added.length > 0) rows.say(group!, line, `Adds ${count(added.length)} ${devicesWord(added.length)}: ${few(added)}`);
-      if (removed.length > 0) rows.say(group!, line, `Removes ${count(removed.length)} ${devicesWord(removed.length)}: ${few(removed)}`);
+      for (const [verb, names] of [["Adds", added], ["Removes", removed]] as const) {
+        if (names.length > 0) rows.say(group!, line, { before: `${verb} ${count(names.length)} ${devicesWord(names.length)}: `, names, after: "" });
+      }
     } else if (action === "set_group_match") {
       const was = change.from ? `, was ${groupWords(change.from as unknown as Change)}` : "";
       rows.say(group!, line, capital(groupWords(change) + was));
@@ -282,7 +293,8 @@ function valueSection(changes: Change[]): Section {
     number: given.length,
     title: word(given.length, "device gets field values", "devices get field values"),
     brief: on(given.length),
-    note: "A group whose conditions name these fields gains or loses devices with them.",
+    tone: "warn",
+    note: "A group whose conditions name these fields gains or loses devices, and the flags set for that group turn on or off on them.",
     rows,
   };
 }
@@ -308,7 +320,7 @@ export function sections({ changes, warnings }: Pick<Imported, "changes" | "warn
 
 /** Whether the import can turn a flag off somewhere. */
 export const takesAway = (shown: Section[]) =>
-  shown.some(({ kind, tone }) => kind === "off" || kind === "shifts" || (kind === "groups" && tone === "warn"));
+  shown.some(({ kind, tone }) => kind === "off" || kind === "shifts" || kind === "values" || (kind === "groups" && tone === "warn"));
 
 /** What the file names that is as it says already: "2 flags and 4 groups". */
 export function unchanged({ flags, groups, devices, fields }: Imported["summary"]): string {

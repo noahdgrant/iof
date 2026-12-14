@@ -212,11 +212,131 @@ def test_an_answer_that_is_lost_is_followed_by_what_is_still_to_change(app, flee
     app.page.on("request", lambda request: "/v1/import?" in request.url and app.watch.expect_lost(request.url))
     app.dialog().get_by_role("button", name="Import", exact=True).click()
 
-    expect(app.dialog()).to_contain_text("No answer came back, so the import may have been made.")
+    expect(app.dialog()).to_contain_text("No answer came back, so the import may have been made, or still be under way.")
     expect(app.dialog()).to_contain_text("The project is already as the file says")
     expect(app.dialog().get_by_role("button", name="Import", exact=True)).to_have_count(0)
     app.settle()
     assert len(imports(fleet)) == 1
+
+
+def start_an_import_a_proxy_loses(app):
+    """Shows a file whose import will be made, while a proxy before the server stops waiting
+    for it."""
+
+    def give_up(route):
+        app.watch.expect_refusal(route.request.url, 504)
+        route.fetch()
+        route.fulfill(status=504, content_type="text/html", body="<h1>504 Gateway Time-out</h1>")
+
+    app.page.route("**/api/v1/import?*", give_up)
+    start(app, written(groups=[{"name": "south"}]))
+    expect(section(app, "1 group is new")).to_be_visible()
+
+
+def test_a_gateways_error_is_an_answer_that_is_lost(app, fleet):
+    app.sign_in()
+    start_an_import_a_proxy_loses(app)
+    app.dialog().get_by_role("button", name="Import", exact=True).click()
+
+    expect(app.dialog()).to_contain_text("No answer came back, so the import may have been made, or still be under way.")
+    expect(app.dialog()).to_contain_text("The project is already as the file says")
+    expect(app.dialog().get_by_role("alert")).to_have_count(0)
+    app.settle()
+    assert len(imports(fleet)) == 1
+
+
+def test_an_import_made_after_all_is_not_said_to_be_undone(app, fleet):
+    app.sign_in()
+    # The proxy gives up before the server has begun.
+    with app.page.expect_response("**/api/v1/import/preview") as answer:
+        start(app, written(groups=[{"name": "south"}]))
+    url = f"{fleet.url}/api/v1/import?expected={answer.value.json()['digest']}"
+    app.watch.expect_refusal(url, 504)
+    app.page.route(url, lambda route: route.fulfill(status=504, content_type="text/html", body="late"))
+    confirm = app.dialog().get_by_role("button", name="Import", exact=True)
+    confirm.click()
+    expect(app.dialog()).to_contain_text("This is what the file would still change.")
+    expect(section(app, "1 group is new")).to_be_visible()
+
+    # Then the server makes the import.
+    fleet.api("POST", "/v1/import", {"version": 1, "groups": [{"name": "south"}]})
+    app.page.unroute(url)
+    app.watch.expect_refusal(url, 409)
+    confirm.click()
+    expect(app.dialog()).to_contain_text("perhaps by the import that got no answer")
+    expect(app.dialog()).not_to_contain_text("nothing was imported")
+    expect(app.dialog()).to_contain_text("The project is already as the file says")
+
+
+@pytest.mark.parametrize("how", ["no-answer", "refused", "gateway"])
+def test_a_lost_import_is_still_said_when_comparing_again_fails(app, fleet, how):
+    app.sign_in()
+    start_an_import_a_proxy_loses(app)
+    preview = f"{fleet.url}/api/v1/import/preview"
+    if how == "no-answer":
+        app.watch.expect_lost(preview)
+        app.page.route(preview, lambda route: route.abort())
+        says = "No answer came back."
+    elif how == "refused":
+        app.watch.expect_refusal(preview, 403)
+        app.page.route(preview, lambda route: route.fulfill(status=403, json={"error": "your role does not allow this"}))
+        says = "your role does not allow this"
+    else:
+        app.watch.expect_refusal(preview, 502)
+        app.page.route(preview, lambda route: route.fulfill(status=502, content_type="text/html", body="<h1>Bad gateway</h1>"))
+        says = "only a 502 on the way to it"
+    app.dialog().get_by_role("button", name="Import", exact=True).click()
+
+    for _ in range(2):
+        expect(app.dialog()).to_contain_text("No answer to the import came back, so it may have been made")
+        expect(app.dialog().get_by_role("alert")).to_contain_text(says)
+        expect(app.dialog()).not_to_contain_text("can't be imported")
+        expect(app.dialog()).not_to_contain_text("Nothing was changed")
+        app.dialog().get_by_role("button", name="Compare again").click()
+    expect(app.dialog().get_by_role("alert")).to_be_visible()
+    app.check("may-have-been-made")
+
+    app.page.unroute(preview)
+    app.dialog().get_by_role("button", name="Compare again").click()
+    expect(app.dialog()).to_contain_text("The project is already as the file says")
+    app.settle()
+    assert len(imports(fleet)) == 1
+
+
+def test_the_dialog_stays_until_the_import_has_its_outcome(app, fleet):
+    app.sign_in()
+    held = []
+    app.page.route("**/api/v1/import?*", lambda route: held.append(route))
+    start(app, written(groups=[{"name": "south"}]))
+    app.dialog().get_by_role("button", name="Import", exact=True).click()
+    expect(app.button("Importing…")).to_be_focused()
+    expect(app.button("Cancel")).to_be_disabled()
+    expect(app.button("Choose another file")).to_be_disabled()
+    # A browser may let a page refuse the first of these only.
+    for _ in range(3):
+        app.page.keyboard.press("Escape")
+    expect(app.dialog()).to_be_visible()
+
+    held[0].continue_()
+    expect(app.dialog()).to_contain_text("Imported.")
+    app.settle()
+    app.page.keyboard.press("Escape")
+    expect(app.dialog()).to_have_count(0)
+
+
+def test_every_device_that_leaves_a_group_can_be_read(app, seeded):
+    devices = [f"d-{number:02}" for number in range(60)]
+    seeded.api("PUT", "/v1/groups/lab/devices", {"devices": devices})
+    app.sign_in()
+    start(app, written(groups=[{"name": "lab", "devices": []}]))
+    lab = section(app, "1 group is new or holds other devices")
+    expect(lab).to_contain_text("Removes 60 devices: d-00, d-01, d-02 and 57 more")
+    lab.get_by_role("button", name="57 more").press("Enter")
+    expect(lab).to_contain_text("d-52 and 7 more")
+    lab.get_by_role("button", name="7 more").press("Enter")
+    expect(lab).to_contain_text(", ".join(devices))
+    expect(lab.get_by_role("button", name="Show fewer")).to_be_focused()
+    app.check("every-device")
 
 
 def test_a_file_of_a_fleet_is_counted_and_a_few_of_it_listed(app, server):

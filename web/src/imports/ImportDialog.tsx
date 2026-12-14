@@ -29,17 +29,27 @@ type Step =
   | { at: "pick"; failed?: string }
   | { at: "comparing"; name: string }
   | { at: "refused"; file: Chosen; refused: Refused }
-  | { at: "shown"; file: Chosen; preview: Imported; shown: Section[]; notice?: string }
+  /** An import got no answer, and neither can it be said what is still to change. */
+  | { at: "unsure"; file: Chosen; refused: Refused }
+  /** `lost` once an import of the file got no answer. */
+  | { at: "shown"; file: Chosen; preview: Imported; shown: Section[]; notice?: string; lost: boolean }
   | { at: "done"; changes: number };
 
 const CHANGED = "The project changed after this was shown, so nothing was imported. This is what the file would change now.";
 /** The dry run's digest also holds what devices have now from the settings a change replaces. */
 const CHANGED_BENEATH =
   "The project changed after this was shown, so nothing was imported. The changes are the same, but what devices have before them is not. Check them and import again.";
-const LOST = "No answer came back, so the import may have been made. This is what the file would still change.";
+const LOST = "No answer came back, so the import may have been made, or still be under way. This is what the file would still change.";
+/** The import that got no answer can be what changed the project. */
+const CHANGED_AFTER_LOST =
+  "The project changed after this was shown, perhaps by the import that got no answer. This is what the file would still change.";
 
 /** A server may close the connection on a body it won't take before the browser has its answer. */
 const TOO_LARGE = "The server closes the connection on a file larger than its max_body_bytes: split a large file, or raise that.";
+
+/** Whether the answer is not the server's own but that of something before it, such as a proxy
+ * that waited no longer, so that what became of the request is not known. */
+const unanswered = (status: number, error: unknown) => status >= 500 && typeof (error as { error?: unknown } | undefined)?.error !== "string";
 
 /** Why a file was refused. What the server's own limits refuse comes with no words of the API. */
 function why(status: number, error: unknown): Refused {
@@ -133,20 +143,23 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
   const headers = { "X-IoF-CSRF": csrf };
 
   /** `before` is what was shown, where the project was found changed since. */
-  const compare = async (file: Chosen, { notice, before }: { notice?: string; before?: Section[] } = {}) => {
+  const compare = async (file: Chosen, { notice, before, lost = false }: { notice?: string; before?: Section[]; lost?: boolean } = {}) => {
+    const refuse = (refused: Refused) => setStep({ at: lost ? "unsure" : "refused", file, refused });
     setFailed(undefined);
     let answer;
     try {
       answer = await operator(project).POST("/v1/import/preview", { headers, ...sent(file) });
     } catch {
-      const made = notice === LOST ? "The import may have been made." : `Nothing was changed. ${TOO_LARGE}`;
-      return setStep({ at: "refused", file, refused: { message: `No answer came back. ${made}` } });
+      return refuse({ message: lost ? "No answer came back." : `No answer came back. Nothing was changed. ${TOO_LARGE}` });
     }
     const { data, error, response } = answer;
-    if (!data) return setStep({ at: "refused", file, refused: why(response.status, error) });
+    if (!data) {
+      const none = `No answer came back from the server, only a ${response.status} on the way to it.`;
+      return refuse(unanswered(response.status, error) ? { message: lost ? none : `${none} Nothing was changed.` } : why(response.status, error));
+    }
     const shown = sections(data, disabledIn(file.text));
     const same = before !== undefined && JSON.stringify(shown) === JSON.stringify(before);
-    setStep({ at: "shown", file, preview: data, shown, notice: same ? CHANGED_BENEATH : notice });
+    setStep({ at: "shown", file, preview: data, shown, notice: same ? CHANGED_BENEATH : notice, lost });
   };
 
   const pick = async (picked: File) => {
@@ -160,7 +173,13 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
     await compare({ name: picked.name, bytes: new Blob([bytes]), text: new TextDecoder().decode(bytes) });
   };
 
-  const make = async ({ file, preview, shown }: Extract<Step, { at: "shown" }>) => {
+  /** Says what is left to change, since nothing says whether an import was made. */
+  const afterLost = (file: Chosen) => {
+    void queries.invalidateQueries();
+    return compare(file, { notice: LOST, lost: true });
+  };
+
+  const make = async ({ file, preview, shown, lost }: Extract<Step, { at: "shown" }>) => {
     if (making) return;
     setMaking(true);
     setFailed(undefined);
@@ -174,13 +193,14 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
         setStep({ at: "done", changes: data.changes.length });
         void queries.invalidateQueries();
       } else if (response.status === 409) {
-        await compare(file, { notice: CHANGED, before: shown });
+        await compare(file, lost ? { notice: CHANGED_AFTER_LOST, lost } : { notice: CHANGED, before: shown });
+      } else if (unanswered(response.status, error)) {
+        await afterLost(file);
       } else {
         setFailed(why(response.status, error));
       }
     } catch {
-      void queries.invalidateQueries();
-      await compare(file, { notice: LOST });
+      await afterLost(file);
     }
     setMaking(false);
   };
@@ -190,9 +210,9 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
       Choose another file
     </Button>
   );
-  const named = step.at === "comparing" ? step.name : step.at === "refused" || step.at === "shown" ? step.file.name : undefined;
+  const named = step.at === "comparing" ? step.name : "file" in step ? step.file.name : undefined;
   return (
-    <Dialog title={named === undefined ? "Import" : `Import ${named}`} project={project} onClose={onClose} className={step.at === "shown" && step.shown.length > 0 ? "w-[min(680px,94%)]" : "w-[min(520px,90%)]"}>
+    <Dialog held={making} title={named === undefined ? "Import" : `Import ${named}`} project={project} onClose={onClose} className={step.at === "shown" && step.shown.length > 0 ? "w-[min(680px,94%)]" : "w-[min(520px,90%)]"}>
       {step.at === "pick" && (
         <>
           <Picker failed={step.failed} onPick={(file) => void pick(file)} />
@@ -220,6 +240,25 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
           </Foot>
         </>
       )}
+      {step.at === "unsure" && (
+        <>
+          <Said>No answer to the import came back, so it may have been made, or still be under way.</Said>
+          <p className="mt-2">What the file would still change can't be said either:</p>
+          <Failure message={step.refused.message} />
+          <Foot>
+            <Button onClick={onClose}>Close</Button>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setStep({ at: "comparing", name: step.file.name });
+                void compare(step.file, { notice: LOST, lost: true });
+              }}
+            >
+              Compare again
+            </Button>
+          </Foot>
+        </>
+      )}
       {step.at === "shown" && <Shown key={step.preview.digest + (step.notice ?? "")} {...step} />}
       {step.at === "shown" && (
         <>
@@ -231,7 +270,10 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
               <Button onClick={onClose}>Close</Button>
             ) : (
               <>
-                <Button onClick={onClose}>Cancel</Button>
+                {/* Nor can it be left: what comes of the import would go unsaid. */}
+                <Button disabled={making} onClick={onClose}>
+                  Cancel
+                </Button>
                 {/* Not disabled while it imports, which would take the focus from it. */}
                 <Button variant={takesAway(step.shown) ? "danger" : "primary"} aria-busy={making} onClick={() => void make(step)}>
                   {making ? "Importing…" : "Import"}

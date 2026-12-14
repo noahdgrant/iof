@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { disabledIn, sections, takesAway, unchanged, type Imported } from "./changes.ts";
+import { disabledIn, inWords, sections, takesAway, unchanged, type Imported } from "./changes.ts";
 
 /** The sections of a preview, each as its count and title over its rows in words. */
 function said(changes: object[], warnings: object[] = [], file: object = {}) {
   const preview = { changes: changes.map((change, at) => ({ line: at + 2, ...change })), warnings } as unknown as Imported;
   const shown = sections(preview, disabledIn(JSON.stringify({ version: 1, ...file })));
-  return Object.fromEntries(shown.map(({ number, title, rows }) => [`${number} ${title}`, rows.map(({ name, says }) => [name, ...says])]));
+  return Object.fromEntries(shown.map(({ number, title, rows }) => [`${number} ${title}`, rows.map(({ name, says }) => [name, ...says.map(inWords)])]));
 }
 
 const set = (flag: string, scope: string, from: string, value: string, target = {}) => ({ action: "set_setting", flag, scope, from, value, ...target });
@@ -119,6 +119,14 @@ it("says what a group gains, loses and was", () => {
   });
 });
 
+it("keeps the name of every device a group loses", () => {
+  const removed = ["a", "b", "c", "d", "e"];
+  const changes = [{ line: 1, action: "set_group_devices", group: "lab", added: [], removed }];
+  const [says] = sections({ changes, warnings: [] } as unknown as Imported, new Set())[0]!.rows[0]!.says;
+  expect(inWords(says!)).toBe("Removes 5 devices: a, b, c and 2 more");
+  expect(says).toMatchObject({ names: removed });
+});
+
 it("counts a fleet's field values", () => {
   const sites = ["oslo", "oslo", "bergen", "a", "b", "c"];
   const changes = sites.map((site, at) => ({ action: "set_device_fields", device: `d-${at}`, fields: { site }, from: at === 0 ? { site: "x" } : {} }));
@@ -131,6 +139,8 @@ it("takes something away where a flag can turn off", () => {
   const shown = (change: object) => sections({ changes: [{ line: 1, ...change }], warnings: [] } as unknown as Imported, new Set());
   expect(takesAway(shown(set("a", "all", "on", "off")))).toBe(true);
   expect(takesAway(shown({ action: "set_group_devices", group: "g", added: [], removed: ["d"] }))).toBe(true);
+  // It can take the device out of a group a flag is on for.
+  expect(takesAway(shown({ action: "set_device_fields", device: "d", fields: { site: "oslo" } }))).toBe(true);
   expect(takesAway(shown(set("a", "all", "off", "on")))).toBe(false);
   expect(takesAway(shown({ action: "create_group", group: "g" }))).toBe(false);
 });
