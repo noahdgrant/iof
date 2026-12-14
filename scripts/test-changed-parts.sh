@@ -194,6 +194,10 @@ only choice-test 'docs' scripts/test-changed-parts.sh .nightshift/check
 only check-workflow 'ci' .github/workflows/check.yml
 only job-workflow $'ci\nweb\nui' .github/workflows/check-ui.yml
 only shared-job-workflow $'ci\nimage\nquickstart' .github/workflows/check-image.yml
+# The action that caches the Rust builds runs the parts of the jobs that use it, and ci,
+# which checks how it saves.
+only rust-cache-action $'ci\nrust-agent\nserver\nskills\npostgres\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nesp-idf-sample\npoor-link\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
+  .github/actions/rust-cache/restore/action.yml
 case_ choosing-workflow "$every" .github/workflows/changed-parts.yml
 only release-workflow $'ci\ncore' .github/workflows/release.yml
 only part-workflow $'ci\nfuzz' .github/workflows/fuzz.yml
@@ -507,6 +511,50 @@ for dir in scripts/checks/*/; do
     in_job "$job" "contains(format(' {0} ', ${given:4:-3}), ' $part ')" "$workflow"
   fi
 done
+
+# A part that reads a workflow lists each action of this repository the workflow uses, and
+# each one such an action uses, or a change to the action would not run the part.
+# unlisted_actions: in the current directory, a line for each that is missing.
+unlisted_actions() {
+  local workflow file action seen queue
+  for workflow in .github/workflows/*.yml; do
+    queue=("$workflow") seen=" "
+    while [ "${#queue[@]}" -gt 0 ]; do
+      file="${queue[0]}" queue=("${queue[@]:1}")
+      for action in $(sed -nE "s/^ *(- +)?uses: +[\"']?\.\/([^\"' ]+).*/\2/p" "$file" | grep -v '^\.github/workflows/'); do
+        action="${action%/}"
+        [[ "$seen" != *" $action "* ]] || continue
+        seen+="$action "
+        queue+=("$action"/action.y*ml)
+        # A pattern of `all` runs every part.
+        printf '%s\n' "$workflow" "$action/a-file" | scripts/changed-parts.sh --readers |
+          awk -F'\t' -v workflow="$workflow" -v action="$action" '
+            $1 == workflow { reads[$2] } $1 != workflow { lists[$2] }
+            END { if (!("all" in lists)) for (part in reads) if (!(part in lists))
+              print workflow " uses " action ", which the patterns of " part " do not match" }' |
+          LC_ALL=C sort
+      done
+    done
+  done
+}
+expect unlisted-actions "" "$(unlisted_actions)"
+# An action that a job starts to use, itself or through another action, is missed until each
+# part that reads the job's workflow lists it.
+mkdir -p "$work/actions/scripts"
+cp -r .github "$work/actions/"
+cp -r scripts/checks scripts/changed-parts.sh scripts/retry.sh "$work/actions/scripts/"
+git -C "$work/actions" init -q
+mkdir "$work/actions/.github/actions/new"
+echo 'runs:' >"$work/actions/.github/actions/new/action.yml"
+echo '    - uses: "./.github/actions/new"' >>"$work/actions/.github/workflows/fuzz.yml"
+echo '    - uses: ./.github/actions/rust-cache/restore' >>"$work/actions/.github/actions/new/action.yml"
+got="$(cd "$work/actions" && unlisted_actions)"
+expect new-action ".github/workflows/fuzz.yml uses .github/actions/new, which the patterns of ci do not match
+.github/workflows/fuzz.yml uses .github/actions/new, which the patterns of fuzz do not match
+.github/workflows/fuzz.yml uses .github/actions/rust-cache/restore, which the patterns of fuzz do not match" "$got"
+for part in ci fuzz; do echo '^\.github/actions/' >>"$work/actions/scripts/checks/$part/paths"; done
+expect new-action-listed "" "$(cd "$work/actions" && unlisted_actions)"
+
 for job in fuzz site; do
   in_job "$job" "needs: changed"
 done

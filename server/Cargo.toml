@@ -15,3 +15,11 @@ debug = "line-tables-only"
 
 [profile.dev.package."*"]
 debug = false
+
+# These compile a plugin as it is installed, which takes a debug build several seconds
+# without optimisation and under one or two with it. They build little slower for it.
+[profile.dev.package.cranelift-codegen]
+opt-level = 1
+
+[profile.dev.package.regalloc2]
+opt-level = 1

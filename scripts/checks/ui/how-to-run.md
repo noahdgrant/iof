@@ -14,4 +14,8 @@ Run it alone: `scripts/check.sh ui`. [What holds for every part](../../../docs/a
   sudo ~/.local/share/iof/venv/bin/playwright install-deps chromium
   ```
 
-The screenshots are in `tests/ui/screenshots`.
+## Side by side
+
+The tests run side by side, each with an `iof-server` of its own. `IOF_UI_JOBS` says how many run at once, one for each of the machine's cores when it is unset; lower it on a busy machine: `IOF_UI_JOBS=4 scripts/check.sh ui`.
+
+The screenshots are in `tests/ui/screenshots`, in a folder for each test under its file's, and those of failed tests under `failures`.

@@ -6,6 +6,7 @@
 !^server/iof-server/src/ui(\.rs$|/.*\.rs$)
 ^LICENSE$
 ^NOTICE$
+^\.github/actions/rust-cache/
 ^\.github/workflows/check-esp-idf-sample\.yml$
 ^agent/(core|(download|zcbor)\.cmake)
 ^agent/ports/(chip|esp-idf/iof|freertos/(include|src))/

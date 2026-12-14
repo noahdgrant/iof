@@ -42,7 +42,7 @@ name: Check
 #
 # GitHub keeps 10 GB of caches for the repository and drops what was used longest ago, so
 # what main saves has to fit with room to spare, or Maven's caches go with the rest. Only a
-# push to main saves a build, at most once for each state of the Cargo.lock files, and jobs
+# push to main saves a build, at most once for each state of the files its key holds, and jobs
 # that build the same share one. The ESP-IDF jobs keep what their firmware builds compile too,
 # as the top of check-esp-idf.yml says.
 #

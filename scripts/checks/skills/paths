@@ -2,6 +2,7 @@
 # each skill's SKILL.md, not the guides beside it, and the MCP guide. The server part runs the
 # test too, so what else it reads is in that part's list alone: the server, the iof tool and
 # the import guide.
+^\.github/actions/rust-cache/
 ^\.github/workflows/check-server\.yml$
 ^docs/mcp\.md$
 ^skills/[^/]+/SKILL\.md$

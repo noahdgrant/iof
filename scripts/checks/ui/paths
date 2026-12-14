@@ -1,5 +1,6 @@
 # The web UI's pages, the web application, and the browser tests of them with their
 # configuration.
+^\.github/actions/rust-cache/
 ^\.github/workflows/check-ui\.yml$
 ^docs/assets/(logo-light|logo-dark)\.svg$
 ^docs/assets/favicon\.ico$

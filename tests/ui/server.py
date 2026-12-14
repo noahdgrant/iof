@@ -2,10 +2,12 @@
 signing key, and the calls that seed it: the operator API with an admin key, and the
 check-in call as a connector makes it."""
 import base64
+import contextlib
 import json
 import os
 import pathlib
 import re
+import sqlite3
 import ssl
 import subprocess
 import threading
@@ -34,6 +36,9 @@ def _secret(path, content):
 
 
 class Server:
+    # The database and the admin key `iof-server init` made for this process's first server.
+    _new_install = None
+
     def __init__(self, directory, environment=None, sign_in=True, refresh_seconds=None):
         """`environment` adds variables to those the server runs with. With `sign_in` off
         the configuration has no `[oidc]` table. `refresh_seconds` is how often a page
@@ -97,15 +102,32 @@ keep_seconds = 3600
 {oidc if sign_in else ""}
 """
         )
-        self.admin_key = subprocess.run(
-            [program, "init", config, "seed"], check=True, capture_output=True, text=True
-        ).stdout.strip()
+        self.admin_key = self._init(program, config, directory / "iof.db")
         self._tls = ssl.create_default_context(cafile=directory / "ca.pem")
         self._connector_key = None
         # The server trusts the test's authority for its calls to the provider.
         self._environment = {**os.environ, "SSL_CERT_FILE": str(directory / "ca.pem"), **(environment or {})}
         self._serve = [program, "serve", config]
         self._start()
+
+    @classmethod
+    def _init(cls, program, config, database):
+        """Makes the `database` of a new install, and returns its admin key. Init waits for
+        the disk at each migration, longer than all else a server takes to start, so it runs
+        once and the servers after the first have a copy of what it made."""
+        if cls._new_install is None:
+            admin_key = subprocess.run(
+                [program, "init", config, "seed"], check=True, capture_output=True, text=True
+            ).stdout.strip()
+            # Init leaves what it wrote in the write-ahead log beside the file.
+            with contextlib.closing(sqlite3.connect(database)) as connection:
+                busy, *_ = connection.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+            assert not busy, "the write-ahead log is not all in the database"
+            cls._new_install = database.read_bytes(), admin_key
+        else:
+            content, admin_key = cls._new_install
+            _secret(database, content)
+        return admin_key
 
     def _start(self):
         self._process = subprocess.Popen(

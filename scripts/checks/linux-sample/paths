@@ -4,6 +4,7 @@
 # the server, postgres, ui and image parts build and start the server with it.
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 !^server/iof-server/src/ui(\.rs$|/.*\.rs$)
+^\.github/actions/rust-cache/
 ^\.github/workflows/check-linux-sample\.yml$
 ^agent/(core|ports/posix)/
 ^agent/(download|zcbor)\.cmake$
