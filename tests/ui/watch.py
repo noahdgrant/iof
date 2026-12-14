@@ -14,6 +14,7 @@ class Watch:
         self._hosts = {urllib.parse.urlsplit(url).netloc for url in hosts}
         if hosts:
             context.on("request", self._request)
+        self._lost = set()
         self._refused = {}
         self._out = set()
         # Playwright marks each handler it is given, which a set's own methods refuse.
@@ -32,6 +33,11 @@ class Watch:
         not trouble."""
         self._refused[url] = status
 
+    def expect_lost(self, url):
+        """A test that drops the answer to a request names its URL, so that neither the
+        request nor the console's line about it is trouble."""
+        self._lost.add(url)
+
     def settle(self, page):
         """Waits until no request has been out for a moment: the web application asks for
         more once it has its first answers, and leaving a page drops those still out,
@@ -45,6 +51,8 @@ class Watch:
         raise AssertionError(f"requests still out: {[request.url for request in self._out]}")
 
     def _console(self, message):
+        if message.location["url"] in self._lost:
+            return
         status = self._refused.get(message.location["url"])
         refusal = status is not None and f"status of {status}" in message.text
         if message.type == "error" and not refusal:
@@ -57,7 +65,8 @@ class Watch:
             self.problems.append(f"request to another host: {request.url}")
 
     def _failed(self, request):
-        self.problems.append(self._failure(request, request.failure))
+        if request.url not in self._lost:
+            self.problems.append(self._failure(request, request.failure))
 
     def _finished(self, request):
         """The web application sends a person who is not signed in on to sign in as soon as

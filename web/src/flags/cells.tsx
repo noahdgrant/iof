@@ -1,12 +1,10 @@
 /** What the flag list and a flag's page both show of a flag. */
 import { useQuery } from "@tanstack/react-query";
 
-import { operator, refusal } from "../api/client.ts";
-import { ago } from "../lib/ago.ts";
+import { answered, operator } from "../api/client.ts";
+import { Ago } from "../components/ago.tsx";
 import { cn } from "../lib/cn.ts";
-import { utc } from "../lib/time.ts";
-
-export const count = new Intl.NumberFormat("en-US");
+import { count, devicesWord } from "../lib/count.ts";
 
 /** A flag's state across its devices. */
 export function useStatus(name: string, project: string | undefined, { enabled = true, refetchInterval }: { enabled?: boolean; refetchInterval?: number } = {}) {
@@ -14,11 +12,7 @@ export function useStatus(name: string, project: string | undefined, { enabled =
     queryKey: ["status", project, name],
     enabled,
     refetchInterval,
-    queryFn: async () => {
-      const { data, error, response } = await operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } });
-      if (!data) throw refusal(response.status, error);
-      return data;
-    },
+    queryFn: () => answered(operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } })),
   });
 }
 
@@ -34,7 +28,7 @@ export const healthParts = (data: DeviceCounts | undefined) => [
 
 export function HealthBar({ data, big = false }: { data: DeviceCounts | undefined; big?: boolean }) {
   const parts = healthParts(data).filter((part) => part.devices > 0);
-  const said = parts.map((part) => `${count.format(part.devices)} ${part.words}`).join(", ") || "On no devices";
+  const said = parts.map((part) => `${count(part.devices)} ${part.words}`).join(", ") || "On no devices";
   return (
     <span role="img" aria-label={said} title={said} className={cn("flex gap-px overflow-hidden bg-surface-muted", big ? "h-3.5 rounded" : "h-2 rounded-sm")}>
       {parts.map((part) => (
@@ -45,9 +39,10 @@ export function HealthBar({ data, big = false }: { data: DeviceCounts | undefine
 }
 
 /** The devices a flag is on for, as one bar: confirmed, on trial, yet to report, reverted. */
-export function Health({ name, project, dropped }: { name: string; project: string | undefined; dropped: boolean }) {
+export function Health({ name, project, dropped, enabled }: { name: string; project: string | undefined; dropped: boolean; enabled: boolean }) {
   // One call a flag. A list that returns the counts itself replaces this.
-  const { data } = useStatus(name, project);
+  const { data } = useStatus(name, project, { enabled });
+  if (!enabled) return <span className="text-xs text-ink-muted">—</span>;
   return (
     <>
       <HealthBar data={data} />
@@ -55,10 +50,10 @@ export function Health({ name, project, dropped }: { name: string; project: stri
         {!data
           ? "…"
           : dropped
-            ? `${count.format(data.confirmed + data.on_trial)} last reported it on`
+            ? `${count(data.confirmed + data.on_trial)} last reported it on`
             : data.reverted.devices > 0
-            ? `${count.format(data.reverted.devices)} reverted`
-            : `${count.format(data.on_for)} ${data.on_for === 1 ? "device" : "devices"}`}
+            ? `${count(data.reverted.devices)} reverted`
+            : `${count(data.on_for)} ${devicesWord(data.on_for)}`}
       </span>
     </>
   );
@@ -87,17 +82,12 @@ export function Changed({ name, project, enabled }: { name: string; project: str
     queryKey: ["changed", project, name],
     enabled,
     queryFn: async () => {
-      const { data, error, response } = await operator(project).GET("/v1/change-log", {
-        params: { query: { flag: name, limit: 1, sort: "-at" } as never },
-      });
-      if (!data) throw refusal(response.status, error);
-      return data.entries[0]?.at ?? null;
+      const log = await answered(
+        operator(project).GET("/v1/change-log", { params: { query: { flag: name, limit: 1, sort: "-at" } as never } }),
+      );
+      return log.entries[0]?.at ?? null;
     },
   });
   if (data === undefined || data === null) return <span className="text-xs text-ink-muted">—</span>;
-  return (
-    <span className="text-xs text-ink-muted" title={utc(data)}>
-      {ago(data)}
-    </span>
-  );
+  return <Ago at={data} />;
 }

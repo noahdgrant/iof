@@ -1,7 +1,7 @@
 """The access page, for keys and people, and the pages for roles and teams."""
 from playwright.sync_api import expect
 
-from conftest import ADMIN, VIEWER
+from people import ADMIN, VIEWER
 
 
 def test_keys(ui, seeded):

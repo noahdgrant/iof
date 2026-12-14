@@ -1,10 +1,9 @@
 /** The frame of every page: the navigation rail with the project switcher, and who is
  * signed in (design/ui.md, "The look"). */
-import { useQuery } from "@tanstack/react-query";
-import { Link, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
+import { Link, Navigate, Outlet, useRouter, useRouterState } from "@tanstack/react-router";
 
 import logoDark from "../../../docs/assets/logo-dark.svg";
-import { readSession, type Session } from "../api/client.ts";
+import { ApiError, type Session } from "../api/client.ts";
 import { PageHeading } from "../components/page-heading.tsx";
 import {
   DropdownMenu,
@@ -12,16 +11,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu.tsx";
+import { useSession } from "../lib/person.ts";
+import { RAIL } from "./rail.ts";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 
 const DEFAULT_PROJECT = "default";
 
-/** The pages the application has, under the headings the rail groups them by. */
-const SECTIONS = [
-  { heading: "Release", pages: [{ to: "/flags", label: "Flags" }, { label: "Rollout schedules" }, { label: "Stale flags" }] },
-  { heading: "Fleet", pages: [{ label: "Devices" }, { label: "Groups" }, { label: "Fields" }] },
-  { heading: "Govern", pages: [{ label: "Change log" }, { label: "Teams and roles" }, { label: "Integrations" }] },
-] as const;
 const ITEM = "block rounded-md px-2 py-1.5 no-underline";
 
 /** The person's role and limits, in the words the server's pages use. */
@@ -32,9 +27,12 @@ function standing({ role, groups, own_flags }: Session): string {
 
 export function Shell() {
   const project = useRouterState({ select: (state) => (state.location.search as { project?: string }).project });
-  const session = useQuery({ queryKey: ["session", project], queryFn: () => readSession(project) });
+  const session = useSession(project);
+  const built = useRouter().routesByPath;
 
-  if (session.isPending) return <p className="p-4">Loading…</p>;
+  // A session that has ended sends the person to sign in (main.tsx), which is no failure to show.
+  const leaving = session.error instanceof ApiError && session.error.status === 401;
+  if (session.isPending || leaving) return <p className="p-4">Loading…</p>;
   if (session.isError) {
     return (
       <main className="p-4">
@@ -49,6 +47,7 @@ export function Shell() {
   if (project === undefined && data.role === null && first !== undefined && first !== DEFAULT_PROJECT) {
     return <Navigate to="/flags" search={{ project: first }} replace />;
   }
+  const sections = RAIL.map(({ heading, pages }) => ({ heading, pages: pages.filter((page) => page.shown?.(data) ?? true) }));
   const others = data.project !== DEFAULT_PROJECT || data.projects.some((name) => name !== DEFAULT_PROJECT);
   const named = (name: string) => (name === DEFAULT_PROJECT ? undefined : name);
   const box = "flex w-full flex-col items-start rounded-md border border-nav-line px-2 py-[5px] leading-snug";
@@ -94,13 +93,13 @@ export function Shell() {
             )}
           </nav>
           <nav aria-label="Pages">
-            {SECTIONS.map(({ heading, pages }) => (
+            {sections.filter(({ pages }) => pages.length > 0).map(({ heading, pages }) => (
               <div key={heading}>
                 <h2 className="px-2 pt-4 pb-1 text-[15px] font-semibold text-nav-heading">{heading}</h2>
                 <ul className="flex flex-col gap-0.5">
                   {pages.map((page) => (
-                    <li key={page.label}>
-                      {"to" in page ? (
+                    <li key={page.to}>
+                      {page.to in built ? (
                         <Link
                           to={page.to}
                           search={{ project }}

@@ -1,18 +1,20 @@
 /** The rules that decide what a device gets, as a numbered flow in the order the server
  * resolves them, each holding its own controls (design/ui.md, "A flag's page"). */
 import { useInfiniteQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
-import { operator, refusal } from "../api/client.ts";
+import { answered, operator } from "../api/client.ts";
 import type { components } from "../api/schema";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
 import { cn } from "../lib/cn.ts";
+import { count, devicesWord } from "../lib/count.ts";
 import { utc } from "../lib/time.ts";
-import { count, Toggle, type DeviceCounts } from "./cells.tsx";
+import { Toggle, type DeviceCounts } from "./cells.tsx";
 import type { Flag } from "./describe.ts";
-import { devicesWord, percentOf, type Switch, type Target } from "./dialogs.tsx";
+import { percentOf, type Switch, type Target } from "./dialogs.tsx";
 import { lifecycleOf } from "./lifecycle.ts";
 
 export type Group = components["schemas"]["GroupDetail"];
@@ -123,13 +125,8 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
   const pages = useInfiniteQuery({
     queryKey: ["devices", project, "reverted"],
     initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam }) => {
-      const { data, error, response } = await operator(project).GET("/v1/devices", {
-        params: { query: { health: "reverted", limit: 100, cursor: pageParam } },
-      });
-      if (!data) throw refusal(response.status, error);
-      return data;
-    },
+    queryFn: ({ pageParam }) =>
+      answered(operator(project).GET("/v1/devices", { params: { query: { health: "reverted", limit: 100, cursor: pageParam } } })),
     getNextPageParam: (page) => page.next_cursor,
   });
   const devices = (pages.data?.pages ?? []).flatMap((page) =>
@@ -155,7 +152,11 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
           <tbody>
             {devices.map(({ device, held }) => (
               <tr key={device.id} className="border-b border-line last:border-b-0">
-                <td className="py-1.5 pr-3 font-mono text-xs">{device.id}</td>
+                <td className="py-1.5 pr-3 font-mono text-xs">
+                  <Link to="/devices/$id" params={{ id: device.id }} search={{ project }} className="no-underline hover:underline">
+                    {device.id}
+                  </Link>
+                </td>
                 <td className="py-1.5 pr-3 text-xs">{held.revert_reason ? WHY[held.revert_reason] : "No reason given"}</td>
                 <td className="py-1.5 pr-3 text-xs text-ink-muted" title={utc(device.last_check_in)}>
                   checked in {ago(device.last_check_in)}
@@ -269,7 +270,7 @@ export function Rules(props: {
           ) : (
             <>
               <span className="text-xs text-ink-muted">
-                {count.format(reverted)} {devicesWord(reverted)}
+                {count(reverted)} {devicesWord(reverted)}
               </span>
               {may.retry && (
                 <Button className={small} onClick={() => ask({ kind: "retry" })}>
@@ -308,7 +309,17 @@ export function Rules(props: {
         {devices.map(([device, value]) => (
           <Setting
             key={device}
-            name={<span className="font-mono text-xs">{device}</span>}
+            name={
+              <span className="font-mono text-xs">
+                {readsDevices ? (
+                  <Link to="/devices/$id" params={{ id: device }} search={{ project }} className="no-underline hover:underline">
+                    {device}
+                  </Link>
+                ) : (
+                  device
+                )}
+              </span>
+            }
             words={`device ${device}`}
             value={value}
             may={may.setDevice}
@@ -341,15 +352,24 @@ export function Rules(props: {
           return (
             <Setting
               key={group}
-              name={group}
+              // A person limited to groups reads their own only.
+              name={
+                size === undefined ? (
+                  group
+                ) : (
+                  <Link to="/groups/$name" params={{ name: group }} search={{ project }} className="no-underline hover:underline">
+                    {group}
+                  </Link>
+                )
+              }
               words={`group ${group}`}
               value={value}
               about={
                 rollout
-                  ? `${count.format(rollout.in)} of ${count.format(rollout.devices)} devices in`
+                  ? `${count(rollout.in)} of ${count(rollout.devices)} devices in`
                   : size === undefined
                     ? undefined
-                    : `${count.format(size)} ${devicesWord(size)}`
+                    : `${count(size)} ${devicesWord(size)}`
               }
               may={may.setGroup(group)}
               unused={closed}
@@ -376,7 +396,7 @@ export function Rules(props: {
             {share > 0 && share < 100 && flag.rollouts?.all_devices && (
               <span className="text-ink-muted">
                 {" "}
-                ({count.format(flag.rollouts.all_devices.in)} of {count.format(flag.rollouts.all_devices.devices)} picked)
+                ({count(flag.rollouts.all_devices.in)} of {count(flag.rollouts.all_devices.devices)} picked)
               </span>
             )}
           </span>

@@ -1,7 +1,7 @@
 """Signing in with the identity provider and out again."""
 from playwright.sync_api import expect
 
-from conftest import ADMIN
+from people import ADMIN
 
 
 def test_sign_in_and_out(ui):

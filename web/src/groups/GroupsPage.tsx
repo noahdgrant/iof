@@ -1,0 +1,141 @@
+/** The groups: one line a group, with how many devices it holds and which, searched, sorted
+ * and paged by the server (IOF-318). */
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { createColumnHelper } from "@tanstack/react-table";
+import { useState } from "react";
+
+import { answered, operator } from "../api/client.ts";
+import { Ago } from "../components/ago.tsx";
+import { ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
+import { PageHeader } from "../components/page-heading.tsx";
+import { Button } from "../components/ui/button.tsx";
+import { count } from "../lib/count.ts";
+import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { REFRESH_MS } from "../lib/polling.ts";
+import { useProject } from "../lib/project.ts";
+import { conditionsOf, conditionWords, type Group } from "./conditions.ts";
+import { CreateGroup, SetConditions, SetDevices } from "./dialogs.tsx";
+import { groupsQuery, groupsSearch, type GroupsSearch } from "./search.ts";
+
+/** The IDs a row names before it is cut off to fit. */
+const NAMED = 12;
+
+async function readPage(search: GroupsSearch) {
+  const read = await answered(operator(search.project).GET("/v1/groups", { params: { query: groupsQuery(search) } }));
+  return { rows: read.groups, total: read.total ?? read.groups.length, next: read.next_cursor };
+}
+
+/** What a group holds in one line: its conditions, or the devices it lists. */
+function holds(group: Group): string {
+  const conditions = conditionsOf(group);
+  if (conditions.length > 0) return conditions.map(conditionWords).join(group.any ? " or " : " and ");
+  const more = group.devices.length > NAMED ? ", …" : "";
+  return group.devices.slice(0, NAMED).join(", ") + more || "No devices yet";
+}
+
+const column = createColumnHelper<Features, Group>();
+
+const columns = (project: string | undefined) =>
+  column.columns([
+    column.accessor("name", {
+      header: "Group",
+      cell: ({ row: { original } }) => (
+        <Link
+          to="/groups/$name"
+          params={{ name: original.name }}
+          search={{ project }}
+          className="block truncate font-semibold text-primary no-underline hover:underline"
+          title={original.name}
+        >
+          {original.name}
+        </Link>
+      ),
+    }),
+    column.accessor("devices", {
+      header: "Devices",
+      cell: ({ row: { original } }) => <span className="tabular-nums">{count(original.devices.length)}</span>,
+    }),
+    column.display({
+      id: "holds",
+      header: "Holds",
+      cell: ({ row: { original } }) => {
+        const line = holds(original);
+        return (
+          <span className="block truncate text-xs text-ink-muted" title={line}>
+            {line}
+          </span>
+        );
+      },
+    }),
+    column.accessor("created_at", {
+      header: "Created",
+      cell: ({ row: { original } }) => <Ago at={original.created_at} />,
+    }),
+  ]);
+
+function GroupList() {
+  const list = useList(groupsSearch);
+  const { search } = list;
+  const page = useQuery({
+    queryKey: ["groups", "page", search],
+    queryFn: () => readPage(search),
+    placeholderData: keepPreviousData,
+    refetchInterval: REFRESH_MS,
+  });
+  return (
+    <>
+      <ListFilters list={list} find="Find groups" />
+      {page.isError && <p role="alert">{page.error.message}</p>}
+      {page.isPending && <p>Loading…</p>}
+      {page.data && (
+        <ListTable
+          list={list}
+          name="Groups"
+          page={page.data}
+          stale={page.isPlaceholderData}
+          columns={columns(search.project)}
+          rowKey={(group) => group.name}
+          widths={{ devices: "92px", holds: "50%", created_at: "12%" }}
+          sorts={{ name: "name", created_at: "created_at" }}
+          unsorted="name"
+          className="min-w-[40rem]"
+          empty={search.q ? "No groups match." : "No groups yet."}
+          noun={(total) => (total === 1 ? "group" : "groups")}
+        />
+      )}
+    </>
+  );
+}
+
+export function GroupsPage() {
+  const project = useProject();
+  const { data: session } = useSession(project);
+  const [asked, setAsked] = useState<"create" | "devices" | "conditions">();
+  if (!session) return <PageHeader title="Groups" />;
+  const reads = may(session, "devices.read");
+  const manages = mayEverywhere(session, "groups.manage");
+  const context = { project, csrf: session.csrf, onClose: () => setAsked(undefined) };
+  return (
+    <>
+      <PageHeader title="Groups">
+        {/* With no list to open a group from, its changes are made here by its name. */}
+        {manages && !reads && (
+          <>
+            <Button onClick={() => setAsked("devices")}>Set devices</Button>
+            <Button onClick={() => setAsked("conditions")}>Set conditions</Button>
+          </>
+        )}
+        {manages && (
+          <Button variant="primary" onClick={() => setAsked("create")}>
+            Create
+          </Button>
+        )}
+      </PageHeader>
+      {reads ? <GroupList /> : <p>You can't see groups.</p>}
+      {asked === "create" && <CreateGroup {...context} reads={reads} />}
+      {asked === "devices" && <SetDevices {...context} />}
+      {asked === "conditions" && <SetConditions {...context} />}
+    </>
+  );
+}

@@ -2,19 +2,15 @@
  * what says who still needs a closed flag's answer. */
 import { useQuery } from "@tanstack/react-query";
 
-import { operator, refusal } from "../api/client.ts";
-import { count } from "./cells.tsx";
+import { answered, operator } from "../api/client.ts";
+import { count } from "../lib/count.ts";
 
 /** What the stale report measures of one flag, for a person who may read devices. */
 export function useDeclared(name: string, project: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: ["stale", project],
     enabled,
-    queryFn: async () => {
-      const { data, error, response } = await operator(project).GET("/v1/stale-flags");
-      if (!data) throw refusal(response.status, error);
-      return data;
-    },
+    queryFn: () => answered(operator(project).GET("/v1/stale-flags")),
     select: (report) => report.flags.find((each) => each.name === name),
   });
 }
@@ -32,7 +28,7 @@ export function Versions({ versions }: { versions: { firmware_version: string | 
           <span aria-hidden="true" className="h-1.5 rounded-sm bg-surface-muted">
             <span className="block h-full rounded-sm bg-state-waiting" style={{ width: `${(each.devices / most) * 100}%` }} />
           </span>
-          <span className="tabular-nums">{count.format(each.devices)}</span>
+          <span className="tabular-nums">{count(each.devices)}</span>
         </li>
       ))}
     </ul>

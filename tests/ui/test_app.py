@@ -1,115 +1,20 @@
 """The web application served from / (design/ui.md): sign-in, the shell, the themes, the
-flag list and a flag's page. Every page it reaches is checked for accessibility in both themes (IOF-322), and,
-as in every test here, fails on a request to another host."""
+flag list and a flag's page. Every page it reaches is checked for accessibility in both
+themes (IOF-322), and, as in every test here, fails on a request to another host."""
 import datetime
-import os
-import pathlib
 import re
 import urllib.parse
 
 import pytest
 from playwright.sync_api import expect
 
-from conftest import ADMIN, VIEWER
+from app import App
+from people import ADMIN, NOBODY, VIEWER
 from server import Server
 
-# The rules of WCAG 2.2 level A and AA.
-WCAG = ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]
 
-
-@pytest.fixture(scope="session")
-def axe():
-    """The source of axe-core, which the web application's packages hold."""
-    program = os.environ.get("IOF_AXE")
-    if not program:
-        raise RuntimeError("IOF_AXE names no axe-core; run the tests with scripts/check.sh ui")
-    return pathlib.Path(program).read_text()
-
-
-class App:
-    """What a person does in the web application."""
-
-    def __init__(self, page, server, shot, watch, axe):
-        self.page, self.server, self.shot, self.watch, self.axe = page, server, shot, watch, axe
-        # A page with nobody signed in asks who is, and is answered 401.
-        watch.expect_refusal(f"{server.url}/api/session", 401)
-
-    def open(self, path="flags"):
-        self.settle()
-        self.page.goto(f"{self.server.url}/{path}")
-
-    def sign_in(self, person=ADMIN, path="flags"):
-        self.server.provider.person = person
-        self.open(path)
-        self.follow_sign_in()
-        self.loaded()
-
-    def follow_sign_in(self):
-        """Leaves the sign-in page by its link, once its fonts are there: the link shows
-        before they are, and leaving then drops them, which counts as trouble."""
-        link = self.page.get_by_role("link", name="Sign in")
-        expect(link).to_be_visible()
-        self.settle()
-        link.click()
-
-    def loaded(self):
-        """The flag list has its answer. Leaving before it would drop the request, which
-        counts as trouble."""
-        self.heading("Flags")
-        status = self.page.get_by_role("status")
-        expect(status.or_(self.page.get_by_role("alert"))).to_be_visible()
-        self.settle()
-
-    def settle(self):
-        self.watch.settle(self.page)
-
-    def heading(self, name):
-        """The page's heading, which its title says too (WCAG 2.4.2)."""
-        expect(self.page.get_by_role("heading", level=1, name=name, exact=True)).to_be_visible()
-        expect(self.page).to_have_title(f"{name} · IoF")
-
-    def check(self, state, without=()):
-        """A screenshot of the page in each theme, no accessibility violation in either, of
-        any rule but those `without` names, and no sideways scrolling in a window 320 pixels
-        wide (WCAG 1.4.10)."""
-        self.shot(state)
-        for scheme in ("light", "dark"):
-            self.page.emulate_media(color_scheme=scheme)
-            dark = re.compile(r"\bdark\b")
-            html = expect(self.page.locator("html"))
-            (html.to_have_class if scheme == "dark" else html.not_to_have_class)(dark)
-            self.page.evaluate(self.axe)
-            violations = self.page.evaluate(
-                """([tags, without]) => axe.run(document, {
-                    runOnly: tags, preload: false,
-                    rules: Object.fromEntries(without.map(rule => [rule, {enabled: false}])),
-                }).then(result =>
-                    result.violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(", ")}`))""",
-                [WCAG, list(without)],
-            )
-            assert violations == [], f"{state} in {scheme}"
-        self.page.emulate_media(color_scheme=None)
-        wide = self.page.viewport_size
-        self.page.set_viewport_size({"width": 320, "height": wide["height"]})
-        width = self.page.evaluate("document.documentElement.scrollWidth")
-        assert width <= 320, f"{state} scrolls sideways in a narrow window"
-        self.page.set_viewport_size(wide)
-
-    def names(self):
-        """The flag names the list shows, in its order."""
-        return self.page.locator("tbody tr td:first-child a")
-
-    def row(self, name):
-        return self.page.locator("tbody tr").filter(has=self.page.get_by_text(name, exact=True))
-
-    def account(self):
-        """Who is signed in, and their settings and way out, at the foot of the rail."""
-        return self.page.get_by_role("group", name="Account")
-
-    def settings(self):
-        """Opens the settings menu."""
-        self.page.get_by_role("button", name="Settings").click()
-        expect(self.page.get_by_role("menu")).to_be_visible()
+class Flags(App):
+    """The flag list's own controls."""
 
     def switch(self, name):
         """The switch that turns the flag on or off in the list."""
@@ -118,13 +23,10 @@ class App:
     def choose_status(self, value):
         self.page.get_by_label("Status", exact=True).select_option(value)
 
-    def flag_count(self):
-        return self.page.get_by_role("status")
-
 
 @pytest.fixture
 def app(page, server, shot, watch, axe):
-    return App(page, server, shot, watch, axe)
+    return Flags(page, server, shot, watch, axe)
 
 
 def test_sign_in_returns_to_the_page_and_sign_out_leaves_it(app, seeded):
@@ -165,6 +67,30 @@ def test_a_session_that_ends_sends_the_person_to_sign_in_and_back(app, seeded):
     expect(app.page.get_by_label("Search")).to_have_value("boot")
 
 
+def test_a_person_sent_to_sign_in_sees_no_failure_on_the_way(app, server):
+    # The page notes each heading it shows, since a page being left cannot be asked.
+    app.page.add_init_script(
+        """new MutationObserver(() => {
+            for (const { textContent } of document.querySelectorAll("h1"))
+                sessionStorage.headings = `${sessionStorage.headings ?? ""}${textContent};`;
+        }).observe(document, { childList: true, subtree: true });"""
+    )
+    # The sign-in page is held back, so there is time to show one before it.
+    held = []
+    app.page.route("**/sign-in?*", lambda route: held.append(route))
+
+    app.page.goto(f"{server.url}/flags")
+    while not held:
+        app.page.wait_for_timeout(20)
+    app.page.wait_for_timeout(200)
+    held[0].continue_()
+
+    app.heading("Sign in")
+    app.settle()
+    headings = app.page.evaluate("sessionStorage.headings").split(";")
+    assert set(headings) == {"Sign in", ""}
+
+
 def test_sign_in_off(tmp_path, page, shot, watch, axe, context):
     (tmp_path / "off").mkdir()
     server = Server(tmp_path / "off", sign_in=False)
@@ -199,7 +125,7 @@ def test_the_flag_list_shows_each_flags_switch_targeting_and_owners(app, seeded)
     expect(app.row("odd")).to_contain_text("No devices")
     expect(app.row("odd")).to_contain_text(hostile)
     expect(app.switch("odd")).not_to_be_checked()
-    expect(app.flag_count()).to_have_text("3 of 3 active flags")
+    expect(app.shown()).to_have_text("3 of 3 active flags")
     app.check("flags")
 
 
@@ -236,9 +162,14 @@ def test_the_rail_groups_the_pages_and_marks_those_not_built(app, seeded):
 
     pages = app.page.get_by_role("navigation", name="Pages")
     expect(pages.get_by_role("heading")).to_have_text(["Release", "Fleet", "Govern"])
-    expect(pages.get_by_role("link")).to_have_text(["Flags"])
-    expect(pages.get_by_role("link", name="Flags")).to_have_attribute("aria-current", "page")
-    expect(pages.get_by_text("Devices", exact=True)).to_have_attribute("aria-disabled", "true")
+    expect(pages.locator("[aria-current=page]")).to_have_text(["Flags"])
+    # A page is a link or marked, so one not built is never a link that leads nowhere.
+    entries, links = pages.get_by_role("listitem"), pages.get_by_role("link")
+    expect(entries).to_have_count(links.count() + pages.locator("[aria-disabled=true]").count())
+    for path in links.evaluate_all("links => links.map(link => link.pathname.slice(1))"):
+        app.open(path)
+        expect(app.page.get_by_role("heading", level=1)).not_to_have_text("No such page")
+        expect(pages.locator("[aria-current=page]")).to_have_count(1)
     expect(app.page.get_by_role("navigation", name="Project")).to_contain_text("default")
 
 
@@ -260,6 +191,59 @@ def test_a_change_from_the_list_is_confirmed_before_it_is_made(app, seeded):
     expect(app.row("new-ui")).to_contain_text("Disabled")
 
 
+def test_a_flag_is_retried_on_a_device_and_says_on_how_many(app, seeded):
+    app.sign_in(path="flags/fast-boot", heading="fast-boot")
+    dialog = app.dialog()
+    retries = f"{app.server.url}/api/v1/flags/fast-boot/retries"
+    app.watch.expect_lost(retries)
+    app.page.route(retries, lambda route: route.abort())
+
+    app.button("Retry on sensor-1").click()
+    dialog.get_by_role("button", name="Retry").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("the change may have been made")
+    app.page.unroute(retries)
+    dialog.get_by_role("button", name="Retry").click()
+
+    expect(dialog.get_by_role("status")).to_have_text("Retried on 1 device.")
+    expect(dialog.get_by_role("button", name="Close")).to_be_focused()
+    app.check("retried")
+    app.confirm("Close")
+    expect(app.page.get_by_role("main")).to_contain_text("Retry sent")
+
+
+def test_teams_and_groups_that_cannot_be_read_are_not_shown_as_none(app, seeded):
+    for path in ["teams", "groups"]:
+        url = f"{app.server.url}/api/v1/{path}"
+        app.watch.expect_refusal(url, 500)
+        app.page.route(url, lambda route: route.fulfill(status=500, json={"error": "the database is gone"}))
+
+    app.sign_in()
+    expect(app.page.get_by_role("alert")).to_have_text("the database is gone")
+    expect(app.names()).to_have_count(2)
+
+    app.open("flags/new-ui")
+    expect(app.page.get_by_role("alert")).to_contain_text("the database is gone")
+    app.settle()
+
+
+def test_a_person_who_cannot_see_groups_names_the_one_they_set(app, seeded):
+    seeded.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.set"]})
+    app.sign_in(VIEWER)
+    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
+    app.settle()
+    expect(app.page.get_by_role("navigation", name="Pages", exact=True)).not_to_contain_text("Stale flags")
+
+    # The server refuses them the groups, so they are not asked for.
+    app.open("flags/fast-boot")
+    app.heading("fast-boot")
+    app.settle()
+    app.button("Add group").click()
+    app.dialog().get_by_label("Group").fill("lab")
+    app.confirm("Add group")
+
+    assert app.logged("set_setting")[0] == "Vic Viewer"
+
+
 def test_freezing_is_drawn_but_cannot_be_done_yet(app, seeded):
     app.sign_in()
 
@@ -269,6 +253,40 @@ def test_freezing_is_drawn_but_cannot_be_done_yet(app, seeded):
     expect(dialog).to_contain_text("The server can't freeze a flag yet")
     expect(dialog.get_by_role("button", name="Freeze")).to_be_disabled()
     app.check("freeze")
+
+
+def test_a_flags_page_leads_to_the_groups_and_devices_it_names(app, seeded):
+    app.server.api("PUT", "/v1/flags/fast-boot/settings/devices/sensor-2", {"value": "on"})
+    app.sign_in()
+    main = app.page.get_by_role("main")
+
+    app.page.get_by_role("link", name="new-ui", exact=True).click()
+    app.heading("new-ui")
+    app.settle()
+    main.get_by_role("link", name="lab", exact=True).click()
+    app.heading("lab")
+    app.settle()
+
+    # A device set on its own, and one that reverted the flag.
+    for device in ["sensor-2", "sensor-1"]:
+        app.open("flags/fast-boot")
+        app.heading("fast-boot")
+        main.get_by_role("link", name=device, exact=True).click()
+        app.heading(device)
+        app.settle()
+
+
+def test_a_person_limited_to_a_group_has_a_flags_page_without_its_history(app, seeded):
+    app.sign_in(VIEWER)
+    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
+    app.open("flags/new-ui")
+
+    # The log names devices and groups beyond their own, so the page does not ask for it.
+    app.heading("new-ui")
+    main = app.page.get_by_role("main")
+    expect(main.get_by_role("link", name="lab", exact=True)).to_be_visible()
+    app.settle()
+    expect(main.get_by_role("heading", name="History")).to_have_count(0)
 
 
 def test_a_flags_page_shows_its_rules(app, seeded):
@@ -314,6 +332,30 @@ def test_the_flag_list_is_searched_filtered_and_sorted(app, seeded):
     expect(app.names()).to_have_text(["zeta", "new-ui", "fast-boot"])
     owner.select_option("")
     expect(page).not_to_have_url(re.compile("owner="))
+
+
+def test_typing_a_search_does_not_draw_the_list_again(app, seeded):
+    clock = app.page.clock
+    clock.install(time=datetime.datetime(2030, 1, 1))
+    app.sign_in()
+    # The clock stands still, so typing is all that happens: no search and no polling.
+    clock.pause_at(datetime.datetime(2030, 1, 2))
+    app.settle()
+    # A mark on what each cell holds, which is lost if the cell is drawn anew.
+    parts = app.page.locator("thead th > *, tbody td > *")
+    parts.evaluate_all("parts => parts.forEach(part => { part.marked = true; })")
+    asked = []
+    app.page.on("request", lambda request: asked.append(request.url))
+
+    app.page.get_by_label("Search").press_sequentially("boot")
+
+    expect(app.names()).to_have_count(2)
+    assert parts.evaluate_all("parts => parts.every(part => part.marked)")
+    assert asked == []
+    clock.run_for(1000)
+    clock.resume()
+    expect(app.names()).to_have_text(["fast-boot"])
+    app.settle()
 
 
 def test_a_search_still_waiting_keeps_the_filter_picked_after_it(app, seeded):
@@ -395,7 +437,7 @@ def test_a_person_who_is_signed_in_goes_from_the_sign_in_page_to_the_flags(app, 
 
     app.open("sign-in")
 
-    app.loaded()
+    app.listed()
     assert app.page.url == f"{server.url}/flags"
 
 
@@ -405,14 +447,14 @@ def test_a_limited_person_with_a_role_only_in_another_project_goes_to_it(app, se
     # Nia signs in with no role anywhere, and an admin of another project then gives one.
     app.watch.expect_refusal(f"{server.url}/api/v1/flags?limit=50&state=active")
     app.watch.expect_refusal(f"{server.url}/api/v1/teams")
-    app.sign_in({"subject": "nia", "name": "Nia Nobody", "groups": []})
+    app.sign_in(NOBODY)
     nia = server.api("GET", "/v1/people")["people"][0]["id"]
     access = {"role": "viewer", "groups": ["lab"], "own_flags": True}
     server.api("PUT", f"/v1/people/{nia}/access", access, project="meters")
 
     app.open()
 
-    app.loaded()
+    app.listed()
     assert app.page.url == f"{server.url}/flags?project=meters"
     expect(app.account()).to_contain_text("Nia Nobody (viewer, limited to lab, own flags only)")
     app.check("limited")
@@ -441,7 +483,7 @@ def test_only_the_page_shown_is_loaded(app, server):
     app.sign_in()
 
     expect(app.names()).to_have_count(50)
-    expect(app.flag_count()).to_have_text("50 of 60 active flags")
+    expect(app.shown()).to_have_text("50 of 60 active flags")
     app.page.get_by_role("button", name="Next").click()
     expect(app.names()).to_have_text([f"flag-{number}" for number in range(50, 60)])
     app.check("second-page")
@@ -466,7 +508,7 @@ def test_a_person_with_no_role_is_told_what_they_need(app, server):
     app.watch.expect_refusal(f"{server.url}/api/v1/flags?limit=50&state=active")
     app.watch.expect_refusal(f"{server.url}/api/v1/teams")
 
-    app.sign_in({"subject": "nia", "name": "Nia Nobody", "groups": []})
+    app.sign_in(NOBODY)
 
     expect(app.page.get_by_role("alert")).to_contain_text("role")
     expect(app.account()).to_contain_text("Nia Nobody (no role)")
@@ -490,7 +532,7 @@ def test_the_theme_follows_the_browser_until_the_person_chooses(app, server):
     expect(html).to_have_class(dark)
     app.settle()
     page.reload()
-    app.loaded()
+    app.listed()
     expect(html).to_have_class(dark)
     app.settings()
     expect(page.get_by_role("menuitemradio", name="Dark")).to_be_checked()

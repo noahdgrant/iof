@@ -3,14 +3,16 @@
 import { useState, type ReactNode } from "react";
 
 import { operator } from "../api/client.ts";
+import { Dialog, Failure, useMake, type Context } from "../components/dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
 import { cn } from "../lib/cn.ts";
+import { count, devicesWord } from "../lib/count.ts";
 import { utc } from "../lib/time.ts";
-import { count, useStatus, type DeviceCounts } from "./cells.tsx";
+import { useStatus, type DeviceCounts } from "./cells.tsx";
 import { useDeclared, Versions } from "./declared.tsx";
 import { targeting, type Flag } from "./describe.ts";
-import { devicesWord, Dialog, Failure, useMake, useReach, type Context } from "./dialogs.tsx";
+import { useReach } from "./dialogs.tsx";
 import { canReopen, CLOSED, closeBody, olderGets, REOPEN_BODY, type Outcome } from "./lifecycle.ts";
 
 const OUTCOMES = {
@@ -49,11 +51,11 @@ function Fact({ number, words, tone, children }: { number: number; words: string
           tone === "crit" && "text-crit",
         )}
       >
-        {count.format(number)}
+        {count(number)}
       </b>
       <div className="min-w-0 leading-6">
         <p className="font-medium">
-          <span className="sr-only">{count.format(number)} </span>
+          <span className="sr-only">{count(number)} </span>
           {words}
         </p>
         {children && <div className="text-xs leading-normal text-ink-muted">{children}</div>}
@@ -93,8 +95,8 @@ function Effects({ flag, outcome, context, readsDevices }: { flag: Flag; outcome
           <Fact number={more} words={killed ? `more ${devicesWord(more)} once it is enabled` : `more ${devicesWord(more)} turned on`}>
             {killed
               ? "The flag is disabled, so nothing turns on until it is enabled."
-              : `Beyond the ${count.format(on_for)} it is on for now, whatever its settings say.`}
-            {reverted.devices > 0 && ` Counts the ${count.format(reverted.devices)} that reverted it, below.`}
+              : `Beyond the ${count(on_for)} it is on for now, whatever its settings say.`}
+            {reverted.devices > 0 && ` Counts the ${count(reverted.devices)} that reverted it, below.`}
           </Fact>
         )}
         {!kept && on_for > 0 && (
@@ -283,7 +285,7 @@ export function ClosedBanner(props: {
           </p>
           {outcome === "kept" && reverted > 0 && (
             <p className="mt-1.5 text-crit">
-              {count.format(reverted)} {devicesWord(reverted)} reverted it. {reverted === 1 ? "It keeps" : "They keep"} it off only
+              {count(reverted)} {devicesWord(reverted)} reverted it. {reverted === 1 ? "It keeps" : "They keep"} it off only
               while the firmware has the check.
             </p>
           )}
@@ -297,7 +299,7 @@ export function ClosedBanner(props: {
             ) : (
               <>
                 <p className="mb-1 font-medium">
-                  {count.format(declaring)} {devicesWord(declaring)} still {declaring === 1 ? "declares" : "declare"} it
+                  {count(declaring)} {devicesWord(declaring)} still {declaring === 1 ? "declares" : "declare"} it
                 </p>
                 <Versions versions={declared.data!.versions} />
               </>

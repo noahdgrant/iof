@@ -1,6 +1,7 @@
 """The fixtures of the browser tests: a server for each test, empty or seeded, a page that
 fails the test on any trouble (watch.py), and screenshots of the states the test reaches,
 under screenshots/<test>/ in the order they were taken."""
+import os
 import pathlib
 import re
 import shutil
@@ -8,12 +9,12 @@ import shutil
 import pytest
 from playwright.sync_api import expect
 
+from app import App
+from people import ADMIN
 from server import CONFIRMED, ON_TRIAL, REVERTED, Server
 from watch import Watch
 
 SCREENSHOTS = pathlib.Path(__file__).parent / "screenshots"
-ADMIN = {"subject": "ada", "name": "Ada Admin", "groups": ["iof-admins"]}
-VIEWER = {"subject": "vic", "name": "Vic Viewer", "groups": ["iof-viewers"]}
 
 
 @pytest.fixture(scope="session")
@@ -111,6 +112,20 @@ class Browser:
             expect(self.page.get_by_role("main")).to_contain_text(text)
         self.shot(f"{state}-confirm")
         self.page.get_by_role("button", name="Confirm").click()
+
+
+@pytest.fixture(scope="session")
+def axe():
+    """The source of axe-core, which the web application's packages hold."""
+    program = os.environ.get("IOF_AXE")
+    if not program:
+        raise RuntimeError("IOF_AXE names no axe-core; run the tests with scripts/check.sh ui")
+    return pathlib.Path(program).read_text()
+
+
+@pytest.fixture
+def app(page, server, shot, watch, axe):
+    return App(page, server, shot, watch, axe)
 
 
 @pytest.fixture

@@ -1,0 +1,229 @@
+"""The groups page and a group's page of the web application (design/ui.md, "Pages")."""
+import pytest
+from playwright.sync_api import expect
+
+from people import VIEWER
+
+
+def sign_in(app, **options):
+    app.sign_in(path="groups", heading="Groups", **options)
+
+
+def open_group(app, name):
+    app.page.get_by_role("link", name=name, exact=True).click()
+    app.heading(name)
+    app.settle()
+
+
+@pytest.fixture
+def sited(seeded):
+    """Two sites, a device at each, with a modem of a version; and an empty group."""
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "site"})
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "modem", "version": True})
+    seeded.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"site": "oslo", "modem": "2.0.0-rc.1"}})
+    seeded.api("PUT", "/v1/devices/sensor-2/fields", {"fields": {"site": "bergen", "modem": "2.0.0"}})
+    seeded.api("POST", "/v1/groups", {"name": "north"})
+    return seeded
+
+
+def test_the_list_is_searched_sorted_and_paged(app, sited):
+    sited.api("PUT", "/v1/groups/north/match", {"conditions": ["site=oslo", "modem>=2.0.0"], "any": True})
+    sign_in(app)
+    expect(app.names()).to_have_text(["lab", "north"])
+    expect(app.row("lab")).to_contain_text("1sensor-1")
+    expect(app.row("north")).to_contain_text("2site is oslo or modem is at least 2.0.0")
+    expect(app.shown()).to_have_text("2 of 2 groups")
+    app.check("groups")
+
+    app.page.get_by_label("Search").fill("nor")
+    expect(app.names()).to_have_text(["north"])
+    app.page.get_by_label("Search").fill("south")
+    expect(app.page.get_by_role("main")).to_contain_text("No groups match.")
+    app.page.get_by_label("Search").fill("")
+    app.button("Group").click()
+    expect(app.names()).to_have_text(["north", "lab"])
+    app.button("Created").click()
+    expect(app.names()).to_have_text(["lab", "north"])
+
+    for number in range(58):
+        sited.api("POST", "/v1/groups", {"name": f"site-{number:02}"})
+    app.settle()
+    app.page.reload()
+    expect(app.shown()).to_have_text("50 of 60 groups")
+    app.button("Next").click()
+    expect(app.names()).to_have_count(10)
+
+
+def test_signing_in_returns_to_a_groups_page(app, sited):
+    # It is empty, so the page has no list.
+    app.sign_in(path="groups/north", heading="north")
+
+    expect(app.page.get_by_role("main")).to_contain_text("It lists no devices and has no conditions.")
+
+
+def test_a_group_is_made_and_given_devices(app, seeded):
+    sign_in(app)
+
+    app.button("Create").click()
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/groups", 409)
+    app.dialog().get_by_label("Name").fill("lab")
+    app.dialog().get_by_role("button", name="Create").click()
+    expect(app.dialog().get_by_role("alert")).to_contain_text("already exists")
+    app.check("create-refused")
+    app.dialog().get_by_label("Name").fill("field")
+    app.confirm("Create")
+
+    # It opens, empty, so that it can be given devices next.
+    app.heading("field")
+    assert app.logged("create_group")[0] == "Ada Admin"
+    assert app.logged("create_group")[1]["name"] == "field"
+    expect(app.page.get_by_role("main")).to_contain_text("It lists no devices and has no conditions.")
+    app.check("new-group")
+
+    app.button("Set devices").click()
+    app.dialog().get_by_label("Device IDs").fill("sensor-2\nnot-yet-here\n\nsensor-2\n")
+    expect(app.dialog()).to_contain_text("This adds 2, which leaves 2 devices.")
+    app.check("set-devices")
+    app.confirm("Save")
+
+    holds = app.page.get_by_role("region", name="Holds")
+    expect(holds).to_contain_text("2 devices")
+    # The table has those that have checked in, and the box every ID.
+    expect(app.names()).to_have_text(["sensor-2"])
+    holds.get_by_text("Device IDs").click()
+    expect(holds.get_by_label("Device IDs")).to_have_value("not-yet-here\nsensor-2")
+    assert app.logged("set_group_devices") == ("Ada Admin", {"group": "field", "devices": ["sensor-2", "not-yet-here"]})
+    app.check("group")
+
+    app.button("Set devices").click()
+    box = app.dialog().get_by_label("Device IDs")
+    expect(box).to_have_value("not-yet-here\nsensor-2")
+    expect(app.dialog().get_by_role("button", name="Save")).to_be_disabled()
+    box.fill("sensor-2")
+    expect(app.dialog()).to_contain_text("This removes 1, which leaves 1 device.")
+    app.confirm("Save")
+    expect(holds).to_contain_text("1 device")
+    # A group that lists devices is not defined by fields too.
+    expect(app.button("Set conditions")).to_have_count(0)
+
+
+def test_a_group_is_defined_by_each_condition(app, sited):
+    sign_in(app)
+    open_group(app, "north")
+    holds = app.page.get_by_role("region", name="Holds")
+    dialog = app.dialog()
+    rows = dialog.get_by_role("group")
+
+    def fill(row, field, test, value, highest=None):
+        row.get_by_label("Field").select_option(field)
+        row.get_by_label("Test").select_option(test)
+        row.get_by_label("Lowest" if highest else "Value").fill(value)
+        if highest:
+            row.get_by_label("Highest").fill(highest)
+
+    both, first, second = ["sensor-1", "sensor-2"], ["sensor-1"], ["sensor-2"]
+    for condition, says, members in [
+        (("site", "equals", "oslo"), "site is oslo", first),
+        (("site", "not_equals", "oslo"), "site is not oslo", second),
+        (("site", "in", "oslo, bergen"), "site is one of oslo, bergen", both),
+        (("site", "not_in", "bergen, tromso"), "site is none of bergen, tromso", first),
+        (("modem", "at_least", "2.0.0"), "modem is at least 2.0.0", second),
+        (("modem", "below", "2.0.0"), "modem is below 2.0.0", first),
+        (("modem", "range", "1.0.0", "2.0.0"), "modem is from 1.0.0 to 2.0.0", both),
+        (("firmware.version", "at_least", "1.4.0"), "firmware is at least 1.4.0", both),
+    ]:
+        app.button("Set conditions").click()
+        fill(rows.first, *condition)
+        app.confirm("Save")
+        expect(holds).to_contain_text(f"Every device whose {says}")
+        expect(app.names()).to_have_text(members)
+        app.shot(f"condition-{condition[0]}-{condition[1]}")
+    by, detail = app.logged("set_group_match")
+    assert (by, detail["group"]) == ("Ada Admin", "north")
+    # A group defined by fields does not list devices too.
+    expect(app.button("Set devices")).to_have_count(0)
+
+    app.button("Set conditions").click()
+    fill(rows.first, "site", "equals", "oslo")
+    app.button("Add condition").click()
+    fill(rows.nth(1), "modem", "at_least", "2.0.0")
+    dialog.get_by_label("Combine").select_option("any")
+    app.check("set-conditions")
+    app.confirm("Save")
+    expect(holds).to_contain_text("Every device that meets any of these:")
+    expect(app.names()).to_have_text(both)
+    app.check("any-of")
+
+    # It starts with what is there, and a refusal keeps what was typed.
+    app.button("Set conditions").click()
+    expect(rows).to_have_count(2)
+    expect(dialog.get_by_label("Combine")).to_have_value("any")
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/groups/north/match", 400)
+    rows.nth(1).get_by_label("Value").fill("newest")
+    dialog.get_by_role("button", name="Save").click()
+    expect(dialog.get_by_role("alert")).to_have_text('"newest" is not a semantic version')
+    app.button("Remove condition 2").click()
+    app.button("Remove condition 1").click()
+    expect(dialog).to_contain_text("the group holds no devices")
+    app.confirm("Save")
+    expect(holds).to_contain_text("It lists no devices and has no conditions.")
+
+
+def test_no_groups_and_a_viewer(app, server):
+    sign_in(app, person=VIEWER)
+    expect(app.page.get_by_role("main")).to_contain_text("No groups yet.")
+    expect(app.button("Create")).to_have_count(0)
+    app.check("no-groups")
+
+    server.api("POST", "/v1/groups", {"name": "lab"})
+    app.open("groups/lab")
+    app.heading("lab")
+    expect(app.page.get_by_role("main")).to_contain_text("0 devices")
+    for change in ["Set devices", "Set conditions"]:
+        expect(app.button(change)).to_have_count(0)
+
+
+def test_a_person_limited_to_a_group_sees_it_alone_and_changes_nothing(app, sited):
+    app.sign_in(VIEWER)
+    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
+    app.open("groups")
+    app.listed("Groups")
+    expect(app.names()).to_have_text(["lab"])
+    expect(app.button("Create")).to_have_count(0)
+
+    open_group(app, "lab")
+    expect(app.names()).to_have_text(["sensor-1"])
+    expect(app.button("Set devices")).to_have_count(0)
+
+    app.open("groups/north")
+    expect(app.page.get_by_role("alert")).to_have_text('No group you can see has the name "north".')
+    app.check("out-of-reach")
+
+
+def test_a_person_who_may_change_groups_they_cannot_see_names_them(app, sited):
+    sited.api("POST", "/v1/roles", {"name": "blind", "permissions": ["groups.manage"]})
+    app.sign_in(VIEWER)
+    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
+    app.open("groups")
+    app.heading("Groups")
+    expect(app.page.get_by_role("main")).to_contain_text("You can't see groups.")
+    app.settle()
+    app.check("cannot-read")
+
+    app.button("Create").click()
+    app.dialog().get_by_label("Name").fill("south")
+    app.confirm("Create")
+    app.heading("Groups")
+    app.button("Set devices").click()
+    app.dialog().get_by_label("Group").fill("south")
+    app.dialog().get_by_label("Device IDs").fill("sensor-2")
+    app.confirm("Save")
+    app.button("Set conditions").click()
+    app.dialog().get_by_label("Group", exact=True).fill("north")
+    app.dialog().get_by_label("Field").select_option("site")
+    app.dialog().get_by_label("Value").fill("oslo")
+    app.confirm("Save")
+
+    assert app.logged("create_group")[1]["name"] == "south"
+    assert app.logged("set_group_devices") == ("Vic Viewer", {"group": "south", "devices": ["sensor-2"]})
+    assert app.logged("set_group_match") == ("Vic Viewer", {"group": "north", "match": {"site": "oslo"}})

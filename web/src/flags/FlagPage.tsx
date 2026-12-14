@@ -1,27 +1,29 @@
 /** One flag: its state across its devices, the rules that decide what a device gets, and
  * its changes (design/ui.md, "A flag's page"). */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link, useParams, useSearch } from "@tanstack/react-router";
+import { useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { operator, readSession, refusal, type Session } from "../api/client.ts";
-import { PageHeading } from "../components/page-heading.tsx";
+import { answered, operator, type Session } from "../api/client.ts";
+import { Ago } from "../components/ago.tsx";
+import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
+import { count, devicesWord } from "../lib/count.ts";
+import { mayEverywhere, useSession } from "../lib/person.ts";
+import { REFRESH_MS } from "../lib/polling.ts";
+import { useGroups } from "../lib/reads.ts";
 import { utc } from "../lib/time.ts";
 import { CloseFlag, ClosedBanner, Reopen } from "./close.tsx";
-import { count, HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.tsx";
+import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.tsx";
 import { rolledOut, status, type Flag } from "./describe.ts";
-import { AddTarget, Confirm, devicesWord, Retry, Rollout, SettingChange } from "./dialogs.tsx";
+import { AddTarget, Confirm, Retry, Rollout, SettingChange } from "./dialogs.tsx";
 import { did } from "./history.ts";
 import { CLOSED, lifecycleOf } from "./lifecycle.ts";
 import { DeleteFlag } from "./remove.tsx";
 import { Rules, type Ask, type May } from "./rules.tsx";
 import { flagsSearch } from "./search.ts";
-
-/** How often a visible page reads what it shows again (design/ui.md, "Keeping pages current"). */
-const REFRESH_MS = 10_000;
 
 const TAGS = { Disabled: "crit", "Rolling out": "warn", On: "good", Off: "neutral" } as const;
 
@@ -56,7 +58,7 @@ function HealthCard({ counts, dropped }: { counts: DeviceCounts; dropped: boolea
   return (
     <section aria-label="Device health" className="rounded-lg border border-line bg-surface px-4 py-3.5">
       <p className="mb-2">
-        <b className="text-lg font-semibold tabular-nums">{count.format(headline)}</b>{" "}
+        <b className="text-lg font-semibold tabular-nums">{count(headline)}</b>{" "}
         <span className="text-ink-muted">
           {devicesWord(headline)}{" "}
           {dropped ? "last reported it on, and turn it off at their next check-in" : "this flag is on for"}
@@ -68,13 +70,13 @@ function HealthCard({ counts, dropped }: { counts: DeviceCounts; dropped: boolea
           <li key={part.words} className="flex items-center gap-[7px]">
             <i aria-hidden="true" className={`size-2.5 rounded-sm ${part.colour}`} />
             <span className="text-ink-muted">{part.label}</span>
-            <b className="font-semibold tabular-nums">{count.format(part.devices)}</b>
+            <b className="font-semibold tabular-nums">{count(part.devices)}</b>
           </li>
         ))}
       </ul>
       {devices > 0 && reasons.length > 0 && (
         <p className="mt-2 text-xs text-ink-muted">
-          Why devices reverted it: {reasons.map((reason) => `${reason.words} ${count.format(reason.devices)}`).join(" · ")}
+          Why devices reverted it: {reasons.map((reason) => `${reason.words} ${count(reason.devices)}`).join(" · ")}
         </p>
       )}
     </section>
@@ -86,13 +88,10 @@ function History({ flag, project }: { flag: Flag; project: string | undefined })
     queryKey: ["history", project, flag.name],
     refetchInterval: REFRESH_MS,
     initialPageParam: undefined as string | undefined,
-    queryFn: async ({ pageParam }) => {
-      const { data, error, response } = await operator(project).GET("/v1/change-log", {
-        params: { query: { flag: flag.name, sort: "-id", limit: 20, cursor: pageParam } },
-      });
-      if (!data) throw refusal(response.status, error);
-      return data;
-    },
+    queryFn: ({ pageParam }) =>
+      answered(
+        operator(project).GET("/v1/change-log", { params: { query: { flag: flag.name, sort: "-id", limit: 20, cursor: pageParam } } }),
+      ),
     getNextPageParam: (page) => page.next_cursor,
   });
   const owner = (kind: string, id: number) => flag.owners.find((each) => each.kind === kind && each.id === id)?.name;
@@ -109,9 +108,7 @@ function History({ flag, project }: { flag: Flag; project: string | undefined })
               <span className="mr-auto break-words">
                 <b className="font-semibold">{entry.by}</b> {did(entry, owner)}
               </span>
-              <time dateTime={new Date(entry.at).toISOString()} title={utc(entry.at)} className="text-xs whitespace-nowrap text-ink-muted">
-                {ago(entry.at)}
-              </time>
+              <Ago at={entry.at} />
             </li>
           ))}
         </ol>
@@ -134,31 +131,17 @@ export function FlagPage() {
   const [moving, setMoving] = useState<"close" | "reopen">();
   const [deleting, setDeleting] = useState(false);
 
-  const session = useQuery({ queryKey: ["session", project], queryFn: () => readSession(project) });
+  const session = useSession(project);
   const read = useQuery({
     queryKey: ["flag", project, name],
     refetchInterval: REFRESH_MS,
-    queryFn: async () => {
-      const { data, error, response } = await operator(project).GET("/v1/flags/{name}", { params: { path: { name } } });
-      if (!data) throw refusal(response.status, error);
-      return data;
-    },
+    queryFn: () => answered(operator(project).GET("/v1/flags/{name}", { params: { path: { name } } })),
   });
   const readsDevices = session.data?.permissions.includes("devices.read") ?? false;
   const counts = useStatus(name, project, { enabled: readsDevices, refetchInterval: REFRESH_MS });
-  const groups = useQuery({
-    queryKey: ["groups", project],
-    queryFn: async () => (await operator(project).GET("/v1/groups")).data?.groups ?? null,
-  });
+  const groups = useGroups(project, { enabled: readsDevices });
 
-  const crumbs = (
-    <nav aria-label="Breadcrumb" className="flex items-baseline gap-1.5 font-mono text-xs">
-      <Link to="/flags" search={{ project }} className="font-sans no-underline hover:underline">
-        Flags
-      </Link>
-      <span className="text-ink-muted">/ {name}</span>
-    </nav>
-  );
+  const crumbs = <Breadcrumb to="/flags" list="Flags" name={name} project={project} />;
   const flag = read.data;
   if (!flag || !session.data) {
     return (
@@ -184,7 +167,7 @@ export function FlagPage() {
   const context = { project, csrf: session.data.csrf, onClose: () => setAsked(undefined) };
   // A person limited to groups may give a setting to those groups only.
   const limitedTo = session.data.groups;
-  const offered = groups.data?.filter((group) => limitedTo?.includes(group.name) ?? true);
+  const offered = groups.data?.groups.filter((group) => limitedTo?.includes(group.name) ?? true);
 
   return (
     <>
@@ -223,9 +206,10 @@ export function FlagPage() {
 
       {counts.data && <HealthCard counts={counts.data} dropped={lifecycle === "dropped"} />}
       {counts.isError && <p role="alert">{counts.error.message}</p>}
+      {groups.isError && <p role="alert">Its groups could not be read: {groups.error.message}</p>}
 
       <div>
-        <h2 className="mt-2.5 text-[15px] font-semibold">Targeting rules</h2>
+        <SectionHeading>Targeting rules</SectionHeading>
         <p className="text-xs text-ink-muted">
           {lifecycle === "active"
             ? "The first rule that matches a device decides."
@@ -236,15 +220,15 @@ export function FlagPage() {
         flag={flag}
         project={project}
         counts={counts.data}
-        groups={groups.data ?? undefined}
+        groups={groups.data?.groups}
         may={may}
         readsDevices={readsDevices}
         ask={setAsked}
       />
 
-      {session.data.permissions.includes("change-log.read") && (
+      {mayEverywhere(session.data, "change-log.read") && (
         <>
-          <h2 className="mt-2.5 text-[15px] font-semibold">History</h2>
+          <SectionHeading>History</SectionHeading>
           <History flag={flag} project={project} />
         </>
       )}
