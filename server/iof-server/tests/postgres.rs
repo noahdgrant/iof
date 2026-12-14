@@ -1244,6 +1244,8 @@ async fn a_serving_copy_follows_apply_plugin_settings_at_once() {
 async fn execute(location: &Location, sql: &'static str) {
     let mut connection = database::open(location).await.unwrap();
     sqlx::raw_sql(sql).execute(&mut connection).await.unwrap();
+    // Waited for, since closing a SQLite file writes its write-ahead log into it.
+    connection.close().await.unwrap();
 }
 
 /// A row or two in every table, with nulls, bytes, and IDs that are not next in line.

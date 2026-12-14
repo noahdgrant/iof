@@ -41,7 +41,7 @@ An operator may have rules IoF does not know, such as a release freeze or a tick
 
 | Constraint | Source |
 |---|---|
-| The server has one database connection, which every request takes in turn | Server design, "State and data" |
+| Every request that changes something takes the server's one database connection in turn | Server design, "State and data" |
 | Off is the safe state | AGENTS.md |
 | The operator sets a timeout, and there is no default where a wrong one would be unsafe | AGENTS.md, IOF-223 |
 | A request is given up after `request_timeout_seconds` | Server design, "The edge" |

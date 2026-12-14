@@ -8,7 +8,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ use tokio::task::JoinSet;
 use sqlx::postgres::PgConnection;
 
 use crate::api::Clock;
-use crate::database::{Bit, postgres};
+use crate::database::{Bit, Snapshots, postgres};
 use crate::decision_hooks::{self, Rule, Verdict};
 use crate::keys::{self, Caller, Holder, Kind};
 use crate::projects;
@@ -1449,6 +1449,8 @@ pub struct Plugins(Arc<Inner>);
 
 struct Inner {
     pool: AnyPool,
+    /// Opened by the first read that asks for it.
+    snapshots: OnceLock<Snapshots>,
     clock: Clock,
     options: Options,
     /// Each component compiled so far, by its fingerprint.
@@ -1468,6 +1470,7 @@ impl Plugins {
     pub fn new(pool: AnyPool, clock: Clock, options: Options) -> Self {
         Self(Arc::new(Inner {
             pool,
+            snapshots: OnceLock::new(),
             clock,
             options,
             compiled: Mutex::default(),
@@ -1477,6 +1480,13 @@ impl Plugins {
 
     pub(crate) fn pool(&self) -> &AnyPool {
         &self.0.pool
+    }
+
+    /// The database for reads too long to take a turn of `pool`.
+    pub(crate) fn snapshots(&self) -> &Snapshots {
+        self.0
+            .snapshots
+            .get_or_init(|| Snapshots::of(self.pool().connect_options().as_ref().clone()))
     }
 
     pub(crate) fn clock(&self) -> &Clock {

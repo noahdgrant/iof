@@ -45,7 +45,7 @@ Another system that wants to know of a kill or a revert has to poll the API and 
 |---|---|
 | A slow or failing endpoint never delays a flag change or a check-in | This feature |
 | One program and one data file | Server design, "Architecture" |
-| The server has one database connection, which every request takes in turn | Server design, "State and data" |
+| Every request that changes something takes the server's one database connection in turn | Server design, "State and data" |
 | The operator sets a value that depends on the product, such as a timeout | AGENTS.md, "The consumer decides" |
 
 ## Design

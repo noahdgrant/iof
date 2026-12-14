@@ -56,6 +56,8 @@ fn execute(database: &Path, sql: &'static str) {
     block_on(async {
         let mut connection = iof_server::database::open(database).await.unwrap();
         sqlx::raw_sql(sql).execute(&mut connection).await.unwrap();
+        // Waited for, since closing it writes the write-ahead log into the database.
+        connection.close().await.unwrap();
     });
 }
 
@@ -246,29 +248,129 @@ fn backed_up(workspace: &Workspace) -> (PathBuf, PathBuf) {
     (config, backup)
 }
 
-#[test]
-fn a_restore_with_a_leftover_journal_is_refused() {
-    for side in ["iof.db-journal", "iof.db-wal"] {
-        let workspace = Workspace::new();
-        let (config, backup) = backed_up(&workspace);
-        let database = workspace.path("iof.db");
-        std::fs::write(workspace.path(side), "a journal from a killed server").unwrap();
-        let before = std::fs::read(&database).unwrap();
-
-        let output = run(&[Path::new("restore"), &config, &backup]);
-
-        assert_eq!(output.status.code(), Some(2));
-        assert_eq!(
-            stderr(&output),
-            format!(
-                "iof-server: cannot restore over {}: {} is left from a server that stopped \
-                 during a write. Run iof-server migrate once to roll it back, then restore\n",
-                database.display(),
-                workspace.path(side).display()
-            )
-        );
-        assert_eq!(std::fs::read(&database).unwrap(), before);
+/// Leaves `database` as a server that was stopped does: a change is in the `-wal` file
+/// beside it, and not yet in it.
+fn stop_after_a_change(workspace: &Workspace) {
+    let database = workspace.path("iof.db");
+    let names = ["iof.db", "iof.db-wal"].map(|name| workspace.path(name));
+    let stopped = block_on(async {
+        let mut connection = iof_server::database::open(&database).await.unwrap();
+        sqlx::raw_sql("INSERT INTO flags (name, created_at) VALUES ('late', 2);")
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        // As the files are while it is open: closing it writes the log into the database.
+        let open = names.each_ref().map(|name| std::fs::read(name).unwrap());
+        connection.close().await.unwrap();
+        open
+    });
+    for (name, bytes) in names.iter().zip(stopped) {
+        std::fs::write(name, bytes).unwrap();
     }
+}
+
+#[test]
+fn a_restore_after_a_server_was_stopped_brings_back_the_backup_alone() {
+    let workspace = Workspace::new();
+    let (config, backup) = backed_up(&workspace);
+    stop_after_a_change(&workspace);
+    assert!(workspace.path("iof.db-wal").metadata().unwrap().len() > 0);
+
+    let output = run(&[Path::new("restore"), &config, &backup]);
+
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    assert!(!workspace.path("iof.db-wal").exists());
+    assert_eq!(
+        flags_and_kills(&workspace.path("iof.db")),
+        ["flags: 'new-radio'|''|1|'default'|'active'|NULL"]
+    );
+}
+
+#[test]
+fn a_restore_after_a_migration_was_cut_off_brings_back_the_backup_alone() {
+    let workspace = Workspace::new();
+    let (config, backup) = backed_up(&workspace);
+    let database = workspace.path("iof.db");
+    let names = ["iof.db", "iof.db-journal"].map(|name| workspace.path(name));
+    let cut_off = block_on(async {
+        let mut connection = iof_server::database::open(&database).await.unwrap();
+        // A file's first migration runs before it keeps a write-ahead log.
+        sqlx::raw_sql("PRAGMA journal_mode = DELETE; BEGIN; CREATE TABLE half_made (a TEXT);")
+            .execute(&mut connection)
+            .await
+            .unwrap();
+        let open = names.each_ref().map(|name| std::fs::read(name).unwrap());
+        connection.close().await.unwrap();
+        open
+    });
+    for (name, bytes) in names.iter().zip(cut_off) {
+        std::fs::write(name, bytes).unwrap();
+    }
+
+    let output = run(&[Path::new("restore"), &config, &backup]);
+
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    assert!(!workspace.path("iof.db-journal").exists());
+    assert_eq!(
+        flags_and_kills(&database),
+        ["flags: 'new-radio'|''|1|'default'|'active'|NULL"]
+    );
+}
+
+#[test]
+fn a_backup_of_a_stopped_server_holds_its_last_change() {
+    let workspace = Workspace::new();
+    let (config, _) = backed_up(&workspace);
+    stop_after_a_change(&workspace);
+    let backup = workspace.path("late.db");
+
+    let output = run(&[Path::new("backup"), &config, &backup]);
+
+    assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
+    assert_eq!(
+        flags_and_kills(&backup),
+        ["flags: 'late'|''|2|'default'|'active'|NULL"]
+    );
+}
+
+#[test]
+fn a_restore_over_a_damaged_database_with_a_log_is_refused_until_it_is_moved() {
+    let workspace = Workspace::new();
+    let (config, backup) = backed_up(&workspace);
+    stop_after_a_change(&workspace);
+    let database = workspace.path("iof.db");
+    std::fs::write(&database, "damaged by the disk, and no database").unwrap();
+    let log = std::fs::read(workspace.path("iof.db-wal")).unwrap();
+
+    let refused = run(&[Path::new("restore"), &config, &backup]);
+
+    assert_eq!(refused.status.code(), Some(2));
+    assert_eq!(
+        stderr(&refused),
+        format!(
+            "iof-server: cannot restore over {}: what its server left beside it cannot be \
+             rolled into it (file is not a database). Move it and the files whose names start \
+             with its own elsewhere, then restore\n",
+            database.display()
+        )
+    );
+    assert_eq!(std::fs::read(workspace.path("iof.db-wal")).unwrap(), log);
+    assert!(!workspace.path("iof.db.restoring").exists());
+
+    for name in ["iof.db", "iof.db-wal", "iof.db-shm"] {
+        let _ = std::fs::rename(workspace.path(name), workspace.path(&format!("old-{name}")));
+    }
+    let restored = run(&[Path::new("restore"), &config, &backup]);
+    assert_eq!(
+        restored.status.code(),
+        Some(0),
+        "stderr: {}",
+        stderr(&restored)
+    );
+    assert_eq!(
+        flags_and_kills(&database),
+        ["flags: 'new-radio'|''|1|'default'|'active'|NULL"]
+    );
 }
 
 #[test]

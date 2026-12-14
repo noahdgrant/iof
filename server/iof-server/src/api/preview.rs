@@ -8,6 +8,7 @@ use axum::response::IntoResponse;
 use axum::routing::post;
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
+use sqlx::{Any, Transaction};
 
 use super::lifecycle::{self, NewState};
 use super::{
@@ -70,10 +71,23 @@ async fn preview(
     Body(change): Body<Previewed>,
 ) -> Answer {
     let Path(flag) = name?;
-    // Only checks and counts run in it, and it is never committed.
-    let mut transaction = api.begin().await?;
+    let preview = api
+        .plugins
+        .snapshots()
+        .read(async move |transaction| reached(transaction, &caller, &flag, &change).await)
+        .await?;
+    Ok(Json(preview).into_response())
+}
+
+/// Checks that the caller may make the change, and counts what it reaches.
+async fn reached(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &str,
+    change: &Previewed,
+) -> Result<Preview, Error> {
     let mut share = None;
-    let reach = match &change {
+    let reach = match change {
         Previewed::Set {
             value,
             group,
@@ -92,50 +106,50 @@ async fn preview(
                 (None, Some(device)) => ("device", device.as_str(), Reach::Device),
                 (None, None) => ("all", "", Reach::AllDevices),
             };
-            may_set(&mut transaction, &caller, &flag, scope, scope_id, *value).await?;
+            may_set(transaction, caller, flag, scope, scope_id, *value).await?;
             if let SettingValue::Percentage(percentage) = value {
                 share = Some(*percentage);
             }
             reach
         }
         Previewed::Kill {} => {
-            may_kill(&mut transaction, &caller, &flag).await?;
+            may_kill(transaction, caller, flag).await?;
             Reach::AllDevices
         }
         Previewed::Lift {} => {
-            may_lift(&mut transaction, &caller, &flag).await?;
+            may_lift(transaction, caller, flag).await?;
             Reach::AllDevices
         }
         Previewed::Limits(limits) => {
-            may_limit(&mut transaction, &caller, &flag, limits).await?;
+            may_limit(transaction, caller, flag, limits).await?;
             Reach::AllDevices
         }
         Previewed::Retry(retry) => {
             let device = retry.device.as_deref();
-            may_retry(&mut transaction, &caller, &flag, device).await?;
+            may_retry(transaction, caller, flag, device).await?;
             Reach::Reverted(device)
         }
         Previewed::State(state) => {
-            lifecycle::may_move(&mut transaction, &caller, &flag, state).await?;
+            lifecycle::may_move(transaction, caller, flag, state).await?;
             Reach::AllDevices
         }
         Previewed::Delete {} => {
-            may_delete(&mut transaction, &caller, &flag).await?;
+            may_delete(transaction, caller, flag).await?;
             Reach::AllDevices
         }
     };
 
-    let counts = roles::has(&caller, Permission::DevicesRead);
+    let counts = roles::has(caller, Permission::DevicesRead);
     let taken = |ids: &[String]| {
         share.map(|share| {
             ids.iter()
-                .filter(|id| resolve::takes_in(&flag, id, share))
+                .filter(|id| resolve::takes_in(flag, id, share))
                 .count()
         })
     };
     let (reach, devices, taken_in) = match reach {
         Reach::AllDevices if counts => {
-            let ids = reached_devices(&mut transaction, &caller).await?;
+            let ids = reached_devices(transaction, caller).await?;
             ("all_devices", Some(ids.len()), taken(&ids))
         }
         Reach::AllDevices => ("all_devices", None, None),
@@ -145,7 +159,7 @@ async fn preview(
             )
             .bind(&caller.project)
             .bind(group)
-            .fetch_all(&mut *transaction)
+            .fetch_all(&mut **transaction)
             .await?;
             ("group", Some(ids.len()), taken(&ids))
         }
@@ -156,7 +170,7 @@ async fn preview(
             let reverted = if counts {
                 let groups = caller.groups.as_deref();
                 let project = &caller.project;
-                let count = reports::retriable(&mut transaction, project, &flag, device, groups);
+                let count = reports::retriable(transaction, project, flag, device, groups);
                 Some(count.await? as usize)
             } else {
                 None
@@ -164,11 +178,9 @@ async fn preview(
             (reach, reverted, None)
         }
     };
-    transaction.rollback().await?;
-    let preview = Preview {
+    Ok(Preview {
         reach,
         devices,
         taken_in,
-    };
-    Ok(Json(preview).into_response())
+    })
 }
