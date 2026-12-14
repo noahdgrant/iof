@@ -7,6 +7,11 @@ import type { Plugin } from "vite";
 /** The licences a bundled package may have, as server/deny.toml does for the server's (IOF-55). */
 const ALLOWED = ["0BSD", "Apache-2.0", "BSD-2-Clause", "BSD-3-Clause", "ISC", "MIT"];
 
+/** A font may also be under the SIL Open Font License, which lets it be bundled with
+ * software under another licence. It is allowed for the font packages only. */
+const allowed = (name: string, license: string) =>
+  ALLOWED.includes(license) || (license === "OFL-1.1" && name.startsWith("@fontsource/"));
+
 const MODULES = fileURLToPath(new URL("../node_modules", import.meta.url));
 
 /** The directory of the package a bundled module is from, or nothing for the application's own. */
@@ -23,7 +28,7 @@ export function notice(directory: string): string {
     license?: string;
   };
   const { name, version, license } = manifest;
-  if (license === undefined || !ALLOWED.includes(license)) {
+  if (license === undefined || !allowed(name, license)) {
     throw new Error(`${name} ${version} is licensed "${license ?? "not at all"}", which is not allowed`);
   }
   const texts = readdirSync(directory)

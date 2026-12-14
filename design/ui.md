@@ -68,7 +68,7 @@ The pages the server rendered cover every operator action, but load every flag a
 | Pages, data, tables | TanStack Router, Query and Table |
 | Command palette | cmdk |
 | API client | Types generated from `openapi.json` at build time, and openapi-fetch |
-| Fonts and icons | Files in the bundle, under licences that allow it |
+| Fonts and icons | Files in the bundle, under licences that allow it. A font may also be under the SIL Open Font License |
 
 A dependency is added only for a need these don't meet. The licence notices of what is bundled ship with the application.
 

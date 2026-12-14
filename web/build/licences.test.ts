@@ -11,10 +11,10 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(root, { recursive: true }));
 
-function fakePackage(license: string | undefined, files: Record<string, string> = {}): string {
+function fakePackage(license: string | undefined, files: Record<string, string> = {}, name = "pkg"): string {
   const directory = join(root, "pkg");
   mkdirSync(directory);
-  writeFileSync(join(directory, "package.json"), JSON.stringify({ name: "pkg", version: "1.2.3", license }));
+  writeFileSync(join(directory, "package.json"), JSON.stringify({ name, version: "1.2.3", license }));
   for (const [name, text] of Object.entries(files)) writeFileSync(join(directory, name), text);
   return directory;
 }
@@ -31,6 +31,13 @@ describe("the notice of a bundled package", () => {
 
   it("refuses a licence that is not allowed", () => {
     expect(() => notice(fakePackage("GPL-3.0"))).toThrow('pkg 1.2.3 is licensed "GPL-3.0"');
+  });
+
+  it("allows the font licence for a font package only", () => {
+    const files = { LICENSE: "The OFL text\n" };
+    expect(notice(fakePackage("OFL-1.1", files, "@fontsource/x"))).toContain("The OFL text");
+    rmSync(join(root, "pkg"), { recursive: true });
+    expect(() => notice(fakePackage("OFL-1.1", files))).toThrow("not allowed");
   });
 
   it("refuses a package that names no licence", () => {
