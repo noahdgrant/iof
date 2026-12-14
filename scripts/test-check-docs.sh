@@ -157,6 +157,45 @@ check 'a Proposed decision edited and accepted' pass '1 decisions'
 repo
 check 'no base commit' pass 'edits to Accepted decisions are not checked'
 
+# In a pull request's CI the base is the main the checkout was merged into, which a clone one
+# commit deep fetches, not main as it is by then: a decision main has gained since is no
+# decision removed, and one the pull request edits is still found.
+# pull_request <edit>: the checkout, after the pull request ran that command.
+pull_request() {
+  local origin="$work/origin"
+  repo
+  decision 2026-12-10-a-topic.md Accepted
+  commit
+  rm -rf "$origin"
+  mv "$work/repo" "$origin"
+  git -C "$origin" config user.name test
+  git -C "$origin" config user.email test@example.com
+  git -C "$origin" config uploadpack.allowAnySHA1InWant true
+  git -C "$origin" branch -M main
+  git -C "$origin" checkout -q -b change
+  (cd "$origin" && eval "$1")
+  git -C "$origin" commit -qam change
+  git -C "$origin" checkout -q -b merge main
+  git -C "$origin" merge -q --no-ff -m merge change
+  git -C "$origin" checkout -q main
+  cp "$origin/design/x/decisions/2026-12-10-a-topic.md" "$origin/design/x/decisions/2026-12-11-later.md"
+  git -C "$origin" add -A
+  git -C "$origin" commit -qm later
+  git clone -q --depth=1 --branch merge "file://$origin" "$work/repo"
+  # Git keeps no empty directory, which the sample is.
+  mkdir -p "$work/repo/samples/linux/serial"
+  unset IOF_DOCS_BASE
+}
+pull_request 'echo >>design/x.md'
+GITHUB_BASE_REF=main check 'a decision main gained since the merge' pass ' 1 decisions'
+pull_request 'echo More. >>design/x/decisions/2026-12-10-a-topic.md'
+GITHUB_BASE_REF=main check "a decision the pull request edits" fail 'an Accepted decision is edited beyond its Status'
+pull_request 'echo >>design/x.md'
+git -C "$work/repo" fetch -q --depth=1 origin change
+git -C "$work/repo" checkout -q FETCH_HEAD
+GITHUB_BASE_REF=main check 'a checkout that is no merge' fail "HEAD is not the pull request's merge"
+export IOF_DOCS_BASE=
+
 repo
 platforms '| Linux | [Sample](samples/linux/serial) |' '| Zephyr | [Guide](requirements/iof.md) |'
 check 'a platform with no sample' fail 'README.md: the platform table row Zephyr links no sample under samples/'

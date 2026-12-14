@@ -7,9 +7,10 @@
 # which checks how a part is declared, and its how-to-run.md runs docs alone, which checks its
 # links. A changed sample's check-paths runs no pattern's parts: it runs the parts it names
 # before and after the change, and docs, which checks the lists. A file an `all` pattern of
-# scripts/checks/shared-paths.txt matches runs every part, and so does an empty or missing
-# base commit, as on a push. A file no pattern matches runs docs alone, which fails naming it
-# (--unlisted below), so that a file added or moved without a pattern fails fast.
+# scripts/checks/shared-paths.txt matches runs every part, and so does no base commit, as on a
+# push, or one the changes cannot be read from, which it says on stderr. A file no pattern
+# matches runs docs alone, which fails naming it (--unlisted below), so that a file added or
+# moved without a pattern fails fast.
 # It fetches the base commit from origin when the clone lacks it, as a shallow one does.
 # The parts are scripts/check.sh's and those of other workflows; CI runs only those it prints. With
 # --worktree it compares the base commit with the working tree instead of HEAD, untracked
@@ -18,7 +19,12 @@
 #
 # With --outputs it prints instead the two step outputs CI's jobs are chosen by
 # (.github/workflows/changed-parts.yml), each a list separated by spaces: `parts`, the parts
-# above, and `jobs`, the jobs that have a part to run, as the parts' job files name them.
+# above, and `jobs`, the jobs that have a part to run, as the parts' job files name them. It
+# then takes the pull request's head commit, or nothing on a push, and not a base: CI checks
+# out the merge of that head into the base branch, and the changes are those between the
+# merge's first parent, the base branch as it was merged into, and the merge. They are the
+# pull request's alone however far the branch is behind, and the same when an old run is run
+# again. When HEAD is not the merge of that head, every part runs.
 #
 # With --unlisted it prints instead, on stderr, each file of the working tree that no pattern
 # matches, untracked ones included, and where a pattern for it belongs. The docs part runs it.
@@ -33,14 +39,15 @@
 # (scripts/checks/lib.sh), though a ! pattern leaves them out, those `all` matches, and its own
 # directory.
 #
-#   scripts/changed-parts.sh [--worktree | --outputs] [base commit]
+#   scripts/changed-parts.sh [--worktree] [base commit]
+#   scripts/changed-parts.sh --outputs [pull request's head commit]
 #   scripts/changed-parts.sh --unlisted
 #   scripts/changed-parts.sh --readers <paths
 #   scripts/changed-parts.sh --reads <part>
 #
 # Exits 0 when it prints the parts or --unlisted finds no file, 1 when --unlisted finds one,
-# and 2 when it cannot read the changes, or a part or a sample's check-paths is badly declared,
-# or, with --outputs, a part to run names no job.
+# and 2 when a part or a sample's check-paths is badly declared, or, with --outputs, a part
+# to run names no job.
 set -euo pipefail
 checks="$(dirname "$0")/checks"
 # shellcheck source=scripts/checks/lib.sh
@@ -219,13 +226,26 @@ fi
 
 [ -n "$base" ] || every
 
+# cannot_tell <why>: every part runs, as any of them may be one the change concerns.
+cannot_tell() { echo "changed-parts: $1, so every part runs" >&2; every; }
+
+if "$outputs"; then
+  # The parents as the commit itself names them: git leaves out those a shallow clone lacks.
+  head="$base"
+  mapfile -t parents < <(git cat-file commit HEAD | sed -n '/^$/q; s/^parent //p')
+  if [ ${#parents[@]} -ne 2 ] || [ "${parents[1]}" != "$head" ]; then
+    cannot_tell "HEAD is not the merge of the pull request's head $head"
+  fi
+  base="${parents[0]}"
+fi
 if ! git cat-file -e "$base^{commit}" 2>/dev/null; then
-  retry git fetch -q --depth=1 origin "$base" || { echo "changed-parts: cannot fetch the base commit $base from origin" >&2; exit 2; }
+  retry git fetch -q --depth=1 origin "$base" || cannot_tell "cannot fetch the base commit $base from origin"
 fi
 if "$worktree"; then
-  changed="$(git diff --name-only --no-renames "$base" && git ls-files --others --exclude-standard)" || exit 2
+  changed="$(git diff --name-only --no-renames "$base" && git ls-files --others --exclude-standard)" ||
+    cannot_tell "cannot read the changes since $base"
 else
-  changed="$(git diff --name-only --no-renames "$base" HEAD)" || exit 2
+  changed="$(git diff --name-only --no-renames "$base" HEAD)" || cannot_tell "cannot read the changes since $base"
 fi
 
 # committed <commit>:<file>: its content there, or nothing when it is not there.
