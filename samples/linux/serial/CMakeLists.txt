@@ -16,6 +16,7 @@ set(iof_root ${CMAKE_CURRENT_LIST_DIR}/../../..)
 include(${iof_root}/agent/zcbor.cmake)
 include(${iof_root}/agent/core/sources.cmake)
 include(${iof_root}/agent/core/iof_flags.cmake)
+include(${iof_root}/agent/ports/posix/sources.cmake)
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(Threads REQUIRED)
 
@@ -28,10 +29,9 @@ set(iof_settings
 
 add_executable(iof-linux-sample
   src/main.c
-  src/serial_link.c
   ${IOF_CORE_SOURCES}
   ${iof_root}/agent/ports/posix/src/posix_port.c
-  ${iof_root}/agent/core/src/serial_frame.c)
+  ${IOF_POSIX_SERIAL_SOURCES})
 target_include_directories(iof-linux-sample PRIVATE
   src
   ${iof_root}/agent/core/include

@@ -59,6 +59,38 @@ target_compile_options(posix_mqtt_test PRIVATE -Wno-unused-function)
 target_link_libraries(posix_mqtt_test PRIVATE iof_core iof_posix iof_test_support)
 add_test(NAME posix_mqtt COMMAND posix_mqtt_test)
 
+# The serial transport, with the test as the other end of the link and as the port's
+# transmit buffer.
+add_executable(posix_serial_test test/serial_test.c src/serial.c)
+target_include_directories(posix_serial_test PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
+# The report size is the test's own.
+target_compile_definitions(posix_serial_test PRIVATE IOF_SERIAL_REPORT_SIZE=256
+  _POSIX_C_SOURCE=200809L)
+target_compile_options(posix_serial_test PRIVATE -Wno-unused-function)
+target_link_libraries(posix_serial_test PRIVATE iof_serial_frame iof_core iof_posix iof_linux
+  iof_test_support -Wl,--wrap=write)
+add_test(NAME posix_serial COMMAND posix_serial_test)
+set_tests_properties(posix_serial PROPERTIES TIMEOUT 60)
+
+# The serial transport's settings have no default: each missing one stops the build.
+set(iof_posix_serial_syntax ${CMAKE_C_COMPILER} -std=c99 -fsyntax-only -Wall -Wextra -Werror
+  -D_POSIX_C_SOURCE=200809L -I${CMAKE_CURRENT_SOURCE_DIR}/include
+  -I${CMAKE_CURRENT_SOURCE_DIR}/../../core/include
+  -I${CMAKE_CURRENT_SOURCE_DIR}/../../test-support -D${IOF_TEST_FLAGS_HEADER})
+set(iof_posix_serial_all -DIOF_SERIAL_REPORT_SIZE=256 -DIOF_RECEIVE_BUFFER_SIZE=512)
+set(iof_posix_serial_source ${CMAKE_CURRENT_SOURCE_DIR}/src/serial.c)
+add_test(NAME build_posix_serial_settings COMMAND ${iof_posix_serial_syntax}
+  ${iof_posix_serial_all} ${iof_posix_serial_source})
+foreach(setting IOF_SERIAL_REPORT_SIZE IOF_RECEIVE_BUFFER_SIZE)
+  set(settings ${iof_posix_serial_all})
+  list(FILTER settings EXCLUDE REGEX "^-D${setting}=")
+  string(TOLOWER ${setting} name)
+  add_test(NAME build_posix_serial_without_${name} COMMAND ${iof_posix_serial_syntax}
+    ${settings} ${iof_posix_serial_source})
+  set_tests_properties(build_posix_serial_without_${name} PROPERTIES
+    PASS_REGULAR_EXPRESSION "#error \"Define ${setting},")
+endforeach()
+
 # The program scripts/test-board-linux.sh runs on a real Linux board. Not a ctest test.
 add_executable(posix_board_test board/board_test.c)
 target_include_directories(posix_board_test PRIVATE ${CMAKE_SOURCE_DIR}/core/src)

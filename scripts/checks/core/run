@@ -18,7 +18,7 @@ trap 'rm -rf "$build"' EXIT
 cmake -S agent -B "$build/agent" -DCMAKE_BUILD_TYPE=Debug
 cmake --build "$build/agent"
 CTEST_OUTPUT_ON_FAILURE=1 cmake --build "$build/agent" --target test
-# The Linux guide's build steps, with the MQTT transport, make a program that links.
+# The Linux guide's build steps, with the MQTT and serial transports, make a program that links.
 scripts/test-linux-guide.sh -DFETCHCONTENT_SOURCE_DIR_ZCBOR="$build/agent/_deps/zcbor-src"
 # Each sample's host tests, a project of their own (agent/ builds with nothing from
 # samples/), with the zcbor the agent's build fetched. A project may add agent/ without

@@ -32,22 +32,8 @@ trap 'rm -rf "$work"' EXIT
 # The agent's directory joins the apps tree as an external application.
 nuttx_fetch "$work" "$repo/agent/ports/nuttx"
 
-# The simulator's own nsh configuration, without its init script (which needs genromfs)
-# and with the tests' runner as the first program, which powers the simulator off.
-config="$work/nuttx/boards/sim/sim/sim/configs/iof"
-mkdir "$config"
-{
-  grep -v '^CONFIG_ETC_ROMFS\|^CONFIG_SYSTEM_NXINIT\|^CONFIG_INIT_ENTRYPOINT' \
-    "$work/nuttx/boards/sim/sim/sim/configs/nsh/defconfig"
-  printf '%s\n' 'CONFIG_INIT_ENTRYPOINT="iof_nuttx_tests_main"' CONFIG_IOF_TESTS=y \
-    CONFIG_CRYPTO_MBEDTLS=y CONFIG_FS_TMPFS=y
-} >"$config/defconfig"
-
-# NuttX's configure downloads mbedTLS, so it is tried again as nuttx_disco_build's is.
-retry cmake -S "$work/nuttx" -B "$work/build" -GNinja -DBOARD_CONFIG=sim:iof \
-  -DNUTTX_APPS_DIR="$work/apps" >"$work/configure.log" 2>&1 ||
-  { cat "$work/configure.log" >&2; exit 1; }
-ninja -C "$work/build" >"$work/build.log" 2>&1 || { tail -50 "$work/build.log" >&2; exit 1; }
+# The tests' runner is the first program, and it powers the simulator off.
+nuttx_sim_build "$work" 'CONFIG_INIT_ENTRYPOINT="iof_nuttx_tests_main"' CONFIG_IOF_TESTS=y
 
 # NuttX's console ends lines with CR LF.
 timeout 300 "$work/build/nuttx" 2>&1 | tr -d '\r' >"$work/run.log" || true

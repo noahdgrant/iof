@@ -6,13 +6,12 @@ The board reaches IoF through the [serial connector](../../../connectors/serial/
 
 | File | What it is |
 |---|---|
-| `src/main.c` | The application, and the system's first program: starts the agent and the link, runs the LED, confirms the flag, feeds the watchdog |
+| `src/main.c` | The application, and the system's first program: starts the agent and the link, steps it, runs the LED, confirms the flag, feeds the watchdog |
 | `flags/` | Its one flag, a file |
-| `src/serial_link.[ch]` | The link to the connector over a serial device, on the [serial framing](../../../design/agent.md#serial-example-transport). It uses only POSIX, and `test/link_test.c` tests it on Linux |
 | `src/operator_key.inc` | The public key flag sets must be signed with |
 | `CMakeLists.txt`, `Kconfig` | The application as NuttX builds it, with the agent's settings |
 
-The rest is used from where it is: the agent core, the [POSIX platform layer](../../../agent/ports/posix), which checks signatures with mbedTLS, and the [board glue](../../../agent/ports/nuttx/stm32l476vg-disco) for what NuttX lacks on this board. [`scripts/build-nuttx-sample.sh`](../../../scripts/build-nuttx-sample.sh) fetches NuttX and sets its configuration.
+The rest is used from where it is: the agent core, the [POSIX platform layer](../../../agent/ports/posix), which checks signatures with mbedTLS, its [serial transport](../../../agent/ports/posix/include/iof/posix_serial.h), and the [board glue](../../../agent/ports/nuttx/stm32l476vg-disco) for what NuttX lacks on this board. [`scripts/build-nuttx-sample.sh`](../../../scripts/build-nuttx-sample.sh) fetches NuttX and sets its configuration.
 
 ## What you need
 
@@ -133,7 +132,7 @@ On the rig of the [hardware tests](../../../docs/hardware-tests.md), `scripts/te
 
 - **Flags:** declare yours as files in `flags/`, and confirm each only once its behaviour has proved itself.
 - **Settings:** `CMakeLists.txt` sets the flag set and report sizes and the limit on time without server contact, which is 3600 s here (IOF-32). `src/main.c` sets the check-in period, the watchdog's period and the serial device.
-- **Reports:** the link sends each as soon as it waits. To send them on a policy of your own (IOF-101), change `send_due` in `src/serial_link.c`.
+- **Reports:** `src/main.c` asks for each as soon as it waits, and again every half second. To send them on a policy of your own (IOF-101), change where it calls `iof_posix_serial_report_send`.
 - **Shutting down:** a firmware that restarts itself on purpose calls `iof_posix_shutdown` first, so that the next start takes it for no crash (IOF-154).
-- **Another board:** `src/serial_link.c` stays as it is. Give the agent that board's reset cause, retained memory and storage, as the [POSIX platform layer](../../../agent/ports/posix/include/iof/posix_port.h) asks, with its own LED and watchdog in `src/main.c` and its own configuration.
+- **Another board:** the transport stays as it is. Give the agent that board's reset cause, retained memory and storage, as the [POSIX platform layer](../../../agent/ports/posix/include/iof/posix_port.h) asks, with its own LED and watchdog in `src/main.c` and its own configuration.
 - **A real fleet:** the serial link has no device authentication and no encryption.

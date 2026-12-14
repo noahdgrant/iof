@@ -183,7 +183,7 @@ The transports carry flag sets and reports and store nothing of their own. MQTT 
 | Rust MQTT | The crate against the same three on the computer; the sample builds | The STM32L476 Discovery kit |
 | ESP-IDF BLE | The transport's logic against stand-ins for NimBLE; the sample builds | An ESP32 and a BLE gateway |
 | Rust BLE | The transport's logic on the computer; the sample builds | An nRF52833 board and a BLE gateway |
-| POSIX serial | The samples against the serial connector, on Linux and NuttX's simulator | The STM32L476 Discovery kit, on NuttX |
+| POSIX serial | The Linux sample, and a test device on NuttX's simulator, against the serial connector | The STM32L476 Discovery kit, on NuttX |
 | ThreadX serial | The sample's tests on ThreadX's Linux port, against the serial connector | The STM32L476 Discovery kit |
 
 No radio runs in CI for ESP-IDF or Rust BLE. No document says a board run was made until one was.

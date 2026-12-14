@@ -161,7 +161,7 @@ How often to call it depends on your platform:
 - **Bare metal:** call `iof_baremetal_poll` on every pass of the main loop. It ticks every `IOF_BAREMETAL_TICK_S` seconds, which [should be shorter](../../docs/bare-metal.md) than the save interval.
 - **FreeRTOS and ESP-IDF, with the transport started:** don't. Its task calls it every [`IOF_FREERTOS_TICK_S`](../../agent/ports/freertos/include/iof/freertos.h) seconds, which ESP-IDF sets as `CONFIG_IOF_TRANSPORT_TICK_S`. You choose the value.
 - **ThreadX, with the transport started:** don't. Its thread calls it every [`IOF_THREADX_TICK_S`](../../agent/ports/threadx/include/iof/threadx.h) seconds. You choose the value.
-- **Linux and NuttX:** your code must call it, with the MQTT transport too. Neither the POSIX platform layer nor that transport does. The serial samples show where: in the link on [Linux](../../samples/linux/serial/src/serial_link.c), and in the link's step on [NuttX](../../samples/nuttx/serial/src/serial_link.h).
+- **Linux and NuttX:** your code must call it, with the MQTT transport too. Neither the POSIX platform layer nor that transport does. The POSIX [serial transport](../../agent/ports/posix/include/iof/posix_serial.h) calls it in its step, while its port works.
 - **Rust:** your code calls `iof_agent::tick`, as the [Embassy sample](../../samples/embassy/serial/src/main.rs) does.
 - **Your own port:** call it at intervals, [with the link up or down](../../docs/custom-protocol.md). A repeated call is harmless, because the core counts from the uptime.
 

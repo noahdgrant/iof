@@ -7,4 +7,5 @@ Run it alone: `scripts/check.sh linux-sample`. [What holds for every part](../..
 - Rust, through rustup.
 - CMake, `make`, a C compiler and OpenSSL 3's headers (`libssl-dev` on Debian and Ubuntu).
 - `python3`.
-- The network on the first build, for zcbor.
+- For NuttX's simulator, `git`, `ninja`, `python3` with `pip`, `patch`, a C++ compiler (`g++`) and zlib's headers (`zlib1g-dev` on Debian and Ubuntu). Without `git`, `ninja` or `python3`, that test is not run (`scripts/test-nuttx-serial.sh`).
+- The network, for zcbor, NuttX and mbedTLS.

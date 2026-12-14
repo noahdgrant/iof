@@ -1,7 +1,7 @@
 name: Linux sample
 
-# The Linux sample, built and run end to end with iof-server and the serial connector (the
-# linux-sample part).
+# The Linux sample, and the serial transport on NuttX's simulator, built and run end to end
+# with iof-server and the serial connector (the linux-sample part).
 #
 # check.yml calls it when a part it runs has changed, with the changed parts.
 
@@ -28,6 +28,9 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      # cargo, pip and rustup try a download again as scripts/network-retries.env says.
+      - name: Retry downloads
+        run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       - uses: ./.github/actions/rust-cache/restore
         with:
           name: linux-sample

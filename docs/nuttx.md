@@ -6,7 +6,7 @@ This guide is for the firmware developer who adds the IoF agent to a firmware on
 
 ## 1. Add IoF to your build
 
-Check out IoF at a [release tag](https://github.com/noahdgrant/iof/releases). The agent runs on NuttX's POSIX calls, in a CMake build of NuttX, as an external application. [`agent/ports/nuttx/sources.cmake`](../agent/ports/nuttx/sources.cmake) sets `IOF_NUTTX_SOURCES` and `IOF_NUTTX_INCLUDES`: the agent core, the zcbor release it needs, the POSIX platform layer and the MQTT transport. In your application's `CMakeLists.txt`:
+Check out IoF at a [release tag](https://github.com/noahdgrant/iof/releases). The agent runs on NuttX's POSIX calls, in a CMake build of NuttX, as an external application. [`agent/ports/nuttx/sources.cmake`](../agent/ports/nuttx/sources.cmake) sets `IOF_NUTTX_SOURCES` and `IOF_NUTTX_INCLUDES`: the agent core, the zcbor release it needs, the POSIX platform layer and the MQTT transport. `IOF_NUTTX_SERIAL_SOURCES` is the serial transport, for a firmware that uses it (step 5). In your application's `CMakeLists.txt`:
 
 ```cmake
 set(iof_root ${CMAKE_CURRENT_LIST_DIR}/iof) # your checkout
@@ -54,6 +54,6 @@ The POSIX platform layer ticks nothing, so your firmware calls `iof_core_tick` a
 
 **MQTT** is ready: [`iof/mqtt.h`](../agent/ports/posix/include/iof/mqtt.h), for the [MQTT connector](../connectors/mqtt/README.md). It is already in `IOF_NUTTX_SOURCES` and uses your own MQTT client, such as MQTT-C from NuttX's apps: you give `iof_mqtt_init` a function that publishes, subscribe your client to `iof_mqtt_flag_set_topic` and `iof_mqtt_refusal_topic`, pass each message to `iof_mqtt_receive` and each acknowledgement to `iof_mqtt_published`, and call `iof_mqtt_report_send` when your policy says to send a report. It is tested with a fake client, and not yet against a broker.
 
-**Serial** is in the sample: its [serial link](../samples/nuttx/serial/src/serial_link.h), for the [serial connector](../connectors/serial/README.md), is one to copy.
+**Serial** is ready: [`iof/posix_serial.h`](../agent/ports/posix/include/iof/posix_serial.h), for the [serial connector](../connectors/serial/README.md). Add `${IOF_NUTTX_SERIAL_SOURCES}` to your agent library's sources, and `IOF_SERIAL_REPORT_SIZE`, the largest report it sends, to `iof_settings`; it has no default. Open the port and set it to raw bytes at the connector's speed, give the descriptor to `iof_posix_serial_start`, and call `iof_posix_serial_step` over and over from a thread of your choosing. The step calls `iof_core_tick` while the port works; after it returns -1, call `iof_core_tick` yourself. Call `iof_posix_serial_report_send` when your policy says to send a report. The [sample](../samples/nuttx/serial/src/main.c) does all of it. CI builds the sample for its board, and runs the transport on NuttX's simulator in a test firmware, `tests/end-to-end/nuttx-serial-device`.
 
 For LwM2M, BLE or a protocol of your own, the transport is yours to write: see the [custom protocol guide](custom-protocol.md).

@@ -103,7 +103,7 @@ The transport is the MQTT one of the next section and builds unchanged on NuttX.
 
 ### Transports
 
-A Linux or NuttX device already has a client for its device server. The first transport on both uses the existing MQTT client (IOF-62), because MQTT clients on Linux (Paho, Mosquitto) are common, need no object model, and the MQTT connector exists. There is no LwM2M transport on either until an open-source client is there to build on (IOF-336). The serial transport and the MQTT rules shared with other ports are in the [transports design](transports.md).
+A Linux or NuttX device already has a client for its device server. The first transport on both uses the existing MQTT client (IOF-62), because MQTT clients on Linux (Paho, Mosquitto) are common, need no object model, and the MQTT connector exists. There is no LwM2M transport on either until an open-source client is there to build on (IOF-336). The serial transport (`agent/ports/posix/include/iof/posix_serial.h`), over a serial port the firmware has opened, and the MQTT rules shared with other ports are in the [transports design](transports.md).
 
 The transport (`agent/ports/posix/include/iof/mqtt.h`) runs no network code and links no MQTT library. The firmware developer gives it a function that publishes a message at QoS 1, not retained, and passes it what the client receives (`iof_mqtt_receive`) and the broker's PUBACK of a check-in (`iof_mqtt_published`). That keeps it independent of the library, which is the firmware's choice, and testable with a fake client.
 

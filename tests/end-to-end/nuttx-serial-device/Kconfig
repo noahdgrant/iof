@@ -1,0 +1,13 @@
+#
+# For a description of the syntax of this configuration file,
+# see the file kconfig-language.txt in the NuttX tools repository.
+#
+
+config IOF_SERIAL_DEVICE
+	bool "IoF end-to-end device: the serial transport on NuttX's simulator"
+	default n
+	depends on BUILTIN && CRYPTO_MBEDTLS && FS_TMPFS && SIM_UART_PTY
+	---help---
+		Builds the program iof_serial_device, which scripts/test-nuttx-serial.sh
+		runs: the IoF agent on the POSIX platform layer, taking flag sets over
+		the simulator's /dev/ttySIM0 with the serial transport.

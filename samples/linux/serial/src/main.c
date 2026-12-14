@@ -1,15 +1,14 @@
 /* A Linux program that takes flag sets from IoF over a serial link (IOF-146, IOF-151),
  * and greets the new way while the flag new-greeting is on. The README says how to run it.
  *
- * One loop does everything: it reads the link, polls it, which also ticks the agent,
- * sends reports and prints the greeting. SIGINT and SIGTERM stop it on purpose, which
+ * One loop does everything: it steps the link to the connector (iof/posix_serial.h), which
+ * also ticks the agent, asks for reports and prints the greeting. SIGINT and SIGTERM stop it on purpose, which
  * reverts nothing; a run that ends any other way is a crash to the next one. */
 #define _GNU_SOURCE /* posix_openpt, cfmakeraw and CLOCK_BOOTTIME, hidden in C99 mode */
 
 #include <errno.h>
 #include <fcntl.h>
 #include <getopt.h>
-#include <poll.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -20,16 +19,17 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "iof/core.h"
 #include "iof/iof.h"
 #include "iof/posix_port.h"
-#include "serial_link.h"
+#include "iof/posix_serial.h"
 
 /* The longest a flag change waits to reach the device, and the wait for the connector's
  * ACK. */
 #define CHECKIN_PERIOD_S 2
 #define ACK_TIMEOUT_MS 1000
-/* How often a report that was not delivered is sent again, how often the greeting is
- * printed, and the longest the loop waits for the link. */
+/* How often the loop asks for a report again, for one that was not delivered, how often the
+ * greeting is printed, and the longest the loop waits for the link. */
 #define REPORT_RETRY_MS 500
 #define GREETING_MS 2000
 #define WAIT_MS 100
@@ -117,40 +117,6 @@ static int open_pty(const char *path)
     return symlink(name, path) == 0 ? fd : -1;
 }
 
-/* What does not fit is dropped: the frame's CRC then fails, and it is sent again. */
-static void write_link(const uint8_t *bytes, size_t len)
-{
-    while (link_fd >= 0 && len > 0) {
-        ssize_t n = write(link_fd, bytes, len);
-
-        if (n <= 0)
-            return;
-        bytes += n;
-        len -= (size_t)n;
-    }
-}
-
-/* Waits a moment for bytes from the connector and gives them to the link. A port that is
- * gone is closed, and the program runs on: the agent then counts the time without server
- * contact. */
-static void read_link(void)
-{
-    struct pollfd wait = {.fd = link_fd, .events = POLLIN};
-    uint8_t bytes[512];
-    ssize_t n;
-
-    if (poll(&wait, 1, WAIT_MS) <= 0)
-        return;
-    n = read(link_fd, bytes, sizeof bytes);
-    if (n > 0) {
-        serial_link_receive(bytes, (size_t)n);
-    } else if (n == 0 || (errno != EAGAIN && errno != EINTR)) {
-        fprintf(stderr, "iof-linux-sample: the link is gone; start again to reconnect\n");
-        close(link_fd);
-        link_fd = -1;
-    }
-}
-
 /* The loop reads its flag on every pass, so it needs no telling. */
 void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
 {
@@ -158,17 +124,15 @@ void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
     (void)reason;
 }
 
-/* Called from inside the agent's calls: it sets a mark, and the loop sends. */
-static bool report_waiting;
-
+/* The report policy (IOF-101): as soon as a report waits. The loop asks again too. */
 void iof_app_report_ready(void)
 {
-    report_waiting = true;
+    iof_posix_serial_report_send();
 }
 
-/* Starts the agent on `port` and the link. When the agent does not start, every flag reads
- * off. Returns whether it started. */
-static bool start_agent(struct iof_posix *port, const char *device_id)
+/* Starts the agent on `port` and the link, and says in `linked` whether the link started.
+ * When the agent does not start, every flag reads off. Returns whether it started. */
+static bool start_agent(struct iof_posix *port, const char *device_id, bool *linked)
 {
     static struct iof_config config = {
         .firmware_version = "1.0.0",
@@ -176,11 +140,12 @@ static bool start_agent(struct iof_posix *port, const char *device_id)
         .keys = &key,
         .key_count = 1,
     };
-    const struct serial_link_config link = {
+    const struct iof_posix_serial_config link = {
+        .fd = link_fd,
         .device_id = device_id,
-        .write = write_link,
         .checkin_period_s = CHECKIN_PERIOD_S,
         .ack_timeout_ms = ACK_TIMEOUT_MS,
+        .now_ms = now_ms,
     };
 
     if (port == NULL) {
@@ -194,7 +159,8 @@ static bool start_agent(struct iof_posix *port, const char *device_id)
         fprintf(stderr, "iof-linux-sample: the agent did not start, every flag reads off\n");
         return false;
     }
-    if (serial_link_start(&link) != 0)
+    *linked = iof_posix_serial_start(&link) == 0;
+    if (!*linked)
         fprintf(stderr, "iof-linux-sample: the link did not start: is the device ID too long?\n");
     return true;
 }
@@ -206,7 +172,7 @@ int main(int argc, char **argv)
         {"pty", no_argument, NULL, 'p'},
         {NULL, 0, NULL, 0},
     };
-    bool pty = false, greeted_new = false, started;
+    bool pty = false, greeted_new = false, linked = false, started;
     uint32_t greeted_ms = 0, reported_ms = 0;
     struct sigaction on_stop = {.sa_handler = stop};
     int option, status = 0;
@@ -251,19 +217,27 @@ int main(int argc, char **argv)
         .reset_cause = iof_posix_watchdog_reset_cause,
     };
     struct iof_posix *port = iof_posix_open(&platform);
-    started = start_agent(port, device_id);
+    started = start_agent(port, device_id, &linked);
 
     for (uint32_t pass = 0; !stopping; pass++) {
-        read_link();
+        if (linked && iof_posix_serial_step(WAIT_MS) != 0 && !stopping) {
+            /* A port that is gone is closed, and the program runs on. */
+            fprintf(stderr, "iof-linux-sample: the link is gone; start again to reconnect\n");
+            close(link_fd);
+            linked = false;
+        }
+        if (!linked) {
+            /* With no link, a flag on trial must still revert in time (IOF-32). */
+            iof_core_tick();
+            (void)usleep(WAIT_MS * 1000);
+        }
         uint32_t now = now_ms();
-        serial_link_poll(now);
 
-        /* The report policy (IOF-101): as soon as a report waits, and again until it is
-         * delivered. A call with nothing to send does nothing. */
-        if (report_waiting || now - reported_ms >= REPORT_RETRY_MS) {
-            report_waiting = false;
+        /* A report that was not delivered goes again. A call with nothing to send does
+         * nothing. */
+        if (now - reported_ms >= REPORT_RETRY_MS) {
             reported_ms = now;
-            (void)serial_link_report_send();
+            iof_posix_serial_report_send();
         }
 
         /* The new behaviour. */

@@ -19,8 +19,8 @@ Read the project to find the platform, and ask when it is not clear. Then read i
 | FreeRTOS | [freertos](references/freertos.md) | Serial, as an example |
 | ThreadX | [threadx](references/threadx.md) | None; the sample has a serial link to copy |
 | Bare metal, with no operating system | [bare-metal](references/bare-metal.md) | Serial, as an example |
-| NuttX | [nuttx](references/nuttx.md) | MQTT; the sample has a serial link to copy |
-| Linux | [linux](references/linux.md) | MQTT; the sample has a serial link to copy |
+| NuttX | [nuttx](references/nuttx.md) | MQTT, serial |
+| Linux | [linux](references/linux.md) | MQTT, serial |
 | Rust, such as on Embassy | [rust](references/rust.md) | Serial, as an example |
 
 A platform not listed has no port. The agent core is C99 and needs [the platform interface](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/core/include/iof/platform.h): tell the person that writing it is theirs, with the [agent design](https://github.com/noahdgrant/iof/blob/v0.2.0/design/agent.md) for what the core expects.

@@ -4,7 +4,8 @@
 # fails, naming the file, the part and the pattern that belongs there, until the part's list
 # has a pattern for it; a part that reads only some files of a directory, or that leaves a
 # file out, is not held to what the rest reads; and what the code cannot show for certain,
-# such as a step that runs only under a condition, is no edge.
+# such as a step that runs only under a condition, is no edge. A pattern that matches no file
+# fails, naming the list and the line.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 here="$PWD"
@@ -88,6 +89,7 @@ check "a part that reads one file of a package" cargo 0 ""
 repo dev
 file dev app/Cargo.toml $'[package]\nname = "app"\n[dev-dependencies]\nlib = { path = "../lib" }'
 file dev lib/Cargo.toml $'[package]\nname = "lib"'
+file dev app/tests/t.rs '// a test'
 paths dev app '^app/'
 check "a dev-dependency" dev 1 "lib/: the app part reads app/tests/ as a whole"
 paths dev app '!^app/tests/' '^app/'
@@ -166,6 +168,22 @@ check "a sample's file with its pattern" sample 0 ""
 # A sample's ! pattern leaves its files out of the part.
 file sample samples/os/app/check-paths $'app !^CMakeLists\\.txt$\napp .'
 check "a sample's file the part leaves out" sample 0 "the lists hold all 1 edges"
+
+# A pattern that matches no file, such as one a removed file left behind, in a part's list, a
+# ! pattern included, in a sample's check-paths, which reaches only the sample's files, and
+# in shared-paths.txt.
+repo dead
+file dead app/a.c 'a'
+paths dead app '!^app/test/' '^app/' '^gone/'
+check "a part's pattern with no file" dead 1 "scripts/checks/app/paths:3: no file matches ^gone/; remove the line or correct it"
+check "a ! pattern with no file" dead 1 "scripts/checks/app/paths:1: no file matches !^app/test/;"
+paths dead app '^app/'
+check "patterns that each match a file" dead 0 ""
+file dead samples/os/app/check-paths 'app ^app/'
+check "a sample's pattern with no file in the sample" dead 1 "samples/os/app/check-paths:1: no file matches ^app/;"
+file dead samples/os/app/check-paths 'app ^check-paths$'
+file dead scripts/checks/shared-paths.txt $'all ^scripts/\nnone ^LICENSE$'
+check "a shared pattern with no file" dead 1 "scripts/checks/shared-paths.txt:2: no file matches ^LICENSE\$;"
 
 # A list that cannot be read fails with 2, saying why.
 repo broken

@@ -6,7 +6,8 @@ Usage: check-path-edges.py [repository]
 The lists (scripts/checks/<part>/paths, samples/*/*/check-paths) are written by hand. This
 derives from the code the edges it can tell for certain, each a file or a directory that
 reads another, and fails when a part that reads the one has no pattern for the other, so a
-change to it would not run that part. A part reads a file when one of its patterns matches
+change to it would not run that part. It also fails on a pattern that matches no file, such as one
+left behind by a file that was removed or moved. A part reads a file when one of its patterns matches
 it, and a directory as a whole when one matches a file added to it: a part that names only
 some files of a directory is not held to what the rest of the directory reads. The docs
 part, which reads files only as text, is held to none. scripts/changed-parts.sh --readers
@@ -28,8 +29,8 @@ The edges it reads from the code:
 - a Dockerfile reads what COPY and ADD take from the build context, its own directory, in the
   stages that every target of it builds.
 
-Exits 0 when every edge has its pattern, 1 naming each that has none and the pattern that
-belongs there, and 2 when it cannot read the lists.
+Exits 0 when every edge has its pattern and every pattern a file, 1 naming each edge that has
+no pattern, with the pattern that belongs there, and each pattern that has no file, and 2 when it cannot read the lists.
 """
 import os
 import pathlib
@@ -369,6 +370,24 @@ def where(tree, part, target, is_dir):
     return f'scripts/checks/{part}/paths', f'^{ere(target)}' + ('/' if is_dir else '$')
 
 
+def dead_patterns(tree):
+    """A message for each pattern of the lists that matches no file."""
+    for path in tree.files:
+        sample = re.fullmatch(r'(samples/[^/]+/[^/]+/)check-paths', path)
+        # shared-paths.txt and a check-paths file name an owner before each pattern.
+        owned = bool(sample) or path == 'scripts/checks/shared-paths.txt'
+        if not owned and not re.fullmatch(r'scripts/checks/[^/]+/paths', path):
+            continue
+        prefix = sample.group(1) if sample else ''
+        for number, line in enumerate(tree.read(path).splitlines(), 1):
+            if not line or line.startswith('#'):
+                continue
+            pattern = line.split(None, 1)[1] if owned else line
+            found = re.compile(pattern.removeprefix('!'))
+            if not any(f.startswith(prefix) and found.search(f[len(prefix):]) for f in tree.files):
+                yield f'{path}:{number}: no file matches {pattern}; remove the line or correct it'
+
+
 def main(root):
     tree = Tree(root)
     edges = [*cargo_edges(tree), *cmake_edges(tree), *rust_edges(tree), *docker_edges(tree)]
@@ -392,8 +411,9 @@ def main(root):
             missing[key] = (f'{shown}: the {part} part reads {reads}, which reads it '
                             f'({edge.source}: {edge.why}), but no pattern of {listed} matches '
                             f'it; add: {pattern}')
-    if missing:
-        print('\n'.join(missing[k] for k in sorted(missing)), file=sys.stderr)
+    messages = [missing[k] for k in sorted(missing)] + list(dead_patterns(tree))
+    if messages:
+        print('\n'.join(messages), file=sys.stderr)
         return 1
     print(f'check-path-edges: the lists hold all {len(edges)} edges found in the code')
     return 0

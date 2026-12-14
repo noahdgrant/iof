@@ -11,11 +11,12 @@ flowchart LR
 
 | File | What it is |
 |---|---|
-| [`src/main.c`](src/main.c) | The one loop, the link's port, the platform's settings and the greeting |
+| [`src/main.c`](src/main.c) | The one loop, the link's port and its settings, the platform's settings and the greeting |
 | [`flags/`](flags) | The program's flags, one file each |
 | `src/operator_key.inc` | The public key the program accepts flag sets from |
-| [`src/serial_link.h`](src/serial_link.h), `src/serial_link.c` | The transport: the [serial framing](../../../design/agent.md#serial-example-transport) polled from the loop |
 | [`CMakeLists.txt`](CMakeLists.txt) | The build, and the agent's sizes and limits |
+
+The transport is the POSIX port's [`iof/posix_serial.h`](../../../agent/ports/posix/include/iof/posix_serial.h), on the [serial framing](../../../design/agent.md#serial-example-transport), stepped from the loop.
 
 ## What you need
 

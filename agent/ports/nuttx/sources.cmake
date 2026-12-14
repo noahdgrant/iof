@@ -3,7 +3,9 @@
 # its flags header (IOF_FLAGS_HEADER) and sets its contact limit and storage sizes, and
 # adds the compile definition IOF_POSIX_MBEDTLS so that mbedTLS checks signatures.
 #
-# Sets IOF_NUTTX_SOURCES, IOF_NUTTX_INCLUDES and IOF_NUTTX_ZCBOR_SOURCES. The zcbor is
+# Sets IOF_NUTTX_SOURCES, IOF_NUTTX_INCLUDES and IOF_NUTTX_ZCBOR_SOURCES, and
+# IOF_NUTTX_SERIAL_SOURCES, the serial transport (iof/posix_serial.h), which a firmware
+# that uses it adds to its sources, with the settings that header names. The zcbor is
 # the release the other builds use, fetched by agent/zcbor.cmake, which also defines a
 # library named zcbor that NuttX does not build.
 # This directory is linked into a NuttX apps tree, so resolve the link before going up.
@@ -18,6 +20,7 @@ set(IOF_NUTTX_ZCBOR_SOURCES ${zcbor_SOURCE_DIR}/src/zcbor_common.c
 set(IOF_NUTTX_SOURCES ${IOF_CORE_SOURCES} ${IOF_NUTTX_ZCBOR_SOURCES}
   ${IOF_AGENT_DIR}/ports/posix/src/posix_port.c
   ${IOF_POSIX_MQTT_SOURCES})
+set(IOF_NUTTX_SERIAL_SOURCES ${IOF_POSIX_SERIAL_SOURCES})
 # The reset cause needs a board that answers boardctl's BOARDIOC_RESET_CAUSE, which the
 # simulator does not.
 if(CONFIG_BOARDCTL_RESET_CAUSE)
