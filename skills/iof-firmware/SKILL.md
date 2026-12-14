@@ -17,7 +17,7 @@ Read the project to find the platform, and ask when it is not clear. Then read i
 | Zephyr | [zephyr](references/zephyr.md) | LwM2M, BLE, MQTT; serial as an example |
 | ESP-IDF | [esp-idf](references/esp-idf.md) | MQTT, BLE; serial as an example |
 | FreeRTOS | [freertos](references/freertos.md) | MQTT; serial as an example |
-| ThreadX | [threadx](references/threadx.md) | None; the sample has a serial link to copy |
+| ThreadX | [threadx](references/threadx.md) | Serial, as an example |
 | Bare metal, with no operating system | [bare-metal](references/bare-metal.md) | Serial, as an example |
 | NuttX | [nuttx](references/nuttx.md) | MQTT, serial |
 | Linux | [linux](references/linux.md) | MQTT, serial |

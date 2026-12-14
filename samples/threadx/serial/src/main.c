@@ -2,17 +2,17 @@
  * over its serial port (IOF-146, IOF-147, IOF-150), and lights the green LED (LD5) while
  * the flag green-led is on. The README says how to run it.
  *
- * Three threads: the link to the connector (serial_link.c), the ThreadX port's transport,
- * which checks each flag set, and the application's, which runs the LED, confirms the
- * flag once it has worked and feeds the watchdog. */
+ * Three threads: the link to the connector (the ThreadX port's serial transport,
+ * iof/threadx_serial.h), the port's thread that checks each flag set, and the
+ * application's, which runs the LED, confirms the flag once it has worked and feeds the
+ * watchdog. */
 #include <stdio.h>
 
 #include "tx_api.h"
 
 #include "chip_stm32l476.h"
 #include "iof/iof.h"
-#include "iof/threadx.h"
-#include "serial_link.h"
+#include "iof/threadx_serial.h"
 #include "stm32l4xx_hal.h"
 #include "verify.h"
 
@@ -29,6 +29,8 @@
  * ACK. */
 #define CHECKIN_PERIOD_S 2
 #define ACK_TIMEOUT_MS 1000
+/* How often a report the connector did not acknowledge is sent again. */
+#define REPORT_RETRY_TICKS (5 * TX_TIMER_TICKS_PER_SECOND)
 
 #define LED_PORT GPIOE
 #define LED_PIN GPIO_PIN_8 /* LD5, green */
@@ -89,11 +91,12 @@ void USART2_IRQHandler(void)
     if (__HAL_UART_GET_FLAG(&uart, UART_FLAG_ORE))
         __HAL_UART_CLEAR_FLAG(&uart, UART_CLEAR_OREF);
     if (__HAL_UART_GET_FLAG(&uart, UART_FLAG_RXNE))
-        serial_link_receive((uint8_t)(uart.Instance->RDR & 0xffu));
+        iof_serial_received_from_isr((uint8_t)(uart.Instance->RDR & 0xffu));
 }
 
-static void uart_write(const uint8_t *bytes, size_t len)
+static void uart_write(void *ctx, const uint8_t *bytes, size_t len)
 {
+    (void)ctx;
     (void)HAL_UART_Transmit(&uart, (uint8_t *)bytes, (uint16_t)len, 1000);
 }
 
@@ -147,20 +150,18 @@ void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
 
 void iof_app_report_ready(void)
 {
-    serial_link_report_ready();
+    iof_serial_report_send();
 }
 
 /* Starts the agent and the link. When either fails, every flag reads off and the LED
  * stays dark. */
 static void start_iof(void)
 {
-    static const struct serial_link_config link = {
+    static const struct iof_serial_config link = {
         .device_id = device_id,
         .write = uart_write,
         .checkin_period_s = CHECKIN_PERIOD_S,
         .ack_timeout_ms = ACK_TIMEOUT_MS,
-        .link_priority = LINK_PRIORITY,
-        .agent_priority = AGENT_PRIORITY,
     };
 
     (void)snprintf(device_id, sizeof device_id, "%08lx%08lx%08lx",
@@ -171,7 +172,8 @@ static void start_iof(void)
     chip = *stm32l476_chip();
     chip.verify_p256 = sample_verify_p256;
     if (stm32l476_store_open() != 0 || iof_threadx_platform(&chip, &platform) != 0 ||
-        iof_init(&config) != 0 || serial_link_start(&link) != 0)
+        iof_init(&config) != 0 ||
+        iof_serial_start(&link, LINK_PRIORITY, AGENT_PRIORITY) != 0)
         return;
     HAL_NVIC_SetPriority(USART2_IRQn, 6, 0);
     HAL_NVIC_EnableIRQ(USART2_IRQn);
@@ -180,6 +182,8 @@ static void start_iof(void)
 
 static void app_main(ULONG arg)
 {
+    ULONG reported = 0;
+
     (void)arg;
     /* First, so that a hang anywhere after is a watchdog reset, which the next start
      * takes for a crash. */
@@ -195,6 +199,10 @@ static void app_main(ULONG arg)
          * proved itself: here, once the pin of the lit LED reads high. */
         if (on && HAL_GPIO_ReadPin(LED_PORT, LED_PIN) == GPIO_PIN_SET)
             iof_flag_confirm(IOF_FLAG_GREEN_LED);
+        if (tx_time_get() - reported >= REPORT_RETRY_TICKS) {
+            reported = tx_time_get();
+            iof_serial_report_send();
+        }
         (void)tx_thread_sleep(POLL_TICKS);
     }
 }

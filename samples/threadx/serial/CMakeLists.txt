@@ -34,7 +34,8 @@ target_compile_options(iof_sample_verify PRIVATE -Os)
 set(iof_settings
   IOF_CONTACT_LIMIT_S=3600 IOF_CONTACT_SAVE_S=600
   IOF_SET_SLOT_SIZE=1024 IOF_SET_PIECE_SIZE=256 IOF_RECEIVE_BUFFER_SIZE=1024
-  IOF_THREADX_THREAD_STACK_BYTES=6144 IOF_THREADX_TICK_S=1 IOF_THREADX_REPORT_SIZE=512)
+  IOF_THREADX_THREAD_STACK_BYTES=6144 IOF_THREADX_TICK_S=1 IOF_THREADX_REPORT_SIZE=512
+  IOF_SERIAL_THREAD_STACK_BYTES=4096 IOF_SERIAL_RX_QUEUE_BYTES=1024)
 
 # The kernel and ST's code are not the agent's, and build without -Werror and its
 # warnings. A tick is a millisecond, which the HAL counts by.
@@ -47,11 +48,12 @@ target_compile_definitions(vendor PUBLIC STM32L476xx USE_HAL_DRIVER
 target_compile_options(vendor PRIVATE -w -Os -ffunction-sections -fdata-sections)
 
 add_executable(app
-  src/main.c src/serial_link.c
+  src/main.c
   ${IOF_CORE_SOURCES}
   ${iof_root}/agent/ports/chip/src/chip.c
   ${iof_root}/agent/ports/threadx/src/threadx_port.c
   ${iof_root}/agent/ports/threadx/src/threadx_transport.c
+  ${iof_root}/agent/ports/threadx/src/threadx_serial.c
   ${iof_root}/agent/core/src/serial_frame.c
   ${chip}/src/chip_stm32l476.c ${chip}/src/store_log.c
   ${iof_root}/agent/ports/threadx/examples/stm32l476/src/tx_low_level.c
