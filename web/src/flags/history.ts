@@ -48,6 +48,8 @@ export function did({ action, detail }: Entry, owner: (kind: string, id: number)
       const named = owner(given.kind ?? "", given.id ?? 0) ?? `${given.kind} ${given.id}`;
       return action === "add_owner" ? `added the owner ${named}` : `removed the owner ${named}`;
     }
+    case "import":
+      return "imported a file that changed the flag";
     case "set_flag_fields":
       return "changed its fields";
     default:

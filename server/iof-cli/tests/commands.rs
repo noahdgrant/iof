@@ -752,6 +752,91 @@ fn a_dry_run_of_a_change_that_would_be_refused_is_refused() {
     );
 }
 
+/// A file of one flag and one group, on lines of their own.
+const FLEET: &str = "{\"version\": 1,
+\"flags\": [{\"name\": \"dark-mode\",
+  \"settings\": {\"groups\": {\"beta\": \"on\"}}}],
+\"groups\": [{\"name\": \"beta\", \"devices\": [\"sensor-17\"]}]}
+";
+
+#[test]
+fn import_makes_the_file_s_changes_and_its_dry_run_only_prints_them() {
+    let server = Server::start();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("fleet.json");
+    std::fs::write(&file, FLEET).unwrap();
+    let file = file.to_str().unwrap();
+
+    let dry = server.ok(&["import", file, "--dry-run"]);
+    assert_eq!(server.ok(&["flag", "list"]), json!({"flags": []}));
+    assert_eq!(server.log(), []);
+    assert_eq!(
+        dry["changes"],
+        json!([
+            {"line": 4, "action": "create_group", "group": "beta"},
+            {"line": 4, "action": "set_group_devices", "group": "beta",
+             "added": ["sensor-17"], "removed": []},
+            {"line": 2, "action": "create_flag", "flag": "dark-mode", "name": "dark-mode",
+             "description": ""},
+            {"line": 3, "action": "set_setting", "flag": "dark-mode", "scope": "group",
+             "group": "beta", "value": "on", "from": "unset"},
+        ])
+    );
+
+    assert_eq!(server.ok(&["import", file]), dry);
+    assert_eq!(server.last().0, "import");
+    let flag = server.ok(&["flag", "show", "dark-mode"]);
+    assert_eq!(flag["settings"]["groups"], json!({"beta": "on"}));
+}
+
+#[test]
+fn import_refuses_a_file_whole_naming_its_line() {
+    let server = Server::start();
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("fleet.json");
+    std::fs::write(&file, FLEET.replace("{\"beta\"", "{\"bata\"")).unwrap();
+
+    let output = server.iof(&["import", file.to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1));
+    assert_eq!(
+        stderr(&output),
+        "iof: the server refused the request (400): line 3: no group is named \"bata\", in the \
+         project or in the file\n"
+    );
+    assert_eq!(server.log(), []);
+
+    let missing = server.iof(&["import", "/no/such.json"]);
+    assert_eq!(missing.status.code(), Some(2));
+    assert!(stderr(&missing).starts_with("iof: cannot read /no/such.json: "));
+}
+
+/// `iof export` prints the server's own text, so a file is the same however it is read, and
+/// `iof import -` takes it.
+#[test]
+fn export_prints_a_file_that_import_reads_from_standard_input() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    let exported = server.iof(&["export"]);
+    assert_eq!(exported.status.code(), Some(0));
+    let text = String::from_utf8(exported.stdout).unwrap();
+    assert!(text.starts_with("{\n  \"version\": 1,\n"), "{text}");
+    assert!(text.ends_with("}\n") && !text.ends_with("\n\n"), "{text}");
+
+    server.ok(&["flag", "remove", "dark-mode", "--yes"]);
+    let mut import = Command::new(env!("CARGO_BIN_EXE_iof"))
+        .args(["import", "-"])
+        .env_clear()
+        .env("IOF_SERVER", &server.url)
+        .env("IOF_KEY", &server.key)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    std::io::Write::write_all(&mut import.stdin.take().unwrap(), text.as_bytes()).unwrap();
+    assert!(import.wait().unwrap().success());
+    assert_eq!(server.iof(&["export"]).stdout, text.as_bytes());
+}
+
 #[test]
 fn flag_retry_on_every_device_or_one() {
     let server = Server::start();

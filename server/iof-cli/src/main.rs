@@ -44,10 +44,8 @@ fn run(cli: &Cli) -> Result<(), Error> {
         .enable_all()
         .build()
         .map_err(|error| Error::CannotRun(format!("cannot set up calls: {error}")))?;
-    if let Some(answer) = runtime.block_on(iof_cli::run(client, &cli.command))? {
-        let text = serde_json::to_string_pretty(&answer)
-            .map_err(|error| Error::CannotRun(format!("cannot print the answer: {error}")))?;
-        println!("{text}");
+    if let Some(text) = runtime.block_on(iof_cli::run(client, &cli.command))? {
+        print!("{text}");
     }
     Ok(())
 }

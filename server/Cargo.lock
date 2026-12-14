@@ -1692,6 +1692,7 @@ dependencies = [
  "iof-mcp",
  "iof-protocol",
  "iof-server-test-support",
+ "libc",
  "libsqlite3-sys",
  "minicbor",
  "minisign",

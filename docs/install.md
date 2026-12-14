@@ -225,6 +225,10 @@ IoF can ask a service of yours before a change turns a flag on, and refuse the c
 
 Plugins add to what the server does. It runs each in a sandbox, with only what you grant it. The [plugin guide](plugins.md) installs one.
 
+## Import and export
+
+`iof import` sets up flags, groups, settings and field values from one file, and `iof export` writes one. A file travels in one request, so `max_body_bytes` must be at least its size and `request_timeout_seconds` enough to apply it. Check-ins wait while it is applied. The [import guide](import.md) describes the format and how to [split a large fleet](import.md#a-large-fleet).
+
 ## AI agents
 
 The server answers [MCP](https://modelcontextprotocol.io) at `/mcp`, and `iof mcp` does on stdio. Both take an operator key and nothing needs turning on. The [MCP guide](mcp.md) connects an agent.

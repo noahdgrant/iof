@@ -32,6 +32,8 @@ hex = "0.4.3"
 hyper = "1"
 iof-mcp = { version = "0.2.0", path = "../iof-mcp", features = ["http"] }
 iof-protocol = { version = "0.2.0", path = "../iof-protocol" }
+# The codes of the errors that mean the machine is short of files or ports.
+libc = "0.2"
 # The SQLite that sqlx builds, to give each connection the order of versions.
 libsqlite3-sys = "0.40.0"
 minisign-verify = "0.3"
@@ -42,7 +44,7 @@ ring = "0.17.14"
 rustls = { version = "0.23.47", default-features = false, features = ["ring", "std", "tls12"] }
 semver = "1.0.28"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["raw_value"] }
 sha2 = "0.11.3"
 sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "sqlite", "postgres", "any", "tls-rustls-ring-native-roots", "migrate", "macros"] }
 tempfile = "3.27.0"

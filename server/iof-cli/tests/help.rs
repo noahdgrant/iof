@@ -95,6 +95,8 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof schedule resume",
             "iof schedule stop",
             "iof change-log show",
+            "iof import",
+            "iof export",
             "iof project list",
             "iof project new",
             "iof install-admin add",

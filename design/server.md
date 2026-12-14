@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`server/iof-server`](../server/iof-server) |
-| Related | [Percentage rollout design](percentage.md), [projects design](projects.md), [protocol design](protocol.md), [agent design](agent.md), [research](../research/2026-11-18-iot-feature-flags.md), [roles design](roles.md), [web UI design](ui.md), [webhooks design](webhooks.md), [decision hooks design](decision-hooks.md), [MCP server design](mcp.md), [custom fields design](fields.md), [plugins design](plugins.md) |
+| Related | [Percentage rollout design](percentage.md), [projects design](projects.md), [protocol design](protocol.md), [agent design](agent.md), [research](../research/2026-11-18-iot-feature-flags.md), [roles design](roles.md), [web UI design](ui.md), [webhooks design](webhooks.md), [decision hooks design](decision-hooks.md), [MCP server design](mcp.md), [custom fields design](fields.md), [import design](import.md), [plugins design](plugins.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08 and 2026-12-09.
 
@@ -43,6 +43,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 - IOF-221 to IOF-224: decision hooks, as the [decision hooks design](decision-hooks.md) has them.
 - IOF-227 to IOF-229: an MCP server, as the [MCP server design](mcp.md) has it.
 - IOF-225, IOF-226, IOF-237, IOF-238, IOF-240: custom fields, as the [custom fields design](fields.md) has them.
+- IOF-275 to IOF-278: import and export, as the [import design](import.md) has them.
 
 ### Non-goals
 
@@ -163,6 +164,8 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `GET`, `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}` | List, define and remove custom fields | IOF-225, IOF-237 |
 | `PUT /v1/devices/{id}/fields`, `PUT /v1/flags/{name}/fields` | Replace a device's or a flag's values | IOF-225, IOF-238 |
 | `PUT /v1/groups/{group}/match` | Define a group by fields | IOF-226 |
+| `POST /v1/import`, `POST /v1/import/preview` | Make the project match a [file](import.md), whole or not at all, or say what that would change | IOF-276, IOF-277 |
+| `GET /v1/export` | The project's current state as such a file | IOF-278 |
 
 The web UI ([web UI design](ui.md)) calls these same routes in the server's own process, as the person signed in, so it can do nothing the API can't. The role each route needs is in the [roles design](roles.md).
 
@@ -290,7 +293,7 @@ SQLite keeps its changes in a write-ahead log, so the database is its file with 
 
 #### Reads beside check-ins
 
-Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices) and [previewing](#operator-api) a change read the whole fleet, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops.
+Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices) and [previewing](#operator-api) a change read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops.
 
 ## Alternatives considered
 

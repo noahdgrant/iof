@@ -459,6 +459,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
             || tool.starts_with("preview")
             || tool.starts_with("get")
             || tool.starts_with("show")
+            || tool.starts_with("export")
             || tool.ends_with("hangeLog");
         let logs = async || {
             let mut all = entries(&client, "changeLog").await;
@@ -481,6 +482,13 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     };
 
     run("getOpenApi", json!({})).await;
+    let file = json!({"version": 1, "groups": [{"name": "imported"}]});
+    run("previewImport", json!({"body": file})).await;
+    run("importProject", json!({"body": file})).await;
+    assert_eq!(
+        run("exportProject", json!({})).await["groups"],
+        json!([{"name": "imported", "devices": []}])
+    );
     run("createFlag", json!({"body": {"name": "f"}})).await;
     run("listFlags", json!({})).await;
     run("showFlag", json!({"name": "f"})).await;

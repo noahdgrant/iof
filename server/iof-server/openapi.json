@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Projects, flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, plugins and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
+    "description": "Projects, flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, import and export, plugins and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
   },
   "security": [
     {
@@ -567,6 +567,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -645,6 +655,16 @@
           },
           "409": {
             "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -747,6 +767,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "description": "A percentage takes in the devices a hash of the device ID and the flag's name picks, so raising it keeps every device already in. It needs the permission and limits that on there needs."
@@ -835,6 +865,16 @@
           },
           "409": {
             "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -1196,6 +1236,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         }
       }
@@ -1392,6 +1442,278 @@
           },
           "409": {
             "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/import": {
+      "post": {
+        "operationId": "importProject",
+        "summary": "Make the project match a file, whole or not at all",
+        "description": "Creates what the file names, changes what exists to match it and removes nothing: docs/import.md. The caller is not limited to groups or to its own flags, and needs the permission for each kind of change the file makes, and devices.read for a file that says what a group holds, a value of a device or a device's setting. Every change that can turn a flag on is put to the project's decision hooks, and one denial refuses the file. It is one entry in the change log.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          },
+          {
+            "name": "expected",
+            "in": "query",
+            "required": false,
+            "description": "The digest that previewImport answered. The import is refused with 409, changing nothing, when it would do anything else than that preview showed. Left out, it does what the file asks of the project as it is now.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportFile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Imported"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The file is wrong. The error is its first, by line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not import, or may not make a change the file asks for; or a decision hook denied one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "The decision hooks could not decide every change within the server's request timeout. Nothing was changed: split the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The import would not do what the preview with the expected digest showed; or the project changed while the file was compared with it or its decision hooks were deciding. Nothing was changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than the server's max_body_bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/import/preview": {
+      "post": {
+        "operationId": "previewImport",
+        "x-iof-read-only": true,
+        "summary": "Say what an import of a file would change, without making it",
+        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs what the import needs, and refuses what it would refuse, but for a decision hook's denial.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportFile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What would change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Imported"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The file is wrong. The error is its first, by line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not import, or may not make a change the file asks for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than the server's max_body_bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/export": {
+      "get": {
+        "operationId": "exportProject",
+        "summary": "The project's current state, as a file an import takes",
+        "description": "The same state always gives the same text, so two exports can be compared. It needs devices.read, and is refused to a caller limited to groups. It holds no keys, people, roles, teams, owners, history, hooks or plugins, and no values devices reported.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportFile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -1984,6 +2306,16 @@
           },
           "409": {
             "description": "A flag or setting changed while the project's decision hooks were deciding; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -6346,6 +6678,459 @@
           }
         }
       },
+      "ImportFile": {
+        "type": "object",
+        "description": "The current state of a project, or the part of it to change: docs/import.md. What the file leaves out stays as it is",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "enum": [
+              1
+            ],
+            "description": "The version of the format"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportField"
+            }
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportGroup"
+            }
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportFlag"
+            }
+          },
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportDevice"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportField": {
+        "type": "object",
+        "description": "A custom field's definition",
+        "required": [
+          "on",
+          "name"
+        ],
+        "properties": {
+          "on": {
+            "$ref": "#/components/schemas/FieldTarget"
+          },
+          "name": {
+            "$ref": "#/components/schemas/FieldName"
+          },
+          "version": {
+            "type": "boolean",
+            "description": "The device field holds a semantic version"
+          },
+          "reported": {
+            "type": "boolean",
+            "description": "Devices report the device field's values, so the file gives none"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportGroup": {
+        "type": "object",
+        "description": "A group, with at most one of devices, match and conditions. The one it has replaces what the group holds",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "devices": {
+            "type": "array",
+            "description": "The IDs of every device in the group",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "match": {
+            "type": "object",
+            "description": "The value each of these device fields equals",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "conditions": {
+            "type": "array",
+            "description": "The conditions a device meets to be in the group",
+            "items": {
+              "$ref": "#/components/schemas/GivenCondition"
+            }
+          },
+          "any": {
+            "type": "boolean",
+            "description": "A device in the group meets one of the conditions, not all of them"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportFlag": {
+        "type": "object",
+        "description": "A flag. One the project lacks is created, active unless the file gives its state",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/FlagState"
+          },
+          "killed": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Kills the flag. An import lifts no kill"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "settings": {
+            "type": "object",
+            "properties": {
+              "all_devices": {
+                "$ref": "#/components/schemas/TargetSetting"
+              },
+              "groups": {
+                "type": "object",
+                "description": "Settings by group",
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/TargetSetting"
+                }
+              },
+              "devices": {
+                "type": "object",
+                "description": "Settings by device ID",
+                "additionalProperties": {
+                  "enum": [
+                    "on",
+                    "off"
+                  ]
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          "fields": {
+            "$ref": "#/components/schemas/Fields"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportDevice": {
+        "type": "object",
+        "description": "A device's field values. It need not have checked in yet",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "fields": {
+            "$ref": "#/components/schemas/Fields"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportCounts": {
+        "type": "object",
+        "description": "How many of those the file names",
+        "required": [
+          "created",
+          "changed",
+          "unchanged"
+        ],
+        "properties": {
+          "created": {
+            "type": "integer"
+          },
+          "changed": {
+            "type": "integer"
+          },
+          "unchanged": {
+            "type": "integer"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ImportChange": {
+        "type": "object",
+        "description": "One change, with the members of its action's detail in the change log beside it: the flag, group, field or device it is to, and what it is set to.",
+        "required": [
+          "line",
+          "action"
+        ],
+        "properties": {
+          "line": {
+            "type": "integer",
+            "description": "The line of the file that asks for it, from 1"
+          },
+          "action": {
+            "enum": [
+              "create_field",
+              "create_group",
+              "set_group_match",
+              "set_group_devices",
+              "create_flag",
+              "set_description",
+              "set_flag_fields",
+              "set_limits",
+              "set_setting",
+              "kill",
+              "set_state",
+              "set_device_fields"
+            ]
+          },
+          "flag": {
+            "type": "string"
+          },
+          "group": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "on": {
+            "$ref": "#/components/schemas/FieldTarget"
+          },
+          "name": {
+            "type": "string"
+          },
+          "version": {
+            "type": "boolean"
+          },
+          "reported": {
+            "type": "boolean"
+          },
+          "description": {
+            "type": "string"
+          },
+          "scope": {
+            "enum": [
+              "all",
+              "group",
+              "device"
+            ]
+          },
+          "value": {
+            "type": "string"
+          },
+          "state": {
+            "$ref": "#/components/schemas/FlagState"
+          },
+          "forced": {
+            "type": "boolean",
+            "description": "Devices still declare the flag that is retired"
+          },
+          "devices": {
+            "type": "integer",
+            "description": "How many devices declare the flag that is retired"
+          },
+          "firmware": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FirmwareLimit"
+            }
+          },
+          "hardware": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fields": {
+            "$ref": "#/components/schemas/Fields"
+          },
+          "match": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "conditions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Condition"
+            }
+          },
+          "any": {
+            "type": "boolean"
+          },
+          "added": {
+            "type": "array",
+            "description": "Devices that join the group's list",
+            "items": {
+              "type": "string"
+            }
+          },
+          "removed": {
+            "type": "array",
+            "description": "Devices that leave the group's list",
+            "items": {
+              "type": "string"
+            }
+          },
+          "from": {
+            "description": "What the change replaces: text for a setting, state or description, else an object of the same members",
+            "oneOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "object"
+              }
+            ]
+          }
+        }
+      },
+      "ImportWarning": {
+        "type": "object",
+        "description": "What to know of a change before making it. It refuses nothing",
+        "required": [
+          "line",
+          "flag",
+          "message"
+        ],
+        "properties": {
+          "line": {
+            "type": "integer"
+          },
+          "flag": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "devices": {
+            "type": "integer",
+            "description": "For a flag that is retired, how many devices declare it"
+          },
+          "versions": {
+            "type": "array",
+            "description": "Those devices by firmware version",
+            "items": {
+              "type": "object",
+              "required": [
+                "firmware_version",
+                "devices"
+              ],
+              "properties": {
+                "firmware_version": {
+                  "description": "null for devices that reported no version",
+                  "oneOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "devices": {
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Imported": {
+        "type": "object",
+        "required": [
+          "summary",
+          "changes",
+          "warnings",
+          "digest"
+        ],
+        "properties": {
+          "summary": {
+            "type": "object",
+            "required": [
+              "fields",
+              "groups",
+              "flags",
+              "devices"
+            ],
+            "properties": {
+              "fields": {
+                "$ref": "#/components/schemas/ImportCounts"
+              },
+              "groups": {
+                "$ref": "#/components/schemas/ImportCounts"
+              },
+              "flags": {
+                "$ref": "#/components/schemas/ImportCounts"
+              },
+              "devices": {
+                "$ref": "#/components/schemas/ImportCounts"
+              }
+            }
+          },
+          "changes": {
+            "type": "array",
+            "description": "In the order they are made. Empty when the project is as the file says",
+            "items": {
+              "$ref": "#/components/schemas/ImportChange"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ImportWarning"
+            }
+          },
+          "digest": {
+            "type": "string",
+            "description": "Names all this tells and what the changes do to devices, whatever the file's lines and order. importProject takes it as expected"
+          }
+        }
+      },
+      "ImportError": {
+        "type": "object",
+        "description": "Why the file is refused. Nothing was changed",
+        "required": [
+          "error"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "line": {
+            "type": "integer",
+            "description": "The line of the file it is refused for, from 1. Left out when no line is at fault"
+          }
+        }
+      },
       "NewFlag": {
         "type": "object",
         "required": [
@@ -6888,6 +7673,7 @@
               "set_device_fields",
               "set_flag_fields",
               "set_group_match",
+              "import",
               "add_plugin_hook",
               "remove_plugin_hook",
               "plugin_action"

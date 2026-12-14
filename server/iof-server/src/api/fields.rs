@@ -39,15 +39,15 @@ pub(super) fn routes() -> Router<Api> {
 }
 
 /// What carries a field. Devices' and flags' fields are defined apart.
-#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum Target {
+pub(super) enum Target {
     Device,
     Flag,
 }
 
 impl Target {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Target::Device => "device",
             Target::Flag => "flag",
@@ -149,7 +149,7 @@ pub(super) async fn sources_of_device(
 /// Refuses a caller that does not manage field definitions: they are for the project's
 /// admins (IOF-237), by their role and no permission, and for none limited to groups
 /// (IOF-240) or to its own flags, since removing one reaches every flag or every group.
-fn defines(caller: &Caller) -> Result<(), Error> {
+pub(super) fn defines(caller: &Caller) -> Result<(), Error> {
     allowed(roles::admin(caller))?;
     allowed(roles::unlimited(caller))?;
     allowed(roles::every_flag(caller))
@@ -200,17 +200,64 @@ async fn reported_fields(
     .await
 }
 
-#[derive(Deserialize)]
+/// A field's definition, as the API takes it and a file of a project's state has it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct NewField {
-    on: Target,
-    name: String,
+pub(super) struct NewField {
+    pub(super) on: Target,
+    pub(super) name: String,
     /// The field holds a version, so conditions may compare it (IOF-258).
-    #[serde(default)]
-    version: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) version: bool,
     /// Devices report its values, and no operator sets them (IOF-260, IOF-261).
-    #[serde(default)]
-    reported: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) reported: bool,
+}
+
+impl NewField {
+    /// Why the field can't be defined, whatever the project holds.
+    pub(super) fn check(&self) -> Result<(), String> {
+        let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
+        let refused = if self.name.is_empty() || !self.name.bytes().all(plain) {
+            "a field's name is one or more ASCII letters, digits, \"-\" and \"_\""
+        } else if self.version && self.on == Target::Flag {
+            "only a device field is marked as a version"
+        } else if self.reported && self.on == Target::Flag {
+            "only a device field is reported by devices"
+        } else {
+            return Ok(());
+        };
+        Err(refused.to_owned())
+    }
+
+    /// Defines the field.
+    pub(super) async fn write(
+        &self,
+        transaction: &mut Transaction<'static, Any>,
+        project: &str,
+        now: i64,
+    ) -> Result<(), Error> {
+        let on = self.on.as_str();
+        sqlx::query(
+            "INSERT INTO field_definitions (project, target, name, created_at, version, reported) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(project)
+        .bind(on)
+        .bind(&self.name)
+        .bind(now)
+        .bind(i64::from(self.version))
+        .bind(i64::from(self.reported))
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| {
+            unique(
+                error,
+                format!("a {on} field named \"{}\" already exists", self.name),
+            )
+        })?;
+        Ok(())
+    }
 }
 
 async fn create_field(
@@ -219,49 +266,12 @@ async fn create_field(
     Body(field): Body<NewField>,
 ) -> Answer {
     defines(&caller)?;
-    let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
-    if field.name.is_empty() || !field.name.bytes().all(plain) {
-        return Err(Error::BadRequest(
-            "a field's name is one or more ASCII letters, digits, \"-\" and \"_\"".to_owned(),
-        ));
-    }
-    if field.version && matches!(field.on, Target::Flag) {
-        return Err(Error::BadRequest(
-            "only a device field is marked as a version".to_owned(),
-        ));
-    }
-    if field.reported && matches!(field.on, Target::Flag) {
-        return Err(Error::BadRequest(
-            "only a device field is reported by devices".to_owned(),
-        ));
-    }
-    let on = field.on.as_str();
+    field.check().map_err(Error::BadRequest)?;
     let mut transaction = api.begin().await?;
-    sqlx::query(
-        "INSERT INTO field_definitions (project, target, name, created_at, version, reported) \
-         VALUES ($1, $2, $3, $4, $5, $6)",
-    )
-    .bind(&caller.project)
-    .bind(on)
-    .bind(&field.name)
-    .bind((api.clock)())
-    .bind(i64::from(field.version))
-    .bind(i64::from(field.reported))
-    .execute(&mut *transaction)
-    .await
-    .map_err(|error| {
-        unique(
-            error,
-            format!("a {on} field named \"{}\" already exists", field.name),
-        )
-    })?;
-    let mut created = json!({"on": on, "name": field.name});
-    if field.version {
-        created["version"] = json!(true);
-    }
-    if field.reported {
-        created["reported"] = json!(true);
-    }
+    field
+        .write(&mut transaction, &caller.project, (api.clock)())
+        .await?;
+    let created = json!(field);
     api.log(&mut transaction, &caller, "create_field", created.clone())
         .await?;
     transaction.commit().await?;
@@ -361,29 +371,24 @@ async fn fitting(
     Ok(())
 }
 
-/// Replaces the rows of one device or flag: `delete` takes the project and its
-/// name, and `insert` those, a field's name and its value.
-async fn replace(
+/// Stores these values of `flag` and leaves its others.
+pub(super) async fn write_flag_values(
     transaction: &mut Transaction<'static, Any>,
     project: &str,
-    owner: &str,
+    flag: &str,
     values: &Values,
-    delete: &'static str,
-    insert: &'static str,
 ) -> Result<(), Error> {
-    sqlx::query(delete)
+    for (name, value) in values {
+        sqlx::query(
+            "INSERT INTO flag_fields (project, flag, name, value) VALUES ($1, $2, $3, $4)
+             ON CONFLICT (project, flag, name) DO UPDATE SET value = excluded.value",
+        )
         .bind(project)
-        .bind(owner)
+        .bind(flag)
+        .bind(name)
+        .bind(value)
         .execute(&mut **transaction)
         .await?;
-    for (name, value) in values {
-        sqlx::query(insert)
-            .bind(project)
-            .bind(owner)
-            .bind(name)
-            .bind(value)
-            .execute(&mut **transaction)
-            .await?;
     }
     Ok(())
 }
@@ -410,22 +415,39 @@ async fn replace_operator_values(
     .bind(json!(names).to_string())
     .execute(&mut **transaction)
     .await?;
-    for (name, value) in values {
-        sqlx::query(
-            "INSERT INTO device_fields (project, device_id, name, value, set_at)
-             VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (project, device_id, name) DO UPDATE SET
-                 value = excluded.value, set_at = excluded.set_at
-             WHERE device_fields.value IS DISTINCT FROM excluded.value",
-        )
-        .bind(project)
-        .bind(device)
-        .bind(name)
-        .bind(value)
-        .bind(now)
-        .execute(&mut **transaction)
-        .await?;
-    }
+    write_device_values(transaction, project, &[(device, values)], now).await
+}
+
+/// Stores these values of each device and leaves its others. One that stays as it was keeps
+/// its time. One statement writes them all, since they can be a fleet's.
+pub(super) async fn write_device_values(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    devices: &[(&str, &Values)],
+    now: i64,
+) -> Result<(), Error> {
+    let values: Vec<Value> = devices
+        .iter()
+        .flat_map(|(device, values)| {
+            let values = values.iter();
+            values.map(move |(name, value)| json!({"device": device, "name": name, "value": value}))
+        })
+        .collect();
+    // SQLite needs the WHERE to tell the conflict clause from a join's.
+    sqlx::query(
+        "INSERT INTO device_fields (project, device_id, name, value, set_at)
+         SELECT $1, json_extract(value, '$.device'), json_extract(value, '$.name'),
+             json_extract(value, '$.value'), $2
+         FROM json_each($3) WHERE true
+         ON CONFLICT (project, device_id, name) DO UPDATE SET
+             value = excluded.value, set_at = excluded.set_at
+         WHERE device_fields.value IS DISTINCT FROM excluded.value",
+    )
+    .bind(project)
+    .bind(now)
+    .bind(json!(values).to_string())
+    .execute(&mut **transaction)
+    .await?;
     Ok(())
 }
 
@@ -489,15 +511,12 @@ async fn set_flag_fields(
     let mut transaction = api.begin().await?;
     may_own(&mut transaction, &caller, &name).await?;
     fitting(&mut transaction, &caller.project, Target::Flag, &new.fields).await?;
-    replace(
-        &mut transaction,
-        &caller.project,
-        &name,
-        &new.fields,
-        "DELETE FROM flag_fields WHERE project = $1 AND flag = $2",
-        "INSERT INTO flag_fields (project, flag, name, value) VALUES ($1, $2, $3, $4)",
-    )
-    .await?;
+    sqlx::query("DELETE FROM flag_fields WHERE project = $1 AND flag = $2")
+        .bind(&caller.project)
+        .bind(&name)
+        .execute(&mut *transaction)
+        .await?;
+    write_flag_values(&mut transaction, &caller.project, &name, &new.fields).await?;
     let detail = json!({"flag": name, "fields": new.fields});
     api.log(&mut transaction, &caller, "set_flag_fields", detail)
         .await?;
@@ -568,6 +587,43 @@ async fn asks_a_field(
     Ok(())
 }
 
+/// Stores the conditions that define the group, already checked, in place of those it has.
+pub(super) async fn write_match(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    group: &str,
+    conditions: &[Condition],
+    any: bool,
+) -> Result<(), Error> {
+    sqlx::query("DELETE FROM group_conditions WHERE project = $1 AND group_name = $2")
+        .bind(project)
+        .bind(group)
+        .execute(&mut **transaction)
+        .await?;
+    for (position, condition) in (1_i64..).zip(conditions) {
+        let field = Some(&condition.field).filter(|field| *field != FIRMWARE_VERSION);
+        sqlx::query(
+            "INSERT INTO group_conditions (project, group_name, position, name, op, operands) \
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(project)
+        .bind(group)
+        .bind(position)
+        .bind(field)
+        .bind(condition.op())
+        .bind(json!(condition.operands()).to_string())
+        .execute(&mut **transaction)
+        .await?;
+    }
+    sqlx::query("UPDATE groups SET match_any = $1 WHERE project = $2 AND name = $3")
+        .bind(i64::from(any))
+        .bind(project)
+        .bind(group)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
 /// Replaces the conditions that define a group (IOF-226, IOF-256 to IOF-258). None removes
 /// them. A group that lists devices is refused them, so no list is dropped unasked.
 async fn set_group_match(
@@ -593,33 +649,10 @@ async fn set_group_match(
             "the group \"{group}\" lists devices: empty it before defining it by fields"
         )));
     }
-    sqlx::query("DELETE FROM group_conditions WHERE project = $1 AND group_name = $2")
-        .bind(&caller.project)
-        .bind(&group)
-        .execute(&mut *transaction)
-        .await?;
-    for (position, condition) in (1_i64..).zip(&conditions) {
+    for condition in &conditions {
         asks_a_field(&mut transaction, &caller.project, condition).await?;
-        let field = Some(&condition.field).filter(|field| *field != FIRMWARE_VERSION);
-        sqlx::query(
-            "INSERT INTO group_conditions (project, group_name, position, name, op, operands) \
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(&caller.project)
-        .bind(&group)
-        .bind(position)
-        .bind(field)
-        .bind(condition.op())
-        .bind(json!(condition.operands()).to_string())
-        .execute(&mut *transaction)
-        .await?;
     }
-    sqlx::query("UPDATE groups SET match_any = $1 WHERE project = $2 AND name = $3")
-        .bind(i64::from(any))
-        .bind(&caller.project)
-        .bind(&group)
-        .execute(&mut *transaction)
-        .await?;
+    write_match(&mut transaction, &caller.project, &group, &conditions, any).await?;
     let mut detail = conditions::shown(&conditions, any);
     detail.insert("group".to_owned(), json!(group));
     api.log(

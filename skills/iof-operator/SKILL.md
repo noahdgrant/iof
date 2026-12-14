@@ -19,7 +19,7 @@ A project may have [decision hooks](../../docs/decision-hooks.md), which can ref
 
 ## Over MCP instead
 
-If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `kill`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState` with `retired`, `removeDevice`, `lift` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
+If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `kill`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState` with `retired`, `removeDevice`, `lift`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
 
 ```sh
 iof mcp
@@ -111,6 +111,16 @@ A condition is `name=value`, `name!=value`, `name in a,b`, `name not in a,b`, `n
 A field made with `--reported` is set by the devices themselves, through their connector, and `iof device fields` refuses it. `iof device show` gives each value's source and time under `field_sources`. A device reports a value for a field defined after its last report only when its firmware changes the value or IoF asks for a full report (`iof device report <id>`).
 
 `iof device fields`, `iof flag fields` and `iof group match` replace every value; read what is there first (`fields` on a device or flag; `match`, or `conditions` and `any`, on a group) and give the ones that stay. With none they remove all, and need `--yes`. Changing a device's values, or a match, moves devices in and out of groups, which can turn a flag on or off, so say which before you do it. Only a project's admin runs `iof field new` and `iof field remove`.
+
+## Import and export
+
+```sh
+iof export > fleet.json
+iof import fleet.json --dry-run
+iof import fleet.json
+```
+
+A file in the [import format](../../docs/import.md) creates what it names, changes what exists to match, and removes nothing. Run the dry run first and tell the person how much it changes, anything it turns on, and every entry of `warnings`; import only when they agree. Over MCP, give `importProject` the preview's `digest` as the expected one, so it does what they saw or nothing. A file with an error is refused whole, naming the line. A group's `devices` in a file replace the ones it has.
 
 ## Why a device refused a set or reverted a flag
 

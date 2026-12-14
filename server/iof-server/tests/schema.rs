@@ -601,7 +601,8 @@ async fn a_setting_holds_a_percentage_for_all_devices_or_a_group_only() {
 /// Custom fields (design/fields/decisions/2026-12-09-richer-group-conditions.md): the
 /// database refuses a value with no definition of
 /// its kind, deleting a definition a group's condition uses, and takes values with their
-/// device, flag or definition.
+/// flag or definition. A device's values need no device: an import may bring them before
+/// its first check-in (design/import.md).
 #[tokio::test]
 async fn a_field_value_needs_its_definition_and_a_used_definition_stays() {
     let (_dir, mut connection) = migrated().await;
@@ -643,7 +644,7 @@ async fn a_field_value_needs_its_definition_and_a_used_definition_stays() {
     run(&mut connection, "DELETE FROM devices; DELETE FROM flags")
         .await
         .unwrap();
-    assert_eq!(count(&mut connection, "device_fields").await, 0);
+    assert_eq!(count(&mut connection, "device_fields").await, 1);
     assert_eq!(count(&mut connection, "flag_fields").await, 0);
     assert_eq!(count(&mut connection, "group_members").await, 0);
 }

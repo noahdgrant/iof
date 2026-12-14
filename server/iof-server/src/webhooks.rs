@@ -309,6 +309,42 @@ pub async fn emit(
     data: Value,
     now: i64,
 ) -> Result<(), sqlx::Error> {
+    emit_all(connection, project, &[(event_type, data)], now).await
+}
+
+/// As [`emit`], for each of `events` in their order.
+pub async fn emit_all(
+    connection: &mut AnyConnection,
+    project: &str,
+    events: &[(&str, Value)],
+    now: i64,
+) -> Result<(), sqlx::Error> {
+    let events = events
+        .iter()
+        .map(|(event_type, data)| event(project, event_type, data, now))
+        .collect::<Result<Vec<Value>, _>>()?;
+    let events = Value::Array(events).to_string();
+    // SQLite and PostgreSQL both give a list's items in its order.
+    sqlx::query(
+        "INSERT INTO webhook_deliveries
+             (webhook, event_id, type, body, created_at, next_attempt_at)
+         SELECT w.id, json_extract(e.value, '$.id'), json_extract(e.value, '$.type'),
+             json_extract(e.value, '$.body'), $1, $1
+         FROM json_each($2) e CROSS JOIN webhooks w
+         WHERE w.project = $3 AND EXISTS (SELECT 1 FROM json_each(w.events) c
+             WHERE c.value = json_extract(e.value, '$.chosen'))",
+    )
+    .bind(now)
+    .bind(&events)
+    .bind(project)
+    .execute(&mut *connection)
+    .await?;
+    crate::plugins::queue(connection, project, &events).await
+}
+
+/// An event as it is queued: its `id`, `type` and `body`, what an endpoint chooses to have
+/// it, and the plugin it is `from`.
+fn event(project: &str, event_type: &str, data: &Value, now: i64) -> Result<Value, sqlx::Error> {
     let chosen = match event_type.split_once('.') {
         Some(("plugin", _)) => "plugin",
         _ => event_type,
@@ -318,34 +354,31 @@ pub async fn emit(
         Some(rest) => rest.split('.').next(),
         None if data["by_kind"] == "plugin" => data["by"].as_str(),
         None => None,
-    }
-    .map(str::to_owned);
+    };
     let mut random = [0u8; 16];
     getrandom::fill(&mut random).map_err(|error| sqlx::Error::Io(std::io::Error::other(error)))?;
-    let event_id = format!("evt_{}", hex::encode(random));
+    let id = format!("evt_{}", hex::encode(random));
     // Written out in this order, which the guide shows.
     let body = format!(
         "{{\"id\":{},\"type\":{},\"created_at\":{now},\"project\":{},\"data\":{data}}}",
-        json!(event_id),
+        json!(id),
         json!(event_type),
         json!(project),
     );
-    sqlx::query(
-        "INSERT INTO webhook_deliveries
-             (webhook, event_id, type, body, created_at, next_attempt_at)
-         SELECT id, $1, $2, $3, $4, $4 FROM webhooks
-         WHERE project = $5 AND EXISTS (SELECT 1 FROM json_each(events) WHERE value = $6)
-         ORDER BY id",
+    Ok(json!({"id": id, "type": event_type, "body": body, "chosen": chosen, "from": from}))
+}
+
+/// Whether an endpoint or a plugin of `project` may be told of anything, so that nobody
+/// makes many events for no one.
+pub async fn listened(connection: &mut AnyConnection, project: &str) -> Result<bool, sqlx::Error> {
+    let found: Option<i64> = sqlx::query_scalar(
+        "SELECT 1 FROM webhooks WHERE project = $1
+         UNION ALL SELECT 1 FROM plugins WHERE enabled = 1 LIMIT 1",
     )
-    .bind(&event_id)
-    .bind(event_type)
-    .bind(&body)
-    .bind(now)
     .bind(project)
-    .bind(chosen)
-    .execute(&mut *connection)
+    .fetch_optional(connection)
     .await?;
-    crate::plugins::queue(connection, project, chosen, &body, from.as_deref()).await
+    Ok(found.is_some())
 }
 
 /// The event of a change log entry, or `None` for a change that is not told. `by` and

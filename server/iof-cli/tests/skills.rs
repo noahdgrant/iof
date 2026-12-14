@@ -93,7 +93,10 @@ fn commands_refused(name: &str, text: &str) -> Vec<String> {
     let mut problems = Vec::new();
     for line in fenced_lines(text) {
         if line.starts_with("iof ") {
-            let words = words(line);
+            let mut words = words(line);
+            // What the shell does with the output is not `iof`'s to read.
+            let end = words.iter().position(|word| word == "|" || word == ">");
+            words.truncate(end.unwrap_or(words.len()));
             if let Some(why) = refused(&words) {
                 problems.push(format!("{name}: `{line}`: {why}"));
             }
@@ -169,10 +172,12 @@ fn every_iof_command_in_a_skill_runs() {
 }
 
 #[test]
-fn every_iof_command_in_the_mcp_guide_runs() {
-    let text = std::fs::read_to_string(skills().join("../docs/mcp.md")).unwrap();
-    let problems = commands_refused("docs/mcp.md", &text);
-    assert!(problems.is_empty(), "{}", problems.join("\n"));
+fn every_iof_command_in_the_mcp_and_import_guides_runs() {
+    for guide in ["docs/mcp.md", "docs/import.md"] {
+        let text = std::fs::read_to_string(skills().join("..").join(guide)).unwrap();
+        let problems = commands_refused(guide, &text);
+        assert!(problems.is_empty(), "{}", problems.join("\n"));
+    }
 }
 
 #[test]

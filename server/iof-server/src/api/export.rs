@@ -1,0 +1,304 @@
+//! A project's current state, and the route that writes it as a file an import reads
+//! (IOF-275, IOF-278). See `design/import.md`.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use axum::Router;
+use axum::extract::{Extension, State as Routed};
+use axum::http::header;
+use axum::response::IntoResponse;
+use axum::routing::get;
+use serde::Serialize;
+use serde_json::{Map, Value};
+use sqlx::AnyConnection;
+
+use super::fields::{self, NewField, Target, Values};
+use super::import_file::VERSION;
+use super::{Answer, Api, Error, FirmwareLimit, Limits, StoredLimit, unlimited};
+use crate::conditions::{self, Condition};
+use crate::database::Bit;
+use crate::keys::Caller;
+use crate::roles::Permission;
+
+pub(super) fn routes() -> Router<Api> {
+    Router::new().route("/v1/export", get(export))
+}
+
+/// What a project holds that a file can say, each thing by its name.
+#[derive(Default)]
+pub(super) struct State {
+    pub fields: BTreeMap<(Target, String), NewField>,
+    pub groups: BTreeMap<String, Group>,
+    pub flags: BTreeMap<String, Flag>,
+    /// The values operators set, by device. A field devices report is theirs to say.
+    pub devices: BTreeMap<String, Values>,
+}
+
+#[derive(Default)]
+pub(super) struct Group {
+    pub devices: BTreeSet<String>,
+    pub conditions: Vec<Condition>,
+    pub any: bool,
+}
+
+#[derive(Default)]
+pub(super) struct Flag {
+    pub description: String,
+    pub state: String,
+    pub killed: bool,
+    pub limits: Limits,
+    /// Settings by scope and its ID, which is empty for all devices.
+    pub settings: BTreeMap<(String, String), String>,
+    pub fields: Values,
+}
+
+impl State {
+    pub(super) async fn read(connection: &mut AnyConnection, project: &str) -> Result<Self, Error> {
+        let mut state = Self::default();
+
+        let defined: Vec<(String, String, Bit, Bit)> = sqlx::query_as(
+            "SELECT target, name, version, reported FROM field_definitions WHERE project = $1",
+        )
+        .bind(project)
+        .fetch_all(&mut *connection)
+        .await?;
+        for (target, name, Bit(version), Bit(reported)) in defined {
+            let on = if target == "flag" {
+                Target::Flag
+            } else {
+                Target::Device
+            };
+            let field = NewField {
+                on,
+                name: name.clone(),
+                version,
+                reported,
+            };
+            state.fields.insert((on, name), field);
+        }
+
+        let groups: Vec<(String, Bit)> =
+            sqlx::query_as("SELECT name, match_any FROM groups WHERE project = $1")
+                .bind(project)
+                .fetch_all(&mut *connection)
+                .await?;
+        let mut conditions = fields::group_conditions(connection, project).await?;
+        for (name, Bit(any)) in groups {
+            let group = Group {
+                conditions: conditions.remove(&name).unwrap_or_default(),
+                any,
+                ..Group::default()
+            };
+            state.groups.insert(name, group);
+        }
+        let listed: Vec<(String, String)> =
+            sqlx::query_as("SELECT group_name, device_id FROM group_devices WHERE project = $1")
+                .bind(project)
+                .fetch_all(&mut *connection)
+                .await?;
+        for (group, device) in listed {
+            if let Some(group) = state.groups.get_mut(&group) {
+                group.devices.insert(device);
+            }
+        }
+
+        let values: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT f.device_id, f.name, f.value FROM device_fields f
+             JOIN field_definitions d
+                 ON d.project = f.project AND d.target = f.target AND d.name = f.name
+             WHERE f.project = $1 AND d.reported = 0",
+        )
+        .bind(project)
+        .fetch_all(&mut *connection)
+        .await?;
+        for (device, name, value) in values {
+            state.devices.entry(device).or_default().insert(name, value);
+        }
+
+        state.read_flags(connection, project).await?;
+        Ok(state)
+    }
+
+    async fn read_flags(
+        &mut self,
+        connection: &mut AnyConnection,
+        project: &str,
+    ) -> Result<(), Error> {
+        let flags: Vec<(String, String, String)> =
+            sqlx::query_as("SELECT name, description, state FROM flags WHERE project = $1")
+                .bind(project)
+                .fetch_all(&mut *connection)
+                .await?;
+        let mut values = fields::values(connection, project, fields::FLAG_VALUES).await?;
+        for (name, description, state) in flags {
+            let flag = Flag {
+                description,
+                state,
+                fields: values.remove(&name).unwrap_or_default(),
+                ..Flag::default()
+            };
+            self.flags.insert(name, flag);
+        }
+        let killed: Vec<String> = sqlx::query_scalar("SELECT flag FROM kills WHERE project = $1")
+            .bind(project)
+            .fetch_all(&mut *connection)
+            .await?;
+        for flag in killed {
+            if let Some(flag) = self.flags.get_mut(&flag) {
+                flag.killed = true;
+            }
+        }
+        let limits: Vec<StoredLimit> = sqlx::query_as(
+            "SELECT flag, kind, value, range_min, range_max FROM flag_limits
+             WHERE project = $1 ORDER BY id",
+        )
+        .bind(project)
+        .fetch_all(&mut *connection)
+        .await?;
+        for (flag, kind, value, min, max) in limits {
+            let Some(Flag { limits, .. }) = self.flags.get_mut(&flag) else {
+                continue;
+            };
+            if kind == "hardware" {
+                limits.hardware.extend(value);
+            } else {
+                let exact = value;
+                limits.firmware.push(FirmwareLimit { exact, min, max });
+            }
+        }
+        let settings: Vec<(String, String, String, String)> =
+            sqlx::query_as("SELECT flag, scope, scope_id, value FROM settings WHERE project = $1")
+                .bind(project)
+                .fetch_all(&mut *connection)
+                .await?;
+        for (flag, scope, scope_id, value) in settings {
+            if let Some(flag) = self.flags.get_mut(&flag) {
+                flag.settings.insert((scope, scope_id), value);
+            }
+        }
+        Ok(())
+    }
+}
+
+// The file as it is written, in the order it reads best: what is defined before what uses it.
+
+#[derive(Serialize)]
+struct Written<'a> {
+    version: u64,
+    fields: Vec<&'a NewField>,
+    groups: Vec<WrittenGroup<'a>>,
+    flags: Vec<WrittenFlag<'a>>,
+    devices: Vec<WrittenDevice<'a>>,
+}
+
+#[derive(Serialize)]
+struct WrittenGroup<'a> {
+    name: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    devices: Option<&'a BTreeSet<String>>,
+    /// `match`, or `conditions` with `any`.
+    #[serde(flatten)]
+    conditions: Map<String, Value>,
+}
+
+#[derive(Serialize)]
+struct WrittenFlag<'a> {
+    name: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    description: &'a str,
+    state: &'a str,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    killed: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limits: Option<&'a Limits>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings: Option<WrittenSettings<'a>>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    fields: &'a Values,
+}
+
+#[derive(Serialize)]
+struct WrittenSettings<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    all_devices: Option<&'a str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    groups: BTreeMap<&'a str, &'a str>,
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    devices: BTreeMap<&'a str, &'a str>,
+}
+
+#[derive(Serialize)]
+struct WrittenDevice<'a> {
+    id: &'a str,
+    fields: &'a Values,
+}
+
+impl State {
+    fn written(&self) -> Written<'_> {
+        Written {
+            version: VERSION,
+            fields: self.fields.values().collect(),
+            groups: self
+                .groups
+                .iter()
+                .map(|(name, group)| {
+                    // A group with no condition is one that lists devices, if only none.
+                    let listed = group.conditions.is_empty();
+                    WrittenGroup {
+                        name,
+                        devices: listed.then_some(&group.devices),
+                        conditions: if listed {
+                            Map::new()
+                        } else {
+                            conditions::shown(&group.conditions, group.any)
+                        },
+                    }
+                })
+                .collect(),
+            flags: self
+                .flags
+                .iter()
+                .map(|(name, flag)| {
+                    let at = |level: &str| -> BTreeMap<&str, &str> {
+                        flag.settings
+                            .iter()
+                            .filter(|((scope, _), _)| scope == level)
+                            .map(|((_, id), value)| (id.as_str(), value.as_str()))
+                            .collect()
+                    };
+                    WrittenFlag {
+                        name,
+                        description: &flag.description,
+                        state: &flag.state,
+                        killed: flag.killed,
+                        limits: (flag.limits != Limits::default()).then_some(&flag.limits),
+                        settings: (!flag.settings.is_empty()).then(|| WrittenSettings {
+                            all_devices: at("all").remove(""),
+                            groups: at("group"),
+                            devices: at("device"),
+                        }),
+                        fields: &flag.fields,
+                    }
+                })
+                .collect(),
+            devices: self
+                .devices
+                .iter()
+                .map(|(id, fields)| WrittenDevice { id, fields })
+                .collect(),
+        }
+    }
+}
+
+/// Writes the project's state as a file, a value to a line, so that a refusal's line and
+/// the difference between two files are easy to find.
+async fn export(Routed(api): Routed<Api>, Extension(caller): Extension<Caller>) -> Answer {
+    unlimited(&caller, Permission::DevicesRead)?;
+    let mut transaction = api.begin().await?;
+    let state = State::read(&mut transaction, &caller.project).await?;
+    transaction.rollback().await?;
+    let mut text = serde_json::to_string_pretty(&state.written())
+        .map_err(|error| Error::Internal(format!("cannot write the state: {error}")))?;
+    text.push('\n');
+    Ok(([(header::CONTENT_TYPE, "application/json")], text).into_response())
+}

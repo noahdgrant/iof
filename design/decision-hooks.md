@@ -74,6 +74,8 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 
 So a first 50% on a group is not asked about where all devices are `on`, and removing an all-devices setting never is. A removed device is in no group afterwards, so only the all-devices setting counts for it. A device that only its group held off comes back with what all devices get: group membership is access, which is never asked about.
 
+An [import](import.md) is asked about as the changes it makes, and one denial refuses all of it (IOF-277).
+
 A hook is asked only about a change that IoF would otherwise make: the caller's access and the request are checked first.
 
 ### The question
@@ -96,7 +98,7 @@ Anything else is **no answer**: no connection, no response within `timeout_ms`, 
 
 ### The verdict
 
-The project's hooks are asked at once, so a change waits no longer than the longest timeout. The change is refused if any hook denies it, or gives no answer and has the rule `deny`. The API answers 403 with each such hook's ID, the origin of its URL and why:
+The project's hooks are asked at once, so a change waits no longer than the longest timeout. The whole server has at most 16 questions out at a time, plugins' included, so that they can't run it or a hook out of sockets; the others wait their turn, and a hook's timeout starts when its question has one. A request that makes many changes, such as an import, asks about a few at a time, and the first denial ends the asking. An import that the hooks can't decide whole within the request is refused with 408: a change that was never asked about is not one without an answer, so no rule applies to it. Nor does one apply when the server could not ask: it had no file, buffer, port or memory for a connection in any attempt, or the database did not give it the plugin. That says nothing of the hook, so any such change, an import's or not, is refused with 503 whatever the rule, and the change log records no denial. The change is refused if any hook denies it, or gives no answer and has the rule `deny`. The API answers 403 with each such hook's ID, the origin of its URL and why:
 
 ```
 the decision hook 1 (https://decide.example.net) denied the change: release freeze

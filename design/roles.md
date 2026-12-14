@@ -175,6 +175,8 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `POST /v1/groups`, `PUT /v1/groups/{group}/devices`, `PUT /v1/groups/{group}/match` | `groups.manage` | Refused (IOF-6) | — |
 | `PUT /v1/devices/{id}/fields` | `groups.manage` | Refused (IOF-238) | — |
 | `DELETE /v1/devices/{id}` | `devices.remove` | Only a device it reaches (IOF-95) | — |
+| `POST /v1/import`, `POST /v1/import/preview` | what each change the [file](import.md) makes needs, and at least one of those; `devices.read` too for a file that says what a group holds, a value of a device or a device's setting | Refused (IOF-277) | Refused (IOF-277) |
+| `GET /v1/export` | `devices.read` | Refused: it holds every device's settings and values | — |
 | `POST /v1/devices/{id}/report-requests` | `devices.request-report` | Only a device it reaches | — |
 | `GET /v1/keys`, `GET /v1/people` | `keys.manage`, `people.manage` | Only those within its limits | Only those within its limits |
 | `POST /v1/keys`, `PUT /v1/keys/{id}/access` | `keys.manage` | Within its limits | Within its limits; no connector key |
@@ -187,7 +189,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 
 A connector key is refused on every route here (IOF-120), and an operator key on the check-in call.
 
-Request and answer bodies are in the OpenAPI document, `server/iof-server/openapi.json`. `own_flags` sits next to `role` and `groups` wherever a key's or person's access is written or read, and `GET /v1/flags` gives each flag its `owners` and whether the caller `owned` it. The change log gains `create_role`, `set_role`, `delete_role`, `add_owner`, `remove_owner`, `create_team`, `update_team`, `delete_team` and `set_team_members`, and the [webhooks design's](webhooks.md) `create_webhook`, `set_webhook` and `delete_webhook`, and the [decision hooks design's](decision-hooks.md) `create_decision_hook`, `set_decision_hook`, `delete_decision_hook`, `deny_change` and `hook_unanswered`. The [custom fields design](fields.md) names its own.
+Request and answer bodies are in the OpenAPI document, `server/iof-server/openapi.json`. `own_flags` sits next to `role` and `groups` wherever a key's or person's access is written or read, and `GET /v1/flags` gives each flag its `owners` and whether the caller `owned` it. The change log gains `create_role`, `set_role`, `delete_role`, `add_owner`, `remove_owner`, `create_team`, `update_team`, `delete_team` and `set_team_members`, and the [webhooks design's](webhooks.md) `create_webhook`, `set_webhook` and `delete_webhook`, and the [decision hooks design's](decision-hooks.md) `create_decision_hook`, `set_decision_hook`, `delete_decision_hook`, `deny_change` and `hook_unanswered`. The [custom fields design](fields.md) and the [import design](import.md) name their own.
 
 A plugin calls these routes in the server's process with the role, groups and `own_flags` of its grant, in each project the grant names. It is never an install admin and never holds a key. A role a plugin is granted is in use, and can't be deleted. See the [plugins design](plugins.md).
 

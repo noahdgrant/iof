@@ -5,7 +5,9 @@
 //! Which changes are asked about, and what a verdict does to one, is the operator API's.
 //! This holds the registrations and asks the questions.
 
-use std::sync::LazyLock;
+use std::net::UdpSocket;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use base64::Engine;
@@ -13,6 +15,7 @@ use base64::engine::general_purpose::STANDARD as BASE64;
 use reqwest::{Client, StatusCode, Url, header, redirect};
 use serde::{Deserialize, Serialize};
 use sqlx::AnyConnection;
+use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 
 use crate::api::Clock;
@@ -433,6 +436,19 @@ pub(crate) enum Verdict {
     Denied(String),
     /// It gave no decision, for this reason, so its rule applies.
     Unanswered(String, Rule),
+    /// This server could not ask it, for this reason. That says nothing of the hook, so its
+    /// rule does not apply: the change is refused whatever the rule.
+    Unasked(String),
+}
+
+impl Verdict {
+    /// Whether it refuses the change.
+    pub(crate) fn denies(&self) -> bool {
+        matches!(
+            self,
+            Verdict::Denied(_) | Verdict::Unanswered(_, Rule::Deny) | Verdict::Unasked(_)
+        )
+    }
 }
 
 /// A hook's verdict, with which hook it was.
@@ -448,32 +464,48 @@ pub(crate) struct Answer {
 struct Failure {
     message: String,
     transient: bool,
+    /// The server was short of something of its own, so the question never left it.
+    unsent: bool,
 }
 
 /// Redirects are not followed, which would send the signed question to a place nobody
 /// registered. No connection is kept, so none outlives the runtime that made it.
-static CLIENT: LazyLock<Result<Client, String>> = LazyLock::new(|| {
-    Client::builder()
+fn client() -> Result<Client, String> {
+    static CLIENT: OnceLock<Client> = OnceLock::new();
+    if let Some(client) = CLIENT.get() {
+        return Ok(client.clone());
+    }
+    // A failure is not kept: the server may only have been short of files.
+    let client = Client::builder()
         .redirect(redirect::Policy::none())
         .pool_max_idle_per_host(0)
         .build()
-        .map_err(|error| format!("cannot set up calls to decision hooks: {error}"))
-});
+        .map_err(|error| format!("cannot set up calls to decision hooks: {error}"))?;
+    Ok(CLIENT.get_or_init(|| client).clone())
+}
+
+/// How many questions are out at a time from the whole server, its plugins' included. More
+/// could run it out of sockets, or a hook with it. The others wait their turn.
+pub(crate) const AT_ONCE: usize = 16;
 
 /// Asks every hook at once whether to allow the change `body` describes, whose ID is `id`,
 /// and returns their answers oldest hook first. Each is bounded by its own timeout, over
-/// every attempt.
+/// every attempt, from when it has its turn among the server's `questions`.
 pub(crate) async fn ask(
     hooks: Vec<Registered>,
     id: String,
     body: String,
     settings: Settings,
     clock: Clock,
+    questions: Arc<Semaphore>,
 ) -> Vec<Answer> {
     let mut asking = JoinSet::new();
     for registered in hooks {
         let (id, body, clock) = (id.clone(), body.clone(), clock.clone());
+        let questions = questions.clone();
         asking.spawn(async move {
+            // It is never closed.
+            let _turn = questions.acquire_owned().await;
             let Registered { hook, secret } = registered;
             let limit = Duration::from_millis(hook.timeout_ms);
             let question = Question {
@@ -481,11 +513,15 @@ pub(crate) async fn ask(
                 secret: &secret,
                 id: &id,
                 body: &body,
+                unsent: OnceLock::new(),
+                sent: AtomicBool::new(false),
             };
             let asked = tokio::time::timeout(limit, question.ask(settings, &clock)).await;
             let verdict = match asked {
                 Ok(Ok(verdict)) => verdict,
-                Ok(Err(why)) => Verdict::Unanswered(why, hook.on_no_answer),
+                Ok(Err(failure)) if failure.unsent => Verdict::Unasked(failure.message),
+                Ok(Err(failure)) => Verdict::Unanswered(failure.message, hook.on_no_answer),
+                Err(_) if let Some(why) = question.never_sent() => Verdict::Unasked(why),
                 Err(_) => {
                     let why = format!("no answer within {} ms", hook.timeout_ms);
                     eprintln!("iof-server: decision hook {}: {why}", hook.id);
@@ -509,19 +545,34 @@ struct Question<'a> {
     secret: &'a [u8],
     id: &'a str,
     body: &'a str,
+    /// Why an attempt never left the server, for the first that did not.
+    unsent: OnceLock<String>,
+    /// Whether an attempt left the server and has ended.
+    sent: AtomicBool,
 }
 
 impl Question<'_> {
-    /// Asks, again after a failure that can pass, and returns the decision or why there is
-    /// none.
-    async fn ask(&self, settings: Settings, clock: &Clock) -> Result<Verdict, String> {
+    /// Why no attempt is known to have left the server, when one did not and none did.
+    fn never_sent(&self) -> Option<String> {
+        let sent = self.sent.load(Ordering::Relaxed);
+        self.unsent.get().filter(|_| !sent).cloned()
+    }
+
+    /// Asks, again after a failure that can pass, and returns the decision or the last
+    /// failure. One attempt that left the server is enough to have asked.
+    async fn ask(&self, settings: Settings, clock: &Clock) -> Result<Verdict, Failure> {
         let mut wait = settings.first_wait;
         let mut attempt = 1;
         loop {
-            let failure = match self.attempt(settings, clock).await {
+            let mut failure = match self.attempt(settings, clock).await {
                 Ok(verdict) => return Ok(verdict),
                 Err(failure) => failure,
             };
+            if failure.unsent {
+                self.unsent.get_or_init(|| failure.message.clone());
+            } else {
+                self.sent.store(true, Ordering::Relaxed);
+            }
             let again = failure.transient && attempt < ATTEMPTS;
             eprintln!(
                 "iof-server: decision hook {}: attempt {attempt} of {ATTEMPTS} failed: {}{}",
@@ -530,7 +581,8 @@ impl Question<'_> {
                 if again { "; retrying" } else { "; given up" },
             );
             if !again {
-                return Err(failure.message);
+                failure.unsent = self.never_sent().is_some();
+                return Err(failure);
             }
             tokio::time::sleep(wait).await;
             wait = wait.saturating_mul(2);
@@ -542,6 +594,7 @@ impl Question<'_> {
         let refuse = |message: String| Failure {
             message,
             transient: false,
+            unsent: false,
         };
         // The hook may have been registered while http was allowed.
         if !settings.allow_http
@@ -551,7 +604,11 @@ impl Question<'_> {
                 "this server's configuration does not allow http".to_owned(),
             ));
         }
-        let client = CLIENT.as_ref().map_err(|message| refuse(message.clone()))?;
+        let client = client().map_err(|message| Failure {
+            message,
+            transient: true,
+            unsent: true,
+        })?;
         let timestamp = clock().div_euclid(1000);
         let mut response = client
             .post(&self.hook.url)
@@ -577,6 +634,7 @@ impl Question<'_> {
                         StatusCode::TOO_MANY_REQUESTS,
                     ]
                     .contains(&status),
+                unsent: false,
             });
         }
         let mut answer = Vec::new();
@@ -629,16 +687,52 @@ pub(crate) fn reason(given: &str) -> String {
 /// Why a request got no answer. The URL is left out, since it may carry a token.
 fn unreached(error: reqwest::Error) -> Failure {
     let transient = error.is_timeout() || error.is_connect() || error.is_request();
+    // A name that can't be looked up for want of a file can come with no such reason, so
+    // whether there is a socket to have is tried.
+    let unsent = error.is_connect()
+        && (is_of_this_server(&error)
+            || UdpSocket::bind("127.0.0.1:0").is_err_and(|error| is_of_this_server(&error)));
     let error = error.without_url();
     Failure {
-        message: format!("cannot reach it: {error}"),
+        message: if unsent {
+            format!("this server could not open a connection: {error}")
+        } else {
+            format!("cannot reach it: {error}")
+        },
         transient: transient || error.is_body() || error.is_decode(),
+        unsent,
     }
+}
+
+/// Whether `error`, or what caused it, is that this machine has no file, buffer, port or
+/// memory left to make a connection with.
+fn is_of_this_server(error: &(dyn std::error::Error + 'static)) -> bool {
+    std::iter::successors(Some(error), |error| error.source()).any(|error| {
+        let Some(error) = error.downcast_ref::<std::io::Error>() else {
+            return false;
+        };
+        matches!(
+            error.raw_os_error(),
+            Some(libc::EMFILE | libc::ENFILE | libc::ENOBUFS | libc::ENOMEM | libc::EADDRNOTAVAIL)
+        ) || error
+            .get_ref()
+            .is_some_and(|inner| is_of_this_server(inner))
+    })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_shortage_of_this_server_means_a_hook_was_not_asked() {
+        let of = |code| std::io::Error::from_raw_os_error(code);
+        assert!(is_of_this_server(&of(libc::EMFILE)));
+        assert!(is_of_this_server(&std::io::Error::other(of(libc::ENOBUFS))));
+        for code in [libc::ECONNREFUSED, libc::ETIMEDOUT, libc::EHOSTUNREACH] {
+            assert!(!is_of_this_server(&std::io::Error::other(of(code))));
+        }
+    }
 
     #[test]
     fn only_a_setting_that_can_turn_a_device_on_is_asked_about() {

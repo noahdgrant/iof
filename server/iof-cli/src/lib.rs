@@ -5,7 +5,7 @@
 //! server's OpenAPI document (`iof api show`). `iof mcp` is the exception: it serves those
 //! routes to an AI agent as MCP tools (`design/mcp.md`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
@@ -108,6 +108,22 @@ pub enum Noun {
     /// Read the project's change log
     #[command(subcommand, name = "change-log")]
     ChangeLog(ChangeLogVerb),
+    /// Make the project match a file of flags, groups, settings and field values, or
+    /// change nothing
+    #[command(after_help = "Example:\n  iof import fleet.json --dry-run\n\n\
+                            The file creates what it names, changes what exists to match it, and removes\n\
+                            nothing. One with an error is refused whole, naming the line. docs/import.md in\n\
+                            IoF's repository describes the format.")]
+    Import {
+        /// The file, or - to read standard input
+        file: PathBuf,
+        /// Say what the file would change, and what to know of it, without changing it
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Print the project's current state as a file `iof import` takes
+    #[command(after_help = "Example:\n  iof export > fleet.json")]
+    Export,
     /// List and create projects
     #[command(subcommand)]
     Project(ProjectVerb),
@@ -1337,14 +1353,40 @@ async fn preview(
     printed(client.preview_flag(name, &change).await?)
 }
 
-/// Runs the command through `client` and returns the route's answer, or `None` when it
-/// has no body. `Noun::Mcp` serves until its client closes stdin, and answers `None`.
-pub async fn run(client: Client, command: &Noun) -> Result<Option<Value>, Error> {
-    if let Noun::Mcp = command {
-        mcp::serve(client).await?;
+/// Runs the command through `client` and returns the text to print, the route's answer, or
+/// `None` when it has no body. `Noun::Mcp` serves until its client closes stdin, and
+/// answers `None`.
+pub async fn run(client: Client, command: &Noun) -> Result<Option<String>, Error> {
+    let answer = match command {
+        Noun::Mcp => {
+            mcp::serve(client).await?;
+            None
+        }
+        // The server's own text, which keeps the order that reads best.
+        Noun::Export => return Ok(Some(client.export().await?)),
+        command => answer(&client, command).await?,
+    };
+    let Some(answer) = answer else {
         return Ok(None);
-    }
-    answer(&client, command).await
+    };
+    let mut text = serde_json::to_string_pretty(&answer)
+        .map_err(|error| Error::CannotRun(format!("cannot print the answer: {error}")))?;
+    text.push('\n');
+    Ok(Some(text))
+}
+
+fn unreadable(file: &str, error: std::io::Error) -> Error {
+    Error::CannotRun(format!("cannot read {file}: {error}"))
+}
+
+/// The text of `file`, or of standard input for `-`.
+fn text_of(file: &Path) -> Result<String, Error> {
+    let read = if file == Path::new("-") {
+        std::io::read_to_string(std::io::stdin())
+    } else {
+        std::fs::read_to_string(file)
+    };
+    read.map_err(|error| unreadable(&file.display().to_string(), error))
 }
 
 async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error> {
@@ -1824,8 +1866,6 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 call_timeout,
             } => {
                 let name = name.as_deref();
-                let unreadable =
-                    |file: &str, error| Error::CannotRun(format!("cannot read {file}: {error}"));
                 // `http` too, so that the server says why it refuses it.
                 if ["https://", "http://", "github:"]
                     .iter()
@@ -1949,6 +1989,15 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         },
         Noun::InstallLog(InstallLogVerb::Show) => printed(client.install_change_log().await?),
         Noun::Api(ApiVerb::Show) => printed(client.openapi().await?),
-        Noun::Mcp => Ok(None),
+        Noun::Import { file, dry_run } => {
+            let text = text_of(file)?;
+            printed(if *dry_run {
+                client.preview_import(&text).await?
+            } else {
+                client.import(&text).await?
+            })
+        }
+        // `run` has answered these.
+        Noun::Export | Noun::Mcp => Ok(None),
     }
 }

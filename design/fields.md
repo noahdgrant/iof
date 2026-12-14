@@ -54,7 +54,7 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 
 A **definition** is a name for devices' values or for flags' values; the two are separate lists. A name is one or more ASCII letters, digits, `-` and `_`, so it reads the same in a URL, a shell and a form. A **value** is text that is not empty and has no control character. A device or a flag has at most one value of each defined field.
 
-Setting a device's or a flag's fields **replaces all of them**, as setting limits or a group's devices does: leaving one out removes it. A name with no definition is refused. A device must have checked in, so values never sit on an ID nobody can see.
+Setting a device's or a flag's fields **replaces all of them**, as setting limits or a group's devices does: leaving one out removes it. A name with no definition is refused. These routes refuse a device that has not checked in; an [import](import.md) may bring values before the device, as groups and settings take its ID before it.
 
 Removing a definition removes its values from every device or flag that has one. A device field that defines a group can't be removed: with one term fewer the group would hold more devices than anyone chose.
 
@@ -68,7 +68,7 @@ A group is **listed**, holding the device IDs it was given, or **defined by fiel
 - Setting devices on a group that has a match is refused until the match is removed.
 - Setting an empty match removes it, and the group is then a listed group with no devices. An empty match never means every device.
 
-Only devices that have checked in have values, so only they are members.
+Only devices that have checked in are members, whatever values wait for one that has not.
 
 Membership is a database view, `group_members`: the listed rows, and each device that satisfies a match. Resolution, check-ins, retries, percentages and the limit to groups all read it. Nothing is copied, so nothing can be out of date, and the next check-in after a change builds a new set if the content differs (IOF-19). A device that leaves a group falls back to the levels below it, and one in several groups gets off when any says off (IOF-11), as with listed groups.
 
@@ -111,7 +111,7 @@ The web UI has `/ui/fields` for the definitions, shows values on the Flags, Devi
 
 ### Storage
 
-Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields`, `group_matches` and the view `group_members`. Each begins its keys with the project. A value's row references its definition and its device or flag, and goes with either. A match's row references its definition without cascading, so the database too refuses to widen a group.
+Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields`, `group_matches` and the view `group_members`. Each begins its keys with the project. A flag's value references its definition and its flag, and goes with either. A device's value references its definition, and removing the device removes it. A match's row references its definition without cascading, so the database too refuses to widen a group.
 
 ## Alternatives considered
 

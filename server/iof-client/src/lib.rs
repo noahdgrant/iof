@@ -2,7 +2,8 @@
 //! devices, keys and the people who sign in to the web UI with their roles and limits, custom
 //! roles and teams (`design/roles.md`), webhooks (`design/webhooks.md`), decision
 //! hooks (`design/decision-hooks.md`), custom fields and the groups they define
-//! (`design/fields/decisions/2026-12-10-fields-devices-report.md`), and the change log.
+//! (`design/fields/decisions/2026-12-10-fields-devices-report.md`), import and export
+//! (`design/import.md`), and the change log.
 //! Each method is one route of the API, as
 //! "Operator API" in `design/server.md` lists them, and answers with that route's
 //! answer or the API's error as a Rust type. The `iof` command makes every call through it
@@ -35,7 +36,7 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use percent_encoding::percent_decode_str;
-use reqwest::header::HeaderValue;
+use reqwest::header::{CONTENT_TYPE, HeaderValue};
 use reqwest::{Method, StatusCode, Url};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -841,6 +842,61 @@ pub struct Preview {
     pub taken_in: Option<u64>,
 }
 
+/// What an import changed, or would change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Imported {
+    pub summary: ImportSummary,
+    /// Each change, in the order they are made. Empty when the project is as the file says.
+    pub changes: Vec<ImportChange>,
+    pub warnings: Vec<ImportWarning>,
+    /// Names all this tells and what the changes do, whatever the file's lines and order.
+    pub digest: String,
+}
+
+/// How many of what the file names is created, changed, or as the file says already.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportSummary {
+    pub fields: ImportCounts,
+    pub groups: ImportCounts,
+    pub flags: ImportCounts,
+    /// The devices the file gives field values for.
+    pub devices: ImportCounts,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportCounts {
+    pub created: u64,
+    pub changed: u64,
+    pub unchanged: u64,
+}
+
+/// One change of an import.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportChange {
+    /// The line of the file that asks for it, from 1.
+    pub line: u64,
+    /// As the change log names it, such as `create_flag`.
+    pub action: String,
+    /// What the change is to and what it sets, as the change log's detail has it, and what
+    /// it replaces in `from`.
+    #[serde(flatten)]
+    pub detail: serde_json::Map<String, Value>,
+}
+
+/// What to know of an import before making it. It refuses nothing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportWarning {
+    pub line: u64,
+    pub flag: String,
+    pub message: String,
+    /// How many devices declare a flag the file retires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices: Option<u64>,
+    /// Those devices by firmware version.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub versions: Vec<DeclaringVersion>,
+}
+
 /// How many devices a retry reached.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Retried {
@@ -1314,9 +1370,11 @@ fn project_header(name: &str) -> Result<HeaderValue, Error> {
 }
 
 /// Whether the route `method` `path`, the segments after `/v1`, changes nothing: a GET,
-/// or the preview of a change to a flag, which is a POST for the body it takes.
+/// or the preview of a change to a flag or of an import, which is a POST for the body it
+/// takes.
 fn only_reads(method: &Method, path: &[&str]) -> bool {
-    *method == Method::GET || *method == Method::POST && matches!(path, ["flags", _, "preview"])
+    let previews = matches!(path, ["flags", _, "preview"] | ["import", "preview"]);
+    *method == Method::GET || *method == Method::POST && previews
 }
 
 /// The operator API of one server, called with one operator key.
@@ -2081,6 +2139,34 @@ impl Client {
         .await
     }
 
+    /// Makes the project match `file`, the text of a file in the import format
+    /// (`docs/import.md`), or changes nothing and says which line is refused and why. The
+    /// text is sent as it is, so that line is the file's.
+    pub async fn import(&self, file: &str) -> Result<Imported, Error> {
+        self.send_file(&["import"], file).await
+    }
+
+    /// Says what [`Client::import`] of `file` would change, without making it.
+    pub async fn preview_import(&self, file: &str) -> Result<Imported, Error> {
+        self.send_file(&["import", "preview"], file).await
+    }
+
+    async fn send_file(&self, path: &[&str], file: &str) -> Result<Imported, Error> {
+        let (method, url) = (Method::POST, self.url(path)?);
+        let reads = only_reads(&method, path);
+        let (status, text) = self.exchange(reads, method, url, None, Some(file)).await?;
+        decode(status, self.json(status, &text)?)
+    }
+
+    /// Reads the project's current state as a file in the import format. The text is the
+    /// server's own: the same state always gives the same.
+    pub async fn export(&self) -> Result<String, Error> {
+        let url = self.url(&["export"])?;
+        let (status, text) = self.exchange(true, Method::GET, url, None, None).await?;
+        self.json(status, &text)?;
+        Ok(text)
+    }
+
     /// Reads the operator API's OpenAPI document.
     pub async fn openapi(&self) -> Result<Value, Error> {
         self.answer(Method::GET, &["openapi.json"], None).await
@@ -2152,8 +2238,8 @@ impl Client {
         self.send(reads, method, self.url(path)?, None, body).await
     }
 
-    /// Makes the call, again after a failure that can pass when making it again is safe,
-    /// and returns the answer's status and body, or `None` when it has none.
+    /// Makes the call with a JSON body, and returns the answer's status and body, or
+    /// `None` when it has none.
     async fn send(
         &self,
         reads: bool,
@@ -2162,6 +2248,35 @@ impl Client {
         project: Option<&HeaderValue>,
         body: Option<Value>,
     ) -> Result<(StatusCode, Option<Value>), Error> {
+        let body = body.map(|body| body.to_string());
+        let sent = self.exchange(reads, method, url, project, body.as_deref());
+        let (status, text) = sent.await?;
+        Ok((status, self.json(status, &text)?))
+    }
+
+    /// The answer's JSON, or `None` for an empty answer.
+    fn json(&self, status: StatusCode, text: &str) -> Result<Option<Value>, Error> {
+        if text.is_empty() {
+            return Ok(None);
+        }
+        serde_json::from_str(text).map(Some).map_err(|_| {
+            Error::InvalidAnswer(format!(
+                "the server's answer ({status}) is not JSON; is {} an IoF server?",
+                self.base
+            ))
+        })
+    }
+
+    /// Makes the call, again after a failure that can pass when making it again is safe,
+    /// and returns the answer's status and text. `body` is the text of a JSON body.
+    async fn exchange(
+        &self,
+        reads: bool,
+        method: Method,
+        url: Url,
+        project: Option<&HeaderValue>,
+        body: Option<&str>,
+    ) -> Result<(StatusCode, String), Error> {
         // A read changes nothing, so it is made again after any failure that can pass. A
         // PUT or DELETE the server may have applied would get another answer made again (a
         // lifted kill is refused, a removed flag is not found), so it is made again only
@@ -2175,7 +2290,7 @@ impl Client {
         let mut wait = self.first_wait;
         let mut attempt = 1;
         loop {
-            let attempted = self.attempt(&method, url.clone(), project, body.as_ref());
+            let attempted = self.attempt(&method, url.clone(), project, body);
             match attempted.await {
                 Err(failure) if retries(failure.retry) && attempt < ATTEMPTS => {
                     if let Some(notice) = &self.on_retry {
@@ -2195,8 +2310,8 @@ impl Client {
         method: &Method,
         url: Url,
         project: Option<&HeaderValue>,
-        body: Option<&Value>,
-    ) -> Result<(StatusCode, Option<Value>), Failure> {
+        body: Option<&str>,
+    ) -> Result<(StatusCode, String), Failure> {
         let mut request = self
             .http
             .request(method.clone(), url)
@@ -2205,7 +2320,9 @@ impl Client {
             request = request.header("IoF-Project", project.clone());
         }
         if let Some(body) = body {
-            request = request.json(body);
+            request = request
+                .header(CONTENT_TYPE, "application/json")
+                .body(body.to_owned());
         }
         let response = request.send().await.map_err(|error| Failure {
             retry: if error.is_connect() {
@@ -2222,10 +2339,9 @@ impl Client {
             retry: Retry::MaybeApplied,
             error: Error::Unreachable(format!("the server's answer broke off: {error}")),
         })?;
-        let body = serde_json::from_str::<Value>(&text);
         if !status.is_success() {
             // A proxy in front of the server may answer with HTML or text, not JSON.
-            let message = body
+            let message = serde_json::from_str::<Value>(&text)
                 .ok()
                 .and_then(|body| body["error"].as_str().map(str::to_owned))
                 .unwrap_or_else(|| "no reason given".to_owned());
@@ -2243,16 +2359,7 @@ impl Client {
                 error: Error::refused(status.as_u16(), message),
             });
         }
-        if text.is_empty() {
-            return Ok((status, None));
-        }
-        body.map(|body| (status, Some(body))).map_err(|_| Failure {
-            retry: Retry::Never,
-            error: Error::InvalidAnswer(format!(
-                "the server's answer ({status}) is not JSON; is {} an IoF server?",
-                self.base
-            )),
-        })
+        Ok((status, text))
     }
 
     /// The URL of the route whose path after `/v1` is `path`. A URL changes some names as
