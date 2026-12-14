@@ -93,10 +93,11 @@ For one device and one flag, the first matching step decides:
 | Step | Rule | Result |
 |---|---|---|
 | 1 | The flag isn't declared by the device's firmware | Unsupported, left out (IOF-13, IOF-14) |
-| 2 | The flag is [retired](lifecycle.md#retiring) | Off, left out (IOF-265) |
+| 2 | The flag is [closed as dropped](lifecycle.md#a-closed-flag) | Off, left out (IOF-265) |
 | 3 | The flag is killed | Off, listed as killed |
 | 4 | The device's hardware revision isn't in the flag's limits | Off, left out |
 | 5 | IoF knows the device reverted the flag, and no retry exists | Off, left out |
+| 5a | The flag is [closed as kept](lifecycle.md#a-closed-flag) | On (IOF-265) |
 | 6 | The device has its own setting | That setting (IOF-9) |
 | 7 | Any group of the device, listed or defined by fields, sets it off | Off. Otherwise any group sets it on: on (IOF-10, IOF-11) |
 | 8 | The all-devices setting | That setting |
@@ -138,8 +139,8 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 
 | Route | Does | Requirement |
 |---|---|---|
-| `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create, delete a flag. A name the project uses is refused, a [retired](lifecycle.md#retiring) flag's included | IOF-1, IOF-94, IOF-188 |
-| `PUT /v1/flags/{name}/state` | Move a flag between lifecycle states, or retire it ([lifecycle design](lifecycle.md)) | IOF-264, IOF-266 |
+| `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create a flag, or [delete one made by mistake](lifecycle.md#deleting-for-mistakes-only). A name the project uses or has kept taken is refused | IOF-1, IOF-94, IOF-188 |
+| `PUT /v1/flags/{name}/state` | Close a flag as kept or dropped, or reopen it ([lifecycle design](lifecycle.md)) | IOF-264, IOF-266 |
 | `GET /v1/flags/{name}` | One flag, as `GET /v1/flags` has it | IOF-319 |
 | `GET /v1/flags/{name}/status` | Count the flag's [state across its devices](#a-flags-state-across-devices) | IOF-319 |
 | `GET /v1/stale-flags` | Report every flag against what the caller counts as stale ([lifecycle design](lifecycle.md#stale-report)) | IOF-267 |
@@ -169,7 +170,7 @@ The web UI ([web UI design](ui.md)) calls these same routes in the server's own 
 
 **Keys:** a key is a random token with a prefix for its kind, shown once. IoF stores only a fingerprint (SHA-256) and the key's name. The first operator key comes from a command run on the server, `iof-server init`, and is an install admin key. A connector key is refused on every route except the check-in call (IOF-120).
 
-**Lifting a kill:** a kill is an override and doesn't touch the flag's settings. Lifting removes the override and, by default, also deletes the flag's all-devices, group and device settings, keeping its limits (IOF-71). With `restore_on_lift = true`, the settings stay (IOF-72).
+**Lifting a kill:** a kill is an override and doesn't touch the flag's settings. Lifting removes the override and, by default, also deletes the flag's all-devices, group and device settings, keeping its limits (IOF-71). With `restore_on_lift = true`, the settings stay (IOF-72). A [closed flag](lifecycle.md#a-closed-flag) keeps its settings either way.
 
 ### Lists
 

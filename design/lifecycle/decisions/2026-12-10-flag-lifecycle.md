@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [closing flags with an outcome](2026-12-13-close-flags-with-an-outcome.md) |
 | Date | 2026-12-10 |
 | Author | Noah Grant |
 | Design | [flag lifecycle design](../../lifecycle.md) |
