@@ -9,12 +9,12 @@ name: End to end
 #   scripts/zephyr-workspace.sh, which pins Zephyr's commit, whose west.yml pins each
 #   module. Only that exact key is restored.
 # - The server's build, which every shard starts from, so it is kept once. The key holds
-#   the image and the Rust toolchains, then the server's Cargo.lock.
+#   the image and the Rust toolchains, then the server's Cargo.lock and Cargo.toml.
 # - Each shard's other builds: cargo's registry, the connectors' target folders, and the
 #   devices' build folders. The key holds the image, the workspace script, the Rust
 #   toolchains and the tests' scripts, which no older cache may differ in; then the
 #   Cargo.lock files.
-#   Main saves either once for each state of the lock files, and cargo and ninja build what
+#   Main saves either once for each state of those files, and cargo and ninja build what
 #   changed since: scripts/cache-mtimes.py tells them which files did, by content. Without
 #   the exact key, a change request restores the newest one with the same first part, and a
 #   push to main none, as .github/actions/rust-cache/restore does and says why.
@@ -101,7 +101,7 @@ jobs:
           path: |
             server/target
             build/end-to-end-server-cache
-          key: ${{ steps.build-key.outputs.server-tools }}-${{ hashFiles('server/Cargo.lock') }}
+          key: ${{ steps.build-key.outputs.server-tools }}-${{ hashFiles('server/Cargo.lock', 'server/Cargo.toml') }}
           restore-keys: ${{ github.event_name != 'push' && format('{0}-', steps.build-key.outputs.server-tools) || '' }}
       - name: Restore the builds
         id: build-cache

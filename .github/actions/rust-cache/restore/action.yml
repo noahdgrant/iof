@@ -5,10 +5,11 @@ description: >-
   sets what ./.github/actions/rust-cache/save, the job's last step, saves on a push to main.
 
 # The key holds the cache's name, the runner's image, the Rust toolchain files and these
-# actions, which no older cache may differ in; then the Cargo.lock files. So main saves one
-# cache for each state of the lock files, not one for each push, which together pushed every
-# other cache, Maven's too, out of the repository's cache within the hour (GitHub keeps 10 GB
-# and drops what was used longest ago). It holds the dependencies' builds, and the
+# actions, which no older cache may differ in; then the Cargo.lock files, with the Cargo.toml
+# beside each, whose profiles say how its dependencies are built. So main saves one cache for
+# each state of those files, not one for each push, which together pushed every other cache,
+# Maven's too, out of the repository's cache within the hour (GitHub keeps 10 GB and drops
+# what was used longest ago). It holds the dependencies' builds, and the
 # repository's own code as it was at that push, of which cargo builds what changed since:
 # scripts/cache-mtimes.py tells it which files did, by content. A change request whose lock
 # files have no cache yet restores the newest with the same first part. A push to main does
@@ -40,7 +41,7 @@ runs:
         record="$HOME/.cache/iof-rust-cache/mtimes.json"
         digest() { sha256sum | cut -c1-16; }
         tools="rust-$NAME-${ImageOS:-$RUNNER_OS}-$(git ls-files -s -- '*rust-toolchain.toml' .github/actions/rust-cache | digest)"
-        locks="$(git ls-files -s -- '*Cargo.lock' | digest)"
+        locks="$(git ls-files -- '*Cargo.lock' | sed 'p; s/lock$/toml/' | xargs git ls-files -s -- | digest)"
         {
           echo "CARGO_INCREMENTAL=0"
           echo "CARGO_PROFILE_DEV_DEBUG=0"

@@ -1,12 +1,12 @@
 """The fixtures of the browser tests: a server for each test, empty or seeded, a page that
 fails the test on any trouble (watch.py), and screenshots of the states the test reaches,
-under screenshots/<test>/ in the order they were taken."""
+under screenshots/<file>/<test>/ in the order they were taken. The tests run side by side
+(scripts/checks/ui/run), so what a test makes is its own or its worker's."""
 import base64
 import os
 import pathlib
 import re
 import shutil
-import subprocess
 import urllib.parse
 
 import pytest
@@ -14,11 +14,19 @@ from playwright.sync_api import expect
 
 import routes
 from app import App
-from server import CONFIRMED, ON_TRIAL, REPOSITORY, REVERTED, Server
+from server import CONFIRMED, ON_TRIAL, REVERTED, Server
 from source import Source
 from watch import Watch
 
 SCREENSHOTS = pathlib.Path(__file__).parent / "screenshots"
+
+
+def pytest_configure(config):
+    """Gives each worker a folder of its own for the pictures of failed tests:
+    pytest-playwright empties that folder as each worker starts."""
+    worker = os.environ.get("PYTEST_XDIST_WORKER")
+    if worker:
+        config.option.output = str(pathlib.Path(config.option.output) / worker)
 
 
 @pytest.fixture(scope="session")
@@ -51,13 +59,10 @@ def seeded(server):
 @pytest.fixture(scope="session")
 def component():
     """The example plugin, built as the plugin guide says, with IoF's own beside it."""
-    workspace = REPOSITORY / "server/plugins"
-    subprocess.run(
-        ["cargo", "build", "--release", "--target", "wasm32-wasip2", "--locked"],
-        cwd=workspace,
-        check=True,
-    )
-    return workspace / "target/wasm32-wasip2/release/iof_plugin_example.wasm"
+    plugins = os.environ.get("IOF_PLUGINS")
+    if not plugins:
+        raise RuntimeError("IOF_PLUGINS names no folder of plugins; run the tests with scripts/check.sh ui")
+    return pathlib.Path(plugins) / "iof_plugin_example.wasm"
 
 
 @pytest.fixture
@@ -123,7 +128,7 @@ def page(context, watch):
 @pytest.fixture
 def shot(page, request):
     """Saves screenshots of the whole page in light and in dark, named for the state it shows."""
-    directory = SCREENSHOTS / re.sub(r"[^A-Za-z0-9_-]+", "-", request.node.name).strip("-")
+    directory = SCREENSHOTS / request.path.stem / re.sub(r"[^A-Za-z0-9_-]+", "-", request.node.name).strip("-")
     shutil.rmtree(directory, ignore_errors=True)
     taken = []
 
