@@ -21,6 +21,18 @@ add_test(NAME serial_frame COMMAND serial_frame_test)
 add_library(iof_ble_link src/ble_link.c)
 target_link_libraries(iof_ble_link PUBLIC iof_core)
 
+# The MQTT transports' shared rules (design/transports.md), built as the BLE framing is.
+add_library(iof_mqtt_link src/mqtt_link.c)
+target_link_libraries(iof_mqtt_link PUBLIC iof_core)
+
+# On the real core with no threads library linked. It reaches into src only for
+# flag_set_support.h, which builds the sets it sends.
+add_executable(core_mqtt_link_test test/mqtt_link_test.c)
+target_include_directories(core_mqtt_link_test PRIVATE src)
+target_compile_options(core_mqtt_link_test PRIVATE -Wno-unused-function)
+target_link_libraries(core_mqtt_link_test PRIVATE iof_mqtt_link iof_test_support)
+add_test(NAME core_mqtt_link COMMAND core_mqtt_link_test)
+
 add_executable(core_platform_test test/platform_test.c)
 target_link_libraries(core_platform_test PRIVATE iof_core iof_test_support)
 add_test(NAME core_platform COMMAND core_platform_test)

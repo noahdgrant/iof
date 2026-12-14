@@ -17,7 +17,7 @@ if(CONFIG_IOF_FOOTPRINT)
     endif()
     list(APPEND includes ${IOF_NUTTX_INCLUDES})
     # The transports are the firmware's choice, and are not measured.
-    list(REMOVE_ITEM IOF_NUTTX_SOURCES ${IOF_AGENT_DIR}/ports/posix/src/mqtt.c)
+    list(REMOVE_ITEM IOF_NUTTX_SOURCES ${IOF_POSIX_MQTT_SOURCES})
     nuttx_add_library(iof_footprint_agent)
     target_sources(iof_footprint_agent PRIVATE ${IOF_NUTTX_SOURCES})
     target_include_directories(iof_footprint_agent PRIVATE ${includes})

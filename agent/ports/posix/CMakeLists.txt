@@ -4,7 +4,8 @@
 # (nuttx/Makefile) takes the same sources and defines IOF_POSIX_MBEDTLS.
 set(IOF_POSIX_CRYPTO openssl CACHE STRING "The crypto library that checks signatures: openssl or mbedtls")
 set_property(CACHE IOF_POSIX_CRYPTO PROPERTY STRINGS openssl mbedtls)
-add_library(iof_posix src/posix_port.c src/mqtt.c)
+include(${CMAKE_CURRENT_LIST_DIR}/sources.cmake)
+add_library(iof_posix src/posix_port.c ${IOF_POSIX_MQTT_SOURCES})
 target_include_directories(iof_posix PUBLIC include)
 find_package(Threads REQUIRED)
 if(IOF_POSIX_CRYPTO STREQUAL "mbedtls")

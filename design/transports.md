@@ -91,7 +91,7 @@ The shared parts are not in `agent/core/sources.cmake`: a firmware builds one on
 
 ### Shared MQTT rules
 
-`iof/mqtt_link.h` and `src/mqtt_link.c` in `agent/core` hold what the [POSIX transport](posix.md#transports) does today: the topics `ROOT/<device ID>/check-in`, `flag-set` and `refusal`, one report in flight, delivery and server contact on the PUBACK, and an empty check-in only when the firmware asks. The caller owns the instance and gives it:
+[`iof/mqtt_link.h`](../agent/core/include/iof/mqtt_link.h) and `src/mqtt_link.c` in `agent/core` hold what the [POSIX transport](posix.md#transports) does today: the topics `ROOT/<device ID>/check-in`, `flag-set` and `refusal`, one report in flight, delivery and server contact on the PUBACK, and an empty check-in only when the firmware asks. The caller owns the instance and gives it:
 
 | Given | What it is |
 |---|---|

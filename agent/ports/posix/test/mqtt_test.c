@@ -45,13 +45,18 @@ static struct {
     size_t len;
     int result;       /* what publish returns */
     bool ack_inside;  /* the broker acknowledges before publish returns */
+    bool restart_inside; /* the transport starts again, twice, before publish reads */
 } client;
+
+static void restart_twice(void);
 
 static int fake_publish(void *ctx, const char *topic, const uint8_t *payload, size_t len)
 {
     (void)ctx;
     if (client.result != 0)
         return client.result;
+    if (client.restart_inside)
+        restart_twice();
     client.published++;
     snprintf(client.topic, sizeof client.topic, "%s", topic);
     memcpy(client.payload, payload, len);
@@ -64,6 +69,15 @@ static int fake_publish(void *ctx, const char *topic, const uint8_t *payload, si
 static uint8_t report_buf[512];
 static struct iof_mqtt_config mqtt_config = {fake_publish, NULL, "fleet/iof", "d", report_buf,
                                              sizeof report_buf};
+
+/* The second start allocates what the first one freed, if it did. */
+static void restart_twice(void)
+{
+    struct iof_mqtt_config other = mqtt_config;
+    other.root = "other/iof";
+    CHECK(iof_mqtt_init(&other) == 0);
+    CHECK(iof_mqtt_init(&other) == 0);
+}
 
 static char dir[256], state_dir[272], retained_path[272];
 static struct iof_platform platform;
@@ -297,6 +311,16 @@ static void a_check_in_with_a_report_carries_it(void)
     stop(port);
 }
 
+static void a_restart_while_publishing_leaves_the_topic_being_published(void)
+{
+    struct iof_posix *port = start();
+    client.restart_inside = true;
+    CHECK(iof_mqtt_check_in() == 0);
+    CHECK(strcmp(client.topic, "fleet/iof/d/check-in") == 0);
+    CHECK(strcmp(iof_mqtt_flag_set_topic(), "other/iof/d/flag-set") == 0);
+    stop(port);
+}
+
 int main(void)
 {
     topics_follow_the_root_and_device_id();
@@ -312,6 +336,7 @@ int main(void)
     a_report_too_large_for_the_buffer_stays_pending();
     a_check_in_with_nothing_to_report_is_empty();
     a_check_in_with_a_report_carries_it();
+    a_restart_while_publishing_leaves_the_topic_being_published();
     if (failures != 0) {
         printf("%d checks failed\n", failures);
         return 1;
