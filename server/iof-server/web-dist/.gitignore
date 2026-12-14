@@ -1,0 +1,3 @@
+# The built web application (scripts/build-web.sh), which build.rs embeds.
+*
+!.gitignore

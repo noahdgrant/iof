@@ -1,0 +1,21 @@
+// From shadcn/ui (MIT), cut to what the application uses.
+import { cva, type VariantProps } from "class-variance-authority";
+import type { ComponentProps } from "react";
+
+import { cn } from "../../lib/cn.ts";
+
+const badge = cva("inline-block rounded px-1.5 text-xs font-medium whitespace-nowrap", {
+  variants: {
+    kind: {
+      neutral: "bg-surface-muted text-ink-muted",
+      good: "bg-good-soft text-good",
+      warn: "bg-warn-soft text-warn",
+      crit: "bg-crit-soft text-crit",
+    },
+  },
+  defaultVariants: { kind: "neutral" },
+});
+
+export function Badge({ className, kind, ...props }: ComponentProps<"span"> & VariantProps<typeof badge>) {
+  return <span className={cn(badge({ kind }), className)} {...props} />;
+}

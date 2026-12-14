@@ -119,7 +119,7 @@ pub struct Oidc {
     pub client_id: String,
     /// A file only its owner can read, holding the client secret.
     pub client_secret_file: PathBuf,
-    /// The URL of this server's `/ui/callback`, as registered with the provider.
+    /// The URL of this server's `/callback`, as registered with the provider.
     pub redirect_url: String,
     /// How long a session lasts. The operator sets it; there is no default.
     pub session_seconds: NonZeroU64,

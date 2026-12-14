@@ -1,0 +1,3 @@
+node_modules/
+# Generated from server/iof-server/openapi.json (npm run generate).
+src/api/schema.d.ts

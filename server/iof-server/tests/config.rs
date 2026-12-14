@@ -281,7 +281,7 @@ fn the_config_keys_file_lists_every_key() {
 
 const OIDC: &str = "[oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof-ui\"\n\
                     client_secret_file = \"/etc/iof/oidc-secret\"\n\
-                    redirect_url = \"https://iof.example/ui/callback\"\nsession_seconds = 28800\n";
+                    redirect_url = \"https://iof.example/callback\"\nsession_seconds = 28800\n";
 
 /// Loads a valid HTTPS file with a file signer and then `oidc`.
 fn load_oidc(oidc: &str) -> Result<Config, String> {
@@ -314,7 +314,7 @@ fn reads_an_oidc_table_with_its_map_in_order() {
             issuer: "https://id.example".to_owned(),
             client_id: "iof-ui".to_owned(),
             client_secret_file: PathBuf::from("/etc/iof/oidc-secret"),
-            redirect_url: "https://iof.example/ui/callback".to_owned(),
+            redirect_url: "https://iof.example/callback".to_owned(),
             session_seconds: NonZeroU64::new(28800).unwrap(),
             groups_claim: Some("groups".to_owned()),
             map: vec![
@@ -348,7 +348,7 @@ fn refuses_an_oidc_table_it_could_not_sign_in_with_safely() {
         ),
         (
             redirect.clone(),
-            "the OIDC redirect_url http://iof.example/ui/callback must start with https://",
+            "the OIDC redirect_url http://iof.example/callback must start with https://",
         ),
         (
             OIDC.replace("session_seconds = 28800", "session_seconds = 0"),
@@ -432,7 +432,7 @@ fn a_project_signer_for_the_default_project_or_a_bad_name_is_refused() {
 fn an_oidc_map_entry_for_a_name_no_project_can_have_is_refused() {
     let refused = load_signer(&format!(
         "{SIGNER}[oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof\"\n\
-         client_secret_file = \"secret\"\nredirect_url = \"https://iof.example/ui/callback\"\n\
+         client_secret_file = \"secret\"\nredirect_url = \"https://iof.example/callback\"\n\
          session_seconds = 60\ngroups_claim = \"groups\"\n\
          [[oidc.map]]\nprovider_group = \"g\"\nrole = \"viewer\"\nproject = \"a b\"\n"
     ));

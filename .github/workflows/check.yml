@@ -63,6 +63,13 @@ on:
 permissions:
   contents: read
 
+# A push stops the runs of the commits before it, on a change request and on main, so that
+# runners go to the newest. The newest run on main runs every part, so only the commits in
+# between go unchecked on their own.
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
 # Every run step stops at the first failing command, in a pipe too (bash -eo pipefail).
 defaults:
   run:

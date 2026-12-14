@@ -16,13 +16,30 @@
 # The stage `binaries` holds the static iof-server and iof for this platform, which
 # scripts/release-build.sh packs for a release.
 
+# The web application (web/), which iof-server embeds. Node.js, the version web/.node-version
+# pins, builds it and is in no image that runs.
+FROM node:26.15.0-alpine@sha256:86e5f875d14818ce8131f24a3e8936c20694140045b8f03b645e60534852424e AS web
+WORKDIR /src/web
+COPY web/package.json web/package-lock.json ./
+# No package's install script runs.
+RUN npm ci --ignore-scripts --no-fund --no-audit
+# Its types are generated from the API's document, and it shows the logo and favicon.
+COPY docs/assets/logo-light.svg docs/assets/logo-dark.svg docs/assets/favicon.ico /src/docs/assets/
+COPY server/iof-server/openapi.json /src/server/iof-server/openapi.json
+COPY web/ ./
+RUN npm run build
+
 # Rust 1.95.0, the version server/rust-toolchain.toml pins, on Alpine, so the build links
 # against musl and the binaries are static.
-FROM rust:1.95.0-alpine3.22@sha256:064dfc925d68d1a63f4fd2871bd7dc6e6ea56692989a487185855d62885d90aa AS build
+FROM rust:1.95.0-alpine3.22@sha256:064dfc925d68d1a63f4fd2871bd7dc6e6ea56692989a487185855d62885d90aa AS sources
 WORKDIR /src/server
-# The web UI embeds the logo and favicon through the crate's assets link to docs/assets.
+# The pages the server renders embed the logo and favicon through the crate's assets link to
+# docs/assets.
 COPY docs/assets/logo-light.svg docs/assets/logo-dark.svg docs/assets/favicon.ico /src/docs/assets/
 COPY server/ ./
+
+# The programs without the web application, for the quickstart, which signs no one in.
+FROM sources AS without-web
 # The target cache outlives a build and is shared by every checkout on the machine. Cargo
 # rebuilds a crate only for a source newer than its artifact, and COPY keeps a file's time,
 # so the sources are touched, with the cache locked against a build of other sources.
@@ -30,6 +47,17 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/server/target,sharing=locked \
     find . -path ./target -prune -o -type f -exec touch {} + \
     && cargo build --release --locked --bin iof-server --bin iof \
+    && mkdir -p /out/bin \
+    && cp target/release/iof-server target/release/iof /out/bin/
+
+# The programs as they are released: with the web application, without which the build fails.
+FROM sources AS build
+COPY --from=web /src/server/iof-server/web-dist/app ./iof-server/web-dist/app
+# Touched and locked as above.
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/server/target,sharing=locked \
+    find . -path ./target -prune -o -type f -exec touch {} + \
+    && IOF_REQUIRE_UI=1 cargo build --release --locked --bin iof-server --bin iof \
     && mkdir -p /out/bin /out/data \
     && cp target/release/iof-server target/release/iof /out/bin/
 
@@ -37,7 +65,7 @@ FROM scratch AS binaries
 COPY --from=build /out/bin/ /
 
 # The quickstart (docs/quickstart.md), which samples/quickstart/compose.yaml builds: both
-# programs from the stage above, the Linux sample as a simulated device and the serial
+# programs from the stage without the web application, the Linux sample as a simulated device and the serial
 # example connector. For trying IoF only.
 FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS quickstart
 COPY --chmod=755 scripts/apt-install.sh /usr/local/bin/
@@ -45,8 +73,8 @@ RUN apt-install.sh \
       ca-certificates cmake gcc libc6-dev libssl-dev make openssl python3 \
     && rm -rf /var/lib/apt/lists/* \
     && useradd --system quickstart
-COPY --from=build /out/bin/iof-server /usr/local/bin/iof-server
-COPY --from=build /out/bin/iof /usr/local/libexec/iof
+COPY --from=without-web /out/bin/iof-server /usr/local/bin/iof-server
+COPY --from=without-web /out/bin/iof /usr/local/libexec/iof
 WORKDIR /src
 COPY agent/download.cmake agent/zcbor.cmake agent/
 COPY agent/core/ agent/core/

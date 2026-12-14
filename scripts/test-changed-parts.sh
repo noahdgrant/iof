@@ -18,7 +18,7 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 # shellcheck source=scripts/checks/lib.sh
 every="$(. scripts/checks/lib.sh && parts_in scripts/checks)"
-known=" docs protocol core rust-agent nuttx-sample zephyr esp-idf server conformance earlier-connectors tcp mqtt ble-gateway ble-android image lwm2m-leshan end-to-end fuzz ui postgres "
+known=" docs protocol core rust-agent nuttx-sample zephyr esp-idf server conformance earlier-connectors tcp mqtt ble-gateway ble-android image lwm2m-leshan end-to-end fuzz web ui postgres "
 
 # only_known <parts>: those of them that are in `known`.
 only_known() {
@@ -192,7 +192,7 @@ only choice-test 'docs' scripts/test-changed-parts.sh .nightshift/check
 # workflows, as the cases below hold it to, so it runs no part that builds anything, and a
 # job's workflow runs that job's parts and no other.
 only check-workflow 'ci' .github/workflows/check.yml
-only job-workflow $'ci\nui' .github/workflows/check-ui.yml
+only job-workflow $'ci\nweb\nui' .github/workflows/check-ui.yml
 only shared-job-workflow $'ci\nimage\nquickstart' .github/workflows/check-image.yml
 case_ choosing-workflow "$every" .github/workflows/changed-parts.yml
 only release-workflow $'ci\ncore' .github/workflows/release.yml
@@ -250,6 +250,8 @@ case_ ui-module $'server\npostgres\nui\nimage' \
 case_ ui-style $'server\npostgres\nui\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nimage\nend-to-end' \
   server/iof-server/src/ui/style.css
 only ui-tests 'ui' tests/ui/conftest.py tests/ui/requirements.txt
+# The web application is no part of a device, a connector or an end-to-end test.
+only web-application $'web\nui\nimage' web/src/main.tsx web/package-lock.json web/.node-version
 case_ none-only '' .claude/settings.json .nightshift/nightshift.toml
 case_ none-with-part 'protocol' .claude/hooks/x.sh scripts/test-check-schema.sh
 # A file no pattern matches runs docs, which fails naming it, and not every part.
@@ -396,6 +398,9 @@ on:
     branches: [main]
 permissions:
   contents: read
+concurrency:
+  group: check-\${{ github.ref }}
+  cancel-in-progress: true
 defaults:
   run:
     shell: bash

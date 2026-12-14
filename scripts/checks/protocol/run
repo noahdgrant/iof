@@ -1,5 +1,11 @@
 #!/usr/bin/env bash
 # The protocol vectors match the schema.
 set -euo pipefail
+# Where the python3 on PATH lacks the packages, the part uses the checks' shared environment
+# (scripts/python-env.sh).
+if ! python3 -c 'import cbor2, cryptography' 2>/dev/null; then
+  PATH="$(scripts/python-env.sh scripts/requirements.txt):$PATH"
+  export PATH
+fi
 scripts/check-schema.sh
 scripts/test-check-schema.sh

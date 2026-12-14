@@ -8,6 +8,9 @@
 #
 #   scripts/publish-crates.sh <version>    such as 0.2.0
 #
+# iof-server's package holds the web application, so `cargo install` needs no Node.js:
+# build it first (scripts/build-web.sh), or its publish fails. The built files are not
+# committed, so its publish alone takes a tree with such files (--allow-dirty).
 # A package whose version crates.io has already is skipped, so a repeated run publishes
 # only what an earlier one did not. With no CARGO_REGISTRY_TOKEN it publishes nothing,
 # prints a notice for the workflow's summary and passes, so the release still goes out.
@@ -45,5 +48,9 @@ for entry in server:iof-protocol server:iof-mcp server:iof-plugin server:iof-ser
     echo "$name $version is on crates.io already"
     continue
   fi
-  (cd "$directory" && cargo publish --locked -p "$name")
+  if [ "$name" = iof-server ]; then
+    (cd "$directory" && IOF_REQUIRE_UI=1 cargo publish --locked --allow-dirty -p "$name")
+  else
+    (cd "$directory" && cargo publish --locked -p "$name")
+  fi
 done

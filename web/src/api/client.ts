@@ -1,0 +1,59 @@
+/** Calls to the operator API as the person signed in, under `/api` (design/ui.md, "How
+ * it calls the API"). The types are generated from the server's openapi.json. */
+import createClient from "openapi-fetch";
+
+import type { paths } from "./schema";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+    /** Whether the server has sign-in, which a 401 of the session says. */
+    readonly signIn = true,
+  ) {
+    super(message);
+  }
+}
+
+/** The error an answer that is not a success stands for, from the API's `{"error": ...}`. */
+export function refusal(status: number, body: unknown): ApiError {
+  const said = (typeof body === "object" && body !== null ? body : {}) as { error?: unknown; sign_in?: unknown };
+  const message = typeof said.error === "string" ? said.error : "the server refused the request";
+  return new ApiError(status, message, said.sign_in !== false);
+}
+
+/** The operator API in `project`, or in the default one. */
+export function operator(project: string | undefined) {
+  const client = createClient<paths>({ baseUrl: "/api" });
+  client.use({
+    onRequest({ request }) {
+      if (project === undefined) return request;
+      const url = new URL(request.url);
+      url.searchParams.set("project", project);
+      return new Request(url, request);
+    },
+  });
+  return client;
+}
+
+/** Who is signed in, as they stand in one project. */
+export interface Session {
+  name: string;
+  project: string;
+  projects: string[];
+  role: string | null;
+  permissions: string[];
+  groups: string[] | null;
+  own_flags: boolean;
+  install_admin: boolean;
+  schedules: boolean;
+  csrf: string;
+}
+
+export async function readSession(project: string | undefined): Promise<Session> {
+  const query = project === undefined ? "" : `?project=${encodeURIComponent(project)}`;
+  const response = await fetch(`/api/session${query}`);
+  const body: unknown = await response.json().catch(() => null);
+  if (!response.ok) throw refusal(response.status, body);
+  return body as Session;
+}

@@ -9,7 +9,8 @@
 //! The pages for the groups and devices are in `fleet`, those for roles, teams, owners and
 //! access in `access`, those for webhooks in `webhooks`, that for decision hooks in `hooks`,
 //! the stale flags report in `stale`, and the forms and what they post in `forms`. The web
-//! application that will replace these pages calls the API through `browser_api`.
+//! application that will replace these pages is served by `app` and calls the API through
+//! `browser_api`.
 //!
 //! Forms carry a token derived from the session, and the session cookie is `SameSite=Lax`,
 //! so another site cannot make a change in a signed-in person's name.
@@ -27,6 +28,7 @@ use axum::extract::{DefaultBodyLimit, Form, Path, Query, Request, State};
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
+use percent_encoding::{NON_ALPHANUMERIC, percent_decode_str, utf8_percent_encode};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -47,6 +49,7 @@ use crate::signer::Credential;
 use crate::webhooks::Registration;
 
 mod access;
+mod app;
 mod browser_api;
 mod fields;
 mod fleet;
@@ -62,6 +65,10 @@ mod webhooks;
 const SESSION: &str = "iof_session";
 /// The cookie that ties a sign-in under way to the browser that began it.
 const SIGN_IN: &str = "iof_sign_in";
+/// The cookie that holds the page of the web application a sign-in under way returns to.
+const RETURN: &str = "iof_return";
+/// The longest path a sign-in returns to, which fits in a cookie.
+const LONGEST_RETURN: usize = 2048;
 /// The cookie that holds the choice of light or dark, which a browser keeps for a year.
 const THEME: &str = "iof_theme";
 const THEME_SECONDS: u64 = 31_536_000;
@@ -178,6 +185,12 @@ fn host(pool: &AnyPool, restore_on_lift: bool, clock: &Clock, sign_in: Option<&S
     Plugins::new(pool.clone(), clock.clone(), options)
 }
 
+/// The routes that serve `files` as the web application, from `/`. The server serves the
+/// one it was built with.
+pub fn app_router(files: &'static [app::File]) -> Router {
+    app::router(files)
+}
+
 /// The UI's routes. Without `sign_in`, the sign-in page says sign-in is off and every
 /// other page sends the browser there.
 pub fn router(
@@ -206,9 +219,9 @@ pub fn router(
         )
         .route("/ui/favicon.ico", get(|| asset("image/x-icon", FAVICON)))
         .route("/ui/sign-in", get(sign_in_page))
-        .route("/ui/sign-in/start", get(start_sign_in))
-        .route("/ui/callback", get(callback))
-        .route("/ui/sign-out", post(sign_out))
+        .route("/sign-in/start", get(start_sign_in))
+        .route("/callback", get(callback))
+        .route("/sign-out", post(sign_out))
         .route("/ui/theme", post(set_theme))
         .route("/ui/flags", get(flags_page))
         .route("/ui/flags/{name}/change", post(change))
@@ -235,6 +248,7 @@ pub fn router(
         .route("/ui/webhooks/{id}", get(webhooks::deliveries_page))
         .route("/ui/decision-hooks", get(hooks::hooks_page))
         .with_state(ui)
+        .merge(app_router(app::BUILT))
 }
 
 // Pages and their parts.
@@ -467,7 +481,7 @@ fn top_bar(session: &Session) -> String {
          <form method=\"post\" action=\"{}\">{}{}</form></header>",
         logo(&session.href("/ui/flags")),
         escape(&session.caller.name),
-        session.href("/ui/sign-out"),
+        session.href("/sign-out"),
         session.csrf_field(),
         button("Sign out"),
     )
@@ -550,17 +564,21 @@ fn problem(status: StatusCode, signed_in: Option<&Session>, message: &str) -> Re
 fn see_other(location: &str, cookie: Option<String>) -> Response {
     let mut response =
         secured((StatusCode::SEE_OTHER, [(header::LOCATION, location)]).into_response());
-    if let Some(cookie) = cookie
-        && let Ok(value) = HeaderValue::from_str(&cookie)
-    {
-        response.headers_mut().append(header::SET_COOKIE, value);
+    if let Some(cookie) = cookie {
+        add_cookie(&mut response, &cookie);
     }
     response
 }
 
+fn add_cookie(response: &mut Response, cookie: &str) {
+    if let Ok(value) = HeaderValue::from_str(cookie) {
+        response.headers_mut().append(header::SET_COOKIE, value);
+    }
+}
+
 /// A cookie for the UI's paths only, out of reach of scripts and other sites' posts.
 fn cookie(name: &str, value: &str, max_age_seconds: u64) -> String {
-    format!("{name}={value}; Path=/ui; Max-Age={max_age_seconds}; HttpOnly; Secure; SameSite=Lax")
+    format!("{name}={value}; Path=/; Max-Age={max_age_seconds}; HttpOnly; Secure; SameSite=Lax")
 }
 
 /// The value of the cookie `name`, if the request carries it.
@@ -798,7 +816,7 @@ fn internal(error: &dyn std::fmt::Display) -> Response {
 
 async fn sign_in_page(State(ui): State<Ui>) -> Response {
     let body = match ui.sign_in {
-        Some(_) => "<p><a class=\"button primary\" href=\"/ui/sign-in/start\">Sign in</a></p>",
+        Some(_) => "<p><a class=\"button primary\" href=\"/sign-in/start\">Sign in</a></p>",
         None => {
             "<p>Sign-in to the web UI is off on this server: its configuration has no \
              <code>[oidc]</code> table. Operator keys still work with the API and \
@@ -808,9 +826,22 @@ async fn sign_in_page(State(ui): State<Ui>) -> Response {
     page(StatusCode::OK, "Sign in", None, body)
 }
 
+#[derive(Deserialize)]
+struct Start {
+    /// The page of the web application to return to.
+    next: Option<String>,
+}
+
+/// `path` if it is a page of the web application, so a sign-in sends the browser nowhere
+/// else.
+fn returnable(path: &str) -> Option<&str> {
+    let plain = path.len() <= LONGEST_RETURN && path.bytes().all(|byte| byte.is_ascii_graphic());
+    (app::is_page(path) && plain).then_some(path)
+}
+
 /// Sends the browser to the provider, remembering the sign-in for as long as a session
 /// would last.
-async fn start_sign_in(State(ui): State<Ui>) -> Response {
+async fn start_sign_in(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
     let Some(sign_in) = ui.sign_in.clone() else {
         return see_other("/ui/sign-in", None);
     };
@@ -845,7 +876,22 @@ async fn start_sign_in(State(ui): State<Ui>) -> Response {
     if let Err(error) = recorded {
         return internal(&error);
     }
-    see_other(&start.url, Some(cookie(SIGN_IN, &start.state, lasts)))
+    let mut response = see_other(&start.url, Some(cookie(SIGN_IN, &start.state, lasts)));
+    let next = Query::<Start>::try_from_uri(&uri)
+        .ok()
+        .and_then(|Query(start)| start.next);
+    match next.as_deref().and_then(returnable) {
+        Some(next) => {
+            let next = utf8_percent_encode(next, NON_ALPHANUMERIC).to_string();
+            add_cookie(&mut response, &cookie(RETURN, &next, lasts));
+        }
+        // One left by a sign-in that never ended would send this one there.
+        None if cookie_value(&headers, RETURN).is_some() => {
+            add_cookie(&mut response, &cookie(RETURN, "", 0));
+        }
+        None => {}
+    }
+    response
 }
 
 fn milliseconds(seconds: u64) -> i64 {
@@ -940,24 +986,31 @@ async fn callback(
         Ok(token) => token,
         Err(error) => return internal(&error),
     };
-    let mut response = see_other("/ui/flags", Some(cookie(SESSION, &token, lasts)));
-    if let Ok(value) = HeaderValue::from_str(&cookie(SIGN_IN, "", 0)) {
-        response.headers_mut().append(header::SET_COOKIE, value);
+    // The cookie is the browser's to change, so what it names is checked again.
+    let next =
+        cookie_value(&headers, RETURN).and_then(|next| percent_decode_str(next).decode_utf8().ok());
+    let next = next.as_deref().and_then(returnable).unwrap_or("/flags");
+    let mut response = see_other(next, Some(cookie(SESSION, &token, lasts)));
+    add_cookie(&mut response, &cookie(SIGN_IN, "", 0));
+    if cookie_value(&headers, RETURN).is_some() {
+        add_cookie(&mut response, &cookie(RETURN, "", 0));
     }
     response
 }
 
 #[derive(Deserialize)]
-struct Csrf {
+struct SignOut {
     #[serde(default)]
     csrf: String,
+    /// The page of the web application to go to, in place of the server's sign-in page.
+    next: Option<String>,
 }
 
 async fn sign_out(
     State(ui): State<Ui>,
     headers: HeaderMap,
     uri: Uri,
-    Form(form): Form<Csrf>,
+    Form(form): Form<SignOut>,
 ) -> Response {
     let session = match ui.session(&headers, &uri).await {
         Ok(session) => session,
@@ -977,7 +1030,8 @@ async fn sign_out(
     if let Err(error) = closed {
         return internal(&error);
     }
-    see_other("/ui/sign-in", Some(cookie(SESSION, "", 0)))
+    let next = form.next.as_deref().and_then(returnable);
+    see_other(next.unwrap_or("/ui/sign-in"), Some(cookie(SESSION, "", 0)))
 }
 
 #[derive(Deserialize)]
