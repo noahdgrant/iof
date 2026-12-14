@@ -14,7 +14,7 @@ A version is still made comparable when it is read, on both databases, and no ke
 
 - **`iof_semver_key` is written in PL/pgSQL.** PostgreSQL planned the SQL function again for each value, which took some 0.1 ms. It keeps the plan of this one, which takes some 0.003 ms.
 - **The view `group_members` makes each key once.** It made a device's key for each end of a range, and the keys of the condition's own versions again for every device. Those are now made once for a query. The view also reads a device's values as SQLite's does.
-- **The queries ask for the groups they name.** PostgreSQL worked out the members of every group with conditions, and then picked those asked about. So one such group slowed every count in its project, with or without a setting for it. Given the names as an array it looks at no other group.
+- **The queries ask for the groups they name.** PostgreSQL worked out the members of every group with conditions, and then picked those asked about. So one such group slowed every count in its project, with or without a setting for it. Given the names as an array it looks at no other group. So does the list of devices, and a retry, for a caller limited to groups.
 - **The server's connections turn `jit` off.** PostgreSQL takes the view for far more work than it is, and spent up to a second compiling each read of it. A page is counted in many reads.
 
 SQLite compares with the collation `iof_semver` as before. One list of versions, in order, with pre-releases, build metadata, numbers at and over 64 bits and texts that are no version, holds the two databases to one order.
@@ -50,5 +50,3 @@ What is left is what any condition costs: the members of a group with one condit
 ## Consequences
 
 A group of conditions still takes longer to read than a list, here some 10 microseconds more for each device, so a preview for one is the slower. The time grows with the fleet and with the number of conditions of the groups asked about, and no longer with the groups nobody asked about.
-
-A list of devices, or a retry, for a caller limited to groups still works out every group's conditions on PostgreSQL.

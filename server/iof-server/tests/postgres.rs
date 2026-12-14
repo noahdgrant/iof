@@ -1682,7 +1682,10 @@ async fn postgresql_orders_versions_as_the_server_does() {
         assert_eq!(equal, 1, "{version}");
         assert!(version_order(version, same).is_eq(), "{version}");
     }
+    // More digits than PostgreSQL's `numeric` holds.
+    let endless = format!("1.{}.0", "9".repeat(131_073));
     for other in [
+        &endless,
         "",
         "1.0",
         "v1.0.0",

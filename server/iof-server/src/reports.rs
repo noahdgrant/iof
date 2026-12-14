@@ -9,13 +9,13 @@
 
 use std::collections::HashMap;
 
-use crate::database::Bit;
+use crate::database::{self, Bit};
 use crate::freezes;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use sqlx::any::AnyRow;
-use sqlx::{Acquire, AnyConnection, Row};
+use sqlx::{Acquire, AnyConnection, AssertSqlSafe, Row};
 
 mod events;
 
@@ -639,14 +639,15 @@ async fn apply_state(
 /// `$3`, or on every device when it is null, among the devices the groups `$4` hold when
 /// they are given. A revert the device reported without a number cannot be named, so it is
 /// not retried.
-macro_rules! retriable {
-    () => {
+fn retried(connection: &AnyConnection) -> String {
+    format!(
         "FROM device_flags
          WHERE project = $1 AND flag = $2 AND revert_number IS NOT NULL
            AND ($3 IS NULL OR device_id = $3)
            AND ($4 IS NULL OR device_id IN (SELECT device_id FROM group_members
-                WHERE project = $1 AND group_name IN (SELECT value FROM json_each($4))))"
-    };
+                WHERE project = $1 AND {}))",
+        database::of_groups(connection, "$4")
+    )
 }
 
 fn named_groups(groups: Option<&[String]>) -> Option<String> {
@@ -665,17 +666,16 @@ pub async fn retry(
     requested_by: &str,
     now: i64,
 ) -> Result<u64, String> {
-    let result = sqlx::query(concat!(
+    let result = sqlx::query(AssertSqlSafe(format!(
         "INSERT INTO retries
              (device_id, flag, revert_number, requested_by, requested_at, project)
-         SELECT device_id, flag, revert_number, $5, $6, $1 ",
-        retriable!(),
-        "
+         SELECT device_id, flag, revert_number, $5, $6, $1 {}
          ON CONFLICT (project, device_id, flag) DO UPDATE SET
              revert_number = excluded.revert_number,
              requested_by = excluded.requested_by,
              requested_at = excluded.requested_at",
-    ))
+        retried(connection)
+    )))
     .bind(project)
     .bind(flag)
     .bind(device)
@@ -696,7 +696,8 @@ pub async fn retriable(
     device: Option<&str>,
     groups: Option<&[String]>,
 ) -> Result<i64, sqlx::Error> {
-    sqlx::query_scalar(concat!("SELECT count(*) ", retriable!()))
+    let sql = format!("SELECT count(*) {}", retried(connection));
+    sqlx::query_scalar(AssertSqlSafe(sql))
         .bind(project)
         .bind(flag)
         .bind(device)

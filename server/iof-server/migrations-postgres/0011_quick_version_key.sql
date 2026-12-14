@@ -31,6 +31,10 @@ BEGIN
     -- Each fits 64 bits, as any number of under 20 digits does.
     IF length(version) >= 20 THEN
         FOREACH number IN ARRAY string_to_array(version, '.') LOOP
+            -- First, as a number can be too long for `numeric`, which is an error.
+            IF length(number) > 20 THEN
+                RETURN NULL;
+            END IF;
             IF number::numeric > 18446744073709551615 THEN
                 RETURN NULL;
             END IF;
