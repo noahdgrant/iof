@@ -42,7 +42,7 @@ You need an install admin key or sign-in.
 iof plugin install target/wasm32-wasip2/release/iof_plugin_example.wasm
 ```
 
-The plugin declares its name, so it is installed as `example` here, and the memory a call holds and the time a call runs, and the server holds it to them. The answer shows them under `declared`, and the web UI's Plugins page says "asks for 64 MiB and 500 ms per call". A component that declares no name or no needs is refused, with how to declare.
+The plugin declares its name, so it is installed as `example` here, and the memory a call holds and the time a call runs, and the server holds it to them. The answer shows them under `declared`, and the plugin's page in the web UI shows them as what it asks for. A component that declares no name or no needs is refused, with how to declare.
 
 To install it under another name, such as a second copy with other grants or settings, give `--as watch`. A name already installed is refused, with the plugin there and this suggestion.
 

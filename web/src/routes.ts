@@ -17,6 +17,9 @@ export * from "./access/routes.ts";
 export * from "./teams/routes.ts";
 export * from "./roles/routes.ts";
 // Webhooks and decision hooks
+export * from "./hooks/routes.ts";
+export * from "./webhooks/routes.ts";
 // Plugins
+export * from "./plugins/routes.ts";
 // Projects
 export * from "./projects/routes.ts";

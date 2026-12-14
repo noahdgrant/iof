@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import pathlib
+import re
 import ssl
 import subprocess
 import threading
@@ -102,9 +103,13 @@ keep_seconds = 3600
         self._tls = ssl.create_default_context(cafile=directory / "ca.pem")
         self._connector_key = None
         # The server trusts the test's authority for its calls to the provider.
-        environment = {**os.environ, "SSL_CERT_FILE": str(directory / "ca.pem"), **(environment or {})}
+        self._environment = {**os.environ, "SSL_CERT_FILE": str(directory / "ca.pem"), **(environment or {})}
+        self._serve = [program, "serve", config]
+        self._start()
+
+    def _start(self):
         self._process = subprocess.Popen(
-            [program, "serve", config], env=environment, stderr=subprocess.PIPE, text=True
+            self._serve, env=self._environment, stderr=subprocess.PIPE, text=True
         )
         self.log = []
         self.url = self._serving()
@@ -120,10 +125,21 @@ keep_seconds = 3600
                 return line.split()[-1]
         raise RuntimeError("iof-server did not start:\n" + "".join(self.log))
 
-    def close(self):
+    def _stop(self):
         self._process.terminate()
         self._process.wait()
         self._drain.join()
+
+    def restart(self, without):
+        """Serves the same database with the configuration's table `without` taken out. The
+        server's URL is a new one."""
+        self._stop()
+        config = self._serve[-1]
+        config.write_text(re.sub(rf"^\[{re.escape(without)}\]\n(?:.+\n)*", "", config.read_text(), flags=re.MULTILINE))
+        self._start()
+
+    def close(self):
+        self._stop()
         self.provider.close()
 
     def api(self, method, path, body=None, key=None, project=None):

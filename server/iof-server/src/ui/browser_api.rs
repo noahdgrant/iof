@@ -85,6 +85,7 @@ async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response
             "install_admin": caller.install_admin,
             "schedules": session.schedules,
             "refresh_seconds": refresh.as_secs(),
+            "webhooks": ui.plugins.options().webhooks.is_some(),
             "csrf": session.csrf(),
         }))
         .into_response(),

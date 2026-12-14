@@ -5,13 +5,15 @@ import os
 import pathlib
 import re
 import shutil
+import subprocess
 
 import pytest
 from playwright.sync_api import expect
 
 from app import App
 from people import ADMIN
-from server import CONFIRMED, ON_TRIAL, REVERTED, Server
+from server import CONFIRMED, ON_TRIAL, REPOSITORY, REVERTED, Server
+from source import Source
 from watch import Watch
 
 SCREENSHOTS = pathlib.Path(__file__).parent / "screenshots"
@@ -42,6 +44,26 @@ def seeded(server):
     server.check_in("sensor-2", ["new-ui"], {"new-ui": CONFIRMED})
     server.api("POST", "/v1/keys", {"name": "ci-script", "kind": "operator", "role": "operator"})
     return server
+
+
+@pytest.fixture(scope="session")
+def component():
+    """The example plugin, built as the plugin guide says."""
+    workspace = REPOSITORY / "server/plugins"
+    subprocess.run(
+        ["cargo", "build", "--release", "--target", "wasm32-wasip2", "--locked"],
+        cwd=workspace,
+        check=True,
+    )
+    return workspace / "target/wasm32-wasip2/release/iof_plugin_example.wasm"
+
+
+@pytest.fixture
+def source(tmp_path, server):
+    """Publishes plugins with the certificate the server was told to trust."""
+    running = Source(tmp_path)
+    yield running
+    running.close()
 
 
 @pytest.fixture

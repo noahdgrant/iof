@@ -62,6 +62,9 @@ export type Call<Data = unknown> = () => Promise<{ data?: Data; error?: unknown;
 /** Starts the key of what a dialog reads of the change it is about to make. */
 export const PREVIEW = "preview";
 
+/** Thrown by a change that asked the server for nothing, with why in words for the person. */
+export class NotSent extends Error {}
+
 const LOST = "No answer came back, so the change may have been made. Check before you try again.";
 
 /** Makes a change, keeping the refusal, the API's own words, if there is one. Once it is
@@ -85,7 +88,8 @@ export function useMake<Data = unknown>(
     let answer: Awaited<ReturnType<Call<Data>>>;
     try {
       answer = await call();
-    } catch {
+    } catch (reason) {
+      if (reason instanceof NotSent) return fail(reason.message);
       fail(LOST);
       // So that the page says whether it was made.
       return void queries.invalidateQueries();

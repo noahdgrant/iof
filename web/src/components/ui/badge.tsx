@@ -16,6 +16,8 @@ const badge = cva("inline-block rounded px-1.5 text-xs font-medium whitespace-no
   defaultVariants: { kind: "neutral" },
 });
 
+export type Kind = NonNullable<VariantProps<typeof badge>["kind"]>;
+
 export function Badge({ className, kind, ...props }: ComponentProps<"span"> & VariantProps<typeof badge>) {
   return <span className={cn(badge({ kind }), className)} {...props} />;
 }

@@ -2,7 +2,7 @@
  * named here once; it becomes a link when its area adds the route (routes.ts), and until
  * then is marked as not built. */
 import type { Session } from "../api/client.ts";
-import { may } from "../lib/person.ts";
+import { admin, may } from "../lib/person.ts";
 
 export interface RailPage {
   to: string;
@@ -11,8 +11,6 @@ export interface RailPage {
   shown?: (session: Session) => boolean;
 }
 
-/** A project's admin, limited neither to groups nor to their own flags. */
-const admin = ({ role, groups, own_flags }: Session) => role === "admin" && groups === null && !own_flags;
 const installAdmin = (session: Session) => session.install_admin;
 
 export const RAIL: { heading: string; pages: RailPage[] }[] = [

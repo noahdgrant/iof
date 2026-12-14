@@ -10,6 +10,10 @@ export const useSession = (project: string | undefined) =>
 /** Whether the person's role has the permission. They may still be limited to groups. */
 export const may = (session: Session | undefined, permission: string) => session?.permissions.includes(permission) ?? false;
 
+/** Whether they are one of the project's admins, not limited to groups: who manages what no
+ * permission grants, such as webhooks (IOF-240). */
+export const admin = (session: Session | undefined) => session?.role === "admin" && session.groups === null;
+
 /** Whether they have it for every device, which a person limited to groups does not. */
 export const mayEverywhere = (session: Session | undefined, permission: string) =>
   session?.groups === null && may(session, permission);

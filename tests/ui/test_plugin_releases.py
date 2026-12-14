@@ -6,7 +6,7 @@ from playwright.sync_api import expect
 
 from server import Server
 from source import Forge, Publisher
-from test_plugins import component, open_plugins, source  # noqa: F401, the fixtures
+from test_plugins import open_plugins
 
 
 @pytest.fixture
