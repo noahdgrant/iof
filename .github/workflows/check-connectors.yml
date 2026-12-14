@@ -2,8 +2,9 @@ name: Connectors (Rust and Python)
 
 # The connectors written in Rust and Python, and the conformance suite they pass against
 # iof-server (the conformance, earlier-connectors, tcp, mqtt and ble-gateway parts). The
-# Earlier connectors job runs each release's connector tests, which need the tags; this
-# one runs that part's own tests.
+# freertos-sample part runs here too, which builds the same server and MQTT connector and
+# needs their Docker. The Earlier connectors job runs each release's connector tests, which
+# need the tags; this one runs that part's own tests.
 #
 # check.yml calls it when a part it runs has changed, with the changed parts.
 

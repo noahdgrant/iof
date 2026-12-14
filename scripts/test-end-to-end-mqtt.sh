@@ -24,7 +24,6 @@ use_zephyr_workspace || true
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 versions=("$@")
 [ ${#versions[@]} -gt 0 ] || versions=(3.1.1 5)
-mosquitto_image="eclipse-mosquitto@sha256:81a6193ae693942a3231cd3ac52875b02b7e3a19da671b2fb4b55cc874c5b279"
 # How long one case may take to pass, in seconds.
 case_limit=90
 out="$(mktemp -d)"
@@ -43,15 +42,7 @@ fail() { echo "test-end-to-end-mqtt: $1" >&2; exit 1; }
 . scripts/end-to-end-lib.sh
 e2e_dirs mqtt
 
-if command -v mosquitto >/dev/null; then
-  broker=local
-elif docker info >/dev/null 2>&1; then
-  broker=docker
-  # Pulled first, where a registry's bad moment is tried again; docker run tries nothing again.
-  scripts/retry.sh docker pull -q "$mosquitto_image" >/dev/null
-else
-  fail "needs mosquitto on PATH, or Docker running"
-fi
+find_broker
 
 # Builds: the server and the tool, the connector, and the device.
 (cd server && cargo build --locked --quiet --bins)
@@ -70,22 +61,6 @@ for version in "${versions[@]}"; do
     cmake --build "$builds/device-$version" >>"$builds/device-$version.log" 2>&1 ||
     { cat "$builds/device-$version.log"; fail "the device for MQTT $version did not build"; }
 done
-
-# start_broker <dir> <port>: Mosquitto on 127.0.0.1:<port>, logging every packet.
-start_broker() {
-  local dir=$1 port=$2
-  if [ "$broker" = local ]; then
-    printf 'listener %s 127.0.0.1\nallow_anonymous true\n' "$port" >"$dir/mosquitto.conf"
-    mosquitto -v -c "$dir/mosquitto.conf" >"$dir/mosquitto.log" 2>&1 &
-  else
-    local name="iof-e2e-mqtt-$$-$port"
-    containers+=("$name")
-    docker run --rm --name "$name" --publish "127.0.0.1:$port:1883" "$mosquitto_image" \
-      mosquitto -v -c /mosquitto-no-auth.conf >"$dir/mosquitto.log" 2>&1 &
-  fi
-  pids+=($!)
-  wait_for "$dir/mosquitto.log" "running" "$!"
-}
 
 # passed <dir> <off|on>: whether the device and IoF both say the flag runs off, or on and
 # confirmed, with nothing left to deliver.

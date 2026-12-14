@@ -55,16 +55,7 @@ fail() {
 # shellcheck source=scripts/end-to-end-lib.sh
 . scripts/end-to-end-lib.sh
 
-# The broker, by the digest the MQTT connector's tests use.
-mosquitto_image="eclipse-mosquitto@sha256:81a6193ae693942a3231cd3ac52875b02b7e3a19da671b2fb4b55cc874c5b279"
-if command -v mosquitto >/dev/null; then
-  broker=local
-elif docker info >/dev/null 2>&1; then
-  broker=docker
-  scripts/retry.sh docker pull -q "$mosquitto_image" >/dev/null
-else
-  fail "needs mosquitto on PATH, or Docker running"
-fi
+find_broker
 
 (cd server && cargo build --locked --quiet --bins)
 iof_server=server/target/debug/iof-server
@@ -240,22 +231,6 @@ if grep -qF "$PWD/agent/" "$out/packed/build/compile_commands.json"; then
   fail "the build against the packed component used the checkout"
 fi
 echo "PASS the packed component builds with the MQTT transport"
-
-# start_broker <dir> <port>: Mosquitto on 127.0.0.1:<port>, logging every packet.
-start_broker() {
-  local dir=$1 port=$2
-  if [ "$broker" = local ]; then
-    printf 'listener %s 127.0.0.1\nallow_anonymous true\n' "$port" >"$dir/mosquitto.conf"
-    mosquitto -v -c "$dir/mosquitto.conf" >"$dir/mosquitto.log" 2>&1 &
-  else
-    local name="iof-esp-idf-mqtt-$$-$port"
-    containers+=("$name")
-    docker run --rm --name "$name" --publish "127.0.0.1:$port:1883" "$mosquitto_image" \
-      mosquitto -v -c /mosquitto-no-auth.conf >"$dir/mosquitto.log" 2>&1 &
-  fi
-  pids+=($!)
-  wait_for "$dir/mosquitto.log" "running" "$!"
-}
 
 # mqtt_case <name> <the level Mosquitto logs> [settings...]: the sample, built to reach a
 # broker on this computer, which QEMU's network has at 10.0.2.2.

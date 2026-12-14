@@ -38,6 +38,17 @@ add_test(NAME freertos COMMAND freertos_test)
 # A test that stops waiting for the watchdog would hang.
 set_tests_properties(freertos PROPERTIES TIMEOUT 120)
 
+# The MQTT transport (src/freertos_mqtt.c), with a fake client. The wrap counts its server
+# contacts.
+add_executable(freertos_mqtt_test test/mqtt_test.c src/freertos_mqtt.c)
+target_compile_options(freertos_mqtt_test PRIVATE -Wno-unused-function)
+target_include_directories(freertos_mqtt_test PRIVATE ../../core/src)
+target_link_libraries(freertos_mqtt_test PRIVATE iof_freertos iof_mqtt_link iof_linux
+  iof_test_support -Wl,--wrap=iof_core_contact)
+add_test(NAME freertos_mqtt COMMAND freertos_mqtt_test)
+add_test(NAME freertos_mqtt_transport_taken COMMAND freertos_mqtt_test taken)
+set_tests_properties(freertos_mqtt freertos_mqtt_transport_taken PROPERTIES TIMEOUT 120)
+
 # The transport's build settings have no default: each missing one stops the build.
 set(iof_freertos_syntax ${CMAKE_C_COMPILER} -std=c99 -fsyntax-only -Wall -Wextra -Werror
   -I${CMAKE_CURRENT_SOURCE_DIR}/include -I${CMAKE_CURRENT_SOURCE_DIR}/../chip/include
@@ -46,7 +57,9 @@ set(iof_freertos_syntax ${CMAKE_C_COMPILER} -std=c99 -fsyntax-only -Wall -Wextra
   -I${CMAKE_CURRENT_SOURCE_DIR}/test -D${IOF_TEST_FLAGS_HEADER})
 set(iof_freertos_all -DIOF_FREERTOS_TASK_STACK_WORDS=8192 -DIOF_FREERTOS_TICK_S=1
   -DIOF_FREERTOS_REPORT_SIZE=256 -DIOF_RECEIVE_BUFFER_SIZE=512)
-set(iof_freertos_transport ${CMAKE_CURRENT_SOURCE_DIR}/src/freertos_transport.c)
+# A build with the MQTT transport compiles both, and it has the settings of the port's.
+set(iof_freertos_transport ${CMAKE_CURRENT_SOURCE_DIR}/src/freertos_transport.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/src/freertos_mqtt.c)
 add_test(NAME build_freertos_settings COMMAND ${iof_freertos_syntax} ${iof_freertos_all}
   ${iof_freertos_transport})
 foreach(setting IOF_FREERTOS_TASK_STACK_WORDS IOF_FREERTOS_TICK_S IOF_FREERTOS_REPORT_SIZE

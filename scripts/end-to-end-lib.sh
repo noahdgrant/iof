@@ -3,7 +3,7 @@
 # native_sim), scripts/test-board.sh and scripts/test-board-mqtt.sh (the device on the board
 # of the hardware tests): the helpers, iof-server with the flag off for every device, and
 # the test that a step passed, so all mean the same by it. scripts/test-end-to-end-serial.sh,
-# scripts/test-end-to-end-mqtt.sh and the BLE tests source it too.
+# scripts/test-end-to-end-mqtt.sh, the sample tests and the BLE tests source it too.
 #
 # The script that sources it defines fail <why>, which ends the test, the array pids, of
 # the processes it stops after a case, and iof_server and iof, the paths of the two
@@ -164,6 +164,42 @@ until_by() {
 
 # logged_after <file> <line> <text>: whether a line of the file after that one is the text.
 logged_after() { tail -n "+$(($2 + 1))" "$1" | grep -qx "$3"; }
+
+# The MQTT tests' broker: the mosquitto on PATH, or else Mosquitto in Docker, by the digest
+# the MQTT connector's own tests use. The script that uses it also defines the array
+# containers, of those it removes after a case.
+mosquitto_image="eclipse-mosquitto@sha256:81a6193ae693942a3231cd3ac52875b02b7e3a19da671b2fb4b55cc874c5b279"
+
+# find_broker: sets broker to local or docker, for start_broker, or ends the test.
+find_broker() {
+  if command -v mosquitto >/dev/null; then
+    broker=local
+  elif docker info >/dev/null 2>&1; then
+    broker=docker
+    # Pulled first, where a registry's bad moment is tried again; docker run tries nothing
+    # again.
+    scripts/retry.sh docker pull -q "$mosquitto_image" >/dev/null
+  else
+    fail "needs mosquitto on PATH, or Docker running"
+  fi
+}
+
+# start_broker <dir> <port>: Mosquitto on 127.0.0.1:<port>, logging every packet to
+# <dir>/mosquitto.log.
+start_broker() {
+  local dir=$1 port=$2
+  if [ "$broker" = local ]; then
+    printf 'listener %s 127.0.0.1\nallow_anonymous true\n' "$port" >"$dir/mosquitto.conf"
+    mosquitto -v -c "$dir/mosquitto.conf" >"$dir/mosquitto.log" 2>&1 &
+  else
+    local name="iof-e2e-mqtt-$$-$port-${#containers[@]}"
+    containers+=("$name")
+    docker run --rm --name "$name" --publish "127.0.0.1:$port:1883" "$mosquitto_image" \
+      mosquitto -v -c /mosquitto-no-auth.conf >"$dir/mosquitto.log" 2>&1 &
+  fi
+  pids+=($!)
+  wait_for "$dir/mosquitto.log" "running" "$!"
+}
 
 # start_server <dir>: starts iof-server in that folder on 127.0.0.1, with an operator, a
 # connector key and the flag e2e-flag set off for every device. It sets http_port, the

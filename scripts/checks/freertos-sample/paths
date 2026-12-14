@@ -1,0 +1,15 @@
+# The sample, what it is built from, and what it runs against. The sample names this part in
+# its own check-paths file (scripts/checks/lib.sh).
+# Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
+# the server, postgres, ui and image parts build and start the server with it.
+!^connectors/mqtt/tests/
+!^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/src/ui(\.rs$|/.*\.rs$)
+^\.github/actions/rust-cache/
+^\.github/workflows/check-connectors\.yml$
+^agent/(core|(download|zcbor)\.cmake)
+^agent/ports/(chip|freertos/(include|kernel\.cmake|src)|posix/(include|src))
+^connectors/mqtt/
+^protocol/
+^scripts/(end-to-end-lib|test-freertos-mqtt-sample)\.sh$
+^server/
