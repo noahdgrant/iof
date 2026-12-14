@@ -1,0 +1,6 @@
+import { createRoute } from "@tanstack/react-router";
+
+import { shell } from "../shell/route.tsx";
+import { TeamsPage } from "./TeamsPage.tsx";
+
+export const teams = createRoute({ getParentRoute: () => shell, path: "teams", component: TeamsPage });

@@ -8,6 +8,7 @@ import { operator } from "../api/client.ts";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, inline, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
+import { changed } from "../lib/changed.ts";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { useFields } from "../lib/reads.ts";
@@ -56,10 +57,7 @@ export function SetDevices({ group, project, csrf, onClose }: Context & { group?
   const { name, box } = useGroupName(group);
   const [typed, setTyped] = useState(group?.devices.join("\n") ?? "");
   const devices = idsIn(typed);
-  const before = new Set(group?.devices);
-  const added = devices.filter((id) => !before.has(id)).length;
-  const removed = before.size - (devices.length - added);
-  const changes = [added > 0 && `adds ${count(added)}`, removed > 0 && `removes ${count(removed)}`].filter(Boolean).join(" and ");
+  const { removed, words: changes } = changed(group?.devices ?? [], devices);
   return (
     <ChangeDialog
       title={group ? `Set the devices of ${group.name}` : "Set a group's devices"}

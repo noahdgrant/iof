@@ -191,7 +191,7 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 | Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `group`, one of its own for a caller limited to groups; `field` (`NAME=VALUE`) |
 | Groups | name | `name`, `created_at` | |
 | People | name, subject | `id`, `name`, `first_sign_in`, `last_sign_in` | |
-| Keys | name | `id`, `name`, `created_at` | |
+| Keys | name | `id`, `name`, `created_at` | `revoked` (`true` or `false`) |
 | Change log | who, action, detail | `id` (oldest first), `at` | `flag`; `by`; `action` |
 
 ### A flag's state across devices

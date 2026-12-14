@@ -95,7 +95,7 @@ Each is in the operator API, its OpenAPI document, the Rust client and, where a 
 | Addition | What it does | Requirement |
 |---|---|---|
 | `limit` and `cursor` on the lists of flags, devices, groups, people, keys and the change log, with `q`, `sort` and filters | A page of a list, with `next_cursor` and the total. Without `limit` the whole list, as before. IoF sets no largest page | IOF-318 |
-| Filters | Flags: lifecycle state, killed, owner. Devices: health, firmware, hardware, group, custom field. Change log: flag, who, action | IOF-318 |
+| Filters | Flags: lifecycle state, killed, owner. Devices: health, firmware, hardware, group, custom field. Keys: revoked. Change log: flag, who, action | IOF-318 |
 | `GET /v1/flags/{name}` | One flag, as the list has it | IOF-319 |
 | `GET /v1/flags/{name}/status` | How many devices the flag is on for, on trial, confirmed, reverted by reason, and on for and not yet reporting it | IOF-319 |
 | `POST /v1/flags/{name}/preview` | Takes a change to the flag and answers how many devices it reaches and, for a percentage, how many are in. It needs the change's permission, changes nothing, writes no log entry and asks no decision hook. Without `devices.read` it names the reach and gives no count | IOF-320 |

@@ -554,12 +554,8 @@ fn flags_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing, E
         let state = list.bind(state.as_str());
         list.only(format!("t.state = {state}"));
     }
-    if let Some(killed) = list.take("killed")? {
-        let not = match killed.as_str() {
-            "true" => "",
-            "false" => "NOT ",
-            _ => return Err(Error::BadRequest("killed is true or false".to_owned())),
-        };
+    if let Some(killed) = list.take_bool("killed")? {
+        let not = if killed { "" } else { "NOT " };
         list.only(format!(
             "{not}EXISTS (SELECT 1 FROM kills k WHERE k.project = t.project AND k.flag = t.name)"
         ));
@@ -2033,6 +2029,10 @@ async fn list_keys(
             .collect();
     let managed: Vec<i64> = listed.iter().map(|key| key.id).collect();
     asked.only_numbers("t.id", &managed);
+    if let Some(revoked) = asked.take_bool("revoked")? {
+        let not = if revoked { "NOT " } else { "" };
+        asked.only(format!("t.revoked_at IS {not}NULL"));
+    }
     let page = asked.page(&mut connection).await?;
     let listed = page.of(listed, |key| Key::Number(key.id));
     Ok(Json(page.answer("keys", listed)).into_response())

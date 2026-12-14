@@ -1,0 +1,69 @@
+"""The projects page of the web application, and the install's change log (design/ui.md,
+"Pages"; design/projects.md)."""
+from playwright.sync_api import expect
+
+from people import ADMIN
+
+
+def test_a_project_is_made_and_opened_and_the_installs_changes_listed(app, seeded):
+    app.sign_in()
+    app.install_admin(ADMIN)
+    app.page.get_by_role("link", name="Projects").click()
+    app.heading("Projects")
+    expect(app.names()).to_have_text(["default"])
+    changes = app.page.get_by_role("list", name="Changes to the install").get_by_role("listitem")
+    expect(changes.first).to_contain_text("made Ada Admin an install admin")
+
+    dialog = app.dialog()
+    app.button("Create").click()
+    dialog.get_by_label("Name").fill("water meters")
+    app.watch.expect_refusal(f"{seeded.url}/api/v1/projects", 400)
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog.get_by_role("alert")).to_be_visible()
+    app.check("create-refused")
+    dialog.get_by_label("Name").fill("meters")
+    app.confirm("Create")
+    expect(app.names()).to_have_text(["default", "meters"])
+    expect(changes.first).to_contain_text("Ada Admin created the project meters")
+    changes.first.locator("summary").click()
+    expect(changes.first).to_contain_text('"name": "meters"')
+    app.check("projects")
+    entry = seeded.api("GET", "/v1/install/change-log")["entries"][-1]
+    assert (entry["by"], entry["action"], entry["detail"]) == ("Ada Admin", "create_project", {"name": "meters"})
+
+    app.page.get_by_role("main").get_by_role("link", name="meters").click()
+    app.listed()
+    assert app.page.url == f"{seeded.url}/flags?project=meters"
+    # What is made in it is in it alone.
+    app.settle()
+    app.open("teams?project=meters")
+    app.button("Create").click()
+    expect(app.dialog()).to_contain_text("In the project meters")
+    app.dialog().get_by_label("Name").fill("firmware")
+    app.confirm("Create")
+    expect(app.row("firmware")).to_be_visible()
+    assert seeded.api("GET", "/v1/teams")["teams"] == []
+
+
+def test_older_changes_to_the_install_are_shown_on_request(app, server):
+    for number in range(25):
+        server.api("POST", "/v1/projects", {"name": f"site-{number:02}"})
+    app.sign_in()
+    app.install_admin(ADMIN)
+    app.open("projects")
+    app.heading("Projects")
+    changes = app.page.get_by_role("list", name="Changes to the install").get_by_role("listitem")
+    expect(changes).to_have_count(20)
+    app.button("Show older changes").click()
+    expect(changes.filter(has_text="site-00")).to_be_visible()
+    expect(app.button("Show older changes")).to_have_count(0)
+
+
+def test_a_projects_admin_does_not_manage_the_install(app, server):
+    app.sign_in()
+    expect(app.page.get_by_role("navigation", name="Pages").get_by_text("Projects")).to_have_count(0)
+    app.open("projects")
+    app.heading("Projects")
+    expect(app.page.get_by_role("main")).to_contain_text("Only install admins manage projects.")
+    expect(app.button("Create")).to_have_count(0)
+    app.check("not-an-install-admin")

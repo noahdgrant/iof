@@ -13,6 +13,10 @@ export * from "./groups/routes.ts";
 // Fields
 // Change log
 // Access, teams and roles
+export * from "./access/routes.ts";
+export * from "./teams/routes.ts";
+export * from "./roles/routes.ts";
 // Webhooks and decision hooks
 // Plugins
 // Projects
+export * from "./projects/routes.ts";

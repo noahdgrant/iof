@@ -16,6 +16,10 @@ interface Options {
 export const useTeams = (project: Project, { enabled }: Options = {}) =>
   useQuery({ queryKey: ["teams", project], enabled, queryFn: () => answered(operator(project).GET("/v1/teams")) });
 
+/** The project's roles, the built-in ones first. The server refuses a person with no role. */
+export const useRoles = (project: Project, { enabled }: Options = {}) =>
+  useQuery({ queryKey: ["roles", project], enabled, queryFn: () => answered(operator(project).GET("/v1/roles")) });
+
 /** The fields defined in the project. The server refuses a person limited to groups. */
 export const useFields = (project: Project, { enabled }: Options = {}) =>
   useQuery({ queryKey: ["fields", project], enabled, queryFn: () => answered(operator(project).GET("/v1/fields")) });

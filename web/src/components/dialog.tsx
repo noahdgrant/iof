@@ -20,9 +20,14 @@ export function Dialog(props: { title: string; project?: string; onClose: () => 
   const { title, project, onClose, className, children } = props;
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
+    const before = document.activeElement;
     dialog.current?.showModal();
     // React's autoFocus runs before the dialog shows, so the start is chosen here.
     dialog.current?.querySelector<HTMLElement>("[data-start]")?.focus();
+    // A dialog taken off the page leaves the focus nowhere, so it goes back to where it was.
+    return () => {
+      if (before instanceof HTMLElement && before.isConnected) before.focus();
+    };
   }, []);
   return (
     <dialog

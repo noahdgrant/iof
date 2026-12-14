@@ -14,11 +14,11 @@ use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagQuery,
-    FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, Key, KeyKind, Keys, Limits,
-    ListedLimits, Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant,
-    PluginHook, Preview, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles,
-    Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
-    Webhook,
+    FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, Key, KeyKind, KeyQuery, Keys,
+    Limits, ListedLimits, Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person,
+    PluginGrant, PluginHook, Preview, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail,
+    Roles, Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink,
+    Teams, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -2287,9 +2287,15 @@ async fn find_groups_keys_people_and_changes_send_their_page() {
     let groups = client.find_groups(&first("lab", "-name")).await.unwrap();
     assert_eq!(groups.list.groups[0].name, "lab-b");
     assert_eq!(groups.total, Some(2));
-    let keys = client.find_keys(&first("ALI", "name")).await.unwrap();
+    let mut live = KeyQuery {
+        page: first("ALI", "name"),
+        revoked: Some(false),
+    };
+    let keys = client.find_keys(&live).await.unwrap();
     assert_eq!(keys.list.keys[0].name, "alice");
     assert_eq!(keys.total, Some(1));
+    live.revoked = Some(true);
+    assert_eq!(client.find_keys(&live).await.unwrap().total, Some(0));
     let people = client.find_people(&first("o", "name")).await.unwrap();
     assert_eq!(people.list.people[0].name, "Bo");
     assert_eq!(people.total, Some(1));

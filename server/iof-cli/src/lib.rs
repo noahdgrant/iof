@@ -10,8 +10,8 @@ use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
-    FlagChange, FlagQuery, FlagState, Health, Limits, OnNoAnswer, Page, Party, PluginGrant,
-    PluginHook, Scope, Setting, StaleCriteria, TeamLink, publisher_fingerprint,
+    FlagChange, FlagQuery, FlagState, Health, KeyQuery, Limits, OnNoAnswer, Page, Party,
+    PluginGrant, PluginHook, Scope, Setting, StaleCriteria, TeamLink, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -537,6 +537,15 @@ pub struct FlagList {
     owner: Option<Party>,
 }
 
+#[derive(Args)]
+pub struct KeyList {
+    #[command(flatten)]
+    paging: Paging,
+    /// Only keys that are revoked (true) or are not (false)
+    #[arg(long, value_name = "BOOL")]
+    revoked: Option<bool>,
+}
+
 /// Every state a flag can be in.
 #[derive(Clone, Copy, ValueEnum)]
 pub enum ListedState {
@@ -650,8 +659,8 @@ pub enum KeyVerb {
         limit: Limit,
     },
     /// List every key you manage, revoked ones included, or those asked for
-    #[command(after_help = "Example:\n  iof key list --search deploy --sort name")]
-    List(Paging),
+    #[command(after_help = "Example:\n  iof key list --search deploy --revoked false")]
+    List(KeyList),
     /// Replace an operator key's role and limits
     #[command(after_help = "Example:\n  iof key set 3 viewer --group beta")]
     Set {
@@ -1645,7 +1654,13 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                         .await?,
                 )
             }
-            KeyVerb::List(paging) => printed(client.find_keys(&paging.into()).await?),
+            KeyVerb::List(list) => {
+                let query = KeyQuery {
+                    page: Page::from(&list.paging),
+                    revoked: list.revoked,
+                };
+                printed(client.find_keys(&query).await?)
+            }
             KeyVerb::Set { id, role, limit } => {
                 client.set_key_access(*id, &access(role, limit)).await?;
                 Ok(None)

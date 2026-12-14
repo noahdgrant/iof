@@ -152,6 +152,16 @@ impl Listing {
         Ok(found.filter(|value| !value.is_empty()))
     }
 
+    /// Takes the parameter `name`, which is `true` or `false` when it is given.
+    pub(super) fn take_bool(&mut self, name: &str) -> Result<Option<bool>, Error> {
+        match self.take(name)?.as_deref() {
+            None => Ok(None),
+            Some("true") => Ok(Some(true)),
+            Some("false") => Ok(Some(false)),
+            Some(_) => Err(Error::BadRequest(format!("{name} is true or false"))),
+        }
+    }
+
     /// Binds `value` and returns the placeholder that stands for it.
     pub(super) fn bind(&mut self, value: impl Into<Key>) -> String {
         self.binds.push(value.into());
