@@ -51,6 +51,16 @@ def hold(app, pattern):
     return held
 
 
+def arrived(app, held):
+    """Waits until the held request has reached the browser's route. The dialog says it is
+    counting before it asks, and Python hears of the request only while Playwright works."""
+    for _ in range(500):
+        if held:
+            return
+        app.page.wait_for_timeout(20)
+    raise AssertionError("the request was never made")
+
+
 def state(server, project=None):
     return server.api("GET", "/v1/export", project=project)
 
@@ -275,6 +285,7 @@ def test_counts_only_add_to_what_is_being_read(app, fleet):
     flags = [{"name": "beacon", "settings": {"all_devices": "on"}}, {"name": "old-radio", "state": "dropped"}]
     start(app, written(groups=[{"name": "lab", "devices": ["sensor-2"]}], flags=flags))
     expect(app.dialog().get_by_role("status")).to_have_text("Counting devices…")
+    arrived(app, held)
     lab = section(app, "1 group is new or holds other devices")
     lab.get_by_role("button", name="58 more").press("Enter")
     more = lab.get_by_role("button", name="8 more")
@@ -303,6 +314,7 @@ def test_an_import_need_not_wait_for_the_devices_to_be_counted(app, fleet):
     held = hold(app, COUNTS)
     start(app, written(flags=[{"name": "beacon", "settings": {"all_devices": "on"}}]))
     expect(app.dialog().get_by_role("status")).to_have_text("Counting devices…")
+    arrived(app, held)
     app.dialog().get_by_role("button", name="Import", exact=True).click()
     expect(app.dialog()).to_contain_text("The change log has the change in one entry.")
     # What is no longer waited for is given up, so the server stops counting.
@@ -341,6 +353,7 @@ def test_a_project_that_changes_while_its_devices_are_counted_is_compared_again(
     start(app, written(flags=[{"name": "new-ui", "settings": {"all_devices": "25%"}}]))
     expect(section(app, "1 flag is set for more")).to_contain_text("25% of all devices, was 10%")
     expect(app.dialog().get_by_role("status")).to_have_text("Counting devices…")
+    arrived(app, held)
 
     fleet.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "100%"})
     app.watch.expect_refusal(held[0].request.url, 409)
@@ -529,6 +542,7 @@ def test_a_file_of_a_fleet_is_counted_and_a_few_of_it_listed(app, server):
     on.get_by_role("button", name="Show more").click()
     expect(on.get_by_role("listitem")).to_have_count(55)
     expect(on).to_contain_text("55 of 200 shown")
+    arrived(app, held)
     held[0].continue_()
     expect(counted(app)).to_have_text("No flag turns on or off for any device.")
     expect(on).to_contain_text("Turns on or off for no device: none declares it")

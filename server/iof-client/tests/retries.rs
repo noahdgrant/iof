@@ -274,9 +274,8 @@ async fn a_timeout_of_a_get_is_retried() {
     assert_eq!(calls(&server).await, 2);
 }
 
-/// The DELETE may have been applied before the answer was lost. Made again, it would be
-/// refused with a 404, so it is made once and says it may have been applied.
-/// It reads the whole fleet, so made again it would take as long.
+/// A count that ran out of time is made once: it reads the whole fleet, so made again it
+/// would take as long.
 #[tokio::test]
 async fn a_count_that_ran_out_of_time_is_made_once() {
     let route = "/v1/import/preview/counts";
@@ -292,6 +291,8 @@ async fn a_count_that_ran_out_of_time_is_made_once() {
     }
 }
 
+/// The DELETE may have been applied before the answer was lost. Made again, it would be
+/// refused with a 404, so it is made once and says it may have been applied.
 #[tokio::test]
 async fn a_timeout_of_a_delete_is_not_retried() {
     let server = MockServer::start().await;
