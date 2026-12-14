@@ -1,13 +1,20 @@
 import { expect, it } from "vitest";
 
-import { isDefined, reasons, staleQuery, staleSearch, versionsOf, type StaleFlag } from "./criteria.ts";
+import { CRITERIA, isDefined, reasons, staleQuery, staleSearch, versionsOf, wrong, type StaleFlag } from "./criteria.ts";
 
 const flag = (given: Partial<StaleFlag>) => ({ state: "active", stale: [], versions: [], ...given }) as unknown as StaleFlag;
 
-it("asks for no criterion that was not given, and for none that is not a number", () => {
-  const search = staleSearch({ active: "soon", least: "", show: "all" });
+it("asks for no criterion that was not given", () => {
+  const search = staleSearch({ least: "", show: "all" });
   expect(isDefined(search)).toBe(false);
   expect(Object.values(staleQuery(search)).filter((value) => value !== undefined)).toEqual([]);
+});
+
+it("says which criteria are not whole numbers, and measures no other way for them", () => {
+  const search = staleSearch({ active: "1.5", kept: "-5", dropped: "30", least: "101", most: "100", version: "1.5.0" });
+  expect(CRITERIA.filter((name) => wrong(name, search[name]))).toEqual(["active", "kept", "least"]);
+  expect(wrong("active", "1.5")).toBe("“1.5” is not a whole number.");
+  expect(wrong("least", "101")).toBe("“101” is not a whole number from 0 to 100.");
 });
 
 it("measures a flag the server has as deprecated as an active one", () => {

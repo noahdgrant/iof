@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { duration, limitOf, liveFirst, rule, shareOf, stepOf, why, type Schedule } from "./schedule.ts";
+import { barred, duration, limitOf, liveFirst, pausesOn, resumes, rule, settingNow, shareNow, shareOf, stepOf, why, type Schedule } from "./schedule.ts";
 
 it("says a wait in the largest unit that keeps it whole", () => {
   expect([0, 1, 90, 3600, 5400, 172800].map(duration)).toEqual(["0 seconds", "1 second", "90 seconds", "1 hour", "90 minutes", "2 days"]);
@@ -35,4 +35,27 @@ it("says what is left of a step's wait, then what the plugin says", () => {
   expect(at(1.5)).toBe("Waits another 23 hours");
   expect(at(25)).toBe("Waiting for 90%");
   expect(at(1, { state: "paused", reason: "paused by Ada" })).toBe("Paused by Ada");
+});
+
+it("says what is set now where a schedule starts, and measures its first step against that", () => {
+  const set = (all_devices: string | null, groups = {}) => ({ settings: { all_devices, groups, devices: {} } });
+  expect(settingNow(set("25%"), "")).toBe("It is set to 25% for all devices now.");
+  expect(settingNow(set(null), "lab")).toBe("It has no setting for the group lab now.");
+  expect(settingNow(set("on"), "lab")).toBe("It has no setting for the group lab now, so the one for all devices, on, decides.");
+  expect([shareNow(set("on"), "lab"), shareNow(set("on", { lab: "10%" }), "lab"), shareNow(set(null), "")]).toEqual([100, 10, 0]);
+});
+
+it("starts no schedule for a flag that is closed or disabled", () => {
+  const flag = { name: "new-ui", state: "active", killed: null } as Parameters<typeof barred>[0];
+  expect(barred(flag)).toBeUndefined();
+  expect(barred({ ...flag, state: "made_default" })).toContain("closed");
+  expect(barred({ ...flag, killed: {} as never })).toContain("disabled");
+});
+
+it("says what a resumed schedule sets next, and when reverts pause one", () => {
+  const steps = [10, 50].map((percent) => ({ percent, wait_seconds: 3600 }));
+  expect(resumes({ step: 1, steps, confirmed_percent: 90 })).toContain("Its next step then sets 50%, once 90% of");
+  expect(resumes({ step: 2, steps, confirmed_percent: 90 })).toContain("It is at its last step");
+  expect(pausesOn(1)).toBe("It pauses itself once more than 1 device has reverted the flag.");
+  expect(pausesOn(null)).toContain("never pauses itself");
 });

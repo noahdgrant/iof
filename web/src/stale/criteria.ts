@@ -5,7 +5,8 @@ import { one, text } from "../lib/search.ts";
 
 export type StaleFlag = components["schemas"]["StaleFlags"]["flags"][number];
 
-/** Each criterion by its name in the URL. All but the last are whole numbers. */
+/** Each criterion by its name in the URL. All but the last are whole numbers, kept here as
+ * they were given, so that the page can say what is wrong with one that is not. */
 export const CRITERIA = ["active", "kept", "dropped", "least", "most", "version"] as const;
 export type Criterion = (typeof CRITERIA)[number];
 
@@ -16,17 +17,24 @@ export interface StaleSearch extends Partial<Record<Criterion, string>> {
 }
 
 export function staleSearch(given: Record<string, unknown>): StaleSearch {
-  const whole = (value: unknown) => (typeof value === "string" && /^\d+$/.test(value) ? value : undefined);
   return {
     project: text(given.project),
-    active: whole(given.active),
-    kept: whole(given.kept),
-    dropped: whole(given.dropped),
-    least: whole(given.least),
-    most: whole(given.most),
+    active: text(given.active),
+    kept: text(given.kept),
+    dropped: text(given.dropped),
+    least: text(given.least),
+    most: text(given.most),
     version: text(given.version),
     show: one(["all"], given.show),
   };
+}
+
+/** What is wrong with the value given for a criterion, if anything. */
+export function wrong(name: Criterion, value: string | undefined): string | undefined {
+  if (name === "version" || value === undefined) return undefined;
+  const share = name === "least" || name === "most";
+  if (/^\d+$/.test(value) && !(share && Number(value) > 100)) return undefined;
+  return `“${value}” is not a whole number${share ? " from 0 to 100" : ""}.`;
 }
 
 export const isDefined = (search: StaleSearch) => CRITERIA.some((name) => search[name] !== undefined);

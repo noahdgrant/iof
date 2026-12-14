@@ -77,3 +77,30 @@ it("offers each of the project's actions once, and none of the install's", () =>
   expect(offered).toContain("set_state");
   expect(offered).not.toContain("create_project");
 });
+
+it("does not say a retry was made where none was", () => {
+  expect(words("retry", { flag: "new-ui", device: "sensor-1", retried: 1 })).toBe("retried new-ui on sensor-1");
+  expect(words("retry", { flag: "new-ui", device: "sensor-1", retried: 0 })).toBe("asked to retry new-ui on sensor-1, which needed no retry");
+  expect(words("retry", { flag: "new-ui", device: null, retried: 12 })).toBe("retried new-ui on 12 devices");
+  expect(words("retry", { flag: "new-ui", device: null, retried: 0 })).toBe("asked to retry new-ui, and no device needed it");
+});
+
+it("says what a plugin's decision hook does without an answer, whether it is new or only its rule is", () => {
+  expect(words("add_plugin_hook", { plugin: "canary", on_no_answer: "deny" })).toBe(
+    "set the plugin canary as a decision hook that denies a change it does not answer",
+  );
+  expect(words("add_plugin_hook", { plugin: "canary", on_no_answer: "allow" })).toBe(
+    "set the plugin canary as a decision hook that allows a change it does not answer",
+  );
+});
+
+it("names who became an install admin", () => {
+  expect(words("set_install_admin", { id: 2, name: "Vic Viewer", install_admin: true })).toBe("made Vic Viewer an install admin");
+});
+
+it("says what an import changed, or the one flag it is asked of", () => {
+  const changes = [{ flag: "new-ui" }, { flag: "new-ui" }, { group: "lab" }];
+  expect(words("import", { flags: ["new-ui"], changes })).toBe("imported a file that made 3 changes");
+  expect(words("import", { flags: ["new-ui"], changes: changes.slice(0, 2) })).toBe("imported a file that changed new-ui");
+  expect(words("import", { flags: [], changes: changes.slice(2) })).toBe("imported a file that made 1 change");
+});

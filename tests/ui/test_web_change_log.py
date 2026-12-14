@@ -148,3 +148,37 @@ def test_a_viewer_reads_the_log_and_a_person_limited_to_groups_does_not(app, see
     pages = app.page.get_by_role("navigation", name="Pages")
     expect(pages.get_by_text("Change log")).to_have_count(0)
     app.check("limited")
+
+
+def test_only_the_newest_changes_are_read_again_on_a_timer(app, seeded):
+    app.page.clock.install()
+    sign_in(app)
+    asked = []
+    app.page.on("request", lambda request: asked.append(request.url.split("/api", 1)[-1]))
+
+    def after_a_minute():
+        app.settle()
+        asked.clear()
+        app.page.clock.fast_forward("01:00")
+        app.settle()
+        # What a list would read: the log, and the suggestions of its filters.
+        return [url for url in asked if url.startswith(("/v1/change-log", "/v1/flags", "/v1/people"))]
+
+    again = after_a_minute()
+    assert again and all(url.startswith("/v1/change-log") for url in again), again
+
+    app.page.get_by_label("Search").fill("new-ui")
+    app.page.clock.fast_forward(1000)
+    expect(app.page).to_have_url(f"{app.server.url}/change-log?q=new-ui")
+    assert after_a_minute() == []
+
+
+def test_an_import_is_one_change_that_each_flag_it_changed_holds(app, seeded):
+    file = {"version": 1, "flags": [{"name": "new-ui", "description": "A"}, {"name": "fast-boot", "description": "B"}]}
+    seeded.api("POST", "/v1/import", file)
+    sign_in(app)
+    expect(newest(app)).to_contain_text("imported a file that made 2 changes")
+    app.open("flags/new-ui")
+    app.heading("new-ui")
+    history = app.page.get_by_role("list", name="History", exact=True)
+    expect(history.get_by_role("listitem").first).to_contain_text("seed imported a file that changed the flag")

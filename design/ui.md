@@ -165,6 +165,8 @@ A new key or secret is shown in the answer to its creation and nowhere else: it 
 
 While a tab is visible, the application reads what it shows again every `refresh_seconds`, set in the server's `[ui]` table, 10 when left out and never at 0, and whenever the tab gains focus. `/api/session` says how often ([decision](ui/decisions/2026-12-14-refresh-from-the-session.md)). A value that changed is updated where it stands, and nothing a person is typing is replaced. A dialog whose change replaces a set says so when that set has changed since the dialog opened, and for a flag's limits and fields holds the change until the person starts again from what is there. A read that fails leaves what the page shows.
 
+A read that costs the server much is not made again on a timer. The stale report measures the whole fleet, so it is made when the page opens or a criterion changes. The change log's page reads again only the newest changes, unsearched and unfiltered: another page of it, a search or a filter is read when it is asked for. Neither are the names a box suggests read again.
+
 ### The keyboard
 
 `Ctrl K` (`Cmd K` on a Mac) opens a command palette that finds flags, devices, groups and pages by part of their name, and offers the changes that apply to the page. In a list, `/` searches, `J` and `K` move and `Enter` opens. `Escape` goes back or closes. `?` lists the shortcuts. The single-key shortcuts can be turned off, as WCAG 2.2 asks. A change chosen from the palette is confirmed like any other.

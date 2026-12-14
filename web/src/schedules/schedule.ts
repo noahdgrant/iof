@@ -2,6 +2,9 @@
  * (design/rollout-schedules.md, "A schedule"). */
 import { operator } from "../api/client.ts";
 import type { Call } from "../components/dialog.tsx";
+import type { Flag } from "../flags/describe.ts";
+import { percentOf } from "../flags/dialogs.tsx";
+import { lifecycleOf } from "../flags/lifecycle.ts";
 import { count, devicesWord } from "../lib/count.ts";
 
 /** A step: the share it sets, and how long it waits before the next. */
@@ -126,3 +129,44 @@ export const limitOf = (typed: string): number | null | undefined => (typed.trim
 /** What a step reaches once it is made. */
 export const reachWords = (within: number | undefined | null, devices: number, percent: number) =>
   `${count(within ?? (percent >= 100 ? devices : 0))} of ${count(devices)} ${devicesWord(devices)}`;
+
+type Set = Pick<Flag, "settings">;
+
+/** Where a schedule sets a flag: the setting there now, in words. */
+export function settingNow({ settings }: Set, group: string | undefined): string {
+  const { all_devices: all } = settings;
+  const own = group ? settings.groups[group] : all;
+  const target = targetOf(group);
+  if (own) return `It is set to ${own} for ${target} now.`;
+  return `It has no setting for ${target} now${group && all ? `, so the one for all devices, ${all}, decides` : ""}.`;
+}
+
+/** The share a flag is on for now where a schedule sets it, as its settings have it. */
+export const shareNow = ({ settings }: Set, group: string | undefined) =>
+  percentOf((group ? settings.groups[group] : undefined) ?? settings.all_devices);
+
+/** Why no schedule can start for the flag, if none can: it would stop at once. */
+export function barred({ name, state, killed }: Pick<Flag, "name" | "state" | "killed">): string | undefined {
+  if (lifecycleOf(state) !== "active") return `${name} is closed, so no schedule can start.`;
+  return killed ? `${name} is disabled, so no schedule can start. Enable it first.` : undefined;
+}
+
+/** What lets a schedule take its next step, where `share` percent of the devices must confirm. */
+export const confirmedBy = (share: number | undefined) =>
+  `${share === undefined ? "enough" : `${share}%`} of the devices it is on for have confirmed the flag`;
+
+/** Whether reverts pause a schedule with this limit, in words. */
+export const pausesOn = (limit: number | null) =>
+  limit === null
+    ? "With no revert limit, it never pauses itself because devices revert the flag."
+    : `It pauses itself once more than ${count(limit)} ${devicesWord(limit)} ${limit === 1 ? "has" : "have"} reverted the flag.`;
+
+/** The step a schedule is at: `step 2 of 4 (50%)`. */
+export const placeOf = ({ step, steps, percent }: Pick<Schedule, "step" | "steps" | "percent">) => `step ${step} of ${steps.length} (${percent}%)`;
+
+/** What resuming a schedule leads to. */
+export function resumes({ step, steps, confirmed_percent: share }: Pick<Schedule, "step" | "steps" | "confirmed_percent">): string {
+  const [current, next] = steps.slice(step - 1);
+  const after = next ? `Its next step then sets ${next.percent}%, once ${confirmedBy(share)}.` : "It is at its last step, so it sets nothing more.";
+  return `It goes on from the flag as it is now. It sets nothing now, and waits its step's time again: ${duration(current?.wait_seconds ?? 0)}. ${after}`;
+}

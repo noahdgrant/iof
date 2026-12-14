@@ -1601,15 +1601,18 @@ fn the_openapi_document_names_every_action_the_change_logs_hold() {
     let mut logged = BTreeSet::new();
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
-        // The first text a call that logs is given, and the entries `log_hooks` makes.
-        for call in [".log(", "log_install(", "(project, "] {
+        // The first text a call that logs is given, the entries `log_hooks` makes, and the
+        // import's, which has a name of its own.
+        for call in [".log(", "log_install(", "(project, ", "LOGGED: &str = "] {
             for given in text.split(call).skip(1) {
                 let mut quoted = given.split(';').next().unwrap().split('"');
                 let before = quoted.next().unwrap_or_default();
                 let action = quoted.next().unwrap_or_default();
                 // A closure's body is no argument, and a detail's member has a colon after it.
                 let is_argument = !before.contains('{')
-                    && quoted.next().is_some_and(|after| after.starts_with(','));
+                    && quoted
+                        .next()
+                        .is_some_and(|after| after.is_empty() || after.starts_with(','));
                 if is_argument && action.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
                     logged.insert(action.to_owned());
                 }
@@ -3232,7 +3235,7 @@ async fn a_missing_flag_is_not_found_and_neither_is_its_status() {
 /// Whatever holds the database's turn, such as a check-in, and these reads do not wait for
 /// each other.
 #[tokio::test]
-async fn a_status_and_a_preview_take_no_turn_of_the_database() {
+async fn reads_of_the_whole_fleet_take_no_turn_of_the_database() {
     let api = Api::new().await;
     api.create_flag("new-radio").await;
     api.set("/v1/flags/new-radio/settings/all", "on").await;
@@ -3255,11 +3258,16 @@ async fn a_status_and_a_preview_take_no_turn_of_the_database() {
     let (code, counts) = read(Method::GET, "/v1/flags/new-radio/status", None).await;
     let kill = Some(json!({"change": "kill"}));
     let (previewed, preview) = read(Method::POST, "/v1/flags/new-radio/preview", kill).await;
+    let (reported, stale) = read(Method::GET, "/v1/stale-flags?on_at_most=0", None).await;
     turn.commit().await.unwrap();
 
     assert_eq!((code, &counts["on_for"]), (StatusCode::OK, &json!(1)));
     assert_eq!(
         (previewed, &preview["devices"]),
+        (StatusCode::OK, &json!(1))
+    );
+    assert_eq!(
+        (reported, &stale["flags"][0]["declaring"]),
         (StatusCode::OK, &json!(1))
     );
     // A change that has been answered is counted.

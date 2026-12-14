@@ -80,3 +80,46 @@ def test_a_person_who_may_not_read_devices_is_told_so(app, seeded):
     sign_in(app, person=VIEWER)
     app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
     expect(app.page.get_by_role("main")).to_contain_text("You can't see stale flags.")
+
+
+def test_rows_keep_the_criteria_they_were_measured_by_until_the_next_answer(app, seeded):
+    sign_in(app)
+    page, held = app.page, []
+    page.get_by_label("Active for").fill("0")
+    expect(app.row("new-ui")).to_contain_text("Active 0 days or more")
+    page.route("**/api/v1/stale-flags?*", lambda route: held.append(route))
+
+    page.get_by_label("Active for").fill("9000")
+    expect(page).to_have_url(f"{app.server.url}/stale?active=9000")
+
+    expect(app.row("fast-boot")).to_contain_text("Active 0 days or more")
+    expect(page.get_by_role("region", name="Report")).to_have_attribute("aria-busy", "true")
+    for route in held:
+        route.continue_()
+    expect(page.get_by_role("main")).to_contain_text("No flag is stale by this.")
+    expect(page.get_by_role("region", name="Report")).to_have_attribute("aria-busy", "false")
+
+
+def test_a_number_that_is_not_whole_says_so_and_measures_nothing(app, seeded):
+    sign_in(app)
+    page = app.page
+    for typed in ["1.5", "-5"]:
+        page.get_by_label("Active for").fill(typed)
+        expect(page.get_by_role("alert")).to_have_text(f"“{typed}” is not a whole number.")
+        expect(page.get_by_label("Active for")).to_have_value(typed)
+        expect(app.names()).to_have_count(0)
+    app.check("not-whole")
+    page.get_by_label("Active for").fill("0")
+    expect(page.get_by_role("alert")).to_have_count(0)
+    expect(app.names()).to_have_text(["fast-boot", "new-ui"])
+
+
+def test_the_fleet_is_not_measured_again_on_a_timer(app, seeded):
+    app.page.clock.install()
+    sign_in(app)
+    expect(app.names()).to_have_count(2)
+    asked = []
+    app.page.on("request", lambda request: asked.append(request.url))
+    app.page.clock.fast_forward("01:00")
+    app.settle()
+    assert [url for url in asked if "/stale-flags" in url] == []

@@ -2,6 +2,7 @@
  * kept nowhere but in the URL (design/lifecycle.md, "Stale report"). */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { useId } from "react";
 
 import { answered, operator } from "../api/client.ts";
 import { inline } from "../components/form.tsx";
@@ -13,10 +14,9 @@ import { CLOSED, lifecycleOf } from "../flags/lifecycle.ts";
 import { cn } from "../lib/cn.ts";
 import { count } from "../lib/count.ts";
 import { may, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { utc } from "../lib/time.ts";
 import { useTyped } from "../lib/typed.ts";
-import { isDefined, reasons, staleQuery, staleSearch, versionsOf, type Criterion, type StaleFlag, type StaleSearch } from "./criteria.ts";
+import { CRITERIA, isDefined, reasons, staleQuery, staleSearch, versionsOf, wrong, type Criterion, type StaleFlag, type StaleSearch } from "./criteria.ts";
 
 /** One criterion: its words around the box that takes it. It is measured once typing rests. */
 function Measure(props: {
@@ -26,16 +26,34 @@ function Measure(props: {
   onGive: (value: string | undefined) => void;
   most?: number;
   version?: boolean;
+  /** What is wrong with the value, if anything. */
+  wrong: string | undefined;
 }) {
-  const { before, after, value, onGive, most, version = false } = props;
+  const { before, after, value, onGive, most, version = false, wrong } = props;
   const [typed, setTyped] = useTyped(value, onGive);
+  const said = useId();
   const box = version ? { placeholder: "1.5.0", spellCheck: false } : { type: "number", min: 0, max: most, step: 1 };
   return (
-    <label className="flex items-center gap-1.5 whitespace-nowrap">
-      {before}
-      <input autoComplete="off" {...box} className={cn(inline, version ? "w-24" : "w-18")} value={typed} onChange={(event) => setTyped(event.target.value)} />
-      {after}
-    </label>
+    <div>
+      <label className="flex items-center gap-1.5 whitespace-nowrap">
+        {before}
+        <input
+          autoComplete="off"
+          {...box}
+          aria-invalid={wrong !== undefined}
+          aria-describedby={wrong && said}
+          className={cn(inline, version ? "w-24" : "w-18")}
+          value={typed}
+          onChange={(event) => setTyped(event.target.value)}
+        />
+        {after}
+      </label>
+      {wrong && (
+        <p id={said} role="alert" className="mt-1 text-xs text-crit">
+          {wrong}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -113,13 +131,15 @@ function FlagRow({ flag, search }: { flag: StaleFlag; search: StaleSearch }) {
 
 const HEADS = ["Flag", "State", "In it for", "On", "In firmware", "Stale"];
 
-function Report({ flags, search, show }: { flags: StaleFlag[]; search: StaleSearch; show: (all: boolean) => void }) {
+/** The flags as they were measured by `search`. It is dimmed while they are `measuring` anew. */
+function Report(props: { flags: StaleFlag[]; search: StaleSearch; measuring: boolean; show: (all: boolean) => void }) {
+  const { flags, search, measuring, show } = props;
   const stale = flags.filter((flag) => flag.stale.length > 0);
   const measured = isDefined(search);
   const all = !measured || search.show === "all";
   const listed = all ? flags : stale;
   return (
-    <div className="rounded-lg border border-line bg-surface">
+    <section aria-label="Report" aria-busy={measuring} className={cn("rounded-lg border border-line bg-surface", measuring && "opacity-50")}>
       {listed.length === 0 ? (
         <p className="border-b border-line px-3 py-4">{flags.length === 0 ? "No flags yet." : "No flag is stale by this."}</p>
       ) : (
@@ -156,7 +176,7 @@ function Report({ flags, search, show }: { flags: StaleFlag[]; search: StaleSear
         </span>
         {measured && <Button onClick={() => show(!all)}>{all ? "Show stale flags" : "Show all flags"}</Button>}
       </div>
-    </div>
+    </section>
   );
 }
 
@@ -166,13 +186,21 @@ export function StalePage() {
   const navigate = useNavigate();
   const { data: session } = useSession(project);
   const reads = may(session, "devices.read");
+  const usable = CRITERIA.every((name) => !wrong(name, search[name]));
+  // Which flags are shown is no criterion, so it measures nothing again.
+  const criteria = { ...search, show: undefined };
   const report = useQuery({
-    // Which flags are shown is no criterion, so it measures nothing again.
-    queryKey: ["stale", { ...search, show: undefined }],
-    enabled: reads,
-    queryFn: async () => (await answered(operator(project).GET("/v1/stale-flags", { params: { query: staleQuery(search) } }))).flags,
+    queryKey: ["stale", criteria],
+    enabled: reads && usable,
+    // With what they were measured by, since they stay in view until the next answer.
+    queryFn: async () => ({
+      criteria,
+      flags: (await answered(operator(project).GET("/v1/stale-flags", { params: { query: staleQuery(criteria) } }))).flags,
+    }),
     placeholderData: keepPreviousData,
-    refetchInterval: REFRESH_MS,
+    // It measures the whole fleet, so only a person asking for it makes it.
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
   });
   // What the URL asks for when this runs, so that two criteria given at once are both kept.
   const ask = (changes: StaleSearch) =>
@@ -191,17 +219,24 @@ export function StalePage() {
                   <legend className="mb-1 text-xs text-ink-muted">{legend}</legend>
                   <div className="flex flex-wrap gap-x-5 gap-y-2">
                     {of.map(({ name, ...words }) => (
-                      <Measure key={name} {...words} value={search[name]} onGive={(value) => ask({ [name]: value })} />
+                      <Measure key={name} {...words} value={search[name]} wrong={wrong(name, search[name])} onGive={(value) => ask({ [name]: value })} />
                     ))}
                   </div>
                 </fieldset>
               ))}
             </div>
           </form>
-          {report.isError && <p role="alert">{report.error.message}</p>}
-          {report.isPending && <p>Loading…</p>}
-          {/* A criterion the server refuses measures nothing, so nothing is listed under it. */}
-          {report.data && !report.isError && <Report flags={report.data} search={search} show={(all) => ask({ show: all ? "all" : undefined })} />}
+          {/* A criterion that is wrong measures nothing, so nothing is listed under it. */}
+          {usable && report.isError && <p role="alert">{report.error.message}</p>}
+          {usable && report.isPending && <p>Loading…</p>}
+          {usable && report.data && !report.isError && (
+            <Report
+              flags={report.data.flags}
+              search={{ ...report.data.criteria, show: search.show }}
+              measuring={report.isPlaceholderData}
+              show={(all) => ask({ show: all ? "all" : undefined })}
+            />
+          )}
         </>
       )}
     </>

@@ -11,7 +11,6 @@ import { inline } from "../components/form.tsx";
 import { FilterBox, ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
 import { utc } from "../lib/time.ts";
 import { Said } from "./Said.tsx";
@@ -108,11 +107,13 @@ function Log({ readsPeople }: { readsPeople: boolean }) {
   const list = useList(logSearch);
   const { search, ask } = list;
   const { project } = search;
+  const filtered = Boolean(search.q || search.flag || search.by || search.action);
   const page = useQuery({
     queryKey: ["change-log", search],
     queryFn: () => readPage(search),
     placeholderData: keepPreviousData,
-    refetchInterval: REFRESH_MS,
+    // Of a long log, only the newest changes are cheap to read.
+    ...((filtered || search.cursor || search.sort) && { refetchInterval: false }),
   });
   const [open, setOpen] = useState<ReadonlySet<number>>(new Set());
   const toggle = (id: number) => {
@@ -124,6 +125,7 @@ function Log({ readsPeople }: { readsPeople: boolean }) {
   const [flagTyped, setFlagTyped] = useState(search.flag ?? "");
   const flags = useQuery({
     queryKey: ["flags", project, "suggest", flagTyped],
+    refetchInterval: false,
     queryFn: async () =>
       (await answered(operator(project).GET("/v1/flags", { params: { query: { q: flagTyped || undefined, limit: SUGGESTED } } }))).flags,
   });
@@ -131,13 +133,13 @@ function Log({ readsPeople }: { readsPeople: boolean }) {
   const people = useQuery({
     queryKey: ["people", project, "suggest", nameTyped],
     enabled: readsPeople,
+    refetchInterval: false,
     queryFn: async () =>
       (await answered(operator(project).GET("/v1/people", { params: { query: { q: nameTyped || undefined, limit: SUGGESTED } } }))).people,
   });
   // A key and a plugin make changes too, so those seen here are suggested with the people.
   const names = [...new Set([...(page.data?.rows ?? []).map(({ by }) => by), ...(people.data ?? []).map(({ name }) => name)])].sort();
 
-  const filtered = Boolean(search.q || search.flag || search.by || search.action);
   return (
     <>
       <ListFilters list={list} find="Find changes">

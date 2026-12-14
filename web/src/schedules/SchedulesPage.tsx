@@ -4,17 +4,16 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { answered, operator, type Session } from "../api/client.ts";
+import { answered, type Session } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
+import { flagQuery } from "../flags/editing.tsx";
 import { cn } from "../lib/cn.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
-import { useGroups } from "../lib/reads.ts";
 import { MoveSchedule, StartSchedule, type Move } from "./dialogs.tsx";
 import { act, duration, isLive, liveFirst, rule, STATES, why, type Schedule } from "./schedule.ts";
 
@@ -57,9 +56,8 @@ function Moves({ schedule, session, project, ask }: { schedule: Schedule; sessio
   const sets = maySet(session, schedule);
   // Some people change only the flags they own, which the flag says.
   const owned = useQuery({
-    queryKey: ["flag", project, schedule.flag],
+    ...flagQuery(schedule.flag, project),
     enabled: sets && session.own_flags,
-    queryFn: () => answered(operator(project).GET("/v1/flags/{name}", { params: { path: { name: schedule.flag } } })),
   });
   if (!sets || (session.own_flags && !owned.data?.owned)) return null;
   return (
@@ -119,7 +117,6 @@ const HEADS = ["Flag", "State", "Steps", "Why"];
 function List({ session, project, ask }: { session: Session; project: string | undefined; ask: Ask }) {
   const read = useQuery({
     queryKey: ["schedules", project],
-    refetchInterval: REFRESH_MS,
     queryFn: () => answered(act<{ schedules: Schedule[] }>(project, session.csrf, "list", {})),
   });
   const schedules = read.data && liveFirst(read.data.schedules);
@@ -172,7 +169,6 @@ export function SchedulesPage() {
   const [asked, setAsked] = useState<"start" | { schedule: Schedule; move: Move }>();
   const reads = may(session, "devices.read");
   const on = session?.schedules ?? false;
-  const groups = useGroups(project, { enabled: on && reads });
   if (!session) return <PageHeader title="Rollout schedules" />;
   const everywhere = mayEverywhere(session, "flags.set-all");
   const starts = on && (everywhere || may(session, "flags.set"));
@@ -180,9 +176,7 @@ export function SchedulesPage() {
   const context = { project, csrf: session.csrf, onClose: close };
   // A person limited to groups may give a schedule to those groups only, and one without
   // flags.set to none.
-  const offered = !may(session, "flags.set")
-    ? []
-    : (session.groups ?? groups.data?.groups.map(({ name }) => name));
+  const groups = may(session, "flags.set") ? (session.groups ?? undefined) : [];
   return (
     <>
       <PageHeader title="Rollout schedules">
@@ -194,7 +188,7 @@ export function SchedulesPage() {
       </PageHeader>
       {!on && <p>Rollout schedules are not on in this project. An install admin turns on their plugin.</p>}
       {on && (reads ? <List session={session} project={project} ask={(schedule, move) => setAsked({ schedule, move })} /> : <p>You can't see schedules.</p>)}
-      {asked === "start" && <StartSchedule {...context} everywhere={everywhere} groups={offered} />}
+      {asked === "start" && <StartSchedule {...context} everywhere={everywhere} groups={groups} reads={reads} />}
       {typeof asked === "object" && <MoveSchedule {...context} {...asked} />}
     </>
   );

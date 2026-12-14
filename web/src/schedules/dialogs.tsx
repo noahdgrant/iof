@@ -1,6 +1,6 @@
 /** The changes to rollout schedules. Each is an action of the plugin, which the server holds
  * to what setting the flag needs (IOF-236). */
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { X } from "lucide-react";
 import { useState } from "react";
 
@@ -9,19 +9,42 @@ import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, inline, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { useReach } from "../flags/dialogs.tsx";
+import { flagQuery } from "../flags/editing.tsx";
 import { cn } from "../lib/cn.ts";
-import { act, limitOf, reachWords, shareOf, stepOf, targetOf, UNITS, type Draft, type Schedule, type Start, type Unit } from "./schedule.ts";
+import { useGroupSearch } from "../lib/reads.ts";
+import { useSettled } from "../lib/settled.ts";
+import {
+  act,
+  barred,
+  confirmedBy,
+  limitOf,
+  pausesOn,
+  placeOf,
+  reachWords,
+  resumes,
+  settingNow,
+  shareNow,
+  shareOf,
+  stepOf,
+  targetOf,
+  UNITS,
+  type Draft,
+  type Schedule,
+  type Start,
+  type Unit,
+} from "./schedule.ts";
 
 const WORDS = {
   pause: {
     label: "Pause",
-    says: "It takes no step until it is resumed. The share stays as it is, so a device that newly falls within it or joins the group still gets the flag.",
+    says: () =>
+      "It takes no step until it is resumed. The share stays as it is, so a device that newly falls within it or joins the group still gets the flag.",
   },
   resume: {
     label: "Resume",
-    says: "It goes on from the flag as it is now. It sets nothing, and waits its step's time again.",
+    says: resumes,
   },
-  stop: { label: "Stop", says: "It ends for good. The flag's setting stays as it is." },
+  stop: { label: "Stop", says: () => "It ends for good. The flag's setting stays as it is." },
 } as const;
 
 export type Move = keyof typeof WORDS;
@@ -39,8 +62,8 @@ export function MoveSchedule(props: Context & { schedule: Schedule; move: Move }
       danger={move === "stop"}
       change={() => act(project, csrf, move, { flag, ...(group === null ? {} : { group }) })}
     >
-      <p className="mb-1 font-medium">For {targetOf(group)}, at {schedule.percent}%</p>
-      <p>{says}</p>
+      <p className="mb-1 font-medium">For {targetOf(group)}, at {placeOf(schedule)}</p>
+      <p>{says(schedule)}</p>
     </ChangeDialog>
   );
 }
@@ -96,33 +119,44 @@ function StepRow(props: { draft: Draft; number: number; onChange: (draft: Draft)
 }
 
 /** Starts a schedule. `everywhere` is whether the person may set a flag for all devices, and
- * `groups` are those they may set one for, where their names are known. */
-export function StartSchedule(props: Context & { everywhere: boolean; groups: string[] | undefined }) {
-  const { everywhere, groups, project, csrf, onClose } = props;
+ * `groups` are the only ones they may set one for, if they are limited to some. Others are
+ * searched for where the person `reads` them. */
+export function StartSchedule(props: Context & { everywhere: boolean; groups: string[] | undefined; reads: boolean }) {
+  const { everywhere, groups, reads, project, csrf, onClose } = props;
   const [typed, setTyped] = useState("");
-  const [group, setGroup] = useState("");
+  const [groupTyped, setGroup] = useState("");
   const [drafts, setDrafts] = useState<Draft[]>([BLANK, BLANK]);
   const [share, setShare] = useState("");
   const [limit, setLimit] = useState("");
-  const flag = typed.trim();
+  const [flag, group] = [typed.trim(), groupTyped.trim()];
+  const [settledFlag, settledGroup] = [useSettled(flag), useSettled(group)];
   const steps = drafts.map(stepOf).filter((step) => step !== undefined);
   const confirmed = shareOf(share);
   const reverts = limitOf(limit);
   const targeted = flag !== "" && (everywhere || group !== "");
 
   const found = useQuery({
-    queryKey: ["flags", project, "suggest", flag],
+    queryKey: ["flags", project, "suggest", settledFlag],
+    refetchInterval: false,
+    placeholderData: keepPreviousData,
     queryFn: async () =>
-      (await answered(operator(project).GET("/v1/flags", { params: { query: { q: flag || undefined, state: "active", limit: 20 } } }))).flags,
+      (await answered(operator(project).GET("/v1/flags", { params: { query: { q: settledFlag || undefined, state: "active", limit: 20 } } }))).flags,
   });
-  // The flag is measured once it is one the server has, not at each letter of its name.
-  const known = found.data?.some(({ name }) => name === flag) ?? false;
+  const suggested = useGroupSearch(project, settledGroup, { enabled: reads && groups === undefined });
+  // What is there now is read by name, since the suggestions are only the first few.
+  const read = useQuery({ ...flagQuery(settledFlag, project), enabled: settledFlag !== "" });
+  const settled = flag === settledFlag && group === settledGroup;
+  // Another page may have read it before this one opened.
+  const held = settled && targeted && read.isFetchedAfterMount ? read.data : undefined;
+  const bar = held && barred(held);
   const first = stepOf(drafts[0]!);
   const reach = useReach(
     flag,
-    known && targeted && first ? { change: "set", value: `${first.percent}%`, ...(group ? { group } : {}) } : undefined,
+    held && !bar && first ? { change: "set", value: `${first.percent}%`, ...(group ? { group } : {}) } : undefined,
     props,
   );
+  const now = held && shareNow(held, group);
+  const lowers = !bar && first !== undefined && now !== undefined && first.percent < now;
   const { devices, in: within } = reach.data ?? {};
 
   return (
@@ -132,8 +166,9 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
       onClose={onClose}
       className="w-[min(560px,94%)]"
       label="Start"
-      ready={targeted && steps.length === drafts.length && confirmed !== undefined && reverts !== undefined}
-      refused={reach.error?.message}
+      danger={lowers}
+      ready={held !== undefined && reach.isSuccess && steps.length === drafts.length && confirmed !== undefined && reverts !== undefined}
+      refused={(settled ? (read.error?.message ?? bar ?? reach.error?.message) : undefined) ?? suggested.error?.message}
       change={() => {
         const body: Start = {
           flag,
@@ -165,14 +200,22 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
           </select>
         ) : (
           <input
+            list="schedule-groups"
+            required={!everywhere}
             autoComplete="off"
+            spellCheck={false}
             placeholder={everywhere ? "All devices, or a group's name" : "A group's name"}
             className={field}
-            value={group}
-            onChange={(event) => setGroup(event.target.value.trim())}
+            value={groupTyped}
+            onChange={(event) => setGroup(event.target.value)}
           />
         )}
       </Labelled>
+      <datalist id="schedule-groups">
+        {suggested.data?.groups.map(({ name }) => (
+          <option key={name} value={name} />
+        ))}
+      </datalist>
       <fieldset className="mb-3">
         <legend className="mb-1 text-xs text-ink-muted">Steps</legend>
         {drafts.map((draft, at) => (
@@ -195,8 +238,19 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
           <input type="number" min={0} placeholder="No limit" className={field} value={limit} onChange={(event) => setLimit(event.target.value)} />
         </Labelled>
       </div>
-      <p className="min-h-5 font-medium" aria-live="polite">
-        {first && typeof devices === "number" && `Sets ${first.percent}% now: ${reachWords(within, devices, first.percent)} get it at their next check-in.`}
+      <div className="flex min-h-5 flex-col gap-1" aria-live="polite">
+        {held && !bar && <p>{settingNow(held, group)}</p>}
+        {first && reach.isSuccess && (
+          <p className="font-medium">
+            Sets {first.percent}% for {targetOf(group)} now
+            {typeof devices === "number" && `: ${reachWords(within, devices, first.percent)} get it at their next check-in`}.
+          </p>
+        )}
+        {lowers && <p className="text-warn">This lowers the share from {now}%, so devices that have the flag on lose it.</p>}
+      </div>
+      <p className="mt-2 text-xs text-ink-muted">
+        {drafts.length > 1 && `Each later step is set without asking, once the wait before it is over and ${confirmedBy(confirmed)}. `}
+        {reverts !== undefined && pausesOn(reverts)}
       </p>
     </ChangeDialog>
   );

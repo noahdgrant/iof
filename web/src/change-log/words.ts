@@ -56,6 +56,9 @@ interface Detail {
   action?: string;
   enabled?: boolean;
   require_plugin_signatures?: boolean;
+  on_no_answer?: "allow" | "deny";
+  flags?: string[];
+  changes?: { flag?: string }[];
   hooks?: { url?: string; plugin?: string; reason?: string }[];
 }
 
@@ -137,6 +140,11 @@ export const ACTIONS: Record<Action, Words> = {
   ),
   retry: flags("Flag retried", (given) => {
     const { device: on, retried = 0 } = given;
+    if (retried === 0) {
+      return on
+        ? say`asked to retry ${flagOf(given)} on ${device(on)}, which needed no retry`
+        : say`asked to retry ${flagOf(given)}, and no device needed it`;
+    }
     return say`retried ${flagOf(given)} on ${on ? device(on) : `${count(retried)} ${devicesWord(retried)}`}`;
   }),
   set_state: flags("Flag closed or reopened", (given) => {
@@ -151,6 +159,12 @@ export const ACTIONS: Record<Action, Words> = {
     (given) => say`removed the ${given.kind ?? ""} ${named(given)} from the owners of ${flagOf({ flag: given.flag })}`,
   ),
   set_flag_fields: flags("Flag's fields set", (given) => fields([flagOf(given)], given)),
+  import: flags("File imported", ({ flags: [name] = [], changes }) => {
+    if (changes === undefined) return say`imported a file`;
+    // The log of one flag holds only what the file changed of that flag.
+    if (name !== undefined && changes.every(({ flag }) => flag === name)) return say`imported a file that changed ${flagOf({ flag: name })}`;
+    return say`imported a file that made ${count(changes.length)} ${changes.length === 1 ? "change" : "changes"}`;
+  }),
   deny_change: flags("Change denied", (given) => {
     const why = reasons(given);
     return say`was denied a change to ${flagOf(given)} by ${hooksOf(given)}${why ? `: ${why}` : ""}`;
@@ -206,7 +220,12 @@ export const ACTIONS: Record<Action, Words> = {
   create_decision_hook: links("Decision hook created", ({ url = "" }) => say`created the decision hook at ${other(url)}`),
   set_decision_hook: links("Decision hook changed", ({ url = "" }) => say`changed the decision hook at ${other(url)}`),
   delete_decision_hook: links("Decision hook removed", ({ url = "" }) => say`removed the decision hook at ${other(url)}`),
-  add_plugin_hook: links("Plugin made a decision hook", ({ plugin = "" }) => say`made the plugin ${other(plugin)} a decision hook`),
+  // Logged for a new hook and for a change of its rule alone.
+  add_plugin_hook: links(
+    "Plugin set as a decision hook",
+    ({ plugin = "", on_no_answer: rule }) =>
+      say`set the plugin ${other(plugin)} as a decision hook${rule ? ` that ${rule === "deny" ? "denies" : "allows"} a change it does not answer` : ""}`,
+  ),
   remove_plugin_hook: links(
     "Plugin no longer a decision hook",
     ({ plugin = "" }) => say`stopped the plugin ${other(plugin)} being a decision hook`,
@@ -236,6 +255,14 @@ export const ACTIONS: Record<Action, Words> = {
   ),
   add_publisher: install((given) => say`trusted the publisher ${named(given)}`),
   remove_publisher: install((given) => say`stopped trusting the publisher ${named(given)}`),
+};
+
+/** What kind of caller made a change, since a key and a person can have the same name. */
+export const MADE: Record<Entry["by_kind"], string> = {
+  key: "Made with a key",
+  person: "Made by a person",
+  plugin: "Made by a plugin",
+  configuration: "Set by the server's configuration file",
 };
 
 function linked({ provider_group: to }: Detail): Phrase {
