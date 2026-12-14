@@ -1265,6 +1265,7 @@ INSERT INTO device_sets VALUES ('d', 9, x'0001', x'ff00', 1, NULL, 'lab');
 INSERT INTO api_keys (id, name, kind, fingerprint, created_by, created_at, project, role)
     VALUES (5, 'k', 'operator', zeroblob(32), 'test', 1, 'lab', 'viewer');
 INSERT INTO change_log (id, at, key_name, action, detail) VALUES (11, 1, 'k', 'a', '{}');
+INSERT INTO change_log_flags VALUES ('lab', 'f', 11);
 INSERT INTO install_log VALUES (3, 1, 'k', 'key', 5, 'a', '{}');
 UPDATE meta SET last_set_number = 9;
 INSERT INTO people (id, issuer, subject, name, access_from, first_sign_in, last_sign_in)

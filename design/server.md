@@ -278,6 +278,7 @@ SQLite tables, created by forward-only migrations:
 | `plugin_maximum` | The install's maximum memory and call time for a plugin, in one row |
 | `api_keys` | Name, kind, fingerprint, created by and when, revoked when, project, whether an install admin key |
 | `change_log`, `install_log` | Time, key name, action, detail; a project's changes, and the install's. An index finds the entries about a flag |
+| `change_log_flags` | The flags each import changed, by its entry in the change log |
 | `meta` | The last set number issued, for every project |
 
 Each table a project owns has a `project` column that begins its keys.

@@ -16,8 +16,8 @@ import { Button } from "../components/ui/button.tsx";
 import { ImportExport } from "../imports/ImportExport.tsx";
 import { may, useSession } from "../lib/person.ts";
 import { useTeams } from "../lib/reads.ts";
-import { Health, Toggle, type DeviceCounts } from "./cells.tsx";
-import { isOn, rolledOut, status, targeting, type Flag } from "./describe.ts";
+import { Health, Toggle } from "./cells.tsx";
+import { isOn, rolledOut, sameRules, status, targeting, type Flag } from "./describe.ts";
 import { Confirm, CreateFlag, Freeze, Rollout, switchOf, type Switch } from "./dialogs.tsx";
 import { CLOSED, lifecycleOf } from "./lifecycle.ts";
 import { flagsQuery, flagsSearch, type FlagsSearch } from "./search.ts";
@@ -29,11 +29,12 @@ const WIDTHS: Record<string, string> = { on: "92px", targeting: "25%", health: "
 const TAGS = { Disabled: "crit", "Rolling out": "warn" } as const;
 
 /** What sets a flag apart in the list: closed, disabled, part way out or all the way. */
-function Tags({ flag, counts }: { flag: Flag; counts: DeviceCounts | undefined }) {
+function Tags({ flag, counted }: { flag: Flag; counted: Flag | undefined }) {
   const lifecycle = lifecycleOf(flag.state);
   const word = status(flag);
   const tag = word === "Disabled" || word === "Rolling out" ? word : undefined;
-  const done = rolledOut(flag, counts);
+  // Counts of other rules say nothing of these: a rollout just raised has yet to reach devices.
+  const done = counted !== undefined && sameRules(flag, counted) && rolledOut(flag, counted.counts);
   if (!tag && !done && lifecycle === "active") return null;
   return (
     <span className="flex gap-1.5">
@@ -51,8 +52,10 @@ const column = createColumnHelper<Features, Flag>();
 interface Cells {
   project: string | undefined;
   readsDevices: boolean;
-  /** Each flag's device counts by its name, once they are read. */
-  counts: Map<string, DeviceCounts> | undefined;
+  /** Each flag by its name, with its device counts and the rules they are of, once read. */
+  counted: Map<string, Flag> | undefined;
+  /** The counts could not be read. */
+  uncounted: boolean;
   may: (change: Switch) => boolean;
   flip: (flag: Flag, change: Switch) => void;
   rollOut: (flag: Flag) => void;
@@ -60,7 +63,7 @@ interface Cells {
   filterByOwner: (owner: string) => void;
 }
 
-function columns({ project, readsDevices, counts, may, flip, rollOut, freeze, filterByOwner }: Cells) {
+function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut, freeze, filterByOwner }: Cells) {
   return column.columns([
     column.accessor("name", {
       header: "Flag",
@@ -122,7 +125,7 @@ function columns({ project, readsDevices, counts, may, flip, rollOut, freeze, fi
         const lifecycle = lifecycleOf(original.state);
         const said = (
           <>
-            <Tags flag={original} counts={counts?.get(original.name)} />
+            <Tags flag={original} counted={counted?.get(original.name)} />
             <span className="block truncate text-xs text-ink-muted" title={line}>
               {line}
             </span>
@@ -152,7 +155,7 @@ function columns({ project, readsDevices, counts, may, flip, rollOut, freeze, fi
       header: "Device health",
       cell: ({ row: { original } }) =>
         readsDevices ? (
-          <Health data={counts?.get(original.name)} />
+          <Health data={counted?.get(original.name)?.counts} failed={uncounted} />
         ) : (
           <span className="text-xs text-ink-muted">—</span>
         ),
@@ -194,12 +197,12 @@ async function readPage(search: FlagsSearch) {
   return { rows: read.flags, total: read.total ?? read.flags.length, next: read.next_cursor };
 }
 
-/** The device counts of the page's flags. The server counts the whole fleet for them, so they
- * come after the flags. */
-async function readCounts(search: FlagsSearch) {
+/** The page's flags with their device counts. The server counts the whole fleet for them, so
+ * they come after the flags, and stop when `signal` says nobody waits for them any more. */
+async function readCounts(search: FlagsSearch, signal: AbortSignal) {
   const query = { ...flagsQuery(search), counts: "true" } as const;
-  const { flags } = await answered(operator(search.project).GET("/v1/flags", { params: { query } }));
-  return new Map(flags.flatMap(({ name, counts }) => (counts ? [[name, counts] as const] : [])));
+  const { flags } = await answered(operator(search.project).GET("/v1/flags", { params: { query }, signal }));
+  return new Map(flags.map((flag) => [flag.name, flag]));
 }
 
 /** The one filter of the mockup's "status". Its first choice, the active flags, leaves the
@@ -221,10 +224,11 @@ export function FlagsPage() {
   const session = useSession(search.project);
   const readsDevices = may(session.data, "devices.read");
   const counts = useQuery({
-    queryKey: ["flags", search, "counts"],
-    queryFn: () => readCounts(search),
+    queryKey: ["flags", search, "counts"] as const,
+    queryFn: ({ signal }) => readCounts(search, signal),
     enabled: readsDevices,
-    placeholderData: keepPreviousData,
+    // Never those of another project, whose flags can have the same names.
+    placeholderData: (before, query) => (query?.queryKey[1].project === search.project ? before : undefined),
     meta: { slow: true },
   });
   const teams = useTeams(search.project);
@@ -288,7 +292,8 @@ export function FlagsPage() {
           columns={columns({
             project: search.project,
             readsDevices,
-            counts: counts.data,
+            counted: counts.data,
+            uncounted: counts.isError,
             may: (change) => may(session.data, NEEDS[change]),
             flip: (flag, change) => setConfirming({ flag, change }),
             rollOut: setRolling,

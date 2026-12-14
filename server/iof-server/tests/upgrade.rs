@@ -63,7 +63,8 @@ async fn earlier(dir: &Path) -> std::path::PathBuf {
                     ('i', 'p', 'Pia', 'admin', 'provider', 1, 1);
          INSERT INTO team_members VALUES (1, 'person', 2, 1, 0);
          INSERT INTO change_log (at, key_name, action, detail, by_kind, by_id)
-             VALUES (1, 'boss', 'create_flag', '{\"name\":\"new_ui\"}', 'key', 1);",
+             VALUES (1, 'boss', 'create_flag', '{\"name\":\"new_ui\"}', 'key', 1),
+                    (2, 'boss', 'import', '{\"flags\":[\"new_ui\"],\"changes\":[]}', 'key', 1);",
     )
     .execute(&mut connection)
     .await
@@ -148,8 +149,8 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
             "owned": false,
             "state": "active", "state_since": 1,
             "last_change": {
-                "id": 1, "at": 1, "by": "boss", "by_kind": "key", "by_id": 1,
-                "action": "create_flag", "detail": {"name": "new_ui"},
+                "id": 2, "at": 2, "by": "boss", "by_kind": "key", "by_id": 1,
+                "action": "import", "detail": {"flags": ["new_ui"]},
             },
         })
     );

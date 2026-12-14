@@ -437,9 +437,9 @@ impl Api {
     ) -> Result<(), Error> {
         self.tell(transaction, caller, action, &detail).await?;
         let now = (self.clock)();
-        sqlx::query(
+        let entry: i64 = sqlx::query_scalar(
             "INSERT INTO change_log (at, key_name, action, detail, by_kind, by_id, project) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+             VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
         )
         .bind(now)
         .bind(&caller.name)
@@ -448,8 +448,19 @@ impl Api {
         .bind(caller.holder.as_str())
         .bind(caller.id)
         .bind(&caller.project)
-        .execute(&mut **transaction)
+        .fetch_one(&mut **transaction)
         .await?;
+        if action == import::LOGGED {
+            sqlx::query(
+                "INSERT INTO change_log_flags (project, flag, entry)
+                 SELECT $1, value, $2 FROM json_each($3)",
+            )
+            .bind(&caller.project)
+            .bind(entry)
+            .bind(detail["flags"].to_string())
+            .execute(&mut **transaction)
+            .await?;
+        }
         Ok(())
     }
 
@@ -946,34 +957,23 @@ async fn last_changes(
     let asked = serde_json::to_string(flags).expect("names are JSON");
     let sql = format!(
         "SELECT asked.value, (
-             SELECT max(t.id) FROM change_log t
-             WHERE t.project = $1 AND {ABOUT_FLAG} = asked.value AND t.action <> 'deny_change')
+             SELECT max(named.id) FROM (
+                 SELECT max(t.id) AS id FROM change_log t
+                 WHERE t.project = $1 AND {ABOUT_FLAG} = asked.value AND t.action <> 'deny_change'
+                 UNION ALL
+                 SELECT max(entry) FROM change_log_flags
+                 WHERE project = $1 AND flag = asked.value) named)
          FROM json_each($2) asked"
     );
-    let single: Vec<(String, Option<i64>)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+    let found: Vec<(String, Option<i64>)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
         .bind(&caller.project)
         .bind(&asked)
         .fetch_all(&mut *connection)
         .await?;
-    let mut last: std::collections::HashMap<String, i64> = single
+    let last: std::collections::HashMap<String, i64> = found
         .into_iter()
         .filter_map(|(flag, id)| Some((flag, id?)))
         .collect();
-    let imported: Vec<(String, i64)> = sqlx::query_as(
-        "SELECT named.value, max(t.id)
-         FROM change_log t CROSS JOIN json_each(t.detail, '$.flags') named
-         WHERE t.project = $1 AND t.action = 'import'
-             AND named.value IN (SELECT value FROM json_each($2))
-         GROUP BY named.value",
-    )
-    .bind(&caller.project)
-    .bind(&asked)
-    .fetch_all(&mut *connection)
-    .await?;
-    for (flag, id) in imported {
-        let newest = last.entry(flag).or_insert(id);
-        *newest = id.max(*newest);
-    }
     let ids: std::collections::HashSet<i64> = last.values().copied().collect();
     let rows: Vec<LogRow> = sqlx::query_as(
         "SELECT id, at, key_name, by_kind, by_id, action,
@@ -2385,10 +2385,8 @@ fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing,
             "t.id IN (SELECT t.id FROM change_log t \
                       WHERE t.project = {project} AND {ABOUT_FLAG} = {flag} \
                       UNION ALL \
-                      SELECT t.id FROM change_log t \
-                      CROSS JOIN json_each(t.detail, '$.flags') named \
-                      WHERE t.project = {project} AND t.action = 'import' \
-                          AND named.value = {flag})"
+                      SELECT entry FROM change_log_flags \
+                      WHERE project = {project} AND flag = {flag})"
         ));
     }
     for (parameter, column) in [("by", "t.key_name"), ("action", "t.action")] {
@@ -2401,8 +2399,8 @@ fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing,
 }
 
 /// Reads the project's log. An import is one entry however many flags it changed, so to a
-/// reader that asks about one flag it shows only that flag's changes. A caller limited to groups is refused: entries name devices and
-/// groups it does not reach.
+/// reader that asks about one flag it shows only that flag's changes. A caller limited to groups
+/// is refused: entries name devices and groups it does not reach.
 async fn change_log(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,

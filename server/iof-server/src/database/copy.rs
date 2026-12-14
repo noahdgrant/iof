@@ -26,6 +26,7 @@ const TABLES: &[&str] = &[
     "device_sets",
     "api_keys",
     "change_log",
+    "change_log_flags",
     "install_log",
     "meta",
     "people",

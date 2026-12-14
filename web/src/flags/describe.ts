@@ -1,4 +1,6 @@
 /** A flag's settings in words. */
+import { hashKey } from "@tanstack/react-query";
+
 import type { components } from "../api/schema";
 import { lifecycleOf, olderGets } from "./lifecycle.ts";
 
@@ -39,6 +41,12 @@ export function status(flag: Flag): Status {
   if (flag.killed) return "Disabled";
   if (targets(flag).on.length === 0) return "Off";
   return lifecycleOf(flag.state) === "kept" || flag.settings.all_devices === "on" ? "On" : "Rolling out";
+}
+
+/** Whether what decides a flag on its devices is the same in two reads of it. */
+export function sameRules(one: Flag, other: Flag): boolean {
+  const rules = ({ state, killed, limits, settings }: Flag) => hashKey([state, Boolean(killed), limits, settings]);
+  return rules(one) === rules(other);
 }
 
 /** Whether the flag is finished rolling out: its settings turn it on for every device, and

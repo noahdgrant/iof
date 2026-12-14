@@ -99,7 +99,7 @@ Each is in the operator API, its OpenAPI document, the Rust client and, where a 
 | Filters | Flags: lifecycle state, killed, owner. Devices: health, firmware, hardware, group, custom field. Keys: revoked. Change log: flag, who, action | IOF-318 |
 | `GET /v1/flags/{name}` | One flag, as the list has it | IOF-319 |
 | `counts` on the list of flags | Each flag's counts, as `GET /v1/flags/{name}/status` has them. The list always has each flag's last change | IOF-318, IOF-319 |
-| `GET /v1/flags/{name}/status` | How many devices the flag is on for, on trial, confirmed, reverted by reason, and on for and not yet reporting it | IOF-319 |
+| `GET /v1/flags/{name}/status` | How many devices the flag is on for, on trial, confirmed, reverted by reason, on for and not yet reporting it, and off for and still running it (`turning_off`) | IOF-319 |
 | `POST /v1/flags/{name}/preview` | Takes a change to the flag and answers how many devices it reaches and, for a percentage, how many are in. It needs the change's permission, changes nothing, writes no log entry and asks no decision hook. Without `devices.read` it names the reach and gives no count | IOF-320 |
 
 A caller limited to groups is shown counts and pages of the devices it reaches, as the lists do today.
@@ -147,7 +147,7 @@ A page offers only the actions the person's permissions and limits allow, and th
 
 ### The flag list
 
-The list is read without its device counts, which take longer on a large fleet, and the counts of the page are then read in one call. A bar says it is being counted until then, and no change waits for it ([decision](server/decisions/2026-12-14-counts-in-the-flag-list.md)). A person without `devices.read` sees no bar, and one who may not read the change log no last change.
+The list is read without its device counts, which take longer on a large fleet, and the counts of the page are then read in one call. A bar says it is being counted until then, or that it could not be, and no change waits for it. A count nobody waits for any more is stopped. A flag is said to be rolled out only by counts of the rules it has now ([decision](server/decisions/2026-12-14-counts-in-the-flag-list.md)). A person without `devices.read` sees no bar, and one who may not read the change log no last change.
 
 A flag is **rolled out** when its settings turn it on for all devices, none turns it off, at least one device has it on, and none is on trial, is yet to report it or has reverted it, so every one that has it on has confirmed it. It is then ready to close. A flag is **disabled** where the API says it is killed: the application says Disable and Enable for `kill` and its lifting ([#434](https://github.com/noahdgrant/iof/issues/434) renames the rest).
 

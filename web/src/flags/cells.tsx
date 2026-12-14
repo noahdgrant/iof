@@ -29,9 +29,9 @@ export const healthParts = (data: DeviceCounts | undefined) => [
   { devices: data?.reverted.devices ?? 0, words: "reverted", label: "Reverted", colour: "bg-state-reverted" },
 ];
 
-export function HealthBar({ data, big = false }: { data: DeviceCounts | undefined; big?: boolean }) {
+export function HealthBar({ data, failed = false, big = false }: { data: DeviceCounts | undefined; failed?: boolean; big?: boolean }) {
   const parts = healthParts(data).filter((part) => part.devices > 0);
-  const none = data ? "On no devices" : "Counting devices";
+  const none = data ? "On no devices" : failed ? "Devices not counted" : "Counting devices";
   const said = parts.map((part) => `${count(part.devices)} ${part.words}`).join(", ") || none;
   return (
     <span role="img" aria-label={said} title={said} className={cn("flex gap-px overflow-hidden bg-surface-muted", big ? "h-3.5 rounded" : "h-2 rounded-sm")}>
@@ -42,11 +42,12 @@ export function HealthBar({ data, big = false }: { data: DeviceCounts | undefine
   );
 }
 
-/** The devices of a flag, as one bar and the one number that matters most. */
-export const Health = ({ data }: { data: DeviceCounts | undefined }) => (
+/** The devices of a flag, as one bar and the one number that matters most. `failed` says that
+ * they could not be counted. */
+export const Health = ({ data, failed }: { data: DeviceCounts | undefined; failed: boolean }) => (
   <>
-    <HealthBar data={data} />
-    <span className="block truncate text-xs text-ink-muted">{data ? healthWords(data) : "…"}</span>
+    <HealthBar data={data} failed={failed} />
+    <span className="block truncate text-xs text-ink-muted">{data ? healthWords(data) : failed ? "Not counted" : "…"}</span>
   </>
 );
 

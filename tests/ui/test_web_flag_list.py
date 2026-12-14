@@ -8,7 +8,7 @@ import pytest
 from playwright.sync_api import expect
 
 from app import App
-from people import VIEWER
+from people import ADMIN, VIEWER
 from server import CONFIRMED, ON_TRIAL, REVERTED
 
 # A visible page reads again every ten seconds.
@@ -28,6 +28,27 @@ def bar(app, name):
 def counting(request):
     """Whether a request asks for the list's counts."""
     return "counts=true" in urllib.parse.urlsplit(request.url).query
+
+
+def hold_counts(app):
+    """Keeps each request for counts from now on waiting, in the list this answers."""
+    held = []
+    app.page.route(lambda url: "counts=true" in url, lambda route: held.append(route))
+    return held
+
+
+def let_go(app, held):
+    for route in held:
+        route.continue_()
+    app.page.unroute_all()
+
+
+def waits_for(app, held, number):
+    for _ in range(500):
+        if len(held) >= number:
+            return
+        app.page.wait_for_timeout(20)
+    raise AssertionError(f"{len(held)} requests for counts, not {number}")
 
 
 def test_each_flag_shows_its_devices_and_last_change_from_one_read_of_the_page(app, seeded):
@@ -70,8 +91,7 @@ def test_a_devices_report_and_anothers_change_reach_an_open_list(app, seeded):
 
 def test_neither_the_list_nor_a_change_waits_for_the_counts(app, seeded):
     app.sign_in()
-    held = []
-    app.page.route(lambda url: "counts=true" in url, lambda route: held.append(route))
+    held = hold_counts(app)
 
     app.page.reload()
     expect(app.names()).to_have_text(["fast-boot", "new-ui"])
@@ -82,9 +102,7 @@ def test_neither_the_list_nor_a_change_waits_for_the_counts(app, seeded):
     app.confirm("Disable")
     expect(app.row("new-ui")).to_contain_text("Disabled")
 
-    for route in held:
-        route.continue_()
-    app.page.unroute_all()
+    let_go(app, held)
     # Disabled, and both devices run it until they check in.
     expect(bar(app, "new-ui")).to_have_attribute("aria-label", "1 confirmed, 1 on trial")
     expect(app.row("new-ui")).to_contain_text("2 still on")
@@ -115,3 +133,92 @@ def test_a_person_who_may_not_read_devices_is_shown_and_asks_for_no_counts(app, 
     app.settle()
     expect(app.page.locator("tbody").get_by_role("img")).to_have_count(0)
     assert asked and not any(asked)
+
+
+def test_another_projects_flag_of_the_same_name_never_shows_these_counts(app, seeded):
+    seeded.api("POST", "/v1/projects", {"name": "barn"})
+    seeded.api("POST", "/v1/flags", {"name": "new-ui"}, project="barn")
+
+    def switch_to(project):
+        app.page.get_by_role("navigation", name="Project").get_by_role("button").click()
+        app.page.get_by_role("menuitem", name=project).click()
+
+    app.sign_in()
+    app.install_admin(ADMIN)
+    # A page that reads no flags, so the list of the first project is not at hand below.
+    app.open("teams")
+    app.heading("Teams")
+    switch_to("barn")
+    expect(app.names()).to_have_text(["new-ui"])
+    expect(bar(app, "new-ui")).to_have_attribute("aria-label", "On no devices")
+    held = hold_counts(app)
+
+    switch_to("default")
+
+    expect(app.names()).to_have_text(["fast-boot", "new-ui"])
+    waits_for(app, held, 1)
+    expect(bar(app, "new-ui")).to_have_attribute("aria-label", "Counting devices")
+    let_go(app, held)
+    expect(bar(app, "new-ui")).to_have_attribute("aria-label", "1 confirmed, 1 on trial")
+
+
+def test_a_rollout_just_raised_is_not_rolled_out_by_the_counts_before_it(app, seeded):
+    seeded.check_in("sensor-1", ["new-ui"], {"new-ui": CONFIRMED})
+    seeded.check_in("sensor-2", ["new-ui"], {})
+    app.sign_in()
+    # Every device it is on for, the one in the lab, has confirmed it.
+    expect(bar(app, "new-ui")).to_have_attribute("aria-label", "1 confirmed")
+    held = hold_counts(app)
+
+    seeded.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "on"})
+    expect(app.row("new-ui")).to_contain_text("All devices", timeout=SOON)
+    waits_for(app, held, 1)
+    expect(app.row("new-ui")).not_to_contain_text("Rolled out")
+
+    let_go(app, held)
+    expect(bar(app, "new-ui")).to_have_attribute("aria-label", "1 confirmed, 1 not yet reported", timeout=SOON)
+    expect(app.row("new-ui")).not_to_contain_text("Rolled out")
+    seeded.check_in("sensor-2", ["new-ui"], {"new-ui": CONFIRMED})
+    expect(app.row("new-ui")).to_contain_text("Rolled out", timeout=SOON)
+
+
+def test_counts_nobody_waits_for_any_more_are_given_up(app, seeded):
+    app.sign_in()
+    app.settle()
+    held = hold_counts(app)
+    given_up = []
+    app.page.on("requestfailed", lambda request: given_up.append(request) if counting(request) else None)
+
+    app.page.get_by_label("Search").fill("boot")
+    waits_for(app, held, 1)
+    app.page.get_by_label("Search").fill("new")
+    waits_for(app, held, 2)
+
+    for _ in range(100):
+        if given_up:
+            break
+        app.page.wait_for_timeout(20)
+    assert [request.failure for request in given_up] == ["net::ERR_ABORTED"]
+    let_go(app, held)
+    expect(bar(app, "new-ui")).to_have_attribute("aria-label", "1 confirmed, 1 on trial")
+    app.settle()
+
+
+def test_devices_that_could_not_be_counted_are_said_to_be(app, seeded):
+    app.sign_in()
+    app.settle()
+    asked = []
+    app.page.on("request", lambda request: asked.append(request.url) if counting(request) else None)
+    app.page.reload()
+    app.settle()
+    url = asked[-1]
+    app.watch.expect_refusal(url, 503)
+    app.page.route(url, lambda route: route.fulfill(status=503, json={"error": "the count took too long"}))
+
+    app.page.reload()
+
+    expect(bar(app, "new-ui")).to_have_attribute("aria-label", "Devices not counted")
+    expect(app.row("new-ui")).to_contain_text("Not counted")
+    expect(app.page.get_by_role("alert")).to_contain_text("the count took too long")
+    app.settle()
+    app.page.unroute_all()

@@ -75,13 +75,20 @@ class Watch:
         That is not trouble once the font has loaded after all, by the sign-in page or, as
         that need not use it, a later one. A font that never loads still is, and so is one
         dropped by leaving for any other page."""
-        if request.url in self._lost:
+        if request.url in self._lost or self._is_given_up(request):
             return
         problem = f"failed request: {request.method} {request.url}: {request.failure}"
         self.problems.append(problem)
         if request.resource_type == "font" and request.failure == "net::ERR_ABORTED":
             if self._path(self._document) == "/sign-in" != self._path(request.frame.url):
                 self._dropped.append((request.url, problem))
+
+    @staticmethod
+    def _is_given_up(request):
+        """Whether the flag list gave up a count of devices it no longer needs, which is how
+        it has the server stop counting."""
+        counting = "counts=true" in urllib.parse.urlsplit(request.url).query.split("&")
+        return counting and request.failure == "net::ERR_ABORTED"
 
     def _finished(self, request):
         for dropped in [each for each in self._dropped if each[0] == request.url]:

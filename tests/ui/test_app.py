@@ -61,8 +61,6 @@ def test_a_session_that_ends_sends_the_person_to_sign_in_and_back(app, seeded):
     counts = f"{searched}&counts=true"
     for url in [searched, counts]:
         app.watch.expect_refusal(url, 401)
-    # Asked beside the list, whose refusal can send the person off before this is answered.
-    app.watch.expect_lost(counts)
 
     app.page.get_by_label("Search").fill("boot")
 

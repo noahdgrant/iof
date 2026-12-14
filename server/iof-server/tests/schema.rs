@@ -678,6 +678,36 @@ async fn a_version_mark_and_a_condition_with_no_field_are_held_to_what_they_fit(
     assert_eq!(count(&mut connection, "group_members").await, 1);
 }
 
+/// A count of the fleet asks for the groups of a few thousand devices at a time, and a check-in
+/// for one's. Only SQLite says its plan so.
+#[tokio::test]
+async fn who_is_in_a_group_is_read_for_the_devices_asked_about_alone() {
+    let (_dir, mut connection) = migrated().await;
+    if connection.backend_name() != "SQLite" {
+        return;
+    }
+    let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(
+        "EXPLAIN QUERY PLAN SELECT group_name, device_id FROM group_members
+         WHERE project = 'default' AND device_id > 'a' AND device_id <= 'b'",
+    )
+    .fetch_all(&mut connection)
+    .await
+    .unwrap();
+    let steps: Vec<&str> = plan.iter().map(|(.., step)| step.as_str()).collect();
+    let values: Vec<&&str> = steps
+        .iter()
+        .filter(|step| step.contains("device_fields"))
+        .collect();
+    assert!(!values.is_empty(), "{steps:#?}");
+    for step in values {
+        assert!(step.contains("device_id=?"), "{steps:#?}");
+    }
+    assert!(
+        steps.iter().any(|step| step.contains("id>? AND id<?")),
+        "{steps:#?}"
+    );
+}
+
 /// The checks of the later migrations, which both backends make.
 #[tokio::test]
 async fn each_later_check_refuses_what_the_design_does_not_allow() {

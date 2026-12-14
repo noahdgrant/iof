@@ -489,7 +489,10 @@ impl Count {
         .fetch_all(&mut *connection)
         .await?;
         for (name, state, killed) in stored {
-            let inputs = &mut rules[places[name.as_str()]].inputs;
+            let Some(place) = places.get(name.as_str()) else {
+                continue;
+            };
+            let inputs = &mut rules[*place].inputs;
             inputs.retired = state == lifecycle::RETIRED;
             inputs.killed = killed.is_some();
         }
@@ -502,7 +505,9 @@ impl Count {
         .fetch_all(connection)
         .await?;
         for limit in limits {
-            add_limit(&mut rules[places[limit.0.as_str()]].inputs, limit);
+            if let Some(place) = places.get(limit.0.as_str()) {
+                add_limit(&mut rules[*place].inputs, limit);
+            }
         }
         Ok(rules)
     }
@@ -527,7 +532,9 @@ impl Count {
             .await?;
         Ok(settings
             .into_iter()
-            .map(|(flag, scope, id, value)| (places[flag.as_str()], scope, id, value))
+            .filter_map(|(flag, scope, id, value)| {
+                Some((*places.get(flag.as_str())?, scope, id, value))
+            })
             .collect())
     }
 
@@ -570,7 +577,7 @@ impl Count {
             _ => "string_agg",
         };
         let sql = format!(
-            "SELECT f.device_id, {joined}(length(f.flag) || ':' || f.flag
+            "SELECT f.device_id, {joined}(octet_length(f.flag) || ':' || f.flag
                  || CASE f.state
                         WHEN 'on_trial' THEN 't'
                         WHEN 'confirmed' THEN 'c'
@@ -610,20 +617,13 @@ fn up_to(column: &str, until: Option<&str>) -> String {
 }
 
 /// What a text of [`Count::reports`] says of each flag, by its place in `places`. Each flag
-/// is the length of its name, a colon, the name, and a letter each for its state and for
+/// is the length of its name in bytes, a colon, the name, and a letter each for its state and for
 /// whether the revert keeps it off.
 fn read_reports(text: &str, places: &HashMap<&str, usize>) -> Vec<Option<Reported>> {
     let mut reported = vec![None; places.len()];
     let mut rest = text;
-    while let Some((length, after)) = rest.split_once(':') {
-        let length: usize = length.parse().expect("the query writes a length");
-        // The database counts characters.
-        let end = after
-            .char_indices()
-            .nth(length)
-            .map_or(after.len(), |(at, _)| at);
-        let (name, said) = after.split_at(end);
-        let (said, next) = said.split_at(2);
+    while let Some((name, said, next)) = next_report(rest) {
+        rest = next;
         let (state, reason) = match &said[..1] {
             "t" => (FlagState::OnTrial, None),
             "c" => (FlagState::Confirmed, None),
@@ -633,14 +633,23 @@ fn read_reports(text: &str, places: &HashMap<&str, usize>) -> Vec<Option<Reporte
             "u" => (FlagState::Reverted, None),
             _ => (FlagState::Off, None),
         };
-        reported[places[name]] = Some(Reported {
-            state,
-            reason,
-            kept_off: &said[1..] == "!",
-        });
-        rest = next;
+        if let Some(place) = places.get(name) {
+            reported[*place] = Some(Reported {
+                state,
+                reason,
+                kept_off: &said[1..] == "!",
+            });
+        }
     }
     reported
+}
+
+/// The first flag of `text`, its two letters, and the text after it.
+fn next_report(text: &str) -> Option<(&str, &str, &str)> {
+    let (length, after) = text.split_once(':')?;
+    let (name, after) = after.split_at_checked(length.parse().ok()?)?;
+    let (said, next) = after.split_at_checked(2)?;
+    said.is_ascii().then_some((name, said, next))
 }
 
 /// The place of each flag in `flags`.

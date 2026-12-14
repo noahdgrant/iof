@@ -3733,6 +3733,34 @@ async fn flags_with_any_characters_in_their_names_are_counted() {
     }
 }
 
+/// SQLite's `length` of a text stops at a NUL.
+#[tokio::test]
+async fn a_nul_in_a_flags_name_spoils_no_count() {
+    if std::env::var_os("IOF_TEST_POSTGRES").is_some() {
+        eprintln!("skipped: PostgreSQL stores no NUL");
+        return;
+    }
+    let api = Api::new().await;
+    let names = ["a\0b", "a", "b"];
+    for name in names {
+        api.create_flag(name).await;
+    }
+    let reported = vec![
+        state(names[0], FlagState::Confirmed),
+        state(names[1], FlagState::OnTrial),
+        state(names[2], FlagState::Confirmed),
+    ];
+    api.device("d1", "1.0.0", "A", &names, reported).await;
+
+    let listed = api.get("/v1/flags?counts=true").await;
+
+    for flag in listed["flags"].as_array().unwrap() {
+        let of = |state: &str| flag["counts"][state].as_u64().unwrap();
+        let expected = if flag["name"] == "a" { (0, 1) } else { (1, 0) };
+        assert_eq!((of("confirmed"), of("on_trial")), expected, "{flag}");
+    }
+}
+
 /// More devices than one slice of a count holds, written straight into the database.
 #[tokio::test]
 async fn the_flag_list_counts_a_fleet_of_several_slices_once_each() {
@@ -3884,6 +3912,40 @@ async fn a_listed_flag_has_its_last_change_for_those_who_may_read_the_log() {
     for flag in limited["flags"].as_array().unwrap() {
         assert_eq!(flag.get("last_change"), None);
     }
+}
+
+/// An import's entry can be as large as a fleet, so what asks about a flag goes by the flags
+/// kept beside the entry. Here the entry itself no longer names them.
+#[tokio::test]
+async fn an_import_is_found_by_its_flags_without_reading_its_entry() {
+    let api = Api::new().await;
+    for name in ["a", "b"] {
+        api.create_flag(name).await;
+    }
+    let file = json!({
+        "version": 1,
+        "flags": [{"name": "a", "settings": {"all_devices": "on"}}],
+    });
+    let (status, answer) = api.call(Method::POST, "/v1/import", Some(file)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    sqlx::query("UPDATE change_log SET detail = '{}' WHERE action = 'import'")
+        .execute(&api.pool)
+        .await
+        .unwrap();
+
+    let listed = api.get("/v1/flags").await;
+    assert_eq!(listed["flags"][0]["last_change"]["action"], "import");
+    assert_eq!(listed["flags"][1]["last_change"]["action"], "create_flag");
+    let actions = async |flag: &str| -> Vec<Value> {
+        let log = api.get(&format!("/v1/change-log?flag={flag}")).await;
+        let entries = log["entries"].as_array().unwrap();
+        entries
+            .iter()
+            .map(|entry| entry["action"].clone())
+            .collect()
+    };
+    assert_eq!(actions("a").await, ["create_flag", "import"]);
+    assert_eq!(actions("b").await, ["create_flag"]);
 }
 
 // Custom roles: IOF-171, IOF-172, IOF-175. See design/roles.md.
