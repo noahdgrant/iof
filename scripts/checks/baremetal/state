@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
+chip_compiler_state

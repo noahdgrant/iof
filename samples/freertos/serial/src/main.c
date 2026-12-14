@@ -1,9 +1,8 @@
 /* A FreeRTOS firmware for the STM32L476 Discovery kit that checks in with IoF over a
  * serial link and lights the green LED (LD5) while the flag status-led is on. README.md
- * runs it. It uses the FreeRTOS port, the chip struct of
- * agent/ports/freertos/examples/stm32l476 with a signature check added, and the serial
- * example's transport (iof/freertos_serial.h) on USART2, the ST-Link's serial
- * port.
+ * runs it. It uses the FreeRTOS port, the chip struct of agent/ports/chip/examples/stm32l476
+ * with the signature check beside it, and the serial example's transport
+ * (iof/freertos_serial.h) on USART2, the ST-Link's serial port.
  *
  * It sends each report when the agent says one is ready, and again every few seconds
  * until it is delivered, and confirms the flag once the LED has been lit. */
@@ -14,9 +13,10 @@
 
 #include "chip_stm32l476.h"
 #include "iof/iof.h"
+#include "iof/freertos.h"
 #include "iof/freertos_serial.h"
 #include "stm32l4xx_hal.h"
-#include "verify_p256.h"
+#include "p256m_verify.h"
 
 /* How often the LED follows the flag and the watchdog is fed. */
 #define LOOP_MS 100
@@ -186,7 +186,7 @@ static void agent_start(void)
     static struct iof_chip chip;
 
     chip = *stm32l476_chip();
-    chip.verify_p256 = verify_p256;
+    chip.verify_p256 = p256m_verify;
     if (stm32l476_store_open() == 0 && iof_freertos_platform(&chip, &platform) == 0 &&
         iof_init(&config) == 0) {
         port_listen();

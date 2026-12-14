@@ -9,6 +9,9 @@ scripts/changed-parts.sh --unlisted
 # The patterns cover what the code shows each part reads, as far as the code can tell.
 python3 scripts/check-path-edges.py
 scripts/test-check-path-edges.sh
+# No platform builds a file out of another platform's folder.
+scripts/check-platform-folders.py
+scripts/test-check-platform-folders.sh
 # Which parts IOF_CHECK_SKIP leaves to CI.
 scripts/test-check-skip.sh
 # A part is added by its directory under scripts/checks/ alone.

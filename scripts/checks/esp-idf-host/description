@@ -1,0 +1,1 @@
+The ESP-IDF layer's and its transports' tests on Linux, with no ESP-IDF; needs cmake, OpenSSL 3 and the network

@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`agent/ports/chip`](../agent/ports/chip/include/iof/chip.h), [`agent/ports/freertos`](../agent/ports/freertos/include/iof/freertos.h), [`agent/ports/threadx`](../agent/ports/threadx/include/iof/threadx.h), [`agent/ports/baremetal`](../agent/ports/baremetal/include/iof/baremetal.h) |
+| Code | [`agent/ports/chip`](../agent/ports/chip/include/iof/chip.h), [`agent/ports/freertos`](../agent/ports/freertos/include/iof/freertos.h), [`agent/ports/freertos-common`](../agent/ports/freertos-common/include/iof/freertos_task.h), [`agent/ports/threadx`](../agent/ports/threadx/include/iof/threadx.h), [`agent/ports/baremetal`](../agent/ports/baremetal/include/iof/baremetal.h) |
 | Related | [Agent design](agent.md); [Protocol design](protocol.md) |
 
 ## Summary
@@ -34,7 +34,7 @@ The agent core needs the platform interface of the [agent design](agent.md) and 
 
 ### Non-goals
 
-- **A worked example on the STM32L476** (IOF-150): it fills in the struct with ST's HAL, in `agent/ports/freertos/examples/stm32l476`. Its record store is a log whose recovery is tested on the host with a RAM flash, apart from the board.
+- **A worked example on the STM32L476** (IOF-150): it fills in the struct with ST's HAL, in `agent/ports/chip/examples/stm32l476`. Its record store is a log whose recovery is tested on the host with a RAM flash, apart from the board.
 - **Vendor drivers** (IOF-169): the developer's own code fills the struct.
 - **Transports of each protocol on these layers:** the message transports below carry any of them, and the MQTT and ThreadX serial ones are in the [transports design](transports.md).
 
@@ -54,7 +54,7 @@ The agent core needs the platform interface of the [agent design](agent.md) and 
 ```mermaid
 flowchart TD
     F[Firmware] --> C[Agent core]
-    L[Link the firmware supplies] --> T[FreeRTOS or ThreadX transport]
+    L[Link the firmware supplies] --> T[FreeRTOS task or ThreadX transport]
     T --> C
     C -->|platform interface| X[Chip layer]
     S[Firmware's struct iof_chip] --> X
@@ -67,9 +67,24 @@ flowchart TD
 | Part | Folder | May depend on |
 |---|---|---|
 | Chip layer | `agent/ports/chip` | Core |
-| FreeRTOS layer and transport | `agent/ports/freertos` | Chip layer, core and FreeRTOS |
+| FreeRTOS task | `agent/ports/freertos-common` | Core and FreeRTOS |
+| FreeRTOS layer | `agent/ports/freertos` | Chip layer, FreeRTOS task, core and FreeRTOS |
 | ThreadX layer and transport | `agent/ports/threadx` | Chip layer, core and ThreadX |
 | Bare metal layer | `agent/ports/baremetal` | Chip layer and core |
+
+### Shared folders and platforms
+
+Each folder of `agent/ports` is either one platform's or shared by several:
+
+| Shared folder | What it holds | Platforms that build it |
+|---|---|---|
+| `agent/ports/chip` | The chip struct and, in `examples`, the STM32L476's and a signature check in software | FreeRTOS, ThreadX, bare metal and ESP-IDF |
+| `agent/ports/freertos-common` | The agent's task on a FreeRTOS kernel, and the serial example's transport on it | FreeRTOS and ESP-IDF |
+| `agent/ports/posix` | The platform on POSIX calls and its transports ([POSIX design](posix.md)) | Linux and NuttX |
+
+The platform the tests run on is no port, so it is in `agent/test-support/platform`: in memory, with a power cut and a crash a test can ask for. The core's tests and most ports' run on it, and no firmware does.
+
+No platform builds a file out of another platform's folder, and a shared folder builds on no platform's: `scripts/check-platform-folders.py` fails a build file that does. Linux has no folder of its own, as all it needs is in `agent/ports/posix`. Each platform has its own part of the checks, which a change to another does not run, and the shared folders' own tests are the core part's ([decision](platforms/decisions/2026-12-14-shared-layers-and-platform-checks.md)).
 
 ## Design
 
@@ -96,21 +111,21 @@ A fatal error in firmware on these systems has no default handler IoF can hook. 
 
 `iof_freertos_platform` binds a chip: `lock` and `unlock` are a recursive mutex held in static memory, so the layer needs no heap; `uptime_s` is the tick count widened across wraps, so a device that runs for months counts right; the rest is the chip's. The firmware calls `iof_init` with the result, as on Zephyr.
 
-### FreeRTOS transport
+### FreeRTOS task
 
-The transport carries flag set and report bytes between the core and a link the firmware supplies, over whatever protocol that is. It adds one task, which waits for a flag set and calls `iof_core_tick` at an interval, so the firmware's callbacks run on that task. The link calls `iof_freertos_deliver` with a whole flag set and `iof_core_contact` at each server contact. The firmware calls `iof_freertos_report_send` when its policy says (IOF-101); the transport takes the report, passes it to the link's `send`, and marks it delivered only when `send` returns 0. A report not delivered stays pending. A set larger than the receive buffer, or one that arrives while the last waits, is refused to the link with an error. The task's stack size, its tick interval and the report buffer size are build settings with no default.
+The serial, MQTT and BLE transports carry the bytes; this is the one task the serial and MQTT ones use on a FreeRTOS kernel. It needs no layer of IoF's, so ESP-IDF builds it on its own kernel ([ESP-IDF design](esp-idf.md)). It passes flag sets and reports between the core and a link the firmware or a transport supplies, over whatever protocol that is. The task waits for a flag set and calls `iof_core_tick` at an interval, so the firmware's callbacks run on it. The link calls `iof_freertos_deliver` with a whole flag set and `iof_core_contact` at each server contact. The firmware calls `iof_freertos_report_send` when its policy says (IOF-101); that takes the report, passes it to the link's `send`, and marks it delivered only when `send` returns 0. A report not delivered stays pending. A set larger than the receive buffer, or one that arrives while the last waits, is refused to the link with an error. The task's stack size, its tick interval and the report buffer size are build settings with no default.
 
 ### ThreadX layer and transport
 
-They are the FreeRTOS layer and transport with `threadx` in each name, and the same contracts, apart from what follows.
+They are the FreeRTOS layer and task on ThreadX, with the same contracts apart from what follows. The task's part is named the transport here: `iof_threadx_transport_start`, in `iof/threadx.h`.
 
 - **Lock:** a ThreadX mutex with priority inheritance. An interrupt or an application timer cannot wait for it, so the firmware calls the agent from threads. `iof_threadx_platform` refuses with `IOF_ERR_CONFIG` where ThreadX won't make the mutex.
 - **Clock:** `tx_time_get`, widened across the wraps of its 32 bits, divided by `TX_TIMER_TICKS_PER_SECOND`, which the firmware sets to its real tick rate. The widening is the same code as FreeRTOS's, now in the chip layer's folder.
-- **One set at a time:** ThreadX has no buffer for messages of any length, so the transport holds one set in one buffer of `IOF_RECEIVE_BUFFER_SIZE` bytes. A set that arrives before the thread has finished checking the last is refused with `IOF_ERR_BUSY`. FreeRTOS's transport takes a second set while it checks the first, with twice the memory.
+- **One set at a time:** ThreadX has no buffer for messages of any length, so the transport holds one set in one buffer of `IOF_RECEIVE_BUFFER_SIZE` bytes. A set that arrives before the thread has finished checking the last is refused with `IOF_ERR_BUSY`. The FreeRTOS task takes a second set while it checks the first, with twice the memory.
 - **One send at a time:** guarded by a semaphore, as a mutex would let the sending thread in again.
 - **Settings:** `IOF_THREADX_THREAD_STACK_BYTES` (bytes, as ThreadX counts stacks), `IOF_THREADX_TICK_S` and `IOF_THREADX_REPORT_SIZE`, with no default. The firmware chooses the thread's priority.
 
-The STM32L476 example for ThreadX, in `agent/ports/threadx/examples/stm32l476`, uses the FreeRTOS example's chip struct file unchanged, which is the check that the struct does not depend on the operating system.
+The STM32L476 example for ThreadX, in `agent/ports/threadx/examples/stm32l476`, builds the chip struct in `agent/ports/chip/examples/stm32l476`, as FreeRTOS's does, which is the check that the struct does not depend on the operating system.
 
 ### Bare metal layer
 
@@ -124,7 +139,7 @@ One file joins the chip to a main loop. The struct and the core do not change. T
 - **Fatal error:** no way of stopping interrupts is the same on every chip, so the firmware turns them off before it calls `iof_baremetal_record_fatal`, which calls `watchdog_reset` and waits.
 - **Settings:** `IOF_BAREMETAL_TICK_S`, with no default.
 
-The STM32L476 example for bare metal, in `agent/ports/baremetal/examples/stm32l476`, uses the same chip struct file unchanged.
+The STM32L476 example for bare metal, in `agent/ports/baremetal/examples/stm32l476`, builds the same chip struct.
 
 ## Alternatives considered
 
@@ -165,7 +180,7 @@ The layer handles flag sets and reports only, and stores nothing of its own.
 ## Validation
 
 - **Chip layer, on Linux:** each missing member is refused, and each function reaches the developer's code with the struct's `ctx`.
-- **FreeRTOS, on its POSIX port in CI:** the lock, the uptime across a wrap, a set delivered to the core through the transport and applied on the transport's task, a report sent and kept when `send` fails, the build settings with none refused, and the fatal error handler (IOF-60).
+- **FreeRTOS, on its POSIX port in CI:** the lock, the uptime across a wrap, a set delivered to the core through the FreeRTOS task and applied on it, a report sent and kept when `send` fails, the build settings with none refused, and the fatal error handler (IOF-60).
 - **ThreadX, on its Linux port in CI:** the same list as FreeRTOS, with the uptime across a wrap read through the platform, a platform refused where the mutex can't be made, and a flag reverted by the thread's own count of time without contact (IOF-147). The core's own tests run on Linux with no operating system, as for FreeRTOS.
 - **ThreadX on the same board:** the same five cases, as `scripts/test-board-crashes.sh <pi> threadx` runs them.
 - **Bare metal, on Linux in CI:** a platform refused for an incomplete chip, the uptime across a wrap, a set delivered and applied by the next poll, the tick interval and a flag reverted by it, a poll inside a poll, the writes and signature checks the guide states, the build settings with none refused, and the fatal error call. The core's own tests run with no operating system too (IOF-148).

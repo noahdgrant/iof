@@ -1,0 +1,1 @@
+The FreeRTOS layer's tests on FreeRTOS's POSIX port, its firmware for the STM32L476, the serial sample among it, and its footprint; needs cmake, OpenSSL 3, the Zephyr SDK's Arm compiler and QEMU, and the network

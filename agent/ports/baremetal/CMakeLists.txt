@@ -1,10 +1,6 @@
 # The bare metal layer (design/platforms.md), tested on Linux with no operating
 # system: a main loop is all it needs.
-# The fuzz build links only the core's parsers, and an operating system's threads gain
-# nothing from a sanitizer.
-if(IOF_FUZZ)
-  return()
-endif()
+iof_builds_on(chip)
 
 add_library(iof_baremetal src/baremetal.c)
 target_include_directories(iof_baremetal PUBLIC include PRIVATE ../chip/src)
@@ -14,7 +10,7 @@ target_link_libraries(iof_baremetal PUBLIC iof_chip iof_core)
 add_executable(baremetal_test test/baremetal_test.c)
 target_include_directories(baremetal_test PRIVATE ../../core/src)
 target_compile_options(baremetal_test PRIVATE -Wno-unused-function)
-target_link_libraries(baremetal_test PRIVATE iof_baremetal iof_linux iof_test_support)
+target_link_libraries(baremetal_test PRIVATE iof_baremetal iof_test_platform iof_test_support)
 add_test(NAME baremetal COMMAND baremetal_test)
 # A fatal error call that never reached the watchdog would hang.
 set_tests_properties(baremetal PROPERTIES TIMEOUT 120)
@@ -25,7 +21,7 @@ add_executable(serial_baremetal_test test/serial_test.c src/baremetal_serial.c)
 target_include_directories(serial_baremetal_test PRIVATE ../../core/src)
 target_compile_definitions(serial_baremetal_test PRIVATE IOF_SERIAL_REPORT_SIZE=256)
 target_compile_options(serial_baremetal_test PRIVATE -Wno-unused-function)
-target_link_libraries(serial_baremetal_test PRIVATE iof_serial_frame iof_baremetal iof_linux
+target_link_libraries(serial_baremetal_test PRIVATE iof_serial_frame iof_baremetal iof_test_platform
   iof_test_support)
 add_test(NAME serial_baremetal COMMAND serial_baremetal_test)
 

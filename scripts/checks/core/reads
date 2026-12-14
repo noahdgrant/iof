@@ -1,4 +1,2 @@
-# It looks at every sample for host tests and for the check-paths that must be beside them.
-# scripts/test-check-samples.sh chooses parts by every part's declaration.
-^samples/[^/]+/[^/]+/(check-paths$|test/)
-^scripts/checks/
+# It configures the agent with every port, as a build with no IOF_PORTS does.
+^agent/ports/.*(CMakeLists\.txt|\.cmake)$

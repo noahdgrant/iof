@@ -23,7 +23,7 @@ if(CONFIG_IOF_TESTS OR CONFIG_IOF_BOARD_TEST)
   target_compile_definitions(iof_agent PRIVATE ${IOF_NUTTX_TEST_DEFINITIONS})
   target_link_libraries(iof_agent PUBLIC mbedtls)
   nuttx_add_library(iof_test_hooks)
-  target_sources(iof_test_hooks PRIVATE ${IOF_AGENT_DIR}/ports/posix/test/app_hooks.c)
+  target_sources(iof_test_hooks PRIVATE test/app_hooks.c)
   target_include_directories(iof_test_hooks PRIVATE ${IOF_NUTTX_INCLUDES}
     ${IOF_AGENT_DIR}/test-support)
   target_compile_definitions(iof_test_hooks PRIVATE ${IOF_NUTTX_TEST_DEFINITIONS})
@@ -44,7 +44,7 @@ if(CONFIG_IOF_TESTS)
   nuttx_add_application(
     NAME iof_nuttx_tests
     STACKSIZE 16384
-    SRCS ${IOF_AGENT_DIR}/ports/posix/test/nuttx_runner.c)
+    SRCS test/nuttx_runner.c)
   foreach(test restart mqtt verify)
     nuttx_add_application(
       NAME iof_${test}_test

@@ -1,10 +1,10 @@
 # The agent on ThreadX on the STM32L476 Discovery kit, taking flag sets from IoF over the
 # serial link (IOF-146, IOF-147, IOF-150). The README says how to run it. The chip struct,
-# its store, the linker script and the toolchain file are the FreeRTOS example's, and the
-# kernel's start-up the ThreadX crash test's.
+# its store, the linker script, the toolchain file and the signature check are
+# agent/ports/chip/examples, and the kernel's start-up is the ThreadX crash test's.
 #
 #   cmake -GNinja -S samples/threadx/serial -B build \
-#     -DCMAKE_TOOLCHAIN_FILE=$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake \
+#     -DCMAKE_TOOLCHAIN_FILE=$PWD/agent/ports/chip/examples/stm32l476/toolchain.cmake \
 #     [-DIOF_ARM_PREFIX=arm-none-eabi-]
 #
 # ThreadX, ST's HAL, ST's device files, Arm's CMSIS core, Mbed TLS and zcbor are
@@ -15,7 +15,7 @@ project(iof_threadx_serial C ASM)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
 set(iof_root ${CMAKE_CURRENT_LIST_DIR}/../../..)
-set(chip ${iof_root}/agent/ports/freertos/examples/stm32l476)
+set(chip ${iof_root}/agent/ports/chip/examples/stm32l476)
 
 include(${iof_root}/agent/ports/threadx/kernel.cmake)
 include(${chip}/vendor.cmake)
@@ -26,8 +26,8 @@ set(cortex ${kernel}/ports/cortex_m4/gnu)
 include(${iof_root}/agent/zcbor.cmake)
 include(${iof_root}/agent/core/sources.cmake)
 include(${iof_root}/agent/core/iof_flags.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/mbedtls.cmake)
-target_compile_options(iof_sample_verify PRIVATE -Os)
+include(${iof_root}/agent/ports/chip/examples/p256m/p256m.cmake)
+target_compile_options(p256m_verify PRIVATE -Os)
 
 # The firmware names its flags and sets the agent's sizes and its limit on time without
 # server contact; IoF supplies none of them.
@@ -67,7 +67,7 @@ target_compile_definitions(app PRIVATE ${iof_settings})
 iof_declare_flags(app ${CMAKE_CURRENT_LIST_DIR}/flags)
 target_compile_options(app PRIVATE -Wall -Wextra -Werror -Os -g -ffunction-sections
   -fdata-sections)
-target_link_libraries(app PRIVATE iof_sample_verify vendor zcbor
+target_link_libraries(app PRIVATE p256m_verify vendor zcbor
   -T${chip}/STM32L476XG.ld -specs=nano.specs -specs=nosys.specs
   -Wl,--gc-sections -Wl,-Map=app.map)
 set_target_properties(app PROPERTIES SUFFIX .elf)

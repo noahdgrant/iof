@@ -14,9 +14,9 @@ flowchart LR
 | [`src/main.c`](src/main.c) | The one main loop, the pins, the clock and the watchdog |
 | [`flags/`](flags) | The firmware's flags, one file each |
 | `src/operator_key.inc` | The public key the firmware accepts flag sets from |
-| `src/verify.c` | The signature check, with SHA-256 and p256-m from Mbed TLS ([`mbedtls.cmake`](mbedtls.cmake)) |
+| [`p256m_verify.c`](../../../agent/ports/chip/examples/p256m/src/p256m_verify.c) | The signature check, with SHA-256 and p256-m from Mbed TLS |
 | [`agent/ports/baremetal`](../../../agent/ports/baremetal/README.md), `src/baremetal_serial.c` | The transport the main loop polls |
-| [`agent/ports/freertos/examples/stm32l476`](../../../agent/ports/freertos/examples/stm32l476) | The chip struct, its flash store and the linker script, which this firmware uses unchanged |
+| [`agent/ports/chip/examples/stm32l476`](../../../agent/ports/chip/examples/stm32l476) | The chip struct, its flash store and the linker script, which this firmware uses unchanged |
 
 [Run the agent with no operating system](../../../docs/bare-metal.md) says what the main loop must do and why.
 
@@ -73,7 +73,7 @@ openssl ec -in ~/iof-try/signing-key.pem -pubout -outform DER 2>/dev/null | tail
 
 ```sh
 cmake -GNinja -S samples/baremetal/serial -B build-baremetal-serial \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake"
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/chip/examples/stm32l476/toolchain.cmake"
 cmake --build build-baremetal-serial
 openocd -f board/stm32l4discovery.cfg -c 'reset_config srst_only srst_nogate connect_assert_srst' \
   -c 'init; reset halt; stm32l4x mass_erase 0; shutdown'

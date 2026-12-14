@@ -6,7 +6,7 @@ This guide is for the firmware developer who adds the IoF agent to a firmware on
 
 ## 1. Add IoF to your build
 
-Check out IoF at a [release tag](https://github.com/noahdgrant/iof/releases). The build takes the agent core, the chip layer, the FreeRTOS layer and its transport from the checkout, and [zcbor](https://github.com/NordicSemiconductor/zcbor), which `agent/zcbor.cmake` downloads. In CMake, with `firmware` as your own target and its FreeRTOS headers already on it:
+Check out IoF at a [release tag](https://github.com/noahdgrant/iof/releases). The build takes the agent core, the chip layer, the FreeRTOS layer and the FreeRTOS task from the checkout, and [zcbor](https://github.com/NordicSemiconductor/zcbor), which `agent/zcbor.cmake` downloads. In CMake, with `firmware` as your own target and its FreeRTOS headers already on it:
 
 ```cmake
 set(iof_agent ${CMAKE_CURRENT_LIST_DIR}/iof/agent)
@@ -17,10 +17,10 @@ include(${iof_agent}/core/iof_flags.cmake)
 target_sources(firmware PRIVATE ${IOF_CORE_SOURCES}
   ${iof_agent}/ports/chip/src/chip.c
   ${iof_agent}/ports/freertos/src/freertos_port.c
-  ${iof_agent}/ports/freertos/src/freertos_transport.c)
+  ${iof_agent}/ports/freertos-common/src/freertos_task.c)
 target_include_directories(firmware PRIVATE ${iof_agent}/core/include
   ${iof_agent}/ports/chip/include ${iof_agent}/ports/chip/src
-  ${iof_agent}/ports/freertos/include)
+  ${iof_agent}/ports/freertos/include ${iof_agent}/ports/freertos-common/include)
 target_link_libraries(firmware PRIVATE zcbor)
 iof_declare_flags(firmware ${CMAKE_CURRENT_LIST_DIR}/flags)
 ```
@@ -29,13 +29,13 @@ FreeRTOS needs `configSUPPORT_STATIC_ALLOCATION`, `configUSE_MUTEXES`, `configUS
 
 ## 2. Set the agent's settings
 
-Define the [settings every build sets](firmware.md#set-the-settings) as compile definitions: `IOF_RECEIVE_BUFFER_SIZE`, `IOF_SET_SLOT_SIZE`, `IOF_SET_PIECE_SIZE`, `IOF_CONTACT_LIMIT_S` (or `IOF_CONTACT_LIMIT_NEVER`), `IOF_CONTACT_SAVE_S`, and `IOF_CONFIRM_SAVE_S` when a flag has a condition. The FreeRTOS transport adds three:
+Define the [settings every build sets](firmware.md#set-the-settings) as compile definitions: `IOF_RECEIVE_BUFFER_SIZE`, `IOF_SET_SLOT_SIZE`, `IOF_SET_PIECE_SIZE`, `IOF_CONTACT_LIMIT_S` (or `IOF_CONTACT_LIMIT_NEVER`), `IOF_CONTACT_SAVE_S`, and `IOF_CONFIRM_SAVE_S` when a flag has a condition. The FreeRTOS task adds three:
 
 | Setting | What it decides |
 |---|---|
-| `IOF_FREERTOS_TASK_STACK_WORDS` | The stack of the transport's task, in words. The task checks signatures, and your flag callbacks run on it. |
+| `IOF_FREERTOS_TASK_STACK_WORDS` | The task's stack, in words. The task checks signatures, and your flag callbacks run on it. |
 | `IOF_FREERTOS_TICK_S` | The seconds between the task's `iof_core_tick` calls. Shorter than `IOF_CONTACT_SAVE_S` and `IOF_CONFIRM_SAVE_S`. |
-| `IOF_FREERTOS_REPORT_SIZE` | The largest report the transport sends. A full report lists every declared flag, so it grows with them and their names. |
+| `IOF_FREERTOS_REPORT_SIZE` | The largest report `iof_freertos_report_send` sends. A full report lists every declared flag, so it grows with them and their names. |
 
 ## 3. Give the agent your chip
 
@@ -47,7 +47,7 @@ FreeRTOS has no driver model, so you fill in a `struct iof_chip` ([`iof/chip.h`]
 - a test for whether the last reset was a crash, which must report a watchdog reset as one, and a way to clear it;
 - a way to make the watchdog reset the device.
 
-[The STM32L476 example](../agent/ports/freertos/examples/stm32l476/src/chip_stm32l476.c) fills in all of it but the signature check, which it leaves refusing everything; [the sample](../samples/freertos/serial/src/verify_p256.c) checks it in software with Mbed TLS. Never use a check that accepts everything.
+[The STM32L476 example](../agent/ports/chip/examples/stm32l476/src/chip_stm32l476.c) fills in all of it but the signature check, which it leaves refusing everything; [the samples' check](../agent/ports/chip/examples/p256m/src/p256m_verify.c) is in software, with Mbed TLS. Never use a check that accepts everything.
 
 `iof_freertos_platform` from [`iof/freertos.h`](../agent/ports/freertos/include/iof/freertos.h) joins your chip with FreeRTOS's lock and clock into the platform that `iof_init` takes. Call it once, before `iof_init` and before another task uses the agent.
 
@@ -66,13 +66,13 @@ void vApplicationStackOverflowHook(TaskHandle_t task, char *name)
 
 ## 5. Connect a transport
 
-The FreeRTOS transport carries the bytes between the core and a link you supply. Start it with `iof_freertos_transport_start`, giving it a `struct iof_freertos_link` whose `send` returns 0 only once the server has the report. Hand each whole flag set to `iof_freertos_deliver`, call `iof_core_contact` at each server contact, and call `iof_freertos_report_send` when your policy says to send a report.
+The FreeRTOS task ([`iof/freertos_task.h`](../agent/ports/freertos-common/include/iof/freertos_task.h)) carries the bytes between the core and a link you supply. Start it with `iof_freertos_task_start`, giving it a `struct iof_freertos_link` whose `send` returns 0 only once the server has the report. Hand each whole flag set to `iof_freertos_deliver`, call `iof_core_contact` at each server contact, and call `iof_freertos_report_send` when your policy says to send a report.
 
 Two transports are ready: MQTT and, as an example, a serial link.
 
 ### MQTT
 
-[`iof/freertos_mqtt.h`](../agent/ports/freertos/include/iof/freertos_mqtt.h) is the transport for the [MQTT connector](../connectors/mqtt/README.md). It rides on your application's own MQTT client, whatever library it is, which you connect, secure and keep connected. Add `ports/freertos/src/freertos_mqtt.c` and `core/src/mqtt_link.c` to the build of step 1. It starts the FreeRTOS transport itself, so don't call `iof_freertos_transport_start`. After `iof_init`:
+[`iof/freertos_mqtt.h`](../agent/ports/freertos/include/iof/freertos_mqtt.h) is the transport for the [MQTT connector](../connectors/mqtt/README.md). It rides on your application's own MQTT client, whatever library it is, which you connect, secure and keep connected. Add `ports/freertos/src/freertos_mqtt.c` and `core/src/mqtt_link.c` to the build of step 1. It starts the FreeRTOS task itself, so don't call `iof_freertos_task_start`. After `iof_init`:
 
 ```c
 static uint8_t report[512];
@@ -109,6 +109,6 @@ The topic root, the device ID and the two buffers have no default. Then, from th
 
 ### Serial
 
-The serial example transport, [`iof/freertos_serial.h`](../agent/ports/freertos/include/iof/freertos_serial.h), is for the [serial connector](../connectors/serial/README.md). Add `ports/freertos/src/freertos_serial.c` and `core/src/serial_frame.c` to the build, define `IOF_SERIAL_TASK_STACK_WORDS` (the link task's stack, in words) and `IOF_SERIAL_RX_QUEUE_BYTES` (the received bytes that can wait), and use `iof_serial_start` and `iof_serial_report_send` instead of the calls above.
+The serial example transport, [`iof/freertos_serial.h`](../agent/ports/freertos-common/include/iof/freertos_serial.h), is for the [serial connector](../connectors/serial/README.md). Add `ports/freertos-common/src/freertos_serial.c` and `core/src/serial_frame.c` to the build, define `IOF_SERIAL_TASK_STACK_WORDS` (the link task's stack, in words) and `IOF_SERIAL_RX_QUEUE_BYTES` (the received bytes that can wait), and use `iof_serial_start` and `iof_serial_report_send` instead of the calls above.
 
 For LwM2M, BLE or a protocol of your own, the link is yours to write: see the [custom protocol guide](custom-protocol.md).

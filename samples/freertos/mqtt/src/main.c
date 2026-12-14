@@ -25,6 +25,7 @@
 #include "core_mqtt.h"
 
 #include "chip_posix.h"
+#include "iof/freertos.h"
 #include "iof/freertos_mqtt.h"
 #include "iof/iof.h"
 

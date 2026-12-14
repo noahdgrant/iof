@@ -24,17 +24,16 @@
 # flag-b still on trial (IOF-27). It prints PASS or FAIL for each case, and a failed case
 # shows the board's console. It leaves the board powered and nothing running on the Pi.
 #
-# A third form runs the same cases on FreeRTOS (IOF-60, design/platforms.md): the example
-# of the chip struct in agent/ports/freertos/examples/stm32l476, built with
-# arm-none-eabi-gcc, or the compiler IOF_ARM_PREFIX names. A fatal error there ends in
-# iof_freertos_record_fatal, which has the watchdog reset the device. "threadx" runs them
-# on ThreadX the same way (IOF-147, design/platforms.md), with the application in
+# A third form runs the same cases on FreeRTOS (IOF-60, design/platforms.md): the
+# application in agent/ports/freertos/examples/stm32l476, built with arm-none-eabi-gcc, or
+# the compiler IOF_ARM_PREFIX names. A fatal error there ends in iof_freertos_record_fatal,
+# which has the watchdog reset the device. "threadx" runs them on ThreadX the same way
+# (IOF-147, design/platforms.md), with the application in
 # agent/ports/threadx/examples/stm32l476. "baremetal" runs them with no operating system
 # (IOF-148, design/platforms.md), with the application in
-# agent/ports/baremetal/examples/stm32l476. A last form, "rust",
-# runs the Rust bindings' Embassy firmware of the same test
-# (tests/board-crash-embassy, design/rust-bindings.md), with read marks in
-# retained memory; it needs cargo and arm-none-eabi-gcc.
+# agent/ports/baremetal/examples/stm32l476. A last form, "rust", runs the Rust bindings'
+# Embassy firmware of the same test (tests/board-crash-embassy, design/rust-bindings.md),
+# with read marks in retained memory; it needs cargo and arm-none-eabi-gcc.
 #
 # The Zephyr forms need ZEPHYR_BASE (a Zephyr 4.3 workspace, see
 # scripts/zephyr-workspace.sh). All need ssh to the Pi without a password, and sudo on the
@@ -116,7 +115,7 @@ for form in "${forms[@]}"; do
   fi
   if [ "$form" = freertos ] || [ "$form" = threadx ] || [ "$form" = baremetal ]; then
     cmake -GNinja -S "agent/ports/$form/examples/stm32l476" -B "$out/build-$form" \
-      -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
+      -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/chip/examples/stm32l476/toolchain.cmake" \
       ${IOF_ARM_PREFIX:+-DIOF_ARM_PREFIX="$IOF_ARM_PREFIX"} >"$out/build-$form.log" 2>&1 &&
       cmake --build "$out/build-$form" >>"$out/build-$form.log" 2>&1 ||
       { cat "$out/build-$form.log"; fail "the $form application did not build"; }

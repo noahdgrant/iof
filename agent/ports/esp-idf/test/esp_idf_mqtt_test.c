@@ -1,5 +1,5 @@
 /* The ESP-IDF MQTT transport (iof/esp_idf_mqtt.h; IOF-324) on FreeRTOS's POSIX port,
- * with the real agent core and FreeRTOS transport and a fake esp-mqtt client. The fake
+ * with the real agent core and FreeRTOS task and a fake esp-mqtt client. The fake
  * records what the transport subscribes and publishes; the test plays the client's
  * events, the broker and the connector. The signature check accepts every set. The tests
  * run in order in one task: the transport starts once and runs until the process exits. */
@@ -13,7 +13,7 @@
 #include "check.h"
 #include "flag_set_support.h"
 #include "iof/esp_idf_mqtt.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 #include "iof/mqtt_link.h"
 
 #define FLAG_SET "fleet/iof/d/flag-set"
@@ -252,7 +252,7 @@ static bool flag_changed(void)
     return xSemaphoreTake(changed, 10 * configTICK_RATE_HZ) == pdTRUE;
 }
 
-/* The transport's task outranks the test, so it has checked a set once the delivery
+/* The FreeRTOS task outranks the test, so it has checked a set once the delivery
  * returns. */
 static void deliver_set(uint8_t number, bool listed)
 {
@@ -313,14 +313,14 @@ static void no_memory_for_the_topics_refuses_the_start(void)
     CHECK(iof_esp_idf_mqtt_check_in() == IOF_ERR_CONFIG);
 }
 
-/* A firmware that started the FreeRTOS transport itself: run in a process of its own,
+/* A firmware that started the FreeRTOS task itself: run in a process of its own,
  * since the transport starts once. */
-static void a_started_freertos_transport_refuses_the_start(void)
+static void a_started_freertos_task_refuses_the_start(void)
 {
     static const struct iof_freertos_link link = {NULL, send_of_its_own};
     struct iof_esp_idf_mqtt_config c = {&client, "fleet/iof", "d"};
 
-    CHECK(iof_freertos_transport_start(1, &link) == 0);
+    CHECK(iof_freertos_task_start(1, &link) == 0);
     CHECK(iof_esp_idf_mqtt_start(&c, 1) == IOF_ERR_CONFIG);
     CHECK(iof_esp_idf_mqtt_check_in() == IOF_ERR_CONFIG);
     CHECK(!connected(false));
@@ -718,7 +718,7 @@ static int accept_signature(void *ctx, const uint8_t *key, const struct iof_part
     return 0;
 }
 
-static bool own_transport_first;
+static bool own_task_first;
 
 static void test_task(void *arg)
 {
@@ -727,15 +727,15 @@ static void test_task(void *arg)
     static const uint8_t point[65] = {0x04};
     static const struct iof_key key = {1, point};
     struct iof_config config = {&platform, "d", "1.0.0", "r1", &key, 1};
-    struct iof_linux *port = iof_linux_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
+    struct iof_test_platform *port = iof_test_platform_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
 
     changed = xSemaphoreCreateBinary();
     CHECK(port != NULL);
-    platform = *iof_linux_platform(port);
+    platform = *iof_test_platform_interface(port);
     platform.verify_p256 = accept_signature;
     CHECK(iof_init(&config) == 0);
-    if (own_transport_first) {
-        a_started_freertos_transport_refuses_the_start();
+    if (own_task_first) {
+        a_started_freertos_task_refuses_the_start();
         exit(failures != 0);
     }
 
@@ -769,7 +769,7 @@ static void test_task(void *arg)
 
 int main(int argc, char **argv)
 {
-    own_transport_first = argc > 1 && strcmp(argv[1], "own-transport-first") == 0;
+    own_task_first = argc > 1 && strcmp(argv[1], "own-task-first") == 0;
     (void)xTaskCreate(test_task, "test", 8192, NULL, 3, NULL);
     vTaskStartScheduler();
     return 2; /* the scheduler returns only without memory for its idle task */

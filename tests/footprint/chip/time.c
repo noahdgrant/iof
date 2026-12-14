@@ -6,7 +6,7 @@
 #include <string.h>
 
 #include "vector.h"
-#include "verify.h"
+#include "p256m_verify.h"
 
 #define SYSTICK_CSR (*(volatile uint32_t *)0xe000e010u)
 #define SYSTICK_RVR (*(volatile uint32_t *)0xe000e014u)
@@ -65,7 +65,7 @@ int main(void)
     while (SYSTICK_CVR == 0) { /* until the first reload */
     }
     uint64_t from = cycles();
-    int rc = footprint_verify(sample_verify_p256, NULL);
+    int rc = footprint_verify(p256m_verify, NULL);
     uint64_t to = cycles();
 
     if (rc != 0) {

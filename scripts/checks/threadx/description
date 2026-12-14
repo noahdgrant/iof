@@ -1,0 +1,1 @@
+The ThreadX layer's tests on ThreadX's Linux port, its firmware for the STM32L476, the sample among it, and its footprint; needs cmake, OpenSSL 3, the Zephyr SDK's Arm compiler and QEMU, and the network

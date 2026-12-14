@@ -58,7 +58,7 @@ lines = [line for line in open(sys.argv[1]) if not line.startswith("#")]
 open(sys.argv[2], "wb").write(bytes.fromhex("".join("".join(lines).split())))' \
   protocol/vectors/keys/key-1-public.hex "$out/operator-key.bin"
 cmake -GNinja -S samples/freertos/serial -B "$out/build" \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/chip/examples/stm32l476/toolchain.cmake" \
   -DIOF_OPERATOR_KEY="$out/operator-key.bin" \
   ${IOF_ARM_PREFIX:+-DIOF_ARM_PREFIX="$IOF_ARM_PREFIX"} >"$out/build.log" 2>&1 &&
   cmake --build "$out/build" >>"$out/build.log" 2>&1 ||

@@ -1,0 +1,1 @@
+The bare metal layer's tests on Linux, its firmware for the STM32L476, the sample among it, and its footprint; needs cmake, OpenSSL 3, the Zephyr SDK's Arm compiler and QEMU, and the network

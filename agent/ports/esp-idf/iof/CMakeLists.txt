@@ -1,7 +1,7 @@
 # The agent core as the ESP-IDF component "iof", with the ESP-IDF platform layer, the
-# FreeRTOS transport (design/esp-idf.md) and, with CONFIG_IOF_MQTT or CONFIG_IOF_BLE, the
+# FreeRTOS task (design/esp-idf.md) and, with CONFIG_IOF_MQTT or CONFIG_IOF_BLE, the
 # MQTT and BLE transports (design/transports.md). ESP-IDF names a component after its folder.
-# The core, the chip layer and the transports are built from their own folders, unchanged: in
+# The core, the chip layer and the task are built from their own folders, unchanged: in
 # the package of the ESP Component Registry from the copy in its agent/ folder
 # (scripts/pack-esp-idf-component.sh), and in a checkout of the repository from agent/.
 set(iof_agent ${CMAKE_CURRENT_LIST_DIR}/agent)
@@ -12,7 +12,7 @@ include(${iof_agent}/core/sources.cmake)
 
 # These settings have no default, because the right value depends on the product.
 set(iof_settings IOF_RETAINED_SIZE IOF_STORE_RECORD_MAX IOF_RECEIVE_BUFFER_SIZE
-  IOF_SET_SLOT_SIZE IOF_SET_PIECE_SIZE IOF_TRANSPORT_TASK_STACK IOF_TRANSPORT_TICK_S
+  IOF_SET_SLOT_SIZE IOF_SET_PIECE_SIZE IOF_TASK_STACK IOF_TICK_S
   IOF_REPORT_SIZE)
 if(NOT CONFIG_IOF_CONTACT_LIMIT_NEVER)
   list(APPEND iof_settings IOF_CONTACT_LIMIT_S IOF_CONTACT_SAVE_S)
@@ -56,11 +56,11 @@ endif()
 idf_component_register(
   SRCS ${IOF_CORE_SOURCES} ${iof_mqtt_sources} ${iof_ble_sources}
     ${iof_agent}/ports/chip/src/chip.c
-    ${iof_agent}/ports/freertos/src/freertos_transport.c
+    ${iof_agent}/ports/freertos-common/src/freertos_task.c
     ${CMAKE_CURRENT_LIST_DIR}/src/esp_idf_port.c
     ${CMAKE_CURRENT_LIST_DIR}/src/verify.c
   INCLUDE_DIRS include shim ${iof_agent}/core/include ${iof_agent}/ports/chip/include
-    ${iof_agent}/ports/freertos/include
+    ${iof_agent}/ports/freertos-common/include
   PRIV_INCLUDE_DIRS src
   REQUIRES freertos
   PRIV_REQUIRES nvs_flash esp_timer esp_system mbedtls log)
@@ -84,8 +84,8 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     IOF_SET_PIECE_SIZE=${CONFIG_IOF_SET_PIECE_SIZE}
     IOF_RETAINED_SIZE=${CONFIG_IOF_RETAINED_SIZE}
     IOF_STORE_RECORD_MAX=${CONFIG_IOF_STORE_RECORD_MAX}
-    IOF_FREERTOS_TASK_STACK_WORDS=${CONFIG_IOF_TRANSPORT_TASK_STACK}
-    IOF_FREERTOS_TICK_S=${CONFIG_IOF_TRANSPORT_TICK_S}
+    IOF_FREERTOS_TASK_STACK_WORDS=${CONFIG_IOF_TASK_STACK}
+    IOF_FREERTOS_TICK_S=${CONFIG_IOF_TICK_S}
     IOF_FREERTOS_REPORT_SIZE=${CONFIG_IOF_REPORT_SIZE})
   if(CONFIG_IOF_BLE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE

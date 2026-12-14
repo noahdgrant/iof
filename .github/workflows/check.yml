@@ -3,7 +3,8 @@ name: Check
 # Runs the repository's checks, the same command as locally (scripts/check.sh), whose parts
 # scripts/check.sh --list describes. Each part names the job that runs it
 # (scripts/checks/<part>/job), and the jobs run at the same time, each named for what it
-# checks. Parts that build the same Rust workspace share a job, so that it builds once, and
+# checks. Each platform the agent runs on has jobs of its own, which run no other platform's
+# parts. Parts that build the same Rust workspace share a job, so that it builds once, and
 # each job that builds Rust starts from what a push to main built
 # (.github/actions/rust-cache/restore says how).
 #
@@ -122,14 +123,6 @@ jobs:
     with:
       parts: ${{ needs.changed.outputs.parts }}
 
-  linux-sample:
-    name: Linux sample
-    needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' linux-sample ')
-    uses: ./.github/workflows/check-linux-sample.yml
-    with:
-      parts: ${{ needs.changed.outputs.parts }}
-
   connectors:
     name: Connectors (Rust and Python)
     needs: changed
@@ -154,11 +147,43 @@ jobs:
     with:
       parts: ${{ needs.changed.outputs.parts }}
 
-  nuttx-sample:
-    name: NuttX sample
+  linux:
+    name: Linux
     needs: changed
-    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' nuttx-sample ')
-    uses: ./.github/workflows/check-nuttx-sample.yml
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' linux ')
+    uses: ./.github/workflows/check-linux.yml
+    with:
+      parts: ${{ needs.changed.outputs.parts }}
+
+  baremetal:
+    name: Bare metal
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' baremetal ')
+    uses: ./.github/workflows/check-baremetal.yml
+    with:
+      parts: ${{ needs.changed.outputs.parts }}
+
+  freertos:
+    name: FreeRTOS
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' freertos ')
+    uses: ./.github/workflows/check-freertos.yml
+    with:
+      parts: ${{ needs.changed.outputs.parts }}
+
+  threadx:
+    name: ThreadX
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' threadx ')
+    uses: ./.github/workflows/check-threadx.yml
+    with:
+      parts: ${{ needs.changed.outputs.parts }}
+
+  nuttx:
+    name: NuttX
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' nuttx ')
+    uses: ./.github/workflows/check-nuttx.yml
     with:
       parts: ${{ needs.changed.outputs.parts }}
 
@@ -167,6 +192,14 @@ jobs:
     needs: changed
     if: contains(format(' {0} ', needs.changed.outputs.jobs), ' zephyr ')
     uses: ./.github/workflows/check-zephyr.yml
+    with:
+      parts: ${{ needs.changed.outputs.parts }}
+
+  esp-idf-host:
+    name: ESP-IDF tests on Linux
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' esp-idf-host ')
+    uses: ./.github/workflows/check-esp-idf-host.yml
     with:
       parts: ${{ needs.changed.outputs.parts }}
 
@@ -234,7 +267,7 @@ jobs:
   # as an apt command can come in with any part's files.
   all-checks:
     name: All checks
-    needs: [changed, docs, agent-core, server, linux-sample, connectors, java-connectors, rust-agent, nuttx-sample, zephyr, esp-idf, esp-idf-sample, end-to-end, ui, postgres, earlier-connectors, image]
+    needs: [changed, docs, agent-core, server, connectors, java-connectors, rust-agent, linux, baremetal, freertos, threadx, nuttx, zephyr, esp-idf-host, esp-idf, esp-idf-sample, end-to-end, ui, postgres, earlier-connectors, image]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

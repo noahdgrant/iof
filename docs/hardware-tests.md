@@ -127,7 +127,7 @@ It builds `tests/board-crash-embassy` with `cargo` and `arm-none-eabi-gcc`, and 
 
 Give the script forms after the Pi to run only them: `retained` and `flash` are the two Zephyr forms above, `rust` is the Rust bindings' firmware above, `threadx` and `baremetal` run them on ThreadX and with no operating system (below), and `freertos` runs the same five cases on FreeRTOS (IOF-60), such as `scripts/test-board-crashes.sh pi@raspberrypi freertos`. It needs no Zephyr workspace, only `arm-none-eabi-gcc` on the `PATH`, or the prefix of another Arm compiler in `IOF_ARM_PREFIX`, such as `arm-zephyr-eabi-`. Without a form, the script runs `retained`, `flash`, `freertos`, `threadx` and `baremetal`.
 
-The FreeRTOS form builds [`agent/ports/freertos/examples/stm32l476`](../agent/ports/freertos/examples/stm32l476), the worked example of the chip struct (IOF-150, [platforms design](../design/platforms.md)), with the crash test application in its `crash_main.c`. The application speaks the same console lines as the Zephyr one, so the script's cases and what each must report are the same, with one difference: a fatal error ends in `iof_freertos_record_fatal`, which has the watchdog reset the device, so `fatal` always reports a watchdog reset.
+The FreeRTOS form builds [`agent/ports/freertos/examples/stm32l476`](../agent/ports/freertos/examples/stm32l476): the crash test application, `crash_main.c`, on the worked example of the chip struct (IOF-150, [platforms design](../design/platforms.md)), [`agent/ports/chip/examples/stm32l476`](../agent/ports/chip/examples/stm32l476). The application speaks the same console lines as the Zephyr one, so the script's cases and what each must report are the same, with one difference: a fatal error ends in `iof_freertos_record_fatal`, which has the watchdog reset the device, so `fatal` always reports a watchdog reset.
 
 The example is the file `src/chip_stm32l476.c`. It fills `struct iof_chip` with ST's HAL:
 
@@ -137,17 +137,17 @@ The example is the file `src/chip_stm32l476.c`. It fills `struct iof_chip` with 
 | `retained` | A `.noinit` RAM section that a watchdog or software reset keeps |
 | `reset_was_crash`, `reset_handled` | A watchdog reset is a crash, read from the reset flags in `RCC_CSR` at the start of `main`, which then clears them |
 | `watchdog_reset` | Ends the feed to the independent watchdog, which then resets the chip |
-| `verify_p256` | Refuses every signature. ST's HAL has no ECDSA, and this chip has no accelerator, so a developer adds a P-256 library here, as the [FreeRTOS sample](../samples/freertos/serial/src/verify_p256.c) does. The crash test application replaces it with one that accepts, for this test only |
+| `verify_p256` | Refuses every signature. ST's HAL has no ECDSA, and this chip has no accelerator, so a developer adds a P-256 library here, as the samples do with [`p256m_verify.c`](../agent/ports/chip/examples/p256m/src/p256m_verify.c). The crash test application replaces it with one that accepts, for this test only |
 
-The build downloads the FreeRTOS kernel, ST's HAL and device files and Arm's CMSIS core, each pinned by hash in the example's `kernel.cmake` and `vendor.cmake`. `scripts/check-zephyr.sh` builds the example, so a change that breaks it fails the checks without a board.
+The build downloads the FreeRTOS kernel, ST's HAL and device files and Arm's CMSIS core, each pinned by hash in `agent/ports/freertos-common/kernel.cmake` and the chip example's `vendor.cmake`. The `freertos` part of the checks builds the example, so a change that breaks it fails the checks without a board.
 
 ### The same tests on ThreadX
 
-`scripts/test-board-crashes.sh pi@raspberrypi threadx` runs the five cases on Eclipse ThreadX (IOF-147), with what the FreeRTOS form needs. It builds [`agent/ports/threadx/examples/stm32l476`](../agent/ports/threadx/examples/stm32l476): the FreeRTOS example's chip struct, unchanged, with the ThreadX layer and transport. What each case must report is what it is on FreeRTOS: a fatal error ends in `iof_threadx_record_fatal`, so `fatal` reports a watchdog reset. `scripts/check-zephyr.sh` builds this example too.
+`scripts/test-board-crashes.sh pi@raspberrypi threadx` runs the five cases on Eclipse ThreadX (IOF-147), with what the FreeRTOS form needs. It builds [`agent/ports/threadx/examples/stm32l476`](../agent/ports/threadx/examples/stm32l476): the same chip struct with the ThreadX layer and transport. What each case must report is what it is on FreeRTOS: a fatal error ends in `iof_threadx_record_fatal`, so `fatal` reports a watchdog reset. The `threadx` part of the checks builds this example.
 
 ### The same tests with no operating system
 
-`scripts/test-board-crashes.sh pi@raspberrypi baremetal` runs the five cases from a main loop (IOF-148), with what the FreeRTOS form needs. It builds [`agent/ports/baremetal/examples/stm32l476`](../agent/ports/baremetal/examples/stm32l476): the same chip struct with the bare metal layer ([guide](bare-metal.md)). What each case must report is what it is on FreeRTOS: a fatal error ends in `iof_baremetal_record_fatal`, so `fatal` reports a watchdog reset. `scripts/check-zephyr.sh` builds this example too.
+`scripts/test-board-crashes.sh pi@raspberrypi baremetal` runs the five cases from a main loop (IOF-148), with what the FreeRTOS form needs. It builds [`agent/ports/baremetal/examples/stm32l476`](../agent/ports/baremetal/examples/stm32l476): the same chip struct with the bare metal layer ([guide](bare-metal.md)). What each case must report is what it is on FreeRTOS: a fatal error ends in `iof_baremetal_record_fatal`, so `fatal` reports a watchdog reset. The `baremetal` part of the checks builds this example.
 
 ## Run the Embassy sample
 

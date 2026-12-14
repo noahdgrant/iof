@@ -47,7 +47,7 @@ ThreadX has no driver model, so you fill in a `struct iof_chip` ([`iof/chip.h`](
 - a test for whether the last reset was a crash, which must report a watchdog reset as one, and a way to clear it;
 - a way to make the watchdog reset the device.
 
-[The STM32L476 example](../agent/ports/freertos/examples/stm32l476/src/chip_stm32l476.c) is the same struct FreeRTOS firmware fills in. It leaves the signature check refusing everything; [the sample](../samples/threadx/serial/src/verify.c) checks it in software with Mbed TLS. Never use a check that accepts everything.
+[The STM32L476 example](../agent/ports/chip/examples/stm32l476/src/chip_stm32l476.c) is the same struct FreeRTOS firmware fills in. It leaves the signature check refusing everything; [the samples' check](../agent/ports/chip/examples/p256m/src/p256m_verify.c) is in software, with Mbed TLS. Never use a check that accepts everything.
 
 `iof_threadx_platform` from [`iof/threadx.h`](../agent/ports/threadx/include/iof/threadx.h) joins your chip with ThreadX's lock and clock into the platform that `iof_init` takes. Call it from a thread or `tx_application_define`, once, before `iof_init`. Call the agent from threads only: its lock is a mutex, which an interrupt or a timer cannot wait for.
 

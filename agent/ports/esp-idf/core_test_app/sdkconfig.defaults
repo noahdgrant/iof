@@ -7,11 +7,11 @@ CONFIG_IOF_SET_SLOT_SIZE=256
 CONFIG_IOF_SET_PIECE_SIZE=64
 CONFIG_IOF_RECEIVE_BUFFER_SIZE=512
 # The component's own settings, which these tests do not use: they run the core on the
-# Linux port's in-memory device.
+# test platform's in-memory device.
 CONFIG_IOF_RETAINED_SIZE=64
 CONFIG_IOF_STORE_RECORD_MAX=269
-CONFIG_IOF_TRANSPORT_TASK_STACK=4096
-CONFIG_IOF_TRANSPORT_TICK_S=1
+CONFIG_IOF_TASK_STACK=4096
+CONFIG_IOF_TICK_S=1
 CONFIG_IOF_REPORT_SIZE=256
 # The tests run on the main task, and some hold large buffers.
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768

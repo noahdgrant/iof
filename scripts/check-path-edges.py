@@ -21,7 +21,8 @@ The edges it reads from the code:
   add_subdirectory and a .cmake file it includes with include(), where neither is inside an
   if(), a loop, a function or a macro, nor after a return(), and the path is a literal one
   from the file's directory, CMAKE_CURRENT_LIST_DIR, CMAKE_CURRENT_SOURCE_DIR or a variable
-  the file sets to one of those;
+  the file sets to one of those; and that of each folder of agent/ports/ it names with
+  iof_builds_on (agent/CMakeLists.txt);
 - Rust: the directory of a source reads the file include_str!, include_bytes! or #[path]
   names;
 - a test of a Cargo package (a file under its tests/) reads the file a string of it names by
@@ -221,6 +222,11 @@ def cmake_edges(tree):
                 added = f'{target}/CMakeLists.txt'
                 if added in tree.file_set:
                     yield Edge(path, False, added, False, source, 'add_subdirectory')
+            elif command == 'iof_builds_on':
+                for folder in arguments:
+                    added = f'agent/ports/{folder}/CMakeLists.txt'
+                    if added in tree.file_set:
+                        yield Edge(path, False, added, False, source, command)
             elif command == 'include' and target and target.endswith('.cmake'):
                 if target in tree.file_set:
                     yield Edge(path, False, target, False, source, 'include')

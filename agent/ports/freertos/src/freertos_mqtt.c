@@ -1,6 +1,6 @@
 /* The MQTT transport on FreeRTOS (iof/freertos_mqtt.h): the shared rules of
- * iof/mqtt_link.h, with a mutex in static memory and the FreeRTOS transport's task to check
- * each flag set. */
+ * iof/mqtt_link.h, with a mutex in static memory and the FreeRTOS task to check each
+ * flag set. */
 #include "iof/freertos_mqtt.h"
 
 #include "semphr.h"
@@ -28,7 +28,7 @@ static int deliver(void *ctx, const uint8_t *message, size_t len)
     return iof_freertos_deliver(message, len);
 }
 
-/* The FreeRTOS transport's link: a report is delivered only by the broker's PUBACK, so
+/* The FreeRTOS task's link: a report is delivered only by the broker's PUBACK, so
  * iof_freertos_report_send delivers none. */
 static int send_nothing(void *ctx, const uint8_t *report, size_t len)
 {
@@ -66,7 +66,7 @@ int iof_freertos_mqtt_start(const struct iof_freertos_mqtt_config *config, UBase
         return IOF_ERR_CONFIG;
     if (guard == NULL)
         guard = xSemaphoreCreateMutexStatic(&guard_storage);
-    int rc = iof_freertos_transport_start(priority, &no_link);
+    int rc = iof_freertos_task_start(priority, &no_link);
     if (rc == 0)
         mqtt = next;
     return rc;

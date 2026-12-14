@@ -67,7 +67,7 @@ target_include_directories(posix_serial_test PRIVATE ${CMAKE_SOURCE_DIR}/core/sr
 target_compile_definitions(posix_serial_test PRIVATE IOF_SERIAL_REPORT_SIZE=256
   _POSIX_C_SOURCE=200809L)
 target_compile_options(posix_serial_test PRIVATE -Wno-unused-function)
-target_link_libraries(posix_serial_test PRIVATE iof_serial_frame iof_core iof_posix iof_linux
+target_link_libraries(posix_serial_test PRIVATE iof_serial_frame iof_core iof_posix iof_test_platform
   iof_test_support -Wl,--wrap=write)
 add_test(NAME posix_serial COMMAND posix_serial_test)
 set_tests_properties(posix_serial PROPERTIES TIMEOUT 60)
@@ -96,10 +96,3 @@ add_executable(posix_board_test board/board_test.c)
 target_include_directories(posix_board_test PRIVATE ${CMAKE_SOURCE_DIR}/core/src)
 target_compile_options(posix_board_test PRIVATE -Wno-unused-function)
 target_link_libraries(posix_board_test PRIVATE iof_core iof_posix iof_test_support)
-
-# The NuttX reset cause, against a stub of NuttX's boardctl header: the port builds it
-# from NuttX's own header on NuttX, where scripts/test-nuttx.sh uses it.
-add_executable(posix_nuttx_cause_test test/nuttx_cause_test.c src/nuttx.c)
-target_include_directories(posix_nuttx_cause_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/test/nuttx_stub)
-target_link_libraries(posix_nuttx_cause_test PRIVATE iof_posix iof_test_support)
-add_test(NAME posix_nuttx_cause COMMAND posix_nuttx_cause_test)

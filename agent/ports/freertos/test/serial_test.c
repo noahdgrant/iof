@@ -1,4 +1,4 @@
-/* The serial example's FreeRTOS transport (iof/freertos_serial.h), on FreeRTOS's
+/* The serial example's transport on FreeRTOS (iof/freertos_serial.h), on FreeRTOS's
  * POSIX port (IOF-60, IOF-146). The test is the other end of the link: it reads the
  * frames the link writes and hands back the connector's, as the serial port's interrupt
  * or a task that reads the port would. iof_core_contact is wrapped by the linker to count server contacts. The tests run
@@ -13,8 +13,9 @@
 
 #include "check.h"
 #include "flag_set_support.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 #include "iof/serial_frame.h"
+#include "iof/freertos.h"
 #include "iof/freertos_serial.h"
 
 /* The frame types of connectors/serial/README.md. */
@@ -289,10 +290,10 @@ static void test_task(void *arg)
     static const uint8_t point[65] = {0x04};
     static const struct iof_key key = {1, point};
     struct iof_config agent = {&platform, "d", "1.0.0", "r1", &key, 1};
-    struct iof_linux *port = iof_linux_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
+    struct iof_test_platform *port = iof_test_platform_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
 
     CHECK(port != NULL);
-    const struct iof_platform *p = iof_linux_platform(port);
+    const struct iof_platform *p = iof_test_platform_interface(port);
     chip = (struct iof_chip){
         .ctx = p->ctx,
         .store_read = p->store_read,

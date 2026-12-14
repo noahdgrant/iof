@@ -103,23 +103,24 @@ config IOF_CONFIRM_SAVE_S
 	int "Seconds between saves of the time a condition counts"
 	help
 	  Needed when any flag has a condition. Time since the last save is lost at
-	  a restart. Keep IOF_TRANSPORT_TICK_S shorter. There is no default.
+	  a restart. Keep IOF_TICK_S shorter. There is no default.
 
-config IOF_TRANSPORT_TASK_STACK
-	int "Stack of the transport's task, in StackType_t units"
+config IOF_TASK_STACK
+	int "Stack of the FreeRTOS task, in StackType_t units"
 	help
 	  On ESP-IDF a StackType_t is a byte. The firmware's callbacks run on this
 	  task. There is no default.
 
-config IOF_TRANSPORT_TICK_S
-	int "Seconds between the transport task's ticks"
+config IOF_TICK_S
+	int "Seconds between the task's calls of iof_core_tick"
 	help
 	  Shorter than IOF_CONTACT_SAVE_S. There is no default.
 
 config IOF_REPORT_SIZE
 	int "Bytes of RAM for a report"
 	help
-	  The largest report the transport sends. There is no default.
+	  The largest report iof_freertos_report_send sends. There is no
+	  default.
 
 config IOF_MQTT
 	bool "MQTT transport on the application's esp-mqtt client"

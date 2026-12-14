@@ -10,10 +10,8 @@ set -euo pipefail
 use_zephyr_workspace || true
 if [ -n "${ZEPHYR_BASE:-}" ]; then
   scripts/check-zephyr.sh
-  # The agent's costs, which the release workflow publishes (IOF-288, IOF-289): on Zephyr,
-  # and on the chip struct's layers with the SDK's Arm compiler.
+  # The agent's costs, which the release workflow publishes (IOF-288, IOF-289).
   scripts/test-footprint.sh zephyr
-  scripts/test-footprint.sh freertos threadx baremetal
 elif [ -n "${CI:-}" ]; then
   echo "$(zephyr_workspace_hint), so CI would not check the Zephyr package (see scripts/checks/zephyr/run)" >&2
   exit 1

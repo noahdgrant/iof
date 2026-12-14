@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # The FreeRTOS MQTT sample (samples/freertos/mqtt; IOF-325, IOF-334): it builds and runs on
 # FreeRTOS's POSIX port against Mosquitto, the MQTT connector and iof-server, with no board.
-# It needs mosquitto on PATH or Docker running; in CI, where the Connectors (Rust and
-# Python) job has Docker, neither fails.
+# It needs mosquitto on PATH or Docker running; in CI, where the FreeRTOS job has
+# Docker, neither fails.
 set -euo pipefail
 # shellcheck source=scripts/checks/lib.sh
 . "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"

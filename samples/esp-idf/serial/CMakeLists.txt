@@ -1,6 +1,6 @@
 # An ESP-IDF firmware for the ESP32 that checks in with IoF over a serial link and lights an
 # LED while a flag is on (README.md). It builds on the ESP-IDF component and the serial
-# example's FreeRTOS transport.
+# example's transport on FreeRTOS.
 #
 #   idf.py -C samples/esp-idf/serial -D IOF_OPERATOR_KEY="$PWD/operator-key.bin" build
 cmake_minimum_required(VERSION 3.16)

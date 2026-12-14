@@ -16,7 +16,7 @@ Ask for, beside the shared settings:
 
 **Transports:** [MQTT](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/freertos/include/iof/freertos_mqtt.h) is ready on the application's own MQTT client, whatever library it is. Call `iof_freertos_mqtt_start` after `iof_init`, subscribe to `iof_freertos_mqtt_flag_set_topic` and `iof_freertos_mqtt_refusal_topic` on every connection, pass what arrives to `iof_freertos_mqtt_receive`, call `iof_freertos_mqtt_published` on the PUBACK of the transport's latest publish and `iof_freertos_mqtt_gave_up` when the client gives it up, and call `iof_freertos_mqtt_check_in` when the product's policy says. Ask for the topic root and the sizes of the report and topic buffers; they and the device ID have no default. It has not been run on a board.
 
-The [serial link](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/freertos/include/iof/freertos_serial.h) is ready too. `iof_freertos_transport_start` takes any other link the firmware supplies. For BLE or LwM2M the link is code to write.
+The [serial link](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/freertos-common/include/iof/freertos_serial.h) is ready too. `iof_freertos_task_start` takes any other link the firmware supplies. For BLE or LwM2M the link is code to write.
 
 **Signatures:** the chip struct's `verify_p256` is the firmware's: a hardware accelerator, or a software library as the sample uses.
 

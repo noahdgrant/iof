@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# The ThreadX port's serial transport on ThreadX's Linux port (IOF-332), end to end with
+# iof-server and the serial example connector, with no hardware.
+set -euo pipefail
+scripts/test-threadx-serial.sh

@@ -9,13 +9,13 @@
 #include <string.h>
 
 #include "iof/core.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 
 #define WAKE_S 3600u
 #define TICK_S 300u
 #define WAKES 24u
 
-static struct iof_linux *port;
+static struct iof_test_platform *port;
 static const struct iof_platform *under;
 static struct iof_platform platform;
 static unsigned writes;
@@ -100,12 +100,12 @@ static unsigned day(bool change)
     writes = 0;
     for (unsigned wake = 0; wake < WAKES; wake++) {
         if (restarts) {
-            iof_linux_power_on(port);
+            iof_test_platform_power_on(port);
             start();
         } else {
             for (unsigned t = 0; t < WAKE_S; t += TICK_S) {
                 uptime += TICK_S;
-                iof_linux_set_uptime_s(port, uptime);
+                iof_test_platform_set_uptime_s(port, uptime);
                 iof_core_tick();
             }
         }
@@ -118,8 +118,8 @@ static unsigned day(bool change)
 
 static unsigned measure(bool change)
 {
-    port = iof_linux_new(269, 64);
-    under = iof_linux_platform(port);
+    port = iof_test_platform_new(269, 64);
+    under = iof_test_platform_interface(port);
     platform = *under;
     platform.store_write = count_write;
     platform.store_delete = count_delete;
@@ -128,7 +128,7 @@ static unsigned measure(bool change)
     start();
     (void)day(false);
     unsigned made = day(change);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
     return made;
 }
 

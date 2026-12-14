@@ -1,0 +1,13 @@
+# The guide, and the core and the POSIX layer, which it builds. The layer's own tests are the
+# core part's, as NuttX builds it too. The sample names this part in its own check-paths file,
+# for the flags the guide's program takes from it.
+# The Linux job restores a cache of Rust builds for the linux-sample part.
+^\.github/actions/rust-cache/
+^\.github/workflows/check-linux\.yml$
+^agent/(download|zcbor)\.cmake$
+^agent/core/
+^agent/ports/posix/(include/|sources\.cmake|src/)
+^docs/linux\.md$
+^protocol/
+^scripts/(footprint|test-footprint|test-linux-guide)\.sh$
+^tests/footprint/(common|linux|src)/

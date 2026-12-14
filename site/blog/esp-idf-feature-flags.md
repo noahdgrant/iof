@@ -48,8 +48,8 @@ CONFIG_IOF_SET_SLOT_SIZE=1024
 CONFIG_IOF_SET_PIECE_SIZE=256
 CONFIG_IOF_CONTACT_LIMIT_S=3600
 CONFIG_IOF_CONTACT_SAVE_S=600
-CONFIG_IOF_TRANSPORT_TASK_STACK=8192
-CONFIG_IOF_TRANSPORT_TICK_S=1
+CONFIG_IOF_TASK_STACK=8192
+CONFIG_IOF_TICK_S=1
 CONFIG_IOF_REPORT_SIZE=512
 ```
 
@@ -119,7 +119,7 @@ static void agent_start(void)
 
 You also define two callbacks. `iof_app_report_ready` says a report is waiting, and your firmware decides when to send it. `iof_app_flag_changed` says a live flag turned on or off.
 
-The agent does not open a connection. The component includes a [FreeRTOS transport](../../agent/ports/freertos/include/iof/freertos.h), and you supply the link under it. The sample uses the [serial example](../../agent/ports/freertos/README.md#serial-example-transport) over UART, and a [connector](../../connectors/serial/README.md) on the other end passes flag sets and reports between the device and IoF. For a link of your own, see the [custom protocol guide](../../docs/custom-protocol.md).
+The agent does not open a connection. The component includes a [FreeRTOS task](../../agent/ports/freertos-common/include/iof/freertos_task.h) that passes flag sets and reports between the agent and a link, and you supply the link. The sample uses the [serial example](../../agent/ports/freertos-common/README.md) over UART, and a [connector](../../connectors/serial/README.md) on the other end passes flag sets and reports between the device and IoF. For a link of your own, see the [custom protocol guide](../../docs/custom-protocol.md).
 
 ## Read it, then confirm it
 
@@ -186,7 +186,7 @@ To go further than all devices, `iof flag set` takes `--device` or `--group`. `i
 
 **On QEMU for the ESP32**, in the repository's checks:
 
-- The agent on the ESP-IDF layer: its store and signature check, and flag sets delivered through the FreeRTOS transport across several boots, with a panic, a task watchdog reset, `esp_restart` and a power cut. The power cut is QEMU stopped and started again on the same flash (`scripts/check-esp-idf.sh`; [design](../../design/esp-idf.md)).
+- The agent on the ESP-IDF layer: its store and signature check, and flag sets delivered through the FreeRTOS task across several boots, with a panic, a task watchdog reset, `esp_restart` and a power cut. The power cut is QEMU stopped and started again on the same flash (`scripts/check-esp-idf.sh`; [design](../../design/esp-idf.md)).
 - The agent core's tests, built against the component, with external RAM.
 - The sample, end to end with `iof-server` and the serial connector: the flag turns on and is confirmed, and turns off again (`scripts/test-esp-idf-sample.sh`; [sample](../../samples/esp-idf/serial/README.md)).
 

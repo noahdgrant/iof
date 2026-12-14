@@ -1,5 +1,5 @@
 /* The bare metal layer on Linux, with no operating system (design/platforms.md;
- * IOF-148). The chip is the Linux port's in-memory store with a signature check that
+ * IOF-148). The chip is the test platform's in-memory store with a signature check that
  * accepts every signature, so a test can send any set. It counts the signature checks
  * and the store writes, which docs/bare-metal.md states for each call. The tests run in
  * one main loop, in order, and the last one ends the process. */
@@ -9,7 +9,7 @@
 #include "check.h"
 #include "flag_set_support.h"
 #include "iof/baremetal.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 
 static unsigned changes, readies;
 static void (*on_report_ready)(void);
@@ -32,8 +32,8 @@ void iof_app_report_ready(void)
         on_report_ready();
 }
 
-static struct iof_linux *linux_port;
-static const struct iof_platform *linux_platform;
+static struct iof_test_platform *test_platform;
+static const struct iof_platform *test_interface;
 static struct iof_chip chip;
 static struct iof_platform platform;
 static unsigned verifies, writes, watchdog_calls;
@@ -49,13 +49,13 @@ static int accept_signature(void *ctx, const uint8_t *key, const struct iof_part
 static int counted_write(void *ctx, uint32_t id, const void *data, size_t len)
 {
     writes++;
-    return linux_platform->store_write(ctx, id, data, len);
+    return test_interface->store_write(ctx, id, data, len);
 }
 
 static int counted_delete(void *ctx, uint32_t id)
 {
     writes++;
-    return linux_platform->store_delete(ctx, id);
+    return test_interface->store_delete(ctx, id);
 }
 
 /* The last test's chip function: the fatal error call must reach it and not return, so
@@ -71,7 +71,7 @@ static void watchdog_reset(void *ctx)
 
 static void make_chip(void)
 {
-    const struct iof_platform *p = linux_platform;
+    const struct iof_platform *p = test_interface;
     chip = (struct iof_chip){
         .ctx = p->ctx,
         .store_read = p->store_read,
@@ -220,9 +220,9 @@ static void start_a_trial(void)
     uint8_t message[128];
     size_t len = make_set(message, 1);
 
-    iof_linux_free(linux_port);
-    linux_port = iof_linux_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
-    linux_platform = iof_linux_platform(linux_port);
+    iof_test_platform_free(test_platform);
+    test_platform = iof_test_platform_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
+    test_interface = iof_test_platform_interface(test_platform);
     make_chip();
     CHECK(iof_baremetal_platform(&chip, &platform) == 0);
     CHECK(iof_init(&config) == 0);
@@ -278,9 +278,9 @@ static void test_the_fatal_error_call_asks_the_watchdog(void)
 
 int main(void)
 {
-    linux_port = iof_linux_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
-    CHECK(linux_port != NULL);
-    linux_platform = iof_linux_platform(linux_port);
+    test_platform = iof_test_platform_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
+    CHECK(test_platform != NULL);
+    test_interface = iof_test_platform_interface(test_platform);
     make_chip();
 
     test_an_incomplete_chip_is_refused();

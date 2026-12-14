@@ -1,5 +1,5 @@
 /* The ThreadX layer and transport on ThreadX's Linux port (design/platforms.md;
- * IOF-147). The chip is the Linux port's in-memory store with a signature check that
+ * IOF-147). The chip is the test platform's in-memory store with a signature check that
  * accepts every signature, so a test can send any set. The tests run in one thread on
  * the scheduler, in order: the transport is started once and runs until the process
  * exits, and the last test ends it. */
@@ -10,7 +10,7 @@
 
 #include "check.h"
 #include "flag_set_support.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 #include "iof/threadx.h"
 
 #define TICKS(seconds) ((ULONG)(seconds) * TX_TIMER_TICKS_PER_SECOND)
@@ -61,7 +61,7 @@ static void let_the_transport_wait(void)
     CHECK(tx_thread_priority_change(&test_thread, mine, &ignored) == TX_SUCCESS);
 }
 
-static struct iof_linux *linux_port;
+static struct iof_test_platform *test_platform;
 static unsigned watchdog_calls;
 
 static int accept_signature(void *ctx, const uint8_t *key, const struct iof_part *parts,
@@ -89,7 +89,7 @@ static struct iof_platform platform;
 
 static void make_chip(void)
 {
-    const struct iof_platform *p = iof_linux_platform(linux_port);
+    const struct iof_platform *p = iof_test_platform_interface(test_platform);
     chip = (struct iof_chip){
         .ctx = p->ctx,
         .store_read = p->store_read,
@@ -318,8 +318,8 @@ static void test_main(ULONG arg)
     struct iof_config config = {&platform, "d", "1.0.0", "r1", &key, 1};
     UINT old;
 
-    linux_port = iof_linux_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
-    CHECK(linux_port != NULL);
+    test_platform = iof_test_platform_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
+    CHECK(test_platform != NULL);
     make_chip();
 
     test_an_incomplete_chip_is_refused();

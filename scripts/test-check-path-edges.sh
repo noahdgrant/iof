@@ -116,6 +116,17 @@ file cmake app/CMakeLists.txt $'if(X)\n  add_subdirectory(../lib)\nendif()\nfunc
 paths cmake app '^app/CMakeLists\.txt$'
 check "CMake under a condition" cmake 0 "the lists hold all 0 edges"
 
+# A folder of agent/ reads the CMakeLists.txt of each folder of agent/ports/ it builds on.
+repo builds-on
+file builds-on agent/ports/new/CMakeLists.txt 'iof_builds_on(chip shared ${more})'
+file builds-on agent/ports/chip/CMakeLists.txt 'project(chip)'
+file builds-on agent/ports/shared/CMakeLists.txt 'project(shared)'
+paths builds-on app '^agent/ports/(chip|new)/'
+check "iof_builds_on" builds-on 1 \
+  "agent/ports/shared/CMakeLists.txt: the app part reads agent/ports/new/CMakeLists.txt, which reads it (agent/ports/new/CMakeLists.txt:1: iof_builds_on)"
+paths builds-on app '^agent/ports/(chip|new|shared)/'
+check "iof_builds_on with its patterns" builds-on 0 "the lists hold all 2 edges"
+
 # A file whose name git would quote is checked as any other.
 repo odd
 file odd $'app/é\t"\nb/CMakeLists.txt' 'add_subdirectory(../../lib lib)'

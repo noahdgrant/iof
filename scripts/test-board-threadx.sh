@@ -16,7 +16,7 @@ pi=$1
 . scripts/board-sample-lib.sh
 
 cmake -GNinja -S samples/threadx/serial -B "$out/build" \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/chip/examples/stm32l476/toolchain.cmake" \
   ${IOF_ARM_PREFIX:+-DIOF_ARM_PREFIX="$IOF_ARM_PREFIX"} >"$out/build.log" 2>&1 &&
   cmake --build "$out/build" >>"$out/build.log" 2>&1 ||
   { cat "$out/build.log"; fail "the sample did not build"; }

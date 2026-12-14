@@ -1,7 +1,7 @@
 # The firmware scripts/footprint.sh measures for the operating systems with a chip struct,
 # on the STM32L476 (IOF-288): IOF_OS is baremetal, freertos or threadx. With IOF_AGENT off
 # it starts the chip and the kernel and does nothing, and with it on it also runs the agent
-# through that layer, with the example chip struct, its store and the samples' signature
+# through that layer, with the example chip struct, its store and the example signature
 # check. The difference is what the agent adds.
 #
 # IOF_TIME builds instead the program that times that signature check (IOF-289), for QEMU's
@@ -11,21 +11,21 @@ project(iof_footprint_chip C ASM)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
 set(iof_root ${CMAKE_CURRENT_LIST_DIR}/../../..)
-set(chip ${iof_root}/agent/ports/freertos/examples/stm32l476)
+set(chip ${iof_root}/agent/ports/chip/examples/stm32l476)
 set(IOF_OS baremetal CACHE STRING "baremetal, freertos or threadx")
 option(IOF_AGENT "Build the firmware with the agent" OFF)
 option(IOF_TIME "Build the signature timing program" OFF)
 set(IOF_SLOT "" CACHE STRING "The agent's slot size, in bytes")
 
 include(${iof_root}/agent/core/sources.cmake)
-include(${iof_root}/samples/baremetal/serial/mbedtls.cmake)
-target_compile_options(sample_verify PRIVATE -Os)
+include(${iof_root}/agent/ports/chip/examples/p256m/p256m.cmake)
+target_compile_options(p256m_verify PRIVATE -Os)
 
 if(IOF_TIME)
   add_executable(app time.c)
   target_include_directories(app PRIVATE ../common)
   target_compile_options(app PRIVATE -Wall -Wextra -Werror -Os)
-  target_link_libraries(app PRIVATE sample_verify -T${CMAKE_CURRENT_LIST_DIR}/an386.ld
+  target_link_libraries(app PRIVATE p256m_verify -T${CMAKE_CURRENT_LIST_DIR}/an386.ld
     -specs=nano.specs -specs=rdimon.specs -Wl,--gc-sections)
   set_target_properties(app PROPERTIES SUFFIX .elf)
   return()
@@ -36,12 +36,13 @@ set(sources main.c ${stm32_startup})
 set(includes ${chip}/src ${stm32_includes} ../src)
 set(kernel_sources)
 if(IOF_OS STREQUAL "freertos")
-  include(${iof_root}/agent/ports/freertos/kernel.cmake)
+  include(${iof_root}/agent/ports/freertos-common/kernel.cmake)
   FetchContent_MakeAvailable(freertos_kernel)
   set(kernel ${freertos_kernel_SOURCE_DIR})
   set(kernel_sources ${kernel}/tasks.c ${kernel}/queue.c ${kernel}/list.c
     ${kernel}/portable/GCC/ARM_CM4F/port.c)
   list(APPEND includes ${kernel}/include ${kernel}/portable/GCC/ARM_CM4F)
+  list(APPEND includes ${iof_root}/agent/ports/freertos/examples/stm32l476/src)
   set(layer ${iof_root}/agent/ports/freertos/src/freertos_port.c)
   set(layer_include ${iof_root}/agent/ports/freertos/include)
 elseif(IOF_OS STREQUAL "threadx")
@@ -80,5 +81,5 @@ if(IOF_AGENT)
   target_compile_definitions(app PRIVATE IOF_AGENT "IOF_FLAGS_HEADER=\"app_flags.h\""
     IOF_CONTACT_LIMIT_S=3600 IOF_CONTACT_SAVE_S=600 IOF_SET_SLOT_SIZE=${IOF_SLOT}
     IOF_SET_PIECE_SIZE=256 IOF_RECEIVE_BUFFER_SIZE=${IOF_SLOT} IOF_BAREMETAL_TICK_S=1)
-  target_link_libraries(app PRIVATE sample_verify zcbor)
+  target_link_libraries(app PRIVATE p256m_verify zcbor)
 endif()

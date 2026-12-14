@@ -2,7 +2,7 @@
 
 #include "check.h"
 #include "iof/iof.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 
 void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
 {
@@ -51,9 +51,9 @@ static void test_flags_read_off_until_a_set_is_applied(void)
 {
     static const uint8_t point[65] = {0x04};
     static const struct iof_key key = {1, point};
-    struct iof_linux *port = iof_linux_new(256, 64);
+    struct iof_test_platform *port = iof_test_platform_new(256, 64);
     struct iof_config config = {NULL, "d", "1.0.0", "r1", &key, 1};
-    config.platform = iof_linux_platform(port);
+    config.platform = iof_test_platform_interface(port);
 
     CHECK(iof_init(&config) == 0);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
@@ -64,7 +64,7 @@ static void test_flags_read_off_until_a_set_is_applied(void)
     iof_flag_fail(IOF_FLAG_NEW_MODEM);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 int main(void)

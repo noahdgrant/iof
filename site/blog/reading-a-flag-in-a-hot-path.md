@@ -126,7 +126,7 @@ Reads take no lock, but a write can still reach your hot path through the hardwa
 The long work happens when a flag set arrives. The agent checks its signature, and on the STM32L476 Discovery kit one check [measured 4.5 s](../../research/2026-12-04-signing-cost-spike.md) with Zephyr's default mbedTLS and 0.53 s with the p256-m driver. A start that holds a set checks its signature once too. Where the check runs decides what waits for it:
 
 - **Zephyr, with the LwM2M, MQTT or BLE transport:** on the [system work queue](../../docs/zephyr.md). By Zephyr's default that queue's thread is cooperative, so no other thread preempts the check once it has started, and raising your thread's priority does not by itself help. Interrupts still run. `CONFIG_SYSTEM_WORKQUEUE_PRIORITY` sets the queue's priority, for all the work on it. The repository does not test the agent with a preemptible one.
-- **FreeRTOS and ESP-IDF:** on the transport's task, at the priority you give [`iof_freertos_transport_start`](../../agent/ports/freertos/include/iof/freertos.h). Give a hot path a higher one.
+- **FreeRTOS and ESP-IDF:** on the FreeRTOS task, at the priority you give [`iof_freertos_task_start`](../../agent/ports/freertos-common/include/iof/freertos_task.h). Give a hot path a higher one.
 - **ThreadX:** on the transport's thread, at the priority you give [`iof_threadx_transport_start`](../../agent/ports/threadx/include/iof/threadx.h). Give a hot path a higher one.
 - **Bare metal:** inside [`iof_baremetal_poll`](../../docs/bare-metal.md#how-long-a-call-can-take), so a hot path in the main loop waits for it.
 - **Linux and NuttX, with the MQTT transport:** in the thread that calls [`iof_mqtt_receive`](../../agent/ports/posix/include/iof/mqtt.h).
@@ -159,7 +159,7 @@ How often to call it depends on your platform:
 
 - **Zephyr:** don't. The [package calls it](../../docs/zephyr.md) on the system work queue, every half `CONFIG_IOF_CONTACT_SAVE_S`.
 - **Bare metal:** call `iof_baremetal_poll` on every pass of the main loop. It ticks every `IOF_BAREMETAL_TICK_S` seconds, which [should be shorter](../../docs/bare-metal.md) than the save interval.
-- **FreeRTOS and ESP-IDF, with the transport started:** don't. Its task calls it every [`IOF_FREERTOS_TICK_S`](../../agent/ports/freertos/include/iof/freertos.h) seconds, which ESP-IDF sets as `CONFIG_IOF_TRANSPORT_TICK_S`. You choose the value.
+- **FreeRTOS and ESP-IDF, with the FreeRTOS task started:** don't. The task calls it every [`IOF_FREERTOS_TICK_S`](../../agent/ports/freertos-common/include/iof/freertos_task.h) seconds, which ESP-IDF sets as `CONFIG_IOF_TICK_S`. You choose the value.
 - **ThreadX, with the transport started:** don't. Its thread calls it every [`IOF_THREADX_TICK_S`](../../agent/ports/threadx/include/iof/threadx.h) seconds. You choose the value.
 - **Linux and NuttX:** your code must call it, with the MQTT transport too. Neither the POSIX platform layer nor that transport does. The POSIX [serial transport](../../agent/ports/posix/include/iof/posix_serial.h) calls it in its step, while its port works.
 - **Rust:** your code calls `iof_agent::tick`, as the [Embassy sample](../../samples/embassy/serial/src/main.rs) does.

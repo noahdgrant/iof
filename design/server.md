@@ -348,7 +348,7 @@ IoF stores device IDs, firmware and hardware versions, flag names and states, an
 
 - **Resolution tests** over every combination of the table, for each of IOF-9, IOF-10, IOF-11, IOF-78 and IOF-79.
 - **Protocol tests:** the shared vectors and schema check from the [protocol design](protocol.md).
-- **With the agent:** the server and the agent core's Linux port, joined by a test connector (IOF-46), through every row of the agent's state table.
+- **With the agent:** the server and the agent core on its test platform, joined by a test connector (IOF-46), through every row of the agent's state table.
 - **API tests** for every route and for a connector key refused everywhere else (IOF-120).
 - **Load:** 100 simulated devices checking in (IOF-53), reporting check-in time.
 - **Backups:** back up, restore and compare; run each migration from the previous release.

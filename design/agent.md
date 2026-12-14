@@ -69,10 +69,10 @@ flowchart TD
 | Part | Folder | May depend on |
 |---|---|---|
 | Agent core | `agent/core` | C99 and [zcbor](https://github.com/NordicSemiconductor/zcbor) |
-| Linux port, for tests | `agent/ports/linux` | Core, the standard library and OpenSSL 3 libcrypto, for real P-256 signature checks |
+| Test platform, in memory | `agent/test-support/platform` | Core, the standard library and OpenSSL 3 libcrypto, for real P-256 signature checks |
 | Zephyr package (IOF-48, IOF-127) | `agent/ports/zephyr` | Core and Zephyr |
 | Serial example framing (IOF-83, IOF-146) | `agent/core` | C99 alone |
-| Serial example transports (IOF-83, IOF-146) | `agent/ports/zephyr`, `agent/ports/freertos`, `agent/ports/baremetal` and `agent/ports/posix` | Core, the framing, and the package or layer of the port it is in |
+| Serial example transports (IOF-83, IOF-146) | `agent/ports/zephyr`, `agent/ports/freertos-common`, `agent/ports/threadx`, `agent/ports/baremetal` and `agent/ports/posix` | Core, the framing, and the package or layer of the port it is in |
 
 Dependencies point only towards the core. CI builds the core with no Zephyr on the machine, and fails on a Zephyr include, `CONFIG_` option or kernel call in `agent/core`.
 
@@ -240,7 +240,7 @@ The worked example of the [custom protocol guide](../docs/custom-protocol.md) ca
 |---|---|---|
 | The framing: encode a frame, and decode a stream of bytes into frames. C99 with no operating system, so every transport and sample on the link frames with it. It is not one of the core's sources (`agent/core/sources.cmake`), so a firmware builds it only beside a transport that uses it | [`iof/serial_frame.h`](../agent/core/include/iof/serial_frame.h) and `src/serial_frame.c` in `agent/core` | `agent/core/test/serial_frame_test.c`, on Linux |
 | The transport on a Zephyr UART, with a thread to receive and one to send | [`iof/serial.h`](../agent/ports/zephyr/include/iof/serial.h) and `src/serial.c` in the [Zephyr package](../agent/ports/zephyr/README.md) | The end-to-end test on `native_sim`, `tests/end-to-end/serial-device` |
-| The transport on FreeRTOS, on the FreeRTOS port's transport, with one task for the link | [`iof/freertos_serial.h`](../agent/ports/freertos/include/iof/freertos_serial.h) and `src/freertos_serial.c` in the [FreeRTOS port](../agent/ports/freertos/README.md) | `agent/ports/freertos/test/serial_test.c`, on FreeRTOS's POSIX port |
+| The transport on FreeRTOS, on the FreeRTOS task, with one task for the link | [`iof/freertos_serial.h`](../agent/ports/freertos-common/include/iof/freertos_serial.h) and `src/freertos_serial.c` in [`agent/ports/freertos-common`](../agent/ports/freertos-common/README.md) | `agent/ports/freertos/test/serial_test.c`, on FreeRTOS's POSIX port |
 | The transport on ThreadX, on the ThreadX port's transport, with one thread for the link | [`iof/threadx_serial.h`](../agent/ports/threadx/include/iof/threadx_serial.h) and `src/threadx_serial.c` in `agent/ports/threadx` | `agent/ports/threadx/test/serial_test.c`, on ThreadX's Linux port; the end-to-end test of `tests/end-to-end/threadx-serial-device` |
 | The transport for a firmware with no operating system, polled from its main loop | [`iof/baremetal_serial.h`](../agent/ports/baremetal/include/iof/baremetal_serial.h) and `src/baremetal_serial.c` in the [bare metal layer](../agent/ports/baremetal/README.md) | `agent/ports/baremetal/test/serial_test.c`, on Linux |
 | The transport on Linux and NuttX, over a file descriptor the firmware has opened, stepped from a thread of its choosing | [`iof/posix_serial.h`](../agent/ports/posix/include/iof/posix_serial.h) and `src/serial.c` in `agent/ports/posix` | `agent/ports/posix/test/serial_test.c`, on Linux; the end-to-end tests of the Linux sample and of `tests/end-to-end/nuttx-serial-device` on NuttX's simulator |
@@ -275,7 +275,7 @@ Each port's README, or the POSIX transport's header, says how its transport diff
 
 **Record every read mark in flash.** Works on every chip. It lost as the default to wear and a delay inside reads; it remains an option.
 
-**A Linux port that accepts or refuses every signature by a setting.** No library beyond the standard one. It lost because the shared signed vectors could then never be checked on Linux, and the bytes the core asks the platform to verify would be tested only against a fake. The core and the Zephyr package still have no OpenSSL.
+**A test platform that accepts or refuses every signature by a setting.** No library beyond the standard one. It lost because the shared signed vectors could then never be checked on Linux, and the bytes the core asks the platform to verify would be tested only against a fake. The core and the Zephyr package still have no OpenSSL.
 
 **Generate the C message code.** Less handwritten parsing. It lost because generated lists need a maximum length.
 
@@ -320,7 +320,7 @@ The agent stores the flag set, flag names and states. It receives the device ID 
 
 ## Validation
 
-- **Linux port:** every row of the protocol's state table, with a simulated power cut at each storage write and a crash at each step of startup and apply.
+- **Test platform:** every row of the protocol's state table, with a simulated power cut at each storage write and a crash at each step of startup and apply.
 - **Coupling check:** the CI build and scan under Architecture (IOF-127).
 - **Fuzzing** of the envelope and payload parsers.
 - **Zephyr `native_sim`:** the same tests through the Zephyr port.
@@ -334,7 +334,7 @@ A release is blocked by any partly applied set, any missed revert on the board, 
 
 ## Rollout and back-out
 
-1. Core and Linux port.
+1. Core and test platform.
 2. Zephyr platform layer.
 3. LwM2M transport.
 

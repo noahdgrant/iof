@@ -1,7 +1,7 @@
 /* The serial example's ThreadX transport (iof/threadx_serial.h), on ThreadX's Linux port
  * (IOF-146, IOF-147, IOF-332). The test's thread is the connector: it takes the frames the
  * link writes and answers them, as connectors/serial/README.md says. The chip is the
- * Linux port's in-memory store with a signature check that accepts every signature.
+ * test platform's in-memory store with a signature check that accepts every signature.
  * iof_core_contact is wrapped by the linker to count server contacts. The link is started
  * once and the tests run in order. */
 #include <stdbool.h>
@@ -13,7 +13,7 @@
 #include "check.h"
 #include "flag_set_support.h"
 #include "iof/core.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 #include "iof/serial_frame.h"
 #include "iof/threadx_serial.h"
 
@@ -368,12 +368,12 @@ static void test_main(ULONG arg)
     static const struct iof_key key = {1, point};
     static struct iof_platform platform;
     struct iof_config agent = {&platform, "d", "1.0.0", "r1", &key, 1};
-    struct iof_linux *port = iof_linux_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
+    struct iof_test_platform *port = iof_test_platform_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
     const struct iof_platform *p;
 
     (void)arg;
     CHECK(port != NULL);
-    p = iof_linux_platform(port);
+    p = iof_test_platform_interface(port);
     const struct iof_chip chip = {
         .ctx = p->ctx,
         .store_read = p->store_read,

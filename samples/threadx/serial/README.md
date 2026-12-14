@@ -8,10 +8,9 @@ The board reaches IoF through the [serial connector](../../../connectors/serial/
 |---|---|
 | `src/main.c` | The application: starts the agent and the link, runs the LED, confirms the flag, feeds the watchdog |
 | `flags/` | Its one flag, a file |
-| `src/verify.[ch]` | The signature check, with SHA-256 and p256-m from Mbed TLS |
 | `src/operator_key.inc` | The public key flag sets must be signed with |
 
-The rest is used from where it is: the [ThreadX port](../../../agent/ports/threadx) with its [serial transport](../../../agent/ports/threadx/include/iof/threadx_serial.h), the STM32L476's [chip struct](../../../agent/ports/freertos/examples/stm32l476) with its flag store and linker script, and the agent core.
+The rest is used from where it is: the [ThreadX port](../../../agent/ports/threadx) with its [serial transport](../../../agent/ports/threadx/include/iof/threadx_serial.h), the STM32L476's [chip struct](../../../agent/ports/chip/examples/stm32l476) with its flag store and linker script, a signature check in software, [`p256m_verify.c`](../../../agent/ports/chip/examples/p256m/src/p256m_verify.c), and the agent core.
 
 ## What you need
 
@@ -72,7 +71,7 @@ Build it. ThreadX, ST's HAL, CMSIS, Mbed TLS and zcbor are downloaded, each pinn
 
 ```sh
 cmake -GNinja -S samples/threadx/serial -B build-threadx \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake"
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/chip/examples/stm32l476/toolchain.cmake"
 cmake --build build-threadx
 ```
 

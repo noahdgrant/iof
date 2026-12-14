@@ -1,6 +1,6 @@
 /* The MQTT transport for ESP-IDF (design/transports.md, "MQTT on ESP-IDF"; IOF-324), on
  * the application's own esp-mqtt client, the shared MQTT rules (iof/mqtt_link.h) and the
- * FreeRTOS transport (iof/freertos.h), with the topics of the MQTT connector
+ * FreeRTOS task (iof/freertos_task.h), with the topics of the MQTT connector
  * (connectors/mqtt/README.md, "The topics"). It works on MQTT 3.1.1 or 5, whichever the
  * application connects with. It is built only when CONFIG_IOF_MQTT is set.
  *
@@ -9,8 +9,8 @@
  *   each start of the firmware subscribes once, even on a kept session.
  * - A message on the flag set topic is a flag set. It may arrive in several events, which
  *   are collected into a buffer of IOF_RECEIVE_BUFFER_SIZE bytes of the transport's own,
- *   and the FreeRTOS transport's task checks it, so the firmware's flag callbacks run
- *   there. Acceptance or refusal comes in the report. A set larger than the buffer, or
+ *   and the FreeRTOS task checks it, so the firmware's flag callbacks run there.
+ *   Acceptance or refusal comes in the report. A set larger than the buffer, or
  *   one that arrives while the last still waits for the task, is dropped: IoF offers it
  *   again at the next check-in.
  * - A check-in is a QoS 1 publish to the check-in topic of the pending report, or of
@@ -20,7 +20,7 @@
  *
  * The firmware calls iof_init, then iof_esp_idf_mqtt_start, then starts its client, and
  * passes every event of the client to iof_esp_idf_mqtt_event from its event handler. It
- * does not call iof_freertos_transport_start, which the start calls, and not
+ * does not call iof_freertos_task_start, which the start calls, and not
  * iof_freertos_report_send, which here reports IOF_ERR_SEND.
  *
  * The transport calls the core on the MQTT client's task, where some calls write flash,
@@ -32,7 +32,7 @@
 
 #include "mqtt_client.h"
 
-#include "iof/freertos.h"
+#include "iof/freertos_task.h"
 
 struct iof_esp_idf_mqtt_config {
     /* The application's client. */
@@ -45,7 +45,7 @@ struct iof_esp_idf_mqtt_config {
     const char *device_id;
 };
 
-/* Starts the transport, and the FreeRTOS transport's task at `priority`. The root and
+/* Starts the transport, and the FreeRTOS task at `priority`. The root and
  * device ID are copied. Call it once, before the client starts. Returns 0;
  * IOF_ERR_CONFIG for a missing client, a root or device ID that cannot be a topic, or a
  * transport already started, this one or the FreeRTOS one; and IOF_ERR_STORE when there

@@ -14,7 +14,7 @@
 #include "check.h"
 #include "flag_set_support.h"
 #include "iof/core.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 #include "iof/posix_serial.h"
 #include "iof/serial_frame.h"
 
@@ -25,7 +25,7 @@ enum { HELLO = 0x01, CHECKIN = 0x02, REPORT = 0x03, ACK = 0x81, SET = 0x82, REFU
 #define TIMEOUT_MS 500u
 
 static uint32_t now, signature_ms;
-static struct iof_linux *linux_port;
+static struct iof_test_platform *test_platform;
 static struct iof_platform platform;
 static int device_fd = -1, connector_fd = -1;
 
@@ -56,7 +56,7 @@ static int accept_signature(void *ctx, const uint8_t *key, const struct iof_part
 {
     (void)ctx, (void)key, (void)parts, (void)count, (void)signature;
     now += signature_ms;
-    iof_linux_set_uptime_s(linux_port, now / 1000);
+    iof_test_platform_set_uptime_s(test_platform, now / 1000);
     return 0;
 }
 
@@ -151,7 +151,7 @@ static struct iof_posix_serial_config link_config(void)
 static void pass(uint32_t ms)
 {
     now += ms;
-    iof_linux_set_uptime_s(linux_port, now / 1000);
+    iof_test_platform_set_uptime_s(test_platform, now / 1000);
     CHECK(iof_posix_serial_step(0) == 0);
 }
 
@@ -177,9 +177,9 @@ static void start(void)
     now = 0;
     signature_ms = 0;
     room = SIZE_MAX;
-    iof_linux_free(linux_port);
-    linux_port = iof_linux_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
-    platform = *iof_linux_platform(linux_port);
+    iof_test_platform_free(test_platform);
+    test_platform = iof_test_platform_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
+    platform = *iof_test_platform_interface(test_platform);
     platform.verify_p256 = accept_signature;
     CHECK(iof_init(&config) == 0);
     c = link_config();
@@ -416,7 +416,7 @@ static void test_a_closed_device_is_an_error_and_still_ticks(void)
     connector_fd = -1;
     for (int i = 0; i < 120; i++) {
         now += 1000;
-        iof_linux_set_uptime_s(linux_port, now / 1000);
+        iof_test_platform_set_uptime_s(test_platform, now / 1000);
         CHECK(iof_posix_serial_step(0) == -1);
     }
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
@@ -560,6 +560,6 @@ int main(void)
     test_a_device_that_takes_no_bytes_is_an_error();
     test_a_config_with_a_missing_field_is_refused();
     close_wire();
-    iof_linux_free(linux_port);
+    iof_test_platform_free(test_platform);
     return failures != 0;
 }

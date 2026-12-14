@@ -1,10 +1,19 @@
-# The firmware builds the core, with its serial framing, the POSIX layer and the board glue.
-^\.github/workflows/check-nuttx-sample\.yml$
+# The device (tests/end-to-end/nuttx-serial-device), what it is built from, and what it runs
+# against. The sample names this part in its own check-paths file, for the files the device
+# takes from it.
+# Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
+# the server, postgres, ui and image parts build and start the server with it.
+!^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/src/ui(\.rs$|/.*\.rs$)
+^\.github/actions/rust-cache/
+^\.github/workflows/check-nuttx\.yml$
+^agent/(download|zcbor)\.cmake$
 ^agent/core/
-^agent/download\.cmake$
-^agent/ports/(nuttx|posix)/
-^agent/zcbor\.cmake$
-^scripts/(build-nuttx-sample|nuttx-lib)\.sh$
-^scripts/(fetch-arm-toolchain\.sh|fetch-pinned\.py)$
-^scripts/(footprint|test-footprint)\.sh$
-^tests/footprint/(common|nuttx|src)/
+^agent/ports/nuttx/(include/|sources\.cmake|src/)
+^agent/ports/posix/(include/|sources\.cmake|src/)
+^connectors/(serial|tcp)/
+^protocol/
+^scripts/(nuttx-lib|test-nuttx-serial)\.sh$
+^scripts/end-to-end-lib\.sh$
+^server/
+^tests/end-to-end/nuttx-serial-device/

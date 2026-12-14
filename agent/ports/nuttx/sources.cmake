@@ -24,7 +24,8 @@ set(IOF_NUTTX_SERIAL_SOURCES ${IOF_POSIX_SERIAL_SOURCES})
 # The reset cause needs a board that answers boardctl's BOARDIOC_RESET_CAUSE, which the
 # simulator does not.
 if(CONFIG_BOARDCTL_RESET_CAUSE)
-  list(APPEND IOF_NUTTX_SOURCES ${IOF_AGENT_DIR}/ports/posix/src/nuttx.c)
+  list(APPEND IOF_NUTTX_SOURCES ${IOF_AGENT_DIR}/ports/nuttx/src/nuttx.c)
 endif()
 set(IOF_NUTTX_INCLUDES ${IOF_AGENT_DIR}/core/include ${IOF_AGENT_DIR}/core/src
-  ${IOF_AGENT_DIR}/ports/posix/include ${zcbor_SOURCE_DIR}/include)
+  ${IOF_AGENT_DIR}/ports/nuttx/include ${IOF_AGENT_DIR}/ports/posix/include
+  ${zcbor_SOURCE_DIR}/include)

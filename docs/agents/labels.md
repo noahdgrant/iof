@@ -4,7 +4,7 @@ What the repository's labels mean. Read by `ns-triage`.
 
 - **`area:`**: where a unit lives. A unit gets the area it changes most.
   - `area:protocol`: the messages, the schema, the test vectors and the connector interface.
-  - `area:agent`: the portable C agent core and its Linux test platform.
+  - `area:agent`: the portable C agent core and its test platform.
   - `area:zephyr`: the Zephyr package, including the LwM2M transport.
   - `area:server`: `iof-server`, the `iof` tool and the operator API.
   - `area:connector`: connectors, such as the one for Eclipse Leshan, and their tests.

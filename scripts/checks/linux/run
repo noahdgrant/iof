@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The agent on Linux (agent/ports/posix; IOF-151): the Linux guide's build steps, with the MQTT
+# and serial transports, make a program that links, and what the agent costs on this computer.
+set -euo pipefail
+scripts/test-linux-guide.sh
+scripts/test-footprint.sh linux

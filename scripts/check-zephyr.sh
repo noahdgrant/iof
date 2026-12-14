@@ -2,24 +2,26 @@
 # Builds the Zephyr package into its test applications on Zephyr's native_sim and runs
 # the tests there, and the fatal error test on the emulated Cortex-M board mps2/an385 and
 # on native_sim, then builds the end-to-end device for the board of the hardware tests on
-# LwM2M 1.0 and 1.1, its crash test application in both forms, the FreeRTOS example for
-# that chip, the bare metal, ThreadX and FreeRTOS samples for it, and the signature timing
-# application for that board with Zephyr's default
-# mbedTLS and with p256-m, the Zephyr gateway's radio on native_sim and the nRF52840 DK,
-# and the sample application, which takes IoF from its west.yml, on native_sim, and checks
-# that each setting IoF has no default for stops the build when it is missing or wrong.
-# Needs a
-# Zephyr 4.3 workspace, ZEPHYR_BASE's or else the one scripts/zephyr-workspace.sh makes when
-# given no folder, with its Python packages, and the Zephyr SDK: ZEPHYR_SDK_INSTALL_DIR's, or
-# else one installed where Zephyr looks for it (scripts/checks/lib.sh).
+# LwM2M 1.0 and 1.1, its crash test application in both forms, and the signature timing
+# application for that board with Zephyr's default mbedTLS and with p256-m, the Zephyr
+# gateway's radio on native_sim and the nRF52840 DK, and the sample application, which takes
+# IoF from its west.yml, on native_sim, and checks that each setting IoF has no default for
+# stops the build when it is missing or wrong. Needs a Zephyr 4.3 workspace, ZEPHYR_BASE's
+# or else the one scripts/zephyr-workspace.sh makes when given no folder, with its
+# Python packages, and the Zephyr SDK: ZEPHYR_SDK_INSTALL_DIR's, or else one installed where Zephyr looks for it (scripts/checks/lib.sh).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 # shellcheck source=scripts/checks/lib.sh
 . scripts/checks/lib.sh
 use_zephyr_workspace || true
 : "${ZEPHYR_BASE:?$(zephyr_workspace_hint)}"
-# The builds below that are not Zephyr's take the SDK's compiler from ZEPHYR_SDK_INSTALL_DIR.
-use_zephyr_sdk
+# The published footprint is measured with one compiler: the SDK the other platforms' parts
+# fetch (scripts/fetch-zephyr-sdk.sh) is the one this Zephyr names.
+sdk="$(scripts/fetch-zephyr-sdk.sh --version)"
+if [ "$(cat "$ZEPHYR_BASE/SDK_VERSION")" != "$sdk" ]; then
+  echo "$ZEPHYR_BASE names the Zephyr SDK $(cat "$ZEPHYR_BASE/SDK_VERSION"), and scripts/fetch-zephyr-sdk.sh fetches $sdk" >&2
+  exit 1
+fi
 app=agent/ports/zephyr/tests/platform
 # Twister renames an outdir that exists, so it gets one inside the temporary folder.
 out="$(mktemp -d)"
@@ -155,89 +157,6 @@ for form in retained flash; do
     cat "$dir.log"
     echo "FAIL build_board_crash_${board}_$form"
     failures=$((failures + 1))
-  fi
-done
-
-# The FreeRTOS, ThreadX and bare metal examples for the same chip
-# (agent/ports/<layer>/examples/stm32l476),
-# built with the Zephyr SDK's Arm compiler, and the board's flash left to the agent's
-# store: each image must fit the first bank. The kernels, ST's HAL and its device files are
-# downloaded.
-sdk="${ZEPHYR_SDK_INSTALL_DIR:?found no Zephyr SDK: install one where Zephyr looks for it, or set ZEPHYR_SDK_INSTALL_DIR to it}"
-for os in freertos threadx baremetal; do
-  dir="$out/$os-stm32l476"
-  if { cmake -GNinja -S "agent/ports/$os/examples/stm32l476" -B "$dir" \
-    -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
-    -DIOF_ARM_PREFIX="$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi-" &&
-    cmake --build "$dir"; } >"$dir.log" 2>&1; then
-    echo "PASS build_${os}_stm32l476"
-  else
-    cat "$dir.log"
-    echo "FAIL build_${os}_stm32l476"
-    failures=$((failures + 1))
-  fi
-done
-
-# The bare metal sample (samples/baremetal/serial), which checks in with IoF over the
-# serial link and lights an LED from a flag, with the same compiler.
-dir="$out/sample-baremetal-serial"
-if { cmake -GNinja -S samples/baremetal/serial -B "$dir" \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
-  -DIOF_ARM_PREFIX="$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi-" &&
-  cmake --build "$dir"; } >"$dir.log" 2>&1; then
-  echo "PASS build_sample_baremetal_serial"
-else
-  cat "$dir.log"
-  echo "FAIL build_sample_baremetal_serial"
-  failures=$((failures + 1))
-fi
-
-# The ThreadX sample (samples/threadx/serial), which takes flag sets from IoF over the
-# serial link (scripts/test-board-threadx.sh), for the same chip with the same compiler.
-dir="$out/threadx-sample"
-if { cmake -GNinja -S samples/threadx/serial -B "$dir" \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
-  -DIOF_ARM_PREFIX="$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi-" &&
-  cmake --build "$dir"; } >"$dir.log" 2>&1; then
-  echo "PASS build_threadx_sample_stm32l476"
-else
-  cat "$dir.log"
-  echo "FAIL build_threadx_sample_stm32l476"
-  failures=$((failures + 1))
-fi
-
-# The FreeRTOS sample (samples/freertos/serial) for the same chip, with the public half of
-# IoF's test key. It has no default key: a build without one, or with a file that is not an
-# uncompressed point, fails.
-toolchain="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake"
-python3 -I -c 'import sys
-lines = [line for line in open(sys.argv[1]) if not line.startswith("#")]
-open(sys.argv[2], "wb").write(bytes.fromhex("".join("".join(lines).split())))' \
-  protocol/vectors/keys/key-1-public.hex "$out/operator-key.bin"
-head -c 64 "$out/operator-key.bin" >"$out/short-key.bin"
-sample_cmake=(cmake -GNinja -S samples/freertos/serial -DCMAKE_TOOLCHAIN_FILE="$toolchain"
-  -DIOF_ARM_PREFIX="$sdk/arm-zephyr-eabi/bin/arm-zephyr-eabi-")
-dir="$out/sample-freertos-serial"
-if { "${sample_cmake[@]}" -B "$dir" -DIOF_OPERATOR_KEY="$out/operator-key.bin" &&
-  cmake --build "$dir"; } >"$dir.log" 2>&1; then
-  echo "PASS build_sample_freertos_serial"
-else
-  cat "$dir.log"
-  echo "FAIL build_sample_freertos_serial"
-  failures=$((failures + 1))
-fi
-for wrong in "no_key||Set IOF_OPERATOR_KEY" "short_key|$out/short-key.bin|is not an uncompressed P-256 point"; do
-  IFS='|' read -r name file message <<<"$wrong"
-  dir="$out/sample-freertos-$name"
-  if "${sample_cmake[@]}" -B "$dir" -DIOF_OPERATOR_KEY="$file" >"$dir.log" 2>&1; then
-    echo "FAIL build_sample_freertos_$name: built, but should fail"
-    failures=$((failures + 1))
-  elif ! tr -s ' \n' ' ' <"$dir.log" | grep -qF "$message"; then
-    cat "$dir.log"
-    echo "FAIL build_sample_freertos_$name: failed without the message"
-    failures=$((failures + 1))
-  else
-    echo "PASS build_sample_freertos_$name"
   fi
 done
 

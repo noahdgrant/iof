@@ -3,7 +3,7 @@
  * publishes; the test plays the broker and the connector. iof_core_contact is wrapped by
  * the linker to count server contacts. The tests run in order in one task: the transport is
  * started once and runs until the process exits. With the argument "taken", the FreeRTOS
- * transport is started first, by another link. */
+ * task is started first, by another link. */
 #include <stdlib.h>
 #include <string.h>
 
@@ -13,8 +13,9 @@
 
 #include "check.h"
 #include "flag_set_support.h"
+#include "iof/freertos.h"
 #include "iof/freertos_mqtt.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 
 static SemaphoreHandle_t changed;
 static TaskHandle_t changed_on, test_handle;
@@ -164,8 +165,8 @@ static void a_report_stays_in_flight_until_its_puback(void)
     CHECK(client.published == 1);
 }
 
-/* The transport's task checks each set (iof_freertos_deliver), so the callbacks run there. */
-static void a_flag_set_is_checked_on_the_transports_task(void)
+/* The FreeRTOS task checks each set (iof_freertos_deliver), so the callbacks run there. */
+static void a_flag_set_is_checked_on_the_freertos_task(void)
 {
     uint8_t message[128];
     size_t n = flag_set_10(message);
@@ -238,10 +239,10 @@ static void test_task(void *arg)
     static const uint8_t point[65] = {0x04};
     static const struct iof_key key = {1, point};
     struct iof_config agent = {&platform, "d", "1.0.0", "r1", &key, 1};
-    struct iof_linux *port = iof_linux_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
+    struct iof_test_platform *port = iof_test_platform_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
 
     CHECK(port != NULL);
-    const struct iof_platform *p = iof_linux_platform(port);
+    const struct iof_platform *p = iof_test_platform_interface(port);
     chip = (struct iof_chip){
         .ctx = p->ctx,
         .store_read = p->store_read,
@@ -264,7 +265,7 @@ static void test_task(void *arg)
     if (arg != NULL) {
         static const struct iof_freertos_link other = {NULL, send_nothing};
 
-        CHECK(iof_freertos_transport_start(1, &other) == 0);
+        CHECK(iof_freertos_task_start(1, &other) == 0);
         CHECK(iof_freertos_mqtt_start(&config, 1) == IOF_ERR_CONFIG);
         calls_before_the_start_do_nothing();
     } else {
@@ -274,7 +275,7 @@ static void test_task(void *arg)
         a_second_start_is_refused_and_changes_nothing();
         the_ports_report_send_delivers_nothing();
         a_report_stays_in_flight_until_its_puback();
-        a_flag_set_is_checked_on_the_transports_task();
+        a_flag_set_is_checked_on_the_freertos_task();
         a_flag_set_too_large_is_dropped();
         a_report_given_up_on_goes_again();
         a_check_in_with_nothing_to_report_is_empty();

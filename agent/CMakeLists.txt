@@ -34,19 +34,52 @@ target_compile_definitions(iof_test_support INTERFACE
 
 include(zcbor.cmake)
 
+# The folders of ports/ with tests that run on Linux: each platform's, and the layers several
+# platforms build on (chip, freertos-common and posix), which belong to none.
+set(IOF_EVERY_PORT
+# sorted:start
+  baremetal
+  chip
+  chip/examples
+  esp-idf/test
+  freertos
+  freertos-common
+  nuttx/test
+  posix
+  threadx
+# sorted:end
+)
+set(IOF_PORTS "" CACHE STRING
+  "The folders of ports/ to build, as a list, each with what it builds on; every one when empty")
+set(ports ${IOF_PORTS})
+# The fuzz build links only the core's parsers.
+if(NOT ports AND NOT IOF_FUZZ)
+  set(ports ${IOF_EVERY_PORT})
+endif()
+
+# iof_builds_on(<folder of ports/>...): the CMakeLists.txt that calls it links what those
+# folders define. They are added below, each once, however many ask for them.
+function(iof_builds_on)
+  set_property(GLOBAL APPEND PROPERTY iof_ports ${ARGN})
+endfunction()
+
 add_subdirectory(core)
 target_link_libraries(iof_core PUBLIC iof_test_support)
-# Every other directory the build adds. One a build has no use for returns at the top of its
-# own CMakeLists.txt.
-# sorted:start
-add_subdirectory(ports/baremetal)
-add_subdirectory(ports/chip)
-add_subdirectory(ports/esp-idf/test)
-add_subdirectory(ports/freertos)
-add_subdirectory(ports/linux)
-add_subdirectory(ports/posix)
-add_subdirectory(ports/threadx)
-# sorted:end
+# The core's tests run on the test platform, as most ports' do, so every build has it.
+add_subdirectory(test-support/platform)
+iof_builds_on(${ports})
+set(added)
+while(TRUE)
+  get_property(wanted GLOBAL PROPERTY iof_ports)
+  list(REMOVE_ITEM wanted ${added} "")
+  if(NOT wanted)
+    break()
+  endif()
+  list(GET wanted 0 port)
+  add_subdirectory(ports/${port})
+  list(APPEND added ${port})
+endwhile()
+
 # The libFuzzer targets are a test of the core, so they live outside agent/; only the
 # fuzz build adds them. Their binaries land in fuzz/ under the build directory.
 if(IOF_FUZZ)

@@ -1,5 +1,5 @@
-# One of the core's tests, unchanged, with what it needs from the host build: the Linux
-# port's in-memory device, the shared vectors as files and main under another name.
+# One of the core's tests, unchanged, with what it needs from the host build: the test
+# platform, in memory, the shared vectors as files and main under another name.
 set(agent ${CMAKE_CURRENT_LIST_DIR}/../../../..)
 set(core ${agent}/core)
 set(protocol ${agent}/../protocol)
@@ -73,10 +73,10 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
 endif()
 
 idf_component_register(
-  SRCS runner.c ${test_sources} ${agent}/ports/linux/src/linux_port.c
+  SRCS runner.c ${test_sources} ${agent}/test-support/platform/src/test_platform.c
   INCLUDE_DIRS ${agent}/test-support
   PRIV_INCLUDE_DIRS ${CMAKE_CURRENT_BINARY_DIR} ${core}/src ${core}/test
-    ${agent}/ports/linux/include ${agent}/ports/posix/include ${agent}/ports/esp-idf/iof/src
+    ${agent}/test-support/platform/include ${agent}/ports/posix/include ${agent}/ports/esp-idf/iof/src
   PRIV_REQUIRES iof esp_psram
   LDFRAGMENTS linker.lf)
 
