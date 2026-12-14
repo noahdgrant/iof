@@ -1,6 +1,5 @@
 /** What counts as stale. IoF sets no default, so the person says, in the URL (IOF-267). */
 import type { components } from "../api/schema";
-import { lifecycleOf, staleAges } from "../flags/lifecycle.ts";
 import { one, text } from "../lib/search.ts";
 
 export type StaleFlag = components["schemas"]["StaleFlags"]["flags"][number];
@@ -43,7 +42,9 @@ const number = (value: string | undefined) => (value === undefined ? undefined :
 
 /** The query of `GET /v1/stale-flags`. */
 export const staleQuery = ({ active, kept, dropped, least, most, version }: StaleSearch) => ({
-  ...staleAges({ active: number(active), kept: number(kept), dropped: number(dropped) }),
+  active_days: number(active),
+  kept_days: number(kept),
+  dropped_days: number(dropped),
   on_at_least: number(least),
   on_at_most: number(most),
   not_declared_from: version,
@@ -53,7 +54,7 @@ export const staleQuery = ({ active, kept, dropped, least, most, version }: Stal
 export const reasons = (flag: StaleFlag, search: StaleSearch): string[] =>
   flag.stale.map((met) => {
     if (met === "age") {
-      const state = lifecycleOf(flag.state);
+      const state = flag.state;
       return `${state === "active" ? "Active" : "Closed"} ${search[state]} days or more`;
     }
     if (met === "on_at_least") return `On at least ${search.least}%`;

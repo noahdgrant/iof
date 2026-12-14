@@ -10,10 +10,11 @@ use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use sqlx::{Any, Transaction};
 
-use super::lifecycle::{self, NewState};
+use super::lifecycle::{self, Lifecycle};
+use super::moves::{self, Effect, Fleet};
 use super::{
-    Answer, Api, Body, Error, Limits, NewRetry, SettingValue, may_delete, may_disable, may_enable,
-    may_limit, may_retry, may_set, reached_devices,
+    Answer, Api, Body, Error, Limits, NewRetry, SettingValue, may_disable, may_enable, may_limit,
+    may_retry, may_set, reached_devices,
 };
 use crate::keys::Caller;
 use crate::reports;
@@ -38,8 +39,21 @@ enum Previewed {
     Enable {},
     Limits(Limits),
     Retry(NewRetry),
-    State(NewState),
-    Delete {},
+    Close {
+        outcome: Closing,
+    },
+    Reopen {},
+    Delete {
+        #[serde(default)]
+        force: bool,
+    },
+}
+
+#[derive(Deserialize, Clone, Copy)]
+#[serde(rename_all = "snake_case")]
+enum Closing {
+    Kept,
+    Dropped,
 }
 
 /// The devices a change is about.
@@ -62,6 +76,12 @@ struct Preview {
     /// How many of them a percentage takes in.
     #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
     taken_in: Option<usize>,
+    /// What closing, reopening or deleting the flag does to them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    effect: Option<Effect>,
+    /// For a deletion, whether the name stays taken.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name_stays_taken: Option<bool>,
 }
 
 async fn preview(
@@ -87,6 +107,9 @@ async fn reached(
     change: &Previewed,
 ) -> Result<Preview, Error> {
     let mut share = None;
+    // For a change of the flag's state, the state it ends in, or `None` for a deletion.
+    let mut ends: Option<Option<Lifecycle>> = None;
+    let mut name_stays_taken = None;
     let reach = match change {
         Previewed::Set {
             value,
@@ -129,12 +152,25 @@ async fn reached(
             may_retry(transaction, caller, flag, device).await?;
             Reach::Reverted(device)
         }
-        Previewed::State(state) => {
-            lifecycle::may_move(transaction, caller, flag, state).await?;
+        Previewed::Close { .. } | Previewed::Reopen {} => {
+            let to = match change {
+                Previewed::Close {
+                    outcome: Closing::Kept,
+                } => Lifecycle::Kept,
+                Previewed::Close {
+                    outcome: Closing::Dropped,
+                } => Lifecycle::Dropped,
+                _ => Lifecycle::Active,
+            };
+            lifecycle::may_move(transaction, caller, flag, to).await?;
+            ends = Some(Some(to));
             Reach::AllDevices
         }
-        Previewed::Delete {} => {
-            may_delete(transaction, caller, flag).await?;
+        Previewed::Delete { force } => {
+            let declared = lifecycle::may_delete(transaction, caller, flag, *force).await?;
+            let was = lifecycle::was_declared(transaction, &caller.project, flag).await?;
+            name_stays_taken = Some(was || !declared.is_empty());
+            ends = Some(None);
             Reach::AllDevices
         }
     };
@@ -178,9 +214,24 @@ async fn reached(
             (reach, reverted, None)
         }
     };
+    let effect = match ends {
+        Some(to) if counts => {
+            let project = &caller.project;
+            let before = moves::stored(transaction, project, flag).await?;
+            let after = to.map(|to| moves::Flag {
+                state: to.as_str().to_owned(),
+                ..before.clone()
+            });
+            let fleet = Fleet::read(transaction, project, &[(flag, vec![&before])]).await?;
+            Some(fleet.moved(flag, Some(&before), after.as_ref()))
+        }
+        _ => None,
+    };
     Ok(Preview {
         reach,
         devices,
         taken_in,
+        effect,
+        name_stays_taken,
     })
 }

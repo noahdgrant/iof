@@ -10,9 +10,30 @@ pub enum Setting {
     Off,
 }
 
-/// The level whose setting decided a flag.
+/// How a closed flag was closed (IOF-263). See `design/lifecycle.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Outcome {
+    /// The behaviour stays in the firmware, so the flag is on.
+    Kept,
+    /// The behaviour leaves the firmware, so the flag is off.
+    Dropped,
+}
+
+/// How the stored lifecycle state `state` closes a flag, or `None` for `active`. A state
+/// this server does not know is read as dropped, since off is the safe state.
+pub fn closed(state: &str) -> Option<Outcome> {
+    match state {
+        "active" => None,
+        "kept" => Some(Outcome::Kept),
+        _ => Some(Outcome::Dropped),
+    }
+}
+
+/// What turned a flag on or off: the level whose setting did, or its closing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
+    /// The flag is closed as kept, which is on whatever its settings say.
+    Closed,
     Device,
     Group,
     AllDevices,
@@ -71,8 +92,8 @@ fn inside<T>(limits: &[T], value: Option<&str>, matches: impl Fn(&T, &str) -> bo
 pub struct Inputs {
     /// The device's firmware declares the flag.
     pub declared: bool,
-    /// The flag is retired, which nothing turns on again (IOF-265).
-    pub retired: bool,
+    /// How the flag was closed, or `None` for an active flag (IOF-265).
+    pub closed: Option<Outcome>,
     pub disabled: bool,
     /// The hardware revisions the flag is limited to. Empty is no hardware limit.
     pub hardware_limits: Vec<String>,
@@ -95,8 +116,8 @@ pub struct Inputs {
 pub enum Resolution {
     /// The firmware doesn't declare the flag: left out of the set (IOF-13, IOF-14).
     Unsupported,
-    /// Off and left out, as a deleted flag is: the flag is retired.
-    Retired,
+    /// Off and left out, as a deleted flag is: the flag is closed as dropped.
+    Dropped,
     /// Off, and listed in the set as disabled.
     Disabled,
     /// Off and left out: the device's hardware revision is outside the flag's limits.
@@ -107,7 +128,7 @@ pub enum Resolution {
     /// limits, so the device runs it off (IOF-78, IOF-79, IOF-81). The set still lists the
     /// flag on with its limits, so the device enforces them after a firmware change.
     OutsideFirmwareLimits(Level),
-    /// On, set by this level.
+    /// On, by this level.
     On(Level),
     /// Off, set by this level, or by nothing when `None`.
     Off(Option<Level>),
@@ -131,8 +152,8 @@ pub fn resolve(inputs: &Inputs) -> Resolution {
     if !inputs.declared {
         return Resolution::Unsupported;
     }
-    if inputs.retired {
-        return Resolution::Retired;
+    if inputs.closed == Some(Outcome::Dropped) {
+        return Resolution::Dropped;
     }
     if inputs.disabled {
         return Resolution::Disabled;
@@ -169,7 +190,11 @@ pub fn resolve(inputs: &Inputs) -> Resolution {
     }
 }
 
+/// On for a flag closed as kept, and else what its settings say.
 fn settings(inputs: &Inputs) -> Option<(Setting, Level)> {
+    if inputs.closed == Some(Outcome::Kept) {
+        return Some((Setting::On, Level::Closed));
+    }
     decided(
         inputs.device_setting,
         &inputs.group_settings,

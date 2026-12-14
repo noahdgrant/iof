@@ -264,6 +264,7 @@ SQLite tables, created by forward-only migrations:
 | `flags`, `flag_limits` | Names, descriptions, version and hardware limits |
 | `settings` | Flag, scope (all, group, device), scope ID, value |
 | `disabled_flags` | Disabled flags, who and when |
+| `deleted_flags` | The names of [deleted flags](lifecycle.md#deleting-for-mistakes-only) that a device had declared, which stay taken |
 | `groups`, `group_devices` | Group names and listed members |
 | `field_definitions`, `device_fields`, `flag_fields`, `group_matches` | Custom fields, their values, and the groups they define |
 | `group_members` (a view) | Who is in each group, listed or matched |

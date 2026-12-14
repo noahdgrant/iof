@@ -48,7 +48,7 @@ it("says what is set now where a schedule starts, and measures its first step ag
 it("starts no schedule for a flag that is closed or disabled", () => {
   const flag = { name: "new-ui", state: "active", disabled: null } as Parameters<typeof barred>[0];
   expect(barred(flag)).toBeUndefined();
-  expect(barred({ ...flag, state: "made_default" })).toContain("closed");
+  expect(barred({ ...flag, state: "kept" })).toContain("closed");
   expect(barred({ ...flag, disabled: {} as never })).toContain("disabled");
 });
 

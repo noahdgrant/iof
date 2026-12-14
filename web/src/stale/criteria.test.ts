@@ -17,14 +17,14 @@ it("says which criteria are not whole numbers, and measures no other way for the
   expect(wrong("least", "101")).toBe("“101” is not a whole number from 0 to 100.");
 });
 
-it("measures a flag the server has as deprecated as an active one", () => {
-  expect(staleQuery(staleSearch({ active: "90" }))).toMatchObject({ active_days: 90, deprecated_days: 90 });
+it("measures each state by the days given for it", () => {
+  expect(staleQuery(staleSearch({ active: "90", kept: "30", dropped: "0" }))).toMatchObject({ active_days: 90, kept_days: 30, dropped_days: 0 });
 });
 
 it("gives a reason for each criterion a flag meets", () => {
   const search = staleSearch({ active: "90", kept: "30", least: "100", version: "2.0.0" });
   expect(reasons(flag({ stale: ["age", "on_at_least"] }), search)).toEqual(["Active 90 days or more", "On at least 100%"]);
-  expect(reasons(flag({ state: "made_default", stale: ["age", "not_declared_from"] }), search)).toEqual([
+  expect(reasons(flag({ state: "kept", stale: ["age", "not_declared_from"] }), search)).toEqual([
     "Closed 30 days or more",
     "Not in 2.0.0 or later",
   ]);

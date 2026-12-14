@@ -10,23 +10,26 @@ def sign_in(app, **options):
 
 def test_flags_are_measured_against_what_the_person_calls_stale(app, seeded):
     seeded.api("POST", "/v1/flags", {"name": "old-radio"})
-    seeded.api("PUT", "/v1/flags/old-radio/state", {"state": "made_default"})
+    seeded.api("POST", "/v1/flags", {"name": "gone-radio"})
+    seeded.api("PUT", "/v1/flags/gone-radio/state", {"state": "dropped"})
+    seeded.api("PUT", "/v1/flags/old-radio/state", {"state": "kept"})
     sign_in(app)
     page, status = app.page, app.page.get_by_role("main").get_by_role("status")
 
     # With nothing typed no flag is stale: IoF has no default.
-    expect(app.names()).to_have_text(["fast-boot", "new-ui", "old-radio"])
-    expect(status).to_have_text("3 flags")
+    expect(app.names()).to_have_text(["fast-boot", "gone-radio", "new-ui", "old-radio"])
+    expect(status).to_have_text("4 flags")
     expect(app.row("new-ui")).to_contain_text("100% 2 of 2")
     expect(app.row("new-ui")).to_contain_text("1.4.0 (2)")
     expect(app.row("fast-boot")).to_contain_text("0% 0 of 1")
     expect(app.row("old-radio")).to_contain_text("Closed: kept")
+    expect(app.row("gone-radio")).to_contain_text("Closed: dropped")
     app.check("nothing-asked")
 
     page.get_by_label("Closed as kept for").fill("0")
     expect(app.names()).to_have_text(["old-radio"])
     expect(app.row("old-radio")).to_contain_text("Closed 0 days or more")
-    expect(status).to_have_text("1 of 3 flags are stale")
+    expect(status).to_have_text("1 of 4 flags are stale")
 
     page.get_by_label("At least").fill("100")
     expect(app.names()).to_have_text(["new-ui", "old-radio"])
@@ -37,7 +40,7 @@ def test_flags_are_measured_against_what_the_person_calls_stale(app, seeded):
 
     app.button("Show all flags").click()
     page.get_by_label("At most").fill("")
-    expect(app.names()).to_have_text(["fast-boot", "new-ui", "old-radio"])
+    expect(app.names()).to_have_text(["fast-boot", "gone-radio", "new-ui", "old-radio"])
     app.button("Show stale flags").click()
     expect(app.names()).to_have_text(["new-ui", "old-radio"])
 
@@ -50,15 +53,17 @@ def test_flags_are_measured_against_what_the_person_calls_stale(app, seeded):
     for box in ["At least", "Closed as kept for"]:
         page.get_by_label(box).fill("")
     page.get_by_label("Not in version").fill("1.5.0")
-    expect(status).to_have_text("3 of 3 flags are stale")
+    expect(status).to_have_text("4 of 4 flags are stale")
     expect(app.row("new-ui")).to_contain_text("Not in 1.5.0 or later")
     page.get_by_label("Not in version").fill("1.4.0")
-    expect(app.names()).to_have_text(["old-radio"])
+    expect(app.names()).to_have_text(["gone-radio", "old-radio"])
     page.get_by_label("Not in version").fill("")
     page.get_by_label("Active for").fill("9000")
     expect(page.get_by_role("main")).to_contain_text("No flag is stale by this.")
     page.get_by_label("Closed as dropped for").fill("0")
     expect(page).to_have_url(f"{app.server.url}/stale?active=9000&dropped=0")
+    expect(app.names()).to_have_text(["gone-radio"])
+    expect(app.row("gone-radio")).to_contain_text("Closed 0 days or more")
 
 
 def test_a_criterion_the_server_refuses_says_why(app, seeded):

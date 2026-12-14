@@ -17,7 +17,7 @@ fn closed_port() -> u16 {
 fn a_refused_connection_is_retried_and_each_retry_is_said_on_stderr() {
     // The binary waits its own first wait, then twice that, before its two retries.
     let output = Command::new(env!("CARGO_BIN_EXE_iof"))
-        .args(["flag", "remove", "f", "--yes"])
+        .args(["flag", "delete", "f", "--yes"])
         .env_clear()
         .env("IOF_SERVER", format!("http://127.0.0.1:{}", closed_port()))
         .env("IOF_KEY", "key")

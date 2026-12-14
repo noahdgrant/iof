@@ -63,7 +63,7 @@ Three fixed roles can't express "this developer rolls out their own flags and no
 | `flags.limits` | set a flag's firmware-version and hardware-revision limits |
 | `flags.set` | set a flag for a group or a device |
 | `flags.set-all` | set a flag for every device |
-| `flags.disable` | disable and enable a flag |
+| `flags.disable` | disable and enable a flag; enabling one [closed as kept](lifecycle.md#a-closed-flag) also needs `flags.set-all` |
 | `flags.retry` | retry a reverted flag |
 | `flags.owners` | add and remove a flag's owners |
 | `groups.manage` | create a group, set its devices or its match, and set a device's custom field values, which decide the groups defined by fields that hold it |
@@ -161,14 +161,14 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `GET /v1/change-log` | `change-log.read` | Refused: entries name devices and groups it can't see | — |
 | `POST /v1/flags` | `flags.create` | Allowed: a new flag is off everywhere | Allowed |
 | `DELETE /v1/flags/{name}` | `flags.delete` | Refused (IOF-94) | Owned flags |
-| `PUT /v1/flags/{name}/state` | `flags.close` | Refused (IOF-264) | Owned flags |
+| `PUT /v1/flags/{name}/state` | `flags.close`; also `flags.set-all` to close as kept or reopen | Refused (IOF-264) | Owned flags |
 | `GET /v1/stale-flags` | `devices.read` | Counts only the devices it reaches | — |
 | `PUT /v1/flags/{name}/fields` | `flags.create` | Refused: values are seen with the flag everywhere | Owned flags |
 | `PUT /v1/flags/{name}/limits` | `flags.limits` | Refused (IOF-76, IOF-77) | Owned flags |
 | `PUT /v1/flags/{name}/settings/all` | `flags.set-all` | Refused (IOF-5) | Owned flags |
 | `PUT /v1/flags/{name}/settings/groups/{group}` | `flags.set` | Only its groups | Owned flags |
 | `PUT /v1/flags/{name}/settings/devices/{device}` | `flags.set` | Only a device it reaches | Owned flags |
-| `PUT`, `DELETE /v1/flags/{name}/disable` | `flags.disable` | Refused (IOF-34, IOF-70) | Owned flags |
+| `PUT`, `DELETE /v1/flags/{name}/disable` | `flags.disable`; also `flags.set-all` to enable one closed as kept | Refused (IOF-34, IOF-70) | Owned flags |
 | `POST /v1/flags/{name}/preview` | what the previewed change needs | As the change | As the change |
 | `POST /v1/flags/{name}/retries` | `flags.retry` | A device it reaches; with none named, only the devices it reaches (IOF-117) | Owned flags |
 | `PUT`, `DELETE /v1/flags/{name}/owners/{kind}/{id}` | `flags.owners` | Refused: ownership reaches every device | Owned flags |

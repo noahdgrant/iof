@@ -15,6 +15,7 @@ use super::{Location, is_iof_database, migrate_sqlite, open, postgres, reason, v
 const TABLES: &[&str] = &[
     "projects",
     "flags",
+    "deleted_flags",
     "flag_limits",
     "settings",
     "disabled_flags",

@@ -60,7 +60,8 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | Replace a flag's limits | The new limits admit a firmware version or hardware revision the old ones did not | `flag.limits_set` |
 | Enable a flag | Always | `flag.enabled` |
 | Retry a flag | Always | `flag.retried` |
-| Set `off` or `0%`, lower a percentage, disable, delete a flag | Never (IOF-224) | |
+| [Close a flag as kept](lifecycle.md), or reopen one closed as dropped | Always | `flag.state_set` |
+| Set `off` or `0%`, lower a percentage, disable or delete a flag, close it as dropped, reopen one closed as kept | Never (IOF-224) | |
 | Create a flag, which is off everywhere | Never | |
 | Keys, people, roles, teams, owners, groups and their devices, projects, webhooks, decision hooks | Never (IOF-221) | |
 
@@ -112,7 +113,7 @@ A [plugin](plugins.md) granted as a decision hook is asked beside the registered
 
 ### While the hooks decide
 
-The request reads what it needs, ends its transaction, asks, and starts another. In the new one it loads the caller again and repeats the route's checks, so a key revoked, a session ended, or a permission, group, device or ownership lost while the hooks decided refuses the change (IOF-73, IOF-161). If the flag was set, limited, disabled, enabled, retried, deleted or created again in between, or the device the change is for was removed, the change is refused with 409 and the caller tries again. So an approved `on` never lands after, and undoes, an `off` made while it waited. A device removal is also refused with 409 when a setting made meanwhile would turn on a flag no hook was asked about. A hook registered, changed or removed meanwhile counts from the next change.
+The request reads what it needs, ends its transaction, asks, and starts another. In the new one it loads the caller again and repeats the route's checks, so a key revoked, a session ended, or a permission, group, device or ownership lost while the hooks decided refuses the change (IOF-73, IOF-161). If the flag was set, limited, disabled, enabled, retried, closed, reopened, deleted or created again in between, or the device the change is for was removed, the change is refused with 409 and the caller tries again. So an approved `on` never lands after, and undoes, an `off` made while it waited. A device removal is also refused with 409 when a setting made meanwhile would turn on a flag no hook was asked about. A hook registered, changed or removed meanwhile counts from the next change.
 
 ### State
 

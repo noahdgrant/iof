@@ -8,10 +8,10 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md): IOF-94, IOF-263 to IOF-268, and IOF-295 for these |
-| Code | [`api/lifecycle.rs`](../server/iof-server/src/api/lifecycle.rs), [`0016_flag_lifecycle.sql`](../server/iof-server/migrations/0016_flag_lifecycle.sql), [`check.rs`](../server/iof-cli/src/check.rs) |
+| Code | [`api/lifecycle.rs`](../server/iof-server/src/api/lifecycle.rs), [`api/moves.rs`](../server/iof-server/src/api/moves.rs), [`0024_close_with_an_outcome.sql`](../server/iof-server/migrations/0024_close_with_an_outcome.sql), [`check.rs`](../server/iof-cli/src/check.rs) |
 | Related | [Server design](server.md); [roles design](roles.md); [webhooks design](webhooks.md); [rollout schedules design](rollout-schedules.md); [web UI design](ui.md) |
 
-Its decisions are in the [lifecycle records](lifecycle/decisions/2026-12-13-close-flags-with-an-outcome.md).
+Its decisions are in the [lifecycle records](lifecycle/decisions/2026-12-13-close-flags-with-an-outcome.md), among them [where a deleted name is kept and what a disabled flag does when it is closed](lifecycle/decisions/2026-12-14-deleted-names-and-disabled-flags.md).
 
 ## Summary
 
@@ -67,16 +67,16 @@ flowchart TD
 
 ### States
 
-The `flags` table holds `state` and `state_since`. `PUT /v1/flags/{name}/state` with `{"state": "active" | "kept" | "dropped"}` moves a flag. It needs `flags.close`, and `flags.set-all` as well to close as kept or to reopen, neither limited to groups, and ownership for a caller limited to its own flags. A move to the state the flag is in does nothing. Kept and dropped are not moved between directly: the flag is reopened first. Each move is logged as `set_state` with `flag`, `state`, `from` and the number of devices declaring the flag, and told to webhooks and plugins as `flag.state_set`.
+The `flags` table holds `state` and `state_since`. `PUT /v1/flags/{name}/state` with `{"state": "active" | "kept" | "dropped"}` moves a flag. It needs `flags.close`, and `flags.set-all` as well to close as kept or to reopen, neither limited to groups, and ownership for a caller limited to its own flags. A move to the state the flag is in needs the same and does nothing. Kept and dropped are not moved between directly: the flag is reopened first. Each move is logged as `set_state` with `flag`, `state`, `from` and the number of devices declaring the flag, and told to webhooks and plugins as `flag.state_set`.
 
 Closing as kept and reopening a dropped flag can turn a flag on, so they are sent to [decision hooks](decision-hooks.md). Closing as dropped and reopening a kept flag only move devices toward off, so they are not (IOF-224).
 
 ### A closed flag
 
 - Its settings stay, unused, so reopening returns the flag to them.
-- It refuses with 409 a change of setting and a freeze, and closing ends a freeze. One closed as dropped also refuses to be disabled and a retry.
+- It refuses with 409 a change of setting and a freeze, and closing ends a freeze. One closed as dropped also refuses to be disabled or enabled and a retry. One that was disabled when it was closed stays so, and is still disabled once reopened.
 - Its limits, owners and custom fields can still change. A change of limits goes to decision hooks as it does for an active flag.
-- One closed as kept can be disabled, enabled and retried. Enabling it keeps its settings, whatever `restore_on_enable` says, and the flag is then on again, since it is closed. They turn nothing on that closing does not, and a later reopening returns to them.
+- One closed as kept can be disabled, enabled and retried. Closing a disabled flag as kept turns nothing on: it stays off until it is enabled, and the confirmation says so. Enabling it keeps its settings, whatever `restore_on_enable` says, and the flag is then on for every device that declares it, since it is closed. So that enabling needs `flags.set-all` beside `flags.disable`, says so before it is confirmed, and is put to decision hooks. A later reopening returns to them.
 - One closed as dropped is left out of every flag set, so a device turns it off at its next check-in.
 - Its name and its identifier in a flag set are not given to another flag.
 
@@ -84,7 +84,7 @@ The rollout schedules plugin stops a closed flag's schedule when it hears `flag.
 
 ### Warnings before a move
 
-Closing is never refused for what devices have not proven. What a move does is read first, from `POST /v1/flags/{name}/preview` with `{"change": "close", "outcome": "kept" | "dropped"}` or `{"change": "reopen"}`, which changes nothing and answers:
+Closing is never refused for what devices have not proven. What a move does is read first, from `POST /v1/flags/{name}/preview` with `{"change": "close", "outcome": "kept" | "dropped"}` or `{"change": "reopen"}`, which changes nothing and answers these as `effect`:
 
 | Count | Why it matters |
 |---|---|
@@ -93,7 +93,7 @@ Closing is never refused for what devices have not proven. What a move does is r
 | Devices on trial, and on and not yet reporting | The behaviour is not proven on them |
 | Devices declaring it, by firmware version | They still ask for it |
 
-The web UI shows these in the confirmation, and for a closing as kept says that firmware without the flag runs the behaviour with no automatic revert.
+The web UI shows each of these in the confirmation of every move, says what it means for that move, and leaves out a count of no devices. For a closing as kept it also says that firmware without the flag runs the behaviour with no automatic revert.
 
 Reopening a kept flag can turn it off on most of the fleet: every device its settings do not take in. No decision hook is asked, since off is the safe state, so the confirmation leads with how many devices turn off and shows the settings the flag returns to. `iof flag reopen` prints the same. A device on older firmware that gets the flag only because it was closed puts it on trial as usual, and can revert it.
 
@@ -101,9 +101,9 @@ Reopening a kept flag can turn it off on most of the fleet: every device its set
 
 Closing is how a flag is finished with. Deleting is for one made by mistake, and everything about it says so: the web UI keeps it at the foot of the flag's page, away from closing, says to close the flag instead, and asks for the flag's name to be typed; `iof flag delete` says the same and needs `--yes`.
 
-`DELETE /v1/flags/{name}` needs `flags.delete`, a permission apart from `flags.close`, so a role can finish flags and not delete them. It removes the flag and turns it off on each device at its next check-in (IOF-94). While any device's last full report declares the flag it is refused with 409, with the number of devices and every firmware version they run, each with its count; with `force=true` it goes ahead, and the log entry holds `forced` and `devices`.
+`DELETE /v1/flags/{name}` needs `flags.delete`, a permission apart from `flags.close`, so a role can finish flags and not delete them. It removes the flag and turns it off on each device at its next check-in (IOF-94). While any device's last full report declares the flag it is refused with 409, with the number of devices and every firmware version they run, each with its count, for a caller with `devices.read`; with `force=true` it goes ahead, and the log entry holds `forced` and `devices`.
 
-The `flags` table records whether any device has ever declared the flag. The name and identifier of one that was declared stay taken for ever, so a device that comes back with old firmware never gets another flag's answer, and creating the name again is refused, saying why. Only a flag no device has declared frees its name.
+The `flags` table records whether any device has ever declared the flag: a full report that does marks it, one that arrives late too, and so does replacing or removing the record of a device that declared it before the flag was made. Deleting such a flag, or one a device declares then, puts its name in `deleted_flags`. It stays taken for ever, and with it the flag's identifier, which is made from the name, so a device that comes back with old firmware never gets another flag's answer, and creating the name again, by an import too, is refused, saying why. Only a flag no device has declared frees its name. The preview of `{"change": "delete"}` answers `effect` and, as `name_stays_taken`, which it will be.
 
 ### Stale report
 
@@ -129,8 +129,9 @@ The web UI closes, reopens and deletes a flag from the flag's page, each after a
 
 ## Rollout and back-out
 
-This replaces the states `made_default`, `deprecated` and `retired`, which the server has until the change that builds this design. Its migration makes the first two `active`, which changes nothing on any device, and `retired` into `dropped`. `iof flag mark` and `iof flag retire` are removed, and every role that has `flags.delete` gains `flags.close`. IoF has no users yet, so nothing keeps the old names working.
+This replaced the states `made_default`, `deprecated` and `retired`. The migration makes the first two `active`, which changes nothing on any device, and `retired` into `dropped`. Every flag already there counts as one a device has declared, since nothing says which were. The change log keeps the states as they were called. `iof flag mark`, `iof flag retire` and `iof flag remove` are gone, and every role that has `flags.delete` gains `flags.close`. IoF has no users yet, so nothing keeps the old names working.
 
 ## Open questions
 
+- **A device that declared a name before the flag was made,** and no longer does when it is made, is not remembered, so deleting that flag can free its name.
 - **A device IoF has never heard from.** A flag that no device has declared frees its name when deleted. A device flashed with that firmware and not yet connected would get the new flag's answer.

@@ -1,6 +1,5 @@
 /** What the flag list's URL asks for, and the API query for it (IOF-318). */
 import { one, PAGE_SIZE, text, type ListSearch } from "../lib/search.ts";
-import { serverState } from "./lifecycle.ts";
 
 /** The flags listed when the URL names others than the active ones. */
 export const SHOWN = ["kept", "dropped", "all"] as const;
@@ -29,9 +28,9 @@ export function flagsSearch(given: Record<string, unknown>): FlagsSearch {
   };
 }
 
-/** The query of `GET /v1/flags` for the page the URL asks for. Flags are never deleted,
- * so with nothing asked for it is the active ones. */
+/** The query of `GET /v1/flags` for the page the URL asks for. Closed flags stay on
+ * record, so with nothing asked for it is the active ones. */
 export function flagsQuery({ q, show, disabled, owner, sort, cursor }: FlagsSearch) {
-  const state = disabled || show === "all" ? undefined : serverState(show ?? "active");
+  const state = disabled || show === "all" ? undefined : (show ?? ("active" as const));
   return { limit: PAGE_SIZE, q, state, disabled, owner, sort, cursor };
 }

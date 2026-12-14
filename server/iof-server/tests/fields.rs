@@ -903,11 +903,15 @@ async fn a_removed_device_loses_its_values_and_a_deleted_flag_its_own() {
     let fleet = Fleet::new().await;
     fleet.define("device", "site").await;
     fleet.define("flag", "ticket").await;
+    // One no device declares, since the name of one that was declared is never used again.
+    fleet
+        .done(Method::POST, "/v1/flags", json!({"name": "a-mistake"}))
+        .await;
     fleet.device_fields("d1", json!({"site": "oslo"})).await;
     fleet
         .done(
             Method::PUT,
-            "/v1/flags/new-radio/fields",
+            "/v1/flags/a-mistake/fields",
             json!({"fields": {"ticket": "1"}}),
         )
         .await;
@@ -917,11 +921,11 @@ async fn a_removed_device_loses_its_values_and_a_deleted_flag_its_own() {
         .done(Method::DELETE, "/v1/devices/d1", Value::Null)
         .await;
     fleet
-        .done(Method::DELETE, "/v1/flags/new-radio", Value::Null)
+        .done(Method::DELETE, "/v1/flags/a-mistake", Value::Null)
         .await;
     fleet.check_in("d1").await;
     fleet
-        .done(Method::POST, "/v1/flags", json!({"name": "new-radio"}))
+        .done(Method::POST, "/v1/flags", json!({"name": "a-mistake"}))
         .await;
 
     assert!(fleet.read("/v1/devices/d1").await.get("fields").is_none());

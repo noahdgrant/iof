@@ -2,7 +2,7 @@
 import { hashKey } from "@tanstack/react-query";
 
 import type { components } from "../api/schema";
-import { lifecycleOf, olderGets } from "./lifecycle.ts";
+import { olderGets } from "./lifecycle.ts";
 
 export type Flag = components["schemas"]["FlagDetail"];
 
@@ -16,9 +16,8 @@ const off = (value: string) => value === "off" || value === "0%";
 function targets({ state, disabled, settings, rollouts }: Flag) {
   const on: string[] = [];
   const except: string[] = [];
-  const lifecycle = lifecycleOf(state);
-  if (disabled || lifecycle === "dropped") return { on, except };
-  if (lifecycle === "kept") return { on: ["All devices"], except };
+  if (disabled || state === "dropped") return { on, except };
+  if (state === "kept") return { on: ["All devices"], except };
   /** A target's name, with its percentage and, where the person may count, how many of
    * its devices are in. */
   const add = (name: string, value: string, rollout?: Rollout) => {
@@ -40,7 +39,7 @@ export type Status = "Disabled" | "On" | "Rolling out" | "Off";
 export function status(flag: Flag): Status {
   if (flag.disabled) return "Disabled";
   if (targets(flag).on.length === 0) return "Off";
-  return lifecycleOf(flag.state) === "kept" || flag.settings.all_devices === "on" ? "On" : "Rolling out";
+  return flag.state === "kept" || flag.settings.all_devices === "on" ? "On" : "Rolling out";
 }
 
 /** Whether what decides a flag on its devices is the same in two reads of it. */
@@ -56,7 +55,7 @@ export function rolledOut(
   flag: Flag,
   counts: { on_for: number; on_trial: number; not_yet_reported: number; reverted: { devices: number } } | undefined,
 ): boolean {
-  if (!counts || flag.disabled || lifecycleOf(flag.state) !== "active") return false;
+  if (!counts || flag.disabled || flag.state !== "active") return false;
   const { all_devices: all, groups, devices } = flag.settings;
   const full = (value: string | null) => value === "on" || value === "100%";
   if (!full(all) || ![...Object.values(groups), ...Object.values(devices)].every(full)) return false;
@@ -66,8 +65,7 @@ export function rolledOut(
 /** Who the flag reaches, short enough for a table's cell. A closed flag's settings are
  * unused, so it says what older firmware gets. */
 export function targeting(flag: Flag): string {
-  const lifecycle = lifecycleOf(flag.state);
-  if (lifecycle !== "active") return olderGets(lifecycle, Boolean(flag.disabled));
+  if (flag.state !== "active") return olderGets(flag.state, Boolean(flag.disabled));
   if (flag.disabled) return "Off everywhere";
   const { all_devices: all, groups, devices } = flag.settings;
   const without = Object.keys(groups).filter((group) => off(groups[group]!));

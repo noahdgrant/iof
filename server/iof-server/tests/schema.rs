@@ -94,8 +94,9 @@ async fn every_table_has_the_columns_in_the_design() {
                 "description",
                 "created_at",
                 "project",
-                "state",
                 "state_since",
+                "state",
+                "declared",
             ],
         ),
         (

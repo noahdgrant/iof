@@ -1,6 +1,6 @@
 ---
 name: iof-operator
-description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, disable, enable, retry, retire or remove a flag, find stale flags, manage groups, devices, custom fields or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
+description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, disable, enable, retry, close, reopen or delete a flag, find stale flags, manage groups, devices, custom fields or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
 ---
 
 # Operate IoF with `iof`
@@ -19,7 +19,7 @@ A project may have [decision hooks](../../docs/decision-hooks.md), which can ref
 
 ## Over MCP instead
 
-If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `disableFlag`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState` with `retired`, `removeDevice`, `enableFlag`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
+If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `disableFlag`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState`, `removeDevice`, `enableFlag`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
 
 ```sh
 iof mcp
@@ -60,21 +60,26 @@ iof flag disable dark-mode
 iof flag enable dark-mode --yes
 ```
 
-Disabling a flag turns it off on every device, whatever its settings say. Disable first when a flag misbehaves and the person asks to stop it. By default enabling it clears its settings, so it stays off until someone chooses who gets it. If the server is configured to restore settings on enable, they stay and the devices they turn on get the flag again. Ask before enabling a flag, and say both, unless you know which the server does.
+Disabling a flag turns it off on every device, whatever its settings say. Disable first when a flag misbehaves and the person asks to stop it. By default enabling it clears its settings, so it stays off until someone chooses who gets it. If the server is configured to restore settings on enable, they stay and the devices they turn on get the flag again. Ask before enabling a flag, and say both, unless you know which the server does. A flag closed as kept keeps its settings either way and is on again for every device that declares it, so enabling one takes the permission to set a flag for all devices too.
 
 ## Lifecycle
 
 ```sh
-iof flag mark dark-mode made-default
-iof flag mark dark-mode deprecated
-iof flag stale --made-default-days 30 --on-at-least 100 --not-declared-from 2.0.0
+iof flag close dark-mode --kept --yes
+iof flag reopen dark-mode --yes
+iof flag close dark-mode --dropped --yes
+iof flag stale --kept-days 30 --on-at-least 100 --not-declared-from 2.0.0
 iof flag check flags
-iof flag retire dark-mode --yes
+iof flag delete dark-mode --yes
 ```
 
-A flag is active, made default (shipped to everyone, so it should leave the firmware), deprecated (not for new work) or retired ([lifecycle design](../../design/lifecycle.md)). Marking changes nothing a device runs. IoF sets no default for what is stale, so ask the person what counts before running `iof flag stale`. `iof flag check <folder>` fails when a firmware's flag files declare a flag that is retired or unknown; it is for the firmware repository's CI.
+A flag is active until someone closes it ([lifecycle design](../../design/lifecycle.md)). Closed as kept, the behaviour stays in the firmware and the flag is on for every device that declares it, older firmware included. Closed as dropped, the behaviour comes out and the flag is off on every device. Ask the person which. A closed flag's settings can't be changed; reopening returns the flag to them, which can turn it on or off on many devices.
 
-Retiring is final: the flag is off on every device and its name is never used again. Ask first. It is refused while devices still declare the flag; tell the person how many and on which versions, and add `--force`, which turns it off on them, only when they say so.
+`iof flag close`, `iof flag reopen` and `iof flag delete` say how many devices they turn on and off, and what firmware declares the flag, and do nothing without `--yes`. Run them without it first, and tell the person what they say. For a flag closed as kept, tell them too that firmware without the flag runs the behaviour with no automatic revert.
+
+To finish with a flag, close it. Deleting is only for one made by mistake: it removes the flag's record, and once a device has declared the flag its name is never used again. It is refused while devices still declare the flag; add `--force`, which turns it off on them, only when the person says so.
+
+IoF sets no default for what is stale, so ask the person what counts before running `iof flag stale`. `iof flag check <folder>` fails when a firmware's flag files declare a flag the server does not have, and warns of each closed one, or fails on those too with `--strict`; it is for the firmware repository's CI.
 
 ## Groups and devices
 
@@ -148,4 +153,4 @@ It lists every change, oldest first, with who made it and when. Read it to find 
 
 ## Removing things
 
-`iof flag retire`, `iof flag remove`, `iof device remove`, `iof flag enable`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.
+`iof flag close`, `iof flag reopen`, `iof flag delete`, `iof device remove`, `iof flag enable`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.

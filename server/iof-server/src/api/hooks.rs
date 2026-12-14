@@ -17,6 +17,7 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
+use super::lifecycle::Takes;
 use super::{Answer, Api, Body, Clock, Error, allowed, may_change, no_content};
 use crate::decision_hooks::{self, Change, Registration, Rule, Verdict};
 use crate::keys::{self, Caller, Holder};
@@ -46,18 +47,25 @@ pub(super) enum Reach<'a> {
 /// they have answered.
 #[derive(Debug, Clone, Copy)]
 pub(super) struct Needs<'a> {
-    pub permission: Permission,
+    /// Every one of them.
+    pub permissions: &'static [Permission],
     pub reach: Reach<'a>,
-    /// The flag the caller must be able to change, or `None` for a change to something else.
-    pub flag: Option<&'a str>,
+    /// The flag the caller must be able to change and the states it takes the change in,
+    /// or `None` for a change to something else.
+    pub flag: Option<(&'a str, Takes)>,
 }
 
 impl<'a> Needs<'a> {
-    pub(super) fn of_flag(permission: Permission, reach: Reach<'a>, flag: &'a str) -> Self {
+    pub(super) fn of_flag(
+        permissions: &'static [Permission],
+        reach: Reach<'a>,
+        flag: &'a str,
+        takes: Takes,
+    ) -> Self {
         Self {
-            permission,
+            permissions,
             reach,
-            flag: Some(flag),
+            flag: Some((flag, takes)),
         }
     }
 
@@ -68,7 +76,9 @@ impl<'a> Needs<'a> {
         connection: &mut AnyConnection,
         caller: &Caller,
     ) -> Result<(), Error> {
-        allowed(roles::permission(caller, self.permission))?;
+        for permission in self.permissions {
+            allowed(roles::permission(caller, *permission))?;
+        }
         match self.reach {
             Reach::Any => Ok(()),
             Reach::Unlimited => allowed(roles::unlimited(caller)),
@@ -270,7 +280,8 @@ pub(super) fn limits_replaced(old: &super::Limits, new: &super::Limits) -> Chang
 }
 
 /// The settings of `device`'s own that removing the device would unmask, turning a flag on.
-/// A removed device is in no group, so only the all-devices setting is left for it.
+/// A removed device is in no group, so only the all-devices setting is left for it. A closed
+/// flag's settings are unused, and reopening one closed as kept turns nothing on.
 pub(super) async fn unmasked(
     connection: &mut AnyConnection,
     project: &str,
@@ -278,7 +289,7 @@ pub(super) async fn unmasked(
 ) -> Result<Vec<Proposed>, sqlx::Error> {
     let own: Vec<(String, String, Option<String>)> = sqlx::query_as(
         "SELECT s.flag, s.value, a.value FROM settings s
-         JOIN flags f ON f.project = s.project AND f.name = s.flag AND f.state != 'retired'
+         JOIN flags f ON f.project = s.project AND f.name = s.flag AND f.state = 'active'
          LEFT JOIN settings a ON a.project = s.project AND a.flag = s.flag AND a.scope = 'all'
          WHERE s.project = $1 AND s.scope = 'device' AND s.scope_id = $2 ORDER BY s.flag",
     )
@@ -367,7 +378,7 @@ async fn changed_since(
     let entries: Vec<(String, String)> = sqlx::query_as(
         "SELECT action, detail FROM change_log WHERE id > $1 AND project = $2 AND action IN
              ('create_flag', 'delete_flag', 'set_limits', 'set_setting', 'retry', 'disable_flag',
-              'enable_flag', 'import')",
+              'enable_flag', 'set_state', 'import')",
     )
     .bind(last)
     .bind(project)
@@ -649,8 +660,8 @@ impl Api {
                 "the flag \"{flag}\" changed while its decision hooks were deciding; try again"
             )));
         }
-        if let Some(flag) = needs.flag {
-            may_change(&mut transaction, &caller, flag).await?;
+        if let Some((flag, takes)) = needs.flag {
+            may_change(&mut transaction, &caller, flag, takes).await?;
         }
         // Rolled back with the change, should the change fail.
         for record in unanswered {

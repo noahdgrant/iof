@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
 use super::hooks::{Needs, Reach};
+use super::lifecycle::Takes;
 use super::{Answer, Api, Body, Error, allowed, group_exists, may_own, no_content};
 use crate::keys::Caller;
 use crate::plugins::publishers::{self, Entry};
@@ -436,8 +437,18 @@ async fn act(
                 }
             };
             let needs = match group {
-                Some(group) => Needs::of_flag(Permission::FlagsSet, Reach::Group(group), flag),
-                None => Needs::of_flag(Permission::FlagsSetAll, Reach::Unlimited, flag),
+                Some(group) => Needs::of_flag(
+                    &[Permission::FlagsSet],
+                    Reach::Group(group),
+                    flag,
+                    Takes::Any,
+                ),
+                None => Needs::of_flag(
+                    &[Permission::FlagsSetAll],
+                    Reach::Unlimited,
+                    flag,
+                    Takes::Any,
+                ),
             };
             needs.access(&mut transaction, &caller).await?;
             may_own(&mut transaction, &caller, flag).await?;

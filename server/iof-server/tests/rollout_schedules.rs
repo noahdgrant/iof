@@ -650,51 +650,58 @@ async fn deleting_the_flag_stops_its_schedule() {
     r.start(&[(50, 60)], 0, None).await;
 
     r.install
-        .ok(Method::DELETE, &format!("/v1/flags/{FLAG}"), None)
+        .ok(
+            Method::DELETE,
+            &format!("/v1/flags/{FLAG}?force=true"),
+            None,
+        )
         .await;
     r.install.plugins.run_due().await;
 
     assert_eq!(r.state().await, "stopped");
 }
 
-// Retiring: IOF-265.
+// Closing: IOF-265.
 
 #[tokio::test]
-async fn retiring_a_flag_stops_its_schedule() {
-    let r = rollout().await;
-    r.start(&[(50, 60), (100, 0)], 0, None).await;
-    // A paused schedule never looks again by itself, so only the event stops it.
-    r.ok("pause", json!({"flag": FLAG})).await;
-    let path = format!("/v1/flags/{FLAG}/state");
+async fn closing_a_flag_either_way_stops_its_schedule_and_reopening_starts_it_no_more() {
+    for outcome in ["kept", "dropped"] {
+        let r = rollout().await;
+        r.start(&[(50, 60), (100, 0)], 0, None).await;
+        // A paused schedule never looks again by itself, so only the event stops it.
+        r.ok("pause", json!({"flag": FLAG})).await;
+        let path = format!("/v1/flags/{FLAG}/state");
+        let to = |state: &str| Some(json!({"state": state}));
 
-    r.install
-        .ok(
-            Method::PUT,
-            &path,
-            Some(json!({"state": "retired", "force": true})),
-        )
-        .await;
-    r.install.plugins.run_due().await;
+        r.install.ok(Method::PUT, &path, to(outcome)).await;
+        r.install.plugins.run_due().await;
 
-    let stopped = r.schedule().await;
-    assert_eq!(stopped["state"], "stopped");
-    assert_eq!(stopped["reason"], "the flag was retired by root");
-    let (status, answer) = r
-        .act(
-            &r.operator,
-            "start",
-            json!({"flag": FLAG, "steps": [{"percent": 5, "wait_seconds": 0}],
-                "confirmed_percent": 0}),
-        )
-        .await;
-    assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(answer["error"], "the flag is retired");
+        let stopped = r.schedule().await;
+        assert_eq!(stopped["state"], "stopped");
+        assert_eq!(
+            stopped["reason"],
+            format!("the flag was closed as {outcome} by root")
+        );
+        let start = json!({"flag": FLAG, "steps": [{"percent": 5, "wait_seconds": 0}],
+            "confirmed_percent": 0});
+        let (status, answer) = r.act(&r.operator, "start", start.clone()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(answer["error"], format!("the flag is closed as {outcome}"));
+
+        r.install.ok(Method::PUT, &path, to("active")).await;
+        r.pass(10 * MINUTE).await;
+
+        assert_eq!(r.state().await, "stopped", "{outcome}");
+        assert_eq!(r.setting().await, "50%", "{outcome}");
+        let (status, answer) = r.act(&r.operator, "start", start).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+    }
 }
 
 /// A plugin granted before there were states hears nothing of one, and finds the flag
-/// retired the next time it looks.
+/// closed the next time it looks.
 #[tokio::test]
-async fn a_schedule_not_told_of_a_retirement_stops_when_it_next_looks() {
+async fn a_schedule_not_told_of_a_closing_stops_when_it_next_looks() {
     let mut granted = grant();
     granted["events"] = json!(["flag.disabled"]);
     let r = rollout_with(granted).await;
@@ -702,23 +709,19 @@ async fn a_schedule_not_told_of_a_retirement_stops_when_it_next_looks() {
 
     let path = format!("/v1/flags/{FLAG}/state");
     r.install
-        .ok(
-            Method::PUT,
-            &path,
-            Some(json!({"state": "retired", "force": true})),
-        )
+        .ok(Method::PUT, &path, Some(json!({"state": "dropped"})))
         .await;
     r.pass(10 * MINUTE).await;
 
     let stopped = r.schedule().await;
     assert_eq!(stopped["state"], "stopped");
-    assert_eq!(stopped["reason"], "the flag was retired");
+    assert_eq!(stopped["reason"], "the flag was closed as dropped");
 }
 
 /// A paused schedule never looks again by itself, so with no event only the resume can
-/// find the flag retired.
+/// find the flag closed.
 #[tokio::test]
-async fn a_paused_schedule_not_told_of_a_retirement_is_refused_a_resume() {
+async fn a_paused_schedule_not_told_of_a_closing_is_refused_a_resume() {
     let mut granted = grant();
     granted["events"] = json!(["flag.disabled"]);
     let r = rollout_with(granted).await;
@@ -726,17 +729,13 @@ async fn a_paused_schedule_not_told_of_a_retirement_is_refused_a_resume() {
     r.ok("pause", json!({"flag": FLAG})).await;
     let path = format!("/v1/flags/{FLAG}/state");
     r.install
-        .ok(
-            Method::PUT,
-            &path,
-            Some(json!({"state": "retired", "force": true})),
-        )
+        .ok(Method::PUT, &path, Some(json!({"state": "dropped"})))
         .await;
 
     let (status, answer) = r.act(&r.operator, "resume", json!({"flag": FLAG})).await;
 
     assert_eq!(status, StatusCode::BAD_REQUEST);
-    assert_eq!(answer["error"], "the flag is retired");
+    assert_eq!(answer["error"], "the flag is closed as dropped");
     assert_eq!(r.state().await, "paused");
 }
 

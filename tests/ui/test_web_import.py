@@ -49,6 +49,7 @@ def fleet(seeded):
     for name in ["old-radio", "night-mode", "beacon"]:
         seeded.api("POST", "/v1/flags", {"name": name, "description": ""})
     seeded.api("PUT", "/v1/flags/night-mode/disable")
+    seeded.api("PUT", "/v1/flags/old-radio/settings/all", {"value": "on"})
     seeded.check_in("sensor-3", ["old-radio"], {"old-radio": CONFIRMED}, firmware="1.3.0")
     seeded.check_in("sensor-4", ["old-radio"], {"old-radio": ON_TRIAL}, firmware="1.4.0")
     return seeded
@@ -60,7 +61,7 @@ FLEET = written(
     flags=[
         {"name": "new-ui", "description": "The new display", "settings": {"all_devices": "25%", "groups": {"oslo": "on"}}},
         {"name": "fast-boot", "settings": {"all_devices": "off"}},
-        {"name": "old-radio", "state": "retired"},
+        {"name": "old-radio", "state": "dropped"},
         {"name": "night-mode", "settings": {"all_devices": "on"}},
         {"name": "eco-mode", "description": "Sleeps longer"},
     ],
@@ -78,7 +79,7 @@ def test_a_file_is_shown_confirmed_and_imported_as_one_entry(app, fleet):
 
     off, on = section(app, "2 flags turn off"), section(app, "1 flag turns on")
     expect(off).to_contain_text("Off for all devices")
-    expect(off).to_contain_text("2 devices still declare it and get it off")
+    expect(off).to_contain_text("Closed as dropped. Turns off on 2 devices")
     expect(off.get_by_role("list", name="Devices by firmware version")).to_contain_text("1.3.0")
     expect(on).to_contain_text("25% of all devices, was 10%")
     expect(on).to_contain_text("On for group oslo")
@@ -117,10 +118,32 @@ def test_a_file_is_shown_confirmed_and_imported_as_one_entry(app, fleet):
     now = state(fleet)
     flags = {flag["name"]: flag for flag in now["flags"]}
     assert flags["new-ui"]["settings"] == {"all_devices": "25%", "groups": {"lab": "on", "oslo": "on"}}
-    assert flags["old-radio"]["state"] == "retired"
+    assert flags["old-radio"]["state"] == "dropped"
     # What the file leaves out stays as it was.
     assert flags["beacon"] == next(flag for flag in before["flags"] if flag["name"] == "beacon")
     assert flags["night-mode"]["disabled"]
+
+
+def test_a_file_closes_a_flag_as_kept_and_reopens_one_saying_what_turns_on_and_off(app, fleet):
+    fleet.api("PUT", "/v1/flags/old-radio/state", {"state": "kept"})
+    app.sign_in()
+    start(app, written(flags=[{"name": "new-ui", "state": "kept"}, {"name": "old-radio", "state": "active"}]))
+
+    on = section(app, "1 flag turns on")
+    expect(on).to_contain_text("Closed as kept. Turns on for 1 device")
+    expect(on).to_contain_text("Firmware without the flag runs the behaviour with no automatic revert")
+    expect(section(app, "1 flag changes in other ways")).to_contain_text("Reopened")
+    app.check("closed-and-reopened")
+    app.dialog().get_by_role("button", name="Import", exact=True).click()
+    expect(app.dialog()).to_contain_text("Imported.")
+    app.settle()
+    app.confirm("Close")
+
+    [entry] = imports(fleet)
+    assert entry["detail"]["changes"] == [
+        {"action": "set_state", "flag": "new-ui", "from": "active", "state": "kept", "devices": 2},
+        {"action": "set_state", "flag": "old-radio", "from": "kept", "state": "active", "devices": 2},
+    ]
 
 
 def test_a_refused_file_is_named_by_its_line_and_changes_nothing(app, fleet):

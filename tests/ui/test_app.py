@@ -368,6 +368,18 @@ def test_the_flag_list_is_searched_filtered_and_sorted(app, seeded):
     app.choose_status("dropped")
     expect(page.get_by_role("main")).to_contain_text("No flags match.")
     app.check("no-match")
+    for name, outcome in [("kept-one", "kept"), ("gone-one", "dropped")]:
+        app.server.api("POST", "/v1/flags", {"name": name})
+        app.server.api("PUT", f"/v1/flags/{name}/state", {"state": outcome})
+    app.choose_status("kept")
+    expect(app.names()).to_have_text(["kept-one"])
+    expect(app.row("kept-one")).to_contain_text("Older firmware gets it on")
+    app.choose_status("dropped")
+    expect(app.names()).to_have_text(["gone-one"])
+    expect(app.row("gone-one")).to_contain_text("Older firmware gets it off")
+    app.choose_status("all")
+    expect(app.names()).to_have_text(["fast-boot", "gone-one", "kept-one", "new-ui", "zeta"])
+    app.check("closed-ones-too")
     app.choose_status("active")
 
     page.get_by_role("button", name="Flag", exact=True).click()

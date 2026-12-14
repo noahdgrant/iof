@@ -266,19 +266,19 @@ def test_a_flag_is_closed_reopened_and_deleted(app, seeded):
     expect(outcomes.first).to_be_focused()
     app.press("Space")
     app.make("Close as kept")
-    app.made("set_state", {"flag": "new-ui", "from": "active", "state": "made_default"})
+    app.made("set_state", {"flag": "new-ui", "from": "active", "state": "kept"})
     app.ask("reopen", "Reopen")
     app.make("Reopen")
-    app.made("set_state", {"flag": "new-ui", "from": "made_default", "state": "active"})
+    app.made("set_state", {"flag": "new-ui", "from": "kept", "state": "active"})
     app.ask("close", "Close")
     expect(outcomes.first).to_be_focused()
     app.press("ArrowDown")
     app.make("Close as dropped")
-    app.made("set_state", {"flag": "new-ui", "from": "active", "state": "retired"})
+    app.made("set_state", {"flag": "new-ui", "from": "active", "state": "dropped"})
 
     # No palette choice is left of what a dropped flag does not take.
     app.find("")
-    expect(app.choices("On this page")).to_have_text(["Reopen", "Add owner", "Edit fields", "Delete"])
+    expect(app.choices("On this page")).to_have_text(["Reopen", "Edit limits", "Add owner", "Edit fields", "Delete"])
     app.press("Escape")
 
     app.server.api("POST", "/v1/flags", {"name": "oops"})

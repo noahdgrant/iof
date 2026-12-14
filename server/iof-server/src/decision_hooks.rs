@@ -350,6 +350,9 @@ pub(crate) enum Change {
     },
     Enable,
     Retry,
+    /// Closing a flag as kept, or reopening one closed as dropped. The other two moves only
+    /// take devices toward off, so they are never proposed.
+    Move,
 }
 
 impl Change {
@@ -368,7 +371,7 @@ impl Change {
                 !(within(&old.hardware, &new.hardware, |old, new| old.contains(new))
                     && within(&old.firmware, &new.firmware, covered))
             }
-            Change::Enable | Change::Retry => true,
+            Change::Enable | Change::Retry | Change::Move => true,
         }
     }
 }

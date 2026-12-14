@@ -74,7 +74,7 @@ def test_a_person_gives_a_role_only_what_they_have(app, seeded):
     expect(dialog.get_by_role("alert")).to_contain_text("flags.delete")
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
     app.check("beyond")
-    dialog.get_by_label("Close, reopen and delete flags").uncheck()
+    dialog.get_by_label("Delete flags").uncheck()
     app.confirm("Save")
     assert app.logged("set_role") == ("Vic Viewer", {"name": "mixed", "permissions": ["flags.disable"]})
 

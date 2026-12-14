@@ -1414,7 +1414,9 @@ async fn previewing_a_change_asks_no_hook() {
         json!({"change": "set", "value": "25%"}),
         json!({"change": "limits", "hardware": ["A"]}),
         json!({"change": "retry"}),
-        json!({"change": "state", "state": "retired"}),
+        json!({"change": "close", "outcome": "kept"}),
+        json!({"change": "close", "outcome": "dropped"}),
+        json!({"change": "reopen"}),
         json!({"change": "delete"}),
     ] {
         let path = "/v1/flags/radio/preview";

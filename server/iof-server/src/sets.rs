@@ -21,7 +21,7 @@ use iof_protocol::report::{RefusalReason, Report};
 
 use crate::database::Bit;
 use crate::reports::{self, ApplyError, Device};
-use crate::resolve::{Inputs, Resolution, resolve, setting_for};
+use crate::resolve::{Inputs, Resolution, closed, resolve, setting_for};
 use crate::signer::Signer;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -333,10 +333,10 @@ async fn content(
         .flatten()
         .map(|flag| flag.name.as_str())
         .collect();
-    let flags: Vec<(String, Bit)> = sqlx::query_as(
-        "SELECT f.name, k.flag IS NOT NULL FROM flags f
+    let flags: Vec<(String, String, Bit)> = sqlx::query_as(
+        "SELECT f.name, f.state, k.flag IS NOT NULL FROM flags f
          LEFT JOIN disabled_flags k ON k.project = f.project AND k.flag = f.name
-         WHERE f.project = $1 AND f.state != 'retired'
+         WHERE f.project = $1
          ORDER BY f.name",
     )
     .bind(project)
@@ -392,11 +392,12 @@ async fn content(
     }
     let mut on = Vec::new();
     let mut disabled = Vec::new();
-    for (name, Bit(is_disabled)) in flags {
+    for (name, state, Bit(is_disabled)) in flags {
         let reported = device.flags.iter().find(|flag| flag.name == name);
         let firmware_limits = firmware.remove(&name).unwrap_or_default();
         let inputs = Inputs {
             declared: declared.contains(name.as_str()),
+            closed: closed(&state),
             disabled: is_disabled,
             hardware_limits: hardware.remove(&name).unwrap_or_default(),
             hardware_revision: device.hardware_revision.clone(),

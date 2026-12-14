@@ -4,7 +4,6 @@ import { operator } from "../api/client.ts";
 import type { Call } from "../components/dialog.tsx";
 import type { Flag } from "../flags/describe.ts";
 import { percentOf } from "../flags/dialogs.tsx";
-import { lifecycleOf } from "../flags/lifecycle.ts";
 import { count, devicesWord } from "../lib/count.ts";
 
 /** A step: the share it sets, and how long it waits before the next. */
@@ -147,7 +146,7 @@ export const shareNow = ({ settings }: Set, group: string | undefined) =>
 
 /** Why no schedule can start for the flag, if none can: it would stop at once. */
 export function barred({ name, state, disabled }: Pick<Flag, "name" | "state" | "disabled">): string | undefined {
-  if (lifecycleOf(state) !== "active") return `${name} is closed, so no schedule can start.`;
+  if (state !== "active") return `${name} is closed, so no schedule can start.`;
   return disabled ? `${name} is disabled, so no schedule can start. Enable it first.` : undefined;
 }
 

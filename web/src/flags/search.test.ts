@@ -19,7 +19,7 @@ it("always asks for one page", () => {
 
 it("asks for the active flags unless the URL names others", () => {
   expect(flagsQuery({}).state).toBe("active");
-  expect(flagsQuery({ show: "dropped" }).state).toBe("retired");
+  expect(flagsQuery({ show: "dropped" }).state).toBe("dropped");
   expect(flagsQuery({ show: "all" }).state).toBeUndefined();
   expect(flagsQuery({ disabled: "true" }).state).toBeUndefined();
 });

@@ -19,7 +19,7 @@ import { useTeams } from "../lib/reads.ts";
 import { Health, Toggle } from "./cells.tsx";
 import { isOn, rolledOut, sameRules, status, targeting, type Flag } from "./describe.ts";
 import { Confirm, CreateFlag, Freeze, Rollout, switchOf, type Switch } from "./dialogs.tsx";
-import { CLOSED, lifecycleOf } from "./lifecycle.ts";
+import { CLOSED } from "./lifecycle.ts";
 import { flagsQuery, flagsSearch, type FlagsSearch } from "./search.ts";
 
 /** Each column's width, as the mockup has them. The flag's takes what is left. */
@@ -30,7 +30,7 @@ const TAGS = { Disabled: "crit", "Rolling out": "warn" } as const;
 
 /** What sets a flag apart in the list: closed, disabled, part way out or all the way. */
 function Tags({ flag, counted }: { flag: Flag; counted: Flag | undefined }) {
-  const lifecycle = lifecycleOf(flag.state);
+  const lifecycle = flag.state;
   const word = status(flag);
   const tag = word === "Disabled" || word === "Rolling out" ? word : undefined;
   // Counts of other rules say nothing of these: a rollout just raised has yet to reach devices.
@@ -89,8 +89,10 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
       header: "On",
       cell: ({ row: { original } }) => {
         const on = !original.disabled && isOn(original);
-        const lifecycle = lifecycleOf(original.state);
+        const lifecycle = original.state;
         const change = switchOf(original, on);
+        // Enabling one closed as kept turns it on for every device that declares it.
+        const turns = may(change) && (change !== "enable" || lifecycle !== "kept" || may("on"));
         return (
           <div className="flex items-center gap-1.5">
             <Toggle
@@ -98,7 +100,7 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
               label={`${original.name} on`}
               offer={FLIPS[change]}
               of={original.name}
-              disabled={lifecycle === "dropped" || !may(change)}
+              disabled={lifecycle === "dropped" || !turns}
               onClick={() => flip(original, change)}
             />
             {/* Only a flag that is on has devices to keep. */}
@@ -122,7 +124,7 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
       header: "Targeting",
       cell: ({ row: { original } }) => {
         const line = targeting(original);
-        const lifecycle = lifecycleOf(original.state);
+        const lifecycle = original.state;
         const said = (
           <>
             <Tags flag={original} counted={counted?.get(original.name)} />

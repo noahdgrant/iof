@@ -6,7 +6,7 @@ import { answered, operator } from "../api/client.ts";
 import { count } from "../lib/count.ts";
 
 /** Every flag's devices and versions: the server reads what each device declares to answer. */
-export const readDeclared = (project: string | undefined) => answered(operator(project).GET("/v1/stale-flags"));
+const readDeclared = (project: string | undefined) => answered(operator(project).GET("/v1/stale-flags"));
 
 /** What the stale report measures of one flag, for a person who may read devices. It is too
  * much work for the server to ask for on a timer. */

@@ -42,8 +42,8 @@ To start from nothing, write what you need of this. `version` is the only part t
       },
       "fields": {"ticket": "FW-12"}
     },
-    {"name": "fast-join", "state": "made_default", "settings": {"all_devices": "on"}},
-    {"name": "old-radio", "state": "deprecated", "disabled": true}
+    {"name": "fast-join", "state": "kept", "settings": {"all_devices": "on"}},
+    {"name": "old-radio", "state": "active", "disabled": true}
   ],
   "devices": [
     {"id": "sensor-1", "fields": {"site": "oslo", "modem": "2.1.3"}},
@@ -78,7 +78,8 @@ This changes nothing. It prints how much of the file is new, changed or already 
 
 A warning refuses nothing. You get one when the file:
 
-- retires a flag that devices still declare, which turns it off on them. It says how many devices, by firmware version.
+- closes or reopens a flag that devices declare. It says how many devices that turns the flag on and off for, how many have reverted it, and what firmware the devices that declare it run.
+- closes a flag as kept, whether devices declare it or not: firmware without the flag runs the behaviour with no automatic revert, on devices that reverted it too.
 - names a flag that is disabled without saying so. The flag stays disabled.
 
 ## 3. Import it
@@ -113,10 +114,10 @@ For a flag:
 
 | Part | Holds |
 |---|---|
-| `state` | `active`, `made_default`, `deprecated` or `retired`. A new flag is `active` when it is left out. A retired flag can't leave that state |
+| `state` | `active`, or how it is closed: `kept`, on for every device, or `dropped`, off for every device. A new flag is `active` when it is left out. `active` reopens a closed flag, and one closed as `kept` is reopened before it is closed as `dropped`, or the other way round |
 | `disabled` | Only `true`, which disables the flag. An import never enables a flag |
 | `limits` | `firmware`, a list of `{"exact": "1.4.0-rc1"}` or `{"min": "1.4.0", "max": "1.9.0"}` with either end left out, and `hardware`, a list of revisions. They replace all the flag's limits |
-| `settings` | `all_devices`, `groups` by name and `devices` by ID, each `on`, `off` or, except for a device, a percentage such as `25%` |
+| `settings` | `all_devices`, `groups` by name and `devices` by ID, each `on`, `off` or, except for a device, a percentage such as `25%`. A closed flag takes no new ones, unless the file reopens it |
 | `fields` | Values of the fields defined on flags. Those left out stay |
 
 Devices need not have checked in: their groups, settings and field values wait for them. A device's values for a `reported` field come from the device, so the file can't give them.
@@ -138,7 +139,8 @@ You need a key or sign-in that isn't limited to groups or to its own flags, with
 | A setting for all devices | `flags.set-all` |
 | A setting for a group or a device | `flags.set` |
 | Disable a flag | `flags.disable` |
-| Change a flag's state | `flags.delete` |
+| Close a flag as `dropped` | `flags.close` |
+| Close a flag as `kept`, or reopen one | `flags.close` and `flags.set-all` |
 
 A file that says what a group holds, a field value of a device or a setting for a device also needs `devices.read`, even if the project is already as it says, since the answer tells what the project holds.
 

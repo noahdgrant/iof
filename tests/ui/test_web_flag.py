@@ -495,43 +495,157 @@ def test_keys_past_a_page_that_can_own_nothing_are_not_said_to_be_none(app, seed
     expect(keys).not_to_contain_text("No keys")
 
 
+def moved(state, before):
+    """The detail of the log entry for closing or reopening `new-ui`, which two devices declare."""
+    return {"flag": "new-ui", "state": state, "from": before, "devices": 2}
+
+
 @pytest.mark.changes("PUT /v1/flags/{name}/state")
-def test_a_flag_is_closed_as_kept_reopened_and_closed_as_dropped(app, seeded):
+def test_a_flag_is_closed_either_way_and_reopened(app, seeded):
     app.open_flag("new-ui")
     dialog = app.dialog()
 
     app.button("Close").click()
     expect(dialog.get_by_role("button", name="Close", exact=True)).to_be_disabled()
     dialog.get_by_label("Keep the behaviour").check()
-    app.confirms("1 more device turned on", "1 device still on trial", "2 devices still declare it")
+    app.confirms("1 more device turned on", "1 device still on trial", "2 devices still declare it", "It runs there with no automatic revert.")
+    expect(dialog).not_to_contain_text("turned off")
     app.check("close-kept")
     app.confirm("Close as kept")
-    app.made("set_state", {"flag": "new-ui"}, says="closed the flag as kept")
+    app.made("set_state", moved("kept", "active"), says="closed the flag as kept")
     expect(app.region("Closed: kept")).to_contain_text("Older firmware gets it on until the device updates.")
+    expect(app.region("Device health")).to_contain_text("The rules turn it on for 2 devices.")
     expect(app.rule("Closed as kept")).to_contain_text("On for every other device")
     for unused in ["Closed as dropped", "Device groups", "Otherwise off"]:
         expect(app.rule(unused)).to_contain_text("Not in use")
     app.check("kept")
 
     app.button("Reopen").click()
-    app.confirms("turned off", "The flag returns to: lab.", off=True)
-    app.check("reopen")
+    app.confirms("1 device turned off", "Its settings decide what each device gets again, from its next check-in: lab.", off=True)
+    expect(dialog).not_to_contain_text("turned on")
+    app.check("reopen-kept")
     app.confirm("Reopen")
-    app.made("set_state", {"flag": "new-ui"}, says="reopened the flag")
+    app.made("set_state", moved("active", "kept"), says="reopened the flag")
 
     app.button("Close").click()
     dialog.get_by_label("Drop the behaviour").check()
-    app.confirms("turned off", "2 devices still declare it")
+    app.confirms("1 device turned off", "2 devices still declare it")
     app.check("close-dropped")
     app.confirm("Close as dropped")
-    app.made("set_state", {"flag": "new-ui"}, says="closed the flag as dropped")
+    app.made("set_state", moved("dropped", "active"), says="closed the flag as dropped")
     expect(app.rule("Closed as dropped")).to_contain_text("Off for every device")
-    for gone in ["Disable", "Edit limits", "Add group", "Add device", "Reopen"]:
-        button = app.button(gone)
-        expect(button).to_have_count(1 if gone == "Reopen" else 0)
-    # Who owns it and what describes it can still change.
-    expect(app.button("Add owner")).to_be_visible()
+    for gone in ["Disable", "Add group", "Add device"]:
+        expect(app.button(gone)).to_have_count(0)
+    # What does not decide who gets it while it is closed can still change.
+    for left in ["Add owner", "Edit limits"]:
+        expect(app.button(left)).to_be_visible()
     app.check("dropped")
+
+    app.button("Reopen").click()
+    app.confirms("1 device turned on", off=True)
+    expect(dialog).not_to_contain_text("turned off")
+    app.check("reopen-dropped")
+    app.confirm("Reopen")
+    app.made("set_state", moved("active", "dropped"), says="reopened the flag")
+    expect(app.rule("Device groups")).not_to_contain_text("Not in use")
+
+
+def test_each_move_is_warned_of_with_every_count_of_devices(app, server):
+    on = {"trial-1": (ON_TRIAL, "1.4.0")}
+    on |= {f"unreported-{number}": (OFF, "1.3.0") for number in range(2)}
+    on |= {f"reverted-{number}": (REVERTED, "1.2.0") for number in range(3)}
+    on |= {f"confirmed-{number}": (CONFIRMED, "1.4.0") for number in range(4)}
+    left_out = {f"left-out-{number}": (OFF, "1.4.0") for number in range(5)}
+    server.api("POST", "/v1/flags", {"name": "new-ui"})
+    server.api("POST", "/v1/groups", {"name": "lab"})
+    server.api("PUT", "/v1/groups/lab/devices", {"devices": list(on)})
+    server.api("PUT", "/v1/flags/new-ui/settings/groups/lab", {"value": "on"})
+    for device, (state, firmware) in (on | left_out).items():
+        server.check_in(device, ["new-ui"], {"new-ui": state}, firmware=firmware)
+    app.open_flag("new-ui")
+    dialog = app.dialog()
+
+    def warns(*facts):
+        """The dialog has these counts and no other, then the devices by firmware version."""
+        shown = dialog.get_by_role("list").first.locator("> li > div > p:first-child")
+        expect(shown).to_have_text([*facts, "15 devices still declare it"])
+        versions = dialog.get_by_role("list", name="Devices by firmware version").get_by_role("listitem")
+        expect(versions).to_have_text(["1.4.010", "1.3.02", "1.2.03"])
+
+    unproven = ["3 devices reverted it", "1 device still on trial"]
+    app.button("Close").click()
+    dialog.get_by_label("Drop the behaviour").check()
+    warns("7 devices turned off", *unproven, "2 devices on, not yet reported")
+    app.check("close-dropped-counts")
+    dialog.get_by_label("Keep the behaviour").check()
+    warns("5 more devices turned on", *unproven, "2 devices on, not yet reported")
+    app.check("close-kept-counts")
+    app.confirm("Close as kept")
+
+    app.button("Reopen").click()
+    warns("5 devices turned off", *unproven, "7 devices on, not yet reported")
+    app.check("reopen-kept-counts")
+    dialog.get_by_role("button", name="Cancel").click()
+    for state in ["active", "dropped"]:
+        server.api("PUT", "/v1/flags/new-ui/state", {"state": state})
+    app.read_again()
+    expect(app.region("Closed: dropped")).to_be_visible()
+    app.button("Reopen").click()
+    warns("7 devices turned on", *unproven)
+    app.check("reopen-dropped-counts")
+
+
+def test_a_disabled_flag_closed_as_kept_is_on_once_it_is_enabled(app, seeded):
+    app.server.api("PUT", "/v1/flags/new-ui/disable")
+    app.open_flag("new-ui")
+
+    app.button("Close").click()
+    app.dialog().get_by_label("Keep the behaviour").check()
+    app.confirms("No device is turned on or off.", "asks for the flag, and gets it off.", "It is disabled, so it stays off until it is enabled.")
+    app.check("close-disabled")
+    app.confirm("Close as kept")
+    expect(app.region("Closed: kept")).to_contain_text("Older firmware gets it off until the flag is enabled.")
+
+    app.button("Enable").click()
+    app.confirms("On again for every device that declares it", "Its settings are kept.")
+    app.confirm("Enable")
+    app.made("enable_flag", {"flag": "new-ui", "settings_kept": True, "settings_cleared": 0})
+    expect(app.region("Device health")).to_contain_text("The rules turn it on for 2 devices.")
+
+
+def test_enabling_a_flag_closed_as_kept_is_offered_to_who_may_turn_it_on(app, seeded):
+    for method, path, body in [("PUT", "disable", None), ("PUT", "state", {"state": "kept"})]:
+        app.server.api(method, f"/v1/flags/new-ui/{path}", *([body] if body else []))
+    for name, permissions in {"disabler": ["flags.disable"], "both": ["flags.disable", "flags.set-all"]}.items():
+        app.server.api("POST", "/v1/roles", {"name": name, "permissions": permissions})
+    app.sign_in(VIEWER)
+    for role, offered in [("disabler", False), ("both", True)]:
+        app.limit(VIEWER, {"role": role, "groups": None, "own_flags": False})
+        app.open("flags/new-ui")
+        expect(app.region("Closed: kept")).to_be_visible()
+        expect(app.button("Enable")).to_have_count(int(offered))
+        app.open("flags?show=kept")
+        expect(app.page.get_by_role("switch", name="new-ui on")).to_be_enabled(enabled=offered)
+        app.settle()
+
+
+def test_a_hook_that_denies_closing_as_kept_is_said_and_closing_as_dropped_is_not_asked(app, seeded):
+    hook = {"url": "https://127.0.0.1:1/iof", "timeout_ms": 2000, "on_no_answer": "deny"}
+    app.server.api("POST", "/v1/decision-hooks", hook)
+    app.open_flag("new-ui")
+    dialog = app.dialog()
+
+    app.button("Close").click()
+    dialog.get_by_label("Keep the behaviour").check()
+    app.confirms("1 more device turned on")
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/flags/new-ui/state", 403)
+    dialog.get_by_role("button", name="Close as kept").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("its rule for that is to deny")
+    assert app.server.api("GET", "/v1/flags/new-ui")["state"] == "active"
+
+    dialog.get_by_label("Drop the behaviour").check()
+    app.confirm("Close as dropped")
+    app.made("set_state", moved("dropped", "active"))
 
 
 @pytest.mark.changes("DELETE /v1/flags/{name}")
@@ -541,15 +655,50 @@ def test_a_flag_made_by_mistake_is_deleted(app, seeded):
     dialog = app.dialog()
 
     app.button("Delete").click()
-    app.confirms("Delete only a flag made by mistake.", "No device declares it now.", off=True)
+    app.confirms("Delete only a flag made by mistake.", "No device has ever declared it, so the name can be used again.", off=True)
     expect(dialog.get_by_role("button", name="Delete")).to_be_disabled()
+    expect(dialog.get_by_role("checkbox")).to_have_count(0)
     app.check("delete")
     dialog.get_by_label("Type oops to confirm").fill("oops")
     app.confirm("Delete")
 
     app.heading("Flags")
     expect(app.names()).to_have_text(["fast-boot", "new-ui"])
-    app.made("delete_flag", {"flag": "oops"})
+    app.made("delete_flag", {"flag": "oops", "forced": False, "devices": 0})
+
+
+def test_a_flag_devices_declare_is_deleted_only_by_saying_so(app, seeded):
+    app.open_flag("new-ui")
+    dialog = app.dialog()
+    app.button("Delete").click()
+    app.confirms(
+        "Turns it off on 1 device at its next check-in.",
+        "2 devices still declare it.",
+        "Devices have declared it, so the name can never be used again.",
+    )
+    dialog.get_by_label("Type new-ui to confirm").fill("new-ui")
+    expect(dialog.get_by_role("button", name="Delete")).to_be_disabled()
+
+    # Closing it is offered in its place.
+    dialog.get_by_role("button", name="Close it instead").click()
+    expect(dialog.get_by_label("Keep the behaviour")).to_be_visible()
+    dialog.get_by_role("button", name="Cancel").click()
+
+    app.button("Delete").click()
+    dialog.get_by_label("Type new-ui to confirm").fill("new-ui")
+    dialog.get_by_label("Delete it although devices still declare it").check()
+    app.check("delete-declared")
+    app.confirm("Delete")
+    app.heading("Flags")
+    expect(app.names()).to_have_text(["fast-boot"])
+    app.made("delete_flag", {"flag": "new-ui", "forced": True, "devices": 2})
+
+    app.button("Create").click()
+    dialog.get_by_label("Name").fill("new-ui")
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/flags", 409)
+    dialog.get_by_role("button", name="Create").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("never used again in this project")
+    app.check("name-taken")
 
 
 def test_a_decision_hooks_refusal_is_shown_in_the_confirmation(app, seeded):
@@ -653,6 +802,50 @@ def test_a_person_limited_to_their_own_flags_changes_those_alone(app, seeded):
     app.check("owner-by-id")
 
 
+def test_closing_and_deleting_are_offered_by_the_permission_for_each(app, seeded):
+    roles = {"closer": ["devices.read", "flags.close"], "deleter": ["flags.delete"], "setter": ["flags.set-all"]}
+    for name, permissions in roles.items():
+        app.server.api("POST", "/v1/roles", {"name": name, "permissions": permissions})
+    app.sign_in(VIEWER)
+    dialog = app.dialog()
+
+    def as_role(role):
+        app.limit(VIEWER, {"role": role, "groups": None, "own_flags": False})
+        app.open("flags/new-ui")
+        app.heading("new-ui")
+        app.settle()
+
+    as_role("setter")
+    for barred in ["Close", "Delete"]:
+        expect(app.button(barred)).to_have_count(0)
+    as_role("deleter")
+    expect(app.button("Close")).to_have_count(0)
+    app.button("Delete").click()
+    app.confirms("Delete only a flag made by mistake.", "Devices have declared it")
+    expect(dialog.get_by_role("button", name="Close it instead")).to_have_count(0)
+    # They can't see that devices declare it, so the server says so.
+    dialog.get_by_label("Type new-ui to confirm").fill("new-ui")
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/flags/new-ui?force=false", 409)
+    dialog.get_by_role("button", name="Delete").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("devices still report declaring the flag")
+    expect(dialog.get_by_role("alert")).not_to_contain_text("1.4.0")
+    app.check("delete-unseen")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    # Closing as dropped turns it on nowhere. Keeping it and reopening it can.
+    as_role("closer")
+    expect(app.button("Delete")).to_have_count(0)
+    app.button("Close").click()
+    expect(dialog.get_by_label("Keep the behaviour")).to_be_disabled()
+    dialog.get_by_label("Drop the behaviour").check()
+    app.confirms("1 device turned off")
+    app.check("close-limited")
+    app.confirm("Close as dropped")
+    expect(app.region("Closed: dropped")).to_be_visible()
+    assert app.logged("set_state") == ("Vic Viewer", moved("dropped", "active"))
+    expect(app.button("Reopen")).to_have_count(0)
+
+
 def test_a_person_who_cannot_see_devices_is_told_whom_a_change_reaches(app, seeded):
     app.server.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.set", "flags.set-all", "flags.disable"]})
     app.sign_in(VIEWER)
@@ -749,6 +942,37 @@ def quick(tmp_path, page, shot, watch, axe, context):
     server.close()
 
 
+def test_a_rollout_just_raised_is_not_rolled_out_by_the_counts_before_it(quick):
+    app = quick
+    app.server.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "off"})
+    app.server.api("PUT", "/v1/flags/new-ui/settings/devices/sensor-1", {"value": "on"})
+    app.server.check_in("sensor-1", ["new-ui"], {"new-ui": CONFIRMED})
+    app.server.check_in("sensor-2", ["new-ui"], {})
+    app.open_flag("new-ui")
+    health = app.region("Device health")
+    expect(health).to_contain_text("Confirmed1")
+    expect(health).to_contain_text("Not yet reported0")
+    main = app.page.get_by_role("main")
+    held = []
+    app.page.route("**/api/v1/flags/new-ui/status", lambda route: held.append(route))
+
+    app.server.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "on"})
+    expect(app.rule("All devices")).to_contain_text("100%")
+    # The page has the flag as it is now, and counts from before.
+    expect(health).to_contain_text("Not yet reported0")
+    expect(main).not_to_contain_text("Rolled out")
+
+    while not held:
+        app.page.wait_for_timeout(20)
+    for route in held:
+        route.continue_()
+    app.page.unroute_all()
+    expect(health).to_contain_text("Not yet reported1")
+    expect(main).not_to_contain_text("Rolled out")
+    app.server.check_in("sensor-2", ["new-ui"], {"new-ui": CONFIRMED})
+    expect(main).to_contain_text("Rolled out")
+
+
 def test_a_devices_report_changes_an_open_page(quick):
     app = quick
     app.open_flag("new-ui")
@@ -800,7 +1024,7 @@ def test_what_is_slow_to_count_is_read_once(quick):
     app = quick
     app.server.api("POST", "/v1/groups", {"name": "lab"})
     app.server.api("PUT", "/v1/flags/new-ui/settings/groups/lab", {"value": "on"})
-    app.server.api("PUT", "/v1/flags/new-ui/state", {"state": "made_default"})
+    app.server.api("PUT", "/v1/flags/new-ui/state", {"state": "kept"})
     asked = []
 
     def count(path, query=""):
