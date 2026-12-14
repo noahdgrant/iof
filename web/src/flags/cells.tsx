@@ -81,10 +81,11 @@ export function Toggle({ on, label, disabled, onClick }: { on: boolean; label: s
   );
 }
 
-/** When the flag was last changed, from the change log. */
-export function Changed({ name, project }: { name: string; project: string | undefined }) {
+/** When the flag was last changed, from the change log, which not everyone may read. */
+export function Changed({ name, project, enabled }: { name: string; project: string | undefined; enabled: boolean }) {
   const { data } = useQuery({
     queryKey: ["changed", project, name],
+    enabled,
     queryFn: async () => {
       const { data, error, response } = await operator(project).GET("/v1/change-log", {
         params: { query: { flag: name, limit: 1, sort: "-at" } as never },

@@ -78,8 +78,8 @@ def shot(page, request):
 class Browser:
     """What a person does in the UI: sign in, go to a page, confirm a change."""
 
-    def __init__(self, page, server, shot):
-        self.page, self.server, self.shot = page, server, shot
+    def __init__(self, page, server, shot, watch):
+        self.page, self.server, self.shot, self.watch = page, server, shot, watch
 
     def sign_in(self, person=ADMIN):
         self.server.provider.person = person
@@ -87,6 +87,7 @@ class Browser:
         self.page.get_by_role("link", name="Sign in").click()
         self.heading("Flags")
         # Signing in lands on the web application; these pages are the server's own.
+        self.watch.settle(self.page)
         self.page.goto(f"{self.server.url}/ui/flags")
         self.heading("Flags")
 
@@ -113,5 +114,5 @@ class Browser:
 
 
 @pytest.fixture
-def ui(page, server, shot):
-    return Browser(page, server, shot)
+def ui(page, server, shot, watch):
+    return Browser(page, server, shot, watch)

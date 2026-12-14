@@ -15,6 +15,10 @@ class Watch:
         if hosts:
             context.on("request", self._request)
         self._refused = {}
+        self._out = set()
+        context.on("request", self._out.add)
+        context.on("requestfinished", self._out.discard)
+        context.on("requestfailed", self._out.discard)
         context.on("console", self._console)
         context.on("weberror", lambda error: self.problems.append(f"page error: {error.error.message}"))
         context.on("requestfailed", self._failed)
@@ -25,6 +29,18 @@ class Watch:
         unless it says another status, so that answer, and the console's line about it, are
         not trouble."""
         self._refused[url] = status
+
+    def settle(self, page):
+        """Waits until no request has been out for a moment: the web application asks for
+        more once it has its first answers, and leaving a page drops those still out,
+        which counts as trouble."""
+        quiet = 0
+        for _ in range(500):
+            page.wait_for_timeout(20)
+            quiet = 0 if self._out else quiet + 1
+            if quiet == 15:
+                return
+        raise AssertionError(f"requests still out: {[request.url for request in self._out]}")
 
     def _console(self, message):
         status = self._refused.get(message.location["url"])

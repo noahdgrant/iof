@@ -50,6 +50,7 @@ const column = createColumnHelper<typeof features, Flag>();
 
 interface Cells {
   project: string | undefined;
+  readsLog: boolean;
   may: (change: Switch) => boolean;
   flip: (flag: Flag, change: Switch) => void;
   rollOut: (flag: Flag) => void;
@@ -57,7 +58,7 @@ interface Cells {
   filterByOwner: (owner: string) => void;
 }
 
-function columns({ project, may, flip, rollOut, freeze, filterByOwner }: Cells) {
+function columns({ project, readsLog, may, flip, rollOut, freeze, filterByOwner }: Cells) {
   return column.columns([
     column.accessor("name", {
       header: "Flag",
@@ -171,7 +172,7 @@ function columns({ project, may, flip, rollOut, freeze, filterByOwner }: Cells) 
     column.display({
       id: "changed",
       header: "Changed",
-      cell: ({ row: { original } }) => <Changed name={original.name} project={project} />,
+      cell: ({ row: { original } }) => <Changed name={original.name} project={project} enabled={readsLog} />,
     }),
   ]);
 }
@@ -248,6 +249,8 @@ export function FlagsPage() {
     features,
     columns: columns({
       project: search.project,
+      // The log names devices and groups, so the server refuses a person limited to some.
+      readsLog: session.data?.groups === null && permitted("change-log.read"),
       may: (change) => permitted(NEEDS[change]),
       flip: (flag, change) => setConfirming({ flag, change }),
       rollOut: setRolling,
