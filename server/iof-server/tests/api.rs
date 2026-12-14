@@ -1588,23 +1588,28 @@ fn the_openapi_document_names_every_action_the_change_logs_hold() {
             .iter()
             .map(|action| action.as_str().unwrap())
             .collect();
-    let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![source.join("api.rs"), source.join("plugins.rs")];
-    files.extend(
-        std::fs::read_dir(source.join("api"))
-            .unwrap()
-            .map(|entry| entry.unwrap().path()),
-    );
+    let mut found = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
+    let mut files = Vec::new();
+    while let Some(path) = found.pop() {
+        if path.is_dir() {
+            let held = std::fs::read_dir(path).unwrap();
+            found.extend(held.map(|entry| entry.unwrap().path()));
+        } else if path.extension().is_some_and(|kind| kind == "rs") {
+            files.push(path);
+        }
+    }
     let mut logged = BTreeSet::new();
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
         // The first text a call that logs is given, and the entries `log_hooks` makes.
-        for call in ["log(", "log_install(", "(project, "] {
+        for call in [".log(", "log_install(", "(project, "] {
             for given in text.split(call).skip(1) {
-                let mut quoted = given.split(';').next().unwrap().split('"').skip(1);
+                let mut quoted = given.split(';').next().unwrap().split('"');
+                let before = quoted.next().unwrap_or_default();
                 let action = quoted.next().unwrap_or_default();
-                // A detail's member has a colon after it.
-                let is_argument = quoted.next().is_some_and(|after| after.starts_with(','));
+                // A closure's body is no argument, and a detail's member has a colon after it.
+                let is_argument = !before.contains('{')
+                    && quoted.next().is_some_and(|after| after.starts_with(','));
                 if is_argument && action.bytes().all(|b| b.is_ascii_lowercase() || b == b'_') {
                     logged.insert(action.to_owned());
                 }

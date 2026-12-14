@@ -7693,7 +7693,9 @@
               "set_plugin_limits",
               "set_plugin_settings",
               "set_plugin_maximum",
-              "set_require_plugin_signatures"
+              "set_require_plugin_signatures",
+              "add_publisher",
+              "remove_publisher"
             ]
           },
           "detail": {

@@ -234,6 +234,8 @@ export const ACTIONS: Record<Action, Words> = {
   set_require_plugin_signatures: install((given) =>
     given.require_plugin_signatures ? say`required plugins to be signed` : say`stopped requiring plugins to be signed`,
   ),
+  add_publisher: install((given) => say`trusted the publisher ${named(given)}`),
+  remove_publisher: install((given) => say`stopped trusting the publisher ${named(given)}`),
 };
 
 function linked({ provider_group: to }: Detail): Phrase {
