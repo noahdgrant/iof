@@ -237,7 +237,16 @@ only protocol-decision $'docs\nsite' design/protocol/decisions/2026-01-01-x.md
 only server-design $'docs' design/server.md
 only server-decision $'docs\nsite' design/server/decisions/2026-01-01-x.md
 only requirements-decision $'docs\nsite' requirements/iof/decisions/2026-01-01-x.md
-only integrator-skill $'docs\nserver\npostgres\nconformance\nearlier-connectors' skills/iof-integrator/SKILL.md
+# The skills and the MCP guide run their own tests, not the server's; a change to the server
+# runs them in the server part. No test that builds anything reads a skill's other guides. The
+# server's own tests read the import guide. Both guides are pages of the website.
+only operator-skill $'docs\nskills' skills/iof-operator/SKILL.md
+only firmware-skill $'docs\nskills' skills/iof-firmware/SKILL.md \
+  skills/iof-firmware/references/zephyr.md
+only firmware-reference 'docs' skills/iof-firmware/references/zephyr.md skills/README.md
+only integrator-skill $'docs\nskills\nconformance\nearlier-connectors' skills/iof-integrator/SKILL.md
+only mcp-guide $'docs\nsite\nskills' docs/mcp.md
+only import-guide $'docs\nsite\nserver\npostgres' docs/import.md
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.
 # The web UI's browser tests run for the application, the Rust code that serves it and their own

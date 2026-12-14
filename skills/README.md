@@ -27,5 +27,5 @@ cp -r iof/skills/iof-operator .claude/skills/
 A change to the `iof` command, the operator API, the agent or the conformance suite that breaks a skill fails the checks (`scripts/check.sh`):
 
 - [`scripts/check-skills.py`](../scripts/check-skills.py), in the docs part, checks each skill's format. For `iof-firmware` and each platform's guide it checks that every call and setting of the agent they name is one that platform has, that every setting with no default is named, and that the skill's links work once its folder is copied.
-- `server/iof-cli/tests/skills.rs`, in the server part, runs every `iof` command in a skill through the command's own parser, and checks every field `iof-operator` reads is in the operator API's OpenAPI document.
+- `server/iof-cli/tests/skills.rs`, in the skills part and the server part, runs every `iof` command in a skill through the command's own parser, and checks every field `iof-operator` reads is in the operator API's OpenAPI document.
 - `integrator_skill_command_passes` in `tests/conformance/tests/suite.rs`, in the conformance part, runs the suite with the command `iof-integrator` gives, against the suite's stub connector.

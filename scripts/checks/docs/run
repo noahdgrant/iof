@@ -22,7 +22,7 @@ scripts/test-check-sorted-lists.sh
 scripts/check-sorted-lists.sh README.md docs/hardware-tests.md
 scripts/check-sorted-lists.sh --paths scripts/checks/*/paths samples/*/*/check-paths
 # The agent skills are in the Agent Skills format, and the firmware developer's names
-# only the agent's real calls and settings (IOF-167). The server and conformance parts
+# only the agent's real calls and settings (IOF-167). The skills and conformance parts
 # run the other skills' evals.
 python3 scripts/check-skills.py
 scripts/test-check-skills.sh

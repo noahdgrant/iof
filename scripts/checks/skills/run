@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# The evals of the skills that use iof, which run the MCP guide's commands too, on a change
+# that touches none of the server. --workspace, not -p iof-cli, which can resolve other
+# features for shared crates: so this and the server part build the same.
+set -euo pipefail
+cd server
+cargo test --workspace --test skills --locked
