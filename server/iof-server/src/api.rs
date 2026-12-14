@@ -37,7 +37,7 @@ use serde_json::{Value, json};
 use sqlx::{Any, AnyPool, Transaction};
 
 use crate::conditions;
-use crate::database::Bit;
+use crate::database::{self, Bit};
 use crate::decision_hooks::{self, Change};
 use crate::freezes;
 use crate::keys::{self, Caller, Kind};
@@ -1658,11 +1658,11 @@ async fn list_groups(
     .await?;
     // Only those of the page's groups: a search must not read the whole fleet's.
     let on_page = serde_json::to_string(&page.ids).expect("a list of strings is JSON");
-    let members: Vec<(String, String)> = sqlx::query_as(
-        "SELECT group_name, device_id FROM group_members
-         WHERE project = $1 AND group_name IN (SELECT value FROM json_each($2))
+    let members: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT group_name, device_id FROM group_members WHERE project = $1 AND {}
          ORDER BY device_id",
-    )
+        database::of_groups(&connection, "$2")
+    )))
     .bind(&caller.project)
     .bind(&on_page)
     .fetch_all(&mut *connection)

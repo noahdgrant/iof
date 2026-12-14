@@ -1627,7 +1627,9 @@ async fn postgresql_orders_versions_as_the_server_does() {
     let versions = [
         "0.0.0-0",
         "0.0.0",
+        "1.0.0-0",
         "1.0.0-1",
+        "1.0.0-1.0",
         "1.0.0-2",
         "1.0.0-10",
         "1.0.0-99999999999999999999",
@@ -1638,9 +1640,16 @@ async fn postgresql_orders_versions_as_the_server_does() {
         "1.0.0-alpha.beta",
         "1.0.0-alpha-1",
         "1.0.0",
+        "1.0.9",
+        "1.0.10",
+        "1.0.18446744073709551615-rc.1",
+        "1.0.18446744073709551615",
         "1.2.0",
         "1.10.0",
+        "1.18446744073709551615.0",
         "2.0.0",
+        "9999999999999999999.0.0",
+        "10000000000000000000.0.0",
         "18446744073709551615.0.0",
     ];
     let key = "SELECT iof_semver_key($1) COLLATE \"C\"";
@@ -1657,7 +1666,12 @@ async fn postgresql_orders_versions_as_the_server_does() {
         assert!(pair[0] < pair[1], "{text:?}");
         assert!(version_order(text[0], text[1]).is_lt(), "{text:?}");
     }
-    for (version, same) in [("1.0.0+build.7", "1.0.0"), ("1.0.0-rc+1", "1.0.0-rc")] {
+    for (version, same) in [
+        ("1.0.0+build.7", "1.0.0"),
+        ("1.0.0+build-7", "1.0.0"),
+        ("1.0.0-rc+1", "1.0.0-rc"),
+        ("1.0.0-rc-1.2+a-b.01", "1.0.0-rc-1.2"),
+    ] {
         let equal: i64 =
             sqlx::query_scalar("SELECT count(*) WHERE iof_semver_key($1) = iof_semver_key($2)")
                 .bind(version)
@@ -1678,6 +1692,16 @@ async fn postgresql_orders_versions_as_the_server_does() {
         "1.0.0+",
         "1.0.0-a..b",
         "18446744073709551616.0.0",
+        "1.18446744073709551616.0",
+        "1.0.18446744073709551616-rc.1",
+        "100000000000000000000.0.0",
+        "1.0.0.0",
+        "1.0.0-rc.",
+        "1.0.0-é",
+        "1.0.0-٣",
+        " 1.0.0",
+        "1.0.0 ",
+        "-1.0.0",
         "1.0.0\n",
         "free form",
     ] {

@@ -11,6 +11,7 @@ use sqlx::AnyConnection;
 pub(super) use super::export::Flag;
 use super::lifecycle::{self, Declaration, Lifecycle};
 use super::{Error, FirmwareLimit, Limits, StoredLimit, add_limit};
+use crate::database;
 use crate::freezes;
 use crate::reports::{self, DeviceFlag};
 use crate::resolve::{self, Inputs};
@@ -140,10 +141,10 @@ impl Fleet {
         }
         let mut groups: HashMap<String, Vec<String>> = HashMap::new();
         if !set.is_empty() {
-            let members: Vec<(String, String)> = sqlx::query_as(
-                "SELECT device_id, group_name FROM group_members
-                 WHERE project = $1 AND group_name IN (SELECT value FROM json_each($2))",
-            )
+            let members: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+                "SELECT device_id, group_name FROM group_members WHERE project = $1 AND {}",
+                database::of_groups(connection, "$2")
+            )))
             .bind(project)
             .bind(json!(set).to_string())
             .fetch_all(&mut *connection)
