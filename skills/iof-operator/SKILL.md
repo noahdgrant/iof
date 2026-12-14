@@ -49,9 +49,9 @@ iof flag limit dark-mode --firmware-range 2.1.0.. --hardware B
 
 With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/decisions/2026-12-09-postgresql-and-several-copies.md#resolving-a-devices-flags). Suggest a small group before all devices.
 
-A percentage such as `10%` turns the flag on for that share of all devices, or of a group, and off for the rest ([percentage rollout](../../design/percentage.md)). Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag list` shows how many are in, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.
+A percentage such as `10%` turns the flag on for that share of all devices, or of a group, and off for the rest ([percentage rollout](../../design/percentage.md)). Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag show` shows how many are in, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.
 
-To see whether a change took effect, `iof flag status dark-mode` counts the devices the flag is on for, those that report it on trial, confirmed and reverted, and those it is on for that have not reported it yet. `iof flag show dark-mode` shows that one flag as `iof flag list` does.
+To see whether a change took effect, `iof flag status dark-mode` counts the devices the flag is on for, those that report it on trial, confirmed and reverted, those it is on for that have not reported it yet, and, under `turning_off`, those it is off for that still run it. `iof flag list --counts` does so for every flag listed. `iof flag show dark-mode` shows that one flag as `iof flag list` does.
 
 ## Kill switch
 

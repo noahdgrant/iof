@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { isOn, onFor, targeting, type Flag, rolledOut } from "./describe.ts";
+import { isOn, onFor, targeting, type Flag, rolledOut, sameRules } from "./describe.ts";
 
 const flag = (settings: Partial<Flag["settings"]>, rest: Partial<Flag> = {}) =>
   ({ state: "active", ...rest, settings: { all_devices: null, groups: {}, devices: {}, ...settings } }) as Flag;
@@ -73,4 +73,14 @@ it("says what older firmware gets from a closed flag, whatever is set", () => {
   expect(isOn(kept)).toBe(true);
   const dropped = flag({ all_devices: "on" }, { state: "retired", killed: null });
   expect(targeting(dropped)).toBe("Older firmware gets it off");
+});
+
+it("has the same rules until its settings, limits, state or switch change", () => {
+  const before = flag({ all_devices: "50%" });
+  expect(sameRules(before, flag({ all_devices: "50%" }, { description: "Another" }))).toBe(true);
+  expect(sameRules(before, flag({ all_devices: "on" }))).toBe(false);
+  expect(sameRules(before, flag({ all_devices: "50%", groups: { lab: "on" } }))).toBe(false);
+  expect(sameRules(before, flag({ all_devices: "50%" }, { state: "made_default" }))).toBe(false);
+  expect(sameRules(before, flag({ all_devices: "50%" }, { killed: { by: "ada", at: 1 } }))).toBe(false);
+  expect(sameRules(before, flag({ all_devices: "50%" }, { limits: { firmware: [], hardware: ["A"] } }))).toBe(false);
 });

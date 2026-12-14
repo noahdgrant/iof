@@ -209,6 +209,9 @@ pub struct FlagQuery {
     pub killed: Option<bool>,
     /// Flags this key, person, team or plugin is listed as an owner of.
     pub owner: Option<Party>,
+    /// Whether each flag has its `counts` and `rollouts`. They take the longer the larger
+    /// the fleet.
+    pub counts: bool,
 }
 
 /// Which keys [`Client::find_keys`] answers.
@@ -612,9 +615,18 @@ pub struct FlagDetail {
     pub killed: Option<Kill>,
     pub limits: ListedLimits,
     pub settings: Settings,
-    /// `None` when the flag has no percentage the caller may count.
+    /// The flag's devices, as [`Client::flag_status`] counts them. `None` unless
+    /// [`FlagQuery::counts`] asked for it and the caller may read devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub counts: Option<FlagStatus>,
+    /// `None` when the flag has no percentage the caller may count, and in a list that was
+    /// not asked for counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollouts: Option<Rollouts>,
+    /// The change log's last entry about the flag, other than one of a refused change. Of an
+    /// import's detail it has only the flag. `None` for a caller who may not read the log.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_change: Option<Entry>,
     pub owners: Vec<Owner>,
     /// The caller owns the flag, itself or through a team.
     pub owned: bool,
@@ -634,6 +646,9 @@ pub struct FlagStatus {
     pub reverted: RevertedCounts,
     /// Devices it is on for that report it neither on nor reverted.
     pub not_yet_reported: u64,
+    /// Devices it is off for that report it on trial or confirmed, and so run it until they
+    /// check in.
+    pub turning_off: u64,
 }
 
 /// Devices that report a flag reverted. A report need not say why, so the reasons can add
@@ -1542,7 +1557,7 @@ impl Client {
         self.answer(Method::POST, &path, Some(change.body())).await
     }
 
-    /// Lists every flag with its kill, limits and settings.
+    /// Lists every flag with its kill, limits, settings and last change, and no counts.
     pub async fn flags(&self) -> Result<Flags, Error> {
         self.answer(Method::GET, &["flags"], None).await
     }
@@ -1562,6 +1577,7 @@ impl Client {
             .owner
             .map(|owner| format!("{}:{}", owner.kind.as_str(), owner.id));
         add(&mut parameters, "owner", owner);
+        add(&mut parameters, "counts", query.counts.then_some(true));
         self.list(&["flags"], &parameters).await
     }
 

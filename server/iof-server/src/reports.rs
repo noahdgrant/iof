@@ -9,7 +9,6 @@
 
 use crate::database::Bit;
 use sha2::{Digest, Sha256};
-use std::collections::HashMap;
 
 use sqlx::any::AnyRow;
 use sqlx::{Acquire, AnyConnection, Row};
@@ -733,30 +732,6 @@ fn device_flag(row: &AnyRow) -> DeviceFlag {
         retry: retry.map(|n| n as u64),
         reverted_without_retry: reverted && retry.is_none(),
     }
-}
-
-/// What each device of `project` last reported of `flag`, by device ID.
-pub(crate) async fn flag_on_devices(
-    connection: &mut AnyConnection,
-    project: &str,
-    flag: &str,
-) -> Result<HashMap<String, DeviceFlag>, sqlx::Error> {
-    let rows = sqlx::query(
-        "SELECT f.device_id, f.flag, f.state, f.waiting_for_restart, f.revert_reason,
-             f.revert_number, f.confirmed_by_condition, r.revert_number AS retry
-         FROM device_flags f
-         LEFT JOIN retries r ON r.project = f.project AND r.device_id = f.device_id
-             AND r.flag = f.flag
-         WHERE f.project = $1 AND f.flag = $2",
-    )
-    .bind(project)
-    .bind(flag)
-    .fetch_all(connection)
-    .await?;
-    Ok(rows
-        .iter()
-        .map(|row| (row.get("device_id"), device_flag(row)))
-        .collect())
 }
 
 /// A number from a report as SQLite stores it. SQLite's integers are signed 64-bit, so a

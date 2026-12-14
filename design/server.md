@@ -142,7 +142,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 |---|---|---|
 | `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create a flag, or [delete one made by mistake](lifecycle.md#deleting-for-mistakes-only). A name the project uses or has kept taken is refused | IOF-1, IOF-94, IOF-188 |
 | `PUT /v1/flags/{name}/state` | Close a flag as kept or dropped, or reopen it ([lifecycle design](lifecycle.md)) | IOF-264, IOF-266 |
-| `GET /v1/flags/{name}` | One flag, as `GET /v1/flags` has it | IOF-319 |
+| `GET /v1/flags/{name}` | One flag, as `GET /v1/flags` has it, with how many devices a percentage takes in | IOF-319 |
 | `GET /v1/flags/{name}/status` | Count the flag's [state across its devices](#a-flags-state-across-devices) | IOF-319 |
 | `GET /v1/stale-flags` | Report every flag against what the caller counts as stale ([lifecycle design](lifecycle.md#stale-report)) | IOF-267 |
 | `PUT /v1/flags/{name}/limits` | Set firmware version and hardware limits | IOF-76, IOF-77 |
@@ -158,7 +158,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `POST /v1/devices/{id}/report-requests` | Ask for a full report | IOF-126 |
 | `POST /v1/keys`, `DELETE /v1/keys/{id}` | Create or revoke an operator or connector key | IOF-41, IOF-73, IOF-120 |
 | `GET /v1/change-log` | Read the log | IOF-42 |
-| `GET /v1/flags` | Every flag with its description, lifecycle state and since when, kill, limits and settings at each level, and for a percentage how many devices are in. A caller limited to groups sees group settings for its own groups and device settings for the devices it reaches | IOF-1, IOF-59 |
+| `GET /v1/flags` | Every flag with its description, lifecycle state and since when, kill, limits and settings at each level, and its last entry in the change log, refused changes aside, for a caller who may read that. With `counts=true`, also its [state across devices](#a-flags-state-across-devices), and for a percentage how many devices are in. A caller limited to groups sees group settings for its own groups and device settings for the devices it reaches | IOF-1, IOF-59 |
 | `GET /v1/groups` | Every group and its devices. A caller limited to groups sees only its own | IOF-6, IOF-59 |
 | `GET /v1/people`, `PUT /v1/people/{id}/access` | List the people who have signed in; set a person's role and groups in IoF. Needs `people.manage` | IOF-233, IOF-164 |
 | `GET`, `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}` | List, define and remove custom fields | IOF-225, IOF-237 |
@@ -190,7 +190,7 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 
 | List | `q` searches | `sort`, the default first | Filters |
 |---|---|---|---|
-| Flags | name, description | `name`, `created_at`, `state` | `state`; `killed` (`true` or `false`); `owner` (`KIND:ID`, as the flag lists its owners) |
+| Flags | name, description | `name`, `created_at`, `state` | `state`; `killed` (`true` or `false`); `owner` (`KIND:ID`, as the flag lists its owners). `counts` (`true` or `false`) narrows nothing: it asks for the counts of the flags on the page |
 | Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `group`, one of its own for a caller limited to groups; `field` (`NAME=VALUE`) |
 | Groups | name | `name`, `created_at` | |
 | People | name, subject | `id`, `name`, `first_sign_in`, `last_sign_in` | |
@@ -207,6 +207,9 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 | `on_trial`, `confirmed` | Their last report has the flag in that state, whether or not it is still on for them |
 | `reverted` | Their last report has it reverted: `devices` in all, and `reset`, `failure` and `lost_contact` by the reason reported |
 | `not_yet_reported` | It is on for them, and their last report has it neither on trial, confirmed nor reverted |
+| `turning_off` | It is off for them, and their last report has it on trial or confirmed, so they run it until they check in. They are in those counts too |
+
+`GET /v1/flags?counts=true` has the same counts for every flag of the page, as `counts`, and none for a caller without `devices.read`. The whole page is counted in one pass over the devices the caller reaches, a slice of them at a time, so a device is counted once and whole, and a change made during the count may be in it for some devices only. Callers who reach the same devices share a count: it is kept in memory for four times as long as it took, and is not used once the change log has a new entry. So a change is in every count asked for after it, and a device's report soon after ([decision and measurement](server/decisions/2026-12-14-counts-in-the-flag-list.md)).
 
 ### MCP server
 
@@ -274,7 +277,8 @@ SQLite tables, created by forward-only migrations:
 | `plugins`, `plugin_storage`, `plugin_events`, `plugin_timers` | Each installed plugin with its grant, and what it keeps and has waiting |
 | `plugin_maximum` | The install's maximum memory and call time for a plugin, in one row |
 | `api_keys` | Name, kind, fingerprint, created by and when, revoked when, project, whether an install admin key |
-| `change_log`, `install_log` | Time, key name, action, detail; a project's changes, and the install's |
+| `change_log`, `install_log` | Time, key name, action, detail; a project's changes, and the install's. An index finds the entries about a flag |
+| `change_log_flags` | The flags each import changed, by its entry in the change log |
 | `meta` | The last set number issued, for every project |
 
 Each table a project owns has a `project` column that begins its keys.
@@ -293,7 +297,7 @@ SQLite keeps its changes in a write-ahead log, so the database is its file with 
 
 #### Reads beside check-ins
 
-Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices), [previewing](#operator-api) a change and the [stale report](lifecycle.md#stale-report) read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops.
+Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices), [previewing](#operator-api) a change and the [stale report](lifecycle.md#stale-report) read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops. The counts of a page of flags give way to the others after each slice of the fleet.
 
 ## Alternatives considered
 

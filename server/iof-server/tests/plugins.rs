@@ -940,8 +940,9 @@ async fn a_decision_may_only_read() {
     let mut grant = granted("admin");
     grant["clock"] = json!(true);
     grant["decision_hook"] = json!({"on_no_answer": "deny"});
+    // A short answer, since a denial's reason is cut to 500 characters.
     let commands = "\
-call default GET /v1/flags
+call default GET /v1/devices
 call default POST /v1/flags {\"name\":\"gps\"}
 set k v
 timer t 1

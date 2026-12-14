@@ -105,3 +105,23 @@ def test_a_font_dropped_for_the_sign_in_page_is_trouble_unless_it_loads_later(co
         page.goto(url, wait_until="networkidle")
 
     assert watch.problems == noted
+
+
+def test_only_a_count_the_flag_list_gave_up_is_no_trouble(context):
+    watch = Watch(context)
+    page = context.new_page()
+    serve(page, "<p>fine</p>")
+    page.goto(ORIGIN)
+    page.route("**/flags*", lambda route: None)
+    give_up = """async url => {
+        const gone = new AbortController();
+        const answer = fetch(url, { signal: gone.signal }).catch(() => {});
+        setTimeout(() => gone.abort(), 100);
+        await answer;
+    }"""
+
+    page.evaluate(give_up, "/flags?limit=50&counts=true")
+    page.evaluate(give_up, "/flags?limit=50")
+    page.wait_for_timeout(100)
+
+    assert watch.problems == [f"failed request: GET {ORIGIN}/flags?limit=50: net::ERR_ABORTED"]

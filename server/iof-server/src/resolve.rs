@@ -169,19 +169,28 @@ pub fn resolve(inputs: &Inputs) -> Resolution {
     }
 }
 
-/// The device's own setting, then its groups' (any off wins, IOF-11), then all devices'.
 fn settings(inputs: &Inputs) -> Option<(Setting, Level)> {
-    if let Some(setting) = inputs.device_setting {
+    decided(
+        inputs.device_setting,
+        &inputs.group_settings,
+        inputs.all_devices_setting,
+    )
+}
+
+/// The device's own setting, then its groups' (any off wins, IOF-11), then all devices'.
+pub(crate) fn decided(
+    device: Option<Setting>,
+    groups: &[Setting],
+    all_devices: Option<Setting>,
+) -> Option<(Setting, Level)> {
+    if let Some(setting) = device {
         return Some((setting, Level::Device));
     }
-    let groups = &inputs.group_settings;
     if groups.contains(&Setting::Off) {
         return Some((Setting::Off, Level::Group));
     }
     if groups.contains(&Setting::On) {
         return Some((Setting::On, Level::Group));
     }
-    inputs
-        .all_devices_setting
-        .map(|setting| (setting, Level::AllDevices))
+    all_devices.map(|setting| (setting, Level::AllDevices))
 }

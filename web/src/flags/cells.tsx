@@ -2,10 +2,10 @@
 import { useQuery } from "@tanstack/react-query";
 
 import { answered, operator } from "../api/client.ts";
-import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
 import { cn } from "../lib/cn.ts";
-import { count, devicesWord } from "../lib/count.ts";
+import { count } from "../lib/count.ts";
+import { healthWords } from "./health.ts";
 
 export const readStatus = (name: string, project: string | undefined) =>
   answered(operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } }));
@@ -29,9 +29,10 @@ export const healthParts = (data: DeviceCounts | undefined) => [
   { devices: data?.reverted.devices ?? 0, words: "reverted", label: "Reverted", colour: "bg-state-reverted" },
 ];
 
-export function HealthBar({ data, big = false }: { data: DeviceCounts | undefined; big?: boolean }) {
+export function HealthBar({ data, failed = false, big = false }: { data: DeviceCounts | undefined; failed?: boolean; big?: boolean }) {
   const parts = healthParts(data).filter((part) => part.devices > 0);
-  const said = parts.map((part) => `${count(part.devices)} ${part.words}`).join(", ") || "On no devices";
+  const none = data ? "On no devices" : failed ? "Devices not counted" : "Counting devices";
+  const said = parts.map((part) => `${count(part.devices)} ${part.words}`).join(", ") || none;
   return (
     <span role="img" aria-label={said} title={said} className={cn("flex gap-px overflow-hidden bg-surface-muted", big ? "h-3.5 rounded" : "h-2 rounded-sm")}>
       {parts.map((part) => (
@@ -41,27 +42,14 @@ export function HealthBar({ data, big = false }: { data: DeviceCounts | undefine
   );
 }
 
-/** The devices a flag is on for, as one bar: confirmed, on trial, yet to report, reverted. */
-export function Health({ name, project, dropped, enabled }: { name: string; project: string | undefined; dropped: boolean; enabled: boolean }) {
-  // One call a flag, so it is not made again on a timer. A list that returns the counts
-  // itself replaces this.
-  const { data } = useStatus(name, project, { enabled, refetchInterval: false });
-  if (!enabled) return <span className="text-xs text-ink-muted">—</span>;
-  return (
-    <>
-      <HealthBar data={data} />
-      <span className="block truncate text-xs text-ink-muted">
-        {!data
-          ? "…"
-          : dropped
-            ? `${count(data.confirmed + data.on_trial)} last reported it on`
-            : data.reverted.devices > 0
-            ? `${count(data.reverted.devices)} reverted`
-            : `${count(data.on_for)} ${devicesWord(data.on_for)}`}
-      </span>
-    </>
-  );
-}
+/** The devices of a flag, as one bar and the one number that matters most. `failed` says that
+ * they could not be counted. */
+export const Health = ({ data, failed }: { data: DeviceCounts | undefined; failed: boolean }) => (
+  <>
+    <HealthBar data={data} failed={failed} />
+    <span className="block truncate text-xs text-ink-muted">{data ? healthWords(data) : failed ? "Not counted" : "…"}</span>
+  </>
+);
 
 /** The switch of the mockup: a press asks for the other side, which is then confirmed. The
  * palette calls that `offer`, of what the switch is for. */
@@ -82,22 +70,4 @@ export function Toggle(props: { on: boolean; label: string; offer: string; of: s
       <span className={cn("absolute top-[3px] size-3.5 rounded-full bg-white transition-[left]", on ? "left-[17px]" : "left-[3px]")} />
     </ChangeButton>
   );
-}
-
-/** When the flag was last changed, from the change log, which not everyone may read. */
-export function Changed({ name, project, enabled }: { name: string; project: string | undefined; enabled: boolean }) {
-  const { data } = useQuery({
-    queryKey: ["changed", project, name],
-    enabled,
-    // One call a flag, as for its counts.
-    refetchInterval: false,
-    queryFn: async () => {
-      const log = await answered(
-        operator(project).GET("/v1/change-log", { params: { query: { flag: name, limit: 1, sort: "-at" } as never } }),
-      );
-      return log.entries[0]?.at ?? null;
-    },
-  });
-  if (data === undefined || data === null) return <span className="text-xs text-ink-muted">—</span>;
-  return <Ago at={data} />;
 }

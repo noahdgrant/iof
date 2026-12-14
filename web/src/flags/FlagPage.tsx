@@ -52,10 +52,8 @@ function permissions(flag: Flag, session: Session): May {
 /** The flag's state across its devices: what the rules decide now, then what the devices last
  * reported, as one bar and a count of each, and why devices reverted it. */
 function HealthCard({ counts }: { counts: DeviceCounts }) {
-  const { on_for } = counts;
+  const { on_for, turning_off } = counts;
   const reported = counts.confirmed + counts.on_trial;
-  // More have it on, or are yet to say, than the rules turn it on for.
-  const lagging = reported + counts.not_yet_reported > on_for;
   const { reset, failure, lost_contact, devices } = counts.reverted;
   const reasons = [
     { words: "Reset", devices: reset },
@@ -83,7 +81,11 @@ function HealthCard({ counts }: { counts: DeviceCounts }) {
           </li>
         ))}
       </ul>
-      {lagging && <p className="mt-2 text-xs text-ink-muted">One the rules now turn off counts as on until it reports again.</p>}
+      {turning_off > 0 && (
+        <p className="mt-2 text-xs text-ink-muted">
+          {count(turning_off)} {devicesWord(turning_off)} the rules now turn off still {turning_off === 1 ? "runs" : "run"} it, until the next check-in.
+        </p>
+      )}
       {reasons.length > 0 && (
         <p className="mt-2 text-xs text-ink-muted">
           Why devices reverted it: {reasons.map((reason) => `${reason.words} ${count(reason.devices)}`).join(" · ")}

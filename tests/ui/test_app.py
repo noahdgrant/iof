@@ -57,7 +57,10 @@ def test_sign_in_returns_to_the_page_and_sign_out_leaves_it(app, seeded):
 def test_a_session_that_ends_sends_the_person_to_sign_in_and_back(app, seeded):
     app.sign_in()
     app.page.context.clear_cookies()
-    app.watch.expect_refusal(f"{app.server.url}/api/v1/flags?limit=50&q=boot&state=active", 401)
+    searched = f"{app.server.url}/api/v1/flags?limit=50&q=boot&state=active"
+    counts = f"{searched}&counts=true"
+    for url in [searched, counts]:
+        app.watch.expect_refusal(url, 401)
 
     app.page.get_by_label("Search").fill("boot")
 

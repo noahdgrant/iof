@@ -435,7 +435,8 @@ fn flag_show_and_flag_status_read_one_flag_and_its_devices() {
             "on_trial": 0,
             "confirmed": 0,
             "reverted": {"devices": 0, "reset": 0, "failure": 0, "lost_contact": 0},
-            "not_yet_reported": 0
+            "not_yet_reported": 0,
+            "turning_off": 0
         })
     );
 }
@@ -576,14 +577,16 @@ fn flag_set_sets_a_percentage_and_flag_list_shows_how_many_devices_are_in() {
     server.ok(&["group", "set", "beta", "d6"]);
     let counted = |value: &str| {
         assert_eq!(server.ok(&["flag", "set", "new_ui", value]), Value::Null);
-        server.ok(&["flag", "list"])["flags"][0]["rollouts"]["all_devices"].clone()
+        server.ok(&["flag", "list", "--counts"])["flags"][0]["rollouts"]["all_devices"].clone()
     };
 
     assert_eq!(counted("30%"), json!({"in": 1, "devices": 2}));
     assert_eq!(counted("67%"), json!({"in": 2, "devices": 2}));
     assert_eq!(counted("29%"), json!({"in": 0, "devices": 2}));
     server.ok(&["flag", "set", "new_ui", "100%", "--group", "beta"]);
-    let flag = server.ok(&["flag", "list"])["flags"][0].clone();
+    let flag = server.ok(&["flag", "list", "--counts"])["flags"][0].clone();
+    let status = server.ok(&["flag", "status", "new_ui"]);
+    assert_eq!(flag["counts"], status);
     assert_eq!(flag["settings"]["groups"], json!({"beta": "100%"}));
     assert_eq!(
         flag["rollouts"]["groups"],
@@ -1045,6 +1048,15 @@ fn flag_list_and_group_list_print_what_the_server_holds() {
             "owned": true,
             "state": "active",
             "state_since": NOW,
+            "last_change": {
+                "id": 4,
+                "at": NOW,
+                "by": "alice",
+                "by_kind": "key",
+                "by_id": 1,
+                "action": "set_setting",
+                "detail": {"flag": "dark-mode", "scope": "group", "group": "beta", "value": "on"},
+            },
         }]})
     );
     assert_eq!(

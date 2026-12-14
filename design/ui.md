@@ -98,7 +98,8 @@ Each is in the operator API, its OpenAPI document, the Rust client and, where a 
 | `limit` and `cursor` on the lists of flags, devices, groups, people, keys and the change log, with `q`, `sort` and filters | A page of a list, with `next_cursor` and the total. Without `limit` the whole list, as before. IoF sets no largest page | IOF-318 |
 | Filters | Flags: lifecycle state, killed, owner. Devices: health, firmware, hardware, group, custom field. Keys: revoked. Change log: flag, who, action | IOF-318 |
 | `GET /v1/flags/{name}` | One flag, as the list has it | IOF-319 |
-| `GET /v1/flags/{name}/status` | How many devices the flag is on for, on trial, confirmed, reverted by reason, and on for and not yet reporting it | IOF-319 |
+| `counts` on the list of flags | Each flag's counts, as `GET /v1/flags/{name}/status` has them. The list always has each flag's last change | IOF-318, IOF-319 |
+| `GET /v1/flags/{name}/status` | How many devices the flag is on for, on trial, confirmed, reverted by reason, on for and not yet reporting it, and off for and still running it (`turning_off`) | IOF-319 |
 | `POST /v1/flags/{name}/preview` | Takes a change to the flag and answers how many devices it reaches and, for a percentage, how many are in. It needs the change's permission, changes nothing, writes no log entry and asks no decision hook. Without `devices.read` it names the reach and gives no count | IOF-320 |
 
 A caller limited to groups is shown counts and pages of the devices it reaches, as the lists do today.
@@ -146,6 +147,8 @@ A page offers only the actions the person's permissions and limits allow, and th
 
 ### The flag list
 
+The list is read without its device counts, which take longer on a large fleet, and the counts of the page are then read in one call. A bar says it is being counted until then, or that it could not be, and no change waits for it. A count nobody waits for any more is stopped. A flag is said to be rolled out only by counts of the rules it has now ([decision](server/decisions/2026-12-14-counts-in-the-flag-list.md)). A person without `devices.read` sees no bar, and one who may not read the change log no last change.
+
 A flag is **rolled out** when its settings turn it on for all devices, none turns it off, at least one device has it on, and none is on trial, is yet to report it or has reverted it, so every one that has it on has confirmed it. It is then ready to close. A flag is **disabled** where the API says it is killed: the application says Disable and Enable for `kill` and its lifting ([#434](https://github.com/noahdgrant/iof/issues/434) renames the rest).
 
 Freezing and the closing of a flag are shown as far as the server has them: a freeze is not yet made ([#286](https://github.com/noahdgrant/iof/issues/286)), and closed as kept and dropped stand on the server's `made_default` and `retired` until [#433](https://github.com/noahdgrant/iof/issues/433).
@@ -165,7 +168,7 @@ Confirming sends the same bytes with the dry run's `digest`. On 409 nothing was 
 
 ### A flag's page
 
-The page starts with the flag's state across its devices: one bar and a count each for confirmed, on trial, not yet reported and reverted, and why devices reverted it. It says apart how many devices the rules turn the flag on for now and how many last reported it on, since a device the rules turn off goes on running the flag until it checks in.
+The page starts with the flag's state across its devices: one bar and a count each for confirmed, on trial, not yet reported and reverted, and why devices reverted it. It says apart how many devices the rules turn the flag on for now and how many last reported it on, since a device the rules turn off goes on running the flag until it checks in. While any do, it says how many.
 
 Below are the rules that decide what a device gets, in the order the [server design](server.md#resolving-a-devices-flags) resolves them: closed as dropped, disabled, unsupported devices, reverted, closed as kept, individual devices, device groups (off wins), all devices, and otherwise off. Each rule holds its own controls, so a person changes a rule where they read it. A rule that does nothing for this flag is shown as not in use.
 

@@ -476,6 +476,7 @@ fn serve_applies_the_migrations_first() {
         [
             "api_keys",
             "change_log",
+            "change_log_flags",
             "decision_hooks",
             "device_fields",
             "device_flags",

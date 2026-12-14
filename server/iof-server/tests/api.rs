@@ -2884,6 +2884,7 @@ async fn the_flag_list_shows_each_flags_kill_limits_and_settings() {
     let listed = api
         .expect(Method::GET, "/v1/flags", None, StatusCode::OK)
         .await;
+    let log = api.get("/v1/change-log?sort=-id").await;
 
     assert_eq!(
         listed,
@@ -2899,6 +2900,7 @@ async fn the_flag_list_shows_each_flags_kill_limits_and_settings() {
                 "killed": {"by": "alice", "at": START},
                 "limits": {"firmware": [], "hardware": []},
                 "settings": {"all_devices": null, "groups": {}, "devices": {}},
+                "last_change": log["entries"][0],
             },
             {
                 "name": "new-radio",
@@ -2918,6 +2920,7 @@ async fn the_flag_list_shows_each_flags_kill_limits_and_settings() {
                     "groups": {"lab": "on"},
                     "devices": {"d1": "off"},
                 },
+                "last_change": log["entries"][1],
             },
         ]})
     );
@@ -3172,6 +3175,11 @@ async fn each_read_answers_as_the_document_describes() {
         if method != Method::GET || allows.is_empty() {
             continue;
         }
+        // With all it can answer.
+        let path = match path {
+            "/v1/flags" => "/v1/flags?counts=true",
+            path => path,
+        };
         let (status, answer) = api.call_as(Some(&tokens[&'A']), method, path, None).await;
         assert_eq!(status, StatusCode::OK, "GET {path}: {answer}");
         let schema = &document["paths"][route]["get"]["responses"]["200"]["content"]["application/json"]
@@ -3330,7 +3338,8 @@ async fn a_flag_with_no_device_counts_none() {
             "on_trial": 0,
             "confirmed": 0,
             "reverted": {"devices": 0, "reset": 0, "failure": 0, "lost_contact": 0},
-            "not_yet_reported": 0
+            "not_yet_reported": 0,
+            "turning_off": 0
         })
     );
 }
@@ -3379,7 +3388,8 @@ async fn devices_in_each_state_are_counted() {
             "on_trial": 2,
             "confirmed": 3,
             "reverted": {"devices": 7, "reset": 1, "failure": 2, "lost_contact": 3},
-            "not_yet_reported": 2
+            "not_yet_reported": 2,
+            "turning_off": 0
         })
     );
 }
@@ -3459,6 +3469,43 @@ async fn on_for_follows_the_rules_that_resolve_a_device() {
     assert_eq!(status(&api).await["on_for"], 0);
 }
 
+/// A report says what a device last ran, so after a change it can still run what the rules
+/// now turn off.
+#[tokio::test]
+async fn devices_that_still_run_a_flag_now_off_for_them_are_turning_off() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    for (id, reported) in [
+        ("done", FlagState::Confirmed),
+        ("trial", FlagState::OnTrial),
+        ("quiet", FlagState::Off),
+        ("own", FlagState::Confirmed),
+    ] {
+        radio_device(&api, id, "1.0.0", vec![state("new-radio", reported)]).await;
+    }
+    radio_device(&api, "gone", "1.0.0", vec![reverted("new-radio", 1)]).await;
+    assert_eq!(status(&api).await["turning_off"], 0);
+
+    api.set("/v1/flags/new-radio/settings/devices/own", "on")
+        .await;
+    api.set("/v1/flags/new-radio/settings/all", "off").await;
+    let narrowed = status(&api).await;
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/kill",
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let killed = status(&api).await;
+
+    let said = |counts: &Value| (counts["on_for"].clone(), counts["turning_off"].clone());
+    assert_eq!(said(&narrowed), (json!(1), json!(2)));
+    assert_eq!(said(&killed), (json!(0), json!(3)));
+    assert_eq!(killed["confirmed"], 2, "it still counts what they report");
+}
+
 #[tokio::test]
 async fn a_retired_flag_is_on_for_no_device() {
     let api = Api::new().await;
@@ -3526,11 +3573,379 @@ async fn a_caller_limited_to_groups_is_counted_only_the_devices_it_reaches() {
             "on_trial": 0,
             "confirmed": 0,
             "reverted": {"devices": 1, "reset": 0, "failure": 1, "lost_contact": 0},
-            "not_yet_reported": 0
+            "not_yet_reported": 0,
+            "turning_off": 0
         })
     );
     assert_eq!(status(&api).await["confirmed"], 1);
     assert_eq!(status(&api).await["reverted"]["devices"], 2);
+}
+
+// The flag list's counts and last changes: IOF-318, IOF-319.
+
+/// Three flags, "a" to "c", that differ in each thing that decides a flag, on devices that
+/// differ in what they run and report.
+async fn mixed_fleet() -> Api {
+    let api = Api::new().await;
+    for flag in ["a", "b", "c"] {
+        api.create_flag(flag).await;
+    }
+    for number in 0..30 {
+        let firmware = ["1.0.0", "2.0.0"][number % 2];
+        let hardware = ["A", "B", "C"][number % 3];
+        let declared: &[&str] = [&["a", "b", "c"][..], &["c", "a"], &["b"]][number % 3];
+        let states = declared
+            .iter()
+            .enumerate()
+            .filter_map(|(at, flag)| match (number + at) % 5 {
+                0 => Some(state(flag, FlagState::Confirmed)),
+                1 => Some(state(flag, FlagState::OnTrial)),
+                2 => Some(reverted(flag, 1)),
+                3 => Some(state(flag, FlagState::Off)),
+                _ => None,
+            })
+            .collect();
+        let id = format!("d{number:02}");
+        api.device(&id, firmware, hardware, declared, states).await;
+    }
+    for (group, devices) in [
+        ("lab", json!(["d00", "d01", "d02", "d03", "d04", "unseen"])),
+        ("field", json!(["d03", "d04", "d05", "d06", "d07", "d08"])),
+    ] {
+        let new = Some(json!({"name": group}));
+        api.expect(Method::POST, "/v1/groups", new, StatusCode::CREATED)
+            .await;
+        let path = format!("/v1/groups/{group}/devices");
+        let devices = Some(json!({"devices": devices}));
+        api.expect(Method::PUT, &path, devices, StatusCode::NO_CONTENT)
+            .await;
+    }
+    for (flag, target, value) in [
+        ("a", "all", "on"),
+        ("a", "groups/lab", "off"),
+        ("a", "devices/d01", "on"),
+        ("b", "all", "40%"),
+        ("b", "groups/lab", "70%"),
+        ("b", "groups/field", "on"),
+        ("c", "groups/field", "50%"),
+    ] {
+        api.set(&format!("/v1/flags/{flag}/settings/{target}"), value)
+            .await;
+    }
+    api.expect(
+        Method::PUT,
+        "/v1/flags/a/limits",
+        Some(json!({"firmware": [{"min": "2.0.0"}], "hardware": ["A", "B"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api
+}
+
+/// Holds each flag of the list to what its own routes answer.
+async fn counted_as_alone(api: &Api, token: &str, listed: &Value) {
+    let flags = listed["flags"].as_array().unwrap();
+    assert!(!flags.is_empty());
+    for flag in flags {
+        let path = format!("/v1/flags/{}", flag["name"].as_str().unwrap());
+        let status = format!("{path}/status");
+        let (_, alone) = api.call_as(Some(token), Method::GET, &path, None).await;
+        let (_, counts) = api.call_as(Some(token), Method::GET, &status, None).await;
+        assert_eq!(flag["counts"], counts, "{path}");
+        assert_eq!(flag["rollouts"], alone["rollouts"], "{path}");
+    }
+}
+
+/// How many devices run the flag, by what the route of every device says.
+async fn resolved_on(api: &Api, flag: &str) -> usize {
+    let listed = api.get("/v1/devices").await;
+    let devices = listed["devices"].as_array().unwrap();
+    let on = devices.iter().filter(|device| {
+        let flags = device["flags"].as_array().unwrap();
+        flags
+            .iter()
+            .any(|one| one["name"] == flag && one["resolution"] == "on")
+    });
+    on.count()
+}
+
+#[tokio::test]
+async fn the_flag_list_counts_each_flags_devices_when_asked() {
+    let api = mixed_fleet().await;
+
+    let listed = api.get("/v1/flags?counts=true").await;
+
+    counted_as_alone(&api, &api.alice, &listed).await;
+    for flag in listed["flags"].as_array().unwrap() {
+        let name = flag["name"].as_str().unwrap();
+        let on = resolved_on(&api, name).await;
+        assert!(on > 0, "{name}");
+        assert_eq!(flag["counts"]["on_for"], on, "{name}");
+    }
+    let counted = &listed["flags"][1]["rollouts"]["groups"]["lab"]["devices"];
+    assert_eq!(counted, 6, "a member that never checked in counts");
+    // A page counts its own flags.
+    let page = api.get("/v1/flags?counts=true&limit=1&sort=-name").await;
+    assert_eq!(page["flags"], json!([listed["flags"][2]]));
+    // Counting takes time, so it is only done when asked.
+    for query in ["", "?counts=false"] {
+        let plain = api.get(&format!("/v1/flags{query}")).await;
+        assert_eq!(plain["flags"][1].get("counts"), None, "{query}");
+        assert_eq!(plain["flags"][1].get("rollouts"), None, "{query}");
+    }
+    let refused = api
+        .expect(
+            Method::GET,
+            "/v1/flags?counts=yes",
+            None,
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
+    assert_eq!(refused["error"], "counts is true or false");
+}
+
+/// The database joins a device's reports into one text, whatever a flag's name holds.
+#[tokio::test]
+async fn flags_with_any_characters_in_their_names_are_counted() {
+    let api = Api::new().await;
+    let names = ["3:a", "été:2c!", "a", "!. ⚑"];
+    for name in names {
+        api.create_flag(name).await;
+    }
+    let reported = vec![
+        state(names[0], FlagState::Confirmed),
+        state(names[1], FlagState::OnTrial),
+        state(names[3], FlagState::Confirmed),
+    ];
+    api.device("d1", "1.0.0", "A", &names, reported).await;
+
+    let listed = api.get("/v1/flags?counts=true").await;
+
+    for flag in listed["flags"].as_array().unwrap() {
+        let name = flag["name"].as_str().unwrap();
+        let of = |state: &str| flag["counts"][state].as_u64().unwrap();
+        let expected = match name {
+            "a" => (0, 0),
+            "été:2c!" => (0, 1),
+            _ => (1, 0),
+        };
+        assert_eq!((of("confirmed"), of("on_trial")), expected, "{name}");
+    }
+}
+
+/// SQLite's `length` of a text stops at a NUL.
+#[tokio::test]
+async fn a_nul_in_a_flags_name_spoils_no_count() {
+    if std::env::var_os("IOF_TEST_POSTGRES").is_some() {
+        eprintln!("skipped: PostgreSQL stores no NUL");
+        return;
+    }
+    let api = Api::new().await;
+    let names = ["a\0b", "a", "b"];
+    for name in names {
+        api.create_flag(name).await;
+    }
+    let reported = vec![
+        state(names[0], FlagState::Confirmed),
+        state(names[1], FlagState::OnTrial),
+        state(names[2], FlagState::Confirmed),
+    ];
+    api.device("d1", "1.0.0", "A", &names, reported).await;
+
+    let listed = api.get("/v1/flags?counts=true").await;
+
+    for flag in listed["flags"].as_array().unwrap() {
+        let of = |state: &str| flag["counts"][state].as_u64().unwrap();
+        let expected = if flag["name"] == "a" { (0, 1) } else { (1, 0) };
+        assert_eq!((of("confirmed"), of("on_trial")), expected, "{flag}");
+    }
+}
+
+/// More devices than one slice of a count holds, written straight into the database.
+#[tokio::test]
+async fn the_flag_list_counts_a_fleet_of_several_slices_once_each() {
+    let api = mixed_fleet().await;
+    let mut transaction = api.pool.begin().await.unwrap();
+    for number in 0..10_100 {
+        sqlx::query(
+            "INSERT INTO devices (id, first_check_in, last_check_in, firmware_version,
+                 hardware_revision, declared_flags)
+             VALUES ($1, 1, 1, '2.0.0', 'A', '[[\"a\",false],[\"b\",false]]')",
+        )
+        .bind(format!("bulk-{number}"))
+        .execute(&mut *transaction)
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO device_flags (device_id, flag, state)
+         SELECT id, 'a', 'confirmed' FROM devices WHERE id LIKE 'bulk-%'",
+    )
+    .execute(&mut *transaction)
+    .await
+    .unwrap();
+    transaction.commit().await.unwrap();
+
+    let listed = api.get("/v1/flags?counts=true").await;
+
+    counted_as_alone(&api, &api.alice, &listed).await;
+    let flags = &listed["flags"];
+    assert!(flags[0]["counts"]["confirmed"].as_u64().unwrap() >= 10_100);
+    assert_eq!(flags[1]["rollouts"]["all_devices"]["devices"], 10_130);
+    assert_eq!(flags[1]["rollouts"]["groups"]["lab"]["devices"], 6);
+}
+
+/// A change is in every count asked for after it, however long a count is shared.
+#[tokio::test]
+async fn the_flag_lists_counts_follow_a_change_at_once_and_a_report_soon() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    radio_device(&api, "d1", "1.0.0", Vec::new()).await;
+    let counts = async || api.get("/v1/flags?counts=true").await["flags"][0]["counts"].clone();
+    assert_eq!(counts().await["on_for"], 0);
+
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    assert_eq!(counts().await["not_yet_reported"], 1);
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new-radio/kill",
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    assert_eq!(counts().await["on_for"], 0);
+
+    let confirmed = vec![state("new-radio", FlagState::Confirmed)];
+    radio_device(&api, "d1", "1.0.0", confirmed).await;
+    for _ in 0..600 {
+        if counts().await["confirmed"] == 1 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the report is never counted");
+}
+
+#[tokio::test]
+async fn the_flag_list_counts_only_the_devices_the_caller_reaches_and_reads() {
+    let api = mixed_fleet().await;
+    api.role("setter", &["flags.set"]).await;
+    let mut tokens = Vec::new();
+    for key in [
+        json!({"name": "lab", "kind": "operator", "role": "viewer", "groups": ["lab"]}),
+        json!({"name": "blind", "kind": "operator", "role": "setter"}),
+    ] {
+        let created = api
+            .expect(Method::POST, "/v1/keys", Some(key), StatusCode::CREATED)
+            .await;
+        tokens.push(created["key"].as_str().unwrap().to_owned());
+    }
+    // The answer for every device is the one that may be kept, and is no one else's.
+    let every = api.get("/v1/flags?counts=true").await;
+
+    let (_, lab) = api
+        .call_as(Some(&tokens[0]), Method::GET, "/v1/flags?counts=true", None)
+        .await;
+    counted_as_alone(&api, &tokens[0], &lab).await;
+    let b = &lab["flags"][1];
+    assert_eq!(b["rollouts"]["all_devices"]["devices"], 5);
+    assert_eq!(b["rollouts"]["groups"].get("field"), None);
+    assert_ne!(b["counts"], every["flags"][1]["counts"]);
+
+    let (code, blind) = api
+        .call_as(Some(&tokens[1]), Method::GET, "/v1/flags?counts=true", None)
+        .await;
+    assert_eq!(code, StatusCode::OK);
+    for flag in blind["flags"].as_array().unwrap() {
+        assert_eq!(flag.get("counts"), None);
+        assert_eq!(flag.get("rollouts"), None);
+    }
+}
+
+#[tokio::test]
+async fn a_listed_flag_has_its_last_change_for_those_who_may_read_the_log() {
+    let (api, tokens, _) = roles_fixture().await;
+    api.create_flag("quiet").await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    api.set("/v1/flags/new-radio/settings/all", "25%").await;
+
+    for path in ["/v1/flags", "/v1/flags?limit=10"] {
+        let listed = api.get(path).await;
+        for flag in listed["flags"].as_array().unwrap() {
+            let name = flag["name"].as_str().unwrap();
+            let log = api
+                .get(&format!("/v1/change-log?flag={name}&sort=-id&limit=1"))
+                .await;
+            assert_eq!(flag["last_change"], log["entries"][0], "{name}");
+        }
+    }
+    let one = api.get("/v1/flags/new-radio").await;
+    assert_eq!(one["last_change"]["action"], "set_setting");
+    assert_eq!(one["last_change"]["detail"]["value"], "25%");
+    let quiet = api.get("/v1/flags/quiet").await;
+    assert_eq!(quiet["last_change"]["action"], "create_flag");
+
+    // One import changes both, and its entry is the last of each until the next change.
+    let file = json!({
+        "version": 1,
+        "flags": [
+            {"name": "new-radio", "settings": {"all_devices": "on"}},
+            {"name": "quiet", "settings": {"all_devices": "on"}},
+        ],
+    });
+    let (status, answer) = api.call(Method::POST, "/v1/import", Some(file)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    api.set("/v1/flags/quiet/settings/all", "off").await;
+    let one = api.get("/v1/flags/new-radio").await;
+    assert_eq!(one["last_change"]["action"], "import");
+    assert_eq!(
+        one["last_change"]["detail"],
+        json!({"flags": ["new-radio"]})
+    );
+    let quiet = api.get("/v1/flags/quiet").await;
+    assert_eq!(quiet["last_change"]["action"], "set_setting");
+
+    // The log names groups and devices, so a caller limited to groups is refused it.
+    let (_, limited) = api
+        .call_as(Some(&tokens[&'v']), Method::GET, "/v1/flags", None)
+        .await;
+    for flag in limited["flags"].as_array().unwrap() {
+        assert_eq!(flag.get("last_change"), None);
+    }
+}
+
+/// An import's entry can be as large as a fleet, so what asks about a flag goes by the flags
+/// kept beside the entry. Here the entry itself no longer names them.
+#[tokio::test]
+async fn an_import_is_found_by_its_flags_without_reading_its_entry() {
+    let api = Api::new().await;
+    for name in ["a", "b"] {
+        api.create_flag(name).await;
+    }
+    let file = json!({
+        "version": 1,
+        "flags": [{"name": "a", "settings": {"all_devices": "on"}}],
+    });
+    let (status, answer) = api.call(Method::POST, "/v1/import", Some(file)).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    sqlx::query("UPDATE change_log SET detail = '{}' WHERE action = 'import'")
+        .execute(&api.pool)
+        .await
+        .unwrap();
+
+    let listed = api.get("/v1/flags").await;
+    assert_eq!(listed["flags"][0]["last_change"]["action"], "import");
+    assert_eq!(listed["flags"][1]["last_change"]["action"], "create_flag");
+    let actions = async |flag: &str| -> Vec<Value> {
+        let log = api.get(&format!("/v1/change-log?flag={flag}")).await;
+        let entries = log["entries"].as_array().unwrap();
+        entries
+            .iter()
+            .map(|entry| entry["action"].clone())
+            .collect()
+    };
+    assert_eq!(actions("a").await, ["create_flag", "import"]);
+    assert_eq!(actions("b").await, ["create_flag"]);
 }
 
 // Custom roles: IOF-171, IOF-172, IOF-175. See design/roles.md.
@@ -4754,10 +5169,10 @@ async fn on_devices(api: &Api) -> Vec<String> {
         .collect()
 }
 
-/// The one flag of the flag list, as `token` sees it.
+/// The one flag of the flag list with its counts, as `token` sees it.
 async fn listed_flag(api: &Api, token: &str) -> Value {
     let (status, listed) = api
-        .call_as(Some(token), Method::GET, "/v1/flags", None)
+        .call_as(Some(token), Method::GET, "/v1/flags?counts=true", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{listed}");
     listed["flags"][0].clone()
@@ -5954,9 +6369,7 @@ async fn a_percentage_preview_counts_the_devices_the_percentage_then_takes_in() 
     let previewed = api.preview(json!({"change": "set", "value": "50%"})).await;
     api.set("/v1/flags/new-radio/settings/all", "50%").await;
 
-    let flags = api
-        .expect(Method::GET, "/v1/flags", None, StatusCode::OK)
-        .await;
+    let flags = api.get("/v1/flags?counts=true").await;
     assert_eq!(
         previewed["in"],
         flags["flags"][0]["rollouts"]["all_devices"]["in"]

@@ -359,7 +359,8 @@ async fn a_percentage_counts_only_its_own_projects_devices() {
     }
 
     for (project, all, staging) in [("default", 2, 1), ("lab", 5, 3)] {
-        let flags = install.ok(project, Method::GET, "/v1/flags", None).await;
+        let counted = "/v1/flags?counts=true";
+        let flags = install.ok(project, Method::GET, counted, None).await;
         assert_eq!(
             flags["flags"][0]["rollouts"],
             json!({
@@ -1291,7 +1292,8 @@ async fn a_flags_status_counts_only_its_own_projects_devices() {
     let here = json!({
         "on_for": 2, "on_trial": 0, "confirmed": 1,
         "reverted": {"devices": 1, "reset": 0, "failure": 1, "lost_contact": 0},
-        "not_yet_reported": 1
+        "not_yet_reported": 1,
+        "turning_off": 0
     });
     assert_eq!(install.ok("default", Method::GET, STATUS, None).await, here);
     // On for all four.
@@ -1300,7 +1302,8 @@ async fn a_flags_status_counts_only_its_own_projects_devices() {
         json!({
             "on_for": 4, "on_trial": 1, "confirmed": 0,
             "reverted": {"devices": 0, "reset": 0, "failure": 0, "lost_contact": 0},
-            "not_yet_reported": 3
+            "not_yet_reported": 3,
+            "turning_off": 0
         })
     );
 
@@ -1317,7 +1320,8 @@ async fn a_flags_status_counts_only_its_own_projects_devices() {
         json!({
             "on_for": 1, "on_trial": 0, "confirmed": 1,
             "reverted": {"devices": 0, "reset": 0, "failure": 0, "lost_contact": 0},
-            "not_yet_reported": 0
+            "not_yet_reported": 0,
+            "turning_off": 0
         })
     );
 

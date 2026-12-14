@@ -137,8 +137,8 @@
       },
       "get": {
         "operationId": "listFlags",
-        "summary": "Every flag with its owners, kill, limits and settings",
-        "description": "A caller limited to groups sees the group settings of its own groups and the device settings of the devices it reaches.",
+        "summary": "Every flag with its owners, kill, limits, settings and last change",
+        "description": "A caller limited to groups sees the group settings of its own groups and the device settings of the devices it reaches. With `counts`, each flag also has its `counts` and `rollouts`.",
         "responses": {
           "200": {
             "description": "The flags, ordered by name",
@@ -282,6 +282,19 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "name": "counts",
+            "in": "query",
+            "required": false,
+            "description": "Whether to count each flag's devices, and those each percentage takes in. It takes the longer the larger the fleet, and callers who reach the same devices may share a count: a change is in every count asked for after it, and a device's report soon after. Without the permission devices.read nothing is counted.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
           }
         ]
       }
@@ -289,8 +302,8 @@
     "/v1/flags/{name}": {
       "get": {
         "operationId": "showFlag",
-        "summary": "One flag with its owners, kill, limits and settings",
-        "description": "The flag as `listFlags` has it.",
+        "summary": "One flag with its owners, kill, limits, settings and last change",
+        "description": "The flag as `listFlags` has it, with its `rollouts` and without its `counts`, which `showFlagStatus` answers.",
         "parameters": [
           {
             "name": "name",
@@ -6498,7 +6511,8 @@
           "on_trial",
           "confirmed",
           "reverted",
-          "not_yet_reported"
+          "not_yet_reported",
+          "turning_off"
         ],
         "properties": {
           "on_for": {
@@ -6552,6 +6566,11 @@
             "type": "integer",
             "minimum": 0,
             "description": "Devices it is on for that report it neither on nor reverted"
+          },
+          "turning_off": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices it is off for that report it on trial or confirmed, so they run it until they check in. They are in those counts too"
           }
         }
       },
@@ -7883,9 +7902,17 @@
               }
             }
           },
+          "counts": {
+            "description": "The flag's devices, as `showFlagStatus` counts them. Only in a list asked for `counts`, and for a caller with the permission devices.read",
+            "$ref": "#/components/schemas/FlagStatus"
+          },
+          "last_change": {
+            "description": "The change log's last entry about the flag, other than one of a change a decision hook refused. Of an import's `detail` it has only the flag, under `flags`. Left out for a caller who may not read the log, which needs the permission change-log.read and no limit to groups",
+            "$ref": "#/components/schemas/LogEntry"
+          },
           "rollouts": {
             "type": "object",
-            "description": "For each target set to a percentage, how many of its devices are in. Left out when the flag has no percentage the caller may count: it needs the permission devices.read",
+            "description": "For each target set to a percentage, how many of its devices are in. Left out when the flag has no percentage the caller may count, which needs the permission devices.read, and in a list not asked for `counts`",
             "required": [
               "all_devices",
               "groups"

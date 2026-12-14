@@ -146,17 +146,17 @@ pub enum Noun {
 
 #[derive(Subcommand)]
 pub enum FlagVerb {
-    /// List every flag with its kill, limits and settings, or those asked for
+    /// List every flag with its kill, limits, settings and last change, or those asked for
     #[command(
         after_help = "Example:\n  iof flag list --killed true --sort -created_at \
                             --limit 20"
     )]
     List(FlagList),
-    /// Show one flag with its kill, limits and settings
+    /// Show one flag with its kill, limits, settings and last change
     #[command(after_help = "Example:\n  iof flag show dark-mode")]
     Show { name: String },
-    /// Count the devices a flag is on for, on trial, confirmed, reverted by reason, and
-    /// on for and not yet reporting it
+    /// Count the devices a flag is on for, on trial, confirmed, reverted by reason, on for
+    /// and not yet reporting it, and off for and still running it
     #[command(after_help = "Example:\n  iof flag status dark-mode")]
     Status { name: String },
     /// Create a flag. A name already used is refused
@@ -551,6 +551,10 @@ pub struct FlagList {
     /// Only flags this owns, as KIND:ID, such as team:3
     #[arg(long, value_name = "KIND:ID", value_parser = owner)]
     owner: Option<Party>,
+    /// Also count each flag's devices, as `iof flag status` does, and those each percentage
+    /// takes in. It takes the longer the larger the fleet
+    #[arg(long)]
+    counts: bool,
 }
 
 #[derive(Args)]
@@ -1398,6 +1402,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     state: list.state.map(FlagState::from),
                     killed: list.killed,
                     owner: list.owner,
+                    counts: list.counts,
                 };
                 printed(client.find_flags(&query).await?)
             }
