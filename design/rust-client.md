@@ -73,7 +73,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 
 **Errors:** `Error` has a variant for each error the API gives (400, 401, 403, 404, 409), one for any other status with its reason, and one each for a change that may have been applied, no answer, an answer the API does not give, and a call that cannot be made. `Error::status` gives the status of a refusal.
 
-**Retries:** the rules `iof` had move into the crate unchanged. A GET, and the preview of a change to a flag or of an import, with its counts, which only reads, is made again after any failure that can pass, whether `preview_flag` or `request` makes it, a PUT or DELETE only when the server cannot have applied it, any other POST once; at most three attempts, each wait double the last. `on_retry` lets a caller hear of each retry; `iof` prints it.
+**Retries:** the rules `iof` had move into the crate unchanged. A GET, and the preview of a change to a flag or of an import, with its counts, which only reads, is made again after any failure that can pass, whether `preview_flag` or `request` makes it, but for a count of an import's devices that ran out of time, which would take as long again, a PUT or DELETE only when the server cannot have applied it, any other POST once; at most three attempts, each wait double the last. `on_retry` lets a caller hear of each retry; `iof` prints it.
 
 **Names in a path:** a name a URL would change (`.`, `..`, or one with a tab, line feed or carriage return) is refused before any call, as `iof` refused it.
 

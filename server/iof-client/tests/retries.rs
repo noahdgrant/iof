@@ -276,6 +276,22 @@ async fn a_timeout_of_a_get_is_retried() {
 
 /// The DELETE may have been applied before the answer was lost. Made again, it would be
 /// refused with a 404, so it is made once and says it may have been applied.
+/// It reads the whole fleet, so made again it would take as long.
+#[tokio::test]
+async fn a_count_that_ran_out_of_time_is_made_once() {
+    let route = "/v1/import/preview/counts";
+    for late in [
+        ResponseTemplate::new(200).set_delay(LONGER),
+        ResponseTemplate::new(504),
+    ] {
+        let server = after("POST", route, late, 1).await;
+        let counted = client(&server.uri()).count_import("{}", None).await;
+        let error = counted.unwrap_err();
+        assert!(!matches!(error, Error::MaybeApplied(_)), "{error}");
+        assert_eq!(calls(&server).await, 1, "{error}");
+    }
+}
+
 #[tokio::test]
 async fn a_timeout_of_a_delete_is_not_retried() {
     let server = MockServer::start().await;

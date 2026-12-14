@@ -10,7 +10,7 @@ import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count } from "../lib/count.ts";
-import { heldIn, reached, sections, takesAway, unchanged, type Held, type Imported, type Section } from "./changes.ts";
+import { counted, heldIn, reached, sections, takesAway, unchanged, type Imported, type Section } from "./changes.ts";
 import { useCounts, type Counts } from "./counts.ts";
 import { Sections } from "./Sections.tsx";
 
@@ -34,7 +34,7 @@ type Step =
   | { at: "unsure"; file: Chosen; refused: Refused }
   /** `shown` is the changes before their devices are counted, and `lost` once an import of the
    * file got no answer. */
-  | { at: "shown"; file: Chosen; preview: Imported; held: Held; shown: Section[]; notice?: string; lost: boolean }
+  | { at: "shown"; file: Chosen; preview: Imported; shown: Section[]; notice?: string; lost: boolean }
   | { at: "done"; changes: number };
 
 const CHANGED = "The project changed after this was shown, so nothing was imported. This is what the file would change now.";
@@ -161,10 +161,9 @@ export function ImportDialog({ project, csrf, onClose, readsDevices }: Context &
       const none = `No answer came back from the server, only a ${response.status} on the way to it.`;
       return refuse(unanswered(response.status, error) ? { message: lost ? none : `${none} Nothing was changed.` } : why(response.status, error));
     }
-    const held = heldIn(file.text);
-    const shown = sections(data, held);
+    const shown = sections(data, heldIn(file.text));
     const same = before !== undefined && JSON.stringify(shown) === JSON.stringify(before);
-    setStep({ at: "shown", file, preview: data, held, shown, notice: same ? CHANGED_BENEATH : notice, lost });
+    setStep({ at: "shown", file, preview: data, shown, notice: same ? CHANGED_BENEATH : notice, lost });
   };
 
   const pick = async (picked: File) => {
@@ -226,7 +225,7 @@ export function ImportDialog({ project, csrf, onClose, readsDevices }: Context &
     },
   });
   const { reach } = counts;
-  const shown = useMemo(() => (now && reach ? sections(now.preview, now.held, reach) : now?.shown) ?? [], [now, reach]);
+  const shown = useMemo(() => (now && reach ? counted(now.shown, reach) : now?.shown) ?? [], [now, reach]);
 
   const another = (
     <Button variant={step.at === "refused" ? "primary" : "secondary"} disabled={making} onClick={() => setStep({ at: "pick" })}>
@@ -300,7 +299,7 @@ export function ImportDialog({ project, csrf, onClose, readsDevices }: Context &
                   Cancel
                 </Button>
                 {/* Not disabled while it imports, which would take the focus from it. */}
-                <Button variant={takesAway(shown, reach !== undefined) ? "danger" : "primary"} aria-busy={making} onClick={() => void make(step)}>
+                <Button variant={takesAway(shown, reach) ? "danger" : "primary"} aria-busy={making} onClick={() => void make(step)}>
                   {making ? "Importing…" : "Import"}
                 </Button>
               </>
@@ -325,7 +324,7 @@ export function ImportDialog({ project, csrf, onClose, readsDevices }: Context &
 }
 
 /** How many devices the changes reach: being counted, counted, or why they could not be. */
-function Counted({ counts: { reach, failed, again }, readsDevices }: { counts: Counts; readsDevices: boolean }) {
+function Counted({ counts: { reach, failed, again }, shown, readsDevices }: { counts: Counts; shown: Section[]; readsDevices: boolean }) {
   const said = useRef<HTMLParagraphElement>(null);
   return (
     <div className="mt-2 flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -335,7 +334,7 @@ function Counted({ counts: { reach, failed, again }, readsDevices }: { counts: C
           : failed
             ? `The devices could not be counted. ${failed}`
             : reach
-              ? reached(reach)
+              ? reached(shown, reach)
               : "Counting devices…"}
       </p>
       {failed && (
@@ -356,21 +355,22 @@ function Shown(props: { preview: Imported; shown: Section[]; notice?: string; co
   const { preview, shown, notice, counts, readsDevices } = props;
   const already = unchanged(preview.summary);
   const nothing = preview.changes.length === 0;
-  const counted = preview.changes.length === 1 ? "1 change" : `${count(preview.changes.length)} changes`;
+  const changes = preview.changes.length === 1 ? "1 change" : `${count(preview.changes.length)} changes`;
   return (
     <>
       {notice && <Said className="mb-3 rounded-md bg-warn-soft px-3 py-2 text-warn">{notice}</Said>}
-      {nothing ? <Opening taken={!notice}>The project is already as the file says, so there is nothing to import.</Opening> : <Opening taken={!notice}>The file makes {counted}, all together or none:</Opening>}
+      {nothing ? <Opening taken={!notice}>The project is already as the file says, so there is nothing to import.</Opening> : <Opening taken={!notice}>The file makes {changes}, all together or none:</Opening>}
       {shown.length > 0 && (
         <ul aria-label="In short" className="mt-2 flex flex-wrap gap-1.5">
-          {shown.map(({ kind, tone, brief }) => (
+          {/* Not the last, which comes with the counts: it could take a line and move the list. */}
+          {shown.filter(({ kind }) => kind !== "through").map(({ kind, tone, brief }) => (
             <li key={kind}>
               <Badge kind={tone}>{brief}</Badge>
             </li>
           ))}
         </ul>
       )}
-      {!nothing && <Counted counts={counts} readsDevices={readsDevices} />}
+      {!nothing && <Counted counts={counts} shown={shown} readsDevices={readsDevices} />}
       {shown.length > 0 && <Sections sections={shown} />}
       {already && !nothing && <p className="mt-3 text-xs text-ink-muted">Already as the file says: {already}.</p>}
     </>

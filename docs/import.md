@@ -93,6 +93,8 @@ This changes nothing. It prints how much of the file is new, changed or already 
 
 Everything up to `counts` is printed at once. The counts follow when the server has read every device, which takes longer the larger the fleet, and are the last member of the same JSON object. They are worked out with all of the file applied, so a flag is there too when the file only changes who is in a group it is set for. `turns_on` and `turns_off` are devices that declare the flag, and change at their next check-in; `versions` is the firmware of every device that declares it. A flag that isn't listed stays as it is on every device.
 
+`iof` waits 30 seconds for the counts, whatever the server's `request_timeout_seconds`, and doesn't ask again after that. The [web UI](../design/ui.md#import-and-export) waits as long as the server does.
+
 When the devices can't be counted, `counts` is `null`, stderr says why, and the exit code is still 0: the changes are what the file would do. A script that decides by the numbers checks for `null`. Counting needs `devices.read`.
 
 A warning refuses nothing. You get one when the file:

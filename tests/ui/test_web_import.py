@@ -33,14 +33,14 @@ def section(app, title):
     return app.dialog().get_by_role("region", name=title)
 
 
-# What asks for the devices each flag turns on and off for, once the changes are shown.
+# What asks for the devices each flag is set for more and off for, once the changes are shown.
 COUNTS = "**/api/v1/import/preview/counts?*"
 
 
 def counted(app):
     """The line that says how many flags turn on or off, once the devices are counted."""
     said = app.dialog().get_by_role("status")
-    expect(said).to_have_text(re.compile("^(No flag turns|[0-9,]+ flags? turns?) on or off"))
+    expect(said).to_have_text(re.compile("^(No flag turns|[0-9,]+ flags? turns?) o(n|ff)"))
     return said
 
 
@@ -100,14 +100,14 @@ def test_a_file_is_shown_confirmed_and_imported_as_one_entry(app, fleet):
     # The changes are there to be read, and confirmed, while the devices are counted.
     expect(app.dialog().get_by_role("status")).to_have_text("Counting devices…")
     expect(app.dialog().get_by_role("button", name="Import", exact=True)).to_be_enabled()
-    off, on = section(app, "2 flags turn off"), section(app, "1 flag turns on")
+    off, on = section(app, "2 flags are set for fewer"), section(app, "1 flag is set for more")
     expect(off).to_contain_text("Off for all devices")
     expect(off).to_contain_text("Closed as dropped")
     expect(on).to_contain_text("25% of all devices, was 10%")
     expect(on).to_contain_text("On for group oslo")
     expect(section(app, "1 flag stays disabled")).to_contain_text("night-mode")
     expect(app.dialog()).to_contain_text("The file makes 12 changes, all together or none")
-    in_short = ["2 turn off", "1 turns on", "1 stays disabled", "1 new flag", "1 other flag change", "2 groups", "2 devices", "1 new field"]
+    in_short = ["2 set for fewer", "1 set for more", "1 stays disabled", "1 new flag", "1 other flag change", "2 groups", "2 devices", "1 new field"]
     expect(app.dialog().get_by_role("list", name="In short").get_by_role("listitem")).to_have_text(in_short)
     expect(section(app, "1 new flag")).to_contain_text("eco-mode")
     expect(section(app, "2 groups are new or hold other devices")).to_contain_text("Removes 1 device: sensor-1")
@@ -115,17 +115,16 @@ def test_a_file_is_shown_confirmed_and_imported_as_one_entry(app, fleet):
     expect(section(app, "1 new field")).to_contain_text("ticket")
     app.check("counting")
 
-    # Counted, each flag is where its devices are. The one device that declares fast-boot
-    # reverted it, so it has nothing to lose.
+    # Counted, each flag stays where it is. The one device that declares fast-boot reverted
+    # it, so it has nothing to lose.
     held[0].continue_()
-    expect(counted(app)).to_have_text("2 flags turn on or off for devices, at their next check-in.")
-    off = section(app, "1 flag turns off")
+    expect(counted(app)).to_have_text("1 flag turns off on devices and 1 turns on.")
+    expect(off.get_by_role("listitem").filter(has_text="fast-boot")).to_contain_text("Turns on or off for no device")
     expect(off).to_contain_text("Turns off on 2 devices")
     expect(off).to_contain_text("2 devices declare it")
     expect(off.get_by_role("list", name="Devices by firmware version")).to_contain_text("1.3.0")
     expect(on).to_contain_text("Turns on for 1 device")
-    other = section(app, "2 flags change in other ways").get_by_role("listitem").filter(has_text="fast-boot")
-    expect(other).to_contain_text("Turns on or off for no device")
+    expect(app.dialog().get_by_role("list", name="In short").get_by_role("listitem")).to_have_text(in_short)
     app.check("changes")
     # Seen, and not yet confirmed: nothing is applied.
     assert state(fleet) == before
@@ -165,11 +164,11 @@ def test_a_file_closes_a_flag_as_kept_and_reopens_one_saying_what_turns_on_and_o
     start(app, written(flags=[{"name": "new-ui", "state": "kept"}, {"name": "old-radio", "state": "active"}]))
 
     counted(app)
-    on = section(app, "1 flag turns on")
+    on = section(app, "1 flag is set for more")
     expect(on).to_contain_text("Turns on for 1 device")
     expect(on).to_contain_text("Closed as kept")
     expect(on).to_contain_text("Firmware without the flag runs the behaviour with no automatic revert")
-    expect(section(app, "1 flag changes in other ways")).to_contain_text("Reopened")
+    expect(section(app, "1 flag is set for different devices")).to_contain_text("Reopened")
     app.check("closed-and-reopened")
     app.dialog().get_by_role("button", name="Import", exact=True).click()
     expect(app.dialog()).to_contain_text("Imported.")
@@ -217,7 +216,7 @@ def test_a_project_that_changed_is_compared_again_before_anything_is_imported(ap
     app.sign_in()
     with app.page.expect_response("**/api/v1/import/preview") as answer:
         start(app, written(flags=[{"name": "new-ui", "settings": {"all_devices": "25%"}}]))
-    expect(section(app, "1 flag turns on")).to_contain_text("25% of all devices, was 10%")
+    expect(section(app, "1 flag is set for more")).to_contain_text("25% of all devices, was 10%")
     app.settle()
     digest = answer.value.json()["digest"]
 
@@ -226,7 +225,10 @@ def test_a_project_that_changed_is_compared_again_before_anything_is_imported(ap
     app.dialog().get_by_role("button", name="Import", exact=True).click()
 
     expect(app.dialog()).to_contain_text("The project changed after this was shown, so nothing was imported.")
-    expect(section(app, "1 flag turns off")).to_contain_text("25% of all devices, was 50%")
+    expect(section(app, "1 flag is set for fewer")).to_contain_text("25% of all devices, was 50%")
+    # The same once its devices are counted, of which the change turns it off on none.
+    counted(app)
+    expect(section(app, "1 flag is set for fewer")).to_contain_text("25% of all devices, was 50%")
     app.check("changed-meanwhile")
     assert imports(fleet) == []
     assert fleet.api("GET", "/v1/flags/new-ui")["settings"]["all_devices"] == "50%"
@@ -242,9 +244,8 @@ def test_a_project_that_changed_beneath_the_same_changes_is_confirmed_again(app,
     app.sign_in()
     with app.page.expect_response("**/api/v1/import/preview") as answer:
         start(app, written(flags=[{"name": "beacon", "settings": {"groups": {"lab": "50%"}}}]))
-    counted(app)
-    # No device declares the flag yet.
-    reads = section(app, "1 flag changes in other ways")
+    app.settle()
+    reads = section(app, "1 flag is set for different devices")
     expect(reads).to_contain_text("50% of group lab")
 
     # The file asks for the same, but the group had the flag off and now has it on.
@@ -263,15 +264,37 @@ def test_a_project_that_changed_beneath_the_same_changes_is_confirmed_again(app,
     assert len(imports(fleet)) == 1
 
 
-def test_a_flag_is_counted_where_the_file_only_moves_devices_between_its_groups(app, fleet):
+def test_counts_only_add_to_what_is_being_read(app, fleet):
+    """Someone reads with a list opened and the focus in it as the counts come: a flag that
+    turns on nowhere, one that does, and one the file does not name."""
+    devices = [f"d-{number:02}" for number in range(60)]
+    fleet.api("PUT", "/v1/groups/lab/devices", {"devices": ["sensor-1", *devices]})
     fleet.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "off"})
     app.sign_in()
-    start(app, written(groups=[{"name": "lab", "devices": ["sensor-2"]}]))
-    counted(app)
-    for moved in ["1 flag turns off", "1 flag turns on"]:
-        expect(section(app, moved)).to_contain_text("new-ui")
-        expect(section(app, moved)).to_contain_text("1 device")
-    expect(section(app, "1 flag turns off")).to_contain_text("Set for a group whose devices change")
+    held = hold(app, COUNTS)
+    flags = [{"name": "beacon", "settings": {"all_devices": "on"}}, {"name": "old-radio", "state": "dropped"}]
+    start(app, written(groups=[{"name": "lab", "devices": ["sensor-2"]}], flags=flags))
+    expect(app.dialog().get_by_role("status")).to_have_text("Counting devices…")
+    lab = section(app, "1 group is new or holds other devices")
+    lab.get_by_role("button", name="58 more").press("Enter")
+    more = lab.get_by_role("button", name="8 more")
+    expect(more).to_be_focused()
+    headings = app.dialog().get_by_role("heading", level=3)
+    before = headings.all_inner_texts()
+    # The very elements, so one that was drawn anew is found out.
+    rows = app.dialog().get_by_role("region", name="Changes").locator("li").element_handles()
+
+    held[0].continue_()
+    expect(counted(app)).to_have_text("2 flags turn off on devices and 1 turns on, 1 only through its groups.")
+    assert headings.all_inner_texts()[:-1] == before
+    assert all(row.evaluate("row => row.isConnected") for row in rows)
+    expect(more).to_be_focused()
+    expect(section(app, "1 flag is set for more")).to_contain_text("Turns on or off for no device: none declares it")
+    expect(section(app, "1 flag is set for fewer")).to_contain_text("Turns off on 2 devices")
+    through = section(app, "1 flag changes through its groups")
+    expect(through).to_contain_text("new-ui")
+    expect(through).to_contain_text("Turns on for 1 device and off on 1 device")
+    through.scroll_into_view_if_needed()
     app.check("through-a-group")
 
 
@@ -301,14 +324,14 @@ def test_devices_that_could_not_be_counted_are_said_to_be_and_counted_again(app,
     expect(said).to_contain_text("The devices could not be counted.")
     expect(said).to_contain_text("only a 504 on the way to it")
     # What the file changes is as true as it was.
-    expect(section(app, "2 flags turn off")).to_contain_text("Closed as dropped")
+    expect(section(app, "2 flags are set for fewer")).to_contain_text("Closed as dropped")
     expect(app.dialog().get_by_role("button", name="Import", exact=True)).to_be_enabled()
     app.check("not-counted")
 
     app.page.unroute(COUNTS)
     app.button("Count again").press("Enter")
     expect(counted(app)).to_be_focused()
-    expect(section(app, "1 flag turns off")).to_contain_text("Turns off on 2 devices")
+    expect(section(app, "2 flags are set for fewer")).to_contain_text("Turns off on 2 devices")
     expect(app.button("Count again")).to_have_count(0)
 
 
@@ -316,7 +339,7 @@ def test_a_project_that_changes_while_its_devices_are_counted_is_compared_again(
     app.sign_in()
     held = hold(app, COUNTS)
     start(app, written(flags=[{"name": "new-ui", "settings": {"all_devices": "25%"}}]))
-    expect(section(app, "1 flag turns on")).to_contain_text("25% of all devices, was 10%")
+    expect(section(app, "1 flag is set for more")).to_contain_text("25% of all devices, was 10%")
     expect(app.dialog().get_by_role("status")).to_have_text("Counting devices…")
 
     fleet.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "100%"})
@@ -341,7 +364,7 @@ def test_someone_who_may_not_see_devices_is_told_so_and_not_refused(app, fleet):
     app.page.on("request", lambda request: "/preview/counts" in request.url and asked.append(request.url))
     start(app, written(flags=[{"name": "old-radio", "state": "dropped"}]))
     expect(app.dialog().get_by_role("status")).to_have_text("Your role can't see devices, so how many get or lose a flag is not shown.")
-    expect(section(app, "1 flag turns off")).to_contain_text("Closed as dropped")
+    expect(section(app, "1 flag is set for fewer")).to_contain_text("Closed as dropped")
     expect(app.dialog()).not_to_contain_text("2 devices")
     app.check("no-devices-read")
     app.settle()
@@ -495,11 +518,10 @@ def test_a_file_of_a_fleet_is_counted_and_a_few_of_it_listed(app, server):
     devices = [{"id": f"d-{number}", "fields": {"site": sites[number % 3]}} for number in range(6000)]
     flags = [{"name": f"flag-{number:03}", "settings": {"all_devices": "on"}} for number in range(200)]
     flags[0]["settings"]["devices"] = {f"d-{number}": "off" for number in range(3000)}
-    # Counted, they are all new flags that no device declares.
     held = hold(app, COUNTS)
     start(app, json.dumps({"version": 1, "flags": flags, "devices": devices}))
 
-    on = section(app, "200 flags turn on for more devices")
+    on = section(app, "200 flags are set for more devices")
     expect(on.get_by_role("listitem")).to_have_count(5)
     expect(section(app, "6,000 devices get field values")).to_contain_text("oslo on 4,000 devices")
     expect(section(app, "200 new flags")).to_contain_text("Off for 3,000 devices: d-0, d-1, d-2 and 2,997 more")
@@ -509,7 +531,8 @@ def test_a_file_of_a_fleet_is_counted_and_a_few_of_it_listed(app, server):
     expect(on).to_contain_text("55 of 200 shown")
     held[0].continue_()
     expect(counted(app)).to_have_text("No flag turns on or off for any device.")
-    expect(section(app, "200 new flags")).to_contain_text("Turns on or off for no device: none declares it")
+    expect(on).to_contain_text("Turns on or off for no device: none declares it")
+    expect(on).to_contain_text("55 of 200 shown")
 
     # The test's server takes a body of a mebibyte. It says so and closes the connection,
     # which the browser may find closed before it has the answer.
@@ -603,7 +626,7 @@ def test_a_denied_import_says_so_and_can_be_tried_again(app, fleet):
     confirm = app.dialog().get_by_role("button", name="Import", exact=True)
     confirm.click()
     expect(app.dialog().get_by_role("alert")).to_contain_text("line 7")
-    expect(section(app, "1 flag changes in other ways")).to_contain_text("beacon")
+    expect(section(app, "1 flag is set for more")).to_contain_text("beacon")
     expect(confirm).to_be_focused()
     app.check("denied")
     assert imports(fleet) == []
