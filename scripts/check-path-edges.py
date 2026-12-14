@@ -7,7 +7,7 @@ The lists (scripts/checks/<part>/paths, samples/*/*/check-paths) are written by 
 derives from the code the edges it can tell for certain, each a file or a directory that
 reads another, and fails when a part that reads the one has no pattern for the other, so a
 change to it would not run that part. It also fails on a pattern that matches no file, such as one
-left behind by a file that was removed or moved. A part reads a file when one of its patterns matches
+left behind by a file that was removed or moved, in a part's reads file too. A part reads a file when one of its patterns matches
 it, and a directory as a whole when one matches a file added to it: a part that names only
 some files of a directory is not held to what the rest of the directory reads. The docs
 part, which reads files only as text, is held to none. scripts/changed-parts.sh --readers
@@ -376,7 +376,7 @@ def dead_patterns(tree):
         sample = re.fullmatch(r'(samples/[^/]+/[^/]+/)check-paths', path)
         # shared-paths.txt and a check-paths file name an owner before each pattern.
         owned = bool(sample) or path == 'scripts/checks/shared-paths.txt'
-        if not owned and not re.fullmatch(r'scripts/checks/[^/]+/paths', path):
+        if not owned and not re.fullmatch(r'scripts/checks/[^/]+/(paths|reads)', path):
             continue
         prefix = sample.group(1) if sample else ''
         for number, line in enumerate(tree.read(path).splitlines(), 1):

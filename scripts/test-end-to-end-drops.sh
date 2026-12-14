@@ -4,6 +4,8 @@
 # side_by_side, which runs the cases of the end-to-end tests several at once, the ports
 # free_port gives them, and the folders e2e_dirs gives a test. It needs no device, no server and no Zephyr.
 set -euo pipefail
+# What a case here leaves out, the part does not (pass_not_kept in scripts/checks/lib.sh).
+unset IOF_CHECK_NOT_KEPT
 cd "$(git rev-parse --show-toplevel)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT

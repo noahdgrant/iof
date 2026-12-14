@@ -1,0 +1,3 @@
+# The server the browser drives. In CI its own part checks a change to it.
+^protocol/
+^server/

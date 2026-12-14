@@ -12,6 +12,16 @@
 #                                 run those of the parts named that the CI job <job> runs
 #                                 (scripts/checks/<part>/job), and none when it runs none
 #                                 of them: what that job runs with the changed parts
+#   scripts/check.sh --fresh ...  any of the above, but run each part even when nothing it
+#                                 reads has changed since it passed
+#
+# On a developer's machine a part that passed is not run again while nothing that decides its
+# result has changed: the run says `unchanged since it passed`. What decides it is what
+# scripts/part-fingerprint.sh prints, taken before the part runs and again after it. A pass is
+# recorded, and counts for a week, in iof/check-passes in the user's cache directory
+# (XDG_CACHE_HOME, or ~/.cache), so every checkout on the machine shares it. A part that left
+# work out (pass_not_kept in scripts/checks/lib.sh), or whose files changed while it ran, is
+# not recorded. With CI set, no pass is read or recorded.
 #
 # A run writes all it prints to .check.log at the repository's root too, and says so first. A
 # line starting `check: ` says when each part starts and how it ends, and the last one how
@@ -39,6 +49,11 @@ while IFS='=' read -r name value; do
 done <scripts/network-retries.env
 # shellcheck source=scripts/checks/lib.sh
 . scripts/checks/lib.sh
+fresh=false arguments=()
+for argument; do
+  if [ "$argument" = --fresh ]; then fresh=true; else arguments+=("$argument"); fi
+done
+set -- "${arguments[@]}"
 declared="$(parts_in scripts/checks)"
 parts=()
 for part in $declared; do
@@ -95,6 +110,34 @@ for part in "$@" "${skip[@]}"; do
     exit 2
   fi
 done
+
+# Where passes are recorded, one empty file each, and for how many days one counts. The limit
+# bounds the folder, and how long a pass can hide a change that no fingerprint shows.
+passes="${XDG_CACHE_HOME:-${HOME:-}/.cache}/iof/check-passes"
+pass_days=7
+
+# fingerprint <part>: a hash of what decides the part's result; nothing, so that the part runs
+# and is not recorded, in CI and when it cannot tell.
+fingerprint() {
+  local decides
+  [ -z "${CI:-}" ] || return 0
+  decides="$(scripts/part-fingerprint.sh "$1" 2>/dev/null)" || return 0
+  sha256sum <<<"$decides" | cut -d' ' -f1
+}
+
+# passed <part> <fingerprint>: whether the part passed with it, and recently enough to count.
+passed() {
+  [ -n "$2" ] && [ -n "$(find "$passes/$1-$2" -mmin "-$((pass_days * 1440))" 2>/dev/null)" ]
+}
+
+# record <part> <fingerprint>: records the pass, and removes those too old to count. Creating
+# an empty file is atomic, and so is removing one, so runs in other checkouts do no harm.
+record() {
+  { mkdir -p "$passes" && touch "$passes/$1-$2" &&
+    find "$passes" -type f -mmin "+$((pass_days * 1440))" -delete; } 2>/dev/null ||
+    echo "check: $1: its pass could not be recorded in $passes"
+}
+
 run_checks() {
   # Every check is a part of this script, so .nightshift/check must run only this script.
   if [ "$(cat .nightshift/check)" != "scripts/check.sh --changed" ]; then
@@ -112,14 +155,32 @@ run_checks() {
       echo "check: $part: left to CI (IOF_CHECK_SKIP)"
       continue
     fi
+    before="$(fingerprint "$part")"
+    if ! "$fresh" && passed "$part" "$before"; then
+      echo "check: $part: unchanged since it passed"
+      continue
+    fi
     echo "check: $part: started"
     status=0
-    bash "scripts/checks/$part/run" || status=$?
+    not_kept="$(mktemp)"
+    IOF_CHECK_NOT_KEPT="$not_kept" bash "scripts/checks/$part/run" || status=$?
+    why="$(cat "$not_kept")"
+    rm -f "$not_kept"
     if [ "$status" != 0 ]; then
       echo "check: $part: failed (exit $status)"
       exit "$status"
     fi
     echo "check: $part: passed"
+    if [ -z "$before" ]; then
+      # CI records nothing, and says nothing of it.
+      [ -n "${CI:-}" ] || echo "check: $part: runs again next time: scripts/part-fingerprint.sh cannot tell what decides it"
+    elif [ -n "$why" ]; then
+      echo "check: $part: runs again next time: ${why%%$'\n'*}"
+    elif [ "$(fingerprint "$part")" != "$before" ]; then
+      echo "check: $part: runs again next time: what it reads changed while it ran"
+    else
+      record "$part" "$before"
+    fi
   done
 }
 

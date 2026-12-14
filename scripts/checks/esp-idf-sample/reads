@@ -1,0 +1,5 @@
+# The server these build compiles the web UI's routes. CI leaves them out of this part, as the
+# server part checks them.
+# scripts/test-check-esp-idf.sh runs the other part's script too.
+^scripts/check-esp-idf\.sh$
+^server/iof-server/src/ui(\.rs$|/)

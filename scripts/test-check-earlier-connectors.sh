@@ -7,6 +7,8 @@
 # release has it; it names each release that fails, a release without a workspace
 # included; and in CI without Docker it fails.
 set -euo pipefail
+# What a case here leaves out, the part does not (pass_not_kept in scripts/checks/lib.sh).
+unset IOF_CHECK_NOT_KEPT
 cd "$(git rev-parse --show-toplevel)"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
@@ -34,7 +36,8 @@ chmod +x "$work/bin/cargo" "$work/bin/docker"
 
 git init -q "$repo"
 commit() { git -C "$repo" -c user.name=test -c user.email=test@example.invalid commit -q --allow-empty -m "$1"; }
-mkdir -p "$repo/scripts"
+mkdir -p "$repo/scripts/checks"
+cp scripts/checks/lib.sh "$repo/scripts/checks/"
 cp scripts/check-earlier-connectors.sh scripts/conformance-workspaces.sh "$repo/scripts/"
 git -C "$repo" add scripts
 commit start

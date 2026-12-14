@@ -10,6 +10,7 @@ Ask questions in [Discussions](https://github.com/noahdgrant/iof/discussions), a
 scripts/check.sh --list    # each part, with what it checks and needs
 scripts/check.sh docs      # only the parts named
 scripts/check.sh           # every part
+scripts/check.sh --fresh   # also those that passed and have not changed since
 ```
 
 Without a tool it needs, a part may skip some of its checks or it may fail. The **Checks** entry in [AGENTS.md](AGENTS.md) says how `IOF_CHECK_SKIP` leaves a part to CI. Each part's `scripts/checks/<part>/how-to-run.md` says what it needs and how to run it alone, and [How to run](docs/agents/how-to-run.md) says what holds for every part and how to try a change.

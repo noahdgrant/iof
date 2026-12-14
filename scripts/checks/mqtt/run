@@ -4,6 +4,8 @@
 # start a Mosquitto broker in Docker, so they run when Docker is running and always in CI,
 # where the Connectors (Rust and Python) job has Docker.
 set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 (
   cd connectors/mqtt
   cargo fmt --check
@@ -21,6 +23,6 @@ set -euo pipefail
     echo "Docker is not running, so CI would not run the MQTT connector's Docker tests (see scripts/checks/mqtt/run)" >&2
     exit 1
   else
-    echo "MQTT connector's Docker tests not run: Docker is not running"
+    pass_not_kept "MQTT connector's Docker tests not run: Docker is not running"
   fi
 )

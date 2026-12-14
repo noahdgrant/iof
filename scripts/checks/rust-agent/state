@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
+# scripts/test-rust-agent-package.sh builds from the files git tracks.
+untracked agent/core agent/rust

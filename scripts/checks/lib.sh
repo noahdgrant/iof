@@ -16,6 +16,13 @@
 #                how to run it alone; docs/agents/how-to-run.md says what holds for every part
 #   run          what it runs: a bash script, run from the repository's root. A part with
 #                none is another workflow's, which check.sh does not have.
+#   reads        optional: what else can decide its result, as patterns like those of paths, for
+#                the files that a change to does not choose it for in CI, as another part
+#                checks them there. A machine runs the part again when one of them changes
+#                (scripts/check.sh), and they win over its ! patterns.
+#   state        optional: a bash script, run from the repository's root, that prints what
+#                decides its result and is not a file of the working tree, such as the Zephyr
+#                workspace or the repository's tags. When it fails, the part always runs.
 #   job          the id, in its workflow, of the CI job that runs it, which CI skips when
 #                none of its parts is to run. Parts that build the same Rust workspace
 #                share a job, so that it builds once.
@@ -34,6 +41,20 @@
 #
 # A paths or check-paths file holds its comments at the top, then its lines in byte order
 # (scripts/check-sorted-lists.sh --paths).
+
+# A part's run script, and any script it calls, calls pass_not_kept where it passes without
+# doing all its work, for want of a tool or for any other reason, and where its result depends
+# on something that changes by itself, such as packages installed with no version. Then the
+# pass does not count for the next run (scripts/check.sh).
+
+# pass_not_kept <why>: prints why, and keeps check.sh from recording the running part's pass.
+# It does so through the file IOF_CHECK_NOT_KEPT names, which a program that is not bash adds
+# a line to itself. A test that runs such a script in a scratch tree unsets the variable, as
+# what is left out there is not left out of the part.
+pass_not_kept() {
+  echo "$1"
+  [ -z "${IOF_CHECK_NOT_KEPT:-}" ] || printf '%s\n' "$1" >>"$IOF_CHECK_NOT_KEPT"
+}
 
 # parts_in <checks directory>: every part declared there, one per line, in order. Returns 2,
 # saying why, when a directory does not declare its part.
@@ -237,3 +258,64 @@ use_zephyr_sdk() {
   export ZEPHYR_SDK_INSTALL_DIR="$best"
   echo "Zephyr SDK: $best_release, found at $best${want:+ (Zephyr names $want)}" >&2
 }
+
+# What the parts' state scripts share.
+
+# git_state <checkout>: its commit, and a hash of what is changed in it and not committed.
+# Fails when it is not a checkout of its own.
+git_state() {
+  [ -e "$1/.git" ] || return 1
+  printf '%s %s ' "$1" "$(git -C "$1" rev-parse HEAD)" &&
+    GIT_OPTIONAL_LOCKS=0 git -C "$1" diff HEAD | sha256sum
+}
+
+# python_packages [python]: the packages that python, python3 on PATH when not given, has.
+python_packages() {
+  "${1:-python3}" -c 'import importlib.metadata, sys
+print(sys.version.replace("\n", " "))
+for line in sorted({f"{d.name} {d.version}" for d in importlib.metadata.distributions()}): print(line)'
+}
+
+# files_state <file or directory>...: the path, size and time of each file there; a path that
+# is not there prints nothing.
+files_state() {
+  local path
+  for path; do
+    if [ -e "$path" ]; then find -L "$path" -type f -printf '%p %s %T@\n'; fi
+  done | LC_ALL=C sort
+}
+
+# zephyr_state: the Zephyr workspace and SDK the builds use: every checkout in the workspace,
+# the BabbleSim built there and the Python packages.
+zephyr_state() {
+  local top checkout checkouts
+  use_zephyr_workspace 2>/dev/null || { echo "no Zephyr workspace"; return 0; }
+  use_zephyr_sdk 2>/dev/null
+  echo "ZEPHYR_BASE $ZEPHYR_BASE, SDK ${ZEPHYR_SDK_INSTALL_DIR:-none}"
+  files_state "${ZEPHYR_SDK_INSTALL_DIR:-/nonexistent}/sdk_version"
+  top="$(cd "$ZEPHYR_BASE/.." && pwd)" || return 1
+  [ -d "$top/.west" ] || return 1
+  cat "$top/.west/config"
+  checkouts="$(find "$top" -maxdepth 6 -name .git -prune | LC_ALL=C sort)"
+  while IFS= read -r checkout; do
+    git_state "${checkout%/.git}" || return 1
+  done <<<"$checkouts"
+  files_state "$top/tools/bsim/bin" "$top/tools/bsim/lib"
+  python_packages
+}
+
+# esp_idf_state: the ESP-IDF that IDF_PATH names, and the tools and Python packages installed
+# for it.
+esp_idf_state() {
+  local tools="${IDF_TOOLS_PATH:-${HOME:-/nonexistent}/.espressif}" python
+  [ -n "${IDF_PATH:-}" ] || { echo "no ESP-IDF"; return 0; }
+  git_state "$IDF_PATH" && git -C "$IDF_PATH" submodule status --recursive || return 1
+  glob_dirs "$tools/tools/*/*"
+  while IFS= read -r python; do
+    python_packages "$python/bin/python" || return 1
+  done < <(glob_dirs "$tools/python_env/*")
+}
+
+# untracked <path>...: the files there that git does not track, for a part that takes only
+# those it does.
+untracked() { git ls-files --others --exclude-standard -- "$@"; }

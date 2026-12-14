@@ -4,6 +4,8 @@
 # workflow's shards must be the scenarios, and together run what the whole part runs. The
 # tests themselves are stubbed, so it needs no Zephyr.
 set -euo pipefail
+# What a case here leaves out, the part does not (pass_not_kept in scripts/checks/lib.sh).
+unset IOF_CHECK_NOT_KEPT
 cd "$(git rev-parse --show-toplevel)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
@@ -30,17 +32,25 @@ wanted:
 $3"
 }
 
+# only <scenario>: what the part says when it leaves the other scenarios out.
+only() { echo "Only the end-to-end scenario $1 is run: IOF_E2E_SCENARIO names it"; }
+
 expect "" 0 "test-end-to-end
 test-ble-end-to-end
 test-ble-radio
 test-end-to-end-serial
 test-end-to-end-mqtt"
-expect lwm2m-1.0 0 "test-end-to-end 1.0"
-expect lwm2m-1.1 0 "test-end-to-end 1.1"
-expect ble 0 "test-ble-end-to-end
+expect lwm2m-1.0 0 "$(only lwm2m-1.0)
+test-end-to-end 1.0"
+expect lwm2m-1.1 0 "$(only lwm2m-1.1)
+test-end-to-end 1.1"
+expect ble 0 "$(only ble)
+test-ble-end-to-end
 test-ble-radio"
-expect serial 0 "test-end-to-end-serial"
-expect mqtt 0 "test-end-to-end-mqtt"
+expect serial 0 "$(only serial)
+test-end-to-end-serial"
+expect mqtt 0 "$(only mqtt)
+test-end-to-end-mqtt"
 unknown="scripts/checks/end-to-end/run: no scenario 'zigbee'; IOF_E2E_SCENARIO is lwm2m-1.0, lwm2m-1.1, ble, serial or mqtt"
 expect zigbee 2 "$unknown"
 

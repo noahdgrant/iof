@@ -206,7 +206,13 @@ def without_status(text):
 # supersedes it.
 base = base_commit()
 if base is None:
-    print('docs: no base commit, so edits to Accepted decisions are not checked')
+    unchecked = 'docs: no base commit, so edits to Accepted decisions are not checked'
+    print(unchecked)
+    # So that the docs part's pass does not count for its next run (pass_not_kept in
+    # scripts/checks/lib.sh).
+    if os.environ.get('IOF_CHECK_NOT_KEPT'):
+        with open(os.environ['IOF_CHECK_NOT_KEPT'], 'a') as not_kept:
+            not_kept.write(unchecked + '\n')
 else:
     listed = git('ls-tree', '-r', '--name-only', base, '--', 'design', 'requirements')
     if listed is None:

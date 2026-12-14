@@ -5,10 +5,12 @@
 # has the tags, so the Connectors (Rust and Python) job, which runs this part, sets
 # IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE.
 set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 scripts/test-check-earlier-connectors.sh
 scripts/test-conformance-server-program.sh
 if [ -n "${IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE:-}" ]; then
-  echo "Earlier connectors checked by: $IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE"
+  pass_not_kept "Earlier connectors checked by: $IOF_EARLIER_CONNECTORS_CHECKED_ELSEWHERE"
 else
   scripts/check-earlier-connectors.sh
 fi

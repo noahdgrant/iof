@@ -9,6 +9,8 @@
 # mbedTLS and zcbor. Where one is missing it says so and exits 0, but in CI it fails.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
+# shellcheck source=scripts/checks/lib.sh
+. scripts/checks/lib.sh
 repo="$PWD"
 # The NuttX release the tests run on, and how it is fetched.
 # shellcheck source=scripts/nuttx-lib.sh
@@ -23,7 +25,7 @@ if [ -n "$missing" ]; then
     echo "scripts/test-nuttx.sh: missing:$missing" >&2
     exit 1
   fi
-  echo "NuttX tests not run: missing:$missing"
+  pass_not_kept "NuttX tests not run: missing:$missing"
   exit 0
 fi
 

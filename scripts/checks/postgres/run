@@ -4,13 +4,15 @@
 # in Docker and removes it after, unless IOF_TEST_POSTGRES names a server to use. CI runs it
 # in the PostgreSQL job in .github/workflows/check-postgres.yml. Anywhere else in CI, no Docker fails.
 set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 if [ -z "${IOF_TEST_POSTGRES:-}" ]; then
   if ! docker info >/dev/null 2>&1; then
     if [ -n "${CI:-}" ]; then
       echo "Docker is not running, so CI would not check PostgreSQL (see scripts/checks/postgres/run)" >&2
       exit 1
     fi
-    echo "PostgreSQL not checked: Docker is not running"
+    pass_not_kept "PostgreSQL not checked: Docker is not running"
     exit 0
   fi
   # PostgreSQL 17.
