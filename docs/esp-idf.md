@@ -2,7 +2,7 @@
 
 This guide is for the firmware developer who adds the IoF agent to a firmware on ESP-IDF 5.3 or later. It says how to add the component and what your firmware sets. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and what each setting weighs. The [ESP-IDF design](../design/esp-idf.md) says why the component is shaped this way.
 
-[`samples/esp-idf/serial`](../samples/esp-idf/serial/README.md) is a firmware to copy: on an ESP32 it checks in with IoF over a serial link and lights an LED while a flag is on. The checks run it on QEMU; it has not run on a real board yet.
+Two firmwares are there to copy, each lighting an LED on an ESP32 while a flag is on: [`samples/esp-idf/mqtt`](../samples/esp-idf/mqtt/README.md) checks in over MQTT, and [`samples/esp-idf/serial`](../samples/esp-idf/serial/README.md) over a serial link. The checks run both on QEMU; neither has run on a real board yet.
 
 ## 1. Add the component
 
@@ -33,6 +33,7 @@ Set these in `sdkconfig.defaults` or `idf.py menuconfig`. None has a default, so
 | `CONFIG_IOF_TRANSPORT_TASK_STACK` | The stack of the transport's task. Your flag callbacks run on it. |
 | `CONFIG_IOF_TRANSPORT_TICK_S` | The seconds between the task's `iof_core_tick` calls, shorter than the save settings. |
 | `CONFIG_IOF_REPORT_SIZE` | The largest report the transport sends. |
+| `CONFIG_IOF_MQTT` | Optional: builds the [MQTT transport](#mqtt). Off unless set. |
 
 ## 3. Start the agent
 
@@ -56,8 +57,46 @@ There is nothing to call: a panic, a watchdog reset and a CPU lockup are crashes
 
 ## 5. Connect a transport
 
+Two transports are ready: MQTT and, as an example, a serial link.
+
+### MQTT
+
+Set `CONFIG_IOF_MQTT=y` to build [`iof/esp_idf_mqtt.h`](../agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h), for the [MQTT connector](../connectors/mqtt/README.md). It rides on your application's own esp-mqtt client, which you configure, secure and start. After `iof_init`, and before `esp_mqtt_client_start`:
+
+```c
+const struct iof_esp_idf_mqtt_config transport = {
+    .client = client,
+    .root = "iof",          /* the connector's --topic-root */
+    .device_id = device_id, /* the one in struct iof_config */
+};
+if (iof_esp_idf_mqtt_start(&transport, priority) == 0)
+    esp_mqtt_client_register_event(client, ESP_EVENT_ANY_ID, mqtt_event, NULL);
+```
+
+Pass each event to the transport from your handler. It returns true for an event that was its alone, so handle your own topics when it returns false:
+
+```c
+static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (iof_esp_idf_mqtt_event(data))
+        return;
+    /* Your application's events. */
+}
+```
+
+Call `iof_esp_idf_mqtt_check_in` when your policy says, such as from `iof_app_report_ready` and at intervals to collect a change. A report is delivered when the broker acknowledges it. The topic root and the device ID have no default.
+
+- The transport starts the FreeRTOS transport's task itself, at the priority you give, so don't call `iof_freertos_transport_start`.
+- It calls the agent on the client's task, where some calls write flash, so give that task the stack for them.
+- A flag set is collected in a buffer of `CONFIG_IOF_RECEIVE_BUFFER_SIZE` bytes of the transport's own, beside those of the FreeRTOS transport. A larger set is dropped.
+- Keep the client ID stable and set `session.disable_clean_session`, so that a reconnection subscribes to nothing.
+- `CONFIG_IOF_MQTT` also sets `CONFIG_MQTT_REPORT_DELETED_MESSAGES`, so your handler may get `MQTT_EVENT_DELETED` for your own messages too.
+- ESP-IDF 5 includes esp-mqtt. From ESP-IDF 6 the component takes `espressif/mqtt` from the registry. The checks run ESP-IDF 5; the transport has not been built or run on ESP-IDF 6.
+
+### Serial link, and a link of your own
+
 The component holds the [FreeRTOS transport](freertos.md#5-connect-a-transport), which carries the bytes between the core and a link you supply, through [`iof/freertos.h`](../agent/ports/freertos/include/iof/freertos.h).
 
-One link is ready: the serial example transport, [`iof/freertos_serial.h`](../agent/ports/freertos/include/iof/freertos_serial.h), for the [serial connector](../connectors/serial/README.md). The component does not build it: your component adds `freertos_serial.c` and `serial_frame.c`, a small include shim and the sizes `IOF_SERIAL_TASK_STACK_WORDS` and `IOF_SERIAL_RX_QUEUE_BYTES`, as [the sample's `main/CMakeLists.txt`](../samples/esp-idf/serial/main/CMakeLists.txt) does.
+The ready link is the serial example transport, [`iof/freertos_serial.h`](../agent/ports/freertos/include/iof/freertos_serial.h), for the [serial connector](../connectors/serial/README.md). The component does not build it: your component adds `freertos_serial.c` and `serial_frame.c`, a small include shim and the sizes `IOF_SERIAL_TASK_STACK_WORDS` and `IOF_SERIAL_RX_QUEUE_BYTES`, as [the sample's `main/CMakeLists.txt`](../samples/esp-idf/serial/main/CMakeLists.txt) does.
 
-For MQTT, BLE, LwM2M or a protocol of your own, such as over Wi-Fi, the link is yours to write: see the [custom protocol guide](custom-protocol.md).
+For BLE, LwM2M or a protocol of your own, such as over Wi-Fi, the link is yours to write: see the [custom protocol guide](custom-protocol.md).

@@ -121,4 +121,13 @@ config IOF_REPORT_SIZE
 	help
 	  The largest report the transport sends. There is no default.
 
+config IOF_MQTT
+	bool "MQTT transport on the application's esp-mqtt client"
+	select MQTT_REPORT_DELETED_MESSAGES
+	help
+	  Builds iof/esp_idf_mqtt.h (design/transports.md, MQTT on ESP-IDF). Off
+	  unless set, so a firmware without it does not take the client. It makes
+	  the client report a message it drops from its outbox, so that a check-in
+	  the broker never acknowledges ends its wait.
+
 endmenu

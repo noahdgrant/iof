@@ -20,3 +20,9 @@ targets:
   - esp32s3
 dependencies:
   idf: ">=5.3"
+  # The MQTT transport's client. ESP-IDF 5 includes it; ESP-IDF 6 takes it from the
+  # registry.
+  espressif/mqtt:
+    version: "^1.0.0"
+    rules:
+      - if: "idf_version >=6.0"

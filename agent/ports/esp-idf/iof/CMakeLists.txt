@@ -1,6 +1,7 @@
-# The agent core as the ESP-IDF component "iof", with the ESP-IDF platform layer and the
-# FreeRTOS transport (design/esp-idf.md). ESP-IDF names a component after its folder. The
-# core, the chip layer and the transport are built from their own folders, unchanged: in
+# The agent core as the ESP-IDF component "iof", with the ESP-IDF platform layer, the
+# FreeRTOS transport (design/esp-idf.md) and, with CONFIG_IOF_MQTT, the MQTT transport
+# (design/transports.md). ESP-IDF names a component after its folder. The
+# core, the chip layer and the transports are built from their own folders, unchanged: in
 # the package of the ESP Component Registry from the copy in its agent/ folder
 # (scripts/pack-esp-idf-component.sh), and in a checkout of the repository from agent/.
 set(iof_agent ${CMAKE_CURRENT_LIST_DIR}/agent)
@@ -36,8 +37,14 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
   endif()
 endif()
 
+# Not read yet in the early pass, which needs no sources.
+set(iof_mqtt_sources)
+if(CONFIG_IOF_MQTT)
+  set(iof_mqtt_sources ${iof_agent}/core/src/mqtt_link.c ${CMAKE_CURRENT_LIST_DIR}/src/esp_idf_mqtt.c)
+endif()
+
 idf_component_register(
-  SRCS ${IOF_CORE_SOURCES}
+  SRCS ${IOF_CORE_SOURCES} ${iof_mqtt_sources}
     ${iof_agent}/ports/chip/src/chip.c
     ${iof_agent}/ports/freertos/src/freertos_transport.c
     ${CMAKE_CURRENT_LIST_DIR}/src/esp_idf_port.c
@@ -49,6 +56,11 @@ idf_component_register(
   PRIV_REQUIRES nvs_flash esp_timer esp_system mbedtls)
 
 if(NOT CMAKE_BUILD_EARLY_EXPANSION)
+  # The esp-mqtt client, under the name ESP-IDF 5 has it or the registry's from ESP-IDF 6
+  # (idf_component.yml). A requirement can't depend on a setting, so it is linked here.
+  if(CONFIG_IOF_MQTT)
+    idf_component_optional_requires(PUBLIC mqtt espressif__mqtt)
+  endif()
   # zcbor, which the core decodes with, as every build of the core outside Zephyr gets it.
   include(${iof_agent}/zcbor.cmake)
   target_link_libraries(${COMPONENT_LIB} PRIVATE zcbor)
