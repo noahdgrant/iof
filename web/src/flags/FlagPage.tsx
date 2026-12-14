@@ -7,6 +7,7 @@ import { useState } from "react";
 import { answered, operator, type Session } from "../api/client.ts";
 import { Said } from "../change-log/Said.tsx";
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -183,12 +184,24 @@ export function FlagPage() {
             (lifecycle === "active" || word === "Disabled") && <Badge kind={TAGS[word]}>{word}</Badge>
           )}
           <span className="mr-auto" />
-          {closes && lifecycle === "active" && <Button onClick={() => setMoving("close")}>Close</Button>}
-          {closes && setsAll && lifecycle !== "active" && <Button onClick={() => setMoving("reopen")}>Reopen</Button>}
+          {closes && lifecycle === "active" && (
+            <ChangeButton offer="Close" onClick={() => setMoving("close")}>
+              Close
+            </ChangeButton>
+          )}
+          {closes && setsAll && lifecycle !== "active" && (
+            <ChangeButton offer="Reopen" onClick={() => setMoving("reopen")}>
+              Reopen
+            </ChangeButton>
+          )}
           {may.disable && (
-            <Button variant={flag.killed ? "secondary" : "warning"} onClick={() => setAsked({ kind: "switch", change: flag.killed ? "enable" : "disable" })}>
+            <ChangeButton
+              offer={flag.killed ? "Enable" : "Disable"}
+              variant={flag.killed ? "secondary" : "warning"}
+              onClick={() => setAsked({ kind: "switch", change: flag.killed ? "enable" : "disable" })}
+            >
               {flag.killed ? "Enable" : "Disable"}
-            </Button>
+            </ChangeButton>
           )}
         </div>
         {flag.description && <p>{flag.description}</p>}
@@ -256,13 +269,14 @@ export function FlagPage() {
           <p className="mr-auto text-xs text-ink-muted">
             Made this flag by mistake? To finish with a flag, close it instead of deleting it.
           </p>
-          <button
-            type="button"
+          <ChangeButton
+            plain
+            offer="Delete"
             onClick={() => setDeleting(true)}
             className="cursor-pointer text-xs text-ink-muted underline hover:text-crit"
           >
             Delete
-          </button>
+          </ChangeButton>
         </section>
       )}
       {deleting && (

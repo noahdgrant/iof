@@ -5,6 +5,7 @@ import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { answered, operator } from "../api/client.ts";
+import { ChangeButton } from "../components/change-button.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
@@ -95,18 +96,18 @@ function Setting(props: {
       <span className={cn("mr-auto min-w-24 break-all", unused && "text-ink-muted")}>{name}</span>
       {about && <span className="text-xs text-ink-muted">{about}</span>}
       <span className="text-xs text-ink-muted">serve</span>
-      {!unused && <Toggle on={on} label={`${words} on`} disabled={!may} onClick={() => onFlip(on ? "off" : "on")} />}
+      {!unused && <Toggle on={on} label={`${words} on`} offer={on ? "Turn off for" : "Turn on for"} of={words} disabled={!may} onClick={() => onFlip(on ? "off" : "on")} />}
       <b className={cn("w-9 font-semibold", unused && "font-normal text-ink-muted")}>{value}</b>
       {may && (
         <span className="flex gap-1">
           {onPercent && (
-            <Button className={small} aria-label={`Percentage for ${words}`} onClick={onPercent}>
+            <ChangeButton offer="Percentage for" of={words} className={small} aria-label={`Percentage for ${words}`} onClick={onPercent}>
               Percentage
-            </Button>
+            </ChangeButton>
           )}
-          <Button className={small} aria-label={`Clear the setting of ${words}`} onClick={onClear}>
+          <ChangeButton offer="Clear the setting of" of={words} className={small} aria-label={`Clear the setting of ${words}`} onClick={onClear}>
             Clear
-          </Button>
+          </ChangeButton>
         </span>
       )}
     </Row>
@@ -162,9 +163,15 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
                     <span className="text-xs text-ink-muted">Retry sent</span>
                   ) : (
                     may && (
-                      <Button className={small} aria-label={`Retry on ${device.id}`} onClick={() => ask({ kind: "retry", device: device.id })}>
+                      <ChangeButton
+                        offer="Retry on"
+                        of={device.id}
+                        className={small}
+                        aria-label={`Retry on ${device.id}`}
+                        onClick={() => ask({ kind: "retry", device: device.id })}
+                      >
                         Retry
-                      </Button>
+                      </ChangeButton>
                     )
                   )}
                 </td>
@@ -256,9 +263,9 @@ export function Rules(props: {
           <>
             {(!limits || dropped) && <Unused />}
             {may.limits && (
-              <Button className={small} onClick={() => ask({ kind: "limits" })}>
+              <ChangeButton offer="Edit limits" className={small} onClick={() => ask({ kind: "limits" })}>
                 Edit limits
-              </Button>
+              </ChangeButton>
             )}
           </>
         }
@@ -294,12 +301,12 @@ export function Rules(props: {
             // Whether any device reverted it is not theirs to see, so a retry is always offered.
             may.retry && (
               <>
-                <Button className={small} onClick={() => ask({ kind: "retry", asks: true })}>
+                <ChangeButton offer="Retry a device" className={small} onClick={() => ask({ kind: "retry", asks: true })}>
                   Retry a device
-                </Button>
-                <Button className={small} onClick={() => ask({ kind: "retry" })}>
+                </ChangeButton>
+                <ChangeButton offer="Retry all" className={small} onClick={() => ask({ kind: "retry" })}>
                   Retry all
-                </Button>
+                </ChangeButton>
               </>
             )
           ) : reverted === 0 ? (
@@ -310,9 +317,9 @@ export function Rules(props: {
                 {count(reverted)} {devicesWord(reverted)}
               </span>
               {may.retry && (
-                <Button className={small} onClick={() => ask({ kind: "retry" })}>
+                <ChangeButton offer="Retry all" className={small} onClick={() => ask({ kind: "retry" })}>
                   Retry all
-                </Button>
+                </ChangeButton>
               )}
             </>
           )
@@ -340,9 +347,9 @@ export function Rules(props: {
           <>
             {(closed || devices.length === 0) && <Unused />}
             {may.setDevice && (
-              <Button className={small} onClick={() => ask({ kind: "add", add: "device" })}>
+              <ChangeButton offer="Add device" className={small} onClick={() => ask({ kind: "add", add: "device" })}>
                 Add device
-              </Button>
+              </ChangeButton>
             )}
           </>
         }
@@ -382,9 +389,9 @@ export function Rules(props: {
           <>
             {(closed || grouped.length === 0) && <Unused />}
             {may.addGroup && (
-              <Button className={small} onClick={() => ask({ kind: "add", add: "group" })}>
+              <ChangeButton offer="Add group" className={small} onClick={() => ask({ kind: "add", add: "group" })}>
                 Add group
-              </Button>
+              </ChangeButton>
             )}
           </>
         }
@@ -436,9 +443,14 @@ export function Rules(props: {
         <div className={cn("mt-2 flex flex-wrap items-center gap-2.5", closed && "text-ink-muted")}>
           <span>Turn on for</span>
           {may.setAll ? (
-            <Button aria-label={`Change the share of all devices, now ${share}%`} className="min-w-20 justify-between gap-3" onClick={() => ask({ kind: "rollout" })}>
+            <ChangeButton
+              offer="Change the share of all devices"
+              aria-label={`Change the share of all devices, now ${share}%`}
+              className="min-w-20 justify-between gap-3"
+              onClick={() => ask({ kind: "rollout" })}
+            >
               {share}% <span aria-hidden="true">▾</span>
-            </Button>
+            </ChangeButton>
           ) : (
             <b className="font-semibold">{share}%</b>
           )}
@@ -454,19 +466,19 @@ export function Rules(props: {
           {may.setAll && (
             <span className="flex gap-1">
               {all !== "on" && (
-                <Button className={small} onClick={() => ask({ kind: "set", target: "all", value: "on" })}>
+                <ChangeButton offer="Turn on for all devices" className={small} onClick={() => ask({ kind: "set", target: "all", value: "on" })}>
                   Turn on
-                </Button>
+                </ChangeButton>
               )}
               {all !== "off" && (
-                <Button className={small} onClick={() => ask({ kind: "set", target: "all", value: "off" })}>
+                <ChangeButton offer="Turn off for all devices" className={small} onClick={() => ask({ kind: "set", target: "all", value: "off" })}>
                   Turn off
-                </Button>
+                </ChangeButton>
               )}
               {all !== null && (
-                <Button className={small} onClick={() => ask({ kind: "set", target: "all", value: "unset" })}>
+                <ChangeButton offer="Clear the setting for all devices" className={small} onClick={() => ask({ kind: "set", target: "all", value: "unset" })}>
                   Clear
-                </Button>
+                </ChangeButton>
               )}
             </span>
           )}

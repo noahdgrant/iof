@@ -6,6 +6,7 @@ import { Snowflake } from "lucide-react";
 import { useState } from "react";
 
 import { answered, operator } from "../api/client.ts";
+import { ChangeButton } from "../components/change-button.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { inline } from "../components/form.tsx";
 import { ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
@@ -42,6 +43,9 @@ function Tags({ flag, project, readsDevices }: { flag: Flag; project: string | u
     </span>
   );
 }
+
+/** What the palette calls a press of the switch. */
+const FLIPS: Record<Switch, string> = { disable: "Disable", enable: "Enable", on: "Turn on" };
 
 const column = createColumnHelper<Features, Flag>();
 
@@ -89,6 +93,8 @@ function columns({ project, readsLog, readsDevices, may, flip, rollOut, freeze, 
             <Toggle
               on={on}
               label={`${original.name} on`}
+              offer={FLIPS[change]}
+              of={original.name}
               disabled={lifecycle === "dropped" || !may(change)}
               onClick={() => flip(original, change)}
             />
@@ -124,8 +130,10 @@ function columns({ project, readsLog, readsDevices, may, flip, rollOut, freeze, 
         );
         if (original.killed || lifecycle !== "active" || !may("on")) return said;
         return (
-          <button
-            type="button"
+          <ChangeButton
+            plain
+            offer="Change rollout of"
+            of={original.name}
             onClick={() => rollOut(original)}
             className="group relative -mx-2 -my-1 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-1 rounded-md border border-transparent px-2 py-1 text-left hover:border-line hover:bg-surface"
           >
@@ -135,7 +143,7 @@ function columns({ project, readsLog, readsDevices, may, flip, rollOut, freeze, 
             <span aria-hidden="true" className="text-ink-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
               ▾
             </span>
-          </button>
+          </ChangeButton>
         );
       },
     }),
@@ -214,9 +222,9 @@ export function FlagsPage() {
       <PageHeader title="Flags">
         {session.data && <ImportExport session={session.data} project={search.project} />}
         {may(session.data, "flags.create") && (
-          <Button variant="primary" onClick={() => setCreating(true)}>
+          <ChangeButton offer="Create flag" variant="primary" onClick={() => setCreating(true)}>
             Create
-          </Button>
+          </ChangeButton>
         )}
       </PageHeader>
       <ListFilters list={list} find="Find flags">

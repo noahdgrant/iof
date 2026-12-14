@@ -5503,6 +5503,28 @@ async fn groups_keys_and_people_are_searched_sorted_and_paged() {
         )
         .await;
     assert_eq!(pages, [[json!("site-a")], [json!("site-b")]]);
+    // A page of groups holds each one's own devices.
+    for (group, devices) in [
+        ("lab", json!(["dev-9"])),
+        ("site-a", json!(["dev-2", "dev-1"])),
+    ] {
+        let path = format!("/v1/groups/{group}/devices");
+        api.expect(
+            Method::PUT,
+            &path,
+            Some(json!({"devices": devices})),
+            StatusCode::NO_CONTENT,
+        )
+        .await;
+    }
+    let found = api.get("/v1/groups?limit=5&q=site").await;
+    let devices: Vec<&Value> = found["groups"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|group| &group["devices"])
+        .collect();
+    assert_eq!(devices, [&json!(["dev-1", "dev-2"]), &json!([])]);
 
     let pages = api.pages("/v1/keys?limit=3", "keys", "name", 4).await;
     assert_eq!(pages[1], [json!("site-a")]);

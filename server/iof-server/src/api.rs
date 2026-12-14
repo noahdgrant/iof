@@ -21,6 +21,7 @@
 //! A change to a flag also queues its webhook event in the change's own transaction, and
 //! nothing here sends it (IOF-216). See `design/webhooks.md`.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
@@ -1573,22 +1574,27 @@ async fn list_groups(
     .bind(&caller.project)
     .fetch_all(&mut *connection)
     .await?;
+    // Only those of the page's groups: a search must not read the whole fleet's.
+    let on_page = serde_json::to_string(&page.ids).expect("a list of strings is JSON");
     let members: Vec<(String, String)> = sqlx::query_as(
-        "SELECT group_name, device_id FROM group_members WHERE project = $1 ORDER BY device_id",
+        "SELECT group_name, device_id FROM group_members
+         WHERE project = $1 AND group_name IN (SELECT value FROM json_each($2))
+         ORDER BY device_id",
     )
     .bind(&caller.project)
+    .bind(&on_page)
     .fetch_all(&mut *connection)
     .await?;
+    let mut devices: HashMap<String, Vec<String>> = HashMap::new();
+    for (group, device) in members {
+        devices.entry(group).or_default().push(device);
+    }
     let mut conditions = fields::group_conditions(&mut connection, &caller.project).await?;
     let listed: Vec<Value> = page
         .of(groups, |(name, ..)| Key::from(name.as_str()))
         .into_iter()
         .map(|(name, created_at, Bit(any))| {
-            let devices: Vec<&String> = members
-                .iter()
-                .filter(|(group, _)| group == &name)
-                .map(|(_, device)| device)
-                .collect();
+            let devices = devices.remove(&name).unwrap_or_default();
             let mut group = json!({"name": name, "created_at": created_at, "devices": devices});
             if let (Some(conditions), Some(group)) =
                 (conditions.remove(&name), group.as_object_mut())
@@ -2468,7 +2474,7 @@ async fn load_inputs(
     project: &str,
     device: &Device,
 ) -> Result<Vec<(String, resolve::Inputs)>, sqlx::Error> {
-    use std::collections::{HashMap, HashSet};
+    use std::collections::HashSet;
 
     let names: Vec<String> =
         sqlx::query_scalar("SELECT name FROM flags WHERE project = $1 ORDER BY name")

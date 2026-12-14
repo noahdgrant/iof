@@ -5,10 +5,10 @@ import { useState } from "react";
 
 import { answered, operator } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { Fact, Facts } from "../components/facts.tsx";
 import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { count } from "../lib/count.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
@@ -201,12 +201,14 @@ export function DevicePage() {
         <Badge kind={kind}>{words}</Badge>
         <span className="mr-auto" />
         {may(session, "devices.request-report") && !device.full_report_requested && (
-          <Button onClick={() => setAsked("report")}>Request report</Button>
+          <ChangeButton offer="Request report" onClick={() => setAsked("report")}>
+            Request report
+          </ChangeButton>
         )}
         {may(session, "devices.remove") && (
-          <Button variant="warning" onClick={() => setAsked("remove")}>
+          <ChangeButton offer="Remove" variant="warning" onClick={() => setAsked("remove")}>
             Remove
-          </Button>
+          </ChangeButton>
         )}
       </header>
 
@@ -227,7 +229,11 @@ export function DevicePage() {
         <div className="mr-auto">
           <SectionHeading>Fields</SectionHeading>
         </div>
-        {mayEverywhere(session, "groups.manage") && <Button onClick={() => setAsked("fields")}>Edit</Button>}
+        {mayEverywhere(session, "groups.manage") && (
+          <ChangeButton offer="Edit fields" onClick={() => setAsked("fields")}>
+            Edit
+          </ChangeButton>
+        )}
       </div>
       <Fields device={device} />
 

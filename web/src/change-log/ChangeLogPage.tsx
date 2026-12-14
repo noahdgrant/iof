@@ -10,6 +10,7 @@ import { Ago } from "../components/ago.tsx";
 import { inline } from "../components/form.tsx";
 import { FilterBox, ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
+import { OPENS_ROW } from "../lib/moving.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { utc } from "../lib/time.ts";
@@ -90,6 +91,7 @@ const columns = ({ project, open, toggle, filterBy }: Cells) =>
       header: () => <span className="sr-only">Detail</span>,
       cell: ({ row: { original } }) => (
         <button
+          {...OPENS_ROW}
           type="button"
           aria-label={`Detail of change ${original.id}`}
           aria-expanded={open.has(original.id)}

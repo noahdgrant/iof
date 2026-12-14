@@ -22,6 +22,20 @@ export function DropdownMenuItem({ className, ...props }: ComponentProps<typeof 
   );
 }
 
+export function DropdownMenuCheckboxItem({ children, ...props }: ComponentProps<typeof Menu.CheckboxItem>) {
+  return (
+    <Menu.CheckboxItem
+      className="relative flex min-h-7 cursor-pointer items-center rounded pr-2 pl-6 data-highlighted:bg-surface-muted"
+      {...props}
+    >
+      <Menu.ItemIndicator className="absolute left-1.5" aria-hidden="true">
+        ✓
+      </Menu.ItemIndicator>
+      {children}
+    </Menu.CheckboxItem>
+  );
+}
+
 export function DropdownMenuContent(props: ComponentProps<typeof Menu.Content>) {
   return (
     <Menu.Portal>

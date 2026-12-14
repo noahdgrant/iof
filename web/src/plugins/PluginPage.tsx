@@ -4,10 +4,10 @@ import { useParams } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
 import { Ago } from "../components/ago.tsx";
+import { ChangeButton } from "../components/change-button.tsx";
 import { Fact, Facts } from "../components/facts.tsx";
 import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { bytes } from "../lib/bytes.ts";
 import { count } from "../lib/count.ts";
@@ -26,7 +26,7 @@ function Section({ title, onEdit, children }: { title: string; onEdit?: () => vo
         <div className="mr-auto">
           <SectionHeading>{title}</SectionHeading>
         </div>
-        {onEdit && <Button onClick={onEdit}>Edit</Button>}
+        {onEdit && <ChangeButton offer={`Edit ${title.toLowerCase()}`} onClick={onEdit}>Edit</ChangeButton>}
       </div>
       {children}
     </section>
@@ -216,21 +216,21 @@ export function PluginPage() {
           <Badge kind={kind}>{words}</Badge>
           <span className="mr-auto" />
           {plugin.state === "failed" && (
-            <Button variant="primary" onClick={() => ask("on")}>
+            <ChangeButton offer="Run again" variant="primary" onClick={() => ask("on")}>
               Run again
-            </Button>
+            </ChangeButton>
           )}
           {plugin.enabled ? (
-            <Button onClick={() => ask("off")}>Turn off</Button>
+            <ChangeButton offer="Turn off" onClick={() => ask("off")}>Turn off</ChangeButton>
           ) : (
-            <Button variant="primary" onClick={() => ask("on")}>
+            <ChangeButton offer="Turn on" variant="primary" onClick={() => ask("on")}>
               Turn on
-            </Button>
+            </ChangeButton>
           )}
-          {released(plugin) && <Button onClick={() => ask("update")}>Update</Button>}
-          <Button variant="warning" onClick={() => ask("remove")}>
+          {released(plugin) && <ChangeButton offer="Update" onClick={() => ask("update")}>Update</ChangeButton>}
+          <ChangeButton offer="Remove" variant="warning" onClick={() => ask("remove")}>
             Remove
-          </Button>
+          </ChangeButton>
         </div>
         {plugin.summary && <p className="text-ink-muted">{plugin.summary}</p>}
       </header>

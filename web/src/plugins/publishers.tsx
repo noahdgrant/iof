@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { operator } from "../api/client.ts";
+import { ChangeButton } from "../components/change-button.tsx";
 import { ChangeDialog, Dialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { SectionHeading } from "../components/page-heading.tsx";
@@ -100,7 +101,7 @@ export function Publishers({ project, csrf }: Omit<Context, "onClose">) {
           <SectionHeading>Trusted publishers</SectionHeading>
           <p className="text-xs text-ink-muted">A plugin from a URL or a release is installed only when one of these signed it.</p>
         </div>
-        <Button onClick={() => ask({ kind: "add" })}>Add</Button>
+        <ChangeButton offer="Add publisher" onClick={() => ask({ kind: "add" })}>Add</ChangeButton>
       </div>
       {error && <p role="alert">{error.message}</p>}
       {data && (
