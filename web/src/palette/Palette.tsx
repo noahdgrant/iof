@@ -17,7 +17,7 @@ import { count } from "../lib/count.ts";
 import { useProject } from "../lib/project.ts";
 import { useSettled } from "../lib/settled.ts";
 import { pagesFor } from "../shell/rail.ts";
-import type { Find, Place } from "./find.ts";
+import type { Find, Found, Place } from "./find.ts";
 import { fits, holds } from "./match.ts";
 import { useOffered } from "./offers.ts";
 
@@ -26,9 +26,23 @@ const CHANGES = 8;
 
 const DEFAULT_PROJECT = "default";
 
-/** What is searched for, with what the server found of each kind. */
-function useFound(session: Session, project: string | undefined, typed: string) {
+type Answer = Awaited<ReturnType<Find["read"]>>;
+
+/** The last answer of a kind, with what of it is shown. */
+interface Kept {
+  answer: Answer;
+  found: Found[];
+}
+
+const choiceOf = (find: Find, { name }: Found) => `${find.kind} ${name}`;
+
+/** What is searched for, with what the server found of each kind. What the search before
+ * found stays until the next has its answer, as far as it fits what is typed, and what is
+ * `chosen` stays after it too: Enter never opens another thing than the one shown as chosen. */
+function useFound(session: Session, project: string | undefined, typed: string, chosen: string) {
   const settled = useSettled(typed);
+  const [last, setLast] = useState<{ project: string | undefined; of: Record<string, Kept> }>({ project, of: {} });
+  const before = last.project === project ? last.of : {};
   const finds = FINDS.filter((find) => find.shown(session));
   const asked = useQueries({
     queries: finds.map((find) => ({
@@ -38,16 +52,24 @@ function useFound(session: Session, project: string | undefined, typed: string) 
       refetchInterval: false as const,
       refetchOnWindowFocus: false,
       queryFn: () => find.read(project, settled),
-      // What the search before found stays until this one has its answer, as far as it fits.
-      placeholderData: (before: Awaited<ReturnType<Find["read"]>> | undefined) => before,
     })),
   });
+  const kept = { ...before };
+  finds.forEach((find, at) => {
+    const answer = asked[at]!.data;
+    const had = before[find.kind];
+    if (!answer || answer === had?.answer) return;
+    const still = had?.found.find((each) => choiceOf(find, each) === chosen && holds(typed, each.name));
+    const missing = still && !answer.found.some(({ name }) => name === still.name);
+    kept[find.kind] = { answer, found: missing ? [...answer.found, still] : answer.found };
+  });
+  if (finds.some(({ kind }) => kept[kind] !== before[kind])) setLast({ project, of: kept });
   const waiting = typed !== "" && (typed !== settled || asked.some((each) => each.isFetching));
   const results = finds.map((find, at) => {
-    const { data, error, isPlaceholderData } = asked[at]!;
-    const old = isPlaceholderData || typed !== settled;
-    const found = typed === "" ? [] : (data?.found ?? []).filter(({ name }) => !old || holds(typed, name));
-    const total = old ? found.length : (data?.total ?? 0);
+    const { data, error } = asked[at]!;
+    const old = data === undefined || typed !== settled;
+    const found = typed === "" ? [] : (kept[find.kind]?.found ?? []).filter(({ name }) => !old || holds(typed, name));
+    const total = old ? found.length : data.total;
     return { find, found, more: total > found.length ? total : undefined, error: typed === "" ? null : error };
   });
   return { results, waiting };
@@ -82,7 +104,8 @@ export function Palette({ session, onClose }: { session: Session; onClose: () =>
   const built = useRouter().routesByPath;
   const [given, setGiven] = useState("");
   const typed = given.trim();
-  const { results, waiting } = useFound(session, project, typed);
+  const [chosen, setChosen] = useState("");
+  const { results, waiting } = useFound(session, project, typed, chosen);
   const matching = useOffered().filter((offer) => fits(typed, offer));
   // With nothing typed they are the page's own few, all of which a person may want to see.
   const changes = typed === "" ? matching : matching.slice(0, CHANGES);
@@ -91,7 +114,7 @@ export function Palette({ session, onClose }: { session: Session; onClose: () =>
 
   /** The palette is gone, and the focus back where it was, before what was chosen happens. */
   const close = () => flushSync(onClose);
-  const go = ({ to, params, search }: Place, into = project) => {
+  const go = ({ to, params, search }: Place, into: string | undefined) => {
     close();
     // The page gone to takes the focus (components/page-heading.tsx).
     (document.activeElement as HTMLElement | null)?.blur();
@@ -106,7 +129,7 @@ export function Palette({ session, onClose }: { session: Session; onClose: () =>
   const cut = typed !== "" && matching.length > changes.length;
   return (
     <Dialog title="Command palette" light onClose={onClose} className="mt-[12vh] w-[min(600px,94%)] overflow-hidden p-0">
-      <Command label="Find a flag, device, group or page, or a change to make" shouldFilter={false} vimBindings={false} loop>
+      <Command label="Find a flag, device, group or page, or a change to make" value={chosen} onValueChange={setChosen} shouldFilter={false} vimBindings={false} loop>
         <Command.Input
           data-start
           value={given}
@@ -135,7 +158,7 @@ export function Palette({ session, onClose }: { session: Session; onClose: () =>
           {pages.length > 0 && (
             <Group heading="Pages">
               {pages.map(({ to, label }) => (
-                <Choice key={to} value={`page ${to}`} onChoose={() => go({ to })}>
+                <Choice key={to} value={`page ${to}`} onChoose={() => go({ to }, project)}>
                   {label}
                 </Choice>
               ))}
@@ -145,13 +168,13 @@ export function Palette({ session, onClose }: { session: Session; onClose: () =>
             ({ find, found, more }) =>
               found.length > 0 && (
                 <Group key={find.kind} heading={find.kind}>
-                  {found.map(({ name, detail, place }) => (
-                    <Choice key={name} value={`${find.kind} ${name}`} detail={detail} onChoose={() => go(place)}>
-                      {name}
+                  {found.map((each) => (
+                    <Choice key={each.name} value={choiceOf(find, each)} detail={each.detail} onChoose={() => go(each.place, project)}>
+                      {each.name}
                     </Choice>
                   ))}
                   {more !== undefined && (
-                    <Choice value={`all ${find.kind}`} onChoose={() => go(find.list(typed))}>
+                    <Choice value={`all ${find.kind}`} onChoose={() => go(find.list(typed), project)}>
                       <span className="text-primary">
                         All {count(more)} {find.kind.toLowerCase()}
                       </span>

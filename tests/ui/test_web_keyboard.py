@@ -576,6 +576,65 @@ def test_the_palette_stays_in_the_project_and_goes_to_another(app, server):
     app.choose("only", "meter-only")
     app.heading("meter-only")
     assert app.page.url == f"{server.url}/flags/meter-only?project=meters"
+    app.settle()
+
+    # And back to the project the URL does not name.
+    app.choose("project", "default")
+    app.heading("Flags")
+    expect(app.page.get_by_role("main")).to_contain_text("No active flags.")
+    assert app.page.url == f"{server.url}/flags"
+
+
+def test_what_was_found_stays_until_the_next_answer_and_so_does_what_is_chosen(app, server):
+    for number in range(12):
+        server.api("POST", "/v1/flags", {"name": f"sampler-{number:02}"})
+    app.sign_in()
+    app.find("sampler")
+    expect(app.choices("Flags")).to_have_count(6)
+    app.settle()
+    held = []
+    app.page.route(re.compile(r"/api/v1/flags\?.*limit=5$"), lambda route: held.append(route))
+    status = app.palette().get_by_role("status")
+
+    def asked():
+        """The search has left, and has no answer yet."""
+        for _ in range(250):
+            if held:
+                return
+            app.page.wait_for_timeout(20)
+        raise AssertionError("nothing was searched for")
+
+    def answer():
+        asked()
+        held.pop().continue_()
+        expect(status).not_to_have_text("Searching…")
+
+    app.type("-0")
+    asked()
+    expect(status).to_have_text("Searching…")
+    expect(app.choices("Flags")).to_have_text([f"sampler-0{number}" + "Off" for number in range(5)])
+    app.press("ArrowDown", "ArrowDown")
+    expect(app.chosen()).to_contain_text("sampler-02")
+    answer()
+    expect(app.choices("Flags").last).to_have_text("All 10 flags")
+    expect(app.chosen()).to_contain_text("sampler-02")
+
+    # What no longer fits is gone at once, with no answer.
+    app.type("7")
+    expect(app.choices("Flags")).to_have_count(0)
+    answer()
+    expect(app.chosen()).to_contain_text("sampler-07")
+
+    # The wider search has five before it, and Enter still opens what is shown as chosen.
+    app.press("Backspace")
+    asked()
+    expect(app.chosen()).to_contain_text("sampler-07")
+    answer()
+    expect(app.choices("Flags").last).to_have_text("All 10 flags")
+    expect(app.choices("Flags")).to_have_count(7)
+    expect(app.chosen()).to_contain_text("sampler-07")
+    app.press("Enter")
+    app.heading("sampler-07")
 
 
 def test_the_palette_gives_the_focus_back_and_waits_for_an_open_dialog(app, seeded):
@@ -601,6 +660,30 @@ def test_the_palette_gives_the_focus_back_and_waits_for_an_open_dialog(app, seed
     expect(app.button("Create")).to_be_focused()
 
 
+def test_a_key_pressed_right_after_escape_opens_what_it_asks_for(app, seeded):
+    app.sign_in()
+    # A slow computer: the page is at work as Escape is let go of, so the next key is there
+    # before what the browser does after Escape, such as saying that the dialog closed.
+    app.page.evaluate(
+        """() => {
+            const { port1, port2 } = new MessageChannel();
+            port1.onmessage = () => { for (const end = performance.now() + 200; performance.now() < end; ); };
+            addEventListener("keydown", (event) => event.key === "Escape" && port2.postMessage(0), true);
+        }"""
+    )
+    shortcuts = app.page.get_by_role("dialog", name="Keyboard shortcuts")
+    for key, opened in [("Control+k", app.palette()), ("?", shortcuts)]:
+        app.press(key)
+        expect(opened).to_be_visible()
+        for _ in range(3):
+            app.press("Escape", key)
+            # Once every event of both keys has been heard.
+            app.page.evaluate("new Promise((done) => requestAnimationFrame(() => setTimeout(done, 50)))")
+            expect(opened).to_be_visible(timeout=2000)
+        app.press("Escape")
+        expect(app.dialog()).to_have_count(0)
+
+
 def test_the_palette_opens_from_the_rail_and_closes_at_a_press_outside(app, seeded):
     """This one is of the pointer."""
     app.sign_in()
@@ -608,6 +691,7 @@ def test_the_palette_opens_from_the_rail_and_closes_at_a_press_outside(app, seed
     expect(app.palette().get_by_role("combobox")).to_be_focused()
     app.page.mouse.click(5, 5)
     expect(app.palette()).to_have_count(0)
+    expect(app.page.get_by_role("button", name="Find")).to_be_focused()
     app.page.get_by_role("button", name="Find").click()
     app.type("boot")
     app.choices("Flags").first.click()
@@ -724,6 +808,83 @@ def test_enter_shows_the_detail_of_a_change_and_the_keys_pass_over_it(app, seede
     expect(details.nth(1)).to_be_focused()
     app.press("k")
     expect(details.nth(0)).to_be_focused()
+
+
+def test_the_rows_start_at_the_end_the_key_comes_from(app, seeded):
+    """In a log where some rows have a link and some have none."""
+    app.server.api("POST", "/v1/teams", {"name": "Radio"})
+    for name in ["newer", "newest"]:
+        app.server.api("POST", "/v1/flags", {"name": name})
+    details = app.page.get_by_role("button", name=re.compile("^Detail of change"))
+
+    def log():
+        app.heading("Change log")
+        expect(details.nth(1)).to_be_visible()
+        app.settle()
+
+    app.sign_in(path="change-log", heading="Change log")
+    log()
+    app.press("j")
+    expect(details.first).to_be_focused()
+    app.page.reload()
+    log()
+    app.press("k")
+    expect(details.last).to_be_focused()
+
+    # Only the list gone back to starts at what was left, and only once.
+    app.choose("flags", "Flags")
+    app.heading("Flags")
+    app.choose("new-ui", "new-ui")
+    app.heading("new-ui")
+    app.settle()
+    app.press("Escape")
+    app.heading("Flags")
+    app.settle()
+    app.press("j")
+    expect(app.row("new-ui").get_by_role("link")).to_be_focused()
+    app.press("/", "Escape", "j")
+    expect(app.names().first).to_be_focused()
+
+    app.choose("new-ui", "new-ui")
+    app.heading("new-ui")
+    app.settle()
+    app.press("Escape")
+    app.heading("Flags")
+    app.settle()
+    app.choose("change log", "Change log")
+    log()
+    app.press("j")
+    expect(details.first).to_be_focused()
+
+
+def test_a_key_held_down_does_one_thing_but_for_moving(app, seeded):
+    app.sign_in()
+    app.press("j", "Enter")
+    app.heading("fast-boot")
+    app.settle()
+    app.ask("disable", "Disable")
+    # A second `down` with no `up` between is a repeat.
+    app.page.keyboard.down("Escape")
+    expect(app.page.locator("dialog")).to_have_count(0)
+    app.page.keyboard.down("Escape")
+    app.page.keyboard.up("Escape")
+    app.settle()
+    app.press("?")
+    expect(app.dialog()).to_be_visible()
+    app.press("Escape")
+    expect(app.page.locator("dialog")).to_have_count(0)
+    app.heading("fast-boot")
+
+    app.press("Escape")
+    app.heading("Flags")
+    app.settle()
+    app.page.reload()
+    app.heading("Flags")
+    app.settle()
+    app.page.keyboard.down("j")
+    app.page.keyboard.down("j")
+    app.page.keyboard.up("j")
+    expect(app.names().nth(1)).to_be_focused()
 
 
 def test_the_search_key_goes_to_the_list_the_person_is_in(app, seeded):

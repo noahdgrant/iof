@@ -51,10 +51,22 @@ export function Dialog(props: {
       onClose={onClose}
       // A browser lets a page refuse `cancel` once only, so the key is refused too.
       onKeyDown={(event) => held && event.key === "Escape" && event.preventDefault()}
-      onCancel={(event) => held && event.preventDefault()}
+      // Escape closes it here and now. The browser would close it first and say so later, and
+      // a key pressed between the two would find it open and not on the page.
+      onCancel={(event) => {
+        // A file box in it has a `cancel` of its own, which comes up to here.
+        if (event.target !== event.currentTarget) return;
+        event.preventDefault();
+        if (!held) onClose();
+      }}
       // What is in it covers it whole, so a press on the dialog itself is one outside. Not a
       // click, which a press in it let go of outside makes too.
-      onMouseDown={(event) => light && event.target === event.currentTarget && onClose()}
+      onMouseDown={(event) => {
+        if (!light || event.target !== event.currentTarget) return;
+        // Or the press would take the focus from where closing gives it back.
+        event.preventDefault();
+        onClose();
+      }}
       className={cn("m-auto w-[min(460px,90%)] rounded-[10px] bg-surface p-[22px] text-ink shadow-2xl", className)}
     >
       <h2 hidden={light} className="mb-2 text-[17px] font-semibold break-words">{title}</h2>

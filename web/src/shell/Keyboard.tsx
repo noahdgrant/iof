@@ -45,6 +45,12 @@ export function Keyboard(props: { session: Session; open: Open | undefined; setO
       const within = event.target instanceof Element && event.target.closest(TAKES_KEYS) !== null;
       const busy = within || document.querySelector("dialog[open]") !== null;
       const action = actionOf(event, { mac: isMac(), busy, single });
+      // A key held down repeats, which is for moving from row to row: an Escape that closed a
+      // dialog would go on to leave the page.
+      if (event.repeat && action !== "next" && action !== "previous") {
+        if (action === "palette") event.preventDefault();
+        return;
+      }
       const done = action ? does[action]() : single && event.key === "Escape" && leaveSearch();
       if (done) event.preventDefault();
     };

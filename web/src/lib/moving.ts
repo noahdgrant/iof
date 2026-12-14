@@ -1,6 +1,7 @@
 /** Moving about a page by the keyboard. What has the focus is where the person is, so a row
  * they move to is read out and Enter opens it, with nothing else to keep in step. Each
  * answers whether there was anywhere to go. */
+import type { RouterHistory } from "@tanstack/react-router";
 
 /** On the search box of a list (components/list.tsx). */
 export const SEARCHES = { "data-list-search": "" };
@@ -32,8 +33,9 @@ export function leaveSearch(): boolean {
   return true;
 }
 
-/** The path of the page last left by going back, whose row is where the person was. */
-let left: string | undefined;
+/** The page last left by going back, whose row is where the person was. It is known only on
+ * the page that led to, and until the person moves there. */
+let left: { path: string; forget: () => void } | undefined;
 
 /** Moves to the next row, or with -1 the one before: to the control that opens it, or else
  * its first, which is the link to what it lists where there is one. */
@@ -41,7 +43,8 @@ export function toRow(step: 1 | -1): boolean {
   const rows = all("tbody > tr:not([data-below-row])");
   const focused = document.activeElement;
   const here = rows.findIndex((row) => row.contains(focused) || (row.nextElementSibling?.matches("[data-below-row]") && row.nextElementSibling.contains(focused)));
-  const was = rows.findIndex((row) => row.querySelector("a")?.pathname === left);
+  const was = left ? rows.findIndex((row) => row.querySelector("a")?.pathname === left?.path) : -1;
+  if (rows.length > 0) left?.forget();
   const at = here >= 0 ? here + step : was >= 0 ? was : step === 1 ? 0 : rows.length - 1;
   const row = rows[at];
   if (!row) return rows.length > 0;
@@ -53,10 +56,22 @@ export function toRow(step: 1 | -1): boolean {
 
 /** Goes back from the page of one thing: to the page before, or to its list where the person
  * came from outside the application. */
-export function goBack(history: { canGoBack: () => boolean; back: () => void }): boolean {
+export function goBack(history: Pick<RouterHistory, "canGoBack" | "back" | "subscribe">): boolean {
   const list = document.querySelector<HTMLElement>("[data-leads-back]");
   if (!list) return false;
-  left = window.location.pathname;
+  left?.forget();
+  let arrived = false;
+  const stop = history.subscribe(() => {
+    if (arrived) left?.forget();
+    arrived = true;
+  });
+  left = {
+    path: window.location.pathname,
+    forget: () => {
+      stop();
+      left = undefined;
+    },
+  };
   if (history.canGoBack()) history.back();
   else list.click();
   return true;
