@@ -3,6 +3,7 @@
 # the server, postgres, ui and image parts build and start the server with it.
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 !^server/iof-server/src/ui(\.rs$|/.*\.rs$)
+^\.github/workflows/check-server\.yml$
 ^agent/core/
 ^agent/rust/iof-agent(-sys|-test-support)?/
 ^agent/zcbor\.cmake$

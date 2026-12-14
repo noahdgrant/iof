@@ -1,5 +1,6 @@
 # The agent core and what it is tested against. A sample names this part in its own
 # check-paths file (scripts/checks/lib.sh).
+^\.github/workflows/check-agent-core\.yml$
 ^\.github/workflows/release\.yml$
 ^agent/
 ^design/protocol\.md$

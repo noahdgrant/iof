@@ -186,10 +186,14 @@ only part-gone 'docs' scripts/checks/gone/run
 # The test of the choice, which scripts/check.sh runs, and .nightshift/check, which it reads,
 # on every run, run docs, which checks the lists.
 only choice-test 'docs' scripts/test-changed-parts.sh .nightshift/check
-# The workflows that choose the parts and run them run every part. Another runs the parts
-# that read it, and ci, which checks how every workflow installs: the release workflow's
-# footprint table is tested in core, and a document links to the website's.
-case_ check-workflow "$every" .github/workflows/check.yml
+# The workflow that chooses the parts runs every part. Another runs the parts that read it,
+# and ci, which checks how every workflow installs: the release workflow's footprint table is
+# tested in core, and a document links to the website's. check.yml only calls the jobs'
+# workflows, as the cases below hold it to, so it runs no part that builds anything, and a
+# job's workflow runs that job's parts and no other.
+only check-workflow 'ci' .github/workflows/check.yml
+only job-workflow $'ci\nui' .github/workflows/check-ui.yml
+only shared-job-workflow $'ci\nimage\nquickstart' .github/workflows/check-image.yml
 case_ choosing-workflow "$every" .github/workflows/changed-parts.yml
 only release-workflow $'ci\ncore' .github/workflows/release.yml
 only part-workflow $'ci\nfuzz' .github/workflows/fuzz.yml
@@ -352,9 +356,53 @@ job_block() {
 }
 # in_job <job> <text>: the job's lines hold the text.
 in_job() {
-  grep -qF -- "$2" <<<"$(job_block "$1")" || expect "job $1" "$2" "$(job_block "$1")"
+  grep -qF -- "$2" <<<"$(job_block "$1" "${3:-}")" || expect "job $1" "$2" "$(job_block "$1" "${3:-}")"
 }
-# Every part names the job that runs it, or CI would pass without running it.
+# check.yml only chooses the parts and calls each job's workflow, check-<job>.yml, so that a
+# change to it need not run any part. Each job it has is that call and nothing else.
+check=.github/workflows/check.yml
+for job in $(awk '/^jobs:$/ { on = 1; next } on' "$check" | sed -nE 's/^  ([a-z0-9-]+):$/\1/p'); do
+  case "$job" in
+    changed | all-checks) continue ;;
+    # Its own workflow, which release.yml calls too, picks no parts.
+    earlier-connectors)
+      want="    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.parts), ' earlier-connectors ')
+    uses: ./.github/workflows/earlier-connectors.yml"
+      ;;
+    *)
+      want="    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' $job ')
+    uses: ./.github/workflows/check-$job.yml
+    with:
+      parts: \${{ needs.changed.outputs.parts }}"
+      ;;
+  esac
+  expect "check.yml's $job job" "$want" \
+    "$(job_block "$job" "$check" | sed -e '1d' -e '/^    name: /d' -e '/^ *#/d' -e '/^$/d')"
+done
+for workflow in .github/workflows/check-*.yml; do
+  job="${workflow##*/check-}"
+  job="${job%.yml}"
+  expect "check.yml calls $workflow" "$job:" \
+    "$(job_block "$job" "$check" | sed -n 's/^  \([a-z0-9-]*:\)$/\1/p')"
+done
+# Nothing else in it reaches a job: what starts it, what it may do and how All checks' step
+# runs.
+expect "check.yml's top level" "name: Check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+defaults:
+  run:
+    shell: bash
+jobs:" "$(awk '{ print } /^jobs:$/ { exit }' "$check" | grep -vE '^(#|$)')"
+
+# Every part names the job that runs it, or CI would pass without running it. A job of
+# check.yml is in check-<job>.yml, which the part lists, so that a change to it runs the part.
 for dir in scripts/checks/*/; do
   part="$(basename "$dir")"
   if [ ! -f "$dir/job" ]; then
@@ -362,23 +410,29 @@ for dir in scripts/checks/*/; do
     continue
   fi
   job="$(cat "$dir/job")"
-  in_job "$job" "contains(format(' {0} ', needs.changed.outputs.jobs), ' $job ')"
+  workflow=.github/workflows/check-$job.yml
+  if [ -f "$workflow" ]; then
+    given='${{ inputs.parts }}'
+    grep -qx "$part" <<<"$(echo "$workflow" | "$script" --readers | cut -f2)" ||
+      expect "paths of $part" "a pattern for $workflow" "none"
+  else
+    workflow=
+    given='${{ needs.changed.outputs.parts }}'
+    in_job "$job" "contains(format(' {0} ', needs.changed.outputs.jobs), ' $job ')"
+  fi
   [ -f "$dir/run" ] || continue
   # A job runs the changed parts it has with scripts/check.sh --job, or each part in a step
   # of its own, which runs only when that part changed if the job has more than one.
-  if grep -qF -- "scripts/check.sh --job $job " <<<"$(job_block "$job")"; then
-    in_job "$job" 'PARTS: ${{ needs.changed.outputs.parts }}'
+  if grep -qF -- "scripts/check.sh --job $job " <<<"$(job_block "$job" "$workflow")"; then
+    in_job "$job" "PARTS: $given" "$workflow"
     continue
   fi
-  in_job "$job" "scripts/check.sh $part"
+  in_job "$job" "scripts/check.sh $part" "$workflow"
   if [ "$(cat scripts/checks/*/job | grep -cx "$job")" -gt 1 ]; then
-    in_job "$job" "contains(format(' {0} ', needs.changed.outputs.parts), ' $part ')"
+    in_job "$job" "contains(format(' {0} ', ${given:4:-3}), ' $part ')" "$workflow"
   fi
 done
-# The Earlier connectors job runs each release's tests of a part the Connectors (Rust and
-# Python) job runs, when that part changed.
-in_job earlier-connectors "contains(format(' {0} ', needs.changed.outputs.parts), ' earlier-connectors ')"
-for job in docs agent-core server linux-sample connectors java-connectors rust-agent nuttx-sample zephyr esp-idf end-to-end earlier-connectors image fuzz site ui postgres; do
+for job in fuzz site; do
   in_job "$job" "needs: changed"
 done
 
@@ -420,8 +474,8 @@ done
 # counts as passing, so it must run when a shard has failed or was cancelled, and fail
 # unless every shard passed.
 expect end-to-end-result-head "name: End to end
-needs: [changed, end-to-end]
-if: always() && contains(format(' {0} ', needs.changed.outputs.jobs), ' end-to-end ')" \
+needs: end-to-end
+if: always()" \
   "$(job_block end-to-end-result | sed -nE 's/^    ((name|needs|if): .*)/\1/p')"
 in_job end-to-end-result 'RESULT: ${{ needs.end-to-end.result }}'
 # Its step's script, run as the workflow's shell runs it, with each result a job can have.
@@ -456,7 +510,7 @@ expect outputs-read $'jobs\nparts' \
 # The check workflow sets an IOF_*_CHECKED_ELSEWHERE variable only for a part one of its
 # jobs still runs in part, and only one that a part's run script reads.
 names() { cat "$@" | grep -oE 'IOF_[A-Z_]+_CHECKED_ELSEWHERE' | sort -u; }
-expect checked-elsewhere "$(names scripts/checks/*/run)" "$(names .github/workflows/check.yml)"
+expect checked-elsewhere "$(names scripts/checks/*/run)" "$(names .github/workflows/check-*.yml)"
 
 # scripts/check.sh --list names every part it runs, each with a description.
 runnable="$(for part in $every; do [ ! -f "scripts/checks/$part/run" ] || echo "$part"; done)"

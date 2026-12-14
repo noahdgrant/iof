@@ -6,6 +6,7 @@
 ^Dockerfile$
 ^\.dockerignore$
 ^\.gitattributes$
+^\.github/workflows/check-image\.yml$
 ^agent/(core|ports/posix)/
 ^agent/(download|zcbor)\.cmake$
 ^connectors/(serial|tcp)/

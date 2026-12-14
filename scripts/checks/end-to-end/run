@@ -16,7 +16,7 @@
 # run their cases side by side (scripts/end-to-end-lib.sh, which also names the settings).
 # They need a Zephyr workspace as the Zephyr package does: ZEPHYR_BASE's, or else the one
 # scripts/zephyr-workspace.sh makes when given no folder. CI runs each scenario in a shard
-# of its own, in .github/workflows/check.yml. Anywhere else in CI, a missing workspace or broker fails. Exits 2 on an unknown scenario.
+# of its own, in .github/workflows/check-end-to-end.yml. Anywhere else in CI, a missing workspace or broker fails. Exits 2 on an unknown scenario.
 set -euo pipefail
 scenario=${IOF_E2E_SCENARIO:-}
 versions=()

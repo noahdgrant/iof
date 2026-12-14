@@ -4,6 +4,7 @@
 # the server, postgres, ui and image parts build and start the server with it.
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 !^server/iof-server/src/ui(\.rs$|/.*\.rs$)
+^\.github/workflows/check-esp-idf\.yml$
 ^agent/(core|(download|zcbor)\.cmake)
 ^agent/ports/(chip|esp-idf/iof|freertos/(include|src))/
 ^connectors/(serial|tcp)/

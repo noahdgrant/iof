@@ -5,6 +5,7 @@
 !^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
 !^server/iof-server/src/ui(\.rs$|/.*\.rs$)
 !^tests/conformance/tests/
+^\.github/workflows/check-java-connectors\.yml$
 ^connectors/ble-android/
 ^connectors/lwm2m-leshan/(mvnw$|\.mvn/|\.java-version$)
 ^docs/assets/(favicon\.ico|logo-(dark|light)\.svg)$
