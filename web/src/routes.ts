@@ -5,13 +5,17 @@
 // Flags
 export * from "./flags/routes.ts";
 // Rollout schedules
+export * from "./schedules/routes.ts";
 // Stale flags
+export * from "./stale/routes.ts";
 // Devices
 export * from "./devices/routes.ts";
 // Groups
 export * from "./groups/routes.ts";
 // Fields
+export * from "./fields/routes.ts";
 // Change log
+export * from "./change-log/routes.ts";
 // Access, teams and roles
 export * from "./access/routes.ts";
 export * from "./teams/routes.ts";

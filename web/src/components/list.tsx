@@ -3,17 +3,15 @@
  * `list.search`, and draws `ListFilters` and `ListTable`. */
 import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { tableFeatures, useTable, type ColumnDef, type ColumnDefTemplate } from "@tanstack/react-table";
-import { useEffect, useId, useState, type ReactNode } from "react";
+import { Fragment, useId, useState, type ReactNode } from "react";
 
 import { count } from "../lib/count.ts";
 import { cn } from "../lib/cn.ts";
 import { asking, direction, own, sortedBy, type ListSearch } from "../lib/search.ts";
+import { useTyped } from "../lib/typed.ts";
 import { inline } from "./form.tsx";
 import { Button } from "./ui/button.tsx";
 import { Table, TableCell, TableHead } from "./ui/table.tsx";
-
-/** How long typing rests before the search is made. */
-const TYPING_PAUSE_MS = 250;
 
 const NO_TRAIL: string[] = [];
 
@@ -38,21 +36,7 @@ export function useList<Search extends ListSearch>(read: (given: Record<string, 
   /** Asks for another list, which starts at its first page. */
   const ask = (changes: Partial<Search>, replace = false) => change({ cursor: undefined, ...changes }, { replace });
 
-  const [typed, setTyped] = useState(search.q ?? "");
-  // The URL can change under the box, as when the person goes back.
-  const [asked, setAsked] = useState(search.q);
-  if (asked !== search.q) {
-    setAsked(search.q);
-    if ((search.q ?? "") !== typed.trim()) setTyped(search.q ?? "");
-  }
-  useEffect(() => {
-    const q = typed.trim() || undefined;
-    if (q === search.q) return;
-    const pause = setTimeout(() => change({ cursor: undefined, q }, { replace: true }), TYPING_PAUSE_MS);
-    return () => clearTimeout(pause);
-    // Only typing makes a search: a change of the URL does not.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [typed]);
+  const [typed, setTyped] = useTyped(search.q, (q) => change({ cursor: undefined, q }, { replace: true }));
 
   return {
     search,
@@ -166,6 +150,8 @@ export function ListTable<Row extends object>(props: {
   stale: boolean;
   columns: ColumnDef<Features, Row>[];
   rowKey: (row: Row) => string;
+  /** What to show under a row, the width of the table, such as its detail while it is asked for. */
+  below?: (row: Row) => ReactNode;
   /** Each column's width by its ID. A column with none takes what is left. */
   widths: Record<string, string>;
   /** The API's sort of each column that has one, by the column's ID. */
@@ -179,7 +165,7 @@ export function ListTable<Row extends object>(props: {
   /** What the rows are, after how many of them there are: "active flags". */
   noun: (total: number) => string;
 }) {
-  const { list, name, page, stale, columns, rowKey, widths, sorts, unsorted, className, empty, noun } = props;
+  const { list, name, page, stale, columns, rowKey, below, widths, sorts, unsorted, className, empty, noun } = props;
   const table = useTable({ features, columns, data: page.rows });
   const { search } = list;
   return (
@@ -220,13 +206,25 @@ export function ListTable<Row extends object>(props: {
             ))}
           </thead>
           <tbody>
-            {table.getRowModel().rows.map((row) => (
-              <tr key={rowKey(row.original)} className="hover:bg-surface-hover">
-                {row.getAllCells().map((cell) => (
-                  <TableCell key={cell.id}>{draw(cell.column.columnDef.cell, cell.getContext())}</TableCell>
-                ))}
-              </tr>
-            ))}
+            {table.getRowModel().rows.map((row) => {
+              const under = below?.(row.original);
+              return (
+                <Fragment key={rowKey(row.original)}>
+                  <tr className={cn("hover:bg-surface-hover", under && "[&>td]:border-b-0")}>
+                    {row.getAllCells().map((cell) => (
+                      <TableCell key={cell.id}>{draw(cell.column.columnDef.cell, cell.getContext())}</TableCell>
+                    ))}
+                  </tr>
+                  {under && (
+                    <tr>
+                      <TableCell colSpan={columns.length} className="pt-0">
+                        {under}
+                      </TableCell>
+                    </tr>
+                  )}
+                </Fragment>
+              );
+            })}
           </tbody>
         </Table>
       )}

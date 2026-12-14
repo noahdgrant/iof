@@ -169,6 +169,22 @@ async fn exists(connection: &mut AnyConnection, project: &str, party: Party) -> 
     }
 }
 
+/// The name of `party`, as the change log has it beside the ID.
+pub async fn name(connection: &mut AnyConnection, party: Party) -> Result<String, Error> {
+    let query = match party.kind {
+        Kind::Key => "SELECT name FROM api_keys WHERE id = $1",
+        Kind::Person => "SELECT name FROM people WHERE id = $1",
+        Kind::Team => "SELECT name FROM teams WHERE id = $1",
+        Kind::Plugin => "SELECT name FROM plugins WHERE id = $1",
+    };
+    let found: Option<String> = sqlx::query_scalar(query)
+        .bind(party.id)
+        .fetch_optional(connection)
+        .await
+        .map_err(database)?;
+    found.ok_or(Error::NotFound(party))
+}
+
 /// Every team of `project` with its members, ordered by ID.
 pub async fn list(connection: &mut AnyConnection, project: &str) -> Result<Vec<Team>, Error> {
     let teams: Vec<(i64, String, Option<String>)> =

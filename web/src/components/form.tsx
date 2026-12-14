@@ -42,3 +42,25 @@ export function Checked(props: {
     </div>
   );
 }
+
+/** One of a few choices, all shown. */
+export function Choice<Value extends string>(props: {
+  label: string;
+  value: Value;
+  options: Record<Value, string>;
+  onPick: (value: Value) => void;
+}) {
+  const { label, value, options, onPick } = props;
+  const name = useId();
+  return (
+    <fieldset className="mb-3 flex flex-wrap items-center gap-x-4">
+      <legend className="text-xs text-ink-muted">{label}</legend>
+      {(Object.entries(options) as [Value, string][]).map(([each, words]) => (
+        <label key={each} className="flex min-h-7 cursor-pointer items-center gap-1.5">
+          <input type="radio" name={name} className="accent-primary" checked={value === each} onChange={() => onPick(each)} />
+          {words}
+        </label>
+      ))}
+    </fieldset>
+  );
+}

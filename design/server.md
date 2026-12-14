@@ -326,7 +326,7 @@ Requests take one database connection in turn, so none sees what another is in t
 
 ## Privacy
 
-IoF stores device IDs, firmware and hardware versions, flag names and states, and operator key names. It has no location or user data. A device ID can be personal data if the operator links it to a person elsewhere. Latest state only is kept, and removing a device deletes it (IOF-95). The change log keeps device IDs and key names indefinitely unless `change_log_retention_days` is set, so a removed device's ID stays in old entries.
+IoF stores device IDs, firmware and hardware versions, flag names and states, and operator key names. It has no location or user data. A device ID can be personal data if the operator links it to a person elsewhere. Latest state only is kept, and removing a device deletes it (IOF-95). The change log keeps device IDs and the names of keys, people and teams indefinitely unless `change_log_retention_days` is set, so a removed device's ID stays in old entries.
 
 ## Security
 

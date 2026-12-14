@@ -30,7 +30,7 @@ export function opsOf(field: string, versions: string[]): Op[] {
 
 /** The group's conditions, whichever way the API gives them. A group that lists its devices
  * has none. */
-export const conditionsOf = ({ match = {}, conditions = [] }: Group): Condition[] => [
+export const conditionsOf = ({ match = {}, conditions = [] }: Partial<Group>): Condition[] => [
   ...Object.entries(match).map(([field, value]): Condition => ({ field, op: "equals", value })),
   ...conditions,
 ];

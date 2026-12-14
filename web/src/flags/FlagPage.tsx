@@ -1,10 +1,11 @@
 /** One flag: its state across its devices, the rules that decide what a device gets, and
  * its changes (design/ui.md, "A flag's page"). */
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useParams, useSearch } from "@tanstack/react-router";
+import { Link, useParams, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { answered, operator, type Session } from "../api/client.ts";
+import { Said } from "../change-log/Said.tsx";
 import { Ago } from "../components/ago.tsx";
 import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
@@ -19,7 +20,6 @@ import { rolledOut, status, type Flag } from "./describe.ts";
 import { AddTarget, Confirm, Retry, Rollout, SettingChange } from "./dialogs.tsx";
 import { flagQuery } from "./editing.tsx";
 import { Fields, SetFields } from "./fields.tsx";
-import { did } from "./history.ts";
 import { CLOSED, lifecycleOf } from "./lifecycle.ts";
 import { SetLimits } from "./limits-dialog.tsx";
 import { AddOwner, Owners, RemoveOwner } from "./owners.tsx";
@@ -102,7 +102,6 @@ function History({ flag, project }: { flag: Flag; project: string | undefined })
       ),
     getNextPageParam: (page) => page.next_cursor,
   });
-  const owner = (kind: string, id: number) => flag.owners.find((each) => each.kind === kind && each.id === id)?.name;
   const entries = pages.data?.pages.flatMap((page) => page.entries) ?? [];
   return (
     <>
@@ -114,7 +113,7 @@ function History({ flag, project }: { flag: Flag; project: string | undefined })
           {entries.map((entry) => (
             <li key={entry.id} className="flex items-baseline gap-2.5 border-b border-line px-4 py-2 last:border-b-0">
               <span className="mr-auto break-words">
-                <b className="font-semibold">{entry.by}</b> {did(entry, owner)}
+                <b className="font-semibold">{entry.by}</b> <Said entry={entry} project={project} within={flag.name} />
               </span>
               <Ago at={entry.at} />
             </li>
@@ -240,7 +239,14 @@ export function FlagPage() {
 
       {mayEverywhere(session.data, "change-log.read") && (
         <>
-          <SectionHeading>History</SectionHeading>
+          <div className="flex items-end gap-2.5">
+            <div className="mr-auto">
+              <SectionHeading>History</SectionHeading>
+            </div>
+            <Link to="/change-log" search={{ project, flag: flag.name }} className="text-xs no-underline hover:underline">
+              Open in the change log
+            </Link>
+          </div>
           <History flag={flag} project={project} />
         </>
       )}

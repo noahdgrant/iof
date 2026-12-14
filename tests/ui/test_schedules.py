@@ -1,45 +1,6 @@
 """Rollout schedules: an operator starts a schedule of a flag, sees why it waits, pauses it,
 resumes it and stops it."""
-import base64
-import subprocess
-
-import pytest
 from playwright.sync_api import expect
-
-from server import REPOSITORY
-
-
-@pytest.fixture(scope="session")
-def component():
-    """The rollout schedules plugin, built as the plugin guide says."""
-    workspace = REPOSITORY / "server/plugins"
-    subprocess.run(
-        ["cargo", "build", "--release", "--target", "wasm32-wasip2", "--locked", "-p", "iof-plugin-rollout-schedules"],
-        cwd=workspace,
-        check=True,
-    )
-    return workspace / "target/wasm32-wasip2/release/iof_plugin_rollout_schedules.wasm"
-
-
-@pytest.fixture
-def schedules_on(seeded, component):
-    """The plugin installed, granted the default project and turned on, as an install admin
-    does it, so the page is offered."""
-    seeded.api(
-        "POST",
-        "/v1/plugins",
-        {
-            "name": "rollout-schedules",
-            "component": base64.b64encode(component.read_bytes()).decode(),
-        },
-    )
-    seeded.api(
-        "PUT",
-        "/v1/plugins/rollout-schedules/grant",
-        {"projects": ["default"], "role": "operator", "storage_bytes": 1_048_576, "clock": True},
-    )
-    seeded.api("PUT", "/v1/plugins/rollout-schedules/enabled", {"enabled": True})
-    return seeded
 
 
 # What a schedule says once its wait is over and too few of the step's devices have

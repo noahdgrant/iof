@@ -827,9 +827,9 @@ async fn the_install_log_records_changes_to_the_install_and_a_projects_log_its_o
             (
                 "set_install_admin",
                 "root",
-                &json!({"id": 1, "install_admin": true})
+                &json!({"id": 1, "name": "Pat", "install_admin": true})
             ),
-            ("revoke_key", "root", &json!({"id": id})),
+            ("revoke_key", "root", &json!({"id": id, "name": "ops"})),
         ]
     );
     let lab = install.ok("lab", Method::GET, "/v1/change-log", None).await;
@@ -1221,7 +1221,11 @@ async fn an_install_admin_key_revoking_itself_is_in_the_install_log() {
     let last = log["entries"].as_array().unwrap().last().unwrap();
     assert_eq!(
         (&last["action"], &last["by"], &last["detail"]),
-        (&json!("revoke_key"), &json!("ops"), &json!({"id": id}))
+        (
+            &json!("revoke_key"),
+            &json!("ops"),
+            &json!({"id": id, "name": "ops"})
+        )
     );
     let project = install
         .ok("default", Method::GET, "/v1/change-log", None)

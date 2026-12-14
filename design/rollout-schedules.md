@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`rollout-schedules`](../server/plugins/rollout-schedules), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`ui/schedules.rs`](../server/iof-server/src/ui/schedules.rs) |
+| Code | [`rollout-schedules`](../server/plugins/rollout-schedules), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`ui/schedules.rs`](../server/iof-server/src/ui/schedules.rs), [`web/src/schedules`](../web/src/schedules) |
 | Related | [Plugins design](plugins.md); [percentage rollout design](percentage.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [roles design](roles.md); [web UI design](ui.md); [plugin guide](../docs/plugins.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.
@@ -133,7 +133,7 @@ The API is the actions: `POST /v1/plugins/rollout-schedules/actions/{start,pause
 
 `iof schedule` has `list`, `start`, `pause`, `resume` and `stop`; `start` takes `--step PERCENT:WAIT_SECONDS` once for each step, `--confirmed`, `--revert-limit` and `--group`, and is refused without `--confirmed`.
 
-The web UI has `/ui/schedules`, offered in the navigation only where the plugin is on and granted the project: each schedule with its state, step, why it waits and the forms to pause, resume and stop it, and a form to start one. A person who may not set flags is shown the page and no form. Each change is confirmed first, with what it does, as every UI change is. The confirmation of a pause says that devices newly within the percentage or the group still get the flag.
+The web UI has `/schedules`, offered in the navigation only where the plugin is on and granted the project: each schedule with its state, its steps and the one it is at, why it waits, and the controls to pause, resume and stop it, and one to start another. The form to start one gives each wait in seconds, minutes, hours or days, says how many devices its first step reaches, and fills in neither the share that must confirm nor the revert limit. A person who may not set flags is shown the page and no control. Each change is confirmed first, with what it does, as every UI change is. The confirmation of a pause says that devices newly within the percentage or the group still get the flag.
 
 ### State
 

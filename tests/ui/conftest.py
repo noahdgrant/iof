@@ -1,6 +1,7 @@
 """The fixtures of the browser tests: a server for each test, empty or seeded, a page that
 fails the test on any trouble (watch.py), and screenshots of the states the test reaches,
 under screenshots/<test>/ in the order they were taken."""
+import base64
 import os
 import pathlib
 import re
@@ -48,7 +49,7 @@ def seeded(server):
 
 @pytest.fixture(scope="session")
 def component():
-    """The example plugin, built as the plugin guide says."""
+    """The example plugin, built as the plugin guide says, with IoF's own beside it."""
     workspace = REPOSITORY / "server/plugins"
     subprocess.run(
         ["cargo", "build", "--release", "--target", "wasm32-wasip2", "--locked"],
@@ -64,6 +65,27 @@ def source(tmp_path, server):
     running = Source(tmp_path)
     yield running
     running.close()
+
+
+@pytest.fixture
+def schedules_on(seeded, component):
+    """The plugin installed, granted the default project and turned on, as an install admin
+    does it, so the page is offered."""
+    seeded.api(
+        "POST",
+        "/v1/plugins",
+        {
+            "name": "rollout-schedules",
+            "component": base64.b64encode(component.with_name("iof_plugin_rollout_schedules.wasm").read_bytes()).decode(),
+        },
+    )
+    seeded.api(
+        "PUT",
+        "/v1/plugins/rollout-schedules/grant",
+        {"projects": ["default"], "role": "operator", "storage_bytes": 1_048_576, "clock": True},
+    )
+    seeded.api("PUT", "/v1/plugins/rollout-schedules/enabled", {"enabled": True})
+    return seeded
 
 
 @pytest.fixture

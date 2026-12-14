@@ -1062,7 +1062,7 @@ async fn create_key_answers_a_key_that_works_until_it_is_revoked() {
     assert_eq!(server.client.revoke_key(created.id).await, Ok(()));
     assert_eq!(
         server.last().await,
-        log("revoke_key", json!({"id": created.id}))
+        log("revoke_key", json!({"id": created.id, "name": "bob"}))
     );
     assert!(matches!(bob.devices().await, Err(Error::Unauthorized(_))));
 }
@@ -1112,7 +1112,7 @@ async fn keys_lists_them_and_set_key_access_changes_one() {
         server.last().await,
         log(
             "set_key_access",
-            json!({"id": bob.id, "role": "operator", "groups": ["pumps"], "own_flags": true})
+            json!({"id": bob.id, "name": "bob", "role": "operator", "groups": ["pumps"], "own_flags": true})
         )
     );
     let error = client(&server.url, &bob.key).keys().await.unwrap_err();
@@ -1224,7 +1224,7 @@ async fn people_lists_them_and_set_person_access_changes_one() {
         server.last().await,
         log(
             "set_person_access",
-            json!({"id": ann, "role": "operator", "groups": null, "own_flags": false})
+            json!({"id": ann, "name": "Ann", "role": "operator", "groups": null, "own_flags": false})
         )
     );
 }

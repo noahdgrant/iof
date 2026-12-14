@@ -2200,7 +2200,8 @@ async fn set_key_access(
         .find(|listed| listed.id == id)
         .expect("the key was just changed");
     let detail = json!({
-        "id": id, "role": set.role, "groups": set.groups, "own_flags": set.own_flags,
+        "id": id, "name": set.name, "role": set.role, "groups": set.groups,
+        "own_flags": set.own_flags,
     });
     api.log(&mut transaction, &caller, "set_key_access", detail)
         .await?;
@@ -2225,7 +2226,14 @@ async fn revoke_key(
     keys::revoke(&mut transaction, id, (api.clock)())
         .await
         .map_err(key_error)?;
-    let detail = json!({"id": id});
+    let key = teams::Party {
+        kind: teams::Kind::Key,
+        id,
+    };
+    let name = teams::name(&mut transaction, key)
+        .await
+        .map_err(|error| Error::Internal(error.to_string()))?;
+    let detail = json!({"id": id, "name": name});
     if install_admin {
         api.log_install(&mut transaction, &caller, "revoke_key", detail)
             .await?;
@@ -2319,7 +2327,8 @@ async fn set_person_access(
         .find(|listed| listed.id == id)
         .expect("the person was just changed");
     let detail = json!({
-        "id": id, "role": set.role, "groups": set.groups, "own_flags": set.own_flags,
+        "id": id, "name": set.name, "role": set.role, "groups": set.groups,
+        "own_flags": set.own_flags,
     });
     api.log(&mut transaction, &caller, "set_person_access", detail)
         .await?;
