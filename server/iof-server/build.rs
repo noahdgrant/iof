@@ -1,6 +1,6 @@
 //! Embeds the built web application (`web/`, scripts/build-web.sh) from `web-dist/app`, so
 //! the server serves it from its own binary (IOF-166). Without one the server builds all the
-//! same, and `/ui/next` says it has no application, so work on the server needs no Node.js.
+//! same, and `/` says it has no application, so work on the server needs no Node.js.
 //! With `IOF_REQUIRE_UI` set, as the image and the published crate are built, a build
 //! without one fails. See "Building and shipping" in design/ui.md.
 

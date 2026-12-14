@@ -1,4 +1,4 @@
-//! How the web application's files are served under `/ui/next` (IOF-166): the files here
+//! How the web application's files are served from `/` (IOF-166): the files here
 //! stand in for a built application, so the tests need none. See "Building and shipping" and
 //! "Safety of the pages" in design/ui.md.
 
@@ -58,13 +58,12 @@ fn nonce(page: &Answer) -> String {
 #[tokio::test]
 async fn every_path_that_is_no_file_is_answered_with_the_application() {
     for path in [
-        "/ui/next",
-        "/ui/next/",
-        "/ui/next/flags",
-        "/ui/next/flags/new-ui?q=a",
-        "/ui/next/sign-in",
+        "/",
+        "/flags",
+        "/flags/new-ui?q=a",
+        "/sign-in",
         // The raw file would show its nonce's placeholder and be allowed to load nothing.
-        "/ui/next/index.html",
+        "/index.html",
     ] {
         let page = get(app_router(BUILT), path).await;
 
@@ -81,8 +80,8 @@ async fn every_path_that_is_no_file_is_answered_with_the_application() {
 
 #[tokio::test]
 async fn each_page_has_a_policy_that_allows_only_this_server_and_a_nonce_of_its_own() {
-    let first = get(app_router(BUILT), "/ui/next/flags").await;
-    let second = get(app_router(BUILT), "/ui/next/flags").await;
+    let first = get(app_router(BUILT), "/flags").await;
+    let second = get(app_router(BUILT), "/flags").await;
 
     let made = nonce(&first);
     assert!(made.len() >= 22, "{made}");
@@ -108,7 +107,7 @@ async fn a_file_named_for_its_content_is_cached_for_good() {
         ("assets/logo-abc.svg", "image/svg+xml"),
         ("assets/favicon-abc.ico", "image/x-icon"),
     ] {
-        let file = get(app_router(BUILT), &format!("/ui/next/{path}")).await;
+        let file = get(app_router(BUILT), &format!("/{path}")).await;
 
         assert_eq!(file.status, StatusCode::OK, "{path}");
         assert_eq!(file.header(header::CONTENT_TYPE), kind, "{path}");
@@ -122,7 +121,7 @@ async fn a_file_named_for_its_content_is_cached_for_good() {
 
 #[tokio::test]
 async fn the_licence_notices_are_served_and_not_cached() {
-    let notices = get(app_router(BUILT), "/ui/next/THIRD-PARTY-LICENSES.txt").await;
+    let notices = get(app_router(BUILT), "/THIRD-PARTY-LICENSES.txt").await;
 
     assert_eq!(notices.status, StatusCode::OK);
     assert_eq!(
@@ -134,8 +133,26 @@ async fn the_licence_notices_are_served_and_not_cached() {
 }
 
 #[tokio::test]
+async fn an_unknown_route_of_another_interface_is_not_answered_with_a_page() {
+    for path in [
+        "/v1",
+        "/v1/nope",
+        "/connector/v1/nope",
+        "/mcp/nope",
+        "/api",
+        "/ui/nope",
+        "//evil.example",
+    ] {
+        let none = get(app_router(BUILT), path).await;
+
+        assert_eq!(none.status, StatusCode::NOT_FOUND, "{path}");
+        assert!(!none.body.contains("<div id=\"root\">"), "{path}");
+    }
+}
+
+#[tokio::test]
 async fn an_asset_that_is_gone_is_not_found() {
-    let gone = get(app_router(BUILT), "/ui/next/assets/index-old.js").await;
+    let gone = get(app_router(BUILT), "/assets/index-old.js").await;
 
     assert_eq!(gone.status, StatusCode::NOT_FOUND);
     assert_eq!(gone.header(header::CACHE_CONTROL), "no-store");
@@ -143,7 +160,7 @@ async fn an_asset_that_is_gone_is_not_found() {
 
 #[tokio::test]
 async fn a_server_built_without_the_application_says_so() {
-    for path in ["/ui/next", "/ui/next/flags", "/ui/next/assets/index-abc.js"] {
+    for path in ["/", "/flags", "/assets/index-abc.js"] {
         let page = get(app_router(&[]), path).await;
 
         assert_eq!(page.status, StatusCode::NOT_FOUND, "{path}");

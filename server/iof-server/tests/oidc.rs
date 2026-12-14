@@ -44,7 +44,7 @@ fn client(provider: &TestProvider) -> Provider {
         &provider.issuer,
         CLIENT_ID,
         credential(),
-        "https://iof.example/ui/callback",
+        "https://iof.example/callback",
         Duration::from_secs(5),
         Duration::ZERO,
     )
@@ -191,7 +191,7 @@ async fn start_sends_the_person_to_the_provider_with_pkce() {
     assert_eq!(url.path(), "/authorize");
     assert_eq!(query["response_type"], "code");
     assert_eq!(query["client_id"], CLIENT_ID);
-    assert_eq!(query["redirect_uri"], "https://iof.example/ui/callback");
+    assert_eq!(query["redirect_uri"], "https://iof.example/callback");
     assert_eq!(query["scope"], "openid profile");
     assert_eq!(query["state"], start.state);
     assert_eq!(query["nonce"], start.nonce);
@@ -323,7 +323,7 @@ async fn fails_on_a_provider_it_cannot_reach() {
         "http://127.0.0.1:1",
         CLIENT_ID,
         credential(),
-        "https://iof.example/ui/callback",
+        "https://iof.example/callback",
         Duration::from_secs(5),
         Duration::ZERO,
     )

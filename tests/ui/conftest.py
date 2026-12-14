@@ -86,6 +86,9 @@ class Browser:
         self.page.goto(f"{self.server.url}/ui/sign-in")
         self.page.get_by_role("link", name="Sign in").click()
         self.heading("Flags")
+        # Signing in lands on the web application; these pages are the server's own.
+        self.page.goto(f"{self.server.url}/ui/flags")
+        self.heading("Flags")
 
     def heading(self, name):
         expect(self.page.get_by_role("heading", level=1, name=name, exact=True)).to_be_visible()

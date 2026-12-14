@@ -1,20 +1,29 @@
-//! The web application's files under `/ui/next`, where it is built up beside the pages the
-//! server renders until it takes `/ui`. See "Building and shipping", "Safety of the pages"
-//! and "Rollout and back-out" in `design/ui.md`.
+//! The web application's files, served from `/`: every path that is no route of the server
+//! and none of its interfaces. The pages the server renders stay under `/ui` until the
+//! application replaces them. See "Building and shipping", "Safety of the pages" and
+//! "Rollout and back-out" in `design/ui.md`.
 
 use axum::Router;
-use axum::extract::Path;
-use axum::http::{HeaderValue, StatusCode, header};
+use axum::http::{HeaderValue, Method, StatusCode, Uri, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD_NO_PAD;
 
 /// A file of the built application: its path from the application's root, and its content.
 pub type File = (&'static str, &'static [u8]);
 
-/// Where the application is served.
-pub(super) const BASE: &str = "/ui/next";
+/// The first part of a path that belongs to the server's other interfaces, so that an
+/// unknown route of one is not found, not answered with a page.
+const SERVER_PATHS: &[&str] = &["api", "connector", "mcp", "ui", "v1"];
+
+/// Whether `path` may name a page of the application, on this server and no other.
+pub(super) fn is_page(path: &str) -> bool {
+    // A browser reads `\` as `/`, so `/\host` would name another site.
+    path.strip_prefix('/').is_some_and(|rest| {
+        let first = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        !rest.starts_with('/') && !rest.contains('\\') && !SERVER_PATHS.contains(&first)
+    })
+}
 
 /// The application this server was built with, or nothing (`build.rs`).
 pub(super) static BUILT: &[File] = include!(concat!(env!("OUT_DIR"), "/web_files.rs"));
@@ -22,16 +31,15 @@ pub(super) static BUILT: &[File] = include!(concat!(env!("OUT_DIR"), "/web_files
 /// What the built `index.html` holds where each answer writes its nonce.
 const NONCE: &str = "__CSP_NONCE__";
 
-/// The routes that serve `files` as the application.
+/// Serves `files` as the application, wherever no route answers.
 pub fn router(files: &'static [File]) -> Router {
-    let index = move || async move { answer(files, "") };
-    Router::new()
-        .route(BASE, get(index))
-        .route(&format!("{BASE}/"), get(index))
-        .route(
-            &format!("{BASE}/{{*path}}"),
-            get(move |Path(path): Path<String>| async move { answer(files, &path) }),
-        )
+    Router::new().fallback(move |method: Method, uri: Uri| async move {
+        let path = uri.path();
+        if !matches!(method, Method::GET | Method::HEAD) || !is_page(path) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        answer(files, path.trim_start_matches('/'))
+    })
 }
 
 /// The file at `path`, or else the application's page, which shows the page the path names.

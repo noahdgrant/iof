@@ -1,5 +1,6 @@
 /** A flag's settings in words. */
 import type { components } from "../api/schema";
+import { lifecycleOf, olderGets } from "./lifecycle.ts";
 
 export type Flag = components["schemas"]["FlagDetail"];
 
@@ -8,11 +9,14 @@ type Rollout = { in: number; devices: number } | null | undefined;
 const off = (value: string) => value === "off" || value === "0%";
 
 /** The targets whose settings turn the flag on, and those whose settings turn it off.
- * A killed or retired flag is on for none, whatever is set. */
+ * A disabled flag, or one closed as dropped, is on for none, and one closed as kept is on
+ * for all, whatever is set. */
 function targets({ state, killed, settings, rollouts }: Flag) {
   const on: string[] = [];
   const except: string[] = [];
-  if (killed || state === "retired") return { on, except };
+  const lifecycle = lifecycleOf(state);
+  if (killed || lifecycle === "dropped") return { on, except };
+  if (lifecycle === "kept") return { on: ["All devices"], except };
   /** A target's name, with its percentage and, where the person may count, how many of
    * its devices are in. */
   const add = (name: string, value: string, rollout?: Rollout) => {
@@ -26,6 +30,44 @@ function targets({ state, killed, settings, rollouts }: Flag) {
   }
   for (const [device, value] of Object.entries(settings.devices)) add(`Device ${device}`, value);
   return { on, except };
+}
+
+export type Status = "Disabled" | "On" | "Rolling out" | "Off";
+
+/** Where the flag stands, in one word. */
+export function status(flag: Flag): Status {
+  if (flag.killed) return "Disabled";
+  if (targets(flag).on.length === 0) return "Off";
+  return lifecycleOf(flag.state) === "kept" || flag.settings.all_devices === "on" ? "On" : "Rolling out";
+}
+
+/** Whether the flag is finished rolling out: its settings turn it on for every device, and
+ * every device that has it on has confirmed it. It is then ready to close. */
+export function rolledOut(flag: Flag, counts: { on_for: number; confirmed: number; reverted: { devices: number } } | undefined): boolean {
+  if (!counts || flag.killed || lifecycleOf(flag.state) !== "active") return false;
+  const { all_devices: all, groups, devices } = flag.settings;
+  const full = (value: string | null) => value === "on" || value === "100%";
+  if (!full(all) || ![...Object.values(groups), ...Object.values(devices)].every(full)) return false;
+  return counts.on_for > 0 && counts.confirmed === counts.on_for && counts.reverted.devices === 0;
+}
+
+/** Who the flag reaches, short enough for a table's cell. A closed flag's settings are
+ * unused, so it says what older firmware gets. */
+export function targeting(flag: Flag): string {
+  const lifecycle = lifecycleOf(flag.state);
+  if (lifecycle !== "active") return olderGets(lifecycle, Boolean(flag.killed));
+  if (flag.killed) return "Off everywhere";
+  const { all_devices: all, groups, devices } = flag.settings;
+  const without = Object.keys(groups).filter((group) => off(groups[group]!));
+  const except = without.length ? `, not ${without.join(", ")}` : "";
+  if (all === "on") return `All devices${except}`;
+  const parts: string[] = [];
+  if (all && !off(all)) parts.push(`${all} of devices`);
+  const named = Object.keys(groups).filter((group) => !off(groups[group]!));
+  if (named.length) parts.push(named.join(", "));
+  const single = Object.values(devices).filter((value) => !off(value)).length;
+  if (single) parts.push(`${single} ${single === 1 ? "device" : "devices"}`);
+  return parts.length ? `${parts.join(" + ")}${except}` : "No devices";
 }
 
 /** Whether a setting turns the flag on for any target. */

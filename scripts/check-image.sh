@@ -76,7 +76,7 @@ status="$(curl -s -o "$work/devices" -w '%{http_code}' -H "Authorization: Bearer
 [ "$status" = 200 ] || fail "GET /v1/devices answered $status: $(cat "$work/devices")"
 [ -f "$work/data/iof.db" ] || fail "the database is not in the data volume"
 # The image's server holds the web application, built in the image (IOF-166).
-status="$(curl -s -o "$work/page" -w '%{http_code}' "http://$address/ui/next/flags")"
+status="$(curl -s -o "$work/page" -w '%{http_code}' "http://$address/flags")"
 [ "$status" = 200 ] && grep -q '<div id="root">' "$work/page" ||
-  fail "GET /ui/next/flags answered $status with no web application: $(cat "$work/page")"
+  fail "GET /flags answered $status with no web application: $(cat "$work/page")"
 echo "image: builds, runs as 65532, serves from the mounted configuration"

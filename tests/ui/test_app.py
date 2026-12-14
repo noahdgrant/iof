@@ -1,4 +1,4 @@
-"""The web application under /ui/next (design/ui.md): sign-in, the shell, the themes and the
+"""The web application served from / (design/ui.md): sign-in, the shell, the themes and the
 flag list. Every page it reaches is checked for accessibility in both themes (IOF-322), and,
 as in every test here, fails on a request to another host."""
 import datetime
@@ -32,10 +32,10 @@ class App:
     def __init__(self, page, server, shot, watch, axe):
         self.page, self.server, self.shot, self.watch, self.axe = page, server, shot, watch, axe
         # A page with nobody signed in asks who is, and is answered 401.
-        watch.expect_refusal(f"{server.url}/ui/api/session", 401)
+        watch.expect_refusal(f"{server.url}/api/session", 401)
 
     def open(self, path="flags"):
-        self.page.goto(f"{self.server.url}/ui/next/{path}")
+        self.page.goto(f"{self.server.url}/{path}")
 
     def sign_in(self, person=ADMIN, path="flags"):
         self.server.provider.person = person
@@ -111,7 +111,7 @@ def test_sign_in_returns_to_the_page_and_sign_out_leaves_it(app, seeded):
     app.page.get_by_role("link", name="Sign in").click()
 
     app.heading("Flags")
-    assert app.page.url == f"{app.server.url}/ui/next/flags?q=boot"
+    assert app.page.url == f"{app.server.url}/flags?q=boot"
     expect(app.page.get_by_label("Search")).to_have_value("boot")
     expect(app.names()).to_have_text(["fast-boot"])
     expect(app.account()).to_contain_text("Ada Admin (admin)")
@@ -128,7 +128,7 @@ def test_sign_in_returns_to_the_page_and_sign_out_leaves_it(app, seeded):
 def test_a_session_that_ends_sends_the_person_to_sign_in_and_back(app, seeded):
     app.sign_in()
     app.page.context.clear_cookies()
-    app.watch.expect_refusal(f"{app.server.url}/ui/api/v1/flags?limit=50&q=boot", 401)
+    app.watch.expect_refusal(f"{app.server.url}/api/v1/flags?limit=50&q=boot", 401)
 
     app.page.get_by_label("Search").fill("boot")
 
@@ -232,7 +232,7 @@ def test_the_flag_list_is_searched_filtered_and_sorted(app, seeded):
 
     page.get_by_label("Search").fill("display")
     expect(app.names()).to_have_text(["new-ui"])
-    assert page.url.endswith("/ui/next/flags?q=display")
+    assert page.url.endswith("/flags?q=display")
 
     page.get_by_label("Search").fill("")
     expect(app.names()).to_have_text(["fast-boot", "new-ui", "zeta"])
@@ -339,14 +339,14 @@ def test_a_person_who_is_signed_in_goes_from_the_sign_in_page_to_the_flags(app, 
     app.open("sign-in")
 
     app.loaded()
-    assert app.page.url == f"{server.url}/ui/next/flags"
+    assert app.page.url == f"{server.url}/flags"
 
 
 def test_a_limited_person_with_a_role_only_in_another_project_goes_to_it(app, server):
     server.api("POST", "/v1/projects", {"name": "meters"})
     server.api("POST", "/v1/groups", {"name": "lab"}, project="meters")
     # Nia signs in with no role anywhere, and an admin of another project then gives one.
-    app.watch.expect_refusal(f"{server.url}/ui/api/v1/flags?limit=50")
+    app.watch.expect_refusal(f"{server.url}/api/v1/flags?limit=50")
     app.sign_in({"subject": "nia", "name": "Nia Nobody", "groups": []})
     nia = server.api("GET", "/v1/people")["people"][0]["id"]
     access = {"role": "viewer", "groups": ["lab"], "own_flags": True}
@@ -355,14 +355,14 @@ def test_a_limited_person_with_a_role_only_in_another_project_goes_to_it(app, se
     app.open()
 
     app.loaded()
-    assert app.page.url == f"{server.url}/ui/next/flags?project=meters"
+    assert app.page.url == f"{server.url}/flags?project=meters"
     expect(app.account()).to_contain_text("Nia Nobody (viewer, limited to lab, own flags only)")
     app.check("limited")
 
 
 def test_a_session_that_cannot_be_read_says_the_page_is_not_loaded(app, server):
     app.sign_in()
-    session = f"{server.url}/ui/api/session"
+    session = f"{server.url}/api/session"
     app.watch.expect_refusal(session, 500)
     app.page.route(session, lambda route: route.fulfill(status=500, json={"error": "the database is gone"}))
 
@@ -389,7 +389,7 @@ def test_only_the_page_shown_is_loaded(app, server):
     app.page.get_by_role("button", name="Previous").click()
     expect(app.names()).to_have_count(50)
 
-    lists = [urllib.parse.urlsplit(url) for url in asked if "/ui/api/v1/" in url]
+    lists = [urllib.parse.urlsplit(url) for url in asked if "/api/v1/" in url]
     assert lists, "the page asked for no list"
     for url in lists:
         assert urllib.parse.parse_qs(url.query)["limit"] == ["50"], url.geturl()
@@ -404,7 +404,7 @@ def test_no_flags_and_a_viewer(app, server):
 
 
 def test_a_person_with_no_role_is_told_what_they_need(app, server):
-    app.watch.expect_refusal(f"{server.url}/ui/api/v1/flags?limit=50")
+    app.watch.expect_refusal(f"{server.url}/api/v1/flags?limit=50")
 
     app.sign_in({"subject": "nia", "name": "Nia Nobody", "groups": []})
 
@@ -460,7 +460,7 @@ def test_each_project_shows_its_own_flags(app, seeded):
     app.page.get_by_role("menuitem", name="meters").click()
 
     expect(app.names()).to_have_text(["meter-only"])
-    assert app.page.url.endswith("/ui/next/flags?project=meters")
+    assert app.page.url.endswith("/flags?project=meters")
     app.check("other-project")
     projects.get_by_role("button", name="Project meters").click()
     app.page.get_by_role("menuitem", name="default").click()

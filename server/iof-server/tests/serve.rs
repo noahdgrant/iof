@@ -223,7 +223,7 @@ fn an_oidc_client_secret_others_can_read_stops_the_server() {
     std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o644)).unwrap();
     let oidc = format!(
         "insecure_http = true\n[oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof\"\n\
-         client_secret_file = \"{}\"\nredirect_url = \"http://127.0.0.1/ui/callback\"\n\
+         client_secret_file = \"{}\"\nredirect_url = \"http://127.0.0.1/callback\"\n\
          session_seconds = 3600\n",
         secret.display()
     );
@@ -248,7 +248,7 @@ fn a_role_the_oidc_map_names_cannot_be_deleted() {
     std::fs::set_permissions(&secret, std::fs::Permissions::from_mode(0o600)).unwrap();
     let config = workspace.config(&format!(
         "insecure_http = true\n[oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof\"\n\
-         client_secret_file = \"{}\"\nredirect_url = \"http://127.0.0.1/ui/callback\"\n\
+         client_secret_file = \"{}\"\nredirect_url = \"http://127.0.0.1/callback\"\n\
          session_seconds = 3600\ngroups_claim = \"groups\"\n\
          [[oidc.map]]\nprovider_group = \"devs\"\nrole = \"rollout\"\n",
         secret.display()
@@ -890,7 +890,7 @@ fn serve_gives_the_api_and_the_web_ui_the_decision_hook_settings() {
         &format!(
             "insecure_http = true\n[decision_hooks]\nallow_http = true\n\
              [oidc]\nissuer = \"https://id.example\"\nclient_id = \"iof\"\n\
-             client_secret_file = \"{}\"\nredirect_url = \"http://127.0.0.1/ui/callback\"\n\
+             client_secret_file = \"{}\"\nredirect_url = \"http://127.0.0.1/callback\"\n\
              session_seconds = 3600\ngroups_claim = \"groups\"\n",
             secret.display()
         ),

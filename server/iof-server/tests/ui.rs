@@ -112,7 +112,7 @@ impl Ui {
             issuer,
             client_id: CLIENT_ID.to_owned(),
             client_secret_file: "unused".into(),
-            redirect_url: "https://iof.example/ui/callback".to_owned(),
+            redirect_url: "https://iof.example/callback".to_owned(),
             session_seconds: NonZeroU64::new(SESSION_SECONDS).unwrap(),
             groups_claim: Some("groups".to_owned()),
             map: vec![
@@ -141,7 +141,7 @@ impl Ui {
                 &provider.issuer,
                 CLIENT_ID,
                 Credential::read(&file).unwrap(),
-                "https://iof.example/ui/callback",
+                "https://iof.example/callback",
                 Duration::from_secs(5),
                 Duration::ZERO,
             )
@@ -401,7 +401,7 @@ async fn a_person_signs_in_through_the_provider_and_gets_a_session() {
     let ui = Ui::new().await;
     let provider = ui.provider.as_ref().unwrap();
 
-    let start = ui.get("/ui/sign-in/start", &[]).await;
+    let start = ui.get("/sign-in/start", &[]).await;
     assert_eq!(start.status, StatusCode::SEE_OTHER);
     let sent = reqwest::Url::parse(start.location.as_deref().unwrap()).unwrap();
     let query: std::collections::HashMap<String, String> =
@@ -420,20 +420,20 @@ async fn a_person_signs_in_through_the_provider_and_gets_a_session() {
 
     let back = ui
         .get(
-            &format!("/ui/callback?code=c-1&state={}", query["state"]),
+            &format!("/callback?code=c-1&state={}", query["state"]),
             &[&state_cookie],
         )
         .await;
 
     assert_eq!(back.status, StatusCode::SEE_OTHER, "{}", back.body);
-    assert_eq!(back.location.as_deref(), Some("/ui/flags"));
+    assert_eq!(back.location.as_deref(), Some("/flags"));
     let session = back
         .cookies
         .iter()
         .find(|cookie| cookie.starts_with("iof_session="))
         .unwrap();
     assert!(
-        session.ends_with("; Path=/ui; Max-Age=3600; HttpOnly; Secure; SameSite=Lax"),
+        session.ends_with("; Path=/; Max-Age=3600; HttpOnly; Secure; SameSite=Lax"),
         "{session}"
     );
     let flags = ui
@@ -451,7 +451,7 @@ async fn a_person_signs_in_through_the_provider_and_gets_a_session() {
 async fn a_callback_not_begun_in_this_browser_or_used_twice_is_refused() {
     let ui = Ui::new().await;
     let provider = ui.provider.as_ref().unwrap();
-    let start = ui.get("/ui/sign-in/start", &[]).await;
+    let start = ui.get("/sign-in/start", &[]).await;
     let sent = reqwest::Url::parse(start.location.as_deref().unwrap()).unwrap();
     let query: std::collections::HashMap<String, String> =
         sent.query_pairs().into_owned().collect();
@@ -459,7 +459,7 @@ async fn a_callback_not_begun_in_this_browser_or_used_twice_is_refused() {
     let cookie = format!("iof_sign_in={state}");
     let claims = provider.claims("ann", &query["nonce"], START / 1000 + 600);
     provider.answer_code("c-1", &provider.es256(&claims)).await;
-    let callback = format!("/ui/callback?code=c-1&state={state}");
+    let callback = format!("/callback?code=c-1&state={state}");
 
     let other_browser = ui.get(&callback, &["iof_sign_in=another"]).await;
     let first = ui.get(&callback, &[&cookie]).await;
@@ -479,7 +479,7 @@ async fn a_callback_not_begun_in_this_browser_or_used_twice_is_refused() {
 #[tokio::test]
 async fn a_sign_in_that_takes_longer_than_a_session_has_expired() {
     let ui = Ui::new().await;
-    let start = ui.get("/ui/sign-in/start", &[]).await;
+    let start = ui.get("/sign-in/start", &[]).await;
     let sent = reqwest::Url::parse(start.location.as_deref().unwrap()).unwrap();
     let query: std::collections::HashMap<String, String> =
         sent.query_pairs().into_owned().collect();
@@ -488,7 +488,7 @@ async fn a_sign_in_that_takes_longer_than_a_session_has_expired() {
 
     let back = ui
         .get(
-            &format!("/ui/callback?code=c-1&state={}", query["state"]),
+            &format!("/callback?code=c-1&state={}", query["state"]),
             &[&format!("iof_sign_in={}", query["state"])],
         )
         .await;
@@ -501,7 +501,7 @@ async fn a_sign_in_that_takes_longer_than_a_session_has_expired() {
 async fn a_token_the_checks_refuse_gives_no_session() {
     let ui = Ui::new().await;
     let provider = ui.provider.as_ref().unwrap();
-    let start = ui.get("/ui/sign-in/start", &[]).await;
+    let start = ui.get("/sign-in/start", &[]).await;
     let sent = reqwest::Url::parse(start.location.as_deref().unwrap()).unwrap();
     let query: std::collections::HashMap<String, String> =
         sent.query_pairs().into_owned().collect();
@@ -510,7 +510,7 @@ async fn a_token_the_checks_refuse_gives_no_session() {
 
     let back = ui
         .get(
-            &format!("/ui/callback?code=c-1&state={}", query["state"]),
+            &format!("/callback?code=c-1&state={}", query["state"]),
             &[&format!("iof_sign_in={}", query["state"])],
         )
         .await;
@@ -530,12 +530,9 @@ async fn the_providers_refusal_is_shown() {
     let ui = Ui::new().await;
 
     let back = ui
-        .get(
-            "/ui/callback?error=access_denied&state=s",
-            &["iof_sign_in=s"],
-        )
+        .get("/callback?error=access_denied&state=s", &["iof_sign_in=s"])
         .await;
-    let bare = ui.get("/ui/callback", &[]).await;
+    let bare = ui.get("/callback", &[]).await;
 
     assert_eq!(back.status, StatusCode::BAD_REQUEST);
     assert!(
@@ -546,11 +543,11 @@ async fn the_providers_refusal_is_shown() {
     assert!(bare.body.contains("without its code and state"));
 }
 
-/// Signs "ann" in from `/ui/sign-in/start<query>`, with the cookies `held` besides, and
+/// Signs "ann" in from `/sign-in/start<query>`, with the cookies `held` besides, and
 /// returns the answer to the callback.
 async fn signed_in_from(ui: &Ui, query: &str, held: &[&str]) -> Page {
     let provider = ui.provider.as_ref().unwrap();
-    let start = ui.get(&format!("/ui/sign-in/start{query}"), held).await;
+    let start = ui.get(&format!("/sign-in/start{query}"), held).await;
     let sent = reqwest::Url::parse(start.location.as_deref().unwrap()).unwrap();
     let asked: std::collections::HashMap<String, String> =
         sent.query_pairs().into_owned().collect();
@@ -571,7 +568,7 @@ async fn signed_in_from(ui: &Ui, query: &str, held: &[&str]) -> Page {
         }
     }
     ui.get(
-        &format!("/ui/callback?code=c-1&state={}", asked["state"]),
+        &format!("/callback?code=c-1&state={}", asked["state"]),
         &cookies,
     )
     .await
@@ -581,33 +578,26 @@ async fn signed_in_from(ui: &Ui, query: &str, held: &[&str]) -> Page {
 async fn a_sign_in_from_the_application_returns_to_the_page_it_left() {
     let ui = Ui::new().await;
 
-    let back = signed_in_from(
-        &ui,
-        "?next=%2Fui%2Fnext%2Fflags%3Fq%3Da%26project%3Dp%3Bx",
-        &[],
-    )
-    .await;
+    let back = signed_in_from(&ui, "?next=%2Fflags%3Fq%3Da%26project%3Dp%3Bx", &[]).await;
 
     assert_eq!(back.status, StatusCode::SEE_OTHER, "{}", back.body);
-    assert_eq!(
-        back.location.as_deref(),
-        Some("/ui/next/flags?q=a&project=p;x")
-    );
+    assert_eq!(back.location.as_deref(), Some("/flags?q=a&project=p;x"));
     assert!(
         back.cookies
             .iter()
-            .any(|cookie| cookie.starts_with("iof_return=; Path=/ui; Max-Age=0"))
+            .any(|cookie| cookie.starts_with("iof_return=; Path=/; Max-Age=0"))
     );
 }
 
 #[tokio::test]
 async fn a_sign_in_returns_only_to_a_page_of_the_application() {
-    let too_long = format!("/ui/next/{}", "a".repeat(2048));
+    let too_long = format!("/{}", "a".repeat(2048));
     for next in [
-        "https://evil.example/ui/next",
+        "https://evil.example/flags",
         "//evil.example",
-        "/ui/nextdoor",
-        "/ui/next%0d%0aSet-Cookie:%20a=b",
+        "/%5Cevil.example",
+        "/ui/flags",
+        "/flags%0d%0aSet-Cookie:%20a=b",
         "/v1/flags",
         &too_long,
     ] {
@@ -615,7 +605,7 @@ async fn a_sign_in_returns_only_to_a_page_of_the_application() {
 
         let back = signed_in_from(&ui, &format!("?next={next}"), &[]).await;
 
-        assert_eq!(back.location.as_deref(), Some("/ui/flags"), "{next}");
+        assert_eq!(back.location.as_deref(), Some("/flags"), "{next}");
     }
 }
 
@@ -624,12 +614,12 @@ async fn a_return_cookie_is_checked_again_and_one_left_over_is_dropped() {
     let ui = Ui::new().await;
 
     // Begun on the server's own page, after a sign-in of the application that never ended.
-    let back = signed_in_from(&ui, "", &["iof_return=%2Fui%2Fnext%2Fflags"]).await;
+    let back = signed_in_from(&ui, "", &["iof_return=%2Fflags"]).await;
 
-    assert_eq!(back.location.as_deref(), Some("/ui/flags"));
+    assert_eq!(back.location.as_deref(), Some("/flags"));
     // A cookie someone else planted names another site.
     let provider = ui.provider.as_ref().unwrap();
-    let start = ui.get("/ui/sign-in/start", &[]).await;
+    let start = ui.get("/sign-in/start", &[]).await;
     let sent = reqwest::Url::parse(start.location.as_deref().unwrap()).unwrap();
     let asked: std::collections::HashMap<String, String> =
         sent.query_pairs().into_owned().collect();
@@ -637,7 +627,7 @@ async fn a_return_cookie_is_checked_again_and_one_left_over_is_dropped() {
     provider.answer_code("c-2", &provider.es256(&claims)).await;
     let planted = ui
         .get(
-            &format!("/ui/callback?code=c-2&state={}", asked["state"]),
+            &format!("/callback?code=c-2&state={}", asked["state"]),
             &[
                 &format!("iof_sign_in={}", asked["state"]),
                 "iof_return=https%3A%2F%2Fevil.example",
@@ -645,13 +635,13 @@ async fn a_return_cookie_is_checked_again_and_one_left_over_is_dropped() {
         )
         .await;
 
-    assert_eq!(planted.location.as_deref(), Some("/ui/flags"));
+    assert_eq!(planted.location.as_deref(), Some("/flags"));
 }
 
 #[tokio::test]
 async fn signing_out_from_the_application_returns_to_its_sign_in_page_and_no_other_site() {
     for (next, sent_to) in [
-        ("%2Fui%2Fnext%2Fsign-in", "/ui/next/sign-in"),
+        ("%2Fsign-in", "/sign-in"),
         ("https%3A%2F%2Fevil.example", "/ui/sign-in"),
     ] {
         let ui = Ui::new().await;
@@ -661,7 +651,7 @@ async fn signing_out_from_the_application_returns_to_its_sign_in_page_and_no_oth
         let left = ui
             .browse(
                 Method::POST,
-                "/ui/sign-out",
+                "/sign-out",
                 &[&cookie],
                 Some(&format!("csrf={csrf}&next={next}")),
             )
@@ -678,7 +668,7 @@ async fn signing_out_from_the_application_returns_to_its_sign_in_page_and_no_oth
 async fn the_application_is_told_when_sign_in_is_off() {
     let ui = Ui::without_sign_in().await;
 
-    let session = ui.get("/ui/api/session", &[]).await;
+    let session = ui.get("/api/session", &[]).await;
 
     assert_eq!(session.status, StatusCode::UNAUTHORIZED);
     assert_eq!(
@@ -691,7 +681,7 @@ async fn the_application_is_told_when_sign_in_is_off() {
 async fn the_servers_routes_include_the_application() {
     let ui = Ui::without_sign_in().await;
 
-    let page = ui.get("/ui/next/flags", &[]).await;
+    let page = ui.get("/flags", &[]).await;
 
     // Built with the application or without it, the answer is the application's: its own
     // page, or the one that says there is none.
@@ -708,10 +698,8 @@ async fn without_an_oidc_table_sign_in_is_off() {
     let ui = Ui::without_sign_in().await;
 
     let page = ui.get("/ui/sign-in", &[]).await;
-    let start = ui.get("/ui/sign-in/start", &[]).await;
-    let callback = ui
-        .get("/ui/callback?code=c&state=s", &["iof_sign_in=s"])
-        .await;
+    let start = ui.get("/sign-in/start", &[]).await;
+    let callback = ui.get("/callback?code=c&state=s", &["iof_sign_in=s"]).await;
 
     assert_eq!(page.status, StatusCode::OK);
     assert!(
@@ -729,17 +717,12 @@ async fn signing_out_ends_the_session() {
     let csrf = ui.csrf(&cookie).await;
 
     let forged = ui
-        .browse(
-            Method::POST,
-            "/ui/sign-out",
-            &[&cookie],
-            Some("csrf=forged"),
-        )
+        .browse(Method::POST, "/sign-out", &[&cookie], Some("csrf=forged"))
         .await;
     let out = ui
         .browse(
             Method::POST,
-            "/ui/sign-out",
+            "/sign-out",
             &[&cookie],
             Some(&format!("csrf={csrf}")),
         )
@@ -865,7 +848,7 @@ async fn the_theme_switch_sets_a_cookie_and_returns_to_the_page() {
     assert_eq!(dark.location.as_deref(), Some("/ui/devices?project=north"));
     assert_eq!(
         dark.cookies,
-        ["iof_theme=dark; Path=/ui; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax"]
+        ["iof_theme=dark; Path=/; Max-Age=31536000; HttpOnly; Secure; SameSite=Lax"]
     );
 }
 
@@ -915,7 +898,7 @@ async fn a_page_that_answers_a_post_offers_no_theme_switch_to_return_to() {
     for page in [&secret, &confirming] {
         assert_eq!(page.status, StatusCode::OK, "{}", page.body);
         assert!(!page.body.contains("action=\"/ui/theme\""), "{}", page.body);
-        contains(page, "action=\"/ui/sign-out\"");
+        contains(page, "action=\"/sign-out\"");
     }
     contains(&secret, "<code>whsec_");
 }
@@ -2876,7 +2859,7 @@ async fn each_ui_action_is_refused_for_a_role_without_the_permission() {
         for form in forms(&offered.body) {
             // Only the shell's own forms: the theme switch and sign-out.
             assert!(
-                ["/ui/sign-out", "/ui/theme"].contains(&form.action.as_str()),
+                ["/sign-out", "/ui/theme"].contains(&form.action.as_str()),
                 "{route}"
             );
         }
@@ -4927,7 +4910,7 @@ async fn a_person_who_may_not_set_flags_sees_the_schedules_and_no_form() {
     assert_eq!(page.status, StatusCode::OK);
     contains(&page, "<td>new-radio for all devices</td><td>running</td>");
     for form in forms(&page.body) {
-        assert!(["/ui/sign-out", "/ui/theme"].contains(&form.action.as_str()));
+        assert!(["/sign-out", "/ui/theme"].contains(&form.action.as_str()));
     }
 }
 
@@ -5065,7 +5048,7 @@ async fn the_stale_page_reports_by_the_definition_typed_into_it() {
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
 }
 
-// The operator API for the web application, under `/ui/api`.
+// The operator API for the web application, under `/api`.
 
 /// What the web application got back.
 struct Answer {
@@ -5126,7 +5109,7 @@ impl Ui {
         uri: &str,
         body: Option<Value>,
     ) -> Answer {
-        let session = self.app_read("/ui/api/session", cookie).await;
+        let session = self.app_read("/api/session", cookie).await;
         let csrf = session.body["csrf"].as_str().unwrap();
         self.app(method, uri, Some(cookie), Some(csrf), body).await
     }
@@ -5154,7 +5137,7 @@ async fn the_session_route_says_who_is_signed_in_and_what_they_may_do() {
         .await;
     let (_, cookie) = ui.signed_in("Lee", "lab-team").await;
 
-    let mut session = ui.app_read("/ui/api/session", &cookie).await;
+    let mut session = ui.app_read("/api/session", &cookie).await;
 
     assert_eq!(session.status, StatusCode::OK, "{}", session.body);
     assert_eq!(session.headers[header::CACHE_CONTROL], "no-store");
@@ -5183,7 +5166,7 @@ async fn the_session_route_says_when_rollout_schedules_are_on() {
     ui.schedules_on().await;
     let (_, cookie) = ui.signed_in("Vic", "iof-viewers").await;
 
-    let session = ui.app_read("/ui/api/session", &cookie).await;
+    let session = ui.app_read("/api/session", &cookie).await;
 
     assert_eq!(session.body["schedules"], json!(true), "{}", session.body);
 }
@@ -5197,23 +5180,23 @@ async fn each_built_in_role_is_allowed_and_refused_as_a_key_of_it_is() {
     let (_, admin) = ui.signed_in("Ada", "iof-admins").await;
     let (_, nobody) = ui.signed_in("Noa", "no-such-group").await;
 
-    let read = ui.app_read("/ui/api/v1/flags", &viewer).await;
+    let read = ui.app_read("/api/v1/flags", &viewer).await;
     let flag = Some(json!({"name": "new-led"}));
     let viewer_made = ui
-        .app_change(&viewer, Method::POST, "/ui/api/v1/flags", flag.clone())
+        .app_change(&viewer, Method::POST, "/api/v1/flags", flag.clone())
         .await;
     let operator_made = ui
-        .app_change(&operator, Method::POST, "/ui/api/v1/flags", flag)
+        .app_change(&operator, Method::POST, "/api/v1/flags", flag)
         .await;
     let key = Some(json!({"name": "ci", "kind": "operator", "role": "viewer"}));
     let operator_keyed = ui
-        .app_change(&operator, Method::POST, "/ui/api/v1/keys", key.clone())
+        .app_change(&operator, Method::POST, "/api/v1/keys", key.clone())
         .await;
     let admin_keyed = ui
-        .app_change(&admin, Method::POST, "/ui/api/v1/keys", key)
+        .app_change(&admin, Method::POST, "/api/v1/keys", key)
         .await;
-    let no_role = ui.app_read("/ui/api/v1/flags", &nobody).await;
-    let no_role_session = ui.app_read("/ui/api/session", &nobody).await;
+    let no_role = ui.app_read("/api/v1/flags", &nobody).await;
+    let no_role_session = ui.app_read("/api/session", &nobody).await;
 
     assert_eq!(read.status, StatusCode::OK, "{}", read.body);
     assert_eq!(read.headers[header::CACHE_CONTROL], "no-store");
@@ -5258,18 +5241,13 @@ async fn a_custom_role_allows_only_its_permissions() {
     let (_, cookie) = ui.signed_in("Kim", "killers").await;
 
     let killed = ui
-        .app_change(
-            &cookie,
-            Method::PUT,
-            "/ui/api/v1/flags/new-radio/kill",
-            None,
-        )
+        .app_change(&cookie, Method::PUT, "/api/v1/flags/new-radio/kill", None)
         .await;
     let made = ui
         .app_change(
             &cookie,
             Method::POST,
-            "/ui/api/v1/flags",
+            "/api/v1/flags",
             Some(json!({"name": "new-led"})),
         )
         .await;
@@ -5291,13 +5269,13 @@ async fn a_person_limited_to_groups_reaches_only_their_groups() {
     )
     .await;
 
-    let devices = ui.app_read("/ui/api/v1/devices", &cookie).await;
+    let devices = ui.app_read("/api/v1/devices", &cookie).await;
     let on = Some(json!({"value": "on"}));
     let for_group = ui
         .app_change(
             &cookie,
             Method::PUT,
-            "/ui/api/v1/flags/new-radio/settings/groups/lab",
+            "/api/v1/flags/new-radio/settings/groups/lab",
             on.clone(),
         )
         .await;
@@ -5305,7 +5283,7 @@ async fn a_person_limited_to_groups_reaches_only_their_groups() {
         .app_change(
             &cookie,
             Method::PUT,
-            "/ui/api/v1/flags/new-radio/settings/all",
+            "/api/v1/flags/new-radio/settings/all",
             on.clone(),
         )
         .await;
@@ -5313,7 +5291,7 @@ async fn a_person_limited_to_groups_reaches_only_their_groups() {
         .app_change(
             &cookie,
             Method::PUT,
-            "/ui/api/v1/flags/new-radio/settings/devices/d2",
+            "/api/v1/flags/new-radio/settings/devices/d2",
             on,
         )
         .await;
@@ -5339,22 +5317,17 @@ async fn a_person_limited_to_their_own_flags_changes_only_those() {
         .app_change(
             &cookie,
             Method::POST,
-            "/ui/api/v1/flags",
+            "/api/v1/flags",
             Some(json!({"name": "new-led"})),
         )
         .await;
     let own = ui
-        .app_change(&cookie, Method::PUT, "/ui/api/v1/flags/new-led/kill", None)
+        .app_change(&cookie, Method::PUT, "/api/v1/flags/new-led/kill", None)
         .await;
     let other = ui
-        .app_change(
-            &cookie,
-            Method::PUT,
-            "/ui/api/v1/flags/new-radio/kill",
-            None,
-        )
+        .app_change(&cookie, Method::PUT, "/api/v1/flags/new-radio/kill", None)
         .await;
-    let session = ui.app_read("/ui/api/session", &cookie).await;
+    let session = ui.app_read("/api/session", &cookie).await;
 
     assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
     assert_eq!(own.status, StatusCode::NO_CONTENT, "{}", own.body);
@@ -5369,38 +5342,38 @@ async fn the_project_is_the_one_the_url_names_and_the_role_is_the_persons_there(
     let (person, ada) = ui.signed_in("Ada", "iof-viewers").await;
     let project = Some(json!({"name": "acme"}));
     let not_yet = ui
-        .app_change(&ada, Method::POST, "/ui/api/v1/projects", project.clone())
+        .app_change(&ada, Method::POST, "/api/v1/projects", project.clone())
         .await;
     ui.install_admin(person).await;
     let made = ui
-        .app_change(&ada, Method::POST, "/ui/api/v1/projects", project)
+        .app_change(&ada, Method::POST, "/api/v1/projects", project)
         .await;
     let flag = ui
         .app_change(
             &ada,
             Method::POST,
-            "/ui/api/v1/flags?project=acme",
+            "/api/v1/flags?project=acme",
             Some(json!({"name": "acme-led"})),
         )
         .await;
 
-    let there = ui.app_read("/ui/api/v1/flags?project=acme", &ada).await;
-    let here = ui.app_read("/ui/api/v1/flags", &ada).await;
+    let there = ui.app_read("/api/v1/flags?project=acme", &ada).await;
+    let here = ui.app_read("/api/v1/flags", &ada).await;
     // The route refuses a query parameter it doesn't know, so `project` must not reach it.
     let stale = ui
-        .app_read("/ui/api/v1/stale-flags?project=acme&active_days=1", &ada)
+        .app_read("/api/v1/stale-flags?project=acme&active_days=1", &ada)
         .await;
     // Every other parameter does reach it: the route refuses this value.
     let passed_on = ui
         .app_read(
-            "/ui/api/v1/stale-flags?project=acme&not_declared_from=nope",
+            "/api/v1/stale-flags?project=acme&not_declared_from=nope",
             &ada,
         )
         .await;
-    let session = ui.app_read("/ui/api/session?project=acme", &ada).await;
-    let unknown = ui.app_read("/ui/api/v1/flags?project=nope", &ada).await;
+    let session = ui.app_read("/api/session?project=acme", &ada).await;
+    let unknown = ui.app_read("/api/v1/flags?project=nope", &ada).await;
     let (_, vic) = ui.signed_in("Vic", "iof-viewers").await;
-    let no_role_there = ui.app_read("/ui/api/v1/flags?project=acme", &vic).await;
+    let no_role_there = ui.app_read("/api/v1/flags?project=acme", &vic).await;
 
     refused_needing(&not_yet, "install admin");
     assert_eq!(made.status, StatusCode::CREATED, "{}", made.body);
@@ -5440,7 +5413,7 @@ async fn a_change_without_the_sessions_csrf_token_is_refused() {
         let refused = ui
             .app(
                 Method::POST,
-                "/ui/api/v1/flags",
+                "/api/v1/flags",
                 Some(&cookie),
                 csrf,
                 flag.clone(),
@@ -5450,7 +5423,7 @@ async fn a_change_without_the_sessions_csrf_token_is_refused() {
         refused_needing(&refused, "X-IoF-CSRF");
     }
 
-    let flags = ui.app_read("/ui/api/v1/flags", &cookie).await;
+    let flags = ui.app_read("/api/v1/flags", &cookie).await;
     assert_eq!(flags.body["flags"], json!([]));
 }
 
@@ -5463,7 +5436,7 @@ async fn without_a_live_session_every_call_is_answered_401() {
 
     for cookie in [None, Some("iof_session=forged")] {
         let read = ui
-            .app(Method::GET, "/ui/api/v1/flags", cookie, None, None)
+            .app(Method::GET, "/api/v1/flags", cookie, None, None)
             .await;
 
         assert_eq!(read.status, StatusCode::UNAUTHORIZED);
@@ -5471,11 +5444,11 @@ async fn without_a_live_session_every_call_is_answered_401() {
     }
 
     ui.clock.fetch_add(1000 * 3600, Ordering::SeqCst);
-    let session = ui.app_read("/ui/api/session", &cookie).await;
+    let session = ui.app_read("/api/session", &cookie).await;
     let change = ui
         .app(
             Method::POST,
-            "/ui/api/v1/flags",
+            "/api/v1/flags",
             Some(&cookie),
             Some(&csrf),
             Some(json!({"name": "new-led"})),
@@ -5536,7 +5509,7 @@ async fn a_change_a_hook_allows_is_made_for_the_person() {
         .app_change(
             &cookie,
             Method::PUT,
-            "/ui/api/v1/flags/new-led/settings/all",
+            "/api/v1/flags/new-led/settings/all",
             Some(json!({"value": "on"})),
         )
         .await;

@@ -7,10 +7,10 @@ import logoLight from "../../../docs/assets/logo-light.svg";
 import { ApiError, readSession } from "../api/client.ts";
 import { PageHeading } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
-import { BASE, returnable } from "./back.ts";
+import { returnable } from "./back.ts";
 
 export function SignInPage() {
-  const back = returnable((useSearch({ strict: false }) as { back?: string }).back) ?? `${BASE}/flags`;
+  const back = returnable((useSearch({ strict: false }) as { back?: string }).back) ?? "/flags";
   const session = useQuery({ queryKey: ["signed-in"], queryFn: () => readSession(undefined) });
   const off = session.error instanceof ApiError && !session.error.signIn;
   const signedOut = session.error instanceof ApiError && session.error.status === 401;
@@ -30,7 +30,7 @@ export function SignInPage() {
       )}
       {signedOut && !off && (
         <Button asChild variant="primary">
-          <a href={`/ui/sign-in/start?${new URLSearchParams({ next: back })}`}>Sign in</a>
+          <a href={`/sign-in/start?${new URLSearchParams({ next: back })}`}>Sign in</a>
         </Button>
       )}
       {session.isError && !signedOut && <p role="alert">{session.error.message}</p>}

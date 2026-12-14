@@ -104,7 +104,7 @@ keep_seconds = 3600
         )
         self.log = []
         self.url = self._serving()
-        self.provider.callback = f"{self.url}/ui/callback"
+        self.provider.callback = f"{self.url}/callback"
         # The server logs each request, and stops if nothing reads the pipe.
         self._drain = threading.Thread(target=lambda: self.log.extend(self._process.stderr), daemon=True)
         self._drain.start()

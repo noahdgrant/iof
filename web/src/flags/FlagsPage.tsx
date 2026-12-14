@@ -1,112 +1,177 @@
 /** The flags: one line a flag, searched, filtered, sorted and paged by the server (IOF-318). */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { createColumnHelper, tableFeatures, useTable } from "@tanstack/react-table";
+import { Snowflake } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import { operator, refusal } from "../api/client.ts";
+import { operator, readSession, refusal } from "../api/client.ts";
 import { Badge } from "../components/ui/badge.tsx";
 import { PageHeading } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { cn } from "../lib/cn.ts";
-import { utc } from "../lib/time.ts";
-import { isOn, onFor, type Flag } from "./describe.ts";
-import { flagsQuery, flagsSearch, sortedBy, STATES, type FlagsSearch, type Sort } from "./search.ts";
+import { Changed, Health, Toggle, useStatus } from "./cells.tsx";
+import { isOn, rolledOut, status, targeting, type Flag } from "./describe.ts";
+import { Confirm, CreateFlag, Freeze, Rollout, switchOf, type Switch } from "./dialogs.tsx";
+import { CLOSED, lifecycleOf } from "./lifecycle.ts";
+import { flagsQuery, flagsSearch, sortedBy, type FlagsSearch, type Sort } from "./search.ts";
 
 /** How long typing rests before the search is made. */
 const TYPING_PAUSE_MS = 250;
 
-const STATE_KIND = { active: "neutral", made_default: "warn", deprecated: "warn", retired: "neutral" } as const;
-const words = (state: string) => state.replace("_", " ");
+const SORTABLE = { name: "name" } as const;
 
-const SORTABLE = { name: "name", state: "state" } as const;
+/** Each column's width, as the mockup has them. The flag's takes what is left. */
+const WIDTHS: Record<string, string> = { on: "92px", targeting: "25%", health: "17%", owners: "10%", changed: "11%" };
 
-/** The share of the table's width each column takes. */
-const WIDTHS: Record<string, string> = {
-  on: "7%",
-  name: "33%",
-  state: "11%",
-  killed: "13%",
-  on_for: "25%",
-  owners: "11%",
-};
+/** The statuses the switch does not already say, and their tags. */
+const TAGS = { Disabled: "crit", "Rolling out": "warn" } as const;
+
+/** What sets a flag apart in the list: closed, disabled, part way out or all the way. */
+function Tags({ flag, project }: { flag: Flag; project: string | undefined }) {
+  // The counts the health column reads, so this asks the server for nothing more.
+  const { data } = useStatus(flag.name, project);
+  const lifecycle = lifecycleOf(flag.state);
+  const word = status(flag);
+  const tag = word === "Disabled" || word === "Rolling out" ? word : undefined;
+  const done = rolledOut(flag, data);
+  if (!tag && !done && lifecycle === "active") return null;
+  return (
+    <span className="flex gap-1.5">
+      {lifecycle !== "active" && <Badge kind={lifecycle === "kept" ? "good" : "neutral"}>{CLOSED[lifecycle]}</Badge>}
+      {done ? <Badge kind="good">Rolled out</Badge> : tag && <Badge kind={TAGS[tag]}>{tag}</Badge>}
+    </span>
+  );
+}
 
 const features = tableFeatures({});
 const column = createColumnHelper<typeof features, Flag>();
 
-function columns(filterByOwner: (owner: string) => void) {
+interface Cells {
+  project: string | undefined;
+  may: (change: Switch) => boolean;
+  flip: (flag: Flag, change: Switch) => void;
+  rollOut: (flag: Flag) => void;
+  freeze: (flag: Flag) => void;
+  filterByOwner: (owner: string) => void;
+}
+
+function columns({ project, may, flip, rollOut, freeze, filterByOwner }: Cells) {
   return column.columns([
-    column.display({
-      id: "on",
-      header: "On",
-      cell: ({ row }) => {
-        const on = isOn(row.original);
-        return (
-          <span className="inline-flex items-center gap-1.5">
-            <span aria-hidden="true" className={cn("size-2 rounded-full border", on ? "border-primary bg-primary" : "border-outline")} />
-            {on ? "On" : "Off"}
-          </span>
-        );
-      },
-    }),
     column.accessor("name", {
       header: "Flag",
       cell: ({ row: { original } }) => (
-        <div className="flex min-w-0 items-baseline gap-2">
-          <span className="max-w-[60%] shrink-0 truncate font-semibold text-primary" title={original.name}>
+        <div className="min-w-0">
+          <Link
+            to="/flags/$name"
+            params={{ name: original.name }}
+            search={{ project }}
+            className="block truncate font-semibold text-primary no-underline hover:underline"
+            title={original.name}
+          >
             {original.name}
-          </span>
-          <span className="truncate text-ink-muted" title={original.description}>
+          </Link>
+          <span className="block truncate text-xs text-ink-muted" title={original.description}>
             {original.description}
           </span>
         </div>
       ),
     }),
-    column.accessor("state", {
-      header: "State",
-      cell: ({ row }) => <Badge kind={STATE_KIND[row.original.state]}>{words(row.original.state)}</Badge>,
-    }),
-    column.accessor("killed", {
-      header: "Killed",
+    column.display({
+      id: "on",
+      header: "On",
       cell: ({ row: { original } }) => {
-        if (!original.killed) return <span className="text-ink-muted">no</span>;
-        const by = `by ${original.killed.by} at ${utc(original.killed.at)}`;
+        const on = !original.killed && isOn(original);
+        const lifecycle = lifecycleOf(original.state);
+        const change = switchOf(original, on);
         return (
-          <span title={`killed ${by}`}>
-            <Badge kind="crit">killed</Badge> <span className="text-ink-muted">{by}</span>
-          </span>
+          <div className="flex items-center gap-1.5">
+            <Toggle
+              on={on}
+              label={`${original.name} on`}
+              disabled={lifecycle === "dropped" || !may(change)}
+              onClick={() => flip(original, change)}
+            />
+            {/* Only a flag that is on has devices to keep. */}
+            {on && lifecycle === "active" && may("disable") && (
+              <button
+                type="button"
+                aria-label={`Freeze ${original.name}`}
+                title="Freeze: keep it on the devices that have it, give it to no new one"
+                onClick={() => freeze(original)}
+                className="grid size-6 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-surface-muted hover:text-primary"
+              >
+                <Snowflake aria-hidden="true" className="size-4" />
+              </button>
+            )}
+          </div>
         );
       },
     }),
     column.display({
-      id: "on_for",
-      header: "On for",
-      cell: ({ row }) => {
-        const line = onFor(row.original);
-        return <span title={line}>{line}</span>;
+      id: "targeting",
+      header: "Targeting",
+      cell: ({ row: { original } }) => {
+        const line = targeting(original);
+        const lifecycle = lifecycleOf(original.state);
+        const said = (
+          <>
+            <Tags flag={original} project={project} />
+            <span className="block truncate text-xs text-ink-muted" title={line}>
+              {line}
+            </span>
+          </>
+        );
+        if (original.killed || lifecycle !== "active" || !may("on")) return said;
+        return (
+          <button
+            type="button"
+            aria-label={`Change rollout of ${original.name}: ${line}`}
+            onClick={() => rollOut(original)}
+            className="group -mx-2 -my-1 flex w-[calc(100%+1rem)] cursor-pointer items-center gap-1 rounded-md border border-transparent px-2 py-1 text-left hover:border-line hover:bg-surface"
+          >
+            <span className="min-w-0 flex-1">{said}</span>
+            <span aria-hidden="true" className="text-ink-muted opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100">
+              ▾
+            </span>
+          </button>
+        );
       },
     }),
+    column.display({
+      id: "health",
+      header: "Device health",
+      cell: ({ row: { original } }) => (
+        <Health name={original.name} project={project} dropped={lifecycleOf(original.state) === "dropped"} />
+      ),
+    }),
     column.accessor("owners", {
-      header: "Owners",
+      header: "Owner",
       cell: ({ row: { original } }) =>
         original.owners.length === 0 ? (
           "—"
         ) : (
           // The padding keeps a focus ring inside what the cell does not cut off.
-          <div className="-m-1 flex gap-3 overflow-hidden p-1">
+          <div className="-m-1 flex gap-2 overflow-hidden p-1">
             {original.owners.map((owner) => (
               <button
                 key={`${owner.kind}:${owner.id}`}
                 type="button"
-                className="cursor-pointer whitespace-nowrap text-ink-muted underline decoration-dotted underline-offset-2 hover:text-primary"
+                title={`${owner.kind} ${owner.name}`}
+                className="cursor-pointer text-xs whitespace-nowrap text-ink-muted hover:text-primary hover:underline"
                 onClick={() => filterByOwner(`${owner.kind}:${owner.id}`)}
               >
-                {owner.kind} {owner.name}
+                {owner.name}
               </button>
             ))}
           </div>
         ),
+    }),
+    column.display({
+      id: "changed",
+      header: "Changed",
+      cell: ({ row: { original } }) => <Changed name={original.name} project={project} />,
     }),
   ]);
 }
@@ -121,6 +186,12 @@ async function readPage(search: FlagsSearch) {
 
 const NONE: Flag[] = [];
 const control = "min-h-8 rounded-md border border-outline bg-surface px-2.5 text-ink";
+
+/** The one filter of the mockup's "status". Its first choice, the active flags, leaves the
+ * URL bare. */
+const STATUSES = { active: "Active", kept: CLOSED.kept, dropped: CLOSED.dropped, all: "All flags", disabled: "Disabled" } as const;
+const statusValue = (search: FlagsSearch) => (search.disabled ? "disabled" : (search.show ?? "active"));
+const statusSearch = (value: string) => flagsSearch(value === "disabled" ? { disabled: "true" } : { show: value });
 
 export function FlagsPage() {
   const search = flagsSearch(useSearch({ strict: false }));
@@ -161,19 +232,51 @@ export function FlagsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [typed]);
 
+  const session = useQuery({ queryKey: ["session", search.project], queryFn: () => readSession(search.project) });
+  const teams = useQuery({
+    queryKey: ["teams", search.project],
+    queryFn: async () => (await operator(search.project).GET("/v1/teams")).data?.teams ?? [],
+  });
+  const [confirming, setConfirming] = useState<{ flag: Flag; change: Switch }>();
+  const [creating, setCreating] = useState(false);
+  const [rolling, setRolling] = useState<Flag>();
+  const [freezing, setFreezing] = useState<Flag>();
+  const permitted = (permission: string) => session.data?.permissions.includes(permission) ?? false;
+  const NEEDS = { disable: "flags.kill", enable: "flags.kill", on: "flags.set-all" } as const;
+
   const table = useTable({
     features,
-    columns: columns((owner) => ask({ owner })),
+    columns: columns({
+      project: search.project,
+      may: (change) => permitted(NEEDS[change]),
+      flip: (flag, change) => setConfirming({ flag, change }),
+      rollOut: setRolling,
+      freeze: setFreezing,
+      filterByOwner: (owner) => ask({ owner }),
+    }),
     data: page.data?.flags ?? NONE,
   });
 
-  const filtered = Boolean(search.q || search.state || search.killed || search.owner);
+  const filtered = Boolean(search.q || search.show || search.disabled || search.owner);
+  const activeOnly = statusValue(search) === "active";
   const goTo = (cursor: string | undefined, before: string[]) => change({ cursor }, { trail: before });
   const next = page.data?.next_cursor;
 
   return (
     <>
-      <PageHeading title="Flags" />
+      <div className="flex items-center gap-2.5">
+        <div className="mr-auto">
+          <PageHeading title="Flags" />
+        </div>
+        <Button disabled title="Not built yet">
+          Import
+        </Button>
+        {permitted("flags.create") && (
+          <Button variant="primary" onClick={() => setCreating(true)}>
+            Create
+          </Button>
+        )}
+      </div>
       <form role="search" className="flex flex-wrap gap-2" onSubmit={(event) => event.preventDefault()}>
         <input
           type="search"
@@ -184,31 +287,31 @@ export function FlagsPage() {
           onChange={(event) => setTyped(event.target.value)}
         />
         <select
-          aria-label="State"
+          aria-label="Status"
           className={control}
-          value={search.state ?? ""}
-          onChange={(event) => ask({ state: flagsSearch({ state: event.target.value }).state })}
+          value={statusValue(search)}
+          onChange={(event) => ask({ show: undefined, disabled: undefined, ...statusSearch(event.target.value) })}
         >
-          <option value="">Any state</option>
-          {STATES.map((state) => (
-            <option key={state} value={state}>
-              {words(state)}
+          {Object.entries(STATUSES).map(([value, words]) => (
+            <option key={value} value={value}>
+              {words}
             </option>
           ))}
         </select>
         <select
-          aria-label="Killed"
+          aria-label="Owner"
           className={control}
-          value={search.killed ?? ""}
-          onChange={(event) => ask({ killed: flagsSearch({ killed: event.target.value }).killed })}
+          value={search.owner ?? ""}
+          onChange={(event) => ask({ owner: event.target.value || undefined })}
         >
-          <option value="">Killed or not</option>
-          <option value="true">Killed</option>
-          <option value="false">Not killed</option>
+          <option value="">Any owner</option>
+          {teams.data?.map((team) => (
+            <option key={team.id} value={`team:${team.id}`}>
+              {team.name}
+            </option>
+          ))}
+          {search.owner && !search.owner.startsWith("team:") && <option value={search.owner}>{search.owner}</option>}
         </select>
-        {search.owner && (
-          <Button onClick={() => ask({ owner: undefined })}>Owner: {search.owner} (remove)</Button>
-        )}
       </form>
 
       {page.isError && <p role="alert">{page.error.message}</p>}
@@ -216,7 +319,10 @@ export function FlagsPage() {
       {page.data && (
         <div className="rounded-lg border border-line bg-surface">
           {page.data.flags.length === 0 ? (
-            <p className="border-b border-line px-3 py-4">{filtered ? "No flags match." : "No flags yet."}</p>
+            <p className="flex flex-wrap items-center gap-2.5 border-b border-line px-3 py-4">
+              {activeOnly ? (filtered ? "No active flags match." : "No active flags.") : "No flags match."}
+              {activeOnly && <Button onClick={() => ask({ show: "all" })}>Look in all flags</Button>}
+            </p>
           ) : (
             <Table aria-label="Flags" className="min-w-[52rem]">
               <colgroup>
@@ -252,7 +358,7 @@ export function FlagsPage() {
               </thead>
               <tbody>
                 {table.getRowModel().rows.map((row) => (
-                  <tr key={row.original.name} className="hover:bg-surface-muted">
+                  <tr key={row.original.name} className="hover:bg-surface-hover">
                     {row.getAllCells().map((cell) => (
                       <TableCell key={cell.id}>
                         <table.FlexRender cell={cell} />
@@ -265,7 +371,8 @@ export function FlagsPage() {
           )}
           <nav aria-label="Pages of flags" className="flex flex-wrap items-center gap-2 px-3 py-2">
             <span role="status" className="mr-auto text-xs text-ink-muted">
-              {page.data.total} {page.data.total === 1 ? "flag" : "flags"}
+              {page.data.flags.length} of {page.data.total} {activeOnly && "active "}
+              {page.data.total === 1 ? "flag" : "flags"}
             </span>
             <Button
               disabled={!search.cursor}
@@ -281,6 +388,16 @@ export function FlagsPage() {
             </Button>
           </nav>
         </div>
+      )}
+      {confirming && session.data && (
+        <Confirm {...confirming} project={search.project} csrf={session.data.csrf} onClose={() => setConfirming(undefined)} />
+      )}
+      {rolling && session.data && (
+        <Rollout flag={rolling} project={search.project} csrf={session.data.csrf} onClose={() => setRolling(undefined)} />
+      )}
+      {freezing && <Freeze flag={freezing} onClose={() => setFreezing(undefined)} />}
+      {creating && session.data && (
+        <CreateFlag project={search.project} csrf={session.data.csrf} onClose={() => setCreating(false)} />
       )}
     </>
   );

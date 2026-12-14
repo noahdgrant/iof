@@ -1,76 +1,95 @@
 @import "tailwindcss";
+@import "@fontsource/ibm-plex-sans/400.css";
+@import "@fontsource/ibm-plex-sans/500.css";
+@import "@fontsource/ibm-plex-sans/600.css";
+@import "@fontsource/ibm-plex-mono/400.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* The colours, each defined once. They are the logo's (docs/assets/NOTICE.md) and the site's,
-   with good, warn and crit for states, and nav for the rail. tokens.test.ts holds each text token to 4.5:1 on
-   each background it sits on. */
+/* The colours and type of the LaunchDarkly-style mockup, each colour defined once. */
 :root {
   color-scheme: light;
-  --canvas: #f6f4ef;
+  --canvas: #f4f5f8;
   --surface: #ffffff;
-  --surface-muted: #f6f4ef;
+  --surface-muted: #eceef3;
   --surface-raised: #ffffff;
-  --line: #d6d9de;
-  --outline: #77859b;
-  --ink: #1c1d20;
-  --ink-muted: #3d5170;
-  --ink-faint: #3d5170;
-  --primary: #0b7048;
+  --surface-hover: #f8f8fc;
+  --line: #dfe1e8;
+  --outline: #868b9f;
+  --ink: #1b1d29;
+  --ink-muted: #5d6175;
+  --ink-faint: #5d6175;
+  --primary: #3f46c8;
   --on-primary: #ffffff;
-  --good: #1b55b0;
-  --good-soft: #e1ebf8;
-  --warn: #8a4b00;
-  --warn-soft: #fdecd0;
-  --crit: #a4231b;
-  --crit-soft: #fbe1de;
-  --nav: #24354f;
-  --nav-ink: #f6f4ef;
-  --nav-ink-muted: #aab3bd;
-  --nav-line: #3d5170;
-  --nav-hover: #3d5170;
-  --nav-current: #19c37d;
-  --nav-on-current: #151618;
+  --good: #0f6b45;
+  --good-soft: #dcf3e8;
+  --warn: #805800;
+  --warn-soft: #fdf0d2;
+  --crit: #a4232a;
+  --crit-soft: #fbe1e2;
+  --nav: #191c2e;
+  --nav-ink: #ffffff;
+  --nav-ink-muted: #aeb3cc;
+  --nav-heading: #868cb0;
+  --nav-line: #333857;
+  --nav-hover: #242843;
+  --nav-current: #5a62e0;
+  --nav-on-current: #ffffff;
+  --state-confirmed: #1f9d68;
+  --state-trial: #e8a317;
+  --state-waiting: #c3c7d4;
+  --state-reverted: #d6393f;
+  --veil: #191c2e;
 }
 
 .dark {
   color-scheme: dark;
-  --canvas: #151618;
-  --surface: #1c1d20;
-  --surface-muted: #24354f;
-  --surface-raised: #24354f;
-  --line: #3d5170;
-  --outline: #6b7a96;
-  --ink: #f6f4ef;
-  --ink-muted: #d6d9de;
-  --ink-faint: #aab3bd;
-  --primary: #19c37d;
-  --on-primary: #151618;
-  --good: #8ab4f8;
-  --good-soft: #14253f;
-  --warn: #f2b35e;
-  --warn-soft: #3a2a0d;
-  --crit: #ff9b92;
-  --crit-soft: #3d1a17;
-  --nav: #24354f;
-  --nav-ink: #f6f4ef;
-  --nav-ink-muted: #aab3bd;
-  --nav-line: #3d5170;
-  --nav-hover: #3d5170;
-  --nav-current: #19c37d;
-  --nav-on-current: #151618;
+  --canvas: #101119;
+  --surface: #191b27;
+  --surface-muted: #262a3d;
+  --surface-raised: #20233a;
+  --surface-hover: #20233a;
+  --line: #2e3248;
+  --outline: #6b7196;
+  --ink: #eceef7;
+  --ink-muted: #a7abc2;
+  --ink-faint: #a7abc2;
+  --primary: #a3a9ff;
+  --on-primary: #101119;
+  --good: #6fd6a8;
+  --good-soft: #12332a;
+  --warn: #f2bf5e;
+  --warn-soft: #38290c;
+  --crit: #ff9b9f;
+  --crit-soft: #3d1a1e;
+  --nav: #161827;
+  --nav-ink: #ffffff;
+  --nav-ink-muted: #aeb3cc;
+  --nav-heading: #868cb0;
+  --nav-line: #333857;
+  --nav-hover: #242843;
+  --nav-current: #5a62e0;
+  --nav-on-current: #ffffff;
+  --state-confirmed: #1f9d68;
+  --state-trial: #e8a317;
+  --state-waiting: #565b73;
+  --state-reverted: #d6393f;
+  --veil: #000000;
 }
 
 @theme inline {
+  --font-sans: "IBM Plex Sans", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
   --color-canvas: var(--canvas);
   --color-surface: var(--surface);
   --color-surface-muted: var(--surface-muted);
   --color-surface-raised: var(--surface-raised);
+  --color-surface-hover: var(--surface-hover);
+  --color-line: var(--line);
+  --color-outline: var(--outline);
   --color-ink: var(--ink);
   --color-ink-muted: var(--ink-muted);
   --color-ink-faint: var(--ink-faint);
-  --color-line: var(--line);
-  --color-outline: var(--outline);
   --color-primary: var(--primary);
   --color-on-primary: var(--on-primary);
   --color-good: var(--good);
@@ -82,22 +101,29 @@
   --color-nav: var(--nav);
   --color-nav-ink: var(--nav-ink);
   --color-nav-ink-muted: var(--nav-ink-muted);
+  --color-nav-heading: var(--nav-heading);
   --color-nav-line: var(--nav-line);
   --color-nav-hover: var(--nav-hover);
   --color-nav-current: var(--nav-current);
   --color-nav-on-current: var(--nav-on-current);
+  --color-state-confirmed: var(--state-confirmed);
+  --color-state-trial: var(--state-trial);
+  --color-state-waiting: var(--state-waiting);
+  --color-state-reverted: var(--state-reverted);
+  --color-veil: var(--veil);
 }
 
 @layer base {
   body {
     background: var(--canvas);
     color: var(--ink);
-    font-family: system-ui, sans-serif;
-    font-size: 0.84375rem;
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    line-height: 1.5;
   }
 
   h1 {
-    font-size: 1.3125rem;
+    font-size: 21px;
     font-weight: 600;
   }
 
@@ -109,11 +135,15 @@
 
   :focus-visible {
     outline: 2px solid var(--primary);
-    outline-offset: 2px;
+    outline-offset: 1px;
   }
 
-  /* The rail is dark in both themes, so its focus ring is the brighter green. */
+  /* The rail is dark in both themes, so its focus ring is white. */
   .rail :focus-visible {
-    outline-color: var(--nav-current);
+    outline-color: var(--nav-ink);
+  }
+
+  dialog::backdrop {
+    background: color-mix(in srgb, var(--veil) 60%, transparent);
   }
 }

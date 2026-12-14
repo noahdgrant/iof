@@ -6,6 +6,14 @@ export const DropdownMenu = Menu.Root;
 export const DropdownMenuTrigger = Menu.Trigger;
 export const DropdownMenuRadioGroup = Menu.RadioGroup;
 
+export function DropdownMenuLabel(props: ComponentProps<typeof Menu.Label>) {
+  return <Menu.Label className="px-2 py-1 text-xs text-ink-muted" {...props} />;
+}
+
+export function DropdownMenuSeparator() {
+  return <Menu.Separator className="my-1 h-px bg-line" />;
+}
+
 export function DropdownMenuItem(props: ComponentProps<typeof Menu.Item>) {
   return <Menu.Item className="flex min-h-7 cursor-pointer items-center rounded px-2 no-underline data-highlighted:bg-surface-muted" {...props} />;
 }

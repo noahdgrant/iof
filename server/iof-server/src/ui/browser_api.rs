@@ -1,6 +1,6 @@
 //! The operator API as the web application calls it from a person's browser: its routes
-//! again under `/ui/api`, as the person whose session cookie the request carries, and
-//! `/ui/api/session`, which says who that is. See "How it calls the API" in
+//! again under `/api`, as the person whose session cookie the request carries, and
+//! `/api/session`, which says who that is. See "How it calls the API" in
 //! `design/ui.md`.
 //!
 //! A request that may change something also carries the session's form token in the header
@@ -23,8 +23,8 @@ const CSRF_HEADER: &str = "X-IoF-CSRF";
 
 pub(super) fn routes() -> Router<Ui> {
     Router::new()
-        .route("/ui/api/session", get(session))
-        .route("/ui/api/{*path}", any(operator))
+        .route("/api/session", get(session))
+        .route("/api/{*path}", any(operator))
 }
 
 /// An error as the operator API says one.
@@ -60,7 +60,7 @@ async fn signed_in(ui: &Ui, headers: &HeaderMap, uri: &Uri) -> Result<Session, R
         })
 }
 
-/// `GET /ui/api/session`: the person, as they stand in the project the URL names, and the
+/// `GET /api/session`: the person, as they stand in the project the URL names, and the
 /// token their changes carry. A route of the UI and not of the operator API.
 async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response {
     let session = match signed_in(&ui, &headers, &uri).await {
@@ -85,7 +85,7 @@ async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response
     )
 }
 
-/// `/ui/api/v1/...`: the operator API's route `/v1/...`, called in this process as the
+/// `/api/v1/...`: the operator API's route `/v1/...`, called in this process as the
 /// person signed in, so it checks their access as it checks a key's.
 async fn operator(State(ui): State<Ui>, request: Request) -> Response {
     let session = match signed_in(&ui, request.headers(), request.uri()).await {
@@ -110,13 +110,13 @@ async fn operator(State(ui): State<Ui>, request: Request) -> Response {
     }
 }
 
-/// The request as the operator API's router takes it: its path without `/ui/api`, and its
+/// The request as the operator API's router takes it: its path without `/api`, and its
 /// query without `project`, which the session has read and a route would refuse. It is a
 /// new request, so the router reads its own path parameters and none of this one's.
 fn forwarded(request: Request) -> Request {
     let (parts, body) = request.into_parts();
     let path = parts.uri.path();
-    let path = path.strip_prefix("/ui/api").unwrap_or(path);
+    let path = path.strip_prefix("/api").unwrap_or(path);
     let query: Vec<&str> = parts
         .uri
         .query()

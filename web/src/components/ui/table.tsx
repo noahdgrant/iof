@@ -18,5 +18,5 @@ export function TableHead({ className, ...props }: ComponentProps<"th">) {
 
 /** A cell of one line: what does not fit is cut off. */
 export function TableCell({ className, ...props }: ComponentProps<"td">) {
-  return <td className={cn("truncate border-b border-line px-3 py-2.5 align-middle", className)} {...props} />;
+  return <td className={cn("border-b border-line px-3 py-2.5 align-middle", className)} {...props} />;
 }

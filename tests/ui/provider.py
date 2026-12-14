@@ -17,7 +17,7 @@ CLIENT_ID = "iof-ui"
 CLIENT_SECRET = "client-secret"
 # What iof-server is told its callback is. The provider sends the browser to `callback`
 # instead, which is set once the server has a port.
-REDIRECT_URL = "https://127.0.0.1/ui/callback"
+REDIRECT_URL = "https://127.0.0.1/callback"
 
 
 def _base64url(data):

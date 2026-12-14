@@ -10,9 +10,9 @@
 
 ## Decision
 
-The look of the whole application, its rail, headers, tables and controls, follows the LaunchDarkly-style mockup, `research/spikes/web-ui-mockups/launchdarkly-style.html`. The rail groups pages under headings as the mockup does, and shows only the pages that exist. Colours stay the logo's tokens, so the mockup's blue accent is not copied, and the dark theme has the same layout.
+The look of the whole application, its rail, headers, tables and controls, follows the LaunchDarkly-style mockup, `research/spikes/web-ui-mockups/launchdarkly-style.html`. The rail groups pages under headings as the mockup does, and shows only the pages that exist. The colours and type are the mockup's too, darkened only where a text or a control would not reach the contrast IOF-322 asks, and the dark theme has the same layout.
 
-Linear is followed for speed and density, not for looks: each flag is one line in the list.
+Linear is followed for speed and density, not for looks.
 
 ## Context
 
@@ -22,6 +22,6 @@ Linear is followed for speed and density, not for looks: each flag is one line i
 
 **The look of the Linear-style mockup.** Dense and dark. It was taken for speed and density only.
 
-**The mockup's colours.** It lost because the colours of IoF are its logo's.
+**The logo's colours.** Tried first. With them the pages did not look like the mockup that was chosen.
 
 **A look of the application's own.** It lost because a mockup already shows one that works for a list of flags and a flag's rules.

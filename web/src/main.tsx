@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 
 import { ApiError } from "./api/client.ts";
 import { router } from "./router.tsx";
-import { BASE, signInPage } from "./signin/back.ts";
+import { signInPage } from "./signin/back.ts";
 import "./styles.css";
 import { startTheme } from "./theme.ts";
 
@@ -20,7 +20,7 @@ const queries = new QueryClient({
     onError(error) {
       const { pathname, search } = window.location;
       // A call answered 401 sends the person to sign in, and back to where they were.
-      if (error instanceof ApiError && error.status === 401 && pathname !== `${BASE}/sign-in`) {
+      if (error instanceof ApiError && error.status === 401 && pathname !== "/sign-in") {
         window.location.assign(signInPage(pathname + search));
       }
     },

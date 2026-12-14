@@ -1,4 +1,4 @@
-/** Calls to the operator API as the person signed in, under `/ui/api` (design/ui.md, "How
+/** Calls to the operator API as the person signed in, under `/api` (design/ui.md, "How
  * it calls the API"). The types are generated from the server's openapi.json. */
 import createClient from "openapi-fetch";
 
@@ -24,7 +24,7 @@ export function refusal(status: number, body: unknown): ApiError {
 
 /** The operator API in `project`, or in the default one. */
 export function operator(project: string | undefined) {
-  const client = createClient<paths>({ baseUrl: "/ui/api" });
+  const client = createClient<paths>({ baseUrl: "/api" });
   client.use({
     onRequest({ request }) {
       if (project === undefined) return request;
@@ -52,7 +52,7 @@ export interface Session {
 
 export async function readSession(project: string | undefined): Promise<Session> {
   const query = project === undefined ? "" : `?project=${encodeURIComponent(project)}`;
-  const response = await fetch(`/ui/api/session${query}`);
+  const response = await fetch(`/api/session${query}`);
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok) throw refusal(response.status, body);
   return body as Session;

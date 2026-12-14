@@ -185,8 +185,8 @@ fn host(pool: &AnyPool, restore_on_lift: bool, clock: &Clock, sign_in: Option<&S
     Plugins::new(pool.clone(), clock.clone(), options)
 }
 
-/// The routes that serve `files` as the web application, under `/ui/next`. The server
-/// serves the one it was built with.
+/// The routes that serve `files` as the web application, from `/`. The server serves the
+/// one it was built with.
 pub fn app_router(files: &'static [app::File]) -> Router {
     app::router(files)
 }
@@ -219,9 +219,9 @@ pub fn router(
         )
         .route("/ui/favicon.ico", get(|| asset("image/x-icon", FAVICON)))
         .route("/ui/sign-in", get(sign_in_page))
-        .route("/ui/sign-in/start", get(start_sign_in))
-        .route("/ui/callback", get(callback))
-        .route("/ui/sign-out", post(sign_out))
+        .route("/sign-in/start", get(start_sign_in))
+        .route("/callback", get(callback))
+        .route("/sign-out", post(sign_out))
         .route("/ui/theme", post(set_theme))
         .route("/ui/flags", get(flags_page))
         .route("/ui/flags/{name}/change", post(change))
@@ -481,7 +481,7 @@ fn top_bar(session: &Session) -> String {
          <form method=\"post\" action=\"{}\">{}{}</form></header>",
         logo(&session.href("/ui/flags")),
         escape(&session.caller.name),
-        session.href("/ui/sign-out"),
+        session.href("/sign-out"),
         session.csrf_field(),
         button("Sign out"),
     )
@@ -578,7 +578,7 @@ fn add_cookie(response: &mut Response, cookie: &str) {
 
 /// A cookie for the UI's paths only, out of reach of scripts and other sites' posts.
 fn cookie(name: &str, value: &str, max_age_seconds: u64) -> String {
-    format!("{name}={value}; Path=/ui; Max-Age={max_age_seconds}; HttpOnly; Secure; SameSite=Lax")
+    format!("{name}={value}; Path=/; Max-Age={max_age_seconds}; HttpOnly; Secure; SameSite=Lax")
 }
 
 /// The value of the cookie `name`, if the request carries it.
@@ -816,7 +816,7 @@ fn internal(error: &dyn std::fmt::Display) -> Response {
 
 async fn sign_in_page(State(ui): State<Ui>) -> Response {
     let body = match ui.sign_in {
-        Some(_) => "<p><a class=\"button primary\" href=\"/ui/sign-in/start\">Sign in</a></p>",
+        Some(_) => "<p><a class=\"button primary\" href=\"/sign-in/start\">Sign in</a></p>",
         None => {
             "<p>Sign-in to the web UI is off on this server: its configuration has no \
              <code>[oidc]</code> table. Operator keys still work with the API and \
@@ -835,10 +835,8 @@ struct Start {
 /// `path` if it is a page of the web application, so a sign-in sends the browser nowhere
 /// else.
 fn returnable(path: &str) -> Option<&str> {
-    let rest = path.strip_prefix(app::BASE)?;
-    let page = rest.is_empty() || rest.starts_with('/') || rest.starts_with('?');
     let plain = path.len() <= LONGEST_RETURN && path.bytes().all(|byte| byte.is_ascii_graphic());
-    (page && plain).then_some(path)
+    (app::is_page(path) && plain).then_some(path)
 }
 
 /// Sends the browser to the provider, remembering the sign-in for as long as a session
@@ -991,7 +989,7 @@ async fn callback(
     // The cookie is the browser's to change, so what it names is checked again.
     let next =
         cookie_value(&headers, RETURN).and_then(|next| percent_decode_str(next).decode_utf8().ok());
-    let next = next.as_deref().and_then(returnable).unwrap_or("/ui/flags");
+    let next = next.as_deref().and_then(returnable).unwrap_or("/flags");
     let mut response = see_other(next, Some(cookie(SESSION, &token, lasts)));
     add_cookie(&mut response, &cookie(SIGN_IN, "", 0));
     if cookie_value(&headers, RETURN).is_some() {
