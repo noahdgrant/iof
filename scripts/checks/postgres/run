@@ -21,7 +21,8 @@ if [ -z "${IOF_TEST_POSTGRES:-}" ]; then
   # more connections than it does by default. Nothing it holds is kept.
   container="$(docker run -d --rm -e POSTGRES_PASSWORD=iof -p 127.0.0.1::5432 "$image" \
     -c max_connections=1000 -c fsync=off)"
-  trap 'docker rm -f "$container" >/dev/null' EXIT
+  # -v, or the volume the image keeps its data in stays on the disk after every run.
+  trap 'docker rm -fv "$container" >/dev/null' EXIT
   port="$(docker port "$container" 5432/tcp | head -n 1 | sed 's/.*://')"
   # The image's first start runs a server on its socket only, then the one that stays.
   for _ in $(seq 60); do
@@ -36,7 +37,7 @@ fi
 if [ -d /dev/shm ] && [ -w /dev/shm ]; then
   TMPDIR="$(mktemp -d /dev/shm/iof-postgres.XXXXXX)"
   export TMPDIR
-  trap 'rm -rf "$TMPDIR"; [ -z "${container:-}" ] || docker rm -f "$container" >/dev/null' EXIT
+  trap 'rm -rf "$TMPDIR"; [ -z "${container:-}" ] || docker rm -fv "$container" >/dev/null' EXIT
 fi
 # The same cargo test as scripts/checks/server/run's, with the same selection and flags, so
 # after that part cargo finds every test binary built and compiles nothing again: choosing
