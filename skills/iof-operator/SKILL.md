@@ -60,7 +60,7 @@ iof flag disable dark-mode
 iof flag enable dark-mode --yes
 ```
 
-Disabling a flag turns it off on every device, whatever its settings say. Disable first when a flag misbehaves and the person asks to stop it. By default enabling it clears its settings, so it stays off until someone chooses who gets it. If the server has `restore_on_enable`, the settings stay and the devices they turn on get the flag again. Ask before enabling a flag, and say both, unless you know which the server does.
+Disabling a flag turns it off on every device, whatever its settings say. Disable first when a flag misbehaves and the person asks to stop it. By default enabling it clears its settings, so it stays off until someone chooses who gets it. If the server is configured to restore settings on enable, they stay and the devices they turn on get the flag again. Ask before enabling a flag, and say both, unless you know which the server does.
 
 ## Lifecycle
 
