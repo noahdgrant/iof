@@ -227,6 +227,43 @@ api
 printf '// moved\n' >"$work/repo/server/iof-server/src/webhooks.rs"
 check 'no event list to compare' fail 'no EVENT_TYPES to compare design/webhooks.md with'
 
+# configuration <key>...: gives the repository a server configuration of those keys.
+configuration() {
+  mkdir -p "$work/repo/server/iof-server" "$work/repo/design/server/decisions"
+  printf '%s\n' "$@" >"$work/repo/server/iof-server/config-keys.txt"
+  printf '# S\n\n## Configuration\n\n| Key | |\n|---|---|\n| `listen`, `database` | x |\n\n## Next\n\n| `later` | x |\n' \
+    >"$work/repo/design/server.md"
+}
+
+# added <status> <key>: gives the repository a decision of that status that adds the key.
+added() {
+  printf '# D\n\n| Status | %s |\n|---|---|\n\n### Configuration\n\n| `%s` | x |\n' "$1" "$2" \
+    >"$work/repo/design/server/decisions/2026-01-01-d.md"
+}
+
+repo
+configuration database listen
+check 'every configuration key in the design' pass 'documents agree'
+
+repo
+configuration database later listen
+check 'a configuration key outside the table' fail 'has the key later'
+
+repo
+configuration later listen
+added Proposed later
+check 'a key a proposed decision adds' pass 'documents agree'
+
+repo
+configuration later listen
+added Rejected later
+check 'a key only a rejected decision adds' fail 'has the key later'
+
+repo
+configuration listen
+printf '# S\n' >"$work/repo/design/server.md"
+check 'no configuration table' fail 'no table under a Configuration heading'
+
 # guarantees <row>...: gives the repository docs/poor-links.md with a table of those rows,
 # and a test file with the one test `a_test` and a helper.
 guarantees() {

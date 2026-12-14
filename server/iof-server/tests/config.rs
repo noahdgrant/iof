@@ -1,7 +1,7 @@
 //! The configuration file: how the server serves (HTTPS with the operator's certificate,
 //! or plain HTTP only when the file switches it on), its limits, and the `[signer]` table.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use std::num::NonZeroU64;
@@ -260,78 +260,21 @@ fn refuses_an_unknown_key_in_the_signer() {
     assert!(error.contains("unknown field `keyid`"), "{error}");
 }
 
-/// The server design, then each decision about it that is Proposed or Accepted, as its
-/// path and text. A decision not yet written into the design holds the keys it adds.
-fn server_designs() -> Vec<(PathBuf, String)> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../design");
-    let mut paths = vec![dir.join("server.md")];
-    if let Ok(entries) = std::fs::read_dir(dir.join("server/decisions")) {
-        let mut decisions: Vec<PathBuf> = entries.map(|entry| entry.unwrap().path()).collect();
-        decisions.sort();
-        paths.extend(decisions);
-    }
-    let mut designs = Vec::new();
-    for path in paths {
-        let text = std::fs::read_to_string(&path).unwrap();
-        let rejected = text.contains("\n| Status | Rejected |");
-        let superseded = text.contains("\n| Status | Superseded");
-        if !rejected && !superseded {
-            designs.push((path, text));
-        }
-    }
-    designs
-}
-
-/// Whether `line` is the heading of a `Configuration` section, at any level.
-fn is_configuration_heading(line: &str) -> bool {
-    line.starts_with('#') && line.trim_start_matches('#').trim() == "Configuration"
-}
-
-/// The keys the `Configuration` table names: each `code` word in its first column. None
-/// when there is no such section.
-fn design_keys(design: &str) -> Vec<String> {
-    let mut lines = design
-        .lines()
-        .skip_while(|line| !is_configuration_heading(line));
-    if lines.next().is_none() {
-        return Vec::new();
-    }
-    lines
-        .take_while(|line| !line.starts_with('#'))
-        .filter_map(|line| line.strip_prefix('|'))
-        .filter_map(|row| row.split('|').next())
-        .flat_map(|cell| cell.split('`').skip(1).step_by(2).map(str::to_owned))
-        .collect()
-}
-
-/// Every key the server reads is in the configuration table of the server design or of a
-/// decision proposed for it, so an operator who writes the file from them can write a file
-/// the server takes. The keys come from the server's own refusal of an unknown key, which
-/// lists them all.
+/// The docs check holds the server design's configuration table to `config-keys.txt`
+/// (scripts/check-docs.py), so the file lists every key the server reads. The keys come from
+/// the server's own refusal of an unknown key, which lists them all.
 #[test]
-fn every_config_key_is_in_the_design() {
+fn the_config_keys_file_lists_every_key() {
     let refusal = load(&format!("{BASE}insecure_http = true\nnot_a_key = 1\n")).unwrap_err();
     let expected = refusal.split("expected one of ").nth(1).unwrap();
-    let read: Vec<&str> = expected.split('`').skip(1).step_by(2).collect();
-    let designs = server_designs();
-    let designed = design_keys(&designs[0].1);
-    assert!(!designed.is_empty(), "no table in the design");
-    let mut documented = Vec::new();
-    let mut searched = Vec::new();
-    for (path, text) in &designs {
-        documented.extend(design_keys(text));
-        searched.push(path.display().to_string());
-    }
-    let searched = searched.join(", ");
+    let mut read: Vec<&str> = expected.split('`').skip(1).step_by(2).collect();
+    read.sort_unstable();
+    let listed: Vec<&str> = include_str!("../config-keys.txt").lines().collect();
 
-    let missing: Vec<&str> = read
-        .iter()
-        .copied()
-        .filter(|key| !documented.iter().any(|documented| documented == key))
-        .collect();
-
-    assert!(read.contains(&"listen"), "keys read: {read:?}");
-    assert_eq!(missing, Vec::<&str>::new(), "not in {searched}");
+    assert_eq!(
+        listed, read,
+        "list every key, one on each line and sorted, in server/iof-server/config-keys.txt"
+    );
 }
 
 // Sign-in to the web UI: the [oidc] table (IOF-163, IOF-164).
