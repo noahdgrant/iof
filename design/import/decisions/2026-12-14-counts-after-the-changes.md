@@ -52,7 +52,7 @@ Measured with a one-off script against a running `iof-server` built for release,
 
 The 679 ms is one check-in of 2,502, and none of the 3,351 beside the larger count took more than 59 ms. Someone else's preview of a flag took 1.0 s on SQLite and 1.2 s on PostgreSQL alone, and 1.2 s and 1.5 s beside the counts of 50 flags, which it does not wait for.
 
-PostgreSQL first took 6.9 s for one flag and 13.3 s for 50, for two reasons that the counts of the flag list and the preview of a flag shared. It tried every group's conditions on every device before it looked at which groups were asked for, so the groups are now given as an array, which it takes into the view. And it compiled the first queries of each connection, which took longer than running them, so the connection that only reads no longer does. The preview of closing one flag went from 7.1 s to 1.2 s.
+On PostgreSQL this was with a group's members asked for by an array and with `jit` off, as [the decision on versions there](../../server/decisions/2026-12-14-versions-on-postgresql.md) has both. Without them the counts took 6.9 s for one flag and 13.3 s for 50.
 
 ## Alternatives
 

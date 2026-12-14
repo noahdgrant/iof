@@ -34,10 +34,10 @@ use axum::{Json, Router};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{Any, AnyPool, Transaction};
+use sqlx::{Any, AnyConnection, AnyPool, Transaction};
 
 use crate::conditions;
-use crate::database::Bit;
+use crate::database::{self, Bit};
 use crate::decision_hooks::{self, Change};
 use crate::freezes;
 use crate::keys::{self, Caller, Kind};
@@ -1659,11 +1659,11 @@ async fn list_groups(
     .await?;
     // Only those of the page's groups: a search must not read the whole fleet's.
     let on_page = serde_json::to_string(&page.ids).expect("a list of strings is JSON");
-    let members: Vec<(String, String)> = sqlx::query_as(
-        "SELECT group_name, device_id FROM group_members
-         WHERE project = $1 AND group_name IN (SELECT value FROM json_each($2))
+    let members: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT group_name, device_id FROM group_members WHERE project = $1 AND {}
          ORDER BY device_id",
-    )
+        database::of_groups(&connection, "$2")
+    )))
     .bind(&caller.project)
     .bind(&on_page)
     .fetch_all(&mut *connection)
@@ -1856,15 +1856,20 @@ const DEVICES: List = List {
 
 /// The devices the caller reaches that the request's `health`, `firmware`, `hardware`,
 /// `group`, `field` and `keeps` leave.
-fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listing, Error> {
+fn devices_asked(
+    connection: &AnyConnection,
+    caller: &Caller,
+    given: Vec<(String, String)>,
+) -> Result<Listing, Error> {
     let mut list = Listing::new(DEVICES, given);
     let project = list.bind(caller.project.as_str());
     list.only(format!("t.project = {project}"));
     if let Some(own) = &caller.groups {
-        let own = list.bind_all(own);
+        let own = serde_json::to_string(own).expect("names are JSON");
+        let own = list.bind(own.as_str());
         list.only(format!(
-            "t.id IN (SELECT device_id FROM group_members \
-             WHERE project = {project} AND group_name IN {own})"
+            "t.id IN (SELECT device_id FROM group_members WHERE project = {project} AND {})",
+            database::of_groups(connection, &own)
         ));
     }
     if let Some(health) = list.take("health")? {
@@ -1930,8 +1935,9 @@ async fn list_devices(
     given: Parameters,
 ) -> Answer {
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
-    let asked = devices_asked(&caller, parameters(given)?)?;
+    let given = parameters(given)?;
     let mut connection = api.pool.acquire().await?;
+    let asked = devices_asked(&connection, &caller, given)?;
     let page = asked.page(&mut connection).await?;
     let mut devices = Vec::with_capacity(page.ids.len());
     for id in &page.ids {

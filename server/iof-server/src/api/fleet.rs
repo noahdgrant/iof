@@ -10,6 +10,7 @@ use sqlx::any::{AnyArguments, AnyRow};
 use sqlx::{Any, AnyConnection, FromRow};
 
 use super::{Error, lifecycle};
+use crate::database;
 use crate::resolve::{self, Level, Outcome, Setting};
 
 /// How many devices a part of the fleet has.
@@ -190,15 +191,10 @@ impl Part<'_> {
         if groups.is_empty() {
             return Ok(Vec::new());
         }
-        // PostgreSQL joins a list that is a query only once the view has tried the conditions
-        // of every group on every device. An array it takes into the view.
-        let among = match connection.backend_name() {
-            "SQLite" => "IN (SELECT value FROM json_each($2))",
-            _ => "= ANY (ARRAY(SELECT value FROM json_each($2)))",
-        };
         let sql = format!(
             "SELECT group_name, device_id FROM group_members
-             WHERE project = $1 AND group_name {among} AND {}",
+             WHERE project = $1 AND {} AND {}",
+            database::of_groups(connection, "$2"),
             self.holds("device_id")
         );
         Ok(self.asked(&sql, groups).fetch_all(connection).await?)

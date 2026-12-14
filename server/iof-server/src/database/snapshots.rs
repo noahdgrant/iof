@@ -7,6 +7,8 @@ use sqlx::{Any, AnyConnection, AnyPool, Row, Transaction};
 use tokio::runtime::Handle;
 use tokio::sync::oneshot;
 
+use super::postgres;
+
 /// One connection that can only read. The reads take it in turn, so however many are
 /// asked for at once, they keep one thread and one connection busy.
 pub(crate) struct Snapshots(AnyPool);
@@ -21,18 +23,18 @@ impl Snapshots {
             .after_connect(move |connection, _| {
                 Box::pin(async move {
                     // A SQLite transaction reads one moment as it is. One of PostgreSQL
-                    // does from this level up. Its estimates of a group's conditions are so
-                    // high that it compiles the queries, which takes longer than they do.
+                    // does from this level up.
                     let reads_only = if sqlite {
                         "PRAGMA query_only = ON"
                     } else {
                         "SET SESSION CHARACTERISTICS AS TRANSACTION \
-                         ISOLATION LEVEL REPEATABLE READ, READ ONLY; SET jit = off"
+                         ISOLATION LEVEL REPEATABLE READ, READ ONLY"
                     };
-                    sqlx::raw_sql(reads_only)
-                        .execute(connection)
-                        .await
-                        .map(drop)
+                    sqlx::raw_sql(reads_only).execute(&mut *connection).await?;
+                    if !sqlite {
+                        postgres::without_jit(connection).await?;
+                    }
+                    Ok(())
                 })
             })
             .before_acquire(move |connection, _| {
@@ -115,7 +117,7 @@ pub(super) mod tests {
     use std::sync::mpsc;
     use std::time::Duration;
 
-    use super::super::{Location, migrate, open, pool};
+    use super::super::{Location, migrate, of_groups, open, pool};
     use super::*;
 
     /// How long something that has to happen may take before the test fails.
@@ -188,6 +190,42 @@ pub(super) mod tests {
         assert_eq!(read.unwrap(), (before.clone(), before));
         let next = snapshots.read(flags).await.unwrap();
         assert_eq!(next, ["before", "during"]);
+    }
+
+    /// PostgreSQL alone looks at the conditions of groups nobody asked about, or compiles
+    /// the query, unless it is kept from both.
+    #[tokio::test]
+    async fn postgresql_reads_only_the_groups_asked_about_and_compiles_nothing() {
+        if std::env::var_os("IOF_TEST_POSTGRES").is_none() {
+            return;
+        }
+        let (_dir, pool, snapshots) = opened().await;
+        const JIT: &str = "SELECT current_setting('jit')";
+        let served: String = sqlx::query_scalar(JIT).fetch_one(&pool).await.unwrap();
+
+        let (read, plan) = snapshots
+            .read(async |transaction| {
+                let read: String = sqlx::query_scalar(JIT)
+                    .fetch_one(&mut **transaction)
+                    .await?;
+                let explain = format!(
+                    "EXPLAIN SELECT device_id FROM group_members WHERE project = $1 AND {}",
+                    of_groups(transaction, "$2")
+                );
+                let plan: Vec<String> = sqlx::query_scalar(sqlx::AssertSqlSafe(explain))
+                    .bind("default")
+                    .bind(r#"["night"]"#)
+                    .fetch_all(&mut **transaction)
+                    .await?;
+                Ok::<_, sqlx::Error>((read, plan.join("\n")))
+            })
+            .await
+            .unwrap();
+
+        assert_eq!((served.as_str(), read.as_str()), ("off", "off"));
+        let groups = plan.split(" on groups g ").nth(1).expect(&plan);
+        let scan = groups.split("->").next().unwrap();
+        assert!(scan.contains("name = ANY"), "{plan}");
     }
 
     #[tokio::test]
