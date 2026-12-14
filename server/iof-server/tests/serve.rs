@@ -162,7 +162,8 @@ fn exchange(mut stream: impl Read + Write, request: &str) -> String {
     String::from_utf8_lossy(&response).into_owned()
 }
 
-const GET: &str = "GET / HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n";
+/// Asks for what is not served, whether or not the web application is built in.
+const GET: &str = "GET /v1/nothing HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n";
 
 fn post(length: usize) -> String {
     format!(
