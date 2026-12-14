@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 
 import type { Session } from "../api/client.ts";
-import { accessOf, draftOf, gives, reach, whole } from "./describe.ts";
+import { accessOf, draftOf, lacks, reach, whole } from "./describe.ts";
 
 const session = (changes: Partial<Session>) => ({ permissions: [], groups: null, own_flags: false, ...changes }) as unknown as Session;
 const holder = { role: "operator", groups: null, own_flags: false };
@@ -19,10 +19,10 @@ it("says what a person or key reaches", () => {
   expect(reach({ ...holder, role: "viewer", install_admin: true }).role).toBe("Install admin");
 });
 
-it("offers only the roles whose every permission the person holds", () => {
+it("finds what a person lacks to give a role", () => {
   const role = { name: "stopper", built_in: false, permissions: ["flags.kill" as const, "flags.set" as const] };
-  expect(gives(session({ permissions: ["flags.kill", "flags.set"] }), role)).toBe(true);
-  expect(gives(session({ permissions: ["flags.kill"] }), role)).toBe(false);
+  expect(lacks(session({ permissions: ["flags.kill", "flags.set"] }), role)).toEqual([]);
+  expect(lacks(session({ permissions: ["flags.kill"] }), role)).toEqual(["flags.set"]);
 });
 
 it("starts a form with what is there, inside the person's own limits", () => {

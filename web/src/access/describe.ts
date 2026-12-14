@@ -22,8 +22,8 @@ export function reach(holder: Holder & { kind?: Key["kind"] }): { role: string; 
   };
 }
 
-/** Whether the person holds each permission of the role, so that they may give it. */
-export const gives = (session: Session, role: Role) => role.permissions.every((permission) => session.permissions.includes(permission));
+/** The role's permissions that the person does not hold, without which they may not give it. */
+export const lacks = (session: Session, role: Role) => role.permissions.filter((permission) => !session.permissions.includes(permission));
 
 /** A role and its limits as a form holds them. */
 export interface Draft {

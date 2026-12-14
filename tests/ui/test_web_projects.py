@@ -27,6 +27,9 @@ def test_a_project_is_made_and_opened_and_the_installs_changes_listed(app, seede
     expect(changes.first).to_contain_text("Ada Admin created the project meters")
     changes.first.locator("summary").click()
     expect(changes.first).to_contain_text('"name": "meters"')
+    expect(changes.first).to_contain_text("Made by a person")
+    changes.nth(1).locator("summary").click()
+    expect(changes.nth(1)).to_contain_text("Made with a key")
     app.check("projects")
     entry = seeded.api("GET", "/v1/install/change-log")["entries"][-1]
     assert (entry["by"], entry["action"], entry["detail"]) == ("Ada Admin", "create_project", {"name": "meters"})

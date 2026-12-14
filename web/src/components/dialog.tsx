@@ -21,12 +21,18 @@ export function Dialog(props: { title: string; project?: string; onClose: () => 
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const before = document.activeElement;
+    const table = before?.closest<HTMLElement>("[role=region][tabindex]");
     dialog.current?.showModal();
     // React's autoFocus runs before the dialog shows, so the start is chosen here.
     dialog.current?.querySelector<HTMLElement>("[data-start]")?.focus();
     // A dialog taken off the page leaves the focus nowhere, so it goes back to where it was.
+    // The change may have removed that, as it does the row of what it deleted: then to the
+    // table the row was in, or to the page's heading.
     return () => {
-      if (before instanceof HTMLElement && before.isConnected) before.focus();
+      if (before === document.body) return;
+      const places = [before, table, document.querySelector("h1")];
+      const place = places.find((each) => each instanceof HTMLElement && each.isConnected);
+      (place as HTMLElement | undefined)?.focus();
     };
   }, []);
   return (
@@ -57,8 +63,11 @@ const LOST = "No answer came back, so the change may have been made. Check befor
 
 /** Makes a change, keeping the refusal, the API's own words, if there is one. Once it is
  * made, every page is read again and then `onDone` has what it answered. `goTo` comes
- * before the reading (see `ChangeDialog`). */
-export function useMake<Data = unknown>(onDone: (data: Data) => void, goTo?: (data: Data) => Promise<void>) {
+ * before the reading, and `onSecret` in place of waiting for it (see `ChangeDialog`). */
+export function useMake<Data = unknown>(
+  onDone: (data: Data) => void,
+  { goTo, onSecret }: { goTo?: (data: Data) => Promise<void>; onSecret?: (data: Data) => void } = {},
+) {
   const queries = useQueryClient();
   const [failed, setFailed] = useState<string>();
   // From the press until `onDone` has run, so that a second press cannot make it twice.
@@ -80,6 +89,10 @@ export function useMake<Data = unknown>(onDone: (data: Data) => void, goTo?: (da
     }
     const { data, error, response } = answer;
     if (!response.ok) return fail(refusal(response.status, error).message);
+    if (onSecret) {
+      onSecret(data as Data);
+      return void queries.invalidateQueries();
+    }
     await goTo?.(data as Data);
     await queries.invalidateQueries();
     onDone(data as Data);
@@ -112,16 +125,24 @@ export function ChangeDialog<Data = unknown>(props: {
   refused?: string;
   change: Call<Data>;
   /** Hears what the change answered, once every page is read again, and closes the dialog
-   * or shows something else in its place, such as a key that is shown once. `onClose` if
-   * left out. */
+   * or shows something else in its place. `onClose` if left out. */
   onDone?: (data: Data) => void;
+  /** For a change that answers a key or secret nothing shows again: hears it at once, in
+   * place of `onDone`, so that no page read again, or failing to be, can lose it. */
+  onSecret?: (data: Data) => void;
+  /** What saving replaces, as last read. Where it changes while the dialog is open, the
+   * dialog says so: it started from what was there before. */
+  replaces?: unknown;
   /** Goes to another page before any page is read again: away from one whose subject the
    * change removed, or to the one of what it made. */
   goTo?: (data: Data) => Promise<void>;
   children: ReactNode;
 }) {
-  const { title, project, onClose, className, label, danger = false, ready = true, refused, change, onDone = onClose, goTo, children } = props;
-  const making = useMake<Data>(onDone, goTo);
+  const { title, project, onClose, className, label, danger = false, ready = true, refused, change, onDone = onClose, onSecret, replaces, goTo, children } = props;
+  const making = useMake<Data>(onDone, { goTo, onSecret });
+  const [started] = useState(() => JSON.stringify(replaces));
+  // Its own change is read again too, before the dialog closes.
+  const overtaken = !making.busy && JSON.stringify(replaces) !== started;
   return (
     <Dialog title={title} project={project} onClose={onClose} className={className}>
       <form
@@ -132,6 +153,11 @@ export function ChangeDialog<Data = unknown>(props: {
         }}
       >
         {children}
+        {overtaken && (
+          <p role="status" className="mt-2 text-warn">
+            This has changed since you opened it. Saving can undo that change. Cancel to see it first.
+          </p>
+        )}
         <Failure message={making.failed ?? refused} />
         <div className="mt-4 flex justify-end gap-2">
           <Button data-cancel data-start={danger || undefined} onClick={onClose}>

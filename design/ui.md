@@ -163,7 +163,7 @@ A new key or secret is shown in the answer to its creation and nowhere else: it 
 
 ### Keeping pages current
 
-While a tab is visible, the application reads what it shows again every `refresh_seconds`, set in the server's `[ui]` table, 10 when left out and never at 0, and whenever the tab gains focus. A value that changed is updated where it stands, and nothing a person is typing is replaced.
+While a tab is visible, the application reads what it shows again every `refresh_seconds`, set in the server's `[ui]` table, 10 when left out and never at 0, and whenever the tab gains focus. A value that changed is updated where it stands, and nothing a person is typing is replaced. A dialog whose change replaces a set says so when that set has changed since the dialog opened. A read that fails leaves what the page shows.
 
 ### The keyboard
 

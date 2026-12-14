@@ -10,8 +10,9 @@ import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { cn } from "../lib/cn.ts";
 import { may } from "../lib/person.ts";
+import { REFRESH_MS } from "../lib/polling.ts";
 import { useRoles } from "../lib/reads.ts";
-import { accessOf, draftOf, gives, whole, type Draft, type Key, type Person } from "./describe.ts";
+import { accessOf, draftOf, lacks, whole, type Draft, type Holder, type Key, type Person } from "./describe.ts";
 
 type Asked = Context & { session: Session };
 
@@ -68,7 +69,7 @@ function Groups({ picked, session, project, onPick }: { picked: string[]; sessio
 function AccessFields({ draft, held, session, project, onChange }: { draft: Draft; held?: string | null; session: Session; project: string | undefined; onChange: (draft: Draft) => void }) {
   const roles = useRoles(project);
   // The role it has stays in the list, so that the form starts with it.
-  const offered = (roles.data?.roles ?? []).filter((role) => role.name === held || gives(session, role));
+  const offered = (roles.data?.roles ?? []).filter((role) => role.name === held || lacks(session, role).length === 0);
   return (
     <>
       <Labelled label="Role">
@@ -97,10 +98,32 @@ function AccessFields({ draft, held, session, project, onChange }: { draft: Draf
   );
 }
 
+/** The role and limits `holder` has now, which its row may no longer be on the page to say. */
+function useLast(kind: "person" | "key", holder: Holder & { id: number; name: string }, project: string | undefined) {
+  const query = { q: holder.name };
+  const { data } = useQuery({
+    queryKey: ["access", project, kind, holder.id],
+    gcTime: 0,
+    refetchInterval: REFRESH_MS,
+    queryFn: async () => {
+      const held: (Holder & { id: number })[] =
+        kind === "person"
+          ? (await answered(operator(project).GET("/v1/people", { params: { query } }))).people
+          : (await answered(operator(project).GET("/v1/keys", { params: { query: { ...query, revoked: "false" } } }))).keys;
+      return held.find(({ id }) => id === holder.id) ?? null;
+    },
+  });
+  const now = data === undefined ? holder : data;
+  return now && { role: now.role, groups: now.groups, own_flags: now.own_flags };
+}
+
 /** Sets the role and limits of a person or a key, starting with what it has. */
 export function SetAccess({ person, operatorKey, session, project, csrf, onClose }: Asked & { person?: Person; operatorKey?: Key }) {
   const holder = (person ?? operatorKey)!;
   const [draft, setDraft] = useState(() => draftOf(session, holder));
+  const last = useLast(person ? "person" : "key", holder, project);
+  const role = useRoles(project).data?.roles.find(({ name }) => name === draft.role);
+  const beyond = role ? lacks(session, role) : [];
   const at = { params: { path: { id: holder.id } }, headers: { "X-IoF-CSRF": csrf }, body: accessOf(draft) };
   const same = JSON.stringify(accessOf(draft)) === JSON.stringify(accessOf(draftOf(session, holder)));
   return (
@@ -109,7 +132,9 @@ export function SetAccess({ person, operatorKey, session, project, csrf, onClose
       project={project}
       onClose={onClose}
       label="Save"
-      ready={whole(draft) && !same}
+      ready={whole(draft) && !same && beyond.length === 0}
+      refused={beyond.length > 0 ? `You can't give the role ${draft.role}, which has what you do not: ${beyond.join(", ")}.` : undefined}
+      replaces={last}
       change={() => (person ? operator(project).PUT("/v1/people/{id}/access", at) : operator(project).PUT("/v1/keys/{id}/access", at))}
     >
       <AccessFields draft={draft} held={holder.role} session={session} project={project} onChange={setDraft} />
@@ -154,7 +179,7 @@ export function CreateKey({ session, project, csrf, onClose, onMade }: Asked & {
       label="Create"
       ready={name !== "" && (kind !== "operator" || whole(draft))}
       change={() => operator(project).POST("/v1/keys", { headers: { "X-IoF-CSRF": csrf }, body })}
-      onDone={onMade}
+      onSecret={onMade}
     >
       <Labelled label="Name">
         <input data-start required autoComplete="off" className={field} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="nightly-build" />

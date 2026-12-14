@@ -14,7 +14,7 @@ import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { useSession } from "../lib/person.ts";
 import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
-import { didToInstall } from "./history.ts";
+import { didToInstall, MADE } from "./history.ts";
 
 /** The changes shown at first, and at each press for more. */
 const CHANGES = 20;
@@ -111,6 +111,7 @@ function InstallLog() {
                 <summary className="cursor-pointer break-words">
                   <b className="font-semibold">{entry.by}</b> {didToInstall(entry, person)}
                 </summary>
+                <p className="mt-1 text-xs text-ink-muted">{MADE[entry.by_kind]}</p>
                 <pre className="mt-1 font-mono text-xs break-all whitespace-pre-wrap text-ink-muted">{JSON.stringify(entry.detail, null, 2)}</pre>
               </details>
               <Ago at={entry.at} />

@@ -80,6 +80,7 @@ def test_a_team_is_made_filled_linked_and_deleted(app, seeded):
     seeded.api("DELETE", f"/v1/flags/new-ui/owners/team/{team}")
     app.confirm("Delete")
     expect(app.row("radio")).to_have_count(0)
+    expect(app.page.get_by_role("region", name="Table")).to_be_focused()
     assert app.logged("delete_team")[1]["id"] == team
 
 
@@ -102,6 +103,35 @@ def test_a_person_who_may_list_nobody_names_members_by_id(app, seeded):
     app.confirm("Save")
     expect(app.row("firmware")).to_contain_text("Vic Viewer")
     assert app.logged("set_team_members")[0] == "Vic Viewer"
+
+
+def test_another_persons_change_to_a_team_is_shown_and_not_undone(app, seeded):
+    team = seeded.api("POST", "/v1/teams", {"name": "firmware", "provider_group": "fw-devs"})["id"]
+    sign_in(app)
+    dialog = app.dialog()
+    expect(app.row("firmware")).to_contain_text("Nobody yet")
+    seeded.api("PUT", f"/v1/teams/{team}/members", {"members": [{"kind": "key", "id": 1}]})
+    expect(app.row("firmware")).to_contain_text("seed key", timeout=15_000)
+
+    app.change("firmware", "Set members")
+    expect(dialog.get_by_role("checkbox", name="seed")).to_be_checked()
+    dialog.get_by_role("checkbox", name="Ada Admin").check()
+    expect(dialog).not_to_contain_text("changed since")
+    seeded.api("PUT", f"/v1/teams/{team}/members", {"members": []})
+    expect(dialog).to_contain_text("changed since you opened it", timeout=15_000)
+    app.check("changed-meanwhile")
+    dialog.get_by_role("button", name="Cancel").click()
+
+
+def test_a_rename_leaves_the_link_another_person_set(app, seeded):
+    team = seeded.api("POST", "/v1/teams", {"name": "firmware", "provider_group": "old-devs"})["id"]
+    sign_in(app)
+    dialog = app.dialog()
+    app.change("firmware", "Edit")
+    dialog.get_by_label("Name").fill("radio")
+    seeded.api("PUT", f"/v1/teams/{team}", {"name": "firmware", "provider_group": "new-devs"})
+    app.confirm("Save")
+    expect(app.row("radio")).to_contain_text("new-devs")
 
 
 def test_no_teams_and_a_viewer(app, seeded):

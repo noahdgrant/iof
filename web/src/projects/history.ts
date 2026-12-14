@@ -46,3 +46,11 @@ export function didToInstall({ action, detail }: Entry, person: (id: number) => 
       return action.replaceAll("_", " ");
   }
 }
+
+/** What kind of caller made a change, since a key and a person can have the same name. */
+export const MADE: Record<Entry["by_kind"], string> = {
+  key: "Made with a key",
+  person: "Made by a person",
+  plugin: "Made by a plugin",
+  configuration: "Set by the server's configuration file",
+};

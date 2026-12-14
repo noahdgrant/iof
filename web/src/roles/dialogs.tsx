@@ -63,7 +63,8 @@ export function CreateRole({ offered, project, csrf, onClose }: Context & { offe
   );
 }
 
-export function SetRole({ role, offered, project, csrf, onClose }: Context & { role: Role; offered: Permission[] }) {
+/** `last` is the role as last read, and `role` as it was when the dialog opened. */
+export function SetRole({ role, last, offered, project, csrf, onClose }: Context & { role: Role; last: Role | undefined; offered: Permission[] }) {
   const [held, setHeld] = useState(role.permissions);
   const { removed, words } = changed(role.permissions, held);
   // What the role has and the person does not can be taken off it, and not kept.
@@ -76,6 +77,7 @@ export function SetRole({ role, offered, project, csrf, onClose }: Context & { r
       className={WIDE}
       label="Save"
       danger={removed > 0}
+      replaces={last?.permissions}
       ready={words !== "" && beyond.length === 0}
       refused={beyond.length > 0 ? `You can't give what you do not have: ${beyond.join(", ")}.` : undefined}
       change={() =>

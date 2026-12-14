@@ -52,6 +52,7 @@ def test_a_role_is_made_edited_and_deleted(app, seeded):
     seeded.api("DELETE", f"/v1/keys/{key}")
     app.confirm("Delete")
     expect(app.row("stopper")).to_have_count(0)
+    expect(app.page.get_by_role("region", name="Table")).to_be_focused()
     assert app.logged("delete_role") == ("Ada Admin", {"name": "stopper"})
 
 
@@ -92,3 +93,19 @@ def test_a_viewer_and_a_limited_admin_change_no_role(app, seeded):
         expect(app.row("stopper")).to_be_visible()
         expect(app.button("Create")).to_have_count(0)
         expect(app.button("Change stopper")).to_have_count(0)
+
+
+def test_another_persons_change_to_a_role_is_shown(app, seeded):
+    seeded.api("POST", "/v1/roles", {"name": "stopper", "permissions": ["flags.kill"]})
+    sign_in(app)
+    seeded.api("PUT", "/v1/roles/stopper", {"permissions": ["flags.kill", "flags.retry"]})
+    expect(app.row("stopper")).to_contain_text("Retry a flag", timeout=15_000)
+
+    app.change("stopper", "Edit")
+    app.dialog().get_by_label("See the change log").check()
+    expect(app.dialog()).not_to_contain_text("changed since")
+    seeded.api("DELETE", "/v1/roles/stopper")
+    expect(app.dialog()).to_contain_text("changed since you opened it", timeout=15_000)
+    app.dialog().get_by_role("button", name="Cancel").click()
+    # Nothing of the row is left, and the table is.
+    expect(app.page.get_by_role("region", name="Table")).to_be_focused()

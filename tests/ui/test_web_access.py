@@ -112,6 +112,8 @@ def test_a_key_is_made_shown_once_limited_and_revoked(app, staffed):
     app.confirm("Revoke")
     expect(app.row("nightly")).to_have_count(0)
     assert app.logged("revoke_key")[0] == "Ada Admin"
+    # The row is gone, so the keyboard goes on from its table.
+    expect(app.page.get_by_role("region").filter(has=app.page.get_by_role("table", name="Keys"))).to_be_focused()
 
 
 def test_a_key_is_copied_and_lost_on_leaving(app, staffed):
@@ -251,3 +253,57 @@ def test_a_viewer_is_shown_nobodys_access(app, seeded):
     expect(app.page.get_by_role("main")).to_contain_text("You can't see who has access.")
     expect(app.button("Create")).to_have_count(0)
     app.check("viewer")
+
+
+def test_a_new_key_is_shown_though_the_session_cannot_be_read_again(app, staffed):
+    sign_in(app)
+    app.button("Create").click()
+    app.dialog().get_by_label("Name").fill("bridge")
+    app.dialog().get_by_label("Kind").select_option("Connector")
+    app.settle()
+    session = f"{staffed.url}/api/session"
+    app.watch.expect_refusal(session, 500)
+    app.page.route(session, lambda route: route.fulfill(status=500, json={"error": "the database is gone"}))
+    # Reading the keys again never ends, and the new one is shown all the same.
+    held = []
+    app.page.route("**/api/v1/keys?*", lambda route: held.append(route))
+    app.dialog().get_by_role("button", name="Create").click()
+
+    made = app.page.get_by_role("dialog", name="Key bridge")
+    expect(made.get_by_label("Value")).not_to_have_value("")
+    app.page.wait_for_timeout(500)
+    expect(made.get_by_label("Value")).not_to_have_value("")
+    app.heading("Access")
+    app.page.unroute("**/api/v1/keys?*")
+    for route in held:
+        route.continue_()
+    made.get_by_role("button", name="Done").click()
+    expect(app.row("bridge")).to_be_visible()
+
+
+def test_a_role_a_person_may_not_give_is_refused_before_they_save(app, staffed):
+    staffed.api("POST", "/v1/roles", {"name": "clerk", "permissions": ["keys.manage", "devices.read"]})
+    app.sign_in(VIEWER)
+    app.limit(VIEWER, {"role": "clerk", "groups": None, "own_flags": False})
+    app.open("access")
+    app.listed("Access", "Keys")
+    app.change("ci-script", "Set access")
+    dialog = app.dialog()
+    dialog.get_by_label("Flags").select_option("Only flags owned directly or through a team")
+    expect(dialog.get_by_role("alert")).to_contain_text("You can't give the role operator")
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    dialog.get_by_label("Role").select_option("clerk")
+    expect(dialog.get_by_role("alert")).to_have_count(0)
+    app.confirm("Save")
+    expect(app.row("ci-script")).to_contain_text("clerk")
+
+
+def test_access_changed_while_it_is_edited_is_said(app, staffed):
+    sign_in(app)
+    app.change("Vic Viewer", "Set access")
+    dialog = app.dialog()
+    dialog.get_by_label("Role").select_option("operator")
+    expect(dialog).not_to_contain_text("changed since")
+    access = {"role": "viewer", "groups": ["lab"], "own_flags": False}
+    staffed.api("PUT", f"/v1/people/{app.id_of(VIEWER)}/access", access)
+    expect(dialog).to_contain_text("changed since you opened it", timeout=15_000)
