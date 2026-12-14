@@ -6,12 +6,15 @@ import { Ago } from "../components/ago.tsx";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 
+export const readStatus = (name: string, project: string | undefined) =>
+  answered(operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } }));
+
 /** A flag's state across its devices. */
 export function useStatus(name: string, project: string | undefined, options: { enabled?: boolean; refetchInterval?: false } = {}) {
   return useQuery({
     queryKey: ["status", project, name],
     ...options,
-    queryFn: () => answered(operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } })),
+    queryFn: () => readStatus(name, project),
   });
 }
 
@@ -21,7 +24,7 @@ export type DeviceCounts = NonNullable<ReturnType<typeof useStatus>["data"]>;
 export const healthParts = (data: DeviceCounts | undefined) => [
   { devices: data?.confirmed ?? 0, words: "confirmed", label: "Confirmed", colour: "bg-state-confirmed" },
   { devices: data?.on_trial ?? 0, words: "on trial", label: "On trial", colour: "bg-state-trial" },
-  { devices: data?.not_yet_reported ?? 0, words: "waiting for check-in", label: "Waiting for check-in", colour: "bg-state-waiting" },
+  { devices: data?.not_yet_reported ?? 0, words: "not yet reported", label: "Not yet reported", colour: "bg-state-waiting" },
   { devices: data?.reverted.devices ?? 0, words: "reverted", label: "Reverted", colour: "bg-state-reverted" },
 ];
 

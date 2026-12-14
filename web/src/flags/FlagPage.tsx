@@ -17,6 +17,7 @@ import { CloseFlag, ClosedBanner, Reopen } from "./close.tsx";
 import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.tsx";
 import { rolledOut, status, type Flag } from "./describe.ts";
 import { AddTarget, Confirm, Retry, Rollout, SettingChange } from "./dialogs.tsx";
+import { flagQuery } from "./editing.tsx";
 import { Fields, SetFields } from "./fields.tsx";
 import { did } from "./history.ts";
 import { CLOSED, lifecycleOf } from "./lifecycle.ts";
@@ -47,10 +48,13 @@ function permissions(flag: Flag, session: Session): May {
   };
 }
 
-/** The flag's state across its devices: one bar, a count of each and why devices reverted. */
-function HealthCard({ counts, dropped }: { counts: DeviceCounts; dropped: boolean }) {
-  // A dropped flag is on for no device, yet some may not have checked in to turn it off.
-  const headline = dropped ? counts.confirmed + counts.on_trial : counts.on_for;
+/** The flag's state across its devices: what the rules decide now, then what the devices last
+ * reported, as one bar and a count of each, and why devices reverted it. */
+function HealthCard({ counts }: { counts: DeviceCounts }) {
+  const { on_for } = counts;
+  const reported = counts.confirmed + counts.on_trial;
+  // More have it on, or are yet to say, than the rules turn it on for.
+  const lagging = reported + counts.not_yet_reported > on_for;
   const { reset, failure, lost_contact, devices } = counts.reverted;
   const reasons = [
     { words: "Reset", devices: reset },
@@ -61,12 +65,12 @@ function HealthCard({ counts, dropped }: { counts: DeviceCounts; dropped: boolea
   ].filter((reason) => reason.devices > 0);
   return (
     <section aria-label="Device health" className="rounded-lg border border-line bg-surface px-4 py-3.5">
+      <p className="text-ink-muted">
+        The rules turn it on for <b className="font-semibold tabular-nums text-ink">{count(on_for)}</b> {devicesWord(on_for)}.
+      </p>
       <p className="mb-2">
-        <b className="text-lg font-semibold tabular-nums">{count(headline)}</b>{" "}
-        <span className="text-ink-muted">
-          {devicesWord(headline)}{" "}
-          {dropped ? "last reported it on, and turn it off at their next check-in" : "this flag is on for"}
-        </span>
+        <b className="text-lg font-semibold tabular-nums">{count(reported)}</b>{" "}
+        <span className="text-ink-muted">{devicesWord(reported)} last reported it on.</span>
       </p>
       <HealthBar data={counts} big />
       <ul className="mt-2.5 flex flex-wrap gap-x-[22px] gap-y-1">
@@ -78,6 +82,7 @@ function HealthCard({ counts, dropped }: { counts: DeviceCounts; dropped: boolea
           </li>
         ))}
       </ul>
+      {lagging && <p className="mt-2 text-xs text-ink-muted">One the rules now turn off counts as on until it reports again.</p>}
       {reasons.length > 0 && (
         <p className="mt-2 text-xs text-ink-muted">
           Why devices reverted it: {reasons.map((reason) => `${reason.words} ${count(reason.devices)}`).join(" · ")}
@@ -135,10 +140,7 @@ export function FlagPage() {
   const [deleting, setDeleting] = useState(false);
 
   const session = useSession(project);
-  const read = useQuery({
-    queryKey: ["flag", project, name],
-    queryFn: () => answered(operator(project).GET("/v1/flags/{name}", { params: { path: { name } } })),
-  });
+  const read = useQuery(flagQuery(name, project));
   const readsDevices = session.data?.permissions.includes("devices.read") ?? false;
   const counts = useStatus(name, project, { enabled: readsDevices });
 
@@ -206,7 +208,7 @@ export function FlagPage() {
 
       {/* What was last read stays, and so does a change under way, when reading it again fails. */}
       {read.isError && <p role="alert">{read.error.message}</p>}
-      {counts.data && <HealthCard counts={counts.data} dropped={lifecycle === "dropped"} />}
+      {counts.data && <HealthCard counts={counts.data} />}
       {counts.isError && <p role="alert">{counts.error.message}</p>}
 
       <div>
@@ -279,7 +281,7 @@ export function FlagPage() {
       {asked?.kind === "switch" && <Confirm {...context} flag={flag} change={asked.change} />}
       {asked?.kind === "set" && <SettingChange {...context} flag={flag.name} target={asked.target} value={asked.value} />}
       {asked?.kind === "rollout" && <Rollout {...context} flag={flag} group={asked.group} />}
-      {asked?.kind === "retry" && <Retry {...context} flag={flag.name} device={asked.device} />}
+      {asked?.kind === "retry" && <Retry {...context} flag={flag.name} device={asked.device} asks={asked.asks} />}
       {asked?.kind === "add" && (
         <AddTarget
           {...context}
@@ -289,8 +291,8 @@ export function FlagPage() {
           reads={readsDevices}
         />
       )}
-      {asked?.kind === "limits" && <SetLimits {...context} flag={flag} />}
-      {asked?.kind === "fields" && <SetFields {...context} flag={flag} />}
+      {asked?.kind === "limits" && <SetLimits {...context} name={flag.name} />}
+      {asked?.kind === "fields" && <SetFields {...context} name={flag.name} />}
       {asked?.kind === "add-owner" && <AddOwner {...context} flag={flag} session={session.data} />}
       {asked?.kind === "remove-owner" && <RemoveOwner {...context} flag={flag} owner={asked.owner} />}
       {moving === "close" && (

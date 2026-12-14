@@ -8,6 +8,7 @@ import { SectionHeading } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { useFields } from "../lib/reads.ts";
 import type { Flag } from "./describe.ts";
+import { Editing, type Held } from "./editing.tsx";
 
 export function Fields({ flag, onEdit }: { flag: Flag; onEdit: (() => void) | undefined }) {
   const fields = Object.entries(flag.fields ?? {});
@@ -37,25 +38,40 @@ export function Fields({ flag, onEdit }: { flag: Flag; onEdit: (() => void) | un
   );
 }
 
+type Values = Record<string, string>;
+
+const valuesIn = (flag: Flag): Values => flag.fields ?? {};
+
 /** Sets the values of every field the project gives its flags, starting with those set. */
-export function SetFields({ flag, project, csrf, onClose }: Context & { flag: Flag }) {
-  const before = flag.fields ?? {};
-  const [given, setGiven] = useState<Record<string, string>>(before);
+export function SetFields(props: Context & { name: string }) {
+  const title = `Edit the fields of ${props.name}`;
+  return (
+    <Editing {...props} title={title} values={valuesIn}>
+      {(before, held) => <FieldsForm {...props} title={title} before={before} held={held} />}
+    </Editing>
+  );
+}
+
+function FieldsForm(props: Context & { name: string; title: string; before: Values; held: Held<Values> }) {
+  const { name: flag, title, before, held, project, csrf, onClose } = props;
+  const [given, setGiven] = useState<Values>(before);
   const defined = useFields(project);
-  const names = defined.data?.flag;
-  const fields = Object.fromEntries((names ?? []).flatMap((name) => (given[name] ? [[name, given[name]]] : [])));
+  // One the flag has a value of is there too, though it was defined since the list was read.
+  const names = defined.data && [...new Set([...defined.data.flag, ...Object.keys(before)])];
+  const fields = Object.fromEntries(Object.entries(given).filter(([, value]) => value));
   const changes = names?.some((name) => (given[name] ?? "") !== (before[name] ?? "")) ?? false;
   return (
     <ChangeDialog
-      title={`Edit the fields of ${flag.name}`}
+      title={title}
       project={project}
       onClose={onClose}
       label="Save"
       ready={changes}
       refused={defined.error?.message}
+      {...held}
       change={() =>
         operator(project).PUT("/v1/flags/{name}/fields", {
-          params: { path: { name: flag.name } },
+          params: { path: { name: flag } },
           headers: { "X-IoF-CSRF": csrf },
           body: { fields },
         })

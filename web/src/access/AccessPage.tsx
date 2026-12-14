@@ -13,7 +13,6 @@ import { ShownOnce } from "../components/secret.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { may, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
 import { reach, type Holder, type Key, type Person } from "./describe.ts";
 import { CreateKey, RevokeKey, SetAccess, SetInstallAdmin } from "./dialogs.tsx";
@@ -137,7 +136,6 @@ function People({ session, ask }: { session: Session; ask: (asked: Ask) => void 
     queryKey: ["people", "page", search],
     queryFn: () => readPeople(search),
     placeholderData: keepPreviousData,
-    refetchInterval: REFRESH_MS,
   });
   return (
     <>
@@ -172,7 +170,6 @@ function Keys({ ask, children }: { ask: (asked: Ask) => void; children: ReactNod
     queryKey: ["keys", "page", search],
     queryFn: () => readKeys(search),
     placeholderData: keepPreviousData,
-    refetchInterval: REFRESH_MS,
   });
   return (
     <>

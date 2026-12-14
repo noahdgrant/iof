@@ -10,6 +10,7 @@ import { cn } from "../lib/cn.ts";
 import { useSettled } from "../lib/settled.ts";
 import type { Flag } from "./describe.ts";
 import { ReachLine, useReach } from "./dialogs.tsx";
+import { Editing, type Held } from "./editing.tsx";
 import { BLANK, draftOf, limited, limitsOf, sameLimits, type Draft, type Limits } from "./limits.ts";
 import { reaches } from "./reach.ts";
 
@@ -58,20 +59,31 @@ function FirmwareRow(props: { draft: Draft; number: number; onChange: (draft: Dr
   );
 }
 
-export function SetLimits(props: Context & { flag: Flag }) {
-  const { flag, project, csrf, onClose } = props;
-  const [drafts, setDrafts] = useState<Draft[]>(() => (flag.limits.firmware ?? []).map(draftOf));
-  const [hardware, setHardware] = useState((flag.limits.hardware ?? []).join("\n"));
+export function SetLimits(props: Context & { name: string }) {
+  const title = `Edit the limits of ${props.name}`;
+  return (
+    <Editing {...props} title={title} values={limitsIn}>
+      {(before, held) => <LimitsForm {...props} title={title} before={before} held={held} />}
+    </Editing>
+  );
+}
+
+const limitsIn = (flag: Flag) => flag.limits;
+
+function LimitsForm(props: Context & { name: string; title: string; before: Limits; held: Held<Limits> }) {
+  const { name, title, before, held, project, csrf, onClose } = props;
+  const [drafts, setDrafts] = useState<Draft[]>(() => (before.firmware ?? []).map(draftOf));
+  const [hardware, setHardware] = useState((before.hardware ?? []).join("\n"));
   const limits = limitsOf(drafts, hardware);
-  const changes = limits !== undefined && !sameLimits(limits, flag.limits);
+  const changes = limits !== undefined && !sameLimits(limits, before);
   const typed = JSON.stringify(limits);
   const settled = useSettled(typed);
   const asked = changes && typed === settled;
-  const reach = useReach(flag.name, asked ? { change: "limits", ...(JSON.parse(settled) as Limits) } : undefined, props);
+  const reach = useReach(name, asked ? { change: "limits", ...(JSON.parse(settled) as Limits) } : undefined, props);
   const clears = limits !== undefined && !limited(limits);
   return (
     <ChangeDialog
-      title={`Edit the limits of ${flag.name}`}
+      title={title}
       project={project}
       onClose={onClose}
       className="w-[min(540px,94%)]"
@@ -79,9 +91,10 @@ export function SetLimits(props: Context & { flag: Flag }) {
       danger={!clears}
       ready={asked && reach.isSuccess}
       refused={asked ? reach.error?.message : undefined}
+      {...held}
       change={() =>
         operator(project).PUT("/v1/flags/{name}/limits", {
-          params: { path: { name: flag.name } },
+          params: { path: { name } },
           headers: { "X-IoF-CSRF": csrf },
           body: limits!,
         })

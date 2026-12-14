@@ -24,7 +24,7 @@ export type Ask =
   | { kind: "set"; target: Target; value: "on" | "off" | "unset" }
   | { kind: "rollout"; group?: string }
   | { kind: "add"; add: "group" | "device" }
-  | { kind: "retry"; device?: string }
+  | { kind: "retry"; device?: string; asks?: boolean }
   | { kind: "limits" }
   | { kind: "fields" }
   | { kind: "add-owner" }
@@ -184,12 +184,14 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
 }
 
 /** How many of each group's devices have checked in: the total of a list of one of them,
- * since a group read whole holds the ID of every device. */
+ * since a group read whole holds the ID of every device. That is one call a group, so they
+ * are not made again on a timer. */
 function useGroupSizes(groups: string[], project: string | undefined, enabled: boolean) {
   const read = useQueries({
     queries: groups.map((group) => ({
       queryKey: ["devices", project, "of group", group],
       enabled,
+      refetchInterval: false as const,
       queryFn: async () => (await answered(operator(project).GET("/v1/devices", { params: { query: { group, limit: 1 } } }))).total,
     })),
   });
@@ -286,9 +288,21 @@ export function Rules(props: {
       <Step
         number={number()}
         title="Devices that reverted it stay off"
-        muted={reverted === 0 || dropped}
+        muted={(readsDevices && reverted === 0) || dropped}
         aside={
-          reverted === 0 ? (
+          !readsDevices ? (
+            // Whether any device reverted it is not theirs to see, so a retry is always offered.
+            may.retry && (
+              <>
+                <Button className={small} onClick={() => ask({ kind: "retry", asks: true })}>
+                  Retry a device
+                </Button>
+                <Button className={small} onClick={() => ask({ kind: "retry" })}>
+                  Retry all
+                </Button>
+              </>
+            )
+          ) : reverted === 0 ? (
             counts && <Unused />
           ) : (
             <>
@@ -382,6 +396,7 @@ export function Rules(props: {
         )}
         {grouped.map(([group, value]) => {
           const size = sizes.get(group);
+          const partial = value.endsWith("%") && value !== "0%" && value !== "100%";
           const rollout = value.endsWith("%") ? flag.rollouts?.groups[group] : undefined;
           return (
             <Setting
@@ -400,7 +415,9 @@ export function Rules(props: {
               value={value}
               about={
                 rollout
-                  ? `${count(rollout.in)} of ${count(rollout.devices)} devices in`
+                  ? `${count(rollout.in)} of ${count(rollout.devices)} devices in${partial ? ", the rest off" : ""}`
+                  : partial
+                  ? "the rest of the group off"
                   : size === undefined
                     ? undefined
                     : `${count(size)} ${devicesWord(size)} checked in`

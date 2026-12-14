@@ -1,18 +1,19 @@
 /** Closing a flag, reopening it, and what a closed flag's page says (design/lifecycle.md).
  * Closing is never refused for what devices have not proven, so the dialog says it first. */
+import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
 import { operator } from "../api/client.ts";
-import { Dialog, Failure, useMake, type Context } from "../components/dialog.tsx";
+import { Dialog, Failure, PREVIEW, useMake, type Context } from "../components/dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { utc } from "../lib/time.ts";
-import { useStatus, type DeviceCounts } from "./cells.tsx";
-import { useDeclared, Versions } from "./declared.tsx";
+import { readStatus, type DeviceCounts } from "./cells.tsx";
+import { readDeclared, useDeclared, Versions } from "./declared.tsx";
 import { targeting, type Flag } from "./describe.ts";
-import { useReach } from "./dialogs.tsx";
+import { ONCE, readReach } from "./dialogs.tsx";
 import { canReopen, CLOSED, closeBody, olderGets, REOPEN_BODY, type Outcome } from "./lifecycle.ts";
 
 const OUTCOMES = {
@@ -64,24 +65,40 @@ function Fact({ number, words, tone, children }: { number: number; words: string
   );
 }
 
+/** The numbers a dialog weighs against each other, all read when it opens, so that none moves
+ * under the person or is of another time than the rest. `kept` adds what turning it on for
+ * every device reaches, and `declares` who still declares it. */
+function useNumbers(flag: Flag, reads: { kept: boolean; declares: boolean }, context: Context, enabled: boolean) {
+  const { project } = context;
+  return useQuery({
+    ...ONCE,
+    queryKey: [PREVIEW, project, flag.name, "numbers", reads],
+    enabled,
+    queryFn: async () => {
+      const [status, stale, reach] = await Promise.all([
+        readStatus(flag.name, project),
+        reads.declares ? readDeclared(project) : undefined,
+        // Turning it on for all devices reaches every device that has checked in.
+        reads.kept ? readReach(flag.name, { change: "set", value: "on" }, context) : undefined,
+      ]);
+      return { status, declared: stale?.flags.find(({ name }) => name === flag.name), every: reach?.devices ?? 0 };
+    },
+  });
+}
+
 /** What closing with this outcome does, in numbers. A line of no devices is left out. */
 function Effects({ flag, outcome, context, readsDevices }: { flag: Flag; outcome: Outcome; context: Context; readsDevices: boolean }) {
   const kept = outcome === "kept";
-  const status = useStatus(flag.name, context.project, { enabled: readsDevices });
-  const declared = useDeclared(flag.name, context.project, readsDevices);
-  // Turning it on for all devices reaches every device that has checked in.
-  const reach = useReach(flag.name, kept && readsDevices ? { change: "set", value: "on" } : undefined, context);
+  const numbers = useNumbers(flag, { kept, declares: true }, context, readsDevices);
 
   if (!readsDevices) return <p className="text-ink-muted">You can't see devices, so there are no numbers to show.</p>;
-  const failed = status.error ?? declared.error ?? (kept ? reach.error : null);
-  if (failed) return <Failure message={failed.message} />;
-  if (!status.data || declared.data === undefined || (kept && reach.data?.devices === undefined)) {
-    return <p className="text-ink-muted">Counting devices…</p>;
-  }
+  if (numbers.error) return <Failure message={numbers.error.message} />;
+  if (!numbers.data) return <p className="text-ink-muted">Counting devices…</p>;
 
-  const { on_for, on_trial, not_yet_reported, reverted } = status.data;
-  const { declaring, versions } = declared.data;
-  const more = kept ? Math.max(0, reach.data!.devices! - on_for) : 0;
+  const { status, declared, every } = numbers.data;
+  const { on_for, on_trial, not_yet_reported, reverted } = status;
+  const { declaring, versions } = declared ?? { declaring: 0, versions: [] };
+  const more = kept ? Math.max(0, every - on_for) : 0;
   const killed = flag.killed !== null;
   const facts = kept
     ? [more, reverted.devices, on_trial, not_yet_reported, declaring]
@@ -202,16 +219,14 @@ export function CloseFlag(props: Context & { flag: Flag; readsDevices: boolean; 
 /** Reopening a kept flag takes it from every device its settings leave out, which can be
  * most of them, so the number comes first. */
 function TurnsOff({ flag, context, readsDevices }: { flag: Flag; context: Context; readsDevices: boolean }) {
-  const status = useStatus(flag.name, context.project, { enabled: readsDevices });
   // A kept flag is on for all devices, so it turns off on those its settings leave out.
-  const reach = useReach(flag.name, readsDevices ? { change: "set", value: "on" } : undefined, context);
+  const numbers = useNumbers(flag, { kept: true, declares: false }, context, readsDevices);
   const settings = targeting({ ...flag, state: "active", killed: null });
 
   if (!readsDevices) return <p className="mt-2 text-ink-muted">You can't see devices, so there are no numbers to show.</p>;
-  const failed = status.error ?? reach.error;
-  if (failed) return <Failure message={failed.message} />;
-  if (!status.data || reach.data?.devices === undefined) return <p className="mt-2 text-ink-muted">Counting devices…</p>;
-  const off = flag.killed ? 0 : Math.max(0, reach.data.devices - status.data.on_for);
+  if (numbers.error) return <Failure message={numbers.error.message} />;
+  if (!numbers.data) return <p className="mt-2 text-ink-muted">Counting devices…</p>;
+  const off = flag.killed ? 0 : Math.max(0, numbers.data.every - numbers.data.status.on_for);
 
   return (
     <ul className="mt-2">

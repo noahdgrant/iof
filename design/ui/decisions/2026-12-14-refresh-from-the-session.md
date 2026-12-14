@@ -10,7 +10,7 @@
 
 ## Decision
 
-`GET /api/session` answers with `refresh_seconds`, from the server's `[ui]` table. The application reads everything it shows again that often, the session included, so a page does not choose its own time or forget to. Read once are the preview in a confirmation, what a search box suggests, and the calls the flag list makes for each row's devices and last change.
+`GET /api/session` answers with `refresh_seconds`, from the server's `[ui]` table. The application reads everything it shows again that often, the session included, so a page does not choose its own time or forget to. Not on that timer are the numbers in a confirmation, what a search box suggests, the calls the flag list makes for each row's devices and last change, the call a flag's page makes for the size of each group, and the stale report, which reads what every device declares.
 
 ## Context
 

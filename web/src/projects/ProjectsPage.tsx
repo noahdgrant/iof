@@ -12,7 +12,6 @@ import { PageHeader, SectionHeading } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
 import { didToInstall, MADE } from "./history.ts";
 
@@ -45,7 +44,6 @@ function CreateProject({ csrf, onClose }: Pick<Context, "csrf" | "onClose">) {
 function Projects() {
   const { data, error } = useQuery({
     queryKey: ["projects"],
-    refetchInterval: REFRESH_MS,
     queryFn: () => answered(operator(undefined).GET("/v1/projects")),
   });
   if (!data) return error ? <p role="alert">{error.message}</p> : <p>Loading…</p>;
@@ -89,7 +87,6 @@ function InstallLog() {
   const [shown, setShown] = useState(CHANGES);
   const { data, error } = useQuery({
     queryKey: ["install-log"],
-    refetchInterval: REFRESH_MS,
     queryFn: () => answered(operator(undefined).GET("/v1/install/change-log")),
   });
   const entries = [...(data?.entries ?? [])].reverse();

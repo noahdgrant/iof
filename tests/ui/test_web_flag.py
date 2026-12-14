@@ -9,7 +9,7 @@ from playwright.sync_api import expect
 
 from app import App
 from people import ADMIN, VIEWER
-from server import CONFIRMED, ON_TRIAL, REVERTED, Server
+from server import CONFIRMED, OFF, ON_TRIAL, REVERTED, Server
 
 
 class FlagPage(App):
@@ -33,6 +33,11 @@ class FlagPage(App):
             expect(self.dialog()).to_contain_text(text)
         if off:
             expect(self.dialog().get_by_role("button", name="Cancel")).to_be_focused()
+
+    def read_again(self):
+        """The page reads the flag again, as it does when its tab is shown."""
+        with self.page.expect_response(lambda answer: urllib.parse.urlsplit(answer.url).path.startswith("/api/v1/flags/")):
+            self.page.evaluate("document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))")
 
     def made(self, action, detail, says=None):
         """The change is the latest of its `action` in the log, as the person's, and the
@@ -133,11 +138,15 @@ def test_a_flag_is_set_for_all_devices(app, seeded):
     expect(app.dialog().get_by_role("button", name="Set", exact=True)).to_be_disabled()
     app.dialog().get_by_role("button", name="50%", exact=True).click()
     expect(share).to_have_value("50")
-    expect(app.dialog()).to_contain_text(re.compile(r"Takes in [012] of 2 devices at their next check-in\."))
+    expect(app.dialog()).to_contain_text("Takes in 0 of 2 devices at their next check-in.")
+    # The flag's name and a device's decide its place: sensor-1 is under 60%, sensor-2 is not.
+    share.fill("60")
+    app.confirms("Takes in 1 of 2 devices at their next check-in.")
+    expect(app.dialog()).not_to_contain_text("The rest")
     app.check("rollout")
-    app.confirm("Set to 50%")
-    app.made("set_setting", {"scope": "all", "value": "50%"}, says="set it to 50% of all devices")
-    expect(rule).to_contain_text(re.compile(r"\([012] of 2 picked\)"))
+    app.confirm("Set to 60%")
+    app.made("set_setting", {"scope": "all", "value": "60%"}, says="set it to 60% of all devices")
+    expect(rule).to_contain_text("(1 of 2 picked)")
 
     button("Clear").click()
     app.confirms("so the rules below it decide", "Reaches 2 devices", off=True)
@@ -163,12 +172,12 @@ def test_a_flag_is_set_for_a_group(app, seeded):
     group.fill("field")
     expect(dialog).to_contain_text("Reaches 2 devices at their next check-in.")
     dialog.get_by_label("A percentage").check()
-    dialog.get_by_label("Share of the group, in percent").fill("25")
-    expect(dialog).to_contain_text(re.compile(r"Takes in [012] of 2 devices"))
+    dialog.get_by_label("Share of the group, in percent").fill("50")
+    app.confirms("Takes in 1 of 2 devices", "The rest of the group gets it off.")
     app.check("add-group")
     app.confirm("Add group")
-    app.made("set_setting", {"scope": "group", "group": "field", "value": "25%"}, says="set it to 25% of group field")
-    expect(rule).to_contain_text(re.compile(r"[012] of 2 devices in"))
+    app.made("set_setting", {"scope": "group", "group": "field", "value": "50%"}, says="set it to 50% of group field")
+    expect(rule).to_contain_text("1 of 2 devices in, the rest off")
 
     app.button("Add group").click()
     group.fill("field")
@@ -177,7 +186,7 @@ def test_a_flag_is_set_for_a_group(app, seeded):
 
     app.button("Percentage for group field").click()
     dialog.get_by_label("Share of group field, in percent").fill("10")
-    app.confirms("On for 25% of group field now.")
+    app.confirms("On for 50% of group field now.", "Takes in 0 of 2 devices", "The rest of the group gets it off.")
     app.confirm("Set to 10%")
     app.made("set_setting", {"scope": "group", "group": "field", "value": "10%"})
 
@@ -240,9 +249,9 @@ def test_a_flag_is_retried_on_one_device_and_on_all(app, seeded):
     app.button("Retry all").click()
     app.confirms("Each device that reverted it takes the flag on trial again.", "Reaches 3 devices")
     app.dialog().get_by_role("button", name="Retry").click()
-    expect(app.dialog().get_by_role("status")).to_contain_text("Retried on")
+    expect(app.dialog().get_by_role("status")).to_have_text("Retried on 3 devices.")
     app.confirm("Close")
-    app.made("retry", {"flag": "fast-boot"})
+    app.made("retry", {"flag": "fast-boot", "device": None}, says="retried it on 3 devices")
 
 
 def test_a_flags_limits_are_set(app, seeded):
@@ -314,6 +323,80 @@ def test_a_flags_fields_are_set(app, seeded):
     expect(fields).not_to_contain_text("FW-212")
 
 
+def test_limits_start_from_the_flag_as_it_is_and_never_undo_anothers(app, seeded):
+    app.open_flag("new-ui")
+    dialog = app.dialog()
+    hardware, save = dialog.get_by_label("Hardware revisions"), dialog.get_by_role("button", name="Save")
+    # The page has not read this yet.
+    app.server.api("PUT", "/v1/flags/new-ui/limits", {"firmware": [], "hardware": ["rev-b"]})
+
+    app.button("Edit limits").click()
+    expect(hardware).to_have_value("rev-b")
+    hardware.fill("rev-b\nrev-c")
+    expect(save).to_be_enabled()
+
+    app.server.api("PUT", "/v1/flags/new-ui/limits", {"firmware": [{"min": "1.4.0"}], "hardware": ["rev-b"]})
+    app.read_again()
+    expect(dialog.get_by_role("status")).to_contain_text("This has changed since you opened it.")
+    expect(save).to_be_disabled()
+    expect(hardware).to_have_value("rev-b\nrev-c")
+    app.check("limits-changed")
+    dialog.get_by_role("button", name="Reload").click()
+    expect(hardware).to_have_value("rev-b")
+    expect(dialog.get_by_label("Lowest")).to_have_value("1.4.0")
+    hardware.fill("rev-b\nrev-c")
+    app.confirm("Save")
+    app.made("set_limits", {"firmware": [{"min": "1.4.0"}], "hardware": ["rev-b", "rev-c"]})
+
+
+def test_fields_start_from_the_flag_as_it_is_and_never_undo_anothers(app, seeded):
+    app.server.api("POST", "/v1/fields", {"on": "flag", "name": "ticket"})
+    app.open_flag("new-ui")
+    fields, dialog = app.region("Fields"), app.dialog()
+    ticket, save = dialog.get_by_label("ticket"), dialog.get_by_role("button", name="Save")
+    defined = app.server.api("GET", "/v1/fields")
+    app.server.api("POST", "/v1/fields", {"on": "flag", "name": "area"})
+    app.server.api("PUT", "/v1/flags/new-ui/fields", {"fields": {"area": "display"}})
+    # The definitions are older than the flag, and lack the field it has a value of.
+    app.page.route("**/api/v1/fields", lambda route: route.fulfill(json=defined))
+
+    fields.get_by_role("button", name="Edit").click()
+    expect(dialog.get_by_label("area")).to_have_value("display")
+    ticket.fill("FW-1")
+
+    app.server.api("PUT", "/v1/flags/new-ui/fields", {"fields": {"area": "radio"}})
+    app.read_again()
+    expect(dialog.get_by_role("status")).to_contain_text("This has changed since you opened it.")
+    expect(save).to_be_disabled()
+    expect(ticket).to_have_value("FW-1")
+    dialog.get_by_role("button", name="Reload").click()
+    expect(dialog.get_by_label("area")).to_have_value("radio")
+    ticket.fill("FW-1")
+    app.confirm("Save")
+    app.made("set_flag_fields", {"fields": {"area": "radio", "ticket": "FW-1"}})
+
+
+def test_a_change_that_was_made_is_not_then_called_refused(app, seeded):
+    app.open_flag("fast-boot")
+    app.button("Add group").click()
+    app.dialog().get_by_label("Group", exact=True).fill("lab")
+    app.confirms("Reaches 1 device")
+    # The counts come back long after the flag itself.
+    held = []
+    app.page.route("**/api/v1/flags/fast-boot/status", lambda route: held.append(route))
+
+    app.dialog().get_by_role("button", name="Add group").click()
+    expect(app.rule("Device groups")).to_contain_text("lab")
+
+    expect(app.dialog()).to_be_visible()
+    expect(app.dialog().get_by_role("alert")).to_have_count(0)
+    while not held:
+        app.page.wait_for_timeout(20)
+    for route in held:
+        route.continue_()
+    expect(app.dialog()).to_have_count(0)
+
+
 def test_a_flags_owners_are_added_and_removed(app, seeded):
     team = app.server.api("POST", "/v1/teams", {"name": "Displays"})["id"]
     app.server.api("POST", "/v1/teams", {"name": "Radio"})
@@ -361,6 +444,45 @@ def test_a_flags_owners_are_added_and_removed(app, seeded):
     app.confirms("The flag then has no owner.")
     app.confirm("Remove")
     expect(owners).to_contain_text("It has no owner.")
+
+
+def test_people_are_never_offered_as_keys(app, seeded):
+    # Or the first person would be left out as the key of the same ID, which owns it.
+    app.server.api("DELETE", "/v1/flags/new-ui/owners/key/1")
+    app.open_flag("new-ui")
+    held = []
+    app.page.route("**/api/v1/keys?*", lambda route: held.append(route))
+    app.button("Add owner").click()
+    people = app.dialog().get_by_role("radiogroup", name="Person")
+    app.dialog().get_by_label("Person", exact=True).first.check()
+    expect(people).to_contain_text("Ada Admin")
+
+    app.dialog().get_by_label("Key", exact=True).first.check()
+    keys = app.dialog().get_by_role("radiogroup", name="Key")
+    expect(keys).to_be_visible()
+    expect(keys.get_by_role("radio")).to_have_count(0)
+    while not held:
+        app.page.wait_for_timeout(20)
+    for route in held:
+        route.continue_()
+    expect(keys).to_contain_text("ci-script")
+
+
+def test_keys_past_a_page_that_can_own_nothing_are_not_said_to_be_none(app, seeded):
+    for number in range(21):
+        # One revoked is not looked for, and one of a connector owns nothing.
+        kind = {"kind": "connector"} if number else {"kind": "operator", "role": "operator"}
+        made = app.server.api("POST", "/v1/keys", {"name": f"a-{number:02}", **kind})
+        if not number:
+            app.server.api("DELETE", f"/v1/keys/{made['id']}")
+    app.open_flag("new-ui")
+
+    app.button("Add owner").click()
+    app.dialog().get_by_label("Key", exact=True).first.check()
+
+    keys = app.dialog().get_by_role("radiogroup", name="Key")
+    expect(keys).to_contain_text("Search to find more.")
+    expect(keys).not_to_contain_text("No keys")
 
 
 def test_a_flag_is_closed_as_kept_reopened_and_closed_as_dropped(app, seeded):
@@ -536,6 +658,36 @@ def test_a_person_who_cannot_see_devices_is_told_whom_a_change_reaches(app, seed
     app.confirms("Reaches every device in the group at its next check-in.")
 
 
+def test_a_person_who_cannot_see_devices_retries_by_id_and_on_all(app, seeded):
+    app.server.check_in("sensor-3", ["fast-boot"], {"fast-boot": REVERTED})
+    app.server.api("POST", "/v1/roles", {"name": "retrier", "permissions": ["flags.retry"]})
+    app.sign_in(VIEWER)
+    app.limit(VIEWER, {"role": "retrier", "groups": None, "own_flags": False})
+    app.settle()
+    app.open("flags/fast-boot")
+    app.heading("fast-boot")
+    rule, dialog = app.rule("Devices that reverted it stay off"), app.dialog()
+    expect(rule).to_contain_text("You can't see devices")
+    expect(rule).not_to_contain_text("Not in use")
+
+    app.button("Retry a device").click()
+    expect(dialog.get_by_role("button", name="Retry")).to_be_disabled()
+    dialog.get_by_label("Device ID").fill("sensor-3")
+    app.confirms("Reaches the device at its next check-in, if it reverted the flag.")
+    app.check("retry-by-id")
+    dialog.get_by_role("button", name="Retry").click()
+    expect(dialog.get_by_role("status")).to_have_text("Retried on 1 device.")
+    app.confirm("Close")
+    assert app.logged("retry") == ("Vic Viewer", {"flag": "fast-boot", "device": "sensor-3", "retried": 1})
+
+    app.button("Retry all").click()
+    app.confirms("Reaches every device that reverted it at its next check-in.")
+    dialog.get_by_role("button", name="Retry").click()
+    expect(dialog.get_by_role("status")).to_have_text("Retried on 2 devices.")
+    app.confirm("Close")
+    assert app.logged("retry") == ("Vic Viewer", {"flag": "fast-boot", "device": None, "retried": 2})
+
+
 def test_adding_a_group_searches_the_server_and_never_reads_every_group(app, server):
     for number in range(30):
         server.api("POST", "/v1/groups", {"name": f"site-{number:02}"})
@@ -589,7 +741,7 @@ def test_a_devices_report_changes_an_open_page(quick):
     app = quick
     app.open_flag("new-ui")
     health = app.region("Device health")
-    expect(health).to_contain_text("Waiting for check-in1")
+    expect(health).to_contain_text("Not yet reported1")
     # Whatever happens below, the person goes on typing.
     app.button("Add device").click()
     typed = app.dialog().get_by_label("Device ID")
@@ -609,6 +761,56 @@ def test_a_devices_report_changes_an_open_page(quick):
 
     expect(typed).to_have_value("sensor-9")
     expect(typed).to_be_focused()
+
+
+def test_devices_that_still_report_a_disabled_flag_on_are_said(quick):
+    app = quick
+    app.server.check_in("sensor-1", ["new-ui"], {"new-ui": CONFIRMED})
+    app.open_flag("new-ui")
+    health = app.region("Device health")
+    expect(health).to_contain_text("The rules turn it on for 1 device.")
+    expect(health).to_contain_text("1 device last reported it on.")
+    note = "One the rules now turn off counts as on until it reports again."
+    expect(health).not_to_contain_text(note)
+
+    app.server.api("PUT", "/v1/flags/new-ui/kill")
+    expect(health).to_contain_text("The rules turn it on for 0 devices.")
+    expect(health).to_contain_text("1 device last reported it on.")
+    expect(health).to_contain_text(note)
+    app.check("disabled-still-on")
+
+    app.server.check_in("sensor-1", ["new-ui"], {"new-ui": OFF})
+    expect(health).to_contain_text("0 devices last reported it on.")
+    expect(health).not_to_contain_text(note)
+
+
+def test_what_is_slow_to_count_is_read_once(quick):
+    app = quick
+    app.server.api("POST", "/v1/groups", {"name": "lab"})
+    app.server.api("PUT", "/v1/flags/new-ui/settings/groups/lab", {"value": "on"})
+    app.server.api("PUT", "/v1/flags/new-ui/state", {"state": "made_default"})
+    asked = []
+
+    def count(path, query=""):
+        return len([url for url in asked if urllib.parse.urlsplit(url).path == path and query in url])
+
+    app.sign_in(path="flags/new-ui", heading="new-ui")
+    expect(app.region("Closed: kept")).to_contain_text("1 device still declares it")
+    expect(app.rule("Device groups")).to_contain_text("0 devices checked in")
+    app.page.on("request", lambda request: asked.append(request.url))
+    while count("/api/v1/flags/new-ui/status") < 3:
+        app.page.wait_for_timeout(50)
+    assert count("/api/v1/stale-flags") == 0
+    assert count("/api/v1/devices", "group=") == 0
+
+    # Every number of a dialog is of the moment it opened.
+    app.server.api("PUT", "/v1/flags/new-ui/state", {"state": "active"})
+    app.button("Close").click()
+    app.dialog().get_by_label("Drop the behaviour").check()
+    app.confirms("1 device turned off", "1 device still declares it")
+    app.server.check_in("sensor-2", ["new-ui"], {})
+    expect(app.region("Device health")).to_contain_text("The rules turn it on for 2 devices.")
+    app.confirms("1 device turned off", "1 device still declares it")
 
 
 def test_a_page_stays_as_it_is_while_the_server_cannot_be_reached(quick):

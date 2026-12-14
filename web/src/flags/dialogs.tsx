@@ -18,23 +18,26 @@ import { reaches, shareTyped, takesIn } from "./reach.ts";
 
 export type Change = components["schemas"]["FlagChange"];
 
+/** For what a dialog reads when it opens, and not again while the person reads it. */
+export const ONCE = { gcTime: 0, refetchInterval: false, refetchOnWindowFocus: false } as const;
+
+export const readReach = (flag: string, change: Change, { project, csrf }: Context) =>
+  answered(
+    operator(project).POST("/v1/flags/{name}/preview", {
+      params: { path: { name: flag } },
+      headers: { "X-IoF-CSRF": csrf },
+      body: change,
+    }),
+  );
+
 /** What the change reaches, read from the preview when the dialog opens or the change does,
  * and not again while the person reads it. */
-export function useReach(flag: string, change: Change | undefined, { project, csrf }: Context) {
+export function useReach(flag: string, change: Change | undefined, context: Context) {
   return useQuery({
-    queryKey: [PREVIEW, project, flag, change],
+    ...ONCE,
+    queryKey: [PREVIEW, context.project, flag, change],
     enabled: change !== undefined,
-    gcTime: 0,
-    refetchInterval: false,
-    refetchOnWindowFocus: false,
-    queryFn: () =>
-      answered(
-        operator(project).POST("/v1/flags/{name}/preview", {
-          params: { path: { name: flag } },
-          headers: { "X-IoF-CSRF": csrf },
-          body: change!,
-        }),
-      ),
+    queryFn: () => readReach(flag, change!, context),
   });
 }
 
@@ -176,12 +179,17 @@ export function SettingChange(props: Context & { flag: string; target: Target; v
 }
 
 /** Retries the flag on one device, or on every device that reverted it. A retry says how
- * many devices it was made on, since that may be none. */
-export function Retry(props: Context & { flag: string; device?: string }) {
-  const { flag, device, project, csrf, onClose } = props;
-  const reach = useReach(flag, { change: "retry", device }, props);
+ * many devices it was made on, since that may be none. With `asks` the device is typed in, by
+ * a person who may not read which reverted it. */
+export function Retry(props: Context & { flag: string; device?: string; asks?: boolean }) {
+  const { flag, asks = false, project, csrf, onClose } = props;
+  const [typed, setTyped] = useState("");
+  const device = asks ? typed.trim() : props.device;
+  const settled = useSettled(device ?? "");
+  const asked = !asks || (device !== "" && device === settled);
+  const reach = useReach(flag, asked ? { change: "retry", device } : undefined, props);
   const [retried, setRetried] = useState<number>();
-  const title = `Retry ${flag}${device ? ` on ${device}` : ""}`;
+  const title = `Retry ${flag}${asks ? " on a device" : device ? ` on ${device}` : ""}`;
   if (retried !== undefined) {
     return (
       <Dialog title={title} project={project} onClose={onClose}>
@@ -202,8 +210,8 @@ export function Retry(props: Context & { flag: string; device?: string }) {
       project={project}
       onClose={onClose}
       label="Retry"
-      ready={reach.isSuccess}
-      refused={reach.error?.message}
+      ready={asked && reach.isSuccess}
+      refused={asked ? reach.error?.message : undefined}
       change={() =>
         operator(project).POST("/v1/flags/{name}/retries", {
           params: { path: { name: flag } },
@@ -213,8 +221,27 @@ export function Retry(props: Context & { flag: string; device?: string }) {
       }
       onDone={(made) => setRetried(made.retried)}
     >
-      <p>{device ? "The device takes" : "Each device that reverted it takes"} the flag on trial again.</p>
-      <ReachLine>{reach.data && reaches(reach.data)}</ReachLine>
+      <p>{asks || device ? "The device takes" : "Each device that reverted it takes"} the flag on trial again.</p>
+      {asks && (
+        <Labelled label="Device ID" className="mt-3">
+          <input
+            data-start
+            required
+            autoComplete="off"
+            spellCheck={false}
+            className={cn(field, "font-mono")}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+          />
+        </Labelled>
+      )}
+      <ReachLine>
+        {asked &&
+          reach.data &&
+          (device && reach.data.devices === undefined
+            ? "Reaches the device at its next check-in, if it reverted the flag."
+            : reaches(reach.data))}
+      </ReachLine>
     </ChangeDialog>
   );
 }
@@ -269,6 +296,11 @@ const PercentChips = ({ percent, onPick }: { percent: number | undefined; onPick
   </div>
 );
 
+/** What a group's percentage does to those it leaves out: it decides for them too, so they do
+ * not get what all devices get. */
+const Rest = ({ percent }: { percent: number | undefined }) =>
+  percent !== undefined && percent > 0 && percent < 100 ? <p>The rest of the group gets it off.</p> : null;
+
 /** Changes the share of all devices, or of a group, a flag is on for, showing what it
  * reaches first. */
 export function Rollout(props: Context & { flag: Flag; group?: string }) {
@@ -299,6 +331,7 @@ export function Rollout(props: Context & { flag: Flag; group?: string }) {
       <Labelled label={`Share of ${of}, in percent`}>
         <input data-start type="number" min="0" max="100" step="1" className={cn(field, "block w-28")} value={typed} onChange={(e) => setTyped(e.target.value)} />
       </Labelled>
+      {group !== undefined && <Rest percent={percent} />}
       <ReachLine>{percent !== undefined && reach.data && takesIn(reach.data, percent)}</ReachLine>
     </ChangeDialog>
   );
@@ -374,6 +407,7 @@ export function AddTarget(props: Context & { flag: string; kind: "group" | "devi
           />
         )}
       </fieldset>
+      <Rest percent={percent} />
       <ReachLine>{ready && reach.data && (percent === undefined ? reaches(reach.data) : takesIn(reach.data, percent))}</ReachLine>
     </ChangeDialog>
   );

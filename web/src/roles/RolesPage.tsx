@@ -8,7 +8,6 @@ import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { mayUnlimited, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
 import { useRoles } from "../lib/reads.ts";
 import type { Role } from "../access/describe.ts";
@@ -20,7 +19,7 @@ type Ask = { kind: "create" } | { kind: "set" | "delete"; role: Role };
 export function RolesPage() {
   const project = useProject();
   const { data: session } = useSession(project);
-  const { data, error } = useRoles(project, { refetchInterval: REFRESH_MS });
+  const { data, error } = useRoles(project);
   const [asked, setAsked] = useState<Ask>();
   if (!session) return <PageHeader title="Roles" />;
   const manages = mayUnlimited(session, "roles.manage");

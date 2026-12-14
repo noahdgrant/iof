@@ -1,5 +1,5 @@
 /** Who owns a flag, and adding and removing an owner (design/roles.md). */
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { answered, operator, type Session } from "../api/client.ts";
@@ -67,7 +67,8 @@ function useFound(kind: Kind, typed: string, project: string | undefined, reads:
     queryKey: ["owners", project, kind, typed],
     enabled: reads && kind !== "team",
     refetchInterval: false,
-    placeholderData: keepPreviousData,
+    // Never those of another kind, whose IDs would name someone else.
+    placeholderData: (before, query) => (query?.queryKey[1] === project && query?.queryKey[2] === kind ? before : undefined),
     queryFn: async (): Promise<{ found: Found[]; more: boolean }> => {
       const query = { q: typed || undefined, limit: FOUND, sort: "name" as const };
       const named = ({ id, name }: { id: number; name: string }) => ({ id, name, detail: `ID ${id}` });
@@ -75,10 +76,9 @@ function useFound(kind: Kind, typed: string, project: string | undefined, reads:
         const { people, next_cursor } = await answered(operator(project).GET("/v1/people", { params: { query } }));
         return { found: people.map(named), more: next_cursor !== undefined };
       }
-      const { keys, next_cursor } = await answered(operator(project).GET("/v1/keys", { params: { query } }));
-      // A connector's key changes no flag, and a revoked one nothing.
-      const live = keys.filter((key) => key.kind === "operator" && key.revoked_at === null);
-      return { found: live.map(named), more: next_cursor !== undefined };
+      const { keys, next_cursor } = await answered(operator(project).GET("/v1/keys", { params: { query: { ...query, revoked: "false" } } }));
+      // A connector's key changes no flag.
+      return { found: keys.filter((key) => key.kind === "operator").map(named), more: next_cursor !== undefined };
     },
   });
   if (kind !== "team") return { ...others.data, error: others.error };
@@ -160,7 +160,7 @@ export function AddOwner({ flag, session, project, csrf, onClose }: Context & { 
                 <span className="text-xs whitespace-nowrap text-ink-muted">{each.detail}</span>
               </label>
             ))}
-            {offered?.length === 0 && (
+            {offered?.length === 0 && !more && (
               <p className="px-2.5 py-1 text-ink-muted">
                 {NONE[kind]} {typed.trim() ? "match." : "to add."}
               </p>
