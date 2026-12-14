@@ -5,6 +5,7 @@
 ^docs/assets/favicon\.ico$
 ^scripts/(build-web|fetch-node)\.sh$
 ^scripts/fetch-pinned\.py$
+^scripts/python-env\.sh$
 ^server/iof-server/build\.rs$
 ^server/iof-server/openapi\.json$
 ^server/iof-server/src/ui(\.rs$|/)
