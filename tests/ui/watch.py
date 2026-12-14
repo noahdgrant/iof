@@ -16,9 +16,10 @@ class Watch:
             context.on("request", self._request)
         self._refused = {}
         self._out = set()
-        context.on("request", self._out.add)
-        context.on("requestfinished", self._out.discard)
-        context.on("requestfailed", self._out.discard)
+        # Playwright marks each handler it is given, which a set's own methods refuse.
+        context.on("request", lambda request: self._out.add(request))
+        context.on("requestfinished", lambda request: self._out.discard(request))
+        context.on("requestfailed", lambda request: self._out.discard(request))
         context.on("console", self._console)
         context.on("weberror", lambda error: self.problems.append(f"page error: {error.error.message}"))
         context.on("requestfailed", self._failed)
