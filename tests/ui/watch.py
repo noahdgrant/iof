@@ -17,12 +17,17 @@ class Watch:
         self._lost = set()
         self._refused = {}
         self._out = set()
+        # The page last asked for, and each font that leaving for sign-in dropped, with the
+        # trouble noted of it.
+        self._document = ""
+        self._dropped = []
         # Playwright marks each handler it is given, which a set's own methods refuse.
         context.on("request", lambda request: self._out.add(request))
         context.on("requestfinished", lambda request: self._out.discard(request))
         context.on("requestfailed", lambda request: self._out.discard(request))
         context.on("console", self._console)
         context.on("weberror", lambda error: self.problems.append(f"page error: {error.error.message}"))
+        context.on("request", self._asked)
         context.on("requestfailed", self._failed)
         context.on("requestfinished", self._finished)
         context.on("response", self._response)
@@ -65,21 +70,31 @@ class Watch:
             self.problems.append(f"request to another host: {request.url}")
 
     def _failed(self, request):
-        if request.url not in self._lost:
-            self.problems.append(self._failure(request, request.failure))
-
-    def _finished(self, request):
         """The web application sends a person who is not signed in on to sign in as soon as
         the server says so, which can drop a font the page they asked for had begun to load.
-        That is not trouble once the sign-in page has loaded the same font. A font that never
-        loads still is, and so is one dropped by leaving any other way."""
-        if request.resource_type == "font" and urllib.parse.urlsplit(request.frame.url).path == "/sign-in":
-            dropped = self._failure(request, "net::ERR_ABORTED")
-            self.problems = [problem for problem in self.problems if problem != dropped]
+        That is not trouble once the font has loaded after all, by the sign-in page or, as
+        that need not use it, a later one. A font that never loads still is, and so is one
+        dropped by leaving for any other page."""
+        if request.url in self._lost:
+            return
+        problem = f"failed request: {request.method} {request.url}: {request.failure}"
+        self.problems.append(problem)
+        if request.resource_type == "font" and request.failure == "net::ERR_ABORTED":
+            if self._path(self._document) == "/sign-in" != self._path(request.frame.url):
+                self._dropped.append((request.url, problem))
+
+    def _finished(self, request):
+        for dropped in [each for each in self._dropped if each[0] == request.url]:
+            self._dropped.remove(dropped)
+            self.problems.remove(dropped[1])
+
+    def _asked(self, request):
+        if request.resource_type == "document":
+            self._document = request.url
 
     @staticmethod
-    def _failure(request, why):
-        return f"failed request: {request.method} {request.url}: {why}"
+    def _path(url):
+        return urllib.parse.urlsplit(url).path
 
     def _response(self, response):
         if response.status >= 400 and self._refused.get(response.url) != response.status:
