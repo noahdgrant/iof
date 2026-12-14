@@ -47,6 +47,9 @@ pub struct Config {
     pub restore_on_lift: bool,
     /// Sign-in to the web UI. Without it, sign-in is off and only keys work (IOF-165).
     pub oidc: Option<Oidc>,
+    /// How often a visible page of the web application reads what it shows again, from the
+    /// `[ui]` table: `refresh_seconds`, 10 when left out and never 0.
+    pub ui_refresh: Duration,
     /// How webhooks are delivered. Without it, webhooks are off.
     pub webhooks: Option<Webhooks>,
     /// Whether a decision hook may be `http`, from the `[decision_hooks]` table. `false`
@@ -80,6 +83,16 @@ pub struct Webhooks {
     /// Whether an endpoint may be `http`.
     pub allow_http: bool,
 }
+
+/// The `[ui]` table as written.
+#[derive(Deserialize, Default)]
+#[serde(deny_unknown_fields)]
+struct UiTable {
+    refresh_seconds: Option<NonZeroU64>,
+}
+
+/// How often a page reads again when `refresh_seconds` is left out.
+pub const DEFAULT_UI_REFRESH: Duration = Duration::from_secs(10);
 
 /// The `[decision_hooks]` table as written.
 #[derive(Deserialize, Default)]
@@ -222,6 +235,8 @@ struct File {
     #[serde(default)]
     projects: BTreeMap<String, ProjectTable>,
     oidc: Option<Oidc>,
+    #[serde(default)]
+    ui: UiTable,
     webhooks: Option<WebhooksTable>,
     #[serde(default)]
     decision_hooks: DecisionHooksTable,
@@ -340,6 +355,12 @@ impl Config {
                 .collect(),
             restore_on_lift: file.restore_on_lift,
             oidc: file.oidc,
+            ui_refresh: file
+                .ui
+                .refresh_seconds
+                .map_or(DEFAULT_UI_REFRESH, |seconds| {
+                    Duration::from_secs(seconds.get())
+                }),
             webhooks: file.webhooks.map(|table| Webhooks {
                 timeout: Duration::from_secs(table.timeout_seconds.get()),
                 attempts: table.attempts.get(),

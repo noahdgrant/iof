@@ -59,6 +59,9 @@ export const Failure = ({ message }: { message: string | undefined }) =>
 /** A call that changes something, as `operator(project)` answers it. */
 export type Call<Data = unknown> = () => Promise<{ data?: Data; error?: unknown; response: Response }>;
 
+/** Starts the key of what a dialog reads of the change it is about to make. */
+export const PREVIEW = "preview";
+
 const LOST = "No answer came back, so the change may have been made. Check before you try again.";
 
 /** Makes a change, keeping the refusal, the API's own words, if there is one. Once it is
@@ -94,7 +97,8 @@ export function useMake<Data = unknown>(
       return void queries.invalidateQueries();
     }
     await goTo?.(data as Data);
-    await queries.invalidateQueries();
+    // But for the dialog's own preview: a change made once may be refused a second time.
+    await queries.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== PREVIEW });
     onDone(data as Data);
   };
   return { make, busy, failed };

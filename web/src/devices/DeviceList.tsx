@@ -12,13 +12,9 @@ import { FilterBox, ListFilters, ListTable, useList, type Features } from "../co
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
-import { useFields } from "../lib/reads.ts";
+import { useFields, useGroupSearch } from "../lib/reads.ts";
 import { health, healthDetail, type Device } from "./describe.ts";
 import { devicesQuery, devicesSearch, filtered, HEALTH, type DevicesSearch } from "./search.ts";
-
-/** How many groups to suggest for what is typed. */
-const SUGGESTED = 20;
 
 async function readPage(search: DevicesSearch) {
   const read = await answered(operator(search.project).GET("/v1/devices", { params: { query: devicesQuery(search) } }));
@@ -162,19 +158,12 @@ export function DeviceList({ group }: { group?: string }) {
     queryKey: ["devices", search],
     queryFn: () => readPage(search),
     placeholderData: keepPreviousData,
-    refetchInterval: REFRESH_MS,
   });
   const { data: session } = useSession(project);
   // The server refuses the definitions to a person limited to groups.
   const fields = useFields(project, { enabled: session?.groups === null });
   const [typedGroup, setTypedGroup] = useState("");
-  const groups = useQuery({
-    queryKey: ["groups", project, "suggest", typedGroup],
-    enabled: group === undefined,
-    placeholderData: keepPreviousData,
-    queryFn: () =>
-      answered(operator(project).GET("/v1/groups", { params: { query: { q: typedGroup || undefined, limit: SUGGESTED } } })),
-  });
+  const groups = useGroupSearch(project, typedGroup, { enabled: group === undefined });
   const rows = page.data?.rows ?? [];
   // The list is of one group, so what else is asked for is what the URL says.
   const cut = filtered(list.search);

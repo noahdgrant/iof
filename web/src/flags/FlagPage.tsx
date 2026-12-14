@@ -12,15 +12,16 @@ import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { mayEverywhere, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
-import { useGroups } from "../lib/reads.ts";
 import { utc } from "../lib/time.ts";
 import { CloseFlag, ClosedBanner, Reopen } from "./close.tsx";
 import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.tsx";
 import { rolledOut, status, type Flag } from "./describe.ts";
 import { AddTarget, Confirm, Retry, Rollout, SettingChange } from "./dialogs.tsx";
+import { Fields, SetFields } from "./fields.tsx";
 import { did } from "./history.ts";
 import { CLOSED, lifecycleOf } from "./lifecycle.ts";
+import { SetLimits } from "./limits-dialog.tsx";
+import { AddOwner, Owners, RemoveOwner } from "./owners.tsx";
 import { DeleteFlag } from "./remove.tsx";
 import { Rules, type Ask, type May } from "./rules.tsx";
 import { flagsSearch } from "./search.ts";
@@ -37,6 +38,7 @@ function permissions(flag: Flag, session: Session): May {
   const unlimited = session.groups === null;
   return {
     disable: has("flags.kill") && unlimited,
+    limits: has("flags.limits") && unlimited,
     setAll: sets("flags.set-all") && unlimited,
     setGroup: (group) => sets("flags.set") && (session.groups?.includes(group) ?? true),
     addGroup: sets("flags.set"),
@@ -54,6 +56,8 @@ function HealthCard({ counts, dropped }: { counts: DeviceCounts; dropped: boolea
     { words: "Reset", devices: reset },
     { words: "Failed its check", devices: failure },
     { words: "Lost contact", devices: lost_contact },
+    // A report need not say why.
+    { words: "No reason given", devices: devices - reset - failure - lost_contact },
   ].filter((reason) => reason.devices > 0);
   return (
     <section aria-label="Device health" className="rounded-lg border border-line bg-surface px-4 py-3.5">
@@ -74,7 +78,7 @@ function HealthCard({ counts, dropped }: { counts: DeviceCounts; dropped: boolea
           </li>
         ))}
       </ul>
-      {devices > 0 && reasons.length > 0 && (
+      {reasons.length > 0 && (
         <p className="mt-2 text-xs text-ink-muted">
           Why devices reverted it: {reasons.map((reason) => `${reason.words} ${count(reason.devices)}`).join(" · ")}
         </p>
@@ -86,7 +90,6 @@ function HealthCard({ counts, dropped }: { counts: DeviceCounts; dropped: boolea
 function History({ flag, project }: { flag: Flag; project: string | undefined }) {
   const pages = useInfiniteQuery({
     queryKey: ["history", project, flag.name],
-    refetchInterval: REFRESH_MS,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       answered(
@@ -134,12 +137,10 @@ export function FlagPage() {
   const session = useSession(project);
   const read = useQuery({
     queryKey: ["flag", project, name],
-    refetchInterval: REFRESH_MS,
     queryFn: () => answered(operator(project).GET("/v1/flags/{name}", { params: { path: { name } } })),
   });
   const readsDevices = session.data?.permissions.includes("devices.read") ?? false;
-  const counts = useStatus(name, project, { enabled: readsDevices, refetchInterval: REFRESH_MS });
-  const groups = useGroups(project, { enabled: readsDevices });
+  const counts = useStatus(name, project, { enabled: readsDevices });
 
   const crumbs = <Breadcrumb to="/flags" list="Flags" name={name} project={project} />;
   const flag = read.data;
@@ -165,9 +166,8 @@ export function FlagPage() {
   const deletes = closes;
   const word = status(flag);
   const context = { project, csrf: session.data.csrf, onClose: () => setAsked(undefined) };
-  // A person limited to groups may give a setting to those groups only.
-  const limitedTo = session.data.groups;
-  const offered = groups.data?.groups.filter((group) => limitedTo?.includes(group.name) ?? true);
+  // Who owns a flag and what describes it can change once it is closed, however it was.
+  const describes = (permission: string) => mayEverywhere(session.data, permission) && (!session.data.own_flags || flag.owned);
 
   return (
     <>
@@ -204,9 +204,10 @@ export function FlagPage() {
         <ClosedBanner flag={flag} outcome={lifecycle} counts={counts.data} project={project} readsDevices={readsDevices} />
       )}
 
+      {/* What was last read stays, and so does a change under way, when reading it again fails. */}
+      {read.isError && <p role="alert">{read.error.message}</p>}
       {counts.data && <HealthCard counts={counts.data} dropped={lifecycle === "dropped"} />}
       {counts.isError && <p role="alert">{counts.error.message}</p>}
-      {groups.isError && <p role="alert">Its groups could not be read: {groups.error.message}</p>}
 
       <div>
         <SectionHeading>Targeting rules</SectionHeading>
@@ -220,11 +221,20 @@ export function FlagPage() {
         flag={flag}
         project={project}
         counts={counts.data}
-        groups={groups.data?.groups}
         may={may}
         readsDevices={readsDevices}
         ask={setAsked}
       />
+
+      <div className="grid items-start gap-x-4 gap-y-3 lg:grid-cols-2">
+        <Owners
+          flag={flag}
+          changes={describes("flags.owners")}
+          onAdd={() => setAsked({ kind: "add-owner" })}
+          onRemove={(owner) => setAsked({ kind: "remove-owner", owner })}
+        />
+        <Fields flag={flag} onEdit={describes("flags.create") ? () => setAsked({ kind: "fields" }) : undefined} />
+      </div>
 
       {mayEverywhere(session.data, "change-log.read") && (
         <>
@@ -276,9 +286,13 @@ export function FlagPage() {
           flag={flag.name}
           kind={asked.add}
           taken={Object.keys(asked.add === "group" ? flag.settings.groups : flag.settings.devices)}
-          groups={offered}
+          reads={readsDevices}
         />
       )}
+      {asked?.kind === "limits" && <SetLimits {...context} flag={flag} />}
+      {asked?.kind === "fields" && <SetFields {...context} flag={flag} />}
+      {asked?.kind === "add-owner" && <AddOwner {...context} flag={flag} session={session.data} />}
+      {asked?.kind === "remove-owner" && <RemoveOwner {...context} flag={flag} owner={asked.owner} />}
       {moving === "close" && (
         <CloseFlag {...context} flag={flag} readsDevices={readsDevices} mayKeep={setsAll} onClose={() => setMoving(undefined)} />
       )}

@@ -7,11 +7,10 @@ import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 
 /** A flag's state across its devices. */
-export function useStatus(name: string, project: string | undefined, { enabled = true, refetchInterval }: { enabled?: boolean; refetchInterval?: number } = {}) {
+export function useStatus(name: string, project: string | undefined, options: { enabled?: boolean; refetchInterval?: false } = {}) {
   return useQuery({
     queryKey: ["status", project, name],
-    enabled,
-    refetchInterval,
+    ...options,
     queryFn: () => answered(operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } })),
   });
 }
@@ -40,8 +39,9 @@ export function HealthBar({ data, big = false }: { data: DeviceCounts | undefine
 
 /** The devices a flag is on for, as one bar: confirmed, on trial, yet to report, reverted. */
 export function Health({ name, project, dropped, enabled }: { name: string; project: string | undefined; dropped: boolean; enabled: boolean }) {
-  // One call a flag. A list that returns the counts itself replaces this.
-  const { data } = useStatus(name, project, { enabled });
+  // One call a flag, so it is not made again on a timer. A list that returns the counts
+  // itself replaces this.
+  const { data } = useStatus(name, project, { enabled, refetchInterval: false });
   if (!enabled) return <span className="text-xs text-ink-muted">—</span>;
   return (
     <>
@@ -81,6 +81,8 @@ export function Changed({ name, project, enabled }: { name: string; project: str
   const { data } = useQuery({
     queryKey: ["changed", project, name],
     enabled,
+    // One call a flag, as for its counts.
+    refetchInterval: false,
     queryFn: async () => {
       const log = await answered(
         operator(project).GET("/v1/change-log", { params: { query: { flag: name, limit: 1, sort: "-at" } as never } }),

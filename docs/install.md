@@ -120,6 +120,7 @@ sudo chmod 640 /etc/iof/iof.toml
 | `[signer]` | `kind = "file"` with the key's `path` and its `key_id`, as above. Or `kind = "service"` with `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, for a signing service you run; the [server design](../design/server.md) gives the service's two calls. |
 | `restore_on_lift` | Optional. When a kill is lifted, IoF deletes the flag's settings, so it stays off until an operator sets it again. `true` keeps them instead. |
 | `[oidc]` | Optional. Sign-in to the web UI through your OIDC identity provider; without it, sign-in is off and keys still work. Register IoF with the provider as a confidential client whose redirect URL is this server's `/callback`, then set `issuer` (https), `client_id`, `client_secret_file` (a file only its owner can read, holding the client secret), `redirect_url` and `session_seconds`, how long a sign-in lasts. To give people their role from the provider's groups, set `groups_claim` to the ID token claim that lists them and add `[[oidc.map]]` entries with `provider_group`, `role` (a built-in or custom role) and, to limit it, `groups` or `own_flags = true`, and `project` for a [project](#projects) other than `default`; in each project, the first entry that matches wins. Otherwise an admin sets each person's role with `iof person set`. The [web UI design](../design/ui.md) has the details. |
+| `[ui]` | Optional. `refresh_seconds` is how often a page open in a visible tab of the web UI asks the server again, 10 when left out and never 0. Raise it if those reads slow a large fleet's server. |
 
 ## 6. Create the first operator key
 
@@ -274,7 +275,7 @@ Some settings apply to the copy that has them, and some to the whole install:
 
 | Setting | Applies to | When copies differ |
 |---|---|---|
-| `restore_on_lift`, `[webhooks]`, `[[oidc.map]]` | The copy that answers | Nothing checks them: a request gets the behaviour of whichever copy answers it |
+| `restore_on_lift`, `[webhooks]`, `[[oidc.map]]`, `[ui]` | The copy that answers | Nothing checks them: a request gets the behaviour of whichever copy answers it |
 | `require_plugin_signatures`, `[plugin_maximum]` | The whole install. It keeps the values of the first copy to start or, after `move` or `restore`, the values that came with the data, until you apply others | A copy with another value refuses to start, and says both |
 | `[[publishers]]` | The whole install | A publisher in any copy's file is trusted by every copy |
 | `[[plugins]]` | The whole install | A copy installs or changes what its file names as it starts, so the last one to start wins |

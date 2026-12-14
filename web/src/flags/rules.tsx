@@ -1,11 +1,10 @@
 /** The rules that decide what a device gets, as a numbered flow in the order the server
  * resolves them, each holding its own controls (design/ui.md, "A flag's page"). */
-import { useInfiniteQuery } from "@tanstack/react-query";
+import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { answered, operator } from "../api/client.ts";
-import type { components } from "../api/schema";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
@@ -16,34 +15,31 @@ import { Toggle, type DeviceCounts } from "./cells.tsx";
 import type { Flag } from "./describe.ts";
 import { percentOf, type Switch, type Target } from "./dialogs.tsx";
 import { lifecycleOf } from "./lifecycle.ts";
+import { limited, limitWords } from "./limits.ts";
+import type { Owner } from "./owners.tsx";
 
-export type Group = components["schemas"]["GroupDetail"];
-type Limit = components["schemas"]["FirmwareLimit"];
-
-/** What a press in a rule asks for, each confirmed before it is made. */
+/** What a press on the page asks for, each confirmed before it is made. */
 export type Ask =
   | { kind: "switch"; change: Switch }
   | { kind: "set"; target: Target; value: "on" | "off" | "unset" }
   | { kind: "rollout"; group?: string }
   | { kind: "add"; add: "group" | "device" }
-  | { kind: "retry"; device?: string };
+  | { kind: "retry"; device?: string }
+  | { kind: "limits" }
+  | { kind: "fields" }
+  | { kind: "add-owner" }
+  | { kind: "remove-owner"; owner: Owner };
 
 /** The changes this person may make to this flag. The server checks each again. */
 export interface May {
   disable: boolean;
+  limits: boolean;
   setAll: boolean;
   setGroup: (group: string) => boolean;
   addGroup: boolean;
   setDevice: boolean;
   retry: boolean;
 }
-
-const limitWords = (limit: Limit) => {
-  if ("exact" in limit) return limit.exact;
-  const { min, max } = limit as { min?: string; max?: string };
-  if (min && max) return `${min} to ${max}`;
-  return min ? `${min} and later` : `up to ${max}`;
-};
 
 const small = "min-h-7 px-2.5 py-0.5 text-xs";
 
@@ -187,16 +183,28 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
   );
 }
 
+/** How many of each group's devices have checked in: the total of a list of one of them,
+ * since a group read whole holds the ID of every device. */
+function useGroupSizes(groups: string[], project: string | undefined, enabled: boolean) {
+  const read = useQueries({
+    queries: groups.map((group) => ({
+      queryKey: ["devices", project, "of group", group],
+      enabled,
+      queryFn: async () => (await answered(operator(project).GET("/v1/devices", { params: { query: { group, limit: 1 } } }))).total,
+    })),
+  });
+  return new Map(groups.map((group, at) => [group, read[at]?.data]));
+}
+
 export function Rules(props: {
   flag: Flag;
   project: string | undefined;
   counts: DeviceCounts | undefined;
-  groups: Group[] | undefined;
   may: May;
   readsDevices: boolean;
   ask: (ask: Ask) => void;
 }) {
-  const { flag, project, counts, groups, may, readsDevices, ask } = props;
+  const { flag, project, counts, may, readsDevices, ask } = props;
   const lifecycle = lifecycleOf(flag.state);
   const closed = lifecycle !== "active";
   const dropped = lifecycle === "dropped";
@@ -204,16 +212,22 @@ export function Rules(props: {
   let last = 0;
   const number = () => ++last;
   const { firmware = [], hardware = [] } = flag.limits;
-  const limited = firmware.length > 0 || hardware.length > 0;
+  const limits = limited(flag.limits);
   const reverted = counts?.reverted.devices ?? 0;
   const devices = Object.entries(flag.settings.devices);
   const grouped = Object.entries(flag.settings.groups);
+  const sizes = useGroupSizes(Object.keys(flag.settings.groups), project, readsDevices);
   const all = flag.settings.all_devices;
   const share = percentOf(all);
 
   return (
     <ol>
-      {dropped && <Step number={number()} title="Closed as dropped" aside={<Badge kind="crit">Off for every device</Badge>} />}
+      <Step
+        number={number()}
+        title="Closed as dropped"
+        muted={!dropped}
+        aside={dropped ? <Badge kind="crit">Off for every device</Badge> : <Unused />}
+      />
 
       <Step
         number={number()}
@@ -235,11 +249,20 @@ export function Rules(props: {
       <Step
         number={number()}
         title="Unsupported devices"
-        muted={!limited || dropped}
-        aside={(!limited || dropped) && <Unused />}
+        muted={!limits || dropped}
+        aside={
+          <>
+            {(!limits || dropped) && <Unused />}
+            {may.limits && (
+              <Button className={small} onClick={() => ask({ kind: "limits" })}>
+                Edit limits
+              </Button>
+            )}
+          </>
+        }
       >
-        {!limited && !dropped && <Note>No limits are set, so the flag works on every firmware version and hardware revision.</Note>}
-        {limited && (
+        {!limits && !dropped && <Note>No limits are set, so the flag works on every firmware version and hardware revision.</Note>}
+        {limits && (
           <>
             <dl className="mt-1 grid grid-cols-[auto_1fr] gap-x-4 text-xs">
               {hardware.length > 0 && (
@@ -287,6 +310,13 @@ export function Rules(props: {
           reverted > 0 && <Reverted flag={flag} project={project} may={may.retry} ask={ask} />
         )}
       </Step>
+
+      <Step
+        number={number()}
+        title="Closed as kept"
+        muted={lifecycle !== "kept" || Boolean(killed)}
+        aside={lifecycle === "kept" && !killed ? <Badge kind="good">On for every other device</Badge> : <Unused />}
+      />
 
       <Step
         number={number()}
@@ -345,21 +375,25 @@ export function Rules(props: {
           </>
         }
       >
-        {!closed && grouped.length > 1 && <Note>A device in several groups is off if any of them says off.</Note>}
+        {!closed && grouped.length > 1 && (
+          <div className="mb-2">
+            <Note>A device in several groups is off if any of them says off.</Note>
+          </div>
+        )}
         {grouped.map(([group, value]) => {
-          const size = groups?.find((each) => each.name === group)?.devices.length;
+          const size = sizes.get(group);
           const rollout = value.endsWith("%") ? flag.rollouts?.groups[group] : undefined;
           return (
             <Setting
               key={group}
-              // A person limited to groups reads their own only.
+              // The server answers with the groups they reach, so each has a page for them.
               name={
-                size === undefined ? (
-                  group
-                ) : (
+                readsDevices ? (
                   <Link to="/groups/$name" params={{ name: group }} search={{ project }} className="no-underline hover:underline">
                     {group}
                   </Link>
+                ) : (
+                  group
                 )
               }
               words={`group ${group}`}
@@ -369,7 +403,7 @@ export function Rules(props: {
                   ? `${count(rollout.in)} of ${count(rollout.devices)} devices in`
                   : size === undefined
                     ? undefined
-                    : `${count(size)} ${devicesWord(size)}`
+                    : `${count(size)} ${devicesWord(size)} checked in`
               }
               may={may.setGroup(group)}
               unused={closed}
@@ -423,16 +457,9 @@ export function Rules(props: {
         {all === null && <Note>No setting for all devices.</Note>}
       </Step>
 
-      {lifecycle === "active" && (
-        <Step number={number()} title="Otherwise off" aside={<Badge>Off</Badge>}>
-          <Note>A device that no rule above matches runs with the flag off.</Note>
-        </Step>
-      )}
-      {lifecycle === "kept" && (
-        <Step number={number()} title="Closed as kept: on" muted={Boolean(killed)} aside={killed ? <Unused /> : <Badge kind="good">On</Badge>}>
-          <Note>Every other device that declares the flag gets it on.</Note>
-        </Step>
-      )}
+      <Step number={number()} title="Otherwise off" muted={closed} aside={closed ? <Unused /> : <Badge>Off</Badge>}>
+        {!closed && <Note>A device that no rule above matches runs with the flag off.</Note>}
+      </Step>
     </ol>
   );
 }

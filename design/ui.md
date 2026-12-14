@@ -84,7 +84,7 @@ The image builds the application in a stage of its own, from a Node.js image pin
 
 The operator API's routes are served again under `/api`, so `/api/v1/flags` is `GET /v1/flags`, called in the server's process as the person signed in (`api::router_as`). Each route checks the person's role and groups exactly as it checks a key's, so a refusal in the UI is the API's refusal. `?project=` names the project, `default` when left out. `/v1` itself takes only keys.
 
-`GET /api/session` answers with the person's name, their projects, their role, permissions and limits in the project, whether they are an install admin, whether rollout schedules are on, and the token the next paragraph describes. It is a route of the UI and not of the operator API.
+`GET /api/session` answers with the person's name, their projects, their role, permissions and limits in the project, whether they are an install admin, whether rollout schedules are on, how often its pages [read again](#keeping-pages-current), and the token the next paragraph describes. It is a route of the UI and not of the operator API.
 
 The session cookie is sent by the browser. Every request made with it that changes something also carries a token derived from the session token (SHA-256) in the header `X-IoF-CSRF`, and is refused without it. Another site can read no answer of `/api` and set no such header, since the server allows no cross-origin request.
 
@@ -163,7 +163,7 @@ A new key or secret is shown in the answer to its creation and nowhere else: it 
 
 ### Keeping pages current
 
-While a tab is visible, the application reads what it shows again every `refresh_seconds`, set in the server's `[ui]` table, 10 when left out and never at 0, and whenever the tab gains focus. A value that changed is updated where it stands, and nothing a person is typing is replaced. A dialog whose change replaces a set says so when that set has changed since the dialog opened. A read that fails leaves what the page shows.
+While a tab is visible, the application reads what it shows again every `refresh_seconds`, set in the server's `[ui]` table, 10 when left out and never at 0, and whenever the tab gains focus. `/api/session` says how often ([decision](ui/decisions/2026-12-14-refresh-from-the-session.md)). A value that changed is updated where it stands, and nothing a person is typing is replaced. A dialog whose change replaces a set says so when that set has changed since the dialog opened. A read that fails leaves what the page shows.
 
 ### The keyboard
 

@@ -11,7 +11,6 @@ import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { count } from "../lib/count.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
 import { decided, health, pending, refusalWords, reported, type Device, type DeviceFlag } from "./describe.ts";
 import { RemoveDevice, RequestReport, SetDeviceFields } from "./dialogs.tsx";
@@ -187,7 +186,6 @@ export function DevicePage() {
   const { data: device, error } = useQuery({
     queryKey: ["device", project, id],
     enabled: reads,
-    refetchInterval: REFRESH_MS,
     queryFn: () => answered(operator(project).GET("/v1/devices/{id}", { params: { path: { id } } })),
   });
 

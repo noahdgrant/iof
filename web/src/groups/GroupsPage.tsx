@@ -12,7 +12,6 @@ import { PageHeader } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { count } from "../lib/count.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
 import { conditionsOf, conditionWords, type Group } from "./conditions.ts";
 import { CreateGroup, SetConditions, SetDevices } from "./dialogs.tsx";
@@ -81,7 +80,6 @@ function GroupList() {
     queryKey: ["groups", "page", search],
     queryFn: () => readPage(search),
     placeholderData: keepPreviousData,
-    refetchInterval: REFRESH_MS,
   });
   return (
     <>

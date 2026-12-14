@@ -28,7 +28,7 @@ const TAGS = { Disabled: "crit", "Rolling out": "warn" } as const;
 /** What sets a flag apart in the list: closed, disabled, part way out or all the way. */
 function Tags({ flag, project, readsDevices }: { flag: Flag; project: string | undefined; readsDevices: boolean }) {
   // The counts the health column reads, so this asks the server for nothing more.
-  const { data } = useStatus(flag.name, project, { enabled: readsDevices });
+  const { data } = useStatus(flag.name, project, { enabled: readsDevices, refetchInterval: false });
   const lifecycle = lifecycleOf(flag.state);
   const word = status(flag);
   const tag = word === "Disabled" || word === "Rolling out" ? word : undefined;

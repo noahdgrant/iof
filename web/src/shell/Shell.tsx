@@ -38,7 +38,7 @@ export function Shell() {
     return (
       <main className="p-4">
         <PageHeading title="Not loaded" />
-        <p role="alert">{session.error.message}</p>
+        <p role="alert">{session.error?.message}</p>
       </main>
     );
   }
