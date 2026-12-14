@@ -120,7 +120,7 @@ The sign-in page is the application's; `/ui/sign-in/start`, `/ui/callback` and `
 | Page | Shows | Changes it makes |
 |---|---|---|
 | `/ui/flags` | A dense list, one line a flag: name, lifecycle state, whether it is killed, who it is on for, the state of its devices as one bar, owners and last change. Searched and filtered | Create a flag |
-| `/ui/flags/{name}` | The flag's [state across its devices](#a-flags-page), the rules that decide it, its limits, lifecycle state, fields, owners and changes | Set it for all devices, a group or a device, or to a [percentage](percentage.md); kill it and lift the kill; retry it on one device or on every device that reverted it; set its limits and fields; add and remove owners; move it between [lifecycle states](lifecycle.md), retire and delete it |
+| `/ui/flags/{name}` | The flag's [state across its devices](#a-flags-page), the rules that decide it, its limits, lifecycle state, fields, owners and changes | Set it for all devices, a group or a device, or to a [percentage](percentage.md); kill it and lift the kill; retry it on one device or on every device that reverted it; set its limits and fields; add and remove owners; [close and reopen](lifecycle.md) it, and delete one made by mistake |
 | `/ui/stale` | Each flag measured against what the person types in as [stale](lifecycle.md#stale-report) | |
 | `/ui/groups` | Each group, its device count, and its devices or its match | Make a group; set its devices or its match |
 | `/ui/devices` | Devices, searched and filtered: health, firmware, hardware, last check-in | Remove a device by its ID |
@@ -144,7 +144,7 @@ A page offers only the actions the person's permissions and limits allow, and th
 
 The page starts with the flag's state across its devices: one bar and a count each for confirmed, on trial, not yet reporting and reverted, and why devices reverted it.
 
-Below are the rules that decide what a device gets, in the order the [server design](server.md#resolving-a-devices-flags) resolves them: retired, killed, outside the limits, reverted, the device's own setting, its groups (off wins), all devices, and otherwise off. Each rule holds its own controls, so a person changes a rule where they read it. A rule that does nothing for this flag is shown as not in use.
+Below are the rules that decide what a device gets, in the order the [server design](server.md#resolving-a-devices-flags) resolves them: closed as dropped, killed, outside the limits, reverted, closed as kept, the device's own setting, its groups (off wins), all devices, and otherwise off. Each rule holds its own controls, so a person changes a rule where they read it. A rule that does nothing for this flag is shown as not in use.
 
 ### Changes and confirmation
 

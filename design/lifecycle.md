@@ -1,45 +1,107 @@
-# Flag lifecycle: states, retirement and stale flags
+# Flag lifecycle: rollout, closing and stale flags
 
 | | |
 |---|---|
 | Author | Noah Grant |
 | Team | IoF |
-| Reviewers | Noah Grant: every decision, above all what retiring does and what the stale report measures |
+| Reviewers | Noah Grant: every decision, above all what closing does to devices and what the stale report measures |
 | Kind | Proposal |
 | Google Doc | None yet |
-| Requirements | [IoF requirements](../requirements/iof.md): IOF-263 to IOF-268, and IOF-295 for these |
+| Requirements | [IoF requirements](../requirements/iof.md): IOF-94, IOF-263 to IOF-268, and IOF-295 for these |
 | Code | [`api/lifecycle.rs`](../server/iof-server/src/api/lifecycle.rs), [`0016_flag_lifecycle.sql`](../server/iof-server/migrations/0016_flag_lifecycle.sql), [`check.rs`](../server/iof-cli/src/check.rs) |
 | Related | [Server design](server.md); [roles design](roles.md); [webhooks design](webhooks.md); [rollout schedules design](rollout-schedules.md); [web UI design](ui.md) |
 
-Its decisions are in [the flag lifecycle record](lifecycle/decisions/2026-12-10-flag-lifecycle.md).
+Its decisions are in the [lifecycle records](lifecycle/decisions/2026-12-13-close-flags-with-an-outcome.md).
 
 ## Summary
 
-A flag has a state: `active`, `made_default`, `deprecated` or `retired`. The first three only label it. A retired flag is off everywhere for good and keeps its name for ever. A report measures every flag against what the caller counts as stale, and `iof flag check` fails a firmware's CI when it still declares a flag that is retired or unknown.
+A flag is `active` while its behaviour is being proven. An operator then closes it: `kept`, the behaviour stays in the firmware, or `dropped`, it comes out. Either way the flag's check is removed from the firmware, and until every device has the new firmware the server keeps giving the closed flag's answer: on for kept, off for dropped. A closed flag can be reopened. A report measures every flag against what the caller counts as stale, and `iof flag check` tells a firmware's CI what it still declares.
 
 ## Problem
 
-A flag lives until someone deletes it, and its name can then be used for something else, which old firmware would obey. Nothing shows which flags have done their job and should leave the firmware.
+A flag lives until someone deletes it, and its name can then be used for something else, which old firmware would obey. Nothing shows which flags have done their job and should leave the firmware. Removing a flag from a firmware's source does not remove it from devices in the field, which keep asking until they update, if they ever do.
 
 ## Design
 
+### The lifecycle
+
+```mermaid
+stateDiagram-v2
+    direction LR
+    state "Closed: kept" as Kept
+    state "Closed: dropped" as Dropped
+    [*] --> Active: create
+    Active --> Kept: close as kept
+    Active --> Dropped: close as dropped
+    Kept --> Active: reopen
+    Dropped --> Active: reopen
+    Active --> [*]: delete
+    Kept --> [*]: delete
+    Dropped --> [*]: delete
+```
+
+| State | What a device that declares the flag gets | What the firmware does next |
+|---|---|---|
+| `active` | What the flag's settings, kill and freeze say | Keeps the flag's check while the behaviour is proven |
+| `kept` | On, unless the flag is killed, the device reverted it or is outside its limits | Removes the check and keeps the behaviour |
+| `dropped` | Off | Removes the check and the behaviour |
+
+Rolling out, a finished rollout, a freeze and a kill are not states of this lifecycle. They say what devices get now, and apply to an active flag; a kill applies to one closed as kept too.
+
+### From a new behaviour to clean firmware
+
+```mermaid
+flowchart TD
+    create["Create the flag and ship firmware that declares it"] --> roll["Roll it out: groups, then a rising percentage"]
+    roll --> watch{"Does it work?"}
+    watch -- "a problem" --> stop["Lower the percentage, freeze or kill"]
+    stop --> fixed{"Fixed?"}
+    fixed -- yes --> roll
+    fixed -- no --> dropped["Close as dropped"]
+    watch -- "yes, on as far as wanted" --> kept["Close as kept"]
+    kept --> remove["Ship firmware without the check"]
+    dropped --> remove
+    remove --> wait["Devices update. Until then the server gives the closed flag's answer"]
+    wait --> gone["No device declares it: the flag stays, closed"]
+```
+
 ### States
 
-The `flags` table gains `state` and `state_since`. `PUT /v1/flags/{name}/state` with `{"state": …}` moves a flag. It needs `flags.delete`, not limited to groups, and ownership for a caller limited to its own flags. A move to the state the flag is in does nothing. Each move is logged as `set_state` with `flag`, `state` and `from`, and told to webhooks and plugins as `flag.state_set`. No decision hook is asked: no move can turn a flag on.
+The `flags` table holds `state` and `state_since`. `PUT /v1/flags/{name}/state` with `{"state": "active" | "kept" | "dropped"}` moves a flag. It needs `flags.close`, and `flags.set-all` as well to close as kept or to reopen, neither limited to groups, and ownership for a caller limited to its own flags. A move to the state the flag is in does nothing. Kept and dropped are not moved between directly: the flag is reopened first. Each move is logged as `set_state` with `flag`, `state`, `from` and the number of devices declaring the flag, and told to webhooks and plugins as `flag.state_set`.
 
-### Retiring
+Closing as kept and reopening a dropped flag can turn a flag on, so they are sent to [decision hooks](decision-hooks.md). Closing as dropped and reopening a kept flag only move devices toward off, so they are not (IOF-224).
 
-Retiring is refused with 409 while any device's last full report declares the flag, with the number of devices and every firmware version they run, each with its count. With `"force": true` it goes ahead, and the log entry holds `forced` and `devices`.
+### A closed flag
 
-A retired flag:
+- Its settings stay, unused, so reopening returns the flag to them.
+- It refuses with 409 a change of setting and a freeze, and closing ends a freeze. One closed as dropped also refuses a kill and a retry.
+- Its limits, owners and custom fields can still change. A change of limits goes to decision hooks as it does for an active flag.
+- One closed as kept can be killed, have the kill lifted and be retried. Lifting a kill deletes the flag's settings unless the server restores them, and the flag is then on again, since it is closed.
+- One closed as dropped is left out of every flag set, so a device turns it off at its next check-in.
+- Its name and its identifier in a flag set are not given to another flag.
 
-- is left out of every flag set, as a deleted flag is, so a device turns it off at its next check-in; the device view resolves it as `retired`;
-- refuses with 409 a change of state, setting, limits or kill, a retry and its removal;
-- keeps its row, so its name and identifier can't be taken again in its project, and creating a flag of that name says it is retired.
+The rollout schedules plugin stops a closed flag's schedule when it hears `flag.state_set`. A plugin granted before that event existed stops it the next time it looks at the flag; a paused schedule never looks again by itself, and refuses to resume.
 
-Its settings stay as a record. Its owners and custom fields can still change, since neither turns anything on.
+### Warnings before a move
 
-The rollout schedules plugin stops a retired flag's schedule when it hears `flag.state_set`. A plugin granted before that event existed stops it the next time it looks at the flag; a paused schedule never looks again by itself, and refuses to resume.
+Closing is never refused for what devices have not proven. What a move does is read first, from `POST /v1/flags/{name}/preview` with `{"change": "close", "outcome": "kept" | "dropped"}` or `{"change": "reopen"}`, which changes nothing and answers:
+
+| Count | Why it matters |
+|---|---|
+| Devices it turns on, and off | Closing a partly rolled out flag as kept turns it on for every other device that declares it |
+| Devices that reverted it | With a flag closed as kept they keep it off only while their firmware has the check |
+| Devices on trial, and on and not yet reporting | The behaviour is not proven on them |
+| Devices declaring it, by firmware version | They still ask for it |
+
+The web UI shows these in the confirmation, and for a closing as kept says that firmware without the flag runs the behaviour with no automatic revert. A device on older firmware that gets the flag only because it was closed puts it on trial as usual, and can revert it.
+
+### Deleting, for mistakes only
+
+Closing is how a flag is finished with. Deleting is for one made by mistake, and everything about it says so: the web UI keeps it at the foot of the flag's page, away from closing, says to close the flag instead, and asks for the flag's name to be typed; `iof flag delete` says the same and needs `--yes`.
+
+`DELETE /v1/flags/{name}` needs `flags.delete`, a permission apart from `flags.close`, so a role can finish flags and not delete them. It removes the flag and turns it off on each device at its next check-in (IOF-94). While any device's last full report declares the flag it is refused with 409, with the number of devices and every firmware version they run, each with its count; with `force=true` it goes ahead, and the log entry holds `forced` and `devices`.
+
+The `flags` table records whether any device has ever declared the flag. The name and identifier of one that was declared stay taken for ever, so a device that comes back with old firmware never gets another flag's answer, and creating the name again is refused, saying why. Only a flag no device has declared frees its name.
 
 ### Stale report
 
@@ -49,14 +111,24 @@ The caller says what is stale in the query, and nothing is stored, so there is n
 
 | Parameter | A flag meets it when |
 |---|---|
-| `active_days`, `made_default_days`, `deprecated_days`, `retired_days` | It has been in that state at least this long |
+| `active_days`, `kept_days`, `dropped_days` | It has been in that state at least this long |
 | `on_at_least`, `on_at_most` | The percentage of the devices declaring it that have it on is at least, or at most, this |
 | `not_declared_from` | No device on this semantic version or later declares it. A declaring device whose version is not a semantic version counts as later |
 
-Each flag lists the criteria it meets in `stale`; meeting any one makes it stale. A retired flag is judged by its age alone. The share criteria skip a flag that no device declares.
+Each flag lists the criteria it meets in `stale`; meeting any one makes it stale. A closed flag is judged by its age and by `not_declared_from`, which shows that no firmware in the fleet needs its check any more. The share criteria skip a flag that no device declares.
 
 ### `iof`, the web UI and MCP
 
-`iof flag mark` moves between the first three states. `iof flag retire` needs `--yes`, and `--force` for a declared flag. `iof flag stale` takes the parameters as flags. `iof flag check <folder>` reads a folder of flag files as the firmware build does and exits 1 for a declared flag that is retired or unknown, 2 for a folder the build would not read.
+`iof flag close <name> --kept` or `--dropped` and `iof flag reopen <name>` print the warnings and need `--yes`. `iof flag delete <name>` needs `--yes`, and `--force` for a declared flag. `iof flag stale` takes the parameters as flags.
 
-The Flags page moves and retires a flag after a confirmation, and the Stale flags page holds the report with a box for each parameter. The MCP tools `setFlagState` and `listStaleFlags` come from the OpenAPI document.
+`iof flag check <folder>` reads a folder of flag files as the firmware build does. It warns of each declared flag that is closed, saying whether to keep or delete the behaviour, and exits 1 for a declared flag the server does not have, and with `--strict` for a closed one too. It exits 2 for a folder the build would not read.
+
+The web UI closes, reopens and deletes a flag from the flag's page, each after a confirmation with its warnings. Its list shows active flags unless the person asks for closed ones. The MCP tools `setFlagState` and `listStaleFlags` come from the OpenAPI document.
+
+## Rollout and back-out
+
+This replaces the states `made_default`, `deprecated` and `retired`, which the server has until the change that builds this design. Its migration makes the first two `active`, which changes nothing on any device, and `retired` into `dropped`. `iof flag mark` and `iof flag retire` are removed, and every role that has `flags.delete` gains `flags.close`. IoF has no users yet, so nothing keeps the old names working.
+
+## Open questions
+
+- **A device IoF has never heard from.** A flag that no device has declared frees its name when deleted. A device flashed with that firmware and not yet connected would get the new flag's answer.

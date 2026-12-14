@@ -75,7 +75,7 @@ Without the table, registering or changing an endpoint is refused with 409. Endp
 | `flag.retried` | A flag is retried | `flag`, `device`, `retried` |
 | `flag.killed` | A flag is killed | `flag` |
 | `flag.kill_lifted` | A kill is lifted | `flag`, `settings_kept`, `settings_cleared` |
-| `flag.state_set` | A flag moves to another [lifecycle state](lifecycle.md) | `flag`, `state`, `from`, and on retiring `forced` and `devices` |
+| `flag.state_set` | A flag is [closed or reopened](lifecycle.md) | `flag`, `state`, `from` and `devices` |
 | `device.flag_confirmed` | A report first shows a flag confirmed | `device`, `flag` |
 | `device.flag_reverted` | A report first shows a revert | `device`, `flag`, `reason`, `revert_number` |
 | `device.set_refused` | A report first refuses the device's set for a reason | `device`, `set`, `reason` |
