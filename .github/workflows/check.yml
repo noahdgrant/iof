@@ -63,6 +63,12 @@ on:
 permissions:
   contents: read
 
+# A push to a change request stops the runs of the commits before it. A push to main is
+# never stopped or replaced, since each has a group of its own.
+concurrency:
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
 # Every run step stops at the first failing command, in a pipe too (bash -eo pipefail).
 defaults:
   run:
