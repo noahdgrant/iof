@@ -1,0 +1,3 @@
+# The server these build compiles the web UI's routes. CI leaves them out of this part, as the
+# server part checks them.
+^server/iof-server/src/ui(\.rs$|/)

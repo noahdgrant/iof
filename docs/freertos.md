@@ -2,7 +2,7 @@
 
 This guide is for the firmware developer who adds the IoF agent to a firmware on FreeRTOS. It says how to build the agent in and what your chip gives it. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and the settings every build sets. The [platforms design](../design/platforms.md) says why the layer is shaped this way.
 
-[`samples/freertos/serial`](../samples/freertos/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on.
+[`samples/freertos/serial`](../samples/freertos/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on. [`samples/freertos/mqtt`](../samples/freertos/mqtt/README.md) checks in over MQTT and runs on Linux, on FreeRTOS's POSIX port; the checks run it against a broker.
 
 ## 1. Add IoF to your build
 
@@ -68,6 +68,47 @@ void vApplicationStackOverflowHook(TaskHandle_t task, char *name)
 
 The FreeRTOS transport carries the bytes between the core and a link you supply. Start it with `iof_freertos_transport_start`, giving it a `struct iof_freertos_link` whose `send` returns 0 only once the server has the report. Hand each whole flag set to `iof_freertos_deliver`, call `iof_core_contact` at each server contact, and call `iof_freertos_report_send` when your policy says to send a report.
 
-One link is ready: the serial example transport, [`iof/freertos_serial.h`](../agent/ports/freertos/include/iof/freertos_serial.h), for the [serial connector](../connectors/serial/README.md). Add `ports/freertos/src/freertos_serial.c` and `core/src/serial_frame.c` to the build, define `IOF_SERIAL_TASK_STACK_WORDS` (the link task's stack, in words) and `IOF_SERIAL_RX_QUEUE_BYTES` (the received bytes that can wait), and use `iof_serial_start` and `iof_serial_report_send` instead of the calls above.
+Two transports are ready: MQTT and, as an example, a serial link.
 
-For LwM2M, BLE, MQTT or a protocol of your own, the link is yours to write: see the [custom protocol guide](custom-protocol.md).
+### MQTT
+
+[`iof/freertos_mqtt.h`](../agent/ports/freertos/include/iof/freertos_mqtt.h) is the transport for the [MQTT connector](../connectors/mqtt/README.md). It rides on your application's own MQTT client, whatever library it is, which you connect, secure and keep connected. Add `ports/freertos/src/freertos_mqtt.c` and `core/src/mqtt_link.c` to the build of step 1. It starts the FreeRTOS transport itself, so don't call `iof_freertos_transport_start`. After `iof_init`:
+
+```c
+static uint8_t report[512];
+static char topics[128]; /* at least IOF_MQTT_LINK_TOPICS_SIZE of your root and device ID */
+
+const struct iof_freertos_mqtt_config transport = {
+    .publish = publish,     /* yours: a QoS 1 publish, not retained; 0 once the client has it */
+    .root = "iof",          /* the connector's --topic-root */
+    .device_id = device_id, /* the one in struct iof_config */
+    .report_buf = report,
+    .report_cap = sizeof report,
+    .topic_buf = topics,
+    .topic_cap = sizeof topics,
+};
+iof_freertos_mqtt_start(&transport, priority);
+```
+
+The topic root, the device ID and the two buffers have no default. Then, from the task that runs your client:
+
+| When | Call |
+|---|---|
+| On every connection, before a check-in | Subscribe at QoS 1 to `iof_freertos_mqtt_flag_set_topic()` and `iof_freertos_mqtt_refusal_topic()` |
+| A message arrives on either topic | `iof_freertos_mqtt_receive`, with the whole message |
+| The broker acknowledges (PUBACK) the latest message `publish` handed the client | `iof_freertos_mqtt_published` |
+| The connection is lost, or the client gives that message up | `iof_freertos_mqtt_gave_up` |
+| Your policy says, such as after `iof_app_report_ready` and at intervals to collect a change | `iof_freertos_mqtt_check_in` |
+
+- A report is delivered only when the broker acknowledges it. Don't call `iof_freertos_report_send`, which with this transport delivers nothing.
+- Pass `iof_freertos_mqtt_published` only the PUBACKs of the transport's messages, by their packet ID, never those of your own publishes.
+- `publish` runs on the task that calls `iof_freertos_mqtt_check_in`, so call that from the task that owns the client. `iof_app_report_ready` may run on the agent's task: notify your task from it.
+- Give the client a receive buffer that holds a flag set of `IOF_RECEIVE_BUFFER_SIZE` bytes and its topic. The connector's `--max-packet-bytes` must cover your report buffer.
+
+[The sample](../samples/freertos/mqtt/src/main.c) wires these calls to coreMQTT.
+
+### Serial
+
+The serial example transport, [`iof/freertos_serial.h`](../agent/ports/freertos/include/iof/freertos_serial.h), is for the [serial connector](../connectors/serial/README.md). Add `ports/freertos/src/freertos_serial.c` and `core/src/serial_frame.c` to the build, define `IOF_SERIAL_TASK_STACK_WORDS` (the link task's stack, in words) and `IOF_SERIAL_RX_QUEUE_BYTES` (the received bytes that can wait), and use `iof_serial_start` and `iof_serial_report_send` instead of the calls above.
+
+For LwM2M, BLE or a protocol of your own, the link is yours to write: see the [custom protocol guide](custom-protocol.md).
