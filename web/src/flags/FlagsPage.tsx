@@ -11,6 +11,7 @@ import { inline } from "../components/form.tsx";
 import { ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
+import { ImportExport } from "../imports/ImportExport.tsx";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
 import { useTeams } from "../lib/reads.ts";
 import { Changed, Health, Toggle, useStatus } from "./cells.tsx";
@@ -211,9 +212,7 @@ export function FlagsPage() {
   return (
     <>
       <PageHeader title="Flags">
-        <Button disabled title="Not built yet">
-          Import
-        </Button>
+        {session.data && <ImportExport session={session.data} project={search.project} />}
         {may(session.data, "flags.create") && (
           <Button variant="primary" onClick={() => setCreating(true)}>
             Create
