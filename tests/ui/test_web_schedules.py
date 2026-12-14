@@ -237,7 +237,7 @@ def test_a_flag_is_found_by_its_name_and_must_be_active(app, schedules_on):
     expect(dialog).to_contain_text("Sets 50% for all devices now")
     expect(start).to_be_enabled()
 
-    schedules_on.api("PUT", "/v1/flags/a00-radio/kill")
+    schedules_on.api("PUT", "/v1/flags/a00-radio/disable")
     dialog.get_by_label("Flag").fill("a00-radio")
     expect(dialog.get_by_role("alert")).to_have_text("a00-radio is disabled, so no schedule can start. Enable it first.")
     expect(start).to_be_disabled()

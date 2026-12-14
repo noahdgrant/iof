@@ -160,7 +160,7 @@ def test_sign_in_off(tmp_path, page, shot, watch, axe, context):
 
 def test_the_flag_list_shows_each_flags_switch_targeting_and_owners(app, seeded):
     app.server.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "25%"})
-    app.server.api("PUT", "/v1/flags/fast-boot/kill")
+    app.server.api("PUT", "/v1/flags/fast-boot/disable")
     # A description is text, however it reads.
     hostile = '<img src="https://elsewhere.example/x">'
     app.server.api("POST", "/v1/flags", {"name": "odd", "description": hostile})
@@ -190,8 +190,8 @@ def test_long_names_and_descriptions_are_cut_to_fit_at_1280_pixels(app, server):
         server.api("POST", "/v1/groups", {"name": group})
         server.api("PUT", f"/v1/flags/{name}/settings/groups/{group}", {"value": "on"})
     server.api("PUT", f"/v1/flags/{name}/settings/all", {"value": "25%"})
-    server.api("POST", "/v1/flags", {"name": "killed-one", "description": long})
-    server.api("PUT", "/v1/flags/killed-one/kill")
+    server.api("POST", "/v1/flags", {"name": "disabled-one", "description": long})
+    server.api("PUT", "/v1/flags/disabled-one/disable")
     server.api("POST", "/v1/flags", {"name": "plain"})
     app.page.set_viewport_size({"width": 1280, "height": 720})
 
@@ -350,7 +350,7 @@ def test_a_flags_page_shows_its_rules(app, seeded):
 
 
 def test_the_flag_list_is_searched_filtered_and_sorted(app, seeded):
-    app.server.api("PUT", "/v1/flags/fast-boot/kill")
+    app.server.api("PUT", "/v1/flags/fast-boot/disable")
     app.server.api("POST", "/v1/flags", {"name": "zeta", "description": "Last"})
     app.sign_in()
     page = app.page
@@ -408,7 +408,7 @@ def test_typing_a_search_does_not_draw_the_list_again(app, seeded):
 
 def test_a_search_still_waiting_keeps_the_filter_picked_after_it(app, seeded):
     app.server.api("POST", "/v1/flags", {"name": "boot-log"})
-    app.server.api("PUT", "/v1/flags/fast-boot/kill")
+    app.server.api("PUT", "/v1/flags/fast-boot/disable")
     clock = app.page.clock
     clock.install(time=datetime.datetime(2030, 1, 1))
     app.sign_in()

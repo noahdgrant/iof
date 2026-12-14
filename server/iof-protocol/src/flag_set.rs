@@ -44,8 +44,8 @@ pub struct FlagSet {
     pub number: u64,
     /// The flags targeted on. A flag not listed is off.
     pub flags: Vec<Flag>,
-    /// The names of killed flags.
-    pub killed: Vec<String>,
+    /// The names of disabled flags.
+    pub disabled: Vec<String>,
     /// The set asks the device for a full report.
     pub full_report: bool,
 }
@@ -121,9 +121,9 @@ pub fn encode(set: &FlagSet) -> Vec<u8> {
         encode_flag(&mut e, set.protocol, flag);
     }
     e.u8(4)
-        .and_then(|e| e.array(set.killed.len() as u64))
+        .and_then(|e| e.array(set.disabled.len() as u64))
         .expect(INFALLIBLE);
-    for name in &set.killed {
+    for name in &set.disabled {
         encode_name(&mut e, set.protocol, name);
     }
     if set.full_report {

@@ -806,9 +806,9 @@ static void test_refusals_match_the_shared_vectors(const char *dir)
             break;
         }
         default: {
-            static const uint8_t no_kills[] = {0xa4, 0x00, 0x82, 0x01, 0x00, 0x01,
+            static const uint8_t none_disabled[] = {0xa4, 0x00, 0x82, 0x01, 0x00, 0x01,
                                                0x61, 0x64, 0x02, 0x08, 0x03, 0x80};
-            rc = receive_payload(no_kills, sizeof no_kills);
+            rc = receive_payload(none_disabled, sizeof none_disabled);
         }
         }
         CHECK(rc == reason);

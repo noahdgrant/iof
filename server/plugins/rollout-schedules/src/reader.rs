@@ -40,12 +40,21 @@ fn hash(text: &str) -> u64 {
     })
 }
 
-/// The part of a flag that decides what devices run: its settings, limits and kill.
+/// Whether the flag is disabled. A server that does not say is an error, not a no: a
+/// schedule must never run on past a flag an operator disabled.
+pub fn disabled(flag: &Value) -> Result<bool, String> {
+    match flag.get("disabled") {
+        Some(disabled) => Ok(!disabled.is_null()),
+        None => Err("the server does not say whether the flag is disabled".to_owned()),
+    }
+}
+
+/// The part of a flag that decides what devices run: its settings, limits and whether it is disabled.
 pub fn fingerprint(flag: &Value) -> u64 {
     let part = serde_json::json!({
         "settings": flag["settings"],
         "limits": flag["limits"],
-        "killed": flag["killed"],
+        "disabled": flag["disabled"],
     });
     hash(&part.to_string())
 }

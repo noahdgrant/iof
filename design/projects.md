@@ -19,7 +19,7 @@ An install holds **projects**. Flags, devices, groups, settings, connector keys,
 
 ## Problem
 
-One install has one namespace and one signing key. Two products on it share flag names, "all devices" and a kill reach both fleets, and a set signed for one is accepted by the other. Running one install per product avoids that and costs a server, a database and a set of accounts each.
+One install has one namespace and one signing key. Two products on it share flag names, "all devices" and a disabled flag reach both fleets, and a set signed for one is accepted by the other. Running one install per product avoids that and costs a server, a database and a set of accounts each.
 
 ## Requirements
 
@@ -55,7 +55,7 @@ One install has one namespace and one signing key. Two products on it share flag
 
 | Belongs to the install | Belongs to one project |
 |---|---|
-| People and their sign-ins and sessions | Flags, their limits, settings, kills, retries and owners |
+| People and their sign-ins and sessions | Flags, their limits, settings, retries and owners, and which are disabled |
 | Install admins, people and keys | Devices, their records and last sets; groups |
 | Projects | Operator and connector keys; each person's role and limits |
 | The install's change log | Custom roles, teams, webhooks and the change log |
@@ -183,7 +183,7 @@ The new entry points are three routes and one field, each for install admins alo
 
 ## Rollout and back-out
 
-The migration runs at the first start of the new version. Migrations only go forward, so take a backup first; backing out restores it, which loses later actions, kills included. An install that creates no project sees no change but the Projects page for its install admins.
+The migration runs at the first start of the new version. Migrations only go forward, so take a backup first; backing out restores it, which loses later actions, disabling a flag included. An install that creates no project sees no change but the Projects page for its install admins.
 
 ## Open questions
 

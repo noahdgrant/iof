@@ -16,7 +16,7 @@ it("says what was done to a flag, and for whom", () => {
   expect(words("set_setting", { flag, scope: "device", device: "s-1", value: "unset" })).toBe(
     "cleared the setting of new-ui for the device s-1",
   );
-  expect(words("lift_kill", { flag, settings_cleared: 2 })).toBe("enabled new-ui, which cleared its settings");
+  expect(words("enable_flag", { flag, settings_cleared: 2 })).toBe("enabled new-ui, which cleared its settings");
   expect(words("retry", { flag, device: null, retried: 1 })).toBe("retried new-ui on 1 device");
   expect(words("set_state", { flag, state: "retired", from: "active" })).toBe("closed new-ui as dropped");
   expect(words("set_state", { flag, state: "active", from: "made_default" })).toBe("reopened new-ui");

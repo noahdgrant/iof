@@ -119,7 +119,12 @@ struct Ui {
 
 /// The host the application's calls are served with: the one sign-in was given, or one of
 /// their own.
-fn host(pool: &AnyPool, restore_on_lift: bool, clock: &Clock, sign_in: Option<&SignIn>) -> Plugins {
+fn host(
+    pool: &AnyPool,
+    restore_on_enable: bool,
+    clock: &Clock,
+    sign_in: Option<&SignIn>,
+) -> Plugins {
     if let Some(plugins) = sign_in.and_then(|sign_in| sign_in.plugins.clone()) {
         return plugins;
     }
@@ -129,7 +134,7 @@ fn host(pool: &AnyPool, restore_on_lift: bool, clock: &Clock, sign_in: Option<&S
         .map(|entry| (entry.project().to_owned(), entry.role.clone()))
         .collect();
     let options = Options {
-        restore_on_lift,
+        restore_on_enable,
         mapped_roles,
         webhooks: sign_in.and_then(|sign_in| sign_in.webhooks),
         decision_hooks: sign_in
@@ -149,11 +154,11 @@ pub fn app_router(files: &'static [app::File]) -> Router {
 /// The UI's routes. Without `sign_in`, the application's sign-in page says sign-in is off.
 pub fn router(
     pool: AnyPool,
-    restore_on_lift: bool,
+    restore_on_enable: bool,
     clock: Clock,
     sign_in: Option<Arc<SignIn>>,
 ) -> Router {
-    let plugins = host(&pool, restore_on_lift, &clock, sign_in.as_deref());
+    let plugins = host(&pool, restore_on_enable, &clock, sign_in.as_deref());
     let ui = Ui {
         plugins,
         pool,

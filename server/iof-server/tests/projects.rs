@@ -203,8 +203,14 @@ impl Install {
             .map(|set| BASE64.decode(set).unwrap())
     }
 
-    /// The payload a set for the device of `project` has when it lists `on` and `killed`.
-    async fn payload(&self, project: &str, device: &str, on: &[&str], killed: &[&str]) -> Vec<u8> {
+    /// The payload a set for the device of `project` has when it lists `on` and `disabled`.
+    async fn payload(
+        &self,
+        project: &str,
+        device: &str,
+        on: &[&str],
+        disabled: &[&str],
+    ) -> Vec<u8> {
         let number: i64 = sqlx::query_scalar(
             "SELECT number FROM device_sets WHERE project = $1 AND device_id = $2",
         )
@@ -225,7 +231,7 @@ impl Install {
                     retry: None,
                 })
                 .collect(),
-            killed: killed.iter().map(|name| (*name).to_owned()).collect(),
+            disabled: disabled.iter().map(|name| (*name).to_owned()).collect(),
             full_report: false,
         })
     }
@@ -269,7 +275,7 @@ fn on() -> Option<Value> {
     Some(json!({"value": "on"}))
 }
 
-const KILL: &str = "/v1/flags/new_ui/kill";
+const DISABLE: &str = "/v1/flags/new_ui/disable";
 const ALL: &str = "/v1/flags/new_ui/settings/all";
 
 /// A set is of one project, so only its flags need identifiers apart (IOF-253): these two
@@ -307,18 +313,18 @@ async fn two_projects_flags_of_one_name_never_change_each_others_sets() {
         install.payload("lab", "d1", &[], &[]).await
     );
 
-    // A kill is of one project: the other device is sent the very set it was.
-    install.ok("lab", Method::PUT, KILL, None).await;
+    // Disabling a flag is of one project: the other device is sent the very set it was.
+    install.ok("lab", Method::PUT, DISABLE, None).await;
     let unchanged = install.check_in(&here, "d1").await.unwrap();
-    let killed = install.check_in(&there, "d1").await.unwrap();
+    let disabled = install.check_in(&there, "d1").await.unwrap();
     assert_eq!(unchanged, first);
     assert_eq!(
-        payload_of(&killed),
+        payload_of(&disabled),
         install.payload("lab", "d1", &[], &["new_ui"]).await
     );
 
-    // So is a lift, which clears only its own project's settings, and a delete.
-    install.ok("lab", Method::DELETE, KILL, None).await;
+    // So is enabling it, which clears only its own project's settings, and a delete.
+    install.ok("lab", Method::DELETE, DISABLE, None).await;
     install.ok("lab", Method::PUT, ALL, on()).await;
     install
         .ok("lab", Method::DELETE, "/v1/flags/new_ui", None)
@@ -487,8 +493,8 @@ async fn no_change_made_in_one_project_changes_what_another_reads() {
             "/v1/flags/new_ui/retries".into(),
             Some(json!({})),
         ),
-        (Method::PUT, KILL.into(), None),
-        (Method::DELETE, KILL.into(), None),
+        (Method::PUT, DISABLE.into(), None),
+        (Method::DELETE, DISABLE.into(), None),
         (Method::PUT, "/v1/flags/new_ui/owners/person/1".into(), None),
         (
             Method::DELETE,
@@ -872,7 +878,7 @@ async fn an_install_admin_keys_name_is_no_other_live_keys() {
 #[tokio::test]
 async fn a_role_is_a_projects_own_and_in_use_only_there() {
     let install = Install::new().await;
-    for (project, permission) in [("default", "flags.kill"), ("lab", "devices.read")] {
+    for (project, permission) in [("default", "flags.disable"), ("lab", "devices.read")] {
         let role = Some(json!({"name": "rollout", "permissions": [permission]}));
         install.ok(project, Method::POST, "/v1/roles", role).await;
     }
@@ -881,7 +887,9 @@ async fn a_role_is_a_projects_own_and_in_use_only_there() {
     let (_, dev) = install.key("lab", "dev", Some("rollout")).await;
 
     // The key has lab's "rollout", not the default project's.
-    let (status, sentence) = install.refusal(&dev, None, Method::PUT, KILL, None).await;
+    let (status, sentence) = install
+        .refusal(&dev, None, Method::PUT, DISABLE, None)
+        .await;
     assert_eq!(status, 403, "{sentence}");
     // The default project's role is free to go; lab's is in use.
     install
@@ -1325,11 +1333,11 @@ async fn a_flags_status_counts_only_its_own_projects_devices() {
         })
     );
 
-    // A limit, a kill and a retirement in the other project leave these counts.
+    // A limit, disabling a flag and a retirement in the other project leave these counts.
     let limits = Some(json!({"firmware": [{"min": "2.0.0"}], "hardware": []}));
     let path = "/v1/flags/new_ui/limits";
     install.ok("lab", Method::PUT, path, limits).await;
-    install.ok("lab", Method::PUT, KILL, None).await;
+    install.ok("lab", Method::PUT, DISABLE, None).await;
     let retire = Some(json!({"state": "retired", "force": true}));
     let path = "/v1/flags/new_ui/state";
     install.ok("lab", Method::PUT, path, retire).await;

@@ -48,7 +48,7 @@ def fleet(seeded):
     seeded.api("PUT", "/v1/flags/fast-boot/settings/all", {"value": "on"})
     for name in ["old-radio", "night-mode", "beacon"]:
         seeded.api("POST", "/v1/flags", {"name": name, "description": ""})
-    seeded.api("PUT", "/v1/flags/night-mode/kill")
+    seeded.api("PUT", "/v1/flags/night-mode/disable")
     seeded.check_in("sensor-3", ["old-radio"], {"old-radio": CONFIRMED}, firmware="1.3.0")
     seeded.check_in("sensor-4", ["old-radio"], {"old-radio": ON_TRIAL}, firmware="1.4.0")
     return seeded
@@ -120,7 +120,7 @@ def test_a_file_is_shown_confirmed_and_imported_as_one_entry(app, fleet):
     assert flags["old-radio"]["state"] == "retired"
     # What the file leaves out stays as it was.
     assert flags["beacon"] == next(flag for flag in before["flags"] if flag["name"] == "beacon")
-    assert flags["night-mode"]["killed"]
+    assert flags["night-mode"]["disabled"]
 
 
 def test_a_refused_file_is_named_by_its_line_and_changes_nothing(app, fleet):

@@ -366,8 +366,8 @@ async fn changed_since(
 ) -> Result<Option<String>, sqlx::Error> {
     let entries: Vec<(String, String)> = sqlx::query_as(
         "SELECT action, detail FROM change_log WHERE id > $1 AND project = $2 AND action IN
-             ('create_flag', 'delete_flag', 'set_limits', 'set_setting', 'retry', 'kill',
-              'lift_kill', 'import')",
+             ('create_flag', 'delete_flag', 'set_limits', 'set_setting', 'retry', 'disable_flag',
+              'enable_flag', 'import')",
     )
     .bind(last)
     .bind(project)
@@ -503,7 +503,7 @@ impl Api {
     /// The database is let go while the hooks decide, so no check-in waits for them. A
     /// denial is recorded and refused (IOF-222). What `needs` of the caller is then checked
     /// again, since the caller may have been revoked or narrowed meanwhile. A flag that
-    /// changed meanwhile refuses the change too, so that it can't undo a kill or an off made
+    /// changed meanwhile refuses the change too, so that it can't undo a disable or an off made
     /// after it was asked, and so does the removal of the device it is for.
     pub(super) async fn decided(
         &self,

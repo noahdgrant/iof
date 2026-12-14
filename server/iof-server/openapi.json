@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Projects, flags, groups, settings, kills, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, import and export, plugins and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
+    "description": "Projects, flags, groups, settings, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, import and export, plugins and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
   },
   "security": [
     {
@@ -137,7 +137,7 @@
       },
       "get": {
         "operationId": "listFlags",
-        "summary": "Every flag with its owners, kill, limits, settings and last change",
+        "summary": "Every flag with its owners, limits, settings, last change and whether it is disabled",
         "description": "A caller limited to groups sees the group settings of its own groups and the device settings of the devices it reaches. With `counts`, each flag also has its `counts` and `rollouts`.",
         "responses": {
           "200": {
@@ -262,10 +262,10 @@
             }
           },
           {
-            "name": "killed",
+            "name": "disabled",
             "in": "query",
             "required": false,
-            "description": "Flags that are killed, or are not.",
+            "description": "Flags that are disabled, or are not.",
             "schema": {
               "type": "string",
               "enum": [
@@ -302,7 +302,7 @@
     "/v1/flags/{name}": {
       "get": {
         "operationId": "showFlag",
-        "summary": "One flag with its owners, kill, limits, settings and last change",
+        "summary": "One flag with its owners, limits, settings, last change and whether it is disabled",
         "description": "The flag as `listFlags` has it, with its `rollouts` and without its `counts`, which `showFlagStatus` answers.",
         "parameters": [
           {
@@ -373,7 +373,7 @@
       },
       "delete": {
         "operationId": "deleteFlag",
-        "summary": "Delete a flag with its settings, limits, kill and retries",
+        "summary": "Delete a flag with its settings, limits and retries",
         "parameters": [
           {
             "name": "name",
@@ -1133,11 +1133,11 @@
         }
       }
     },
-    "/v1/flags/{name}/kill": {
+    "/v1/flags/{name}/disable": {
       "put": {
-        "operationId": "kill",
-        "summary": "Kill the flag: off on every device whatever its settings say",
-        "description": "The settings are kept. Killing a killed flag keeps the first kill.",
+        "operationId": "disableFlag",
+        "summary": "Disable the flag: off on every device whatever its settings say",
+        "description": "The settings are kept. Disabling a flag that is disabled already keeps who first disabled it and when.",
         "parameters": [
           {
             "name": "name",
@@ -1189,9 +1189,9 @@
         }
       },
       "delete": {
-        "operationId": "lift",
-        "summary": "Lift the kill",
-        "description": "Unless the server's configuration sets restore_on_lift = true, this also deletes the flag's settings at every level, so it stays off until an operator sets it again. Limits are kept.",
+        "operationId": "enableFlag",
+        "summary": "Enable a disabled flag",
+        "description": "By default this also deletes the flag's settings at every level, so it stays off until an operator chooses who gets it. If the server's configuration sets restore_on_enable = true, the settings stay and the devices they turn on get the flag again. Limits are kept.",
         "parameters": [
           {
             "name": "name",
@@ -1221,7 +1221,7 @@
             }
           },
           "409": {
-            "description": "The flag is not killed. Or: the flag changed while the project's decision hooks were deciding; try again",
+            "description": "The flag is not disabled. Or: the flag changed while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -1345,7 +1345,7 @@
             }
           },
           "409": {
-            "description": "The change would be refused: the flag is retired, it is not killed, or devices still declare it",
+            "description": "The change would be refused: the flag is retired, it is not disabled, or devices still declare it",
             "content": {
               "application/json": {
                 "schema": {
@@ -2836,7 +2836,7 @@
             "name": "action",
             "in": "query",
             "required": false,
-            "description": "Entries of this action, such as kill.",
+            "description": "Entries of this action, such as disable_flag.",
             "schema": {
               "type": "string"
             }
@@ -6597,7 +6597,7 @@
           "properties": {
             "change": {
               "type": "string",
-              "enum": ["kill"]
+              "enum": ["disable"]
             }
           },
           "additionalProperties": false
@@ -6608,7 +6608,7 @@
           "properties": {
             "change": {
               "type": "string",
-              "enum": ["lift"]
+              "enum": ["enable"]
             }
           },
           "additionalProperties": false
@@ -6821,12 +6821,12 @@
           "state": {
             "$ref": "#/components/schemas/FlagState"
           },
-          "killed": {
+          "disabled": {
             "type": "boolean",
             "enum": [
               true
             ],
-            "description": "Kills the flag. An import lifts no kill"
+            "description": "Disables the flag. An import enables no flag"
           },
           "limits": {
             "$ref": "#/components/schemas/Limits"
@@ -6924,7 +6924,7 @@
               "set_flag_fields",
               "set_limits",
               "set_setting",
-              "kill",
+              "disable_flag",
               "set_state",
               "set_device_fields"
             ]
@@ -7510,7 +7510,7 @@
             "enum": [
               "unsupported",
               "retired",
-              "killed",
+              "disabled",
               "outside_hardware_limits",
               "reverted",
               "outside_firmware_limits",
@@ -7664,8 +7664,8 @@
               "delete_flag",
               "set_limits",
               "set_setting",
-              "kill",
-              "lift_kill",
+              "disable_flag",
+              "enable_flag",
               "retry",
               "set_state",
               "deny_change",
@@ -7816,7 +7816,7 @@
           "created_at",
           "state",
           "state_since",
-          "killed",
+          "disabled",
           "limits",
           "settings",
           "owners",
@@ -7838,8 +7838,8 @@
           "state_since": {
             "$ref": "#/components/schemas/Time"
           },
-          "killed": {
-            "description": "Who killed the flag and when, or null when it is not killed",
+          "disabled": {
+            "description": "Who disabled the flag and when, or null when it is not disabled",
             "oneOf": [
               {
                 "type": "object",
@@ -8064,7 +8064,7 @@
           "flags.limits",
           "flags.set",
           "flags.set-all",
-          "flags.kill",
+          "flags.disable",
           "flags.retry",
           "flags.owners",
           "groups.manage",
@@ -8419,8 +8419,8 @@
           "flag.limits_set",
           "flag.setting_set",
           "flag.retried",
-          "flag.killed",
-          "flag.kill_lifted",
+          "flag.disabled",
+          "flag.enabled",
           "flag.state_set",
           "device.flag_confirmed",
           "device.flag_reverted",

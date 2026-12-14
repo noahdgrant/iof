@@ -2,7 +2,7 @@
 
 pub const IOF_ERR_NOT_FOUND: i32 = -4096;
 pub const IOF_REASON_CHANGE: iof_reason = 0;
-pub const IOF_REASON_KILL: iof_reason = 1;
+pub const IOF_REASON_DISABLE: iof_reason = 1;
 pub const IOF_REASON_REVERT: iof_reason = 2;
 pub type iof_reason = ::core::ffi::c_uint;
 #[repr(C)]

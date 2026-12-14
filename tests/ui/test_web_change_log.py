@@ -25,7 +25,7 @@ def busy(seeded):
     seeded.api("PUT", "/v1/flags/new-ui/owners/team/1")
     seeded.api("DELETE", "/v1/flags/new-ui/owners/team/1")
     seeded.api("PUT", "/v1/flags/new-ui/settings/all", {"value": "25%"})
-    seeded.api("PUT", "/v1/flags/new-ui/kill")
+    seeded.api("PUT", "/v1/flags/new-ui/disable")
     key = seeded.api("POST", "/v1/keys", {"name": "old-script", "kind": "operator", "role": "viewer", "groups": ["lab"]})
     seeded.api("DELETE", f"/v1/keys/{key['id']}")
     return seeded

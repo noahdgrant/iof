@@ -1415,7 +1415,7 @@ fn read_entry(entry: &Configured) -> Result<Named, String> {
 /// What a plugin's operations are served with, as the server's operator API is.
 #[derive(Clone)]
 pub struct Options {
-    pub restore_on_lift: bool,
+    pub restore_on_enable: bool,
     pub mapped_roles: Vec<(String, Role)>,
     pub webhooks: Option<Registration>,
     pub decision_hooks: decision_hooks::Settings,
@@ -1426,7 +1426,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         Self {
-            restore_on_lift: false,
+            restore_on_enable: false,
             mapped_roles: Vec::new(),
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),

@@ -59,8 +59,8 @@ enum iof_set_outcome iof_set_check(const struct iof_platform *platform,
 struct iof_set_flag {
     /* The set lists the flag under key 3. */
     bool listed;
-    /* The set names the flag as killed under key 4. */
-    bool killed;
+    /* The set names the flag as disabled under key 4. */
+    bool disabled;
     /* The flag has no limits, or one of them matches the firmware version. */
     bool in_limits;
     /* The revert number the set retries, when `has_retry`. */

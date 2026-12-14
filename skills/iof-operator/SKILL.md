@@ -1,6 +1,6 @@
 ---
 name: iof-operator
-description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, kill, lift, retry, retire or remove a flag, find stale flags, manage groups, devices, custom fields or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
+description: Turn IoF flags on and off with the `iof` command, as an IoF operator. Use when asked to create, set, limit, disable, enable, retry, retire or remove a flag, find stale flags, manage groups, devices, custom fields or keys, find out why a device refused a flag set or reverted a flag, read the change log, or connect an AI agent to IoF over MCP.
 ---
 
 # Operate IoF with `iof`
@@ -19,7 +19,7 @@ A project may have [decision hooks](../../docs/decision-hooks.md), which can ref
 
 ## Over MCP instead
 
-If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `kill`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState` with `retired`, `removeDevice`, `lift`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
+If your tools already include IoF's [MCP server](../../docs/mcp.md), use them: each is one route of the operator API, named by its `operationId`, such as `listFlags` or `disableFlag`, with an argument for the project where `iof` has `--project`. Everything on this page about what to ask first holds for them too; the tools have no `--yes`, so ask the person before `deleteFlag`, `setFlagState` with `retired`, `removeDevice`, `enableFlag`, `importProject` or `revokeKey`. To set the server up, `iof mcp` serves it on stdio:
 
 ```sh
 iof mcp
@@ -27,7 +27,7 @@ iof mcp
 
 ## Projects
 
-An install can serve several independent products, each a [project](../../design/projects.md). Every command here works in one: that of the key, or the one `--project` or `IOF_PROJECT` names. "All devices" and a kill mean all devices of that project.
+An install can serve several independent products, each a [project](../../design/projects.md). Every command here works in one: that of the key, or the one `--project` or `IOF_PROJECT` names. "All devices" and disabling a flag reach only the devices of that project.
 
 ```sh
 iof project list
@@ -47,20 +47,20 @@ iof flag set dark-mode 10% --group beta
 iof flag limit dark-mode --firmware-range 2.1.0.. --hardware B
 ```
 
-With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and kills combine on one device is in [Resolving a device's flags](../../design/server/decisions/2026-12-09-postgresql-and-several-copies.md#resolving-a-devices-flags). Suggest a small group before all devices.
+With neither `--group` nor `--device`, `iof flag set` sets the flag for all devices. How settings, groups, limits and a disabled flag combine on one device is in [Resolving a device's flags](../../design/server/decisions/2026-12-09-postgresql-and-several-copies.md#resolving-a-devices-flags). Suggest a small group before all devices.
 
 A percentage such as `10%` turns the flag on for that share of all devices, or of a group, and off for the rest ([percentage rollout](../../design/percentage.md)). Raising it keeps every device already in; lowering it turns the flag off on those that drop out. `iof flag show` shows how many are in, under `rollouts`. Replacing `on` with a percentage turns the flag off on most devices, so say so first.
 
 To see whether a change took effect, `iof flag status dark-mode` counts the devices the flag is on for, those that report it on trial, confirmed and reverted, those it is on for that have not reported it yet, and, under `turning_off`, those it is off for that still run it. `iof flag list --counts` does so for every flag listed. `iof flag show dark-mode` shows that one flag as `iof flag list` does.
 
-## Kill switch
+## Disable and enable
 
 ```sh
-iof flag kill dark-mode
-iof flag lift dark-mode --yes
+iof flag disable dark-mode
+iof flag enable dark-mode --yes
 ```
 
-Kill first when a flag misbehaves and the person asks to stop it; ask before lifting a kill, because lifting it can clear the flag's settings (see `iof flag lift --help`).
+Disabling a flag turns it off on every device, whatever its settings say. Disable first when a flag misbehaves and the person asks to stop it. By default enabling it clears its settings, so it stays off until someone chooses who gets it. If the server has `restore_on_enable`, the settings stay and the devices they turn on get the flag again. Ask before enabling a flag, and say both, unless you know which the server does.
 
 ## Lifecycle
 
@@ -148,4 +148,4 @@ It lists every change, oldest first, with who made it and when. Read it to find 
 
 ## Removing things
 
-`iof flag retire`, `iof flag remove`, `iof device remove`, `iof flag lift`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.
+`iof flag retire`, `iof flag remove`, `iof device remove`, `iof flag enable`, `iof field remove` and `iof key revoke` need `--yes`. Run them only when the person has asked for that action on that flag, device, field or key.

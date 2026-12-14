@@ -28,7 +28,7 @@ pub use bindings::{Access, Action, Decision, Description, Setting, SettingKind, 
 pub struct Event {
     /// The same when the same event is sent again.
     pub id: String,
-    /// Such as `flag.killed`.
+    /// Such as `flag.disabled`.
     #[serde(rename = "type")]
     pub event_type: String,
     /// Unix milliseconds.
@@ -162,7 +162,8 @@ macro_rules! export {
             const NEEDS: &str = concat!(
                 "{\"name\":\"",
                 $name,
-                "\",\"memory_bytes\":",
+                // The version of wit/plugin.wit, as `the_declared_interface_is_the_wits` holds.
+                "\",\"interface\":\"0.3.0\",\"memory_bytes\":",
                 $memory,
                 ",\"call_timeout_ms\":",
                 $timeout,
@@ -187,5 +188,20 @@ pub fn line(label: &str, value: impl ToString) -> StatusLine {
     StatusLine {
         label: label.to_owned(),
         value: value.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// [`export!`] writes the version as a literal, since `concat!` takes nothing else.
+    #[test]
+    fn the_declared_interface_is_the_wits() {
+        let wit = include_str!("../wit/plugin.wit");
+        let version = wit
+            .lines()
+            .find_map(|line| line.strip_prefix("package iof:plugin@")?.strip_suffix(';'))
+            .unwrap();
+        let written = format!(r#"\"interface\":\"{version}\""#);
+        assert!(include_str!("lib.rs").contains(&written), "{written}");
     }
 }

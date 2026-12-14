@@ -48,20 +48,20 @@ describe("a flag that is off whatever is set", () => {
   const on = set("a", "all", "unset", "on");
 
   it("turns nothing on: disabled by the file", () => {
-    expect(said([on, { action: "kill", flag: "a" }], [], { flags: [{ name: "a", killed: true }] })).toEqual({
+    expect(said([on, { action: "disable_flag", flag: "a" }], [], { flags: [{ name: "a", disabled: true }] })).toEqual({
       "1 flag turns off on some or all devices": [["a", "Disabled, so off on every device whatever its settings say"]],
       "1 flag changes in other ways": [["a", "Unused while disabled: on for all devices"]],
     });
   });
 
   it("turns nothing on: disabled before, as the file says", () => {
-    expect(said([on], [], { flags: [{ name: "a", killed: true }] })).toEqual({
+    expect(said([on], [], { flags: [{ name: "a", disabled: true }] })).toEqual({
       "1 flag changes in other ways": [["a", "Unused while disabled: on for all devices"]],
     });
   });
 
   it("turns nothing on: disabled before, as the server warns", () => {
-    const warning = { line: 4, flag: "a", message: 'the flag "a" is killed and stays killed: an import lifts no kill' };
+    const warning = { line: 4, flag: "a", message: 'the flag "a" is disabled and stays disabled: an import enables no flag' };
     expect(said([on], [warning])).toEqual({
       "1 flag stays disabled": [["a"]],
       "1 flag changes in other ways": [["a", "Unused while disabled: on for all devices"]],

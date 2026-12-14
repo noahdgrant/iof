@@ -1,6 +1,6 @@
 """The operator API's routes that change something, and the tests that make each change in the
 web application. A test says which with the mark `changes`, as in
-`@pytest.mark.changes("PUT /v1/flags/{name}/kill")`, and conftest.py holds it to that."""
+`@pytest.mark.changes("PUT /v1/flags/{name}/disable")`, and conftest.py holds it to that."""
 import importlib
 import json
 import pathlib

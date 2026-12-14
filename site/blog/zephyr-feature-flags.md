@@ -204,7 +204,7 @@ iof device show <the ID iof device list printed>
 
 Once the firmware has confirmed it, `new-greeting` shows `"state": "confirmed"` and `"pending": false`.
 
-`iof flag set` also takes `--device` or `--group`. `iof flag kill new-greeting` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, kills and reverts combine](../../design/server.md#resolving-a-devices-flags).
+`iof flag set` also takes `--device` or `--group`. `iof flag disable new-greeting` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, a disabled flag and reverts combine](../../design/server.md#resolving-a-devices-flags).
 
 ## What it costs in flash and RAM
 
@@ -235,7 +235,7 @@ The repository's checks build the LwM2M sample for `native_sim`, from its `west.
 
 ## What it doesn't do
 
-- **Reach a device before its next check-in.** A kill waits too.
+- **Reach a device before its next check-in.** Disabling a flag waits too.
 - **Carry values.** A flag is on or off ([IOF-65](../../requirements/iof.md#wont-have)).
 - **Update firmware.** IoF turns on behaviour that is already in it ([IOF-69](../../requirements/iof.md#wont-have)).
 

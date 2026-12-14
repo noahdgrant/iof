@@ -160,7 +160,7 @@ A phone differs from the other gateways in one way: it can be in range of a devi
 
 **Only the newest report** of a device is held. A report the device was not told was delivered is still pending on it, and the next one carries its changes too ([protocol](protocol.md), "Report"), so the older copy adds nothing. A message with no report means the device has none pending, so the phone drops the one it holds: it reached IoF another way, and sending it now could replace newer state.
 
-**Age.** The app sets how long after IoF's answer the phone may hand it on without asking IoF again. It has no default: a held set can predate a kill, and a late Delivered restarts the device's limit on time without server contact. An answer IoF has just given is always handed on.
+**Age.** The app sets how long after IoF's answer the phone may hand it on without asking IoF again. It has no default: a held set can be from before a flag was disabled, and a late Delivered restarts the device's limit on time without server contact. An answer IoF has just given is always handed on.
 
 **Compared with the connector interface.** The protocol design has a connector store no flag set, because the next check-in fetches the current one. The phone stores one only until it is written, and any call that reaches IoF replaces it.
 
@@ -190,7 +190,7 @@ The device holds nothing new: the pending report is the core's, and whether one 
 
 **The phone writes Delivered as soon as it holds a report.** The device would stop sending it. It lost because the device would count server contact that has not happened, and a lost phone would lose the report.
 
-**The phone fetches sets ahead for every device it has met.** A kill would reach a phone before it went out of coverage. It lost because each call tells IoF the device checked in.
+**The phone fetches sets ahead for every device it has met.** A set that disables a flag would reach a phone before it went out of coverage. It lost because each call tells IoF the device checked in.
 
 **One mobile library for every platform, from the Rust gateway.** One implementation of the contact. It lost because it adds cross-compilation and generated bindings to every app's build, for one platform today.
 
@@ -210,7 +210,7 @@ The device holds nothing new: the pending report is the core's, and whether one 
 | A phone cannot reach IoF | The check-in call fails | It holds the check-in and the report, and sends them at the next sync or contact | Devices that phone meets |
 | The app is removed or the phone lost | None | What it held is gone. The device still has every report it was not told was delivered. A report IoF had not taken goes at a later contact | Devices that phone met |
 | A device delivers newer reports through another gateway while a phone holds an older one | None, until the device next sends the phone a message | A sync before then sends the older report. IoF ignores it, as [Over a poor link](protocol.md#over-a-poor-link) says. An agent that sends no take number is the exception, for a report under the last sequence number: IoF applies it and may show older states | One device |
-| A flag is killed after a phone fetched a set that turns it on | None on the phone | A phone with no network may write the older set, until the age the app set. The device gets the kill at its next contact with IoF reachable | Devices that phone meets |
+| A flag is disabled after a phone fetched a set that turns it on | None on the phone | A phone with no network may write the older set, until the age the app set. The device turns the flag off at its next contact with IoF reachable | Devices that phone meets |
 
 ## Privacy
 
@@ -243,7 +243,7 @@ The device ID is readable by anyone in radio range who connects, and so is the a
 4. The Zephyr gateway.
 5. The phone's library.
 
-**Back-out:** the transport is off unless the application sets `CONFIG_IOF_BLE`; turn it off and the device's flags are unaffected. Stop the gateway and devices keep their flags and turn nothing off, so kill first.
+**Back-out:** the transport is off unless the application sets `CONFIG_IOF_BLE`; turn it off and the device's flags are unaffected. Stop the gateway and devices keep their flags and turn nothing off, so disable flags first.
 
 ## Open questions
 

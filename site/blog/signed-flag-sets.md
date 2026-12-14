@@ -51,7 +51,7 @@ static const struct iof_key keys[] = {
 
 A device holding two keys accepts a set signed with either. That is how you rotate: ship firmware that holds the old key and the new one, then move the signer to the new one. Devices report the key IDs they hold, and IoF signs for each device with the newest key that its signer offers and the device has reported.
 
-A signing service can offer both keys, so each device gets one it holds. A key file holds one key. Change it only once your devices run the new firmware, because a device that doesn't hold the file's key gets no set, kills included. There is no way to replace a key without a firmware update.
+A signing service can offer both keys, so each device gets one it holds. A key file holds one key. Change it only once your devices run the new firmware, because a device that doesn't hold the file's key gets no set, not even one that disables a flag. There is no way to replace a key without a firmware update.
 
 The private half stays on your side. You choose where.
 
@@ -96,7 +96,7 @@ Know what this buys. A thief of the IoF host gets no copy of the key. But while 
 
 Two more things to plan for:
 
-- **When the service is down,** IoF still serves the sets it has already signed. New changes wait, **kills included**.
+- **When the service is down,** IoF still serves the sets it has already signed. New changes wait, **disabling a flag included**.
 - **When the service signs with the wrong private key,** the device is what catches it. It refuses the set, and you see the reason `signature`.
 
 ## Who can ask for a change
@@ -116,10 +116,10 @@ iof key new ci rollout --group beta --own-flags
 iof flag own new-filter key 3   # 3 stands for the ID of the key just made
 ```
 
-That key sets and retries `new-filter` for the `beta` group and its devices. It can't kill it, set it for every device or touch a flag it doesn't own. A refusal says what was needed:
+That key sets and retries `new-filter` for the `beta` group and its devices. It can't disable it, set it for every device or touch a flag it doesn't own. A refusal says what was needed:
 
 ```text
-this needs the permission flags.kill, and the key "ci" has the role "rollout"
+this needs the permission flags.disable, and the key "ci" has the role "rollout"
 ```
 
 Nobody gives out a permission they don't hold. The [roles design](../../design/roles.md) lists every permission, and what each limit does on each route.
@@ -127,8 +127,8 @@ Nobody gives out a permission they don't hold. The [roles design](../../design/r
 ## What signing doesn't do
 
 - **Hide anything.** A flag set is signed, not encrypted. Whoever can read it sees your flag names.
-- **Sign reports.** The server trusts the connector's word on what a device is running. Anyone who can forge a report, in a connector or on a device link your device server doesn't authenticate, can make IoF show a false state. They can also make it believe a set arrived, or was refused, and stop offering that set, a kill included.
-- **Force delivery.** Whoever controls the device server or a connector can delay or drop a set, a kill included.
+- **Sign reports.** The server trusts the connector's word on what a device is running. Anyone who can forge a report, in a connector or on a device link your device server doesn't authenticate, can make IoF show a false state. They can also make it believe a set arrived, or was refused, and stop offering that set, even one that disables a flag.
+- **Force delivery.** Whoever controls the device server or a connector can delay or drop a set, even one that disables a flag.
 - **Survive a stolen signing key.** IoF has no way to detect one. The thief can sign sets for any device they can reach, until you ship firmware without that key.
 - **Remember after a factory reset.** A device that has lost its held set number accepts any validly signed set for its ID, even an old one.
 - **Protect against a stolen admin key.** It controls every flag. What it can do is still bounded by the behaviour already in your firmware.

@@ -19,7 +19,7 @@ A project's admins register **webhook endpoints**: a URL and the events it gets.
 
 ## Problem
 
-Another system that wants to know of a kill or a revert has to poll the API and compare. The requirements ask for webhooks (IOF-216 to IOF-220, IOF-240).
+Another system that wants to know that a flag was disabled or reverted has to poll the API and compare. The requirements ask for webhooks (IOF-216 to IOF-220, IOF-240).
 
 ## Requirements
 
@@ -73,8 +73,8 @@ Without the table, registering or changing an endpoint is refused with 409. Endp
 | `flag.limits_set` | A flag's limits are replaced | `flag`, `firmware`, `hardware` |
 | `flag.setting_set` | A flag is set or unset at a level | `flag`, `scope`, `value`, and `group` or `device` |
 | `flag.retried` | A flag is retried | `flag`, `device`, `retried` |
-| `flag.killed` | A flag is killed | `flag` |
-| `flag.kill_lifted` | A kill is lifted | `flag`, `settings_kept`, `settings_cleared` |
+| `flag.disabled` | A flag is disabled | `flag` |
+| `flag.enabled` | A disabled flag is enabled | `flag`, `settings_kept`, `settings_cleared` |
 | `flag.state_set` | A flag is [closed or reopened](lifecycle.md) | `flag`, `state`, `from` and `devices` |
 | `device.flag_confirmed` | A report first shows a flag confirmed | `device`, `flag` |
 | `device.flag_reverted` | A report first shows a revert | `device`, `flag`, `reason`, `revert_number` |
@@ -92,7 +92,7 @@ webhook-id: evt_<32 hex>
 webhook-timestamp: <Unix seconds of this attempt>
 webhook-signature: v1,<base64 HMAC-SHA256>
 
-{"id":"evt_…","type":"flag.killed","created_at":<Unix ms>,"project":"default","data":{…}}
+{"id":"evt_…","type":"flag.disabled","created_at":<Unix ms>,"project":"default","data":{…}}
 ```
 
 The signature is over `<webhook-id>.<webhook-timestamp>.<body>`, keyed with the bytes of the endpoint's secret. The secret is 32 random bytes, shown once as `whsec_<base64>`. This is the Standard Webhooks scheme, so a receiver can use one of its libraries.
@@ -128,7 +128,7 @@ Each needs the admin role in the project, not limited to groups (IOF-216, IOF-24
 
 ## Alternatives considered
 
-- **Sending from the request that made the change:** a slow receiver would slow a kill, and a stopped server would lose the event.
+- **Sending from the request that made the change:** a slow receiver would slow an operator disabling a flag, and a stopped server would lose the event.
 - **A permission `webhooks.manage`:** a custom role could then hold it, and the requirements keep this to a project's admins.
 - **A header of IoF's own:** Standard Webhooks has receiver libraries and signs the ID and time with the body.
 

@@ -272,8 +272,8 @@ static void apply(size_t i, const struct iof_set *set)
     struct iof_set_flag f;
     if (set == NULL || !iof_set_flag_find(set, names[i], st.version, &f))
         memset(&f, 0, sizeof f);
-    bool wanted = f.listed && !f.killed && f.in_limits;
-    enum iof_reason reason = f.killed ? IOF_REASON_KILL : IOF_REASON_CHANGE;
+    bool wanted = f.listed && !f.disabled && f.in_limits;
+    enum iof_reason reason = f.disabled ? IOF_REASON_DISABLE : IOF_REASON_CHANGE;
     enum iof_flag_state state = st.records[i].state;
     if (state == IOF_STATE_REVERTED) {
         if (f.has_retry && f.retry == st.records[i].revert_number)

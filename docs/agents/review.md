@@ -8,7 +8,7 @@ What review reads hardest and leaves out. Read by `ns-review`.
 - Anything in `agent/core` that uses Zephyr, an operating system call or a build option of one platform.
 - A storage write that assumes a power cut cannot happen between two writes, or that changes more than one record where only one write is atomic.
 - Message code that is not checked against `protocol/iof.cddl` and the shared test vectors.
-- A revert or kill that depends on the server being reachable.
+- A revert, or a disabled flag going off, that depends on the server being reachable.
 - A fixed maximum on flags or devices, or a default where a wrong default would be unsafe. The consumer sets these.
 - A signing key, a connector key or an operator key that is logged, stored where others can read it, or reachable by a route it should not reach. A connector key must reach only the check-in call.
 - An edit to an Accepted decision under `design/` or `requirements/` beyond its Status, a changed requirement with no decision recorded, or a requirement ID that is renumbered or reused.

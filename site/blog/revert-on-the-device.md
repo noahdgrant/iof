@@ -17,8 +17,8 @@ stateDiagram-v2
     on_trial --> confirmed: firmware confirms
     on_trial --> reverted: reset, failure or lost contact
     confirmed --> on_trial: firmware update
-    on_trial --> off: turned off or killed
-    confirmed --> off: turned off or killed
+    on_trial --> off: turned off or disabled
+    confirmed --> off: turned off or disabled
     reverted --> on_trial: retried, while set on
 ```
 
@@ -135,7 +135,7 @@ Once you have found the cause, you can ask the device to try again:
 iof flag retry new-filter --device sensor-17
 ```
 
-Leave out `--device` to retry on every device that reverted it. A retry names the revert by its number, so an old retry can't clear a newer revert. It travels in a flag set only while the server wants the flag on for that device, and the device then starts a new trial. If you have turned the flag off or killed it, the device stays reverted. The retry waits until you turn the flag on again, lifting any kill first.
+Leave out `--device` to retry on every device that reverted it. A retry names the revert by its number, so an old retry can't clear a newer revert. It travels in a flag set only while the server wants the flag on for that device, and the device then starts a new trial. If you have turned the flag off or disabled it, the device stays reverted. The retry waits until you turn the flag on again, enabling it first if it is disabled.
 
 ## When a change waits for a restart
 
@@ -149,7 +149,7 @@ void iof_app_restart_pending(enum iof_flag flag, enum iof_reason reason)
     case IOF_REASON_CHANGE: /* a flag set turned it on or off */
         restart_when_idle();
         break;
-    case IOF_REASON_KILL:   /* a flag set killed it */
+    case IOF_REASON_DISABLE: /* a flag set disabled it */
     case IOF_REASON_REVERT: /* the device reverted it */
         restart_soon();
         break;
@@ -177,9 +177,9 @@ This is also why a flag is on or off and carries no other value. There is always
 
 ## What this doesn't cover
 
-- **A fault nothing notices.** If the new behaviour is wrong but doesn't crash, your firmware doesn't call `iof_flag_fail` and check-ins still work, the flag stays on. Kill it with `iof flag kill`.
-- **A confirmed flag that turns out bad.** A crash, lost contact and `iof_flag_fail` no longer revert it. Kill it or turn it off.
-- **Speed from the server.** A kill, like any change, waits for the device's next check-in.
+- **A fault nothing notices.** If the new behaviour is wrong but doesn't crash, your firmware doesn't call `iof_flag_fail` and check-ins still work, the flag stays on. Disable it with `iof flag disable`.
+- **A confirmed flag that turns out bad.** A crash, lost contact and `iof_flag_fail` no longer revert it. Disable it or turn it off.
+- **Speed from the server.** Disabling a flag, like any change, waits for the device's next check-in.
 - **Blame.** The device doesn't know what caused a crash. An unrelated crash still reverts the flags on trial that were read, and you retry them. Read a flag where you use it, not all of them at boot.
 - **The rest of the fleet.** One device's revert changes nothing on another. IoF doesn't halt a rollout from device reports by itself.
 - **Proof of reports.** Flag sets are signed, reports are not. The server trusts the connector that delivers them.

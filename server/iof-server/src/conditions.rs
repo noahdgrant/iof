@@ -267,20 +267,6 @@ impl Condition {
         }
         object
     }
-
-    /// The line that says the condition, which `parse` reads back.
-    pub fn line(&self) -> String {
-        let field = &self.field;
-        match &self.test {
-            Test::Equals(value) => format!("{field}={value}"),
-            Test::NotEquals(value) => format!("{field}!={value}"),
-            Test::In(values) => format!("{field} in {}", values.join(",")),
-            Test::NotIn(values) => format!("{field} not in {}", values.join(",")),
-            Test::AtLeast(value) => format!("{field}>={value}"),
-            Test::Below(value) => format!("{field}<{value}"),
-            Test::Range(min, max) => format!("{field} range {min}..{max}"),
-        }
-    }
 }
 
 /// How a group's conditions read in its JSON and in the change log: as `match`, the values
@@ -374,7 +360,6 @@ mod tests {
         ] {
             let parsed = Condition::parse(line).unwrap();
             assert_eq!(parsed.object(), object, "{line}");
-            assert_eq!(parsed.line(), line);
             assert_eq!(Condition::given(object).unwrap(), parsed);
         }
     }

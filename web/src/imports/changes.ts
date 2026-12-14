@@ -79,7 +79,7 @@ class Rows {
  * is a change. The preview accepted the file, so it has the format's shape. */
 export function disabledIn(text: string): Set<string> {
   const file = JSON.parse(text) as components["schemas"]["ImportFile"];
-  return new Set((file.flags ?? []).filter((flag) => flag.killed).map((flag) => flag.name));
+  return new Set((file.flags ?? []).filter((flag) => flag.disabled).map((flag) => flag.name));
 }
 
 type Way = "on" | "off" | "shifts" | "others";
@@ -137,7 +137,7 @@ function flagSections(changes: Change[], warnings: Warning[], disabled: Set<stri
   const declaring = new Map<string, Warning>();
   for (const warning of warnings) {
     if (warning.versions) declaring.set(warning.flag, warning);
-    else if (warning.message.includes("stays killed")) stays.add(warning.flag);
+    else if (warning.message.includes("stays disabled")) stays.add(warning.flag);
     else rows.others.say(warning.flag, warning.line, warning.message);
   }
   /** Why the flag is off whatever its settings say, once the file is imported. */
@@ -174,7 +174,7 @@ function flagSections(changes: Change[], warnings: Warning[], disabled: Set<stri
         else (isNew ? quiet : rows[way]).say(flag, line, capital(words + was));
         break;
       }
-      case "kill":
+      case "disable_flag":
         if (isNew) quiet.say(flag, line, "Disabled");
         else rows.off.say(flag, line, "Disabled, so off on every device whatever its settings say");
         break;

@@ -368,7 +368,7 @@ async fn entries(server: &Server, admin: &str, action: &str) -> usize {
 }
 
 /// IOF-243 to IOF-245: three copies serve one database, each is stopped in turn during
-/// check-ins, a schedule step and a kill, and nothing is lost or done twice.
+/// check-ins, a schedule step and disabling a flag, and nothing is lost or done twice.
 #[tokio::test(flavor = "multi_thread")]
 async fn three_copies_lose_nothing_and_do_nothing_twice_when_each_stops() {
     if !postgres() {
@@ -429,12 +429,12 @@ async fn three_copies_lose_nothing_and_do_nothing_twice_when_each_stops() {
     // A change made through one copy is seen through another.
     let flags = call(two, &admin, Method::GET, "/v1/flags", None).await;
     assert_eq!(flags["flags"][0]["name"], "a");
-    let hook = json!({"url": receiver.uri(), "events": ["flag.setting_set", "flag.killed"]});
+    let hook = json!({"url": receiver.uri(), "events": ["flag.setting_set", "flag.disabled"]});
     call(two, &admin, Method::POST, "/v1/webhooks", Some(hook)).await;
     let plugin = "/v1/plugins/rollout-schedules";
     let grant = json!({
         "projects": ["default"], "role": "operator", "storage_bytes": 1 << 20, "clock": true,
-        "events": ["flag.setting_set", "flag.limits_set", "flag.killed", "flag.kill_lifted",
+        "events": ["flag.setting_set", "flag.limits_set", "flag.disabled", "flag.enabled",
             "flag.deleted"],
     });
     call(
@@ -522,21 +522,21 @@ async fn three_copies_lose_nothing_and_do_nothing_twice_when_each_stops() {
     copies[0] = Some(Server::start(&config));
     serving.lock().unwrap()[0] = copy(&copies, 0);
 
-    // The new owner stops while the flag is killed through a copy that is left.
+    // The new owner stops while the flag is disabled through a copy that is left.
     load.busy().await;
     let stopping = copies[owner].take().unwrap();
     let left = copies[0].as_ref().unwrap();
     tokio::join!(
-        call(left, &admin, Method::PUT, "/v1/flags/a/kill", None),
+        call(left, &admin, Method::PUT, "/v1/flags/a/disable", None),
         async { stopping.stop() },
     );
-    let mut killed = Vec::new();
+    let mut disabled = Vec::new();
     for server in copies.iter().flatten() {
-        killed.push(check_in(server, &connector, None).await.unwrap());
+        disabled.push(check_in(server, &connector, None).await.unwrap());
     }
     assert_eq!(
-        killed[0], killed[1],
-        "every copy offers the one set with the kill"
+        disabled[0], disabled[1],
+        "every copy offers the one set with the disabled flag"
     );
     delivered(&receiver, 3).await;
     recorded(&mut database, 3).await;
@@ -550,9 +550,9 @@ async fn three_copies_lose_nothing_and_do_nothing_twice_when_each_stops() {
     load.busy().await;
     load.finish().await;
     let left = copies[0].as_ref().unwrap();
-    // The device says it holds the set with the kill, and is not sent it again.
+    // The device says it holds the set with the disabled flag, and is not sent it again.
     assert_eq!(
-        check_in(left, &connector, Some(&holding(2, &killed[0]))).await,
+        check_in(left, &connector, Some(&holding(2, &disabled[0]))).await,
         None
     );
     let right = copies[owner].as_ref().unwrap();
@@ -561,8 +561,8 @@ async fn three_copies_lose_nothing_and_do_nothing_twice_when_each_stops() {
     let log = call(left, &admin, Method::GET, "/v1/change-log", None).await;
     let entries = log["entries"].as_array().unwrap();
     let made = |action: &str| entries.iter().filter(|e| e["action"] == action).count();
-    // The schedule's first step and its second, each once, and the one kill.
-    assert_eq!((made("set_setting"), made("kill")), (2, 1), "{log}");
+    // The schedule's first step and its second, each once, and the flag disabled once.
+    assert_eq!((made("set_setting"), made("disable_flag")), (2, 1), "{log}");
     let received = receiver.received_requests().await.unwrap();
     let mut ids: Vec<_> = received
         .iter()
@@ -949,7 +949,7 @@ fn accepted(set: &[u8]) -> u64 {
     u64::from_be_bytes(set[at..at + 8].try_into().unwrap())
 }
 
-/// IOF-245: with each choice of signing, each of three copies signs a set, and a kill is
+/// IOF-245: with each choice of signing, each of three copies signs a set, and disabling a flag is
 /// signed by another once the copy that signed last has stopped.
 #[tokio::test]
 async fn each_copy_signs_with_a_key_file_and_with_a_signing_service() {
@@ -1033,12 +1033,12 @@ async fn each_copy_signs_with_a_key_file_and_with_a_signing_service() {
         stopped.0.close().await;
         execute(
             &install.database,
-            "INSERT INTO kills VALUES ('a', 'alice', 3, 'default')",
+            "INSERT INTO disabled_flags VALUES ('a', 'alice', 3, 'default')",
         )
         .await;
-        let kill = check_in(&copies[0], None).await;
+        let disable = check_in(&copies[0], None).await;
 
-        let numbers = [first, second, third, kill].map(|set| accepted(&set));
+        let numbers = [first, second, third, disable].map(|set| accepted(&set));
         assert!(numbers.is_sorted_by(|a, b| a < b), "{choice}: {numbers:?}");
     }
 }
@@ -1254,7 +1254,7 @@ INSERT INTO projects VALUES ('lab', 2);
 INSERT INTO flags (name, description, created_at, project) VALUES ('f', 'd', 1, 'lab');
 INSERT INTO flag_limits (id, flag, kind, value, project) VALUES (7, 'f', 'hardware', 'B', 'lab');
 INSERT INTO settings VALUES ('f', 'all', '', '25%', 'lab');
-INSERT INTO kills VALUES ('f', 'alice', 3, 'lab');
+INSERT INTO disabled_flags VALUES ('f', 'alice', 3, 'lab');
 INSERT INTO groups VALUES ('g', 1, 'lab', 0);
 INSERT INTO group_devices VALUES ('g', 'd', 'lab');
 INSERT INTO devices (id, first_check_in, last_check_in, key_ids, project)
@@ -1280,9 +1280,9 @@ DELETE FROM teams WHERE id = 8;
 INSERT INTO team_members VALUES (4, 'key', 5, 1, 0);
 INSERT INTO flag_owners VALUES ('f', 'team', 4, 'lab');
 INSERT INTO webhooks (id, project, url, events, secret, created_at)
-    VALUES (1, 'lab', 'https://e.example', '["flag.killed"]', zeroblob(32), 1);
+    VALUES (1, 'lab', 'https://e.example', '["flag.disabled"]', zeroblob(32), 1);
 INSERT INTO webhook_deliveries (id, webhook, event_id, type, body, created_at, next_attempt_at)
-    VALUES (6, 1, 'e', 'flag.killed', '{}', 1, 1);
+    VALUES (6, 1, 'e', 'flag.disabled', '{}', 1, 1);
 INSERT INTO decision_hooks VALUES (2, 'lab', 'https://h.example', zeroblob(32), 5, 'deny', 1);
 INSERT INTO field_definitions VALUES ('lab', 'device', 'site', 1, 1, 1),
     ('lab', 'flag', 'owner', 1, 0, 0);
@@ -1537,7 +1537,7 @@ async fn restore_reads_back_what_was_backed_up() {
     server.stop();
     execute(
         &install.database,
-        "DELETE FROM kills; INSERT INTO projects VALUES ('later', 1)",
+        "DELETE FROM disabled_flags; INSERT INTO projects VALUES ('later', 1)",
     )
     .await;
 

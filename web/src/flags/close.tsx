@@ -99,7 +99,7 @@ function Effects({ flag, outcome, context, readsDevices }: { flag: Flag; outcome
   const { on_for, on_trial, not_yet_reported, reverted } = status;
   const { declaring, versions } = declared ?? { declaring: 0, versions: [] };
   const more = kept ? Math.max(0, every - on_for) : 0;
-  const killed = flag.killed !== null;
+  const disabled = flag.disabled !== null;
   const facts = kept
     ? [more, reverted.devices, on_trial, not_yet_reported, declaring]
     : [on_for, declaring];
@@ -109,8 +109,8 @@ function Effects({ flag, outcome, context, readsDevices }: { flag: Flag; outcome
       {facts.every((number) => number === 0) && <p className="border-t border-line py-2.5">No device is affected.</p>}
       <ul>
         {kept && more > 0 && (
-          <Fact number={more} words={killed ? `more ${devicesWord(more)} once it is enabled` : `more ${devicesWord(more)} turned on`}>
-            {killed
+          <Fact number={more} words={disabled ? `more ${devicesWord(more)} once it is enabled` : `more ${devicesWord(more)} turned on`}>
+            {disabled
               ? "The flag is disabled, so nothing turns on until it is enabled."
               : `Beyond the ${count(on_for)} it is on for now, whatever its settings say.`}
             {reverted.devices > 0 && ` Counts the ${count(reverted.devices)} that reverted it, below.`}
@@ -139,7 +139,7 @@ function Effects({ flag, outcome, context, readsDevices }: { flag: Flag; outcome
         )}
         {declaring > 0 && (
           <Fact number={declaring} words={`${devicesWord(declaring)} still ${declaring === 1 ? "declares" : "declare"} it`}>
-            <p className="mb-1">Until a device has new firmware it still asks for the flag, and is told {kept && !killed ? "on" : "off"}.</p>
+            <p className="mb-1">Until a device has new firmware it still asks for the flag, and is told {kept && !disabled ? "on" : "off"}.</p>
             <Versions versions={versions} />
           </Fact>
         )}
@@ -221,17 +221,17 @@ export function CloseFlag(props: Context & { flag: Flag; readsDevices: boolean; 
 function TurnsOff({ flag, context, readsDevices }: { flag: Flag; context: Context; readsDevices: boolean }) {
   // A kept flag is on for all devices, so it turns off on those its settings leave out.
   const numbers = useNumbers(flag, { kept: true, declares: false }, context, readsDevices);
-  const settings = targeting({ ...flag, state: "active", killed: null });
+  const settings = targeting({ ...flag, state: "active", disabled: null });
 
   if (!readsDevices) return <p className="mt-2 text-ink-muted">You can't see devices, so there are no numbers to show.</p>;
   if (numbers.error) return <Failure message={numbers.error.message} />;
   if (!numbers.data) return <p className="mt-2 text-ink-muted">Counting devices…</p>;
-  const off = flag.killed ? 0 : Math.max(0, numbers.data.every - numbers.data.status.on_for);
+  const off = flag.disabled ? 0 : Math.max(0, numbers.data.every - numbers.data.status.on_for);
 
   return (
     <ul className="mt-2">
       <Fact number={off} words={`${devicesWord(off)} turned off`} tone={off > 0 ? "warn" : undefined}>
-        {flag.killed ? "The flag is disabled, so it is off already." : "At their next check-in."} The flag returns to:{" "}
+        {flag.disabled ? "The flag is disabled, so it is off already." : "At their next check-in."} The flag returns to:{" "}
         <b className="font-semibold text-ink">{settings}</b>.
       </Fact>
     </ul>
@@ -277,7 +277,7 @@ export function ClosedBanner(props: {
 }) {
   const { flag, outcome, counts, project, readsDevices } = props;
   const declared = useDeclared(flag.name, project, readsDevices);
-  const killed = flag.killed !== null;
+  const disabled = flag.disabled !== null;
   const declaring = declared.data?.declaring;
   const reverted = counts?.reverted.devices ?? 0;
   return (
@@ -295,8 +295,8 @@ export function ClosedBanner(props: {
           </h2>
           <p className="mt-1">
             {outcome === "kept" ? "The behaviour stays in the firmware. " : "The behaviour comes out of the firmware. "}
-            <b className="font-semibold">{olderGets(outcome, killed)}</b>
-            {killed && outcome === "kept" ? " until the flag is enabled." : " until the device updates."}
+            <b className="font-semibold">{olderGets(outcome, disabled)}</b>
+            {disabled && outcome === "kept" ? " until the flag is enabled." : " until the device updates."}
           </p>
           {outcome === "kept" && reverted > 0 && (
             <p className="mt-1.5 text-crit">

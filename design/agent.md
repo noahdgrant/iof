@@ -306,7 +306,7 @@ Each port's README, or the POSIX transport's header, says how its transport diff
 | Firmware reads every flag at boot | Reverts of unused flags | Blame is too wide; read flags where they are used | A build |
 | Restarts more often than the save interval | **None** | Contact limit never reached | One device |
 | Restarts more often than the condition's save interval | Flag stays on trial in the report | A time condition never holds; a boots condition still does | One device |
-| A condition shorter than the time a fault takes to appear | **None** | The flag is confirmed, and a later crash does not revert it; an operator kills it | A build |
+| A condition shorter than the time a fault takes to appear | **None** | The flag is confirmed, and a later crash does not revert it; an operator disables it | A build |
 | Agent downgrade finds newer records | Format version | All flags off, full report | One device |
 
 ## Privacy
@@ -337,7 +337,7 @@ A release is blocked by any partly applied set, any missed revert on the board, 
 2. Zephyr platform layer.
 3. LwM2M transport.
 
-Each step is testable alone. **Back-out:** an agent in the field changes only by the developer's firmware update, so a bad flag is handled by killing it. A newer agent reads older records; an older agent that finds newer records starts with all flags off.
+Each step is testable alone. **Back-out:** an agent in the field changes only by the developer's firmware update, so a bad flag is handled by disabling it. A newer agent reads older records; an older agent that finds newer records starts with all flags off.
 
 ## Open questions
 

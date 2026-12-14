@@ -180,7 +180,7 @@ iof device show <the ID iof device list printed>
 
 Once the firmware has confirmed it, `status-led` shows `"state": "confirmed"` and `"pending": false`.
 
-To go further than all devices, `iof flag set` takes `--device` or `--group`. `iof flag kill status-led` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, kills and reverts combine](../../design/server.md#resolving-a-devices-flags) and lists [each operator action](../../design/server.md#operator-api).
+To go further than all devices, `iof flag set` takes `--device` or `--group`. `iof flag disable status-led` turns the flag off everywhere, at each device's next check-in. A device that reverted a flag keeps it off until you run `iof flag retry`. The server design says [how settings, a disabled flag and reverts combine](../../design/server.md#resolving-a-devices-flags) and lists [each operator action](../../design/server.md#operator-api).
 
 ## What has run where
 

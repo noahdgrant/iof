@@ -39,7 +39,7 @@ function permissions(flag: Flag, session: Session): May {
   const sets = (permission: string) => lifecycle === "active" && has(permission);
   const unlimited = session.groups === null;
   return {
-    disable: has("flags.kill") && unlimited,
+    disable: has("flags.disable") && unlimited,
     limits: has("flags.limits") && unlimited,
     setAll: sets("flags.set-all") && unlimited,
     setGroup: (group) => sets("flags.set") && (session.groups?.includes(group) ?? true),
@@ -198,11 +198,11 @@ export function FlagPage() {
           )}
           {may.disable && (
             <ChangeButton
-              offer={flag.killed ? "Enable" : "Disable"}
-              variant={flag.killed ? "secondary" : "warning"}
-              onClick={() => setAsked({ kind: "switch", change: flag.killed ? "enable" : "disable" })}
+              offer={flag.disabled ? "Enable" : "Disable"}
+              variant={flag.disabled ? "secondary" : "warning"}
+              onClick={() => setAsked({ kind: "switch", change: flag.disabled ? "enable" : "disable" })}
             >
-              {flag.killed ? "Enable" : "Disable"}
+              {flag.disabled ? "Enable" : "Disable"}
             </ChangeButton>
           )}
         </div>

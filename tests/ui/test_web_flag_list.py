@@ -83,7 +83,7 @@ def test_a_devices_report_and_anothers_change_reach_an_open_list(app, seeded):
     expect(bar(app, "new-ui")).to_have_attribute("aria-label", "1 confirmed, 1 on trial")
 
     seeded.check_in("sensor-3", ["new-ui"], {"new-ui": ON_TRIAL})
-    seeded.api("PUT", "/v1/flags/fast-boot/kill")
+    seeded.api("PUT", "/v1/flags/fast-boot/disable")
 
     expect(bar(app, "new-ui")).to_have_attribute("aria-label", "1 confirmed, 2 on trial", timeout=SOON)
     expect(app.row("fast-boot")).to_contain_text("Disabled", timeout=SOON)

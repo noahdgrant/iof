@@ -95,7 +95,7 @@ def test_the_rules_stand_in_the_order_the_server_resolves_them(app, seeded):
     expect(app.rule("Device groups")).to_contain_text("1 device checked in")
 
 
-@pytest.mark.changes("PUT /v1/flags/{name}/kill", "DELETE /v1/flags/{name}/kill")
+@pytest.mark.changes("PUT /v1/flags/{name}/disable", "DELETE /v1/flags/{name}/disable")
 def test_a_flag_is_disabled_and_enabled(app, seeded):
     app.open_flag("new-ui")
 
@@ -103,17 +103,18 @@ def test_a_flag_is_disabled_and_enabled(app, seeded):
     app.confirms("Off on every device, whatever its settings say.", "Reaches 2 devices at their next check-in.", off=True)
     app.check("disable")
     app.dialog().get_by_role("button", name="Cancel").click()
-    assert app.server.api("GET", "/v1/flags/new-ui")["killed"] is None
+    assert app.server.api("GET", "/v1/flags/new-ui")["disabled"] is None
     app.button("Disable").click()
     app.confirm("Disable")
-    app.made("kill", {"flag": "new-ui"}, says="disabled the flag")
+    app.made("disable_flag", {"flag": "new-ui"}, says="disabled the flag")
     expect(app.rule("Disabled")).to_contain_text("Disabled by Ada Admin, just now.")
     app.check("disabled")
 
     app.button("Enable").click()
-    app.confirms("clears every setting of the flag", "Reaches 2 devices", off=True)
+    app.confirms("clears every setting of the flag, so it stays off until you choose who gets it", "Reaches 2 devices", off=True)
+    app.check("enable")
     app.confirm("Enable")
-    app.made("lift_kill", {"flag": "new-ui"}, says="enabled the flag, which cleared its settings")
+    app.made("enable_flag", {"flag": "new-ui"}, says="enabled the flag, which cleared its settings")
     expect(app.rule("Device groups")).to_contain_text("Not in use")
 
 
@@ -583,7 +584,7 @@ def test_a_confirmation_outside_the_default_project_names_the_project(app, serve
     app.confirm("Disable")
 
     expect(app.rule("Disabled")).to_contain_text("Disabled by Ada Admin")
-    assert server.api("GET", "/v1/flags/meter-only", project="meters")["killed"]["by"] == "Ada Admin"
+    assert server.api("GET", "/v1/flags/meter-only", project="meters")["disabled"]["by"] == "Ada Admin"
 
 
 # Who is offered what.
@@ -653,7 +654,7 @@ def test_a_person_limited_to_their_own_flags_changes_those_alone(app, seeded):
 
 
 def test_a_person_who_cannot_see_devices_is_told_whom_a_change_reaches(app, seeded):
-    app.server.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.set", "flags.set-all", "flags.kill"]})
+    app.server.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.set", "flags.set-all", "flags.disable"]})
     app.sign_in(VIEWER)
     app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
     app.settle()
@@ -767,7 +768,7 @@ def test_a_devices_report_changes_an_open_page(quick):
     expect(health).to_contain_text("Why devices reverted it: Reset 1")
     expect(app.rule("Devices that reverted it stay off")).to_contain_text("sensor-1")
     # Another person's change shows too.
-    app.server.api("PUT", "/v1/flags/new-ui/kill")
+    app.server.api("PUT", "/v1/flags/new-ui/disable")
     expect(app.rule("Disabled")).to_contain_text("Disabled by seed")
 
     expect(typed).to_have_value("sensor-9")
@@ -784,7 +785,7 @@ def test_devices_that_still_report_a_disabled_flag_on_are_said(quick):
     note = "1 device the rules now turn off still runs it, until the next check-in."
     expect(health).not_to_contain_text(note)
 
-    app.server.api("PUT", "/v1/flags/new-ui/kill")
+    app.server.api("PUT", "/v1/flags/new-ui/disable")
     expect(health).to_contain_text("The rules turn it on for 0 devices.")
     expect(health).to_contain_text("1 device last reported it on.")
     expect(health).to_contain_text(note)

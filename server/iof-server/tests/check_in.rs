@@ -115,7 +115,7 @@ fn set(number: i64) -> FlagSet {
         device_id: "d".to_owned(),
         number: number as u64,
         flags: Vec::new(),
-        killed: Vec::new(),
+        disabled: Vec::new(),
         full_report: false,
     }
 }
@@ -291,19 +291,19 @@ async fn a_change_undone_before_the_check_in_builds_no_set() {
     assert_eq!(setup.check_in(None, T + 5000).await, None);
 }
 
-/// IOF-35: a kill is in the device's next set, and the flag is no longer listed on.
+/// IOF-35: a disabled flag is named as such in the device's next set, and no longer listed on.
 #[tokio::test]
-async fn a_killed_flag_is_off_in_the_next_set() {
+async fn a_disabled_flag_is_off_in_the_next_set() {
     let mut setup = setup().await;
     settled(&mut setup).await;
     setup
-        .run("INSERT INTO kills (flag, killed_by, killed_at) VALUES ('a', 'alice', 2)")
+        .run("INSERT INTO disabled_flags (flag, disabled_by, disabled_at) VALUES ('a', 'alice', 2)")
         .await;
 
     let sent = setup.check_in(None, T + 5000).await.unwrap();
 
     let expected = FlagSet {
-        killed: vec!["a".to_owned()],
+        disabled: vec!["a".to_owned()],
         ..set(T + 5000)
     };
     assert_eq!(payload(&sent), encode(&expected));
@@ -794,9 +794,9 @@ async fn a_set_refused_for_its_content_is_not_signed_again_for_a_new_key() {
 }
 
 /// A set refused for its content and signed with a key the device no longer holds does
-/// not hold back a change of content: a kill reaches the device signed with a key it holds.
+/// not hold back a change of content: a disabled flag reaches the device signed with a key it holds.
 #[tokio::test]
-async fn a_kill_reaches_a_device_whose_refused_set_is_signed_with_a_key_not_held() {
+async fn disabling_reaches_a_device_whose_refused_set_is_signed_with_a_key_not_held() {
     let mut setup = setup().await;
     setup
         .run("INSERT INTO flags (name, created_at) VALUES ('a', 1)")
@@ -811,7 +811,7 @@ async fn a_kill_reaches_a_device_whose_refused_set_is_signed_with_a_key_not_held
     setup.check_in(Some(&refusal), T + 1000).await;
     setup.signer = file_signer(&setup._dir, 2);
     setup
-        .run("INSERT INTO kills (flag, killed_by, killed_at) VALUES ('a', 'alice', 2)")
+        .run("INSERT INTO disabled_flags (flag, disabled_by, disabled_at) VALUES ('a', 'alice', 2)")
         .await;
 
     let sent = setup.check_in(None, T + 2000).await.unwrap();
@@ -819,7 +819,7 @@ async fn a_kill_reaches_a_device_whose_refused_set_is_signed_with_a_key_not_held
     let (header, payload, _) = open_sign1(&sent);
     assert_eq!(header, protected(2));
     let expected = FlagSet {
-        killed: vec!["a".to_owned()],
+        disabled: vec!["a".to_owned()],
         ..set(T + 2000)
     };
     assert_eq!(payload, encode(&expected));

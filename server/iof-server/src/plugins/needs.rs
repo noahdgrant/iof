@@ -1,7 +1,7 @@
-//! What a plugin says it is and needs (IOF-241): its name, and the memory and the time one
-//! call takes, in a custom section of the component named `iof:plugin-needs`, which holds
-//! JSON such as `{"name":"watch","memory_bytes":67108864,"call_timeout_ms":500}`. The server reads it from the bytes,
-//! before it runs anything of the component. The `iof-plugin` crate writes it for a Rust
+//! What a plugin says it is and needs (IOF-241): its name, the version of the plugin
+//! interface it was built for, and the memory and the time one call takes, in a custom section
+//! of the component named `iof:plugin-needs`, which holds JSON as [`HOW_TO`] shows. The server
+//! reads it from the bytes, before it runs anything of the component. The `iof-plugin` crate writes it for a Rust
 //! plugin; a plugin in another language adds the section in its build.
 
 use serde::{Deserialize, Serialize};
@@ -9,13 +9,19 @@ use serde::{Deserialize, Serialize};
 /// The name of the custom section.
 const SECTION: &str = "iof:plugin-needs";
 
+/// What the version of the interface a plugin was built for starts with, to run here. The
+/// version is that of iof-plugin/wit/plugin.wit, whose second number changes when a built
+/// plugin would break.
+const INTERFACE: &str = "0.3.";
+
 /// How deep components and modules nest before the scan gives up.
 const DEEPEST: usize = 8;
 
 /// How to declare, for a message that says what a component lacks.
-pub const HOW_TO: &str = "Declare the plugin's name, and the memory and the time of a call, in \
+pub const HOW_TO: &str = "Declare the plugin's name, the version of the plugin interface it was \
+    built for, and the memory and the time of a call, in \
     a custom section named \"iof:plugin-needs\" holding JSON such as \
-    {\"name\":\"watch\",\"memory_bytes\":67108864,\"call_timeout_ms\":500}, which the \
+    {\"name\":\"watch\",\"interface\":\"0.3.0\",\"memory_bytes\":67108864,\"call_timeout_ms\":500}, which the \
     iof-plugin crate's export! macro writes (see docs/plugins.md)";
 
 /// The memory and time a plugin declares for one call. Both are above 0.
@@ -37,13 +43,44 @@ pub struct Declaration {
 #[serde(deny_unknown_fields)]
 struct Section {
     name: String,
+    /// Not in a plugin built for an interface before 0.3.0.
+    #[serde(default)]
+    interface: Option<String>,
     memory_bytes: u64,
     call_timeout_ms: u64,
 }
 
 /// What `component` declares. `Ok(None)` is a component that declares nothing, and an
-/// error says why the declaration it has can't be read.
+/// error says why the declaration it has can't be read. One built for another version of the
+/// interface is read too, so that a newer version of it can be found.
 pub fn declared(component: &[u8]) -> Result<Option<Declaration>, String> {
+    Ok(section(component)?.map(|section| Declaration {
+        name: section.name,
+        needs: Needs {
+            memory_bytes: section.memory_bytes,
+            call_timeout_ms: section.call_timeout_ms,
+        },
+    }))
+}
+
+/// Refuses a component that does not say it was built for the interface this server has. It
+/// would not know the names of events and of the API's members, and a decision hook would
+/// allow what it does not know.
+pub fn built_for_this_server(component: &[u8]) -> Result<(), String> {
+    let built_for = section(component)?.and_then(|section| section.interface);
+    let version = match built_for {
+        Some(version) if version.starts_with(INTERFACE) => return Ok(()),
+        Some(version) => format!("version {}", super::shown(&version, 20)),
+        None => "a version before 0.3.0".to_owned(),
+    };
+    Err(format!(
+        "it was built for {version} of the plugin interface, and this server has {INTERFACE}x: \
+         install a version built for that, which says so as \"interface\" in its section \
+         \"{SECTION}\""
+    ))
+}
+
+fn section(component: &[u8]) -> Result<Option<Section>, String> {
     let mut found = Vec::new();
     scan(component, 0, &mut found)?;
     match found.as_slice() {
@@ -58,13 +95,7 @@ pub fn declared(component: &[u8]) -> Result<Option<Declaration>, String> {
                      above 0"
                 ));
             }
-            Ok(Some(Declaration {
-                name: section.name,
-                needs: Needs {
-                    memory_bytes: section.memory_bytes,
-                    call_timeout_ms: section.call_timeout_ms,
-                },
-            }))
+            Ok(Some(section))
         }
         _ => Err(format!("the section \"{SECTION}\" is there more than once")),
     }
@@ -149,7 +180,7 @@ mod tests {
     fn a_declaration_at_the_top_of_the_component_is_read() {
         let bytes = component(&[custom(
             SECTION,
-            br#"{"name":"watch","memory_bytes":1048576,"call_timeout_ms":250}"#,
+            br#"{"name":"watch","interface":"0.3.0","memory_bytes":1048576,"call_timeout_ms":250}"#,
         )]);
         assert_eq!(
             declared(&bytes),
@@ -169,7 +200,7 @@ mod tests {
             MODULE,
             &[custom(
                 SECTION,
-                br#"{"name":"inner","memory_bytes":7,"call_timeout_ms":9}"#,
+                br#"{"name":"inner","interface":"0.3.0","memory_bytes":7,"call_timeout_ms":9}"#,
             )],
         );
         let mut module = vec![1, u8::try_from(inner.len()).unwrap()];
@@ -204,10 +235,10 @@ mod tests {
     #[test]
     fn a_declaration_that_cannot_be_read_is_an_error() {
         for data in [
-            &br#"{"name":"a","memory_bytes":1}"#[..],
-            br#"{"memory_bytes":1,"call_timeout_ms":5}"#,
-            br#"{"name":"a","memory_bytes":0,"call_timeout_ms":5}"#,
-            br#"{"name":"a","memory_bytes":1,"call_timeout_ms":5,"extra":1}"#,
+            &br#"{"name":"a","interface":"0.3.0","memory_bytes":1}"#[..],
+            br#"{"interface":"0.3.0","memory_bytes":1,"call_timeout_ms":5}"#,
+            br#"{"name":"a","interface":"0.3.0","memory_bytes":0,"call_timeout_ms":5}"#,
+            br#"{"name":"a","interface":"0.3.0","memory_bytes":1,"call_timeout_ms":5,"extra":1}"#,
             b"not json",
         ] {
             assert!(
@@ -218,14 +249,42 @@ mod tests {
         let twice = component(&[
             custom(
                 SECTION,
-                br#"{"name":"a","memory_bytes":1,"call_timeout_ms":1}"#,
+                br#"{"name":"a","interface":"0.3.0","memory_bytes":1,"call_timeout_ms":1}"#,
             ),
             custom(
                 SECTION,
-                br#"{"name":"a","memory_bytes":2,"call_timeout_ms":2}"#,
+                br#"{"name":"a","interface":"0.3.0","memory_bytes":2,"call_timeout_ms":2}"#,
             ),
         ]);
         assert!(declared(&twice).unwrap_err().contains("more than once"));
         assert!(declared(b"not wasm").is_err());
+    }
+
+    #[test]
+    fn a_component_runs_only_with_the_interface_it_says_it_was_built_for() {
+        let built_for = |interface: &str| {
+            let data = format!(r#"{{"name":"a",{interface}"memory_bytes":1,"call_timeout_ms":5}}"#);
+            component(&[custom(SECTION, data.as_bytes())])
+        };
+        assert_eq!(
+            built_for_this_server(&built_for(r#""interface":"0.3.0","#)),
+            Ok(())
+        );
+        assert_eq!(
+            built_for_this_server(&built_for(r#""interface":"0.3.7","#)),
+            Ok(())
+        );
+        for (interface, said) in [
+            ("", "a version before 0.3.0"),
+            (r#""interface":"0.2.0","#, "version 0.2.0"),
+            (r#""interface":"0.30.0","#, "version 0.30.0"),
+        ] {
+            let component = built_for(interface);
+            let refused = built_for_this_server(&component).unwrap_err();
+            assert!(refused.contains(said), "{refused}");
+            // What it is called is still read, so its next version can be found.
+            assert_eq!(declared(&component).unwrap().unwrap().name, "a");
+        }
+        assert!(built_for_this_server(&component(&[])).is_err());
     }
 }

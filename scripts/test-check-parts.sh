@@ -72,6 +72,7 @@ logged() { grep -qxF "$2" "$log" || fail "$1: no line '$2' in the log"; }
 passing_pre_checks() {
   echo 'exit 0' >scripts/test-changed-parts.sh
   echo '#!/usr/bin/env python3' >scripts/check-ci-installs.py
+  echo '#!/usr/bin/env bash' >scripts/check-old-words.sh
 }
 passing_pre_checks
 
@@ -101,6 +102,8 @@ echo 'exit 5' >scripts/test-changed-parts.sh
 failing_pre_check test-changed-parts.sh 5
 printf '#!/usr/bin/env python3\nraise SystemExit(6)\n' >scripts/check-ci-installs.py
 failing_pre_check check-ci-installs.py 6
+printf '#!/usr/bin/env bash\nexit 8\n' >scripts/check-old-words.sh
+failing_pre_check check-old-words.sh 8
 
 echo 'scripts/check.sh --list >/dev/null && IOF_CHECK_SKIP=scratch scripts/check.sh scratch' >scripts/checks/scratch/run
 check "a part can run check.sh" 0 "check: passed" scripts/check.sh --fresh scratch

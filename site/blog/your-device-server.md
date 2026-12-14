@@ -46,7 +46,7 @@ That is the whole [connector interface](../../design/protocol.md#connector-inter
 
 A connector needs no CBOR library and no signing key. The device verifies each flag set's signature, and IoF checks each report. The one secret a connector holds is its connector key, which works on this call and no other.
 
-IoF never pushes. A change, a kill included, waits for the device's next check-in. In return, IoF needs no route into your device server.
+IoF never pushes. A change, disabling a flag included, waits for the device's next check-in. In return, IoF needs no route into your device server.
 
 ## LwM2M, with Leshan
 
@@ -165,7 +165,7 @@ The MQTT and serial connectors pass it in the repository's own tests. **The Lesh
 ## What it costs you
 
 - **A connector to run.** One comes ready for Leshan. For BLE devices reached through an Android phone, the [Android BLE gateway library](../../connectors/ble-android/README.md) makes your app the connector. It isn't published to a package repository yet, so you add its sources or build the jar, and no test runs its Android code. For anything else you write one, or adapt an example. IoF includes none for AWS IoT or Azure IoT Hub.
-- **Trust in the connector.** Reports are not signed. Whoever controls a connector or its key can report false status, read any device's flag set, and delay or drop sets, kills included. They can't make or alter a flag set. See [protocol security](../../design/protocol.md#security).
+- **Trust in the connector.** Reports are not signed. Whoever controls a connector or its key can report false status, read any device's flag set, and delay or drop sets, those that disable a flag included. They can't make or alter a flag set. See [protocol security](../../design/protocol.md#security).
 
 ## Try it
 

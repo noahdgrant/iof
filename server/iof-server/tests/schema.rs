@@ -114,7 +114,10 @@ async fn every_table_has_the_columns_in_the_design() {
             "settings",
             &["flag", "scope", "scope_id", "value", "project"],
         ),
-        ("kills", &["flag", "killed_by", "killed_at", "project"]),
+        (
+            "disabled_flags",
+            &["flag", "disabled_by", "disabled_at", "project"],
+        ),
         ("groups", &["name", "created_at", "project", "match_any"]),
         ("group_devices", &["group_name", "device_id", "project"]),
         (
@@ -328,7 +331,7 @@ async fn states_the_design_does_not_allow_are_refused() {
             "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'software', '1')",
             "kind IN ('firmware_exact', 'firmware_range', 'hardware')",
         ),
-        // A limit, a setting, a kill and a retry belong to a flag IoF has.
+        // A limit, a setting, a disable and a retry belong to a flag IoF has.
         (
             "INSERT INTO flag_limits (flag, kind, value) VALUES ('nope', 'hardware', 'B')",
             "FOREIGN KEY constraint failed",
@@ -338,7 +341,7 @@ async fn states_the_design_does_not_allow_are_refused() {
             "FOREIGN KEY constraint failed",
         ),
         (
-            "INSERT INTO kills (flag, killed_by, killed_at) VALUES ('nope', 'admin', 1)",
+            "INSERT INTO disabled_flags (flag, disabled_by, disabled_at) VALUES ('nope', 'admin', 1)",
             "FOREIGN KEY constraint failed",
         ),
         (
@@ -457,14 +460,14 @@ async fn two_api_keys_cannot_share_a_fingerprint() {
 }
 
 #[tokio::test]
-async fn deleting_a_flag_deletes_its_limits_settings_kill_retries_and_owners() {
+async fn deleting_a_flag_deletes_its_limits_settings_disable_retries_and_owners() {
     let (_dir, mut connection) = migrated().await;
     run(&mut connection, BASE).await.unwrap();
     run(
         &mut connection,
         "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'hardware', 'B');
          INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'all', '', 'on');
-         INSERT INTO kills (flag, killed_by, killed_at) VALUES ('f', 'admin', 1);
+         INSERT INTO disabled_flags (flag, disabled_by, disabled_at) VALUES ('f', 'admin', 1);
          INSERT INTO retries (device_id, flag, revert_number, requested_by, requested_at) VALUES ('d', 'f', 1, 'admin', 1);
          INSERT INTO flag_owners (flag, kind, owner_id) VALUES ('f', 'key', 1);
          INSERT INTO device_flags (device_id, flag, state) VALUES ('d', 'f', 'confirmed');",
@@ -476,7 +479,13 @@ async fn deleting_a_flag_deletes_its_limits_settings_kill_retries_and_owners() {
         .await
         .unwrap();
 
-    for table in ["flag_limits", "settings", "kills", "retries", "flag_owners"] {
+    for table in [
+        "flag_limits",
+        "settings",
+        "disabled_flags",
+        "retries",
+        "flag_owners",
+    ] {
         assert_eq!(count(&mut connection, table).await, 0, "table {table}");
     }
     // What a device reported stays: it can report a flag IoF has none for.

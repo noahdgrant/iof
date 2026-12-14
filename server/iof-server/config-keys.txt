@@ -13,7 +13,7 @@ rate_limit_requests
 rate_limit_window_seconds
 request_timeout_seconds
 require_plugin_signatures
-restore_on_lift
+restore_on_enable
 signer
 tls_cert
 tls_key

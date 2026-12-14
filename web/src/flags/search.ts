@@ -33,5 +33,5 @@ export function flagsSearch(given: Record<string, unknown>): FlagsSearch {
  * so with nothing asked for it is the active ones. */
 export function flagsQuery({ q, show, disabled, owner, sort, cursor }: FlagsSearch) {
   const state = disabled || show === "all" ? undefined : serverState(show ?? "active");
-  return { limit: PAGE_SIZE, q, state, killed: disabled, owner, sort, cursor };
+  return { limit: PAGE_SIZE, q, state, disabled, owner, sort, cursor };
 }

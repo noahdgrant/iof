@@ -20,8 +20,8 @@ export function lifecycleOf(state: ServerState | string): Lifecycle {
 export const CLOSED = { kept: "Closed: kept", dropped: "Closed: dropped" } as const;
 
 /** What a device on firmware that still has the flag's check gets from a closed flag. */
-export const olderGets = (outcome: Outcome, killed = false) =>
-  outcome === "dropped" || killed ? "Older firmware gets it off" : "Older firmware gets it on";
+export const olderGets = (outcome: Outcome, disabled = false) =>
+  outcome === "dropped" || disabled ? "Older firmware gets it off" : "Older firmware gets it on";
 
 /** The body of `PUT /v1/flags/{name}/state` that closes a flag. Closing is never refused
  * for devices that still declare the flag, hence `force`. */

@@ -148,6 +148,8 @@ run_checks() {
   scripts/test-changed-parts.sh
   # On every run, as an apt command can come in with any part's files.
   scripts/check-ci-installs.py
+  # As an old name of disabling a flag can.
+  scripts/check-old-words.sh
 
   if [ $# -eq 0 ]; then set -- "${parts[@]}"; fi
   for part in "$@"; do

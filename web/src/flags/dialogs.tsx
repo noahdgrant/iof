@@ -45,7 +45,7 @@ export type Switch = "disable" | "enable" | "on";
 
 /** What flipping a flag's switch does: an on flag is disabled, a disabled one is
  * enabled, and one set for no device is turned on for all of them. */
-export const switchOf = (flag: Flag, on: boolean): Switch => (flag.killed ? "enable" : on ? "disable" : "on");
+export const switchOf = (flag: Flag, on: boolean): Switch => (flag.disabled ? "enable" : on ? "disable" : "on");
 
 export type Target = { group: string } | { device: string } | "all";
 
@@ -138,12 +138,12 @@ export function Confirm(props: Context & { flag: Flag; change: Switch }) {
       label={label}
       says={says}
       off={change !== "on"}
-      change={change === "on" ? settingChange("all", "on") : { change: change === "disable" ? "kill" : "lift" }}
+      change={change === "on" ? settingChange("all", "on") : { change }}
       make={() =>
         change === "disable"
-          ? api.PUT("/v1/flags/{name}/kill", at)
+          ? api.PUT("/v1/flags/{name}/disable", at)
           : change === "enable"
-            ? api.DELETE("/v1/flags/{name}/kill", at)
+            ? api.DELETE("/v1/flags/{name}/disable", at)
             : putSetting(flag.name, "all", "on", props)
       }
     />

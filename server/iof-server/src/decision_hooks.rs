@@ -348,7 +348,7 @@ pub(crate) enum Change {
         old: Limits,
         new: Limits,
     },
-    LiftKill,
+    Enable,
     Retry,
 }
 
@@ -368,7 +368,7 @@ impl Change {
                 !(within(&old.hardware, &new.hardware, |old, new| old.contains(new))
                     && within(&old.firmware, &new.firmware, covered))
             }
-            Change::LiftKill | Change::Retry => true,
+            Change::Enable | Change::Retry => true,
         }
     }
 }

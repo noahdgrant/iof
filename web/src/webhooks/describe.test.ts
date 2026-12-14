@@ -5,7 +5,7 @@ import { chosen, host, outcome, type Delivery } from "./describe.ts";
 
 const queued: Delivery = {
   event_id: "evt_1",
-  type: "flag.killed",
+  type: "flag.disabled",
   state: "pending",
   attempts: 0,
   created_at: 1000,
@@ -39,6 +39,6 @@ it("says how a delivery went", () => {
 
 it("names a webhook by its host, and says which events it gets", () => {
   expect(host("https://hooks.example.net:8443/iof?token=secret")).toBe("hooks.example.net:8443");
-  expect(chosen(["flag.killed", "plugin"])).toBe("flag.killed, plugin");
+  expect(chosen(["flag.disabled", "plugin"])).toBe("flag.disabled, plugin");
   expect(chosen(EVENT_TYPES)).toBe("Every event");
 });

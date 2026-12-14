@@ -57,7 +57,7 @@ describe("a flag on a device", () => {
     expect(decided(flag({ resolution: "off", level: "device" }))).toEqual({ on: false, why: "Its own setting" });
     expect(decided(flag({}))).toEqual({ on: false, why: "No rule turns it on" });
     expect(decided(flag({ resolution: "outside_firmware_limits", level: "all_devices" })).on).toBe(false);
-    expect(decided(flag({ resolution: "killed" })).why).toBe("The flag is disabled");
+    expect(decided(flag({ resolution: "disabled" })).why).toBe("The flag is disabled");
   });
 
   it("is as the device last reported it", () => {

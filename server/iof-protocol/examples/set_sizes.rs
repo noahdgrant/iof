@@ -8,9 +8,9 @@ use iof_protocol::flag_set::{Flag, FlagSet, Protocol, encode, envelope, protecte
 /// The flag counts the table has a row for.
 const COUNTS: [usize; 7] = [0, 1, 10, 50, 100, 500, 1000];
 
-/// The bytes of a signed set that lists `on` flags on and `killed` flags killed. The
+/// The bytes of a signed set that lists `on` flags on and `disabled` flags disabled. The
 /// signature's length is fixed, so zeros stand in for it.
-fn size(on: usize, killed: usize) -> usize {
+fn size(on: usize, disabled: usize) -> usize {
     let name = |i: usize| format!("flag-{i}");
     let set = FlagSet {
         protocol: Protocol::V2,
@@ -24,7 +24,7 @@ fn size(on: usize, killed: usize) -> usize {
                 retry: None,
             })
             .collect(),
-        killed: (0..killed).map(name).collect(),
+        disabled: (0..disabled).map(name).collect(),
         full_report: false,
     };
     envelope(&protected(1), &encode(&set), &[0; 64]).len()
@@ -40,7 +40,7 @@ fn section() -> String {
          Bytes of one signed flag set, for a device ID of 16 characters, with no version \
          limits and no retries. A set carries each flag's identifier, so the length of a \
          flag's name makes no difference.\n\n\
-         | Flags | All on | All killed |\n\
+         | Flags | All on | All disabled |\n\
          |---:|---:|---:|\n\
          {rows}"
     )
@@ -60,10 +60,10 @@ mod tests {
 
         assert!(section.starts_with("## Flag set size\n\n"), "{section}");
         assert!(
-            section.contains("| Flags | All on | All killed |\n"),
+            section.contains("| Flags | All on | All disabled |\n"),
             "{section}"
         );
-        // 115 bytes empty; 7 more for each flag on and 5 for each killed.
+        // 115 bytes empty; 7 more for each flag on and 5 for each disabled.
         assert!(section.contains("| 0 | 115 | 115 |\n"), "{section}");
         assert!(section.contains("| 1 | 122 | 120 |\n"), "{section}");
         assert!(section.contains("| 100 | 817 | 617 |\n"), "{section}");

@@ -134,10 +134,10 @@ def test_a_flag_is_created_and_switched_from_the_list(app, seeded):
     app.ask("disable new", "Disable new-ui")
     expect(app.dialog().get_by_role("button", name="Cancel")).to_be_focused()
     app.make("Disable", says="Reaches 2 devices")
-    app.made("kill", {"flag": "new-ui"})
+    app.made("disable_flag", {"flag": "new-ui"})
     app.ask("enable", "Enable new-ui")
     app.make("Enable")
-    app.made("lift_kill", {"flag": "new-ui"})
+    app.made("enable_flag", {"flag": "new-ui"})
 
     app.ask("rollout fast", "Change rollout of fast-boot")
     app.retype(app.dialog().get_by_label("Share of all devices, in percent"), "25")
@@ -165,10 +165,10 @@ def test_a_flag_is_set_for_all_devices(app, seeded):
 
     app.ask("disable", "Disable")
     app.make("Disable")
-    app.made("kill", {"flag": "new-ui"})
+    app.made("disable_flag", {"flag": "new-ui"})
     app.ask("enable", "Enable")
     app.make("Enable")
-    app.made("lift_kill", {"flag": "new-ui"})
+    app.made("enable_flag", {"flag": "new-ui"})
 
 
 def test_a_flag_is_set_for_a_group_and_for_a_device(app, seeded):
@@ -481,7 +481,7 @@ def test_the_palette_offers_the_changes_of_the_page_shown_and_each_page(app, see
     app.check("palette")
 
     # It follows the page: someone else disables the flag.
-    app.server.api("PUT", "/v1/flags/new-ui/kill")
+    app.server.api("PUT", "/v1/flags/new-ui/disable")
     app.page.evaluate("document.dispatchEvent(new Event('visibilitychange', { bubbles: true }))")
     expect(app.choices("On this page").nth(1)).to_have_text("Enable")
     app.press("Escape")

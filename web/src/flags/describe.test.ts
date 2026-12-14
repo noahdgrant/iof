@@ -30,7 +30,7 @@ it.each(["off", "0%"])("is on for no devices when its only setting is %s", (valu
 });
 
 it.each([
-  { killed: { by: "seed", at: 1 } },
+  { disabled: { by: "seed", at: 1 } },
   { state: "retired" },
 ] as Partial<Flag>[])("is on for no devices, whatever is set, when %o", (rest) => {
   expect(onFor(flag({ all_devices: "on" }, rest))).toBe("No devices");
@@ -68,10 +68,10 @@ it.each([
 });
 
 it("says what older firmware gets from a closed flag, whatever is set", () => {
-  const kept = flag({ all_devices: "off" }, { state: "made_default", killed: null });
+  const kept = flag({ all_devices: "off" }, { state: "made_default", disabled: null });
   expect(targeting(kept)).toBe("Older firmware gets it on");
   expect(isOn(kept)).toBe(true);
-  const dropped = flag({ all_devices: "on" }, { state: "retired", killed: null });
+  const dropped = flag({ all_devices: "on" }, { state: "retired", disabled: null });
   expect(targeting(dropped)).toBe("Older firmware gets it off");
 });
 
@@ -81,6 +81,6 @@ it("has the same rules until its settings, limits, state or switch change", () =
   expect(sameRules(before, flag({ all_devices: "on" }))).toBe(false);
   expect(sameRules(before, flag({ all_devices: "50%", groups: { lab: "on" } }))).toBe(false);
   expect(sameRules(before, flag({ all_devices: "50%" }, { state: "made_default" }))).toBe(false);
-  expect(sameRules(before, flag({ all_devices: "50%" }, { killed: { by: "ada", at: 1 } }))).toBe(false);
+  expect(sameRules(before, flag({ all_devices: "50%" }, { disabled: { by: "ada", at: 1 } }))).toBe(false);
   expect(sameRules(before, flag({ all_devices: "50%" }, { limits: { firmware: [], hardware: ["A"] } }))).toBe(false);
 });

@@ -362,7 +362,7 @@ async fn a_connector_key_is_refused_on_every_other_route() {
         ("POST", "/v1/flags"),
         ("DELETE", "/v1/flags/f"),
         ("PUT", "/v1/flags/f/settings/all"),
-        ("PUT", "/v1/flags/f/kill"),
+        ("PUT", "/v1/flags/f/disable"),
         ("POST", "/v1/flags/f/retries"),
         ("POST", "/v1/groups"),
         ("GET", "/v1/devices"),
@@ -504,10 +504,10 @@ async fn a_set_replacing_a_stored_set_is_dropped_when_another_replaced_it_first(
     assert_eq!(flag_set(&body), flag_set(&stored));
 }
 
-/// IOF-35: when a check-in decided before a kill gets its signature back first, the set
-/// decided after the kill still replaces it, and its check-in returns the kill.
+/// IOF-35: when a check-in decided before a flag is disabled gets its signature back first, the set
+/// decided after still replaces it, and its check-in returns the flag as disabled.
 #[tokio::test]
-async fn a_set_decided_after_a_kill_replaces_one_decided_before_it() {
+async fn a_set_decided_after_a_disable_replaces_one_decided_before_it() {
     let dir = tempfile::tempdir().unwrap();
     let (signer, mut held) = held_signer(dir.path()).await;
     let api = Arc::new(api_with(dir, signer).await);
@@ -519,7 +519,7 @@ async fn a_set_decided_after_a_kill_replaces_one_decided_before_it() {
         async move { api.check_in_from("d", "{}").await }
     });
     let before_signature = held.recv().await.unwrap();
-    api.run("INSERT INTO kills (flag, killed_by, killed_at) VALUES ('a', 'alice', 2)")
+    api.run("INSERT INTO disabled_flags (flag, disabled_by, disabled_at) VALUES ('a', 'alice', 2)")
         .await;
     let after = tokio::spawn({
         let api = api.clone();
@@ -531,15 +531,15 @@ async fn a_set_decided_after_a_kill_replaces_one_decided_before_it() {
 
     after_signature.send(()).unwrap();
     let (status, body) = after.await.unwrap();
-    // The set stored is the one with the kill, so the next check-in signs nothing.
+    // The set stored is the one that disables the flag, so the next check-in signs nothing.
     let (_, next) = tokio::time::timeout(Duration::from_secs(60), api.check_in_from("d", "{}"))
         .await
-        .expect("the stored set lacked the kill, so a new one waited for the signer");
+        .expect("the stored set lacked the disabled flag, so a new one waited for the signer");
 
     let set = flag_set(&body);
     assert_eq!(status, StatusCode::OK);
     assert!(number(&set) > number(&flag_set(&decided_before)));
-    // The payload lists "a" under key 4, killed: 0x04, an array of one, the text "a".
+    // The payload lists "a" under key 4, disabled: 0x04, an array of one, the text "a".
     assert!(set.windows(4).any(|w| w == [0x04, 0x81, 0x61, b'a']));
     assert_eq!(flag_set(&next), set);
 }

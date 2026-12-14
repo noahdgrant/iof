@@ -67,14 +67,14 @@ A share is of the hash, not a count: `10%` of 20 devices can take in none or fiv
 
 ### Resolution
 
-The percentage becomes on or off for the device before the steps of "Resolving a device's flags" in the [server design](server.md) run, so kills, limits, reverts and the order of levels treat it as any setting (IOF-9 to IOF-11). Because a device has one place per flag:
+The percentage becomes on or off for the device before the steps of "Resolving a device's flags" in the [server design](server.md) run, so whether the flag is disabled, limits, reverts and the order of levels treat it as any setting (IOF-9 to IOF-11). Because a device has one place per flag:
 
 - A group's percentage decides for its members instead of all devices' setting, so a group at `10%` under all devices at `50%` has `10%` of its members on.
 - A device in several groups that set a percentage is on only below the lowest of them, since any off wins.
 
 A set built from a percentage is byte for byte one built from on or off (IOF-183). When a percentage changes, a device whose result is unchanged gets no new set (IOF-19). A device that drops out gets a set without the flag at its next check-in and turns it off (IOF-182). One that comes back in puts it on trial again.
 
-Lifting a kill clears a percentage as it clears any setting, unless `restore_on_lift` is set.
+Enabling a flag clears a percentage as it clears any setting, unless `restore_on_enable` is set.
 
 ### Access and the change log
 
@@ -88,7 +88,7 @@ Setting a percentage is setting the flag for that target: the route, the permiss
 | `PUT /v1/flags/{name}/settings/devices/{device}` | A percentage gets 400 |
 | `GET /v1/flags`, `GET /v1/flags/{name}` | A target's setting may be a percentage. A flag with one gains `rollouts`, in the list only with `counts=true`, since counting reads the whole fleet: `{"all_devices": {"in", "devices"} or null, "groups": {name: {"in", "devices"}}}` |
 
-`devices` counts, for all devices, those that have checked in, and for a group, its members, whether or not they have. `in` counts those the percentage takes in, even where a device's own setting, a kill or a limit decides otherwise; the device routes show what each one runs. A count says how many devices there are, so it needs `devices.read`, and a caller limited to groups counts only the devices it reaches.
+`devices` counts, for all devices, those that have checked in, and for a group, its members, whether or not they have. `in` counts those the percentage takes in, even where a device's own setting, a limit or the flag being disabled decides otherwise; the device routes show what each one runs. A count says how many devices there are, so it needs `devices.read`, and a caller limited to groups counts only the devices it reaches.
 
 A percentage is a string, as on and off are, so a client built before it reads the flag list unchanged.
 

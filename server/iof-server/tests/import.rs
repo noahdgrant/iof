@@ -345,7 +345,7 @@ async fn the_sample_in_the_guide_is_imported() {
                     "fields": {"ticket": "FW-12"},
                 },
                 {"name": "fast-join", "state": "made_default", "settings": {"all_devices": "on"}},
-                {"name": "old-radio", "state": "deprecated", "killed": true},
+                {"name": "old-radio", "state": "deprecated", "disabled": true},
             ],
             "devices": [
                 {"id": "sensor-1", "fields": {"modem": "2.1.3", "site": "oslo"}},
@@ -358,7 +358,7 @@ async fn the_sample_in_the_guide_is_imported() {
     let flags = install.ok(Method::GET, "/v1/flags", Value::Null).await;
     assert_eq!(flags["flags"][0]["owners"][0]["name"], "root");
     assert_eq!(flags["flags"][0]["created_at"], NOW);
-    assert_eq!(flags["flags"][2]["killed"]["by"], "root");
+    assert_eq!(flags["flags"][2]["disabled"]["by"], "root");
 }
 
 #[tokio::test]
@@ -546,12 +546,12 @@ async fn each_error_is_refused_at_its_line() {
         ),
         (
             r#""flags": [{"name": "a", "colour": "red"}]"#,
-            "a flag has no \"colour\": it has name, description, state, killed, limits, \
+            "a flag has no \"colour\": it has name, description, state, disabled, limits, \
              settings, fields",
         ),
         (
-            r#""flags": [{"name": "a", "killed": false}]"#,
-            "\"killed\" is only true: an import lifts no kill, so leave it out",
+            r#""flags": [{"name": "a", "disabled": false}]"#,
+            "\"disabled\" is only true: an import enables no flag, so leave it out",
         ),
         (
             r#""flags": [{"name": "a", "settings": {"devices": {"d": "5%"}}}]"#,
@@ -720,8 +720,8 @@ async fn an_error_before_a_bad_name_is_the_one_named() {
     let install = Install::new().await;
     for (part, reason) in [
         (
-            "\"flags\": [{\"killed\": false,\n\"name\": \"\"}]",
-            "\"killed\" is only true: an import lifts no kill, so leave it out",
+            "\"flags\": [{\"disabled\": false,\n\"name\": \"\"}]",
+            "\"disabled\" is only true: an import enables no flag, so leave it out",
         ),
         (
             "\"groups\": [{\"devices\": [\"\"],\n\"name\": 5}]",
@@ -732,8 +732,8 @@ async fn an_error_before_a_bad_name_is_the_one_named() {
             "the value of the field \"site\" must be text with no control characters",
         ),
         (
-            "\"flags\": [{\"killed\": false,\n\"name\": \"a\",\n\"name\": \"b\"}]",
-            "\"killed\" is only true: an import lifts no kill, so leave it out",
+            "\"flags\": [{\"disabled\": false,\n\"name\": \"a\",\n\"name\": \"b\"}]",
+            "\"disabled\" is only true: an import enables no flag, so leave it out",
         ),
         (
             "\"flags\": [{\"name\": \"costarring\"}, {\"fields\": {\"x\": \"y\"},\n\"name\": \"liquid\"}]",
@@ -800,7 +800,7 @@ async fn a_state_moves_back_to_active() {
 }
 
 #[tokio::test]
-async fn a_killed_flag_stays_killed_with_a_warning() {
+async fn a_disabled_flag_stays_disabled_with_a_warning() {
     let install = Install::new().await;
     install.import(&sample()).await;
     let file = file(&[r#""flags": [{"name": "old-radio", "settings": {"all_devices": "on"}}]"#]);
@@ -808,9 +808,9 @@ async fn a_killed_flag_stays_killed_with_a_warning() {
     assert_eq!(
         answer["warnings"],
         json!([{"line": 2, "flag": "old-radio", "message":
-            "the flag \"old-radio\" is killed and stays killed: an import lifts no kill"}])
+            "the flag \"old-radio\" is disabled and stays disabled: an import enables no flag"}])
     );
-    assert_eq!(install.state().await["flags"][2]["killed"], true);
+    assert_eq!(install.state().await["flags"][2]["disabled"], true);
 }
 
 /// Each kind of change needs the permission its own route needs, and a caller with every
@@ -859,8 +859,8 @@ async fn each_change_needs_its_permission() {
             r#""flags": [{"name": "dark-mode", "settings": {"devices": {"d": "off"}}}]"#,
         ),
         (
-            "flags.kill",
-            r#""flags": [{"name": "dark-mode", "killed": true}]"#,
+            "flags.disable",
+            r#""flags": [{"name": "dark-mode", "disabled": true}]"#,
         ),
         (
             "flags.delete",
@@ -874,7 +874,7 @@ async fn each_change_needs_its_permission() {
         "flags.limits",
         "flags.set",
         "flags.set-all",
-        "flags.kill",
+        "flags.disable",
         "groups.manage",
     ];
     let mut wrong = Vec::new();
@@ -1273,14 +1273,14 @@ async fn an_import_is_not_made_when_its_changes_come_to_do_something_else() {
     let install = Install::new().await;
     let setup = file(&[
         r#""groups": [{"name": "bench", "devices": ["x"]}]"#,
-        r#""flags": [{"name": "a", "killed": true}, {"name": "b", "settings": {"all_devices": "50%"}}]"#,
+        r#""flags": [{"name": "a", "disabled": true}, {"name": "b", "settings": {"all_devices": "50%"}}]"#,
     ]);
     install.import(&setup).await;
     for (part, method, path, body) in [
         (
             r#""flags": [{"name": "a", "settings": {"all_devices": "on"}}]"#,
             Method::DELETE,
-            "/v1/flags/a/kill",
+            "/v1/flags/a/disable",
             Value::Null,
         ),
         (
@@ -1429,7 +1429,7 @@ async fn webhooks_are_told_of_each_change_to_a_flag() {
         "flag.created",
         "flag.limits_set",
         "flag.setting_set",
-        "flag.killed",
+        "flag.disabled",
         "flag.state_set",
     ];
     let hook = json!({"url": "https://hooks.example.net", "events": events});
@@ -1446,7 +1446,7 @@ async fn webhooks_are_told_of_each_change_to_a_flag() {
         .collect();
     told.sort_unstable();
     let mut expected = vec!["flag.created"; 3];
-    expected.extend(["flag.killed", "flag.limits_set"]);
+    expected.extend(["flag.disabled", "flag.limits_set"]);
     expected.extend(["flag.setting_set"; 5]);
     expected.extend(["flag.state_set"; 2]);
     assert_eq!(told, expected);

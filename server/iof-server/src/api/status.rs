@@ -254,7 +254,7 @@ struct Count {
 /// What decides a flag on every device alike, before the settings do.
 #[derive(Clone, Default)]
 struct Rules {
-    /// The kill, the state and the limits.
+    /// Whether the flag is disabled, its state and its limits.
     inputs: resolve::Inputs,
     all_devices: Option<String>,
 }
@@ -481,20 +481,20 @@ impl Count {
         let mut rules = vec![Rules::default(); self.flags.len()];
         let stored: Vec<(String, String, Option<String>)> = sqlx::query_as(
             "SELECT f.name, f.state, k.flag FROM flags f
-             LEFT JOIN kills k ON k.project = f.project AND k.flag = f.name
+             LEFT JOIN disabled_flags k ON k.project = f.project AND k.flag = f.name
              WHERE f.project = $1 AND f.name IN (SELECT value FROM json_each($2))",
         )
         .bind(&self.project)
         .bind(self.names())
         .fetch_all(&mut *connection)
         .await?;
-        for (name, state, killed) in stored {
+        for (name, state, disabled) in stored {
             let Some(place) = places.get(name.as_str()) else {
                 continue;
             };
             let inputs = &mut rules[*place].inputs;
             inputs.retired = state == lifecycle::RETIRED;
-            inputs.killed = killed.is_some();
+            inputs.disabled = disabled.is_some();
         }
         let limits: Vec<StoredLimit> = sqlx::query_as(
             "SELECT flag, kind, value, range_min, range_max FROM flag_limits

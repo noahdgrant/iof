@@ -34,6 +34,7 @@
 ^release-please-config\.json$
 ^samples/quickstart/(compose\.yaml|iof|start\.sh)$
 ^scripts/(check|test-check)-docs\.(py|sh)$
+^scripts/(check|test-check)-old-words\.sh$
 ^scripts/(check|test-check)-path-edges\.(py|sh)$
 ^scripts/(check|test-check)-release-version\.(py|sh)$
 ^scripts/(check|test-check)-skills\.(py|sh)$
@@ -67,7 +68,7 @@
 ^server/iof-server/openapi\.json$
 ^server/iof-server/src/(api/(export|import|import_file)|lined)\.rs$
 ^server/iof-server/src/(plugins(/(host|needs|sandbox))?|api/plugins)\.rs$
-^server/iof-server/src/(roles|teams|ui|ui/fields|ui/schedules|oidc|people)\.rs$
+^server/iof-server/src/(roles|teams|ui|oidc|people)\.rs$
 ^skills/
 ^tests/footprint/iof\.conf$
 ^tests/poor-link/device/tests/link\.rs$

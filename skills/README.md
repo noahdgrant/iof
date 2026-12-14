@@ -4,7 +4,7 @@
 
 | Skill | For | What it covers |
 |---|---|---|
-| [`iof-operator`](iof-operator/SKILL.md) | Operator | The `iof` command: flags, groups, devices, the kill switch, why a device refused a flag set or reverted a flag, the change log, and the MCP server |
+| [`iof-operator`](iof-operator/SKILL.md) | Operator | The `iof` command: flags, groups, devices, disabling a flag everywhere, why a device refused a flag set or reverted a flag, the change log, and the MCP server |
 | [`iof-firmware`](iof-firmware/SKILL.md) | Firmware developer | Adding the agent on any platform with a port, the settings IoF gives no default, reading and confirming a flag, recording a crash, connecting a transport and how signatures are checked |
 | [`iof-integrator`](iof-integrator/SKILL.md) | Integrator | Writing a connector and passing the conformance suite |
 

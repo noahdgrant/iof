@@ -102,8 +102,8 @@ async fn a_5xx_is_retried_until_it_passes() {
 
 #[tokio::test]
 async fn a_429_is_retried() {
-    let server = flaky("PUT", "/v1/flags/f/kill", 429, 1).await;
-    assert_eq!(client(&server.uri()).kill_flag("f").await, Ok(()));
+    let server = flaky("PUT", "/v1/flags/f/disable", 429, 1).await;
+    assert_eq!(client(&server.uri()).disable_flag("f").await, Ok(()));
     assert_eq!(calls(&server).await, 2);
 }
 
@@ -156,7 +156,7 @@ async fn a_preview_is_retried_after_a_502() {
         .await;
 
     let answer = client(&server.uri())
-        .preview_flag("dark-mode", &FlagChange::Kill)
+        .preview_flag("dark-mode", &FlagChange::Disable)
         .await;
 
     assert_eq!(
@@ -281,7 +281,7 @@ async fn a_timeout_of_a_delete_is_not_retried() {
         .respond_with(ResponseTemplate::new(404).set_body_json(json!({"error": "no such flag"})))
         .mount(&server)
         .await;
-    let result = client(&server.uri()).lift_kill("f").await;
+    let result = client(&server.uri()).enable_flag("f").await;
     let Err(Error::MaybeApplied(message)) = result else {
         panic!("{result:?}");
     };
@@ -317,9 +317,9 @@ async fn a_502_of_a_put_is_not_retried_and_may_have_been_applied() {
 
 #[tokio::test]
 async fn a_504_of_a_delete_is_not_retried_and_may_have_been_applied() {
-    let server = flaky("DELETE", "/v1/flags/f/kill", 504, 1).await;
+    let server = flaky("DELETE", "/v1/flags/f/disable", 504, 1).await;
     assert_eq!(
-        client(&server.uri()).lift_kill("f").await,
+        client(&server.uri()).enable_flag("f").await,
         Err(Error::MaybeApplied(
             "the server answered 504: busy; it may have been applied, so check before \
              running it again"
@@ -352,10 +352,10 @@ async fn a_broken_answer_to_a_get_is_retried_until_it_gives_up() {
 async fn a_broken_answer_to_a_put_is_not_retried() {
     let (url, count) = breaking();
     assert_eq!(
-        client(&url).kill_flag("f").await,
+        client(&url).disable_flag("f").await,
         Err(Error::MaybeApplied(format!(
             "the server's answer broke off: error decoding response body for url \
-             ({url}/v1/flags/f/kill); it may have been applied, so check before running it again"
+             ({url}/v1/flags/f/disable); it may have been applied, so check before running it again"
         )))
     );
     assert_eq!(count.load(Ordering::SeqCst), 1);

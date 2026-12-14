@@ -179,7 +179,7 @@ async fn the_tools_are_the_actions_of_the_api() {
     let tools = client.list_all_tools().await.unwrap();
     let names: BTreeSet<String> = tools.iter().map(|tool| tool.name.to_string()).collect();
     assert_eq!(names, operations());
-    assert!(names.contains("kill") && names.contains("listDevices"));
+    assert!(names.contains("disableFlag") && names.contains("listDevices"));
     assert_eq!(
         client
             .peer_info()
@@ -213,12 +213,12 @@ async fn a_change_is_made_and_logged_under_the_key() {
         json!({"body": {"name": "dark-mode"}}),
     )
     .await;
-    done(&client, "kill", json!({"name": "dark-mode"})).await;
+    done(&client, "disableFlag", json!({"name": "dark-mode"})).await;
     assert_eq!(
         entries(&client, "changeLog").await,
         [
             ("release-bot".to_owned(), "create_flag".to_owned()),
-            ("release-bot".to_owned(), "kill".to_owned()),
+            ("release-bot".to_owned(), "disable_flag".to_owned()),
         ]
     );
 }
@@ -273,7 +273,7 @@ async fn a_key_limited_to_groups_is_held_to_them() {
 async fn the_api_refuses_what_it_would_refuse_anyway() {
     let server = Server::start().await;
     let client = server.connect(&server.admin, None).await;
-    let refusal = refused(&client, "kill", json!({"name": "no-such-flag"})).await;
+    let refusal = refused(&client, "disableFlag", json!({"name": "no-such-flag"})).await;
     assert_eq!(refusal["status"], 404);
     let refusal = refused(&client, "createFlag", json!({"body": {"name": 3}})).await;
     assert_eq!(refusal["status"], 400);
@@ -292,7 +292,7 @@ async fn a_name_stays_one_segment_of_the_path() {
     )
     .await;
     // A name made to look like another route reaches no other route.
-    let refusal = refused(&client, "deleteFlag", json!({"name": "x/kill"})).await;
+    let refusal = refused(&client, "deleteFlag", json!({"name": "x/disable"})).await;
     assert_eq!(refusal["status"], 404);
 }
 
@@ -588,12 +588,12 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     .await;
     let previewed = run(
         "previewFlagChange",
-        json!({"name": "f", "body": {"change": "kill"}}),
+        json!({"name": "f", "body": {"change": "disable"}}),
     )
     .await;
     assert_eq!(previewed, json!({"reach": "all_devices", "devices": 1}));
-    run("kill", json!({"name": "f"})).await;
-    run("lift", json!({"name": "f"})).await;
+    run("disableFlag", json!({"name": "f"})).await;
+    run("enableFlag", json!({"name": "f"})).await;
     run(
         "setFlagState",
         json!({"name": "f", "body": {"state": "made_default"}}),
@@ -659,13 +659,13 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     run("deleteTeam", json!({"id": team})).await;
     let hook = run(
         "createWebhook",
-        json!({"body": {"url": "https://hooks.example/iof", "events": ["flag.killed"]}}),
+        json!({"body": {"url": "https://hooks.example/iof", "events": ["flag.disabled"]}}),
     )
     .await["id"]
         .clone();
     run(
         "updateWebhook",
-        json!({"id": hook, "body": {"url": "https://hooks.example/two", "events": ["flag.killed"]}}),
+        json!({"id": hook, "body": {"url": "https://hooks.example/two", "events": ["flag.disabled"]}}),
     )
     .await;
     run("listWebhooks", json!({})).await;
@@ -797,7 +797,7 @@ async fn a_change_made_through_a_tool_pauses_a_rollout_schedule() {
     done(&client, "installPlugin", json!({"body": installed})).await;
     let grant = json!({
         "projects": ["default"], "role": "operator", "clock": true, "storage_bytes": 1_048_576,
-        "events": ["flag.setting_set", "flag.limits_set", "flag.killed", "flag.kill_lifted"],
+        "events": ["flag.setting_set", "flag.limits_set", "flag.disabled", "flag.enabled"],
     });
     let name = "rollout-schedules";
     done(

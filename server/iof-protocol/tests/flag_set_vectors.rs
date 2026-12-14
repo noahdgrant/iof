@@ -16,7 +16,7 @@ fn base() -> FlagSet {
         device_id: "dev-1".to_owned(),
         number: 1_764_547_200_000,
         flags: Vec::new(),
-        killed: Vec::new(),
+        disabled: Vec::new(),
         full_report: false,
     }
 }
@@ -66,7 +66,7 @@ fn a_new_device_s_set_asks_for_a_full_report() {
 }
 
 #[test]
-fn flags_with_exact_and_range_limits_a_retry_and_a_kill() {
+fn flags_with_exact_and_range_limits_a_retry_and_disabling() {
     let set = FlagSet {
         flags: vec![
             flag("fast-boot"),
@@ -89,7 +89,7 @@ fn flags_with_exact_and_range_limits_a_retry_and_a_kill() {
                 ..flag("low-power")
             },
         ],
-        killed: vec!["old-sensor".to_owned()],
+        disabled: vec!["old-sensor".to_owned()],
         ..base()
     };
     check("ok-flags", &set, 1);
@@ -113,7 +113,7 @@ fn version_2_carries_each_name_as_its_identifier() {
                 ..flag("low-power")
             },
         ],
-        killed: vec!["old-sensor".to_owned()],
+        disabled: vec!["old-sensor".to_owned()],
         ..base()
     };
     check("ok-identifiers", &set, 1);

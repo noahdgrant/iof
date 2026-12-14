@@ -39,17 +39,17 @@ struct Api {
     _dir: tempfile::TempDir,
     pool: AnyPool,
     clock: Arc<AtomicI64>,
-    restore_on_lift: bool,
+    restore_on_enable: bool,
     /// The key of the operator "alice".
     alice: String,
 }
 
 impl Api {
     async fn new() -> Self {
-        Self::with_restore_on_lift(false).await
+        Self::with_restore_on_enable(false).await
     }
 
-    async fn with_restore_on_lift(restore_on_lift: bool) -> Self {
+    async fn with_restore_on_enable(restore_on_enable: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
@@ -70,7 +70,7 @@ impl Api {
             _dir: dir,
             pool,
             clock: Arc::new(AtomicI64::new(START)),
-            restore_on_lift,
+            restore_on_enable,
             alice,
         }
     }
@@ -89,7 +89,7 @@ impl Api {
             pool: database::pool(&path).await.unwrap(),
             _dir: dir,
             clock: Arc::new(AtomicI64::new(self.clock.load(Ordering::SeqCst))),
-            restore_on_lift: self.restore_on_lift,
+            restore_on_enable: self.restore_on_enable,
             alice: self.alice.clone(),
         }
     }
@@ -106,7 +106,7 @@ impl Api {
         let clock = self.clock.clone();
         let router = api::router(
             self.pool.clone(),
-            self.restore_on_lift,
+            self.restore_on_enable,
             Arc::new(move || clock.load(Ordering::SeqCst)),
             Vec::new(),
         );
@@ -291,7 +291,7 @@ impl Api {
         let clock = self.clock.clone();
         let router = api::router_as(
             self.pool.clone(),
-            self.restore_on_lift,
+            self.restore_on_enable,
             Arc::new(move || clock.load(Ordering::SeqCst)),
             Vec::new(),
             caller.clone(),
@@ -742,10 +742,10 @@ async fn a_malformed_limit_is_refused() {
     assert_eq!(statuses, [StatusCode::BAD_REQUEST; 5]);
 }
 
-// Kill and lift: IOF-34, IOF-70, IOF-71, IOF-72.
+// Disable and enable: IOF-34, IOF-70, IOF-71, IOF-72.
 
-/// A flag set on at every level on d1, through the group "lab", then killed.
-async fn killed_everywhere(api: &Api) {
+/// A flag set on at every level on d1, through the group "lab", then disabled.
+async fn disabled_everywhere(api: &Api) {
     api.create_flag("new-radio").await;
     api.device(
         "d1",
@@ -776,7 +776,7 @@ async fn killed_everywhere(api: &Api) {
         .await;
     api.expect(
         Method::PUT,
-        "/v1/flags/new-radio/kill",
+        "/v1/flags/new-radio/disable",
         None,
         StatusCode::NO_CONTENT,
     )
@@ -784,24 +784,24 @@ async fn killed_everywhere(api: &Api) {
 }
 
 #[tokio::test]
-async fn a_kill_turns_a_flag_off_whatever_its_settings_say() {
+async fn disabling_turns_a_flag_off_whatever_its_settings_say() {
     let api = Api::new().await;
 
-    killed_everywhere(&api).await;
+    disabled_everywhere(&api).await;
 
     let shown = api.flag_on_device("d1", "new-radio").await;
-    assert_eq!(shown["resolution"], "killed");
+    assert_eq!(shown["resolution"], "disabled");
     assert_eq!(shown["pending"], true);
 }
 
 #[tokio::test]
-async fn lifting_a_kill_clears_the_settings_by_default() {
+async fn enabling_a_flag_clears_the_settings_by_default() {
     let api = Api::new().await;
-    killed_everywhere(&api).await;
+    disabled_everywhere(&api).await;
 
     api.expect(
         Method::DELETE,
-        "/v1/flags/new-radio/kill",
+        "/v1/flags/new-radio/disable",
         None,
         StatusCode::NO_CONTENT,
     )
@@ -815,9 +815,9 @@ async fn lifting_a_kill_clears_the_settings_by_default() {
 }
 
 #[tokio::test]
-async fn lifting_a_kill_keeps_the_limits() {
+async fn enabling_a_flag_keeps_the_limits() {
     let api = Api::new().await;
-    killed_everywhere(&api).await;
+    disabled_everywhere(&api).await;
     api.expect(
         Method::PUT,
         "/v1/flags/new-radio/limits",
@@ -828,7 +828,7 @@ async fn lifting_a_kill_keeps_the_limits() {
 
     api.expect(
         Method::DELETE,
-        "/v1/flags/new-radio/kill",
+        "/v1/flags/new-radio/disable",
         None,
         StatusCode::NO_CONTENT,
     )
@@ -841,13 +841,13 @@ async fn lifting_a_kill_keeps_the_limits() {
 }
 
 #[tokio::test]
-async fn lifting_a_kill_with_restore_on_lift_keeps_the_settings() {
-    let api = Api::with_restore_on_lift(true).await;
-    killed_everywhere(&api).await;
+async fn enabling_a_flag_with_restore_on_enable_keeps_the_settings() {
+    let api = Api::with_restore_on_enable(true).await;
+    disabled_everywhere(&api).await;
 
     api.expect(
         Method::DELETE,
-        "/v1/flags/new-radio/kill",
+        "/v1/flags/new-radio/disable",
         None,
         StatusCode::NO_CONTENT,
     )
@@ -861,20 +861,20 @@ async fn lifting_a_kill_with_restore_on_lift_keeps_the_settings() {
 }
 
 #[tokio::test]
-async fn lifting_a_flag_that_is_not_killed_is_refused_and_keeps_its_settings() {
+async fn enabling_a_flag_that_is_not_disabled_is_refused_and_keeps_its_settings() {
     let api = Api::new().await;
     api.create_flag("new-radio").await;
     api.set("/v1/flags/new-radio/settings/all", "on").await;
     api.device("d1", "1.0.0", "A", &["new-radio"], vec![]).await;
 
     let (status, body) = api
-        .call(Method::DELETE, "/v1/flags/new-radio/kill", None)
+        .call(Method::DELETE, "/v1/flags/new-radio/disable", None)
         .await;
 
     assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(
         body,
-        json!({"error": "the flag \"new-radio\" is not killed"})
+        json!({"error": "the flag \"new-radio\" is not disabled"})
     );
     assert_eq!(
         api.flag_on_device("d1", "new-radio").await["resolution"],
@@ -1323,16 +1323,16 @@ async fn each_change_is_logged_with_who_and_when() {
         (
             "bob",
             Method::PUT,
-            "/v1/flags/new-radio/kill",
+            "/v1/flags/new-radio/disable",
             None,
-            json!({"action": "kill", "detail": {"flag": "new-radio"}}),
+            json!({"action": "disable_flag", "detail": {"flag": "new-radio"}}),
         ),
         (
             "alice",
             Method::DELETE,
-            "/v1/flags/new-radio/kill",
+            "/v1/flags/new-radio/disable",
             None,
-            json!({"action": "lift_kill", "detail": {"flag": "new-radio", "settings_kept": false, "settings_cleared": 2}}),
+            json!({"action": "enable_flag", "detail": {"flag": "new-radio", "settings_kept": false, "settings_cleared": 2}}),
         ),
         (
             "alice",
@@ -1412,7 +1412,7 @@ async fn a_refused_change_leaves_no_log_entry() {
         Some(json!({"name": "new-radio"})),
     )
     .await;
-    api.call(Method::DELETE, "/v1/flags/new-radio/kill", None)
+    api.call(Method::DELETE, "/v1/flags/new-radio/disable", None)
         .await;
 
     let log = api
@@ -1476,9 +1476,9 @@ async fn the_document_describes_every_route_in_the_design() {
             "POST /v1/flags",
             "DELETE /v1/flags/new-radio",
             "GET /v1/flags/new-radio",
+            "DELETE /v1/flags/new-radio/disable",
+            "PUT /v1/flags/new-radio/disable",
             "PUT /v1/flags/new-radio/fields",
-            "DELETE /v1/flags/new-radio/kill",
-            "PUT /v1/flags/new-radio/kill",
             "PUT /v1/flags/new-radio/limits",
             "DELETE /v1/flags/new-radio/owners/key/1",
             "PUT /v1/flags/new-radio/owners/key/1",
@@ -1760,7 +1760,7 @@ async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) 
     api.expect(
         Method::POST,
         "/v1/webhooks",
-        Some(json!({"url": "https://hooks.example.net", "events": ["flag.killed"]})),
+        Some(json!({"url": "https://hooks.example.net", "events": ["flag.disabled"]})),
         StatusCode::CREATED,
     )
     .await;
@@ -1779,10 +1779,10 @@ fn decision_hook(url: &str) -> Value {
     json!({"url": url, "timeout_ms": 1000, "on_no_answer": "deny"})
 }
 
-/// Whether the row lifts a kill, or previews the lift, and so needs a killed flag.
-fn lifts(method: &Method, path: &str, body: &Option<Value>) -> bool {
-    (*method == Method::DELETE && path.ends_with("/kill"))
-        || body.as_ref().is_some_and(|body| body["change"] == "lift")
+/// Whether the row enables a flag, or previews that, and so needs a disabled flag.
+fn enables(method: &Method, path: &str, body: &Option<Value>) -> bool {
+    (*method == Method::DELETE && path.ends_with("/disable"))
+        || body.as_ref().is_some_and(|body| body["change"] == "enable")
 }
 
 /// Every route of the role table: its method and path as the OpenAPI document writes
@@ -2041,15 +2041,15 @@ fn role_table() -> Vec<(
         ),
         (
             Method::PUT,
-            "/v1/flags/{name}/kill",
-            "/v1/flags/new-radio/kill",
+            "/v1/flags/{name}/disable",
+            "/v1/flags/new-radio/disable",
             None,
             "OA",
         ),
         (
             Method::DELETE,
-            "/v1/flags/{name}/kill",
-            "/v1/flags/new-radio/kill",
+            "/v1/flags/{name}/disable",
+            "/v1/flags/new-radio/disable",
             None,
             "OA",
         ),
@@ -2099,14 +2099,14 @@ fn role_table() -> Vec<(
             Method::POST,
             "/v1/flags/{name}/preview",
             "/v1/flags/new-radio/preview",
-            Some(json!({"change": "kill"})),
+            Some(json!({"change": "disable"})),
             "OA",
         ),
         (
             Method::POST,
             "/v1/flags/{name}/preview",
             "/v1/flags/new-radio/preview",
-            Some(json!({"change": "lift"})),
+            Some(json!({"change": "enable"})),
             "OA",
         ),
         (
@@ -2285,14 +2285,14 @@ fn role_table() -> Vec<(
             Method::POST,
             "/v1/webhooks",
             "/v1/webhooks",
-            Some(json!({"url": "https://hooks.example.net/new", "events": ["flag.killed"]})),
+            Some(json!({"url": "https://hooks.example.net/new", "events": ["flag.disabled"]})),
             "A",
         ),
         (
             Method::PUT,
             "/v1/webhooks/{id}",
             "/v1/webhooks/1",
-            Some(json!({"url": "https://hooks.example.net", "events": ["flag.killed"]})),
+            Some(json!({"url": "https://hooks.example.net", "events": ["flag.disabled"]})),
             "A",
         ),
         (
@@ -2432,9 +2432,9 @@ async fn each_route_allows_only_the_roles_and_groups_the_design_names() {
         for (letter, caller) in CALLERS {
             // Each call gets its own copy, so an allowed change can't spoil the next call.
             let api = fixture.copy().await;
-            if lifts(&method, path, &body) {
-                let kill = "/v1/flags/new-radio/kill";
-                api.expect(Method::PUT, kill, None, StatusCode::NO_CONTENT)
+            if enables(&method, path, &body) {
+                let disable = "/v1/flags/new-radio/disable";
+                api.expect(Method::PUT, disable, None, StatusCode::NO_CONTENT)
                     .await;
             }
             api.hook_to_change(path).await;
@@ -2483,9 +2483,9 @@ async fn a_refusal_says_which_role_or_group_it_needed() {
         (
             'V',
             Method::PUT,
-            "/v1/flags/new-radio/kill".to_owned(),
+            "/v1/flags/new-radio/disable".to_owned(),
             None,
-            "this needs the permission flags.kill, and the key \"viewer\" has the role \"viewer\"",
+            "this needs the permission flags.disable, and the key \"viewer\" has the role \"viewer\"",
         ),
         (
             'o',
@@ -2850,7 +2850,7 @@ async fn a_change_of_access_is_logged() {
 // The reads the web UI shows (IOF-59): flags and groups.
 
 #[tokio::test]
-async fn the_flag_list_shows_each_flags_kill_limits_and_settings() {
+async fn the_flag_list_shows_each_flags_disable_limits_and_settings() {
     let api = Api::new().await;
     api.create_flag("new-radio").await;
     api.create_flag("dark-mode").await;
@@ -2875,7 +2875,7 @@ async fn the_flag_list_shows_each_flags_kill_limits_and_settings() {
     .await;
     api.expect(
         Method::PUT,
-        "/v1/flags/dark-mode/kill",
+        "/v1/flags/dark-mode/disable",
         None,
         StatusCode::NO_CONTENT,
     )
@@ -2897,7 +2897,7 @@ async fn the_flag_list_shows_each_flags_kill_limits_and_settings() {
                 "created_at": START,
                 "state": "active",
                 "state_since": START,
-                "killed": {"by": "alice", "at": START},
+                "disabled": {"by": "alice", "at": START},
                 "limits": {"firmware": [], "hardware": []},
                 "settings": {"all_devices": null, "groups": {}, "devices": {}},
                 "last_change": log["entries"][0],
@@ -2910,7 +2910,7 @@ async fn the_flag_list_shows_each_flags_kill_limits_and_settings() {
                 "created_at": START,
                 "state": "active",
                 "state_since": START,
-                "killed": null,
+                "disabled": null,
                 "limits": {
                     "firmware": [{"exact": "2.0.0-rc1"}, {"min": "2.1.0"}],
                     "hardware": ["B"],
@@ -3072,7 +3072,7 @@ async fn a_persons_change_is_logged_as_the_person() {
     let caller = api.session_of(ann).await;
 
     let (status, _) = api
-        .call_for(&caller, Method::PUT, "/v1/flags/new-radio/kill", None)
+        .call_for(&caller, Method::PUT, "/v1/flags/new-radio/disable", None)
         .await;
 
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -3089,13 +3089,13 @@ async fn a_person_is_refused_as_a_key_would_be_and_named_as_a_person() {
     let pat = api.session_of(1).await;
 
     let (status, answer) = api
-        .call_for(&pat, Method::PUT, "/v1/flags/new-radio/kill", None)
+        .call_for(&pat, Method::PUT, "/v1/flags/new-radio/disable", None)
         .await;
 
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(
         answer["error"],
-        "this needs the permission flags.kill, and the person \"Pat\" has the role \"viewer\""
+        "this needs the permission flags.disable, and the person \"Pat\" has the role \"viewer\""
     );
 }
 
@@ -3136,7 +3136,7 @@ async fn each_read_answers_as_the_document_describes() {
     .await;
     api.expect(
         Method::PUT,
-        "/v1/flags/new-radio/kill",
+        "/v1/flags/new-radio/disable",
         None,
         StatusCode::NO_CONTENT,
     )
@@ -3308,8 +3308,8 @@ async fn reads_of_the_whole_fleet_take_no_turn_of_the_database() {
         .await
         .unwrap();
     let (code, counts) = read(Method::GET, "/v1/flags/new-radio/status", None).await;
-    let kill = Some(json!({"change": "kill"}));
-    let (previewed, preview) = read(Method::POST, "/v1/flags/new-radio/preview", kill).await;
+    let disable = Some(json!({"change": "disable"}));
+    let (previewed, preview) = read(Method::POST, "/v1/flags/new-radio/preview", disable).await;
     let (reported, stale) = read(Method::GET, "/v1/stale-flags?on_at_most=0", None).await;
     turn.commit().await.unwrap();
 
@@ -3461,7 +3461,7 @@ async fn on_for_follows_the_rules_that_resolve_a_device() {
 
     api.expect(
         Method::PUT,
-        "/v1/flags/new-radio/kill",
+        "/v1/flags/new-radio/disable",
         None,
         StatusCode::NO_CONTENT,
     )
@@ -3493,17 +3493,17 @@ async fn devices_that_still_run_a_flag_now_off_for_them_are_turning_off() {
     let narrowed = status(&api).await;
     api.expect(
         Method::PUT,
-        "/v1/flags/new-radio/kill",
+        "/v1/flags/new-radio/disable",
         None,
         StatusCode::NO_CONTENT,
     )
     .await;
-    let killed = status(&api).await;
+    let disabled = status(&api).await;
 
     let said = |counts: &Value| (counts["on_for"].clone(), counts["turning_off"].clone());
     assert_eq!(said(&narrowed), (json!(1), json!(2)));
-    assert_eq!(said(&killed), (json!(0), json!(3)));
-    assert_eq!(killed["confirmed"], 2, "it still counts what they report");
+    assert_eq!(said(&disabled), (json!(0), json!(3)));
+    assert_eq!(disabled["confirmed"], 2, "it still counts what they report");
 }
 
 #[tokio::test]
@@ -3808,7 +3808,7 @@ async fn the_flag_lists_counts_follow_a_change_at_once_and_a_report_soon() {
     assert_eq!(counts().await["not_yet_reported"], 1);
     api.expect(
         Method::PUT,
-        "/v1/flags/new-radio/kill",
+        "/v1/flags/new-radio/disable",
         None,
         StatusCode::NO_CONTENT,
     )
@@ -3958,7 +3958,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         return Some(match body["change"].as_str().unwrap() {
             "set" if body["group"].is_null() && body["device"].is_null() => "flags.set-all",
             "set" => "flags.set",
-            "kill" | "lift" => "flags.kill",
+            "disable" | "enable" => "flags.disable",
             "limits" => "flags.limits",
             "retry" => "flags.retry",
             "state" | "delete" => "flags.delete",
@@ -3988,7 +3988,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/flags/{name}/settings/all" => "flags.set-all",
         "/v1/flags/{name}/settings/groups/{group}"
         | "/v1/flags/{name}/settings/devices/{device}" => "flags.set",
-        "/v1/flags/{name}/kill" => "flags.kill",
+        "/v1/flags/{name}/disable" => "flags.disable",
         "/v1/flags/{name}/retries" => "flags.retry",
         "/v1/flags/{name}/owners/{kind}/{id}" => "flags.owners",
         "/v1/groups" if get => "devices.read",
@@ -4023,7 +4023,7 @@ const PERMISSIONS: [&str; 17] = [
     "flags.limits",
     "flags.set",
     "flags.set-all",
-    "flags.kill",
+    "flags.disable",
     "flags.retry",
     "flags.owners",
     "groups.manage",
@@ -4124,9 +4124,9 @@ async fn a_custom_role_gets_exactly_its_permissions() {
                 *role = json!("spare");
             }
             let api = base.copy().await;
-            if lifts(&method, path, &body) {
-                let kill = "/v1/flags/new-radio/kill";
-                api.expect(Method::PUT, kill, None, StatusCode::NO_CONTENT)
+            if enables(&method, path, &body) {
+                let disable = "/v1/flags/new-radio/disable";
+                api.expect(Method::PUT, disable, None, StatusCode::NO_CONTENT)
                     .await;
             }
             api.hook_to_change(path).await;
@@ -4154,20 +4154,20 @@ async fn an_edit_to_a_role_applies_at_once_to_its_keys_and_is_logged() {
     api.create_flag("new-radio").await;
     api.role("rollout", &[]).await;
     let (_, token) = api.key("dev", json!({"role": "rollout"})).await;
-    let kill = "/v1/flags/new-radio/kill";
+    let disable = "/v1/flags/new-radio/disable";
     api.refused(
         &token,
         Method::PUT,
-        kill,
+        disable,
         None,
-        "this needs the permission flags.kill, and the key \"dev\" has the role \"rollout\"",
+        "this needs the permission flags.disable, and the key \"dev\" has the role \"rollout\"",
     )
     .await;
 
     api.expect(
         Method::PUT,
         "/v1/roles/rollout",
-        Some(json!({"permissions": ["flags.kill", "devices.read", "flags.kill"]})),
+        Some(json!({"permissions": ["flags.disable", "devices.read", "flags.disable"]})),
         StatusCode::NO_CONTENT,
     )
     .await;
@@ -4176,9 +4176,9 @@ async fn an_edit_to_a_role_applies_at_once_to_its_keys_and_is_logged() {
     assert_eq!(logged["action"], "set_role");
     assert_eq!(
         logged["detail"],
-        json!({"name": "rollout", "permissions": ["devices.read", "flags.kill"]})
+        json!({"name": "rollout", "permissions": ["devices.read", "flags.disable"]})
     );
-    api.allowed(&token, Method::PUT, kill, None).await;
+    api.allowed(&token, Method::PUT, disable, None).await;
 }
 
 #[tokio::test]
@@ -4360,42 +4360,42 @@ async fn nobody_gives_out_a_permission_or_a_reach_they_do_not_hold() {
     )
     .await;
     api.role("reader", &["devices.read"]).await;
-    api.role("killer", &["flags.kill"]).await;
+    api.role("stopper", &["flags.disable"]).await;
     let (_, keeper) = api.key("keeper", json!({"role": "keeper"})).await;
     let (target, _) = api.key("target", json!({"role": "reader"})).await;
     api.person("Pat", "lab-team").await;
-    let gives = "this needs the permission flags.kill to give the role \"killer\", and the key \"keeper\" does not hold it";
-    let puts = "this needs the permission flags.kill to put it in a role, and the key \"keeper\" does not hold it";
+    let gives = "this needs the permission flags.disable to give the role \"stopper\", and the key \"keeper\" does not hold it";
+    let puts = "this needs the permission flags.disable to put it in a role, and the key \"keeper\" does not hold it";
 
     for (method, path, body, sentence) in [
         (
             Method::POST,
             "/v1/keys".to_owned(),
-            json!({"name": "k", "kind": "operator", "role": "killer"}),
+            json!({"name": "k", "kind": "operator", "role": "stopper"}),
             gives,
         ),
         (
             Method::PUT,
             format!("/v1/keys/{target}/access"),
-            json!({"role": "killer"}),
+            json!({"role": "stopper"}),
             gives,
         ),
         (
             Method::PUT,
             "/v1/people/1/access".to_owned(),
-            json!({"role": "killer"}),
+            json!({"role": "stopper"}),
             gives,
         ),
         (
             Method::POST,
             "/v1/roles".to_owned(),
-            json!({"name": "r", "permissions": ["flags.kill"]}),
+            json!({"name": "r", "permissions": ["flags.disable"]}),
             puts,
         ),
         (
             Method::PUT,
             "/v1/roles/reader".to_owned(),
-            json!({"permissions": ["devices.read", "flags.kill"]}),
+            json!({"permissions": ["devices.read", "flags.disable"]}),
             puts,
         ),
     ] {
@@ -4506,7 +4506,7 @@ async fn a_caller_limited_to_its_own_flags_cannot_reach_beyond_them_through_acce
 
 // Flag owners and teams: IOF-173, IOF-176 to IOF-179.
 
-/// Every change to a flag, each on `flag`. Lifting follows killing.
+/// Every change to a flag, each on `flag`. Enabling follows disabling.
 fn flag_changes(flag: &str) -> [(Method, String, Option<Value>); 11] {
     let path = |rest: &str| format!("/v1/flags/{flag}{rest}");
     let on = || Some(json!({"value": "on"}));
@@ -4519,8 +4519,8 @@ fn flag_changes(flag: &str) -> [(Method, String, Option<Value>); 11] {
             path("/limits"),
             Some(json!({"hardware": ["A"]})),
         ),
-        (Method::PUT, path("/kill"), None),
-        (Method::DELETE, path("/kill"), None),
+        (Method::PUT, path("/disable"), None),
+        (Method::DELETE, path("/disable"), None),
         (Method::POST, path("/retries"), Some(json!({}))),
         (
             Method::POST,
@@ -4590,16 +4590,16 @@ async fn a_flag_with_no_owners_is_changed_only_by_callers_allowed_every_flag() {
         .await;
     assert_eq!(flags["flags"][0]["owners"], json!([]));
 
-    let kill = "/v1/flags/new-radio/kill";
+    let disable = "/v1/flags/new-radio/disable";
     api.refused(
         &token,
         Method::PUT,
-        kill,
+        disable,
         None,
         "this needs ownership of the flag \"new-radio\", and the key \"dev\" is limited to the flags it owns",
     )
     .await;
-    api.expect(Method::PUT, kill, None, StatusCode::NO_CONTENT)
+    api.expect(Method::PUT, disable, None, StatusCode::NO_CONTENT)
         .await;
 }
 
@@ -4651,11 +4651,11 @@ async fn a_flag_owned_by_a_team_is_owned_by_each_member() {
         StatusCode::NO_CONTENT,
     )
     .await;
-    let kill = "/v1/flags/new-radio/kill";
+    let disable = "/v1/flags/new-radio/disable";
     api.refused(
         &token,
         Method::PUT,
-        kill,
+        disable,
         None,
         "this needs ownership of the flag \"new-radio\", and the key \"dev\" is limited to the flags it owns",
     )
@@ -4669,7 +4669,7 @@ async fn a_flag_owned_by_a_team_is_owned_by_each_member() {
     )
     .await;
 
-    api.allowed(&token, Method::PUT, kill, None).await;
+    api.allowed(&token, Method::PUT, disable, None).await;
     // The log names who acted, not the team.
     let logged = api.last_logged().await;
     assert_eq!(
@@ -4717,7 +4717,7 @@ async fn a_person_limited_to_their_own_flags_owns_through_a_provider_group() {
     let pat = api.session_of(1).await;
 
     let (status, _) = api
-        .call_for(&pat, Method::PUT, "/v1/flags/new-radio/kill", None)
+        .call_for(&pat, Method::PUT, "/v1/flags/new-radio/disable", None)
         .await;
 
     assert_eq!(status, StatusCode::NO_CONTENT);
@@ -4769,7 +4769,7 @@ async fn the_group_and_flag_limits_combine() {
         "this needs a role not limited to groups, and the key \"dev\" is limited to \"lab\"";
     for (method, path, body) in [
         (Method::PUT, "/v1/flags/new-radio/settings/all", on()),
-        (Method::PUT, "/v1/flags/new-radio/kill", None),
+        (Method::PUT, "/v1/flags/new-radio/disable", None),
         (Method::PUT, "/v1/flags/new-radio/limits", Some(json!({}))),
         (Method::PUT, "/v1/flags/new-radio/owners/team/1", None),
         (Method::DELETE, "/v1/flags/new-radio", None),
@@ -5486,18 +5486,18 @@ async fn each_change_to_a_percentage_is_logged() {
     }
 }
 
-/// A percentage is a setting, so a lift clears it as it clears on and off (IOF-71), and
-/// keeps it when the operator keeps settings on lift (IOF-72).
+/// A percentage is a setting, so enabling the flag clears it as it clears on and off (IOF-71), and
+/// keeps it when the operator keeps settings on enable (IOF-72).
 #[tokio::test]
-async fn a_lift_treats_a_percentage_as_any_setting() {
+async fn enabling_treats_a_percentage_as_any_setting() {
     for (restore, expected) in [(false, Value::Null), (true, json!("100%"))] {
-        let api = Api::with_restore_on_lift(restore).await;
+        let api = Api::with_restore_on_enable(restore).await;
         api.create_flag("new_ui").await;
         api.set(ALL, "100%").await;
         for method in [Method::PUT, Method::DELETE] {
             api.expect(
                 method,
-                "/v1/flags/new_ui/kill",
+                "/v1/flags/new_ui/disable",
                 None,
                 StatusCode::NO_CONTENT,
             )
@@ -5792,7 +5792,7 @@ async fn flags_are_searched_filtered_sorted_and_paged() {
     }
     api.expect(
         Method::PUT,
-        "/v1/flags/gamma/kill",
+        "/v1/flags/gamma/disable",
         None,
         StatusCode::NO_CONTENT,
     )
@@ -5846,8 +5846,8 @@ async fn flags_are_searched_filtered_sorted_and_paged() {
         ("q=new", vec!["alpha"]),
         ("q=_UI", vec!["beta_ui"]),
         ("state=deprecated", vec!["beta_ui"]),
-        ("killed=true", vec!["gamma"]),
-        ("killed=false", vec!["alpha", "beta_ui"]),
+        ("disabled=true", vec!["gamma"]),
+        ("disabled=false", vec!["alpha", "beta_ui"]),
         (team_owned.as_str(), vec!["alpha"]),
         ("owner=key:1", vec!["alpha", "beta_ui", "gamma"]),
     ] {
@@ -5868,7 +5868,7 @@ async fn flags_are_searched_filtered_sorted_and_paged() {
             "state=gone",
             "state is active, made_default, deprecated or retired",
         ),
-        ("killed=yes", "killed is true or false"),
+        ("disabled=yes", "disabled is true or false"),
         (
             "owner=alice",
             "owner is KIND:ID, with a kind of key, person, team or plugin",
@@ -6127,7 +6127,7 @@ async fn the_change_log_is_searched_filtered_sorted_and_paged() {
     api.set("/v1/flags/new_ui/settings/all", "on").await;
     api.expect(
         Method::PUT,
-        "/v1/flags/other/kill",
+        "/v1/flags/other/disable",
         None,
         StatusCode::NO_CONTENT,
     )
@@ -6144,13 +6144,13 @@ async fn the_change_log_is_searched_filtered_sorted_and_paged() {
                 json!("create_flag"),
                 json!("set_setting")
             ],
-            vec![json!("kill")],
+            vec![json!("disable_flag")],
         ]
     );
     let pages = api
         .pages("/v1/change-log?limit=3&sort=-id", "entries", "action", 4)
         .await;
-    assert_eq!(pages[0][0], json!("kill"));
+    assert_eq!(pages[0][0], json!("disable_flag"));
     let pages = api
         .pages(
             "/v1/change-log?limit=1&sort=-at&flag=new_ui",
@@ -6161,12 +6161,12 @@ async fn the_change_log_is_searched_filtered_sorted_and_paged() {
         .await;
     assert_eq!(pages, [[json!("set_setting")], [json!("create_flag")]]);
     for (query, actions) in [
-        ("flag=other", vec!["create_flag", "kill"]),
-        ("action=kill", vec!["kill"]),
+        ("flag=other", vec!["create_flag", "disable_flag"]),
+        ("action=disable_flag", vec!["disable_flag"]),
         ("by=alice&action=set_setting", vec!["set_setting"]),
         ("by=ALICE", vec![]),
         ("q=SETTING", vec!["set_setting"]),
-        ("q=other", vec!["create_flag", "kill"]),
+        ("q=other", vec!["create_flag", "disable_flag"]),
     ] {
         let answer = api.get(&format!("/v1/change-log?{query}")).await;
         let expected: Vec<Value> = actions.into_iter().map(|action| json!(action)).collect();
@@ -6294,7 +6294,7 @@ async fn every_kind_of_change_is_previewed_and_none_is_made() {
             json!({"change": "set", "value": "on", "device": "d9"}),
             json!({"reach": "device", "devices": 1}),
         ),
-        (json!({"change": "kill"}), all.clone()),
+        (json!({"change": "disable"}), all.clone()),
         (
             json!({"change": "limits", "firmware": [{"exact": "1.0.0"}], "hardware": ["A"]}),
             all.clone(),
@@ -6324,14 +6324,14 @@ async fn every_kind_of_change_is_previewed_and_none_is_made() {
 
     api.expect(
         Method::PUT,
-        "/v1/flags/new-radio/kill",
+        "/v1/flags/new-radio/disable",
         None,
         StatusCode::NO_CONTENT,
     )
     .await;
-    let killed = api.everything().await;
-    assert_eq!(api.preview(json!({"change": "lift"})).await, all);
-    assert_eq!(api.everything().await, killed);
+    let disabled = api.everything().await;
+    assert_eq!(api.preview(json!({"change": "enable"})).await, all);
+    assert_eq!(api.everything().await, disabled);
 }
 
 #[tokio::test]
@@ -6402,9 +6402,9 @@ async fn a_preview_refuses_what_the_change_would_refuse() {
             "a device ID cannot be empty",
         ),
         (
-            json!({"change": "lift"}),
+            json!({"change": "enable"}),
             StatusCode::CONFLICT,
-            "the flag \"new-radio\" is not killed",
+            "the flag \"new-radio\" is not disabled",
         ),
         (
             json!({"change": "limits", "hardware": [""]}),
@@ -6433,7 +6433,7 @@ async fn a_preview_refuses_what_the_change_would_refuse() {
     // A body that names no change, or says more than the change takes.
     for change in [
         json!({"change": "freeze"}),
-        json!({"change": "kill", "group": "lab"}),
+        json!({"change": "disable", "group": "lab"}),
         json!({"change": "set"}),
         json!({"change": "set", "value": "on", "devices": "d1"}),
         json!({}),
@@ -6444,7 +6444,7 @@ async fn a_preview_refuses_what_the_change_would_refuse() {
     api.expect(
         Method::POST,
         "/v1/flags/none/preview",
-        Some(json!({"change": "kill"})),
+        Some(json!({"change": "disable"})),
         StatusCode::NOT_FOUND,
     )
     .await;
@@ -6464,7 +6464,7 @@ async fn a_preview_needs_what_the_change_needs_and_counts_what_the_caller_reache
         &lab,
         Method::POST,
         PREVIEW,
-        Some(json!({"change": "kill"})),
+        Some(json!({"change": "disable"})),
         "this needs a role not limited to groups, and the key \"lab\" is limited to \"lab\"",
     )
     .await;

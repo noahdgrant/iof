@@ -57,7 +57,7 @@ export function decided({ resolution, level }: DeviceFlag): { on: boolean; why: 
       return { on: false, why: "Its firmware does not have the flag" };
     case "retired":
       return { on: false, why: "The flag is closed as dropped" };
-    case "killed":
+    case "disabled":
       return { on: false, why: "The flag is disabled" };
     case "reverted":
       return { on: false, why: "The device reverted it" };

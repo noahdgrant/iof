@@ -17,7 +17,7 @@ const TABLES: &[&str] = &[
     "flags",
     "flag_limits",
     "settings",
-    "kills",
+    "disabled_flags",
     "groups",
     "group_devices",
     "devices",

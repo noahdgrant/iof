@@ -23,7 +23,7 @@ Each line names the tests that show it, in [`tests/poor-link`](../tests/poor-lin
 
 ## What is not
 
-- **How soon.** Nothing reaches a device before a check-in that gets through, a kill included.
+- **How soon.** Nothing reaches a device before a check-in that gets through, disabling a flag included.
 - **A delayed full report and your request.** A full report that was still on its way when you asked for one answers your request when it arrives, although the device took it before you asked. This does not apply to a repeat of a report IoF already has. [Ask again](#ask-for-a-full-report) if you need a newer one.
 - **A late copy of a device's first report** looks like a device that was reset, so IoF asks for one full report. It changes no version or state, but any key IDs it lists are added to those on record.
 - **Older agents.** An agent from before this release sends no take number, so of two takes of one report IoF can't tell which is the older. If the older arrives last after the device restarted between them, IoF shows the older state until the flag changes again or you [ask for a full report](#ask-for-a-full-report). IoF still leaves a reverted flag off, but a late full report can show it in its earlier state.

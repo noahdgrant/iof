@@ -12,7 +12,7 @@ const WORDS: Record<Permission, string> = {
   "flags.limits": "Set a flag's firmware and hardware limits",
   "flags.set": "Set a flag for a group or a device",
   "flags.set-all": "Set a flag for all devices",
-  "flags.kill": "Disable and enable flags",
+  "flags.disable": "Disable and enable flags",
   "flags.retry": "Retry a flag on devices that reverted it",
   "flags.owners": "Change a flag's owners",
   "groups.manage": "Create groups, and set what they hold and devices' fields",

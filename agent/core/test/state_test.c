@@ -203,9 +203,9 @@ static int receive_payload(const uint8_t *payload, size_t len)
                                                payload, len));
 }
 
-/* Delivers set `number` for device "d", listing `flags` and killing `killed`. */
+/* Delivers set `number` for device "d", listing `flags` and disabling `disabled`. */
 static int receive_set(uint64_t number, const struct flag *flags, size_t flag_count,
-                       const char *const *killed, size_t killed_count)
+                       const char *const *disabled, size_t disabled_count)
 {
     uint8_t payload[400];
     size_t n = 0;
@@ -220,17 +220,17 @@ static int receive_set(uint64_t number, const struct flag *flags, size_t flag_co
     for (size_t i = 0; i < flag_count; i++)
         n += put_flag(payload + n, &flags[i]);
     n += cbor_head(payload + n, 0, 4);
-    n += cbor_head(payload + n, 4, killed_count);
-    for (size_t i = 0; i < killed_count; i++)
-        n += put_text(payload + n, killed[i]);
+    n += cbor_head(payload + n, 4, disabled_count);
+    for (size_t i = 0; i < disabled_count; i++)
+        n += put_text(payload + n, disabled[i]);
     return receive_payload(payload, n);
 }
 
 static const struct flag filter = {"new-filter", NULL, 0, 0};
 static const struct flag modem = {"new-modem", NULL, 0, 0};
 static const struct flag both[] = {{"new-filter", NULL, 0, 0}, {"new-modem", NULL, 0, 0}};
-static const char *const killed_filter[] = {"new-filter"};
-static const char *const killed_modem[] = {"new-modem"};
+static const char *const disabled_filter[] = {"new-filter"};
+static const char *const disabled_modem[] = {"new-modem"};
 
 /* A flag set to `number` listing only new-filter, retrying `retry` (0 for none). */
 static int send_filter(uint64_t number, uint32_t retry)
@@ -330,7 +330,7 @@ static void test_confirmed_to_trial_on_firmware_change(void)
 }
 
 /* Row: on trial or confirmed to off, when the set no longer lists the flag (reason
- * change) or kills it (reason kill). Turning on again starts a new trial. */
+ * change) or disables it (reason disable). Turning on again starts a new trial. */
 static void test_trial_or_confirmed_to_off(void)
 {
     for (int confirmed = 0; confirmed < 2; confirmed++) {
@@ -349,11 +349,11 @@ static void test_trial_or_confirmed_to_off(void)
         CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
         if (confirmed)
             iof_flag_confirm(IOF_FLAG_NEW_FILTER);
-        /* A kill wins over a listing in the same set. */
-        CHECK(receive_set(13, &filter, 1, killed_filter, 1) == 0);
+        /* Being disabled wins over a listing in the same set. */
+        CHECK(receive_set(13, &filter, 1, disabled_filter, 1) == 0);
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-        CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_KILL, false));
-        CHECK(receive_set(14, NULL, 0, killed_filter, 1) == 0);
+        CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_DISABLE, false));
+        CHECK(receive_set(14, NULL, 0, disabled_filter, 1) == 0);
         CHECK(no_calls());
         restart("1.0.0");
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
@@ -503,7 +503,7 @@ static void test_retry_outside_limits(void)
 }
 
 /* A restart flag changes state at once and its value at the next start; the restart
- * handler gets the reason each time: change, kill or revert (IOF-85, IOF-87, IOF-105,
+ * handler gets the reason each time: change, disable or revert (IOF-85, IOF-87, IOF-105,
  * IOF-107). iof_app_flag_changed is not called for it. */
 static void test_restart_flag(void)
 {
@@ -514,10 +514,10 @@ static void test_restart_flag(void)
     restart("1.0.0");
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
 
-    /* Kill: off from the next start. */
-    CHECK(receive_set(11, NULL, 0, killed_modem, 1) == 0);
+    /* Disabled: off from the next start. */
+    CHECK(receive_set(11, NULL, 0, disabled_modem, 1) == 0);
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-    CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_KILL, true));
+    CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_DISABLE, true));
     restart("1.0.0");
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
 

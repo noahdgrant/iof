@@ -99,7 +99,7 @@ sequenceDiagram
 ### How it works
 
 1. A device checks in. The connector calls IoF with the device ID.
-2. IoF resolves what that device should have. A set lists only flags the device declared (IOF-13) and leaves out flags that are killed, reverted on that device or excluded by hardware revision. If the result differs from the last set it built, ignoring any full-report request, it builds a new one with a new number. It returns the set unless the latest report shows the device holds or refused that number.
+2. IoF resolves what that device should have. A set lists only flags the device declared (IOF-13) and leaves out flags that are disabled, reverted on that device or excluded by hardware revision. If the result differs from the last set it built, ignoring any full-report request, it builds a new one with a new number. It returns the set unless the latest report shows the device holds or refused that number.
 3. The connector passes the bytes to the device while it is reachable. It doesn't store them; the next check-in fetches the current set.
 4. The core checks, in order: signature, protocol version, device ID, number, and that the set fits the storage the firmware allotted (IOF-51, IOF-52). A failure produces a refusal. A refusal names the refused set's number only when the set's signature is valid; for a refusal on signature, or an envelope that can't be read, it names set 0, because anyone who can write to the device link can write a number, and IoF would stop offering the set it names. IoF records a refusal on signature naming set 0 against the device's current set, so it shows the reason (IOF-112), unless the same report holds that set. It keeps offering that set, because anyone who can write to the device link can cause one, and clears the refusal once a report holds the set. A set with the number already held changes nothing and produces a report. A lower number is refused.
 5. The core stores the set atomically, then updates flags.
@@ -122,10 +122,10 @@ The core keeps one state per declared flag.
 | on trial | confirmed | The firmware confirms it, or its condition holds |
 | on trial | reverted | A crash or watchdog reset after a read in that boot; a reported failure; or the contact limit passes after a read since it turned on |
 | confirmed | on trial | The firmware version changes |
-| on trial or confirmed | off | The set no longer lists it, lists it as killed, or the version leaves its limits |
+| on trial or confirmed | off | The set no longer lists it, lists it as disabled, or the version leaves its limits |
 | reverted | off, then on trial if still listed | The set carries a retry for this revert |
 
-Turning off and on again starts a new trial. For a **restart flag**, the state changes at once but the value firmware reads changes at the next restart; the report marks it as waiting, and the core calls the restart handler with `change`, `kill` or `revert`.
+Turning off and on again starts a new trial. For a **restart flag**, the state changes at once but the value firmware reads changes at the next restart; the report marks it as waiting, and the core calls the restart handler with `change`, `disable` or `revert`.
 
 Each revert gets a **revert number** from a counter on the device. A retry in a flag set names that number, so an old or repeated retry clears nothing newer. IoF also leaves a flag it knows to be reverted out of that device's set until an operator retries it. This covers a factory-reset device, which has lost its own record.
 
@@ -155,7 +155,7 @@ flag-set = {
   1: tstr,                         ; device ID
   2: uint,                         ; set number, 64-bit
   3: [* flag],                     ; flags targeted on
-  4: [* tstr],                     ; names of killed flags
+  4: [* tstr],                     ; names of disabled flags
   ? 5: bool,                       ; send a full report
 }
 flag = {
@@ -167,7 +167,7 @@ limit = tstr / [min: version / null, max: version / null]   ; exact, or inclusiv
 version = [major: uint, minor: uint, patch: uint]
 ```
 
-A flag that isn't listed is off. Deleting a flag therefore needs nothing extra (IOF-94). A killed name is listed under key 4 so the device can give `kill` as the reason. A range matches only a firmware version written as exactly three dot-separated numbers; any other form matches only an exact string.
+A flag that isn't listed is off. Deleting a flag therefore needs nothing extra (IOF-94). A disabled name is listed under key 4 so the device can give `disable` as the reason. A range matches only a firmware version written as exactly three dot-separated numbers; any other form matches only an exact string.
 
 #### Report
 
@@ -349,7 +349,7 @@ No existing data moves.
 | Report lost after delivery to the device server | Sequence gap at the next report | IoF asks for a full report. With no later report, IoF stays stale until an operator asks for one | One device |
 | Power cut while applying | Next report shows the held number | Old or new set, never a mix | One device |
 | Device refuses a set | Refusal in the report | IoF shows the reason and stops offering that set, unless the refusal is on signature | One device |
-| IoF restored from an old backup | The operator performs the restore | Devices accept the restored state. Operator actions since the backup, **kills included**, are lost and must be redone | All devices |
+| IoF restored from an old backup | The operator performs the restore | Devices accept the restored state. Operator actions since the backup, **disabling a flag included**, are lost and must be redone | All devices |
 | IoF's clock is behind after a reinstall or restore | "Older" refusals | Devices keep their flags until the clock is corrected, then IoF rebuilds the sets | All devices |
 | Factory-reset device | Full report with sequence 0 | It accepts any validly signed set for its ID, so an old one could be replayed. IoF still leaves out flags it knows were reverted | One device |
 | Server mutes LwM2M Send (1.1) | Send call fails on the device; IoF shows changes pending | Report stays pending | Devices of that server |
@@ -359,7 +359,7 @@ No existing data moves.
 | Duplicate or concurrent check-ins | Repeated number or sequence | Same set returned; older and repeated reports ignored | One device |
 | Newer server, older agent | Version in the report | IoF builds that version | None expected |
 | IoF signs with a key the device doesn't hold | Refusal for signature, with the device's key list | IoF signs again with a key the device holds. If none matches, IoF offers no set and shows the operator the refusal | One device |
-| The signer is unreachable | The signing call fails | IoF keeps serving its last sets. New changes, **kills included**, wait for the signer | All devices |
+| The signer is unreachable | The signing call fails | IoF keeps serving its last sets. New changes, **disabling a flag included**, wait for the signer | All devices |
 | Signing key stolen | No automatic detection | The thief can sign sets for any device they can reach. Rotate by firmware update | All devices with that key |
 
 ## Privacy
@@ -372,7 +372,7 @@ The protocol carries device ID, firmware version, hardware revision, flag names,
 
 **New secrets:** the signing private key, supplied by the operator as a file held by IoF (IOF-39) or kept in a signing service the operator runs (IOF-134); connector keys; two public keys in firmware, rotated by firmware update (IOF-90). A signing service sees every payload IoF asks it to sign.
 
-**Threats:** whoever controls a connector or its key can fetch any device's flag set, report false status for any device, and withhold or delay sets, kills included. They can't create or alter a set, and an older set is refused by any device that kept its number. A network attacker is stopped by TLS to IoF and by the signature on the device link. A stolen device gives up its own flag set and public keys. Whoever holds an operator key or the signing key controls the flags, which is bounded by the behaviour already in the firmware.
+**Threats:** whoever controls a connector or its key can fetch any device's flag set, report false status for any device, and withhold or delay sets, those that disable a flag included. They can't create or alter a set, and an older set is refused by any device that kept its number. A network attacker is stopped by TLS to IoF and by the signature on the device link. A stolen device gives up its own flag set and public keys. Whoever holds an operator key or the signing key controls the flags, which is bounded by the behaviour already in the firmware.
 
 ## Validation
 
@@ -395,7 +395,7 @@ Version `[1, 0]` doesn't ship if any device ends with a partly applied set, appl
 
 Each step is testable alone against the vectors. From then on the server upgrades before any agent or connector that uses a newer version.
 
-**Back-out:** before the first release, change the format freely. After it, `[1, 0]` can't be withdrawn, because devices keep running it (IOF-108). A bad flag is handled by killing it. Stopping a connector freezes devices on their current flags and turns nothing off, so kill first.
+**Back-out:** before the first release, change the format freely. After it, `[1, 0]` can't be withdrawn, because devices keep running it (IOF-108). A bad flag is handled by disabling it. Stopping a connector freezes devices on their current flags and turns nothing off, so disable flags first.
 
 ## Open questions
 

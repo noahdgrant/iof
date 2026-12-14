@@ -62,7 +62,7 @@ pub struct Cli {
 
 #[derive(Subcommand)]
 pub enum Noun {
-    /// Create, set, kill and remove flags, and set their owners
+    /// Create, set, disable and remove flags, and set their owners
     #[command(subcommand)]
     Flag(FlagVerb),
     /// Create groups and set their devices
@@ -146,13 +146,14 @@ pub enum Noun {
 
 #[derive(Subcommand)]
 pub enum FlagVerb {
-    /// List every flag with its kill, limits, settings and last change, or those asked for
+    /// List every flag with its limits, settings, last change and whether it is disabled, or
+    /// those asked for
     #[command(
-        after_help = "Example:\n  iof flag list --killed true --sort -created_at \
+        after_help = "Example:\n  iof flag list --disabled true --sort -created_at \
                             --limit 20"
     )]
     List(FlagList),
-    /// Show one flag with its kill, limits, settings and last change
+    /// Show one flag with its limits, settings, last change and whether it is disabled
     #[command(after_help = "Example:\n  iof flag show dark-mode")]
     Show { name: String },
     /// Count the devices a flag is on for, on trial, confirmed, reverted by reason, on for
@@ -167,7 +168,7 @@ pub enum FlagVerb {
         #[arg(long, default_value = "")]
         description: String,
     },
-    /// Remove a flag with its settings, limits, kill and retries
+    /// Remove a flag with its settings, limits and retries
     #[command(after_help = "Example:\n  iof flag remove dark-mode --yes")]
     Remove {
         name: String,
@@ -216,19 +217,21 @@ pub enum FlagVerb {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Kill the flag: off on every device, whatever its settings say
-    #[command(after_help = "Example:\n  iof flag kill dark-mode")]
-    Kill {
+    /// Disable the flag: off on every device, whatever its settings say
+    #[command(after_help = "Example:\n  iof flag disable dark-mode")]
+    Disable {
         name: String,
         /// Say what the change reaches, without making it
         #[arg(long)]
         dry_run: bool,
     },
-    /// Lift the kill. Unless the server keeps settings on lift, this clears the flag's settings
-    #[command(after_help = "Example:\n  iof flag lift dark-mode --yes")]
-    Lift {
+    /// Enable a disabled flag. By default this clears its settings, so it stays off until you
+    /// choose who gets it. If the server has restore_on_enable, the settings stay and the
+    /// devices they turn on get it again
+    #[command(after_help = "Example:\n  iof flag enable dark-mode --yes")]
+    Enable {
         name: String,
-        /// Confirm the lift
+        /// Confirm enabling it
         #[arg(long)]
         yes: bool,
         /// Say what the change reaches, without making it
@@ -545,9 +548,9 @@ pub struct FlagList {
     /// Only flags in this lifecycle state
     #[arg(long, value_enum)]
     state: Option<ListedState>,
-    /// Only flags that are killed (true) or are not (false)
+    /// Only flags that are disabled (true) or are not (false)
     #[arg(long, value_name = "BOOL")]
-    killed: Option<bool>,
+    disabled: Option<bool>,
     /// Only flags this owns, as KIND:ID, such as team:3
     #[arg(long, value_name = "KIND:ID", value_parser = owner)]
     owner: Option<Party>,
@@ -646,7 +649,7 @@ pub struct ChangeList {
     /// Only entries of changes made under this name
     #[arg(long, value_name = "NAME")]
     by: Option<String>,
-    /// Only entries of this action, such as kill
+    /// Only entries of this action, such as disable_flag
     #[arg(long)]
     action: Option<String>,
 }
@@ -800,12 +803,12 @@ pub enum WebhookVerb {
     /// Register an https endpoint for these events. Its secret is printed once and never
     /// again. A mistyped event is refused with the list of events
     #[command(
-        after_help = "Example:\n  iof webhook new https://hooks.example.net/iof flag.killed device.flag_reverted"
+        after_help = "Example:\n  iof webhook new https://hooks.example.net/iof flag.disabled device.flag_reverted"
     )]
     New { url: String, events: Vec<String> },
     /// Replace an endpoint's URL and events, keeping its secret
     #[command(
-        after_help = "Example:\n  iof webhook set 1 https://hooks.example.net/iof flag.killed"
+        after_help = "Example:\n  iof webhook set 1 https://hooks.example.net/iof flag.disabled"
     )]
     Set {
         id: i64,
@@ -961,7 +964,7 @@ pub enum PluginVerb {
     /// Replace all that a plugin is granted. What no option names is not granted
     #[command(
         after_help = "Example:\n  iof plugin grant watch --in-project default --role operator \
-                      --event flag.killed --storage-bytes 65536"
+                      --event flag.disabled --storage-bytes 65536"
     )]
     Grant {
         name: String,
@@ -1400,7 +1403,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 let query = FlagQuery {
                     page: Page::from(&list.paging),
                     state: list.state.map(FlagState::from),
-                    killed: list.killed,
+                    disabled: list.disabled,
                     owner: list.owner,
                     counts: list.counts,
                 };
@@ -1417,7 +1420,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 }
                 confirmed(
                     *yes,
-                    format!("removes flag \"{name}\" with its settings, limits, kill and retries"),
+                    format!("removes flag \"{name}\" with its settings, limits and retries"),
                 )?;
                 client.remove_flag(name).await?;
                 Ok(None)
@@ -1461,25 +1464,27 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.set_flag(name, scope, *value).await?;
                 Ok(None)
             }
-            FlagVerb::Kill { name, dry_run } => {
+            FlagVerb::Disable { name, dry_run } => {
                 if *dry_run {
-                    return preview(client, name, FlagChange::Kill).await;
+                    return preview(client, name, FlagChange::Disable).await;
                 }
-                client.kill_flag(name).await?;
+                client.disable_flag(name).await?;
                 Ok(None)
             }
-            FlagVerb::Lift { name, yes, dry_run } => {
+            FlagVerb::Enable { name, yes, dry_run } => {
                 if *dry_run {
-                    return preview(client, name, FlagChange::Lift).await;
+                    return preview(client, name, FlagChange::Enable).await;
                 }
                 confirmed(
                     *yes,
                     format!(
-                        "lifts the kill on flag \"{name}\" and, unless the server keeps \
-                         settings on lift, clears its settings"
+                        "enables flag \"{name}\". By default this clears its settings, so it \
+                         stays off until you choose who gets it; if the server has \
+                         restore_on_enable, the settings stay and the devices they turn on get \
+                         it again"
                     ),
                 )?;
-                client.lift_kill(name).await?;
+                client.enable_flag(name).await?;
                 Ok(None)
             }
             FlagVerb::Mark {

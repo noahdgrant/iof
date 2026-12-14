@@ -63,8 +63,8 @@ pub(super) struct Flag {
     pub name: Lined<String>,
     pub description: Option<Lined<String>>,
     pub state: Option<Lined<Lifecycle>>,
-    /// The line that says the flag is killed.
-    pub killed: Option<usize>,
+    /// The line that says the flag is disabled.
+    pub disabled: Option<usize>,
     pub limits: Option<Lined<Limits>>,
     pub settings: Vec<Lined<Setting>>,
     pub fields: Vec<FieldValue>,
@@ -427,7 +427,7 @@ impl Reader<'_> {
             "name",
             "description",
             "state",
-            "killed",
+            "disabled",
             "limits",
             "settings",
             "fields",
@@ -438,7 +438,7 @@ impl Reader<'_> {
             name,
             description: None,
             state: None,
-            killed: None,
+            disabled: None,
             limits: None,
             settings: Vec::new(),
             fields: Vec::new(),
@@ -450,11 +450,11 @@ impl Reader<'_> {
                     flag.description = self.keep(at.read()).map(|value| Lined { line, value });
                 }
                 "state" => flag.state = self.keep(at.read()).map(|value| Lined { line, value }),
-                "killed" => match self.keep(at.read()) {
-                    Some(true) => flag.killed = Some(line),
+                "disabled" => match self.keep(at.read()) {
+                    Some(true) => flag.disabled = Some(line),
                     Some(false) => self.refuse(
                         at,
-                        "\"killed\" is only true: an import lifts no kill, so leave it out",
+                        "\"disabled\" is only true: an import enables no flag, so leave it out",
                     ),
                     None => {}
                 },

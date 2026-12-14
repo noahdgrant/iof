@@ -478,7 +478,7 @@ static bool find_in_flag(zcbor_state_t *s, const char *name, uint32_t id,
         return false;
     if (named && !flag->listed) {
         entry.listed = true;
-        entry.killed = flag->killed;
+        entry.disabled = flag->disabled;
         *flag = entry;
     }
     return true;
@@ -505,9 +505,9 @@ bool iof_set_flag_find(const struct iof_set *set, const char *name, const char *
         } else if (key == 4) {
             ok = zcbor_list_start_decode(s);
             while (ok && !zcbor_array_at_end(s)) {
-                bool killed = false;
-                ok = match_name(s, name, id, &killed);
-                flag->killed = flag->killed || killed;
+                bool disabled = false;
+                ok = match_name(s, name, id, &disabled);
+                flag->disabled = flag->disabled || disabled;
             }
             ok = ok && zcbor_list_end_decode(s);
         } else {

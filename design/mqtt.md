@@ -75,7 +75,7 @@ int iof_mqtt_check_in(void);
 
 ### Subscription
 
-On an accepted CONNACK the transport subscribes to the flag set topic at QoS 1, unless the broker says it kept the session and has granted this subscription since `iof_mqtt_init`, in which case it still stands (IOF-19). A kept session alone proves nothing: it may be older than IoF in the firmware or than a change of topic, or have lost or refused the SUBSCRIBE, and a device that trusted it would count its check-ins as contact while no change or kill reached it. So each start of the firmware costs one SUBSCRIBE and its SUBACK, even on a kept session. The device checks in only once subscribed, as the connector asks; before then `iof_mqtt_check_in` returns `IOF_ERR_SEND`. A refused subscription leaves the device unable to check in until the next connection.
+On an accepted CONNACK the transport subscribes to the flag set topic at QoS 1, unless the broker says it kept the session and has granted this subscription since `iof_mqtt_init`, in which case it still stands (IOF-19). A kept session alone proves nothing: it may be older than IoF in the firmware or than a change of topic, or have lost or refused the SUBSCRIBE, and a device that trusted it would count its check-ins as contact while no change reached it, not even a flag being disabled. So each start of the firmware costs one SUBSCRIBE and its SUBACK, even on a kept session. The device checks in only once subscribed, as the connector asks; before then `iof_mqtt_check_in` returns `IOF_ERR_SEND`. A refused subscription leaves the device unable to check in until the next connection.
 
 ### Check-in
 

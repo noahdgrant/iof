@@ -100,10 +100,10 @@ fn contents(database: &Path) -> Vec<String> {
     })
 }
 
-fn flags_and_kills(database: &Path) -> Vec<String> {
+fn flags_and_disabled(database: &Path) -> Vec<String> {
     contents(database)
         .into_iter()
-        .filter(|row| row.starts_with("flags: ") || row.starts_with("kills: "))
+        .filter(|row| row.starts_with("flags: ") || row.starts_with("disabled_flags: "))
         .collect()
 }
 
@@ -116,7 +116,7 @@ fn a_backup_restores_to_the_same_state() {
     execute(
         &database,
         "INSERT INTO flags (name, created_at) VALUES ('new-radio', 1);
-         INSERT INTO kills (flag, killed_by, killed_at) VALUES ('new-radio', 'admin', 2);
+         INSERT INTO disabled_flags (flag, disabled_by, disabled_at) VALUES ('new-radio', 'admin', 2);
          INSERT INTO devices (id, first_check_in, last_check_in) VALUES ('d1', 1, 3);
          UPDATE meta SET last_set_number = 7;",
     );
@@ -126,10 +126,10 @@ fn a_backup_restores_to_the_same_state() {
     let output = run(&[Path::new("backup"), &config, &backup]);
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
 
-    // Later actions, kills included, are what a restore loses.
+    // Later actions, disabling a flag included, are what a restore loses.
     execute(
         &database,
-        "DELETE FROM kills; DELETE FROM devices; UPDATE meta SET last_set_number = 9;",
+        "DELETE FROM disabled_flags; DELETE FROM devices; UPDATE meta SET last_set_number = 9;",
     );
     let restore = run(&[Path::new("restore"), &config, &backup]);
     assert_eq!(
@@ -142,10 +142,10 @@ fn a_backup_restores_to_the_same_state() {
 
     assert_eq!(contents(&database), before);
     assert_eq!(
-        flags_and_kills(&database),
+        flags_and_disabled(&database),
         [
-            "flags: 'new-radio'|''|1|'default'|'active'|NULL",
-            "kills: 'new-radio'|'admin'|2|'default'"
+            "disabled_flags: 'new-radio'|'admin'|2|'default'",
+            "flags: 'new-radio'|''|1|'default'|'active'|NULL"
         ]
     );
 }
@@ -281,7 +281,7 @@ fn a_restore_after_a_server_was_stopped_brings_back_the_backup_alone() {
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
     assert!(!workspace.path("iof.db-wal").exists());
     assert_eq!(
-        flags_and_kills(&workspace.path("iof.db")),
+        flags_and_disabled(&workspace.path("iof.db")),
         ["flags: 'new-radio'|''|1|'default'|'active'|NULL"]
     );
 }
@@ -335,7 +335,7 @@ fn a_restore_from_a_copy_of_a_stopped_servers_files_holds_its_last_change() {
     let mode = database.metadata().unwrap().permissions().mode();
     assert_eq!(mode & 0o777, 0o600, "as the copy's, which may be secret");
     assert_eq!(
-        flags_and_kills(&database),
+        flags_and_disabled(&database),
         ["flags: 'late'|''|2|'default'|'active'|NULL"]
     );
 }
@@ -383,7 +383,7 @@ fn a_restore_after_a_migration_was_cut_off_brings_back_the_backup_alone() {
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
     assert!(!workspace.path("iof.db-journal").exists());
     assert_eq!(
-        flags_and_kills(&database),
+        flags_and_disabled(&database),
         ["flags: 'new-radio'|''|1|'default'|'active'|NULL"]
     );
 }
@@ -399,7 +399,7 @@ fn a_backup_of_a_stopped_server_holds_its_last_change() {
 
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
     assert_eq!(
-        flags_and_kills(&backup),
+        flags_and_disabled(&backup),
         ["flags: 'late'|''|2|'default'|'active'|NULL"]
     );
 }
@@ -439,7 +439,7 @@ fn a_restore_over_a_damaged_database_with_a_log_is_refused_until_it_is_moved() {
         stderr(&restored)
     );
     assert_eq!(
-        flags_and_kills(&database),
+        flags_and_disabled(&database),
         ["flags: 'new-radio'|''|1|'default'|'active'|NULL"]
     );
 }
@@ -459,7 +459,7 @@ fn a_restore_is_refused_while_the_server_holds_the_lock() {
         stderr(&output)
     );
     assert_eq!(
-        flags_and_kills(&workspace.path("iof.db")),
+        flags_and_disabled(&workspace.path("iof.db")),
         Vec::<String>::new()
     );
 }
@@ -483,7 +483,7 @@ fn a_backup_that_is_not_there_is_reported() {
         stderr(&output)
     );
     assert_eq!(
-        flags_and_kills(&workspace.path("iof.db")),
+        flags_and_disabled(&workspace.path("iof.db")),
         Vec::<String>::new()
     );
 }
@@ -568,7 +568,7 @@ fn a_damaged_backup_is_refused() {
         stderr(&output)
     );
     assert_eq!(
-        flags_and_kills(&workspace.path("iof.db")),
+        flags_and_disabled(&workspace.path("iof.db")),
         Vec::<String>::new()
     );
 }

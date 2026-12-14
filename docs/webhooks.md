@@ -1,6 +1,6 @@
 # Webhooks
 
-IoF can call a URL of yours when a flag changes or is killed, and when a device confirms, reverts or refuses something. This guide turns webhooks on, registers an endpoint and verifies a delivery. The [webhooks design](../design/webhooks.md) lists every event with its data, and says what is retried.
+IoF can call a URL of yours when a flag changes or is disabled, and when a device confirms, reverts or refuses something. This guide turns webhooks on, registers an endpoint and verifies a delivery. The [webhooks design](../design/webhooks.md) lists every event with its data, and says what is retried.
 
 ## 1. Turn webhooks on
 
@@ -20,7 +20,7 @@ allow_http = false            # true lets an endpoint be http, which anyone on t
 You need the admin role in the project, not limited to groups.
 
 ```sh
-iof webhook new https://hooks.example.net/iof flag.killed device.flag_reverted
+iof webhook new https://hooks.example.net/iof flag.disabled device.flag_reverted
 ```
 
 The answer holds the endpoint's `secret`, which starts `whsec_`. IoF shows it only this once, so store it with your receiver. To change it, or if you lose it, remove the endpoint and register it again: a project has one endpoint for each URL. `iof webhook list`, `iof webhook set` and `iof webhook remove` manage endpoints, and the web UI has a Webhooks page.
@@ -58,10 +58,10 @@ Verify the bytes as they arrived, before you parse them. The 300 seconds are you
 To check your code, use this example. The secret is `whsec_AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=`, the ID `evt_00112233445566778899aabbccddeeff`, the timestamp `1764633600`, and the body this one line:
 
 ```json
-{"id":"evt_00112233445566778899aabbccddeeff","type":"flag.killed","created_at":1764633600000,"project":"default","data":{"flag":"new-radio","by":"alice","by_kind":"key"}}
+{"id":"evt_00112233445566778899aabbccddeeff","type":"flag.disabled","created_at":1764633600000,"project":"default","data":{"flag":"new-radio","by":"alice","by_kind":"key"}}
 ```
 
-The signature is `v1,MqNTuFi1j8slOyEs0nl9esBQ2My56hd/PQbakfNORH4=`.
+The signature is `v1,nlVX5ni1ao5q53EAyFVbM4vBWWT8pWQ5oaKXoC5YPic=`.
 
 ## 4. Answer, and drop what you have seen
 

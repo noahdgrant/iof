@@ -60,9 +60,10 @@ pub(super) struct Compiled(Component);
 /// Compiles a component. It takes a while, so call it off the server's own thread.
 pub(super) fn compile(bytes: &[u8]) -> Result<Compiled, String> {
     let engine = ENGINE.as_ref().map_err(Clone::clone)?;
-    Component::from_binary(engine, bytes)
-        .map(Compiled)
-        .map_err(|error| format!("not a WebAssembly component: {error:#}"))
+    let component = Component::from_binary(engine, bytes)
+        .map_err(|error| format!("not a WebAssembly component: {error:#}"))?;
+    super::needs::built_for_this_server(bytes)?;
+    Ok(Compiled(component))
 }
 
 /// What a call may use, which the operator sets.

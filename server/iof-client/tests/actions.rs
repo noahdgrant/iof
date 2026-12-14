@@ -215,7 +215,7 @@ async fn remove_flag_removes_it() {
 #[tokio::test]
 async fn a_missing_flag_is_not_found_and_says_so() {
     let server = Server::start().await;
-    let error = server.client.kill_flag("missing").await.unwrap_err();
+    let error = server.client.disable_flag("missing").await.unwrap_err();
     assert_eq!(
         error,
         Error::NotFound("no flag is named \"missing\"".to_owned())
@@ -560,7 +560,7 @@ async fn stale_flags_sends_each_criterion() {
 }
 
 #[tokio::test]
-async fn kill_and_lift() {
+async fn disable_and_enable() {
     let server = Server::start().await;
     server.client.create_flag("dark-mode", "").await.unwrap();
     server
@@ -568,16 +568,16 @@ async fn kill_and_lift() {
         .set_flag("dark-mode", Scope::AllDevices, Setting::On)
         .await
         .unwrap();
-    assert_eq!(server.client.kill_flag("dark-mode").await, Ok(()));
+    assert_eq!(server.client.disable_flag("dark-mode").await, Ok(()));
     assert_eq!(
         server.last().await,
-        log("kill", json!({"flag": "dark-mode"}))
+        log("disable_flag", json!({"flag": "dark-mode"}))
     );
-    assert_eq!(server.client.lift_kill("dark-mode").await, Ok(()));
+    assert_eq!(server.client.enable_flag("dark-mode").await, Ok(()));
     assert_eq!(
         server.last().await,
         log(
-            "lift_kill",
+            "enable_flag",
             json!({"flag": "dark-mode", "settings_kept": false, "settings_cleared": 1})
         )
     );
@@ -707,7 +707,7 @@ async fn preview_each_change_to_a_flag() {
             set(Scope::Device("sensor-17"), Setting::Off),
             preview("device", 1, None),
         ),
-        (FlagChange::Kill, preview("all_devices", 1, None)),
+        (FlagChange::Disable, preview("all_devices", 1, None)),
         (FlagChange::Limits(&limits), preview("all_devices", 1, None)),
         (
             FlagChange::Retry { device: None },
@@ -736,11 +736,11 @@ async fn preview_each_change_to_a_flag() {
     }
     assert_eq!(server.last().await, before);
 
-    server.client.kill_flag("dark-mode").await.unwrap();
+    server.client.disable_flag("dark-mode").await.unwrap();
     assert_eq!(
         server
             .client
-            .preview_flag("dark-mode", &FlagChange::Lift)
+            .preview_flag("dark-mode", &FlagChange::Enable)
             .await,
         preview("all_devices", 1, None)
     );
@@ -961,7 +961,7 @@ async fn every_answer_round_trips_the_servers_json() {
         .set_flag("dark-mode", Scope::Device("pump-3"), Setting::On)
         .await
         .unwrap();
-    server.client.kill_flag("night-mode").await.unwrap();
+    server.client.disable_flag("night-mode").await.unwrap();
     server
         .client
         .set_group_devices("pumps", &["pump-3".to_owned()])
@@ -989,6 +989,20 @@ async fn every_answer_round_trips_the_servers_json() {
         serde_json::to_value(server.client.keys().await.unwrap()).unwrap(),
         keys
     );
+}
+
+/// A server that does not say whether a flag is disabled, such as one from before the word
+/// was used, is an error: the flag is never taken for one that nobody disabled.
+#[tokio::test]
+async fn a_flag_that_does_not_say_whether_it_is_disabled_is_not_read() {
+    let server = Server::start().await;
+    server.populated_device().await;
+    let mut flags = server.raw(reqwest::Method::GET, "/v1/flags", None).await;
+    let flag = flags["flags"][0].as_object_mut().unwrap();
+    assert_eq!(flag.remove("disabled"), Some(Value::Null));
+
+    let error = serde_json::from_value::<FlagDetail>(json!(flag)).unwrap_err();
+    assert_eq!(error.to_string(), "missing field `disabled`");
 }
 
 #[tokio::test]
@@ -1161,7 +1175,7 @@ async fn flags_and_groups_list_what_the_server_holds() {
                 created_at: NOW,
                 state: FlagState::Active,
                 state_since: NOW,
-                killed: None,
+                disabled: None,
                 limits: ListedLimits {
                     firmware: vec![],
                     hardware: vec![],
@@ -1255,7 +1269,7 @@ async fn a_connector_key_is_forbidden() {
 async fn change_log_lists_every_change_oldest_first() {
     let server = Server::start().await;
     server.client.create_flag("dark-mode", "").await.unwrap();
-    server.client.kill_flag("dark-mode").await.unwrap();
+    server.client.disable_flag("dark-mode").await.unwrap();
     let ChangeLog { entries } = server.client.change_log().await.unwrap();
     assert_eq!(
         entries,
@@ -1275,7 +1289,7 @@ async fn change_log_lists_every_change_oldest_first() {
                 by: "alice".to_owned(),
                 by_kind: "key".to_owned(),
                 by_id: Some(1),
-                action: "kill".to_owned(),
+                action: "disable_flag".to_owned(),
                 detail: json!({"flag": "dark-mode"}),
             },
         ]
@@ -1295,8 +1309,11 @@ async fn openapi_answers_the_servers_document() {
 async fn a_name_is_sent_as_one_path_segment() {
     let server = Server::start().await;
     server.client.create_flag("a/b ?#", "").await.unwrap();
-    server.client.kill_flag("a/b ?#").await.unwrap();
-    assert_eq!(server.last().await, log("kill", json!({"flag": "a/b ?#"})));
+    server.client.disable_flag("a/b ?#").await.unwrap();
+    assert_eq!(
+        server.last().await,
+        log("disable_flag", json!({"flag": "a/b ?#"}))
+    );
 }
 
 /// A URL drops a path segment of `.`, climbs out of `..`, and strips a tab, line feed or
@@ -1305,7 +1322,7 @@ async fn a_name_is_sent_as_one_path_segment() {
 #[tokio::test]
 async fn a_name_a_url_would_change_is_refused_and_reaches_no_route() {
     let server = Server::start().await;
-    server.client.create_flag("kill", "").await.unwrap();
+    server.client.create_flag("disable", "").await.unwrap();
     server.client.create_flag("dark-mode", "").await.unwrap();
     for name in ["..", ".", ".\t.", "..\n", "\r.", "\t.", "dark\t-mode"] {
         server.client.create_flag(name, "").await.unwrap();
@@ -1313,7 +1330,7 @@ async fn a_name_a_url_would_change_is_refused_and_reaches_no_route() {
     let before = server.client.change_log().await.unwrap();
     for name in ["..", ".", ".\t.", "..\n", "\r.", "dark\t-mode"] {
         assert_eq!(
-            server.client.kill_flag(name).await,
+            server.client.disable_flag(name).await,
             Err(Error::InvalidRequest(format!(
                 "the name {name:?} cannot be sent in a URL path"
             ))),
@@ -1513,7 +1530,7 @@ async fn an_install_admin_creates_a_project_and_acts_in_it() {
         .in_project("lab")
         .unwrap();
     lab.create_flag("new_ui", "").await.unwrap();
-    lab.kill_flag("new_ui").await.unwrap();
+    lab.disable_flag("new_ui").await.unwrap();
 
     assert_eq!(
         created,
@@ -1531,10 +1548,10 @@ async fn an_install_admin_creates_a_project_and_acts_in_it() {
         .map(|project| project.name)
         .collect();
     assert_eq!(names, ["default", "lab"]);
-    assert!(lab.flags().await.unwrap().flags[0].killed.is_some());
+    assert!(lab.flags().await.unwrap().flags[0].disabled.is_some());
     assert!(
         server.client.flags().await.unwrap().flags[0]
-            .killed
+            .disabled
             .is_none()
     );
     let log = root.install_change_log().await.unwrap();
@@ -1601,7 +1618,7 @@ async fn webhooks_are_registered_changed_listed_and_removed_through_the_client()
     let client = &server.client;
 
     let made = client
-        .create_webhook("https://hooks.example/a", &["flag.killed".to_owned()])
+        .create_webhook("https://hooks.example/a", &["flag.disabled".to_owned()])
         .await
         .unwrap();
     client
@@ -1618,7 +1635,7 @@ async fn webhooks_are_registered_changed_listed_and_removed_through_the_client()
     client.remove_webhook(made.id).await.unwrap();
 
     assert!(made.secret.starts_with("whsec_"));
-    assert_eq!(made.events, ["flag.killed"]);
+    assert_eq!(made.events, ["flag.disabled"]);
     assert_eq!(
         listed.webhooks,
         [Webhook {
@@ -1702,12 +1719,12 @@ async fn request_calls_any_route() {
             Some(json!({"name": "a b", "description": "", "created_at": NOW}))
         )
     );
-    let killed = server
+    let disabled = server
         .client
-        .request("PUT", &["flags", "a b", "kill"], &[], None, None)
+        .request("PUT", &["flags", "a b", "disable"], &[], None, None)
         .await
         .unwrap();
-    assert_eq!(killed, (204, None));
+    assert_eq!(disabled, (204, None));
 }
 
 #[tokio::test]
@@ -1916,7 +1933,7 @@ async fn plugins_are_installed_granted_set_listed_and_removed_through_the_client
     let grant = PluginGrant {
         projects: vec!["default".to_owned()],
         role: Some("operator".to_owned()),
-        events: vec!["flag.killed".to_owned()],
+        events: vec!["flag.disabled".to_owned()],
         decision_hook: Some(PluginHook {
             on_no_answer: OnNoAnswer::Allow,
         }),
@@ -2076,11 +2093,11 @@ async fn find_flags_sends_its_page_and_filters() {
     for name in ["ui-a", "ui-b", "ui-c", "other"] {
         client.create_flag(name, "").await.unwrap();
     }
-    client.kill_flag("ui-b").await.unwrap();
+    client.disable_flag("ui-b").await.unwrap();
     let mut query = FlagQuery {
         page: first("ui", "-name"),
         state: Some(FlagState::Active),
-        killed: Some(false),
+        disabled: Some(false),
         owner: Some(Party {
             kind: PartyKind::Key,
             id: 1,
@@ -2183,7 +2200,7 @@ async fn each_flag_filter_narrows_the_list() {
     ] {
         client.set_flag_state(name, state, false).await.unwrap();
     }
-    client.kill_flag("shipped").await.unwrap();
+    client.disable_flag("shipped").await.unwrap();
     let team = client.create_team("radio", None).await.unwrap().id;
     let person = server.person("Ann").await;
     let party = |kind, id| Party { kind, id };
@@ -2202,8 +2219,8 @@ async fn each_flag_filter_narrows_the_list() {
         state: Some(state),
         ..FlagQuery::default()
     };
-    let killed = |killed| FlagQuery {
-        killed: Some(killed),
+    let disabled = |disabled| FlagQuery {
+        disabled: Some(disabled),
         ..FlagQuery::default()
     };
     let owner = |kind, id| FlagQuery {
@@ -2215,8 +2232,8 @@ async fn each_flag_filter_narrows_the_list() {
         (state(FlagState::MadeDefault), &["shipped"]),
         (state(FlagState::Deprecated), &["old"]),
         (state(FlagState::Retired), &["gone"]),
-        (killed(true), &["shipped"]),
-        (killed(false), &["gone", "new", "old"]),
+        (disabled(true), &["shipped"]),
+        (disabled(false), &["gone", "new", "old"]),
         (owner(PartyKind::Key, 1), &["gone", "old", "shipped"]),
         (owner(PartyKind::Team, team), &["old"]),
         (owner(PartyKind::Person, person), &["shipped"]),
@@ -2327,7 +2344,7 @@ async fn each_change_log_filter_narrows_the_list() {
     bob.create_group("lab").await.unwrap();
     client.create_flag("dark-mode", "").await.unwrap();
     client.create_flag("other", "").await.unwrap();
-    client.kill_flag("other").await.unwrap();
+    client.disable_flag("other").await.unwrap();
 
     let cases: [(ChangeLogQuery, &[&str]); 3] = [
         (
@@ -2346,10 +2363,10 @@ async fn each_change_log_filter_narrows_the_list() {
         ),
         (
             ChangeLogQuery {
-                action: Some("kill".to_owned()),
+                action: Some("disable_flag".to_owned()),
                 ..ChangeLogQuery::default()
             },
-            &["kill"],
+            &["disable_flag"],
         ),
     ];
     for (query, expected) in cases {

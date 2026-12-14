@@ -177,7 +177,7 @@ New entry points are the files in the state directory and the retained file. Not
 4. NuttX on its simulator, with mbedTLS, a boot marker and the reset cause (this version).
 5. The crash and power-cut tests on an STM32L476 Discovery kit running NuttX (this version).
 
-**Back-out:** a Linux agent is the developer's own firmware, so a bad flag is handled by killing it. The records are the core's, which an older agent reads.
+**Back-out:** a Linux agent is the developer's own firmware, so a bad flag is handled by disabling it. The records are the core's, which an older agent reads.
 
 ## Open questions
 

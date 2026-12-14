@@ -88,7 +88,7 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
       id: "on",
       header: "On",
       cell: ({ row: { original } }) => {
-        const on = !original.killed && isOn(original);
+        const on = !original.disabled && isOn(original);
         const lifecycle = lifecycleOf(original.state);
         const change = switchOf(original, on);
         return (
@@ -131,7 +131,7 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
             </span>
           </>
         );
-        if (original.killed || lifecycle !== "active" || !may("on")) return said;
+        if (original.disabled || lifecycle !== "active" || !may("on")) return said;
         return (
           <ChangeButton
             plain
@@ -211,7 +211,7 @@ const STATUSES = { active: "Active", kept: CLOSED.kept, dropped: CLOSED.dropped,
 const statusValue = (search: FlagsSearch) => (search.disabled ? "disabled" : (search.show ?? "active"));
 const statusSearch = (value: string) => flagsSearch(value === "disabled" ? { disabled: "true" } : { show: value });
 
-const NEEDS = { disable: "flags.kill", enable: "flags.kill", on: "flags.set-all" } as const;
+const NEEDS = { disable: "flags.disable", enable: "flags.disable", on: "flags.set-all" } as const;
 
 export function FlagsPage() {
   const list = useList(flagsSearch);
