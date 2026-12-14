@@ -6,4 +6,6 @@
 ^scripts/fetch-pinned\.py$
 ^scripts/maven-sources\.txt$
 ^scripts/prefetch-maven\.sh$
+^scripts/publish-maven\.sh$
 ^scripts/test-maven-retry\.sh$
+^scripts/test-publish-maven-run\.sh$

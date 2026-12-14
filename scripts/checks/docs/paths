@@ -51,6 +51,7 @@
 ^scripts/footprint\.sh$
 ^scripts/pack-esp-idf-component\.sh$
 ^scripts/part-fingerprint\.sh$
+^scripts/prefetch-maven\.sh$
 ^scripts/test-changed-parts\.sh$
 ^scripts/test-check-(parts|skip|tools|unchanged)\.sh$
 ^scripts/test-end-to-end-drops\.sh$

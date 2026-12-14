@@ -3,7 +3,7 @@
 # parent only a server on this computer has, which stands for two copies of Maven Central:
 # while one answers 429 or 404 to everything, or gives another file, the build's downloads
 # come from the other without a long wait, the next command asks that one first, and nothing
-# is used without its recorded checksum. Only the wait between Maven's own tries is shortened. It needs the JDK, and the wrapper's Maven
+# is used without its recorded checksum, and --fetched asks no server. Only the wait between Maven's own tries is shortened. It needs the JDK, and the wrapper's Maven
 # (scripts/fetch-maven.sh).
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -68,13 +68,15 @@ cat >"$work/project/pom.xml" <<'XML'
   <artifactId>child</artifactId><packaging>pom</packaging></project>
 XML
 
-# run <record or use> <place>...: Maven reads the project, with an empty repository; sets
-# out, code, asked, the places asked, each once, and limited, the requests 429 answered.
+# run <record, use or fetched> <place>...: Maven reads the project, with an empty repository,
+# or with what the last run left there when fetched; sets out, code, asked, the places asked,
+# each once, and limited, the requests 429 answered.
 run() {
   local arguments=()
-  [ "$1" != record ] || arguments=(--record)
+  [ "$1" = use ] || arguments=("--$1")
+  [ "$1" = fetched ] || rm -rf "$work/repository"
   shift
-  rm -rf "$work/repository" && : >"$work/calls"
+  : >"$work/calls"
   code=0
   # MAVEN_ARGS replaces what CI sets to keep the checks' builds offline.
   out="$(MAVEN_ARGS="-Dmaven.repo.local=$work/repository" IOF_MVNW="$PWD/connectors/lwm2m-leshan/mvnw" \
@@ -132,5 +134,24 @@ run use bad
 grep -q "checksum mismatch" <<<"$out" || fail "another file: does not say why"
 run use 429 404
 [ "$code" != 0 ] || fail "no place has it: exit 0"
+# refuses <case>: the last run failed, after one try, and asked no place.
+refuses() {
+  [ "$code" != 0 ] || fail "$1: exit 0"
+  [ -z "$asked" ] || fail "$1: asked '$asked'"
+  [ "$(grep -c "maven-from-sources: Maven failed" <<<"$out")" = 1 ] || fail "$1: did not try once"
+}
+run fetched good
+refuses "nothing fetched"
+run use good
+run fetched good
+passes "what was fetched" ""
+echo changed >>"$work/repository/t/parent/1/parent-1.pom"
+run fetched good good
+refuses "a fetched file that changed"
+[ -e "$work/repository/t/parent/1/parent-1.pom" ] || fail "a fetched file that changed: deleted it"
+run use good
+: >"$work/checksums/checksums.sha256"
+run fetched good
+refuses "a fetched file with no recorded checksum"
 
 exit "$status"

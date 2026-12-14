@@ -39,9 +39,10 @@ name: Check
 # builds use that is not there, and a push to main saves the result before any check runs. It
 # downloads from Google's copy of Maven Central first, and from Maven Central when that fails
 # (scripts/maven-sources.txt), and checks each artifact against a checksum in this
-# repository, so that a job whose cache is gone does not need Maven Central. Only that script
-# does so: a release (scripts/publish-maven.sh) and a person's own ./mvnw download from Maven
-# Central, with no checksum of this repository's for the artifacts. A build that wants an
+# repository, so that a job whose cache is gone does not need Maven Central. A release downloads
+# with that script too, before the step that has the signing key, which then downloads nothing
+# (scripts/publish-maven.sh). Only a person's own ./mvnw downloads from Maven Central with no
+# checksum of this repository's for the artifacts. A build that wants an
 # artifact the script did not fetch fails every time: add its Maven command to the script.
 #
 # GitHub keeps 10 GB of caches for the repository and drops what was used longest ago, so
