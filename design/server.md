@@ -170,7 +170,7 @@ The web UI ([web UI design](ui.md)) calls these same routes in the server's own 
 
 **Keys:** a key is a random token with a prefix for its kind, shown once. IoF stores only a fingerprint (SHA-256) and the key's name. The first operator key comes from a command run on the server, `iof-server init`, and is an install admin key. A connector key is refused on every route except the check-in call (IOF-120).
 
-**Lifting a kill:** a kill is an override and doesn't touch the flag's settings. Lifting removes the override and, by default, also deletes the flag's all-devices, group and device settings, keeping its limits (IOF-71). With `restore_on_lift = true`, the settings stay (IOF-72).
+**Lifting a kill:** a kill is an override and doesn't touch the flag's settings. Lifting removes the override and, by default, also deletes the flag's all-devices, group and device settings, keeping its limits (IOF-71). With `restore_on_lift = true`, the settings stay (IOF-72). A [closed flag](lifecycle.md#a-closed-flag) keeps its settings either way.
 
 ### Lists
 

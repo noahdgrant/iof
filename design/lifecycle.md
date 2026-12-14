@@ -76,7 +76,7 @@ Closing as kept and reopening a dropped flag can turn a flag on, so they are sen
 - Its settings stay, unused, so reopening returns the flag to them.
 - It refuses with 409 a change of setting and a freeze, and closing ends a freeze. One closed as dropped also refuses a kill and a retry.
 - Its limits, owners and custom fields can still change. A change of limits goes to decision hooks as it does for an active flag.
-- One closed as kept can be killed, have the kill lifted and be retried. Lifting a kill deletes the flag's settings unless the server restores them, and the flag is then on again, since it is closed.
+- One closed as kept can be killed, have the kill lifted and be retried. Lifting the kill keeps its settings, whatever `restore_on_lift` says, and the flag is then on again, since it is closed. They turn nothing on that closing does not, and a later reopening returns to them.
 - One closed as dropped is left out of every flag set, so a device turns it off at its next check-in.
 - Its name and its identifier in a flag set are not given to another flag.
 
@@ -93,7 +93,9 @@ Closing is never refused for what devices have not proven. What a move does is r
 | Devices on trial, and on and not yet reporting | The behaviour is not proven on them |
 | Devices declaring it, by firmware version | They still ask for it |
 
-The web UI shows these in the confirmation, and for a closing as kept says that firmware without the flag runs the behaviour with no automatic revert. A device on older firmware that gets the flag only because it was closed puts it on trial as usual, and can revert it.
+The web UI shows these in the confirmation, and for a closing as kept says that firmware without the flag runs the behaviour with no automatic revert.
+
+Reopening a kept flag can turn it off on most of the fleet: every device its settings do not take in. No decision hook is asked, since off is the safe state, so the confirmation leads with how many devices turn off and shows the settings the flag returns to. `iof flag reopen` prints the same. A device on older firmware that gets the flag only because it was closed puts it on trial as usual, and can revert it.
 
 ### Deleting, for mistakes only
 

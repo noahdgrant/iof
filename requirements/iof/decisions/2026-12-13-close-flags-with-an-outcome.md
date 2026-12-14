@@ -6,7 +6,7 @@
 | Date | 2026-12-13 |
 | Author | Noah Grant |
 | Design | [flag lifecycle design](../../../design/lifecycle.md) |
-| Requirements | IOF-94, IOF-159, IOF-171, IOF-173, IOF-224, IOF-263, IOF-264, IOF-265, IOF-266, IOF-268, IOF-276, IOF-295 |
+| Requirements | IOF-71, IOF-94, IOF-159, IOF-171, IOF-173, IOF-224, IOF-263, IOF-264, IOF-265, IOF-266, IOF-268, IOF-276, IOF-295 |
 
 ## Decision
 
@@ -14,7 +14,9 @@ The four lifecycle states, active, made default, deprecated and retired, become 
 
 Closing warns of what it leaves unproven and refuses nothing. Closing is how a flag is finished with, and deleting is kept for mistakes: the web UI and the `iof` tool discourage it, it has a permission of its own apart from closing, and it is refused for a declared flag until forced. The name of a flag any device has ever declared is never used again.
 
-IOF-94, IOF-159, IOF-171, IOF-173, IOF-224, IOF-263 to IOF-266, IOF-268, IOF-276 and IOF-295 change and keep their IDs.
+Lifting the kill of a closed flag keeps its settings, so that reopening it has them to return to.
+
+IOF-71, IOF-94, IOF-159, IOF-171, IOF-173, IOF-224, IOF-263 to IOF-266, IOF-268, IOF-276 and IOF-295 change and keep their IDs.
 
 ## Context
 

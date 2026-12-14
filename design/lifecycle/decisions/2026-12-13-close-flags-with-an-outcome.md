@@ -6,11 +6,11 @@
 | Date | 2026-12-13 |
 | Author | Noah Grant |
 | Design | [flag lifecycle design](../../lifecycle.md) |
-| Requirements | IOF-94, IOF-263, IOF-264, IOF-265, IOF-266, IOF-267, IOF-268 |
+| Requirements | IOF-71, IOF-94, IOF-263, IOF-264, IOF-265, IOF-266, IOF-267, IOF-268 |
 
 ## Decision
 
-A flag's state is `active`, `kept` or `dropped`, moved by one route, `PUT /v1/flags/{name}/state`. A closed flag keeps its row and its settings. One closed as kept is listed on in the set of every device that declares it, after the kill, the limits and the reverts that any flag answers to. One closed as dropped is left out of every set.
+A flag's state is `active`, `kept` or `dropped`, moved by one route, `PUT /v1/flags/{name}/state`. A closed flag keeps its row and its settings. One closed as kept is listed on in the set of every device that declares it, after the kill, the limits and the reverts that any flag answers to. One closed as dropped is left out of every set. Lifting the kill of a closed flag keeps its settings.
 
 The warnings of a closing are counts the preview route answers, not a refusal. Deleting stays, with `flags.delete`, and closing gets `flags.close`. A deleted flag that any device ever declared keeps its row, so its name and identifier stay taken.
 

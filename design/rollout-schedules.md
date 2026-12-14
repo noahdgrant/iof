@@ -81,7 +81,7 @@ The share is `confirmed × 100 ≥ confirmed_percent × counted`. A reverted dev
 A timer wakes the plugin, and a running schedule is looked at in this order. The first that applies decides.
 
 1. The flag is gone, [closed](lifecycle.md#a-closed-flag) or killed: **stop**.
-2. The flag's settings, limits or kill are not as the schedule left them: **pause**.
+2. The flag is frozen, or its settings, limits or kill are not as the schedule left them: **pause**.
 3. More devices have reverted the flag than the limit: **pause**.
 4. The step's wait is not over: wait.
 5. The share has not confirmed: wait, and say how many have.
@@ -102,6 +102,8 @@ A schedule pauses on any change to its flag that it did not make, by whoever mad
 
 - **Events.** The plugin hears of `flag.setting_set`, `flag.limits_set` and `flag.kill_lifted` for its flag and pauses. It is not sent the events it caused (plugins design), so what it hears is someone else's. `flag.killed`, `flag.deleted` and a `flag.state_set` that closes it stop it.
 - **A fingerprint** of the flag's settings, limits and kill, which the plugin stores each time it leaves the flag as it should be, and compares at each look. It catches a change made while the plugin was off or a missed event. It is a change detector and defends against no one. When one schedule starts or steps, every other running schedule of the flag that was in step with the flag before it takes the new fingerprint, so two schedules on one flag never take each other's steps for someone else's; one already out of step stays so and pauses. `list` shows a caller limited to groups only the schedules of those groups, and not the one for all devices.
+
+A pause holds the percentage, not the set of devices: a device that newly falls within it or joins the group still gets the flag. To give it to no other device, an operator [freezes](../requirements/iof.md#freezing-a-flag) it, which pauses the schedule. While a flag is frozen, `start` and `resume` are refused (IOF-272).
 
 Only an explicit resume continues a paused schedule. A resume sets nothing: it takes the flag as it is now, so a rollback stays rolled back, and it waits the step's time again from that moment. A schedule never undoes a rollback, because it never writes anything but its own next step.
 
@@ -131,7 +133,7 @@ The API is the actions: `POST /v1/plugins/rollout-schedules/actions/{start,pause
 
 `iof schedule` has `list`, `start`, `pause`, `resume` and `stop`; `start` takes `--step PERCENT:WAIT_SECONDS` once for each step, `--confirmed`, `--revert-limit` and `--group`, and is refused without `--confirmed`.
 
-The web UI has `/ui/schedules`, offered in the navigation only where the plugin is on and granted the project: each schedule with its state, step, why it waits and the forms to pause, resume and stop it, and a form to start one. A person who may not set flags is shown the page and no form. Each change is confirmed first, with what it does, as every UI change is.
+The web UI has `/ui/schedules`, offered in the navigation only where the plugin is on and granted the project: each schedule with its state, step, why it waits and the forms to pause, resume and stop it, and a form to start one. A person who may not set flags is shown the page and no form. Each change is confirmed first, with what it does, as every UI change is. The confirmation of a pause says that devices newly within the percentage or the group still get the flag.
 
 ### State
 
