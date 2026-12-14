@@ -55,3 +55,5 @@ A refused change says which hook refused it and why, and `iof change-log show` r
 A change can also be refused because the flag or the device changed while its decision hooks were deciding: someone changed it in the meantime. Look at it, then try again. It is refused too if your key, session or access was taken away while it waited.
 
 Removing a device removes its own settings. If that would turn a flag on, your service is asked first, as for removing the setting.
+
+An [import](import.md) asks your service about each change of the file that could turn a flag on, up to 16 questions at a time, and stops at the first denial. One whose questions don't all fit in the server's `request_timeout_seconds` is refused with 408, whatever your rule.

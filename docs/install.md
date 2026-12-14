@@ -227,7 +227,7 @@ Plugins add to what the server does. It runs each in a sandbox, with only what y
 
 ## Import and export
 
-`iof import` sets up flags, groups, settings and field values from one file, and `iof export` writes one. A file travels in one request, so `max_body_bytes` must be at least its size. The [import guide](import.md) describes the format.
+`iof import` sets up flags, groups, settings and field values from one file, and `iof export` writes one. A file travels in one request, so `max_body_bytes` must be at least its size and `request_timeout_seconds` enough to apply it. Check-ins wait while it is applied. The [import guide](import.md) describes the format and how to [split a large fleet](import.md#a-large-fleet).
 
 ## AI agents
 

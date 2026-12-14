@@ -98,7 +98,7 @@ Anything else is **no answer**: no connection, no response within `timeout_ms`, 
 
 ### The verdict
 
-The project's hooks are asked at once, so a change waits no longer than the longest timeout. The change is refused if any hook denies it, or gives no answer and has the rule `deny`. The API answers 403 with each such hook's ID, the origin of its URL and why:
+The project's hooks are asked at once, so a change waits no longer than the longest timeout. A request that makes many changes, such as an import, asks about a few at a time, with at most 16 questions out, or one change's where a project has more hooks. A hook's timeout starts when its question is sent, and the first denial ends the asking. An import that the hooks can't decide whole within the request is refused with 408: a change that was never asked about is not one without an answer, so no rule applies to it. The change is refused if any hook denies it, or gives no answer and has the rule `deny`. The API answers 403 with each such hook's ID, the origin of its URL and why:
 
 ```
 the decision hook 1 (https://decide.example.net) denied the change: release freeze

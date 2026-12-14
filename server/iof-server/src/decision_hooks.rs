@@ -435,6 +435,16 @@ pub(crate) enum Verdict {
     Unanswered(String, Rule),
 }
 
+impl Verdict {
+    /// Whether it refuses the change.
+    pub(crate) fn denies(&self) -> bool {
+        matches!(
+            self,
+            Verdict::Denied(_) | Verdict::Unanswered(_, Rule::Deny)
+        )
+    }
+}
+
 /// A hook's verdict, with which hook it was.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Answer {

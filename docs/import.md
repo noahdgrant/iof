@@ -69,7 +69,8 @@ This changes nothing. It prints how much of the file is new, changed or already 
   "changes": [
     {"line": 22, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
   ],
-  "warnings": []
+  "warnings": [],
+  "digest": "5b5df33d368c64f7221387f8a6c2424e38fd7758d4c929d49af177efc77a4ba3"
 }
 ```
 
@@ -89,6 +90,8 @@ All of the file is applied or none of it. If something in it is wrong, nothing c
 ```text
 iof: the server refused the request (400): line 23: no group is named "olso", in the project or in the file
 ```
+
+To import only what a dry run showed, and nothing if the project or the file has changed since, give the import the dry run's `digest` [over the API](#over-the-api).
 
 The change log has one entry for the import, with every change in it. [Webhooks](webhooks.md) and plugins are told of each change to a flag on its own.
 
@@ -135,15 +138,30 @@ You need a key or sign-in that isn't limited to groups or to its own flags, with
 | Kill a flag | `flags.kill` |
 | Change a flag's state | `flags.delete` |
 
+A file that says what a group holds, a field value of a device or a setting for a device also needs `devices.read`, even if the project is already as it says, since the answer tells what the project holds.
+
 The built-in `operator` role has all but the first. The dry run needs the same as the import. Exporting needs `devices.read` and no limit to groups.
 
 A change that could turn a flag on is put to the project's [decision hooks](decision-hooks.md), and one denial refuses the whole file. The dry run doesn't ask them.
 
-The file travels in one request, so the server's [`max_body_bytes`](install.md) must be at least its size. A larger file is refused with 413. You can also split it: each part is an import of its own.
+## A large fleet
+
+Two settings of the [server](install.md) limit a file:
+
+- `max_body_bytes` must be at least its size. A larger file is refused with 413.
+- `request_timeout_seconds` is the time to send the file, compare it, put each change to the decision hooks and apply it. An import that takes longer is refused with 408 and changes nothing. With decision hooks this is the first limit you meet, since the server asks about a few changes at a time.
+
+Check-ins, and everyone else's requests, wait while the server applies a file, so import a large one when that does no harm, or split it. Each file is an import of its own, applied whole or not at all:
+
+1. Put the fields, groups and flags in the first file, with the flags' settings for all devices and for groups.
+2. Put `devices` in as many files as you like, some devices in each. Field values are merged, so no file undoes another.
+3. Split a flag's settings for devices the same way. Name the flag in each file and leave out the rest of it.
+
+Don't split a group's `devices` list: each file replaces the whole list, so only the last part would be left. For a group too large for one file, give its devices a field and use `match`.
 
 ## Over the API
 
-`POST /v1/import` and `POST /v1/import/preview` take the file as the request body, and `GET /v1/export` answers with one. A refusal names the line as `line` beside `error`:
+`POST /v1/import` and `POST /v1/import/preview` take the file as the request body, and `GET /v1/export` answers with one. The dry run's `digest` names what it would change. Give it to the import, as `POST /v1/import?expected=<digest>`, to do exactly that: if the project or the file has changed so that the import would do something else, it is refused with 409 and changes nothing. A refusal names the line as `line` beside `error`:
 
 ```json
 {"error": "line 23: no group is named \"olso\", in the project or in the file", "line": 23}

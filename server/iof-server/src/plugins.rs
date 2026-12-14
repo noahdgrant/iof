@@ -573,27 +573,25 @@ pub(crate) async fn is_on_in(
     Ok(found.is_some())
 }
 
-/// Queues `body`, an event of `project`, for each plugin that is on and receives it, but
-/// not for `from`, the plugin that caused it.
+/// Queues `events` of `project`, a list as `webhooks::emit_all` makes it, for each plugin
+/// that is on and receives them, but not for the one that caused an event.
 pub(crate) async fn queue(
     connection: &mut AnyConnection,
     project: &str,
-    chosen: &str,
-    body: &str,
-    from: Option<&str>,
+    events: &str,
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
         "INSERT INTO plugin_events (plugin, body)
-         SELECT id, $1 FROM plugins
-         WHERE enabled = 1 AND failure IS NULL AND name IS DISTINCT FROM $4
-           AND EXISTS (SELECT 1 FROM json_each(grants, '$.projects') WHERE value = $2)
-           AND EXISTS (SELECT 1 FROM json_each(grants, '$.events') WHERE value = $3)
-         ORDER BY id",
+         SELECT p.id, json_extract(e.value, '$.body')
+         FROM json_each($1) e CROSS JOIN plugins p
+         WHERE p.enabled = 1 AND p.failure IS NULL
+           AND p.name IS DISTINCT FROM json_extract(e.value, '$.from')
+           AND EXISTS (SELECT 1 FROM json_each(p.grants, '$.projects') g WHERE g.value = $2)
+           AND EXISTS (SELECT 1 FROM json_each(p.grants, '$.events') g
+               WHERE g.value = json_extract(e.value, '$.chosen'))",
     )
-    .bind(body)
+    .bind(events)
     .bind(project)
-    .bind(chosen)
-    .bind(from)
     .execute(connection)
     .await?;
     Ok(())

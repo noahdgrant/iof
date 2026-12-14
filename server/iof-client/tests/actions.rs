@@ -617,6 +617,8 @@ async fn import_and_export_a_project() {
         unchanged: 0,
     };
     let detail = json!({"flag": "dark-mode", "name": "dark-mode", "description": ""});
+    let preview = server.client.preview_import(file).await.unwrap();
+    assert_eq!(preview.digest.len(), 64);
     let expected = Imported {
         summary: ImportSummary {
             fields: nothing.clone(),
@@ -634,12 +636,10 @@ async fn import_and_export_a_project() {
             detail: detail.as_object().unwrap().clone(),
         }],
         warnings: Vec::new(),
+        digest: preview.digest.clone(),
     };
 
-    assert_eq!(
-        server.client.preview_import(file).await,
-        Ok(expected.clone())
-    );
+    assert_eq!(preview, expected);
     assert_eq!(server.client.flags().await.unwrap().flags, []);
     assert_eq!(server.client.import(file).await, Ok(expected));
     assert_eq!(server.last().await.0, "import");

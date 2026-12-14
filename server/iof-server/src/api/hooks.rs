@@ -2,6 +2,8 @@
 //! route needs the admin role in the project, not limited to groups (IOF-221, IOF-240),
 //! and none of them is ever asked about. See `design/decision-hooks.md`.
 
+use std::collections::BTreeSet;
+
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
@@ -11,6 +13,7 @@ use axum::{Json, Router};
 use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 use tokio::task::JoinSet;
+use tokio::time::Instant;
 
 use super::{Answer, Api, Body, Clock, Error, allowed, may_change, no_content};
 use crate::decision_hooks::{self, Change, Registration, Rule, Verdict};
@@ -100,10 +103,6 @@ impl Proposed {
             ..self
         }
     }
-
-    pub(super) fn can_turn_on(&self) -> bool {
-        self.change.can_turn_on()
-    }
 }
 
 /// The setting of `flag` at one target, as a share.
@@ -151,14 +150,20 @@ async fn beneath_device(
     .bind(flag)
     .fetch_optional(connection)
     .await?;
-    let of_device = |value: &String| resolve::setting_for(value, flag, device);
+    Ok(taken(flag, device, &groups, all.as_deref()))
+}
+
+/// 100 when the settings `groups` of `device`'s groups, or else the setting for `all`
+/// devices, turn `flag` on for it, and 0 otherwise.
+pub(super) fn taken(flag: &str, device: &str, groups: &[String], all: Option<&str>) -> u8 {
+    let of_device = |value: &str| resolve::setting_for(value, flag, device);
     let resolved = resolve::resolve(&resolve::Inputs {
         declared: true,
-        group_settings: groups.iter().map(of_device).collect(),
-        all_devices_setting: all.as_ref().map(of_device),
+        group_settings: groups.iter().map(|value| of_device(value)).collect(),
+        all_devices_setting: all.map(of_device),
         ..resolve::Inputs::default()
     });
-    Ok(if resolved.is_on() { 100 } else { 0 })
+    if resolved.is_on() { 100 } else { 0 }
 }
 
 /// What setting `flag` to `new` at `target`, or with `None` removing the setting there, does.
@@ -229,34 +234,37 @@ pub(super) async fn limits_change(
     .bind(flag)
     .fetch_all(connection)
     .await?;
-    // The API stores only versions as range ends.
-    let version = |end: Option<&str>| end.and_then(Version::parse);
-    let mut old = decision_hooks::Limits::default();
-    for (kind, value, min, max) in stored {
-        match kind.as_str() {
-            "hardware" => old.hardware.extend(value),
-            "firmware_exact" => old.firmware.extend(value.map(Limit::Exact)),
-            _ => old.firmware.push(Limit::Range {
-                min: version(min.as_deref()),
-                max: version(max.as_deref()),
-            }),
+    let mut old = super::Limits::default();
+    for (kind, exact, min, max) in stored {
+        if kind == "hardware" {
+            old.hardware.extend(exact);
+        } else {
+            old.firmware.push(super::FirmwareLimit { exact, min, max });
         }
     }
-    let new = decision_hooks::Limits {
-        firmware: new
+    Ok(limits_replaced(&old, new))
+}
+
+/// What replacing the limits `old` with `new` does.
+pub(super) fn limits_replaced(old: &super::Limits, new: &super::Limits) -> Change {
+    // The API takes only versions as range ends.
+    let version = |end: &Option<String>| end.as_deref().and_then(Version::parse);
+    let read = |limits: &super::Limits| decision_hooks::Limits {
+        firmware: limits
             .firmware
             .iter()
             .map(|limit| match &limit.exact {
                 Some(exact) => Limit::Exact(exact.clone()),
                 None => Limit::Range {
-                    min: version(limit.min.as_deref()),
-                    max: version(limit.max.as_deref()),
+                    min: version(&limit.min),
+                    max: version(&limit.max),
                 },
             })
             .collect(),
-        hardware: new.hardware.clone(),
+        hardware: limits.hardware.clone(),
     };
-    Ok(Change::Limits { old, new })
+    let (old, new) = (read(old), read(new));
+    Change::Limits { old, new }
 }
 
 /// The settings of `device`'s own that removing the device would unmask, turning a flag on.
@@ -345,6 +353,148 @@ async fn plugin_answers(host: Plugins, hooks: Vec<plugins::Hook>, body: String) 
         .collect()
 }
 
+/// The first of `flags` by name that was changed, as far as it matters to a hook, in a
+/// change log entry after `last`.
+async fn changed_since(
+    connection: &mut AnyConnection,
+    project: &str,
+    last: i64,
+    flags: &BTreeSet<String>,
+) -> Result<Option<String>, sqlx::Error> {
+    let entries: Vec<(String, String)> = sqlx::query_as(
+        "SELECT action, detail FROM change_log WHERE id > $1 AND project = $2 AND action IN
+             ('create_flag', 'delete_flag', 'set_limits', 'set_setting', 'retry', 'kill',
+              'lift_kill', 'import')",
+    )
+    .bind(last)
+    .bind(project)
+    .fetch_all(connection)
+    .await?;
+    let mut changed = BTreeSet::new();
+    for (action, detail) in entries {
+        let detail: Value = serde_json::from_str(&detail).unwrap_or_default();
+        let named = match action.as_str() {
+            "import" => detail["flags"].as_array().cloned().unwrap_or_default(),
+            "create_flag" => vec![detail["name"].clone()],
+            _ => vec![detail["flag"].clone()],
+        };
+        changed.extend(
+            named
+                .iter()
+                .filter_map(Value::as_str)
+                .filter_map(|flag| flags.get(flag).cloned()),
+        );
+    }
+    Ok(changed.pop_first())
+}
+
+/// How many questions are out at a time. More would run a server out of connections, and
+/// a hook with them, and a question that can't be sent looks like a hook that is down.
+const AT_ONCE: usize = 16;
+
+/// A change that has been decided, with its event and what each hook said.
+type Decided = (Proposed, &'static str, Vec<Heard>);
+
+/// A project's decision hooks, to be asked by `caller`.
+struct Deciders<'a> {
+    api: &'a Api,
+    caller: &'a Caller,
+    registered: Vec<decision_hooks::Registered>,
+    plugins: Vec<plugins::Hook>,
+}
+
+impl Deciders<'_> {
+    /// The question about one change, put to every hook at once when it is awaited, so a
+    /// hook's timeout starts when it is asked.
+    fn question(
+        &self,
+        proposed: Proposed,
+    ) -> Result<impl Future<Output = Decided> + Send + 'static, Error> {
+        let (event_type, data) = webhooks::of_change(
+            proposed.action,
+            &proposed.detail,
+            &self.caller.name,
+            self.caller.holder.as_str(),
+        )
+        .expect("every change that is asked about is an event");
+        let mut random = [0u8; 16];
+        getrandom::fill(&mut random)
+            .map_err(|error| Error::Internal(format!("cannot make an ID: {error}")))?;
+        let id = format!("dec_{}", hex::encode(random));
+        let body = format!(
+            "{{\"id\":{},\"type\":{},\"created_at\":{},\"project\":{},\"data\":{data}}}",
+            json!(id),
+            json!(event_type),
+            (self.api.clock)(),
+            json!(self.caller.project),
+        );
+        let (hooks, settings) = (self.registered.clone(), self.api.hooks);
+        let clock = self.api.clock.clone();
+        let (host, plugin_hooks) = (self.api.plugins.clone(), self.plugins.clone());
+        Ok(async move {
+            let (mut heard, of_plugins) = tokio::join!(
+                registered_answers(hooks, id, body.clone(), settings, clock),
+                plugin_answers(host, plugin_hooks, body),
+            );
+            heard.extend(of_plugins);
+            (proposed, event_type, heard)
+        })
+    }
+
+    /// Asks about `proposed` in its order, a few at a time, until all are decided or one is
+    /// denied: no later one then matters. Those already asked are heard out, so every change
+    /// before a denied one is decided.
+    ///
+    /// With `until`, the changes are refused when they are not all decided by then. One
+    /// that was never asked about is not one without an answer, whatever a hook's rule.
+    async fn decide(
+        &self,
+        proposed: Vec<Proposed>,
+        until: Option<Instant>,
+    ) -> Result<Vec<Decided>, Error> {
+        let changes = proposed.len();
+        let hooks = self.registered.len() + self.plugins.len();
+        let at_once = (AT_ONCE / hooks).max(1);
+        let mut decided = Vec::new();
+        let mut denied = false;
+        let asking = async {
+            let mut waiting = proposed.into_iter();
+            let mut asked = JoinSet::new();
+            loop {
+                while !denied && asked.len() < at_once {
+                    let Some(next) = waiting.next() else { break };
+                    asked.spawn(self.question(next)?);
+                }
+                let Some(answered) = asked.join_next().await else {
+                    return Ok::<(), Error>(());
+                };
+                let answered: Decided =
+                    answered.map_err(|error| Error::Internal(format!("asking a hook: {error}")))?;
+                denied |= answered.2.iter().any(|heard| heard.verdict.denies());
+                decided.push(answered);
+            }
+        };
+        let in_time = match until {
+            Some(until) => tokio::time::timeout_at(until, asking).await,
+            None => Ok(asking.await),
+        };
+        match in_time {
+            Ok(asked) => asked?,
+            Err(_) if denied => {}
+            Err(_) => {
+                return Err(Error::OutOfTime(format!(
+                    "the decision hooks decided {} of {changes} changes in the time the server \
+                     gives a request; nothing was changed: split the file, or raise \
+                     request_timeout_seconds",
+                    decided.len()
+                )));
+            }
+        }
+        decided.sort_by(|(a, ..), (b, ..)| (a.line, &a.flag).cmp(&(b.line, &b.flag)));
+        Ok(decided)
+    }
+}
+
 impl Api {
     /// Asks the project's decision hooks about those of `proposed` that can turn a flag on,
     /// and returns the transaction to make the change in, with the caller as it stands in
@@ -358,15 +508,29 @@ impl Api {
     /// after it was asked, and so does the removal of the device it is for.
     pub(super) async fn decided(
         &self,
+        transaction: Transaction<'static, Any>,
+        caller: &Caller,
+        needs: Needs<'_>,
+        proposed: Vec<Proposed>,
+    ) -> Result<(Transaction<'static, Any>, Caller), Error> {
+        self.decided_by(transaction, caller, needs, proposed, None)
+            .await
+    }
+
+    /// As `decided`, for changes that can be too many to ask about in one request: they are
+    /// refused when the hooks have not decided them `until` then.
+    pub(super) async fn decided_by(
+        &self,
         mut transaction: Transaction<'static, Any>,
         caller: &Caller,
         needs: Needs<'_>,
         mut proposed: Vec<Proposed>,
+        until: Option<Instant>,
     ) -> Result<(Transaction<'static, Any>, Caller), Error> {
         proposed.retain(|proposed| proposed.change.can_turn_on());
-        let hooks = decision_hooks::registered(&mut transaction, &caller.project).await?;
-        let plugin_hooks = plugins::hooks(&mut transaction, &caller.project).await?;
-        if (hooks.is_empty() && plugin_hooks.is_empty()) || proposed.is_empty() {
+        let registered = decision_hooks::registered(&mut transaction, &caller.project).await?;
+        let plugins = plugins::hooks(&mut transaction, &caller.project).await?;
+        if (registered.is_empty() && plugins.is_empty()) || proposed.is_empty() {
             return Ok((transaction, caller.clone()));
         }
         let last: i64 = sqlx::query_scalar("SELECT coalesce(max(id), 0) FROM change_log")
@@ -374,42 +538,17 @@ impl Api {
             .await?;
         drop(transaction);
 
-        // All the questions at once, so the wait is never longer than the longest timeout.
-        let mut asking = JoinSet::new();
-        for proposed in proposed {
-            let (event_type, data) = webhooks::of_change(
-                proposed.action,
-                &proposed.detail,
-                &caller.name,
-                caller.holder.as_str(),
-            )
-            .expect("every change that is asked about is an event");
-            let mut random = [0u8; 16];
-            getrandom::fill(&mut random)
-                .map_err(|error| Error::Internal(format!("cannot make an ID: {error}")))?;
-            let id = format!("dec_{}", hex::encode(random));
-            let body = format!(
-                "{{\"id\":{},\"type\":{},\"created_at\":{},\"project\":{},\"data\":{data}}}",
-                json!(id),
-                json!(event_type),
-                (self.clock)(),
-                json!(caller.project),
-            );
-            let (hooks, settings, clock) = (hooks.clone(), self.hooks, self.clock.clone());
-            let (host, plugin_hooks) = (self.plugins.clone(), plugin_hooks.clone());
-            asking.spawn(async move {
-                let (mut heard, of_plugins) = tokio::join!(
-                    registered_answers(hooks, id, body.clone(), settings, clock),
-                    plugin_answers(host, plugin_hooks, body),
-                );
-                heard.extend(of_plugins);
-                (proposed, event_type, heard)
-            });
-        }
-        let mut decided = asking.join_all().await;
-        decided.sort_by(|(a, ..), (b, ..)| a.flag.cmp(&b.flag));
+        // A file is refused for its first line that is denied.
+        proposed.sort_by(|a, b| (a.line, &a.flag).cmp(&(b.line, &b.flag)));
+        let flags: BTreeSet<String> = proposed.iter().map(|one| one.flag.clone()).collect();
+        let deciders = Deciders {
+            api: self,
+            caller,
+            registered,
+            plugins,
+        };
+        let decided = deciders.decide(proposed, until).await?;
 
-        let mut flags = Vec::new();
         let mut sentences: Vec<(Option<usize>, String)> = Vec::new();
         let mut denied = Vec::new();
         let mut unanswered = Vec::new();
@@ -455,7 +594,6 @@ impl Api {
             if !silent.is_empty() {
                 unanswered.push(record(silent));
             }
-            flags.push(proposed.flag);
         }
 
         let mut transaction = self.begin().await?;
@@ -497,27 +635,10 @@ impl Api {
                 )));
             }
         }
-        for flag in &flags {
-            let changed: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM change_log
-                 WHERE id > $1 AND project = $2 AND (
-                     action IN ('create_flag', 'delete_flag',
-                         'set_limits', 'set_setting', 'retry', 'kill', 'lift_kill')
-                     AND json_extract(detail,
-                         CASE action WHEN 'create_flag' THEN '$.name' ELSE '$.flag' END) = $3
-                     OR action = 'import' AND EXISTS
-                         (SELECT 1 FROM json_each(detail, '$.flags') WHERE value = $3))",
-            )
-            .bind(last)
-            .bind(&caller.project)
-            .bind(flag)
-            .fetch_one(&mut *transaction)
-            .await?;
-            if changed > 0 {
-                return Err(Error::Conflict(format!(
-                    "the flag \"{flag}\" changed while its decision hooks were deciding; try again"
-                )));
-            }
+        if let Some(flag) = changed_since(&mut transaction, &caller.project, last, &flags).await? {
+            return Err(Error::Conflict(format!(
+                "the flag \"{flag}\" changed while its decision hooks were deciding; try again"
+            )));
         }
         if let Some(flag) = needs.flag {
             may_change(&mut transaction, &caller, flag).await?;
@@ -532,7 +653,7 @@ impl Api {
 
     /// The caller as it stands now, or a refusal once its key is revoked or its session is
     /// over.
-    async fn current(
+    pub(super) async fn current(
         &self,
         connection: &mut AnyConnection,
         caller: &Caller,

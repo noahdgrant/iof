@@ -184,6 +184,16 @@ pub(crate) fn router_as_hosting(
         .with_state(Api::of(plugins, session))
 }
 
+/// When a request reached the API, from which the time it has is counted.
+#[derive(Clone, Copy)]
+struct Arrived(tokio::time::Instant);
+
+async fn arrived(mut request: Request, next: Next) -> Response {
+    let now = Arrived(tokio::time::Instant::now());
+    request.extensions_mut().insert(now);
+    next.run(request).await
+}
+
 fn routes() -> Router<Api> {
     Router::new()
         .route("/v1/openapi.json", get(openapi))
@@ -223,6 +233,7 @@ fn routes() -> Router<Api> {
         .merge(hooks::routes())
         .merge(plugins::routes())
         .merge(status::routes())
+        .layer(middleware::from_fn(arrived))
 }
 
 /// What a route answers when it cannot do what was asked.
@@ -233,6 +244,8 @@ enum Error {
     Forbidden(String),
     NotFound(String),
     Conflict(String),
+    /// It can't be done in the time the server gives a request.
+    OutOfTime(String),
     /// A file is refused for what is on this line of it.
     Line(StatusCode, Refusal),
     Internal(String),
@@ -250,6 +263,7 @@ impl IntoResponse for Error {
             Error::Forbidden(message) => (StatusCode::FORBIDDEN, message),
             Error::NotFound(message) => (StatusCode::NOT_FOUND, message),
             Error::Conflict(message) => (StatusCode::CONFLICT, message),
+            Error::OutOfTime(message) => (StatusCode::REQUEST_TIMEOUT, message),
             Error::Internal(message) => {
                 // The detail goes to the server's log, not to the caller.
                 eprintln!("iof-server: {message}");
@@ -1203,18 +1217,7 @@ async fn write_setting(
 ) -> Result<(), Error> {
     match text {
         Some(text) => {
-            sqlx::query(
-                "INSERT INTO settings (flag, scope, scope_id, value, project) VALUES ($1, $2, $3, $4, $5)
-                 ON CONFLICT (project, flag, scope, scope_id)
-                 DO UPDATE SET value = excluded.value",
-            )
-            .bind(flag)
-            .bind(scope)
-            .bind(scope_id)
-            .bind(text)
-            .bind(project)
-            .execute(&mut **transaction)
-            .await?;
+            write_settings(transaction, project, &[(flag, scope, scope_id, text)]).await?;
         }
         None => {
             sqlx::query(
@@ -1229,6 +1232,32 @@ async fn write_setting(
             .await?;
         }
     }
+    Ok(())
+}
+
+/// Stores settings in one statement, since a file can have one for each device of a fleet.
+/// Each is the flag, the scope, its ID and the value.
+async fn write_settings(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    settings: &[(&str, &str, &str, &str)],
+) -> Result<(), Error> {
+    let settings: Vec<Value> = settings
+        .iter()
+        .map(|(flag, scope, id, value)| json!({"flag": flag, "scope": scope, "id": id, "value": value}))
+        .collect();
+    // SQLite needs the WHERE to tell the conflict clause from a join's.
+    sqlx::query(
+        "INSERT INTO settings (flag, scope, scope_id, value, project)
+         SELECT json_extract(value, '$.flag'), json_extract(value, '$.scope'),
+             json_extract(value, '$.id'), json_extract(value, '$.value'), $1
+         FROM json_each($2) WHERE true
+         ON CONFLICT (project, flag, scope, scope_id) DO UPDATE SET value = excluded.value",
+    )
+    .bind(project)
+    .bind(json!(settings).to_string())
+    .execute(&mut **transaction)
+    .await?;
     Ok(())
 }
 
@@ -1587,16 +1616,17 @@ async fn write_group_devices(
         .bind(group)
         .execute(&mut **transaction)
         .await?;
-    for device in devices {
-        sqlx::query(
-            "INSERT INTO group_devices (group_name, device_id, project) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-        )
-        .bind(group)
-        .bind(device)
-        .bind(project)
-        .execute(&mut **transaction)
-        .await?;
-    }
+    // One statement, since a group can list a fleet. SQLite needs the WHERE to tell the
+    // conflict clause from a join's.
+    sqlx::query(
+        "INSERT INTO group_devices (group_name, device_id, project)
+         SELECT $1, value, $2 FROM json_each($3) WHERE true ON CONFLICT DO NOTHING",
+    )
+    .bind(group)
+    .bind(project)
+    .bind(json!(devices).to_string())
+    .execute(&mut **transaction)
+    .await?;
     Ok(())
 }
 

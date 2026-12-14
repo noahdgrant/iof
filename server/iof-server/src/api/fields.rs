@@ -415,34 +415,39 @@ async fn replace_operator_values(
     .bind(json!(names).to_string())
     .execute(&mut **transaction)
     .await?;
-    write_device_values(transaction, project, device, values, now).await
+    write_device_values(transaction, project, &[(device, values)], now).await
 }
 
-/// Stores these values of `device` and leaves its others. One that stays as it was keeps
-/// its time.
+/// Stores these values of each device and leaves its others. One that stays as it was keeps
+/// its time. One statement writes them all, since they can be a fleet's.
 pub(super) async fn write_device_values(
     transaction: &mut Transaction<'static, Any>,
     project: &str,
-    device: &str,
-    values: &Values,
+    devices: &[(&str, &Values)],
     now: i64,
 ) -> Result<(), Error> {
-    for (name, value) in values {
-        sqlx::query(
-            "INSERT INTO device_fields (project, device_id, name, value, set_at)
-             VALUES ($1, $2, $3, $4, $5)
-             ON CONFLICT (project, device_id, name) DO UPDATE SET
-                 value = excluded.value, set_at = excluded.set_at
-             WHERE device_fields.value IS DISTINCT FROM excluded.value",
-        )
-        .bind(project)
-        .bind(device)
-        .bind(name)
-        .bind(value)
-        .bind(now)
-        .execute(&mut **transaction)
-        .await?;
-    }
+    let values: Vec<Value> = devices
+        .iter()
+        .flat_map(|(device, values)| {
+            let values = values.iter();
+            values.map(move |(name, value)| json!({"device": device, "name": name, "value": value}))
+        })
+        .collect();
+    // SQLite needs the WHERE to tell the conflict clause from a join's.
+    sqlx::query(
+        "INSERT INTO device_fields (project, device_id, name, value, set_at)
+         SELECT $1, json_extract(value, '$.device'), json_extract(value, '$.name'),
+             json_extract(value, '$.value'), $2
+         FROM json_each($3) WHERE true
+         ON CONFLICT (project, device_id, name) DO UPDATE SET
+             value = excluded.value, set_at = excluded.set_at
+         WHERE device_fields.value IS DISTINCT FROM excluded.value",
+    )
+    .bind(project)
+    .bind(now)
+    .bind(json!(values).to_string())
+    .execute(&mut **transaction)
+    .await?;
     Ok(())
 }
 

@@ -175,7 +175,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `POST /v1/groups`, `PUT /v1/groups/{group}/devices`, `PUT /v1/groups/{group}/match` | `groups.manage` | Refused (IOF-6) | — |
 | `PUT /v1/devices/{id}/fields` | `groups.manage` | Refused (IOF-238) | — |
 | `DELETE /v1/devices/{id}` | `devices.remove` | Only a device it reaches (IOF-95) | — |
-| `POST /v1/import`, `POST /v1/import/preview` | what each change the [file](import.md) makes needs, and at least one of those | Refused (IOF-277) | Refused (IOF-277) |
+| `POST /v1/import`, `POST /v1/import/preview` | what each change the [file](import.md) makes needs, and at least one of those; `devices.read` too for a file that says what a group holds, a value of a device or a device's setting | Refused (IOF-277) | Refused (IOF-277) |
 | `GET /v1/export` | `devices.read` | Refused: it holds every device's settings and values | — |
 | `POST /v1/devices/{id}/report-requests` | `devices.request-report` | Only a device it reaches | — |
 | `GET /v1/keys`, `GET /v1/people` | `keys.manage`, `people.manage` | Only those within its limits | Only those within its limits |

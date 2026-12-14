@@ -849,6 +849,8 @@ pub struct Imported {
     /// Each change, in the order they are made. Empty when the project is as the file says.
     pub changes: Vec<ImportChange>,
     pub warnings: Vec<ImportWarning>,
+    /// Names what the changes do and replace, whatever the file's lines and order.
+    pub digest: String,
 }
 
 /// How many of what the file names is created, changed, or as the file says already.

@@ -1407,10 +1407,19 @@
       "post": {
         "operationId": "importProject",
         "summary": "Make the project match a file, whole or not at all",
-        "description": "Creates what the file names, changes what exists to match it and removes nothing: docs/import.md. The caller is not limited to groups or to its own flags, and needs the permission for each kind of change the file makes. Every change that can turn a flag on is put to the project's decision hooks, and one denial refuses the file. It is one entry in the change log.",
+        "description": "Creates what the file names, changes what exists to match it and removes nothing: docs/import.md. The caller is not limited to groups or to its own flags, and needs the permission for each kind of change the file makes, and devices.read for a file that says what a group holds, a value of a device or a device's setting. Every change that can turn a flag on is put to the project's decision hooks, and one denial refuses the file. It is one entry in the change log.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
+          },
+          {
+            "name": "expected",
+            "in": "query",
+            "required": false,
+            "description": "The digest that previewImport answered. The import is refused with 409, changing nothing, when it would do anything else than that preview showed. Left out, it does what the file asks of the project as it is now.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1474,8 +1483,18 @@
               }
             }
           },
+          "408": {
+            "description": "The decision hooks could not decide every change within the server's request timeout. Nothing was changed: split the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "The project changed while its decision hooks were deciding",
+            "description": "The import would not do what the preview with the expected digest showed; or the project changed while the file was compared with it or its decision hooks were deciding. Nothing was changed",
             "content": {
               "application/json": {
                 "schema": {
@@ -6785,7 +6804,7 @@
       },
       "ImportChange": {
         "type": "object",
-        "description": "One change, with the members of its action's detail in the change log beside it: the flag, group, field or device it is to, and what it is set to. Without devices.read, what the project holds of devices is left out",
+        "description": "One change, with the members of its action's detail in the change log beside it: the flag, group, field or device it is to, and what it is set to.",
         "required": [
           "line",
           "action"
@@ -6970,7 +6989,8 @@
         "required": [
           "summary",
           "changes",
-          "warnings"
+          "warnings",
+          "digest"
         ],
         "properties": {
           "summary": {
@@ -7008,6 +7028,10 @@
             "items": {
               "$ref": "#/components/schemas/ImportWarning"
             }
+          },
+          "digest": {
+            "type": "string",
+            "description": "Names what the changes do and replace, whatever the file's lines and order. importProject takes it as expected"
           }
         }
       },

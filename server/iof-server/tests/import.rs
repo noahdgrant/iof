@@ -9,6 +9,7 @@ mod schema;
 use schema::misfits;
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use axum::Router;
@@ -48,6 +49,11 @@ struct Install {
 impl Install {
     /// A server with the projects `default` and `lab`.
     async fn new() -> Self {
+        Self::giving_up_after(None).await
+    }
+
+    /// As `new`, with the time the server's edge gives a request.
+    async fn giving_up_after(request_timeout: Option<Duration>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let path = test_database::database(dir.path());
         database::migrate(&path).await.unwrap();
@@ -60,7 +66,7 @@ impl Install {
         drop(connection);
         let settings = Settings {
             allow_http: true,
-            request_timeout: None,
+            request_timeout,
             first_wait: Duration::ZERO,
         };
         let clock: api::Clock = Arc::new(|| NOW);
@@ -230,6 +236,48 @@ impl Install {
         self.ok(Method::POST, "/v1/decision-hooks", hook).await;
         server
     }
+}
+
+/// A decision hook that counts how many questions it has at once.
+#[derive(Default)]
+struct Busy {
+    now: AtomicUsize,
+    most: AtomicUsize,
+    asked: AtomicUsize,
+}
+
+impl Busy {
+    /// Registers a hook in `install` that takes `delay` to answer each question.
+    async fn hook(install: &Install, allow: bool, delay: Duration, rule: &str) -> Arc<Self> {
+        let busy = Arc::new(Self::default());
+        let counted = busy.clone();
+        let answer = move || async move {
+            counted.asked.fetch_add(1, Ordering::SeqCst);
+            let now = counted.now.fetch_add(1, Ordering::SeqCst) + 1;
+            counted.most.fetch_max(now, Ordering::SeqCst);
+            tokio::time::sleep(delay).await;
+            counted.now.fetch_sub(1, Ordering::SeqCst);
+            axum::Json(json!({"allow": allow, "reason": "release freeze"}))
+        };
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let service = Router::new().route("/", axum::routing::post(answer));
+        tokio::spawn(async move { axum::serve(listener, service).await });
+        // Under the request timeout, where the install has one.
+        let timeout_ms = if delay.as_millis() > 100 { 900 } else { 20_000 };
+        let hook = json!({"url": url, "timeout_ms": timeout_ms, "on_no_answer": rule});
+        install.ok(Method::POST, "/v1/decision-hooks", hook).await;
+        busy
+    }
+}
+
+/// A file that turns a new flag on for `count` devices, a line for each.
+fn fleet_settings(count: usize) -> String {
+    let devices: Vec<String> = (0..count).map(|n| format!("\"d{n}\": \"on\"")).collect();
+    let devices = devices.join(",\n");
+    file(&[&format!(
+        "\"flags\": [{{\"name\": \"f\", \"settings\": {{\"devices\": {{\n{devices}}}}}}}]"
+    )])
 }
 
 /// A file of these parts beside its version, a line for each.
@@ -974,6 +1022,62 @@ async fn hooks_that_allow_let_the_file_through() {
     assert_eq!(asked.len(), 4, "{asked:?}");
 }
 
+/// However many changes a file makes, a few questions are out at a time, so none fails for
+/// want of a connection and is taken for a hook that gives no answer.
+#[tokio::test]
+async fn a_few_questions_of_a_large_file_are_asked_at_a_time() {
+    let install = Install::new().await;
+    let busy = Busy::hook(&install, true, Duration::from_millis(1), "deny").await;
+    install.import(&fleet_settings(3_000)).await;
+
+    assert_eq!(busy.asked.load(Ordering::SeqCst), 3_000);
+    assert!(busy.most.load(Ordering::SeqCst) <= 16, "{:?}", busy.most);
+    let state = install.state().await;
+    let set = state["flags"][0]["settings"]["devices"].as_object();
+    assert_eq!(set.unwrap().len(), 3_000);
+    let logged: Vec<String> = install.log("").await.into_iter().map(|one| one.0).collect();
+    assert_eq!(logged, ["create_decision_hook", "import"]);
+}
+
+/// A hook that denies is heard whatever its rule for no answer, and the first denial ends
+/// the asking.
+#[tokio::test]
+async fn a_large_file_that_is_denied_is_refused_at_its_first_line_and_asks_no_more() {
+    let install = Install::new().await;
+    let busy = Busy::hook(&install, false, Duration::ZERO, "allow").await;
+    let file = fleet_settings(3_000);
+    let (status, answer) = install.post(&install.root, "/v1/import", &file).await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(answer["line"], 3, "{answer}");
+    assert!(busy.asked.load(Ordering::SeqCst) <= 32, "{:?}", busy.asked);
+    assert_eq!(install.state().await["flags"], json!([]));
+    let logged: Vec<String> = install.log("").await.into_iter().map(|one| one.0).collect();
+    assert!(logged.len() <= 33, "{logged:?}");
+    assert!(logged[1..].iter().all(|action| action == "deny_change"));
+}
+
+/// A question that was never sent is not one without an answer: the file is refused in the
+/// time the request has, and nothing is said to be unanswered.
+#[tokio::test]
+async fn a_file_with_more_questions_than_fit_the_request_is_refused() {
+    for rule in ["allow", "deny"] {
+        let install = Install::giving_up_after(Some(Duration::from_secs(1))).await;
+        let busy = Busy::hook(&install, true, Duration::from_millis(300), rule).await;
+        let asked = std::time::Instant::now();
+        let file = fleet_settings(200);
+        let (status, answer) = install.post(&install.root, "/v1/import", &file).await;
+
+        assert_eq!(status, StatusCode::REQUEST_TIMEOUT, "{answer}");
+        assert!(asked.elapsed() < Duration::from_secs(1));
+        assert!(busy.asked.load(Ordering::SeqCst) < 200);
+        let said = answer["error"].as_str().unwrap();
+        assert!(said.contains("200") && said.contains("split"), "{said}");
+        assert_eq!(install.state().await["flags"], json!([]));
+        assert_eq!(install.log("").await.len(), 1);
+    }
+}
+
 /// A flag the file retires is off when the import is done, whatever it was set to.
 #[tokio::test]
 async fn hooks_are_not_asked_about_a_flag_the_file_retires() {
@@ -984,6 +1088,134 @@ async fn hooks_are_not_asked_about_a_flag_the_file_retires() {
     ]);
     install.import(&text).await;
     assert_eq!(service.received_requests().await.unwrap().len(), 0);
+}
+
+/// The database is free while the hooks decide. What changes then refuses the import only
+/// if it would do something else.
+#[tokio::test]
+async fn a_project_that_changes_while_the_hooks_decide_refuses_another_import() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    let busy = Busy::hook(&install, true, Duration::from_millis(300), "deny").await;
+    let text = file(&[
+        r#""groups": [{"name": "bench", "devices": ["x"]}]"#,
+        r#""flags": [{"name": "dark-mode", "settings": {"all_devices": "30%"}}]"#,
+    ]);
+    let path = "/v1/groups/bench/devices";
+    let changes = [
+        (Method::POST, "/v1/groups", json!({"name": "other"})),
+        (Method::PUT, path, json!({"devices": ["sensor-1"]})),
+    ];
+    for (allowed, (method, path, body)) in [true, false].into_iter().zip(changes) {
+        let before = install.export_of("default").await;
+        let meanwhile = async {
+            let asked = busy.asked.load(Ordering::SeqCst);
+            while busy.asked.load(Ordering::SeqCst) == asked {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            install.ok(method, path, body).await;
+        };
+        let import = install.post(&install.root, "/v1/import", &text);
+        let ((status, answer), ()) = tokio::join!(import, meanwhile);
+        if allowed {
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            // As it was, for the next.
+            install.import(&before).await;
+        } else {
+            assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+            let state = install.state().await;
+            assert_eq!(state["groups"][1]["devices"], json!(["sensor-1"]));
+            assert_eq!(state["flags"][0]["settings"]["all_devices"], "25%");
+        }
+    }
+}
+
+/// The dry run names what it would do, and an import given that does it or nothing.
+#[tokio::test]
+async fn an_import_can_be_held_to_the_dry_run_that_was_confirmed() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    install.check_in("d1", "1.0.0", &["dark-mode"]).await;
+    let text = file(&[
+        r#""groups": [{"name": "bench", "devices": ["x"]}]"#,
+        r#""flags": [{"name": "dark-mode", "state": "retired"}, {"name": "new"}]"#,
+    ]);
+    let preview = install.preview(&text).await;
+    let digest = preview["digest"].as_str().unwrap().to_owned();
+    let held = format!("/v1/import?expected={digest}");
+    let changed = json!({"error": "the project or the file has changed since the dry run, \
+        so the import would not do what it showed; nothing was changed: run it again"});
+    let is_refused = async |text: &str| {
+        let before = install.everything().await;
+        let answer = install.post(&install.root, &held, text).await;
+        assert_eq!(answer, (StatusCode::CONFLICT, changed.clone()));
+        assert_eq!(install.everything().await, before);
+    };
+
+    // Another file, and then another project.
+    is_refused(&text.replace("\"x\"", "\"y\"")).await;
+    let on = json!({"devices": ["sensor-1"]});
+    let path = "/v1/groups/bench/devices";
+    install.ok(Method::PUT, path, on).await;
+    is_refused(&text).await;
+    let as_before = json!({"devices": ["sensor-1", "sensor-2"]});
+    install.ok(Method::PUT, path, as_before).await;
+
+    // Neither a check-in nor the file's layout changes what it does.
+    install.check_in("d2", "1.0.0", &["dark-mode"]).await;
+    let relaid: Value = serde_json::from_str(&text).unwrap();
+    let relaid = serde_json::to_string_pretty(&relaid).unwrap();
+    let (status, answer) = install.post(&install.root, &held, &relaid).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["digest"], digest);
+    is_refused(&text).await;
+
+    let path = "/v1/import?expect=1";
+    let (status, _) = install.post(&install.root, path, &text).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// What is written in sets is what the file says, and each change is told in its order.
+#[tokio::test]
+async fn a_large_file_is_applied_as_it_says() {
+    let install = Install::new().await;
+    let hook = json!({"url": "https://hooks.example.net", "events": ["flag.setting_set"]});
+    install.ok(Method::POST, "/v1/webhooks", hook).await;
+    let count = 5_000;
+    let mut devices: Vec<String> = (0..count).map(|n| format!("d\"{n}\\ é")).collect();
+    devices.sort();
+    let values = |site: &str| -> Vec<Value> {
+        let fields = json!({"site": site, "owner": "o'x"});
+        let all = devices.iter();
+        all.map(|id| json!({"id": id, "fields": fields})).collect()
+    };
+    let settings: serde_json::Map<String, Value> =
+        devices.iter().map(|id| (id.clone(), json!("on"))).collect();
+    let mut file = json!({
+        "version": 1,
+        "fields": [{"on": "device", "name": "owner"}, {"on": "device", "name": "site"}],
+        "groups": [{"name": "fleet", "devices": devices}],
+        "flags": [{"name": "f", "state": "active", "settings": {"devices": settings}}],
+        "devices": values("oslo"),
+    });
+    install.import(&file.to_string()).await;
+    assert_eq!(install.state().await, file);
+
+    let queued: Vec<String> = sqlx::query_scalar("SELECT body FROM webhook_deliveries ORDER BY id")
+        .fetch_all(&install.pool)
+        .await
+        .unwrap();
+    let told: Vec<Value> = queued
+        .iter()
+        .map(|body| serde_json::from_str::<Value>(body).unwrap()["data"]["device"].clone())
+        .collect();
+    assert_eq!(json!(told), file["groups"][0]["devices"]);
+
+    // Again with other values, which replace these.
+    file["devices"] = json!(values("bergen"));
+    file["groups"][0]["devices"] = json!(["only"]);
+    install.import(&file.to_string()).await;
+    assert_eq!(install.state().await, file);
 }
 
 #[tokio::test]
