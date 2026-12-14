@@ -5,6 +5,7 @@ use iof_server_test_support::database as test_database;
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
@@ -3256,6 +3257,43 @@ async fn a_missing_flag_is_not_found_and_neither_is_its_status() {
             .await;
         assert_eq!(answer["error"], "no flag is named \"nothing\"", "{path}");
     }
+}
+
+/// Whatever holds the database's turn, such as a check-in, and these reads do not wait for
+/// each other.
+#[tokio::test]
+async fn a_status_and_a_preview_take_no_turn_of_the_database() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    api.set("/v1/flags/new-radio/settings/all", "on").await;
+    radio_device(&api, "d1", "1.0.0", Vec::new()).await;
+    let person = api.person("bob", "iof-admins").await;
+    let bob = api.session_of(person).await;
+    let read = async |method, path, body| {
+        let called = api.call_for(&bob, method, path, body);
+        tokio::time::timeout(Duration::from_secs(20), called)
+            .await
+            .unwrap_or_else(|_| panic!("{path} waits for the turn"))
+    };
+
+    // A change under way, not yet committed.
+    let mut turn = api.pool.begin().await.unwrap();
+    sqlx::query("DELETE FROM devices")
+        .execute(&mut *turn)
+        .await
+        .unwrap();
+    let (code, counts) = read(Method::GET, "/v1/flags/new-radio/status", None).await;
+    let kill = Some(json!({"change": "kill"}));
+    let (previewed, preview) = read(Method::POST, "/v1/flags/new-radio/preview", kill).await;
+    turn.commit().await.unwrap();
+
+    assert_eq!((code, &counts["on_for"]), (StatusCode::OK, &json!(1)));
+    assert_eq!(
+        (previewed, &preview["devices"]),
+        (StatusCode::OK, &json!(1))
+    );
+    // A change that has been answered is counted.
+    assert_eq!(status(&api).await["on_for"], 0);
 }
 
 #[tokio::test]

@@ -69,8 +69,6 @@ impl Counts {
     }
 }
 
-/// Counts on each read, resolving the flag for every device the caller reaches. See
-/// `design/server/decisions/2026-12-12-count-flag-status-on-read.md`.
 async fn flag_status(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -78,16 +76,29 @@ async fn flag_status(
 ) -> Answer {
     let Path(name) = name?;
     allowed(roles::permission(&caller, Permission::DevicesRead))?;
-    // One transaction, so the counts are of one moment on SQLite.
-    let mut transaction = api.begin().await?;
-    flag_exists(&mut transaction, &caller.project, &name).await?;
+    let counts = api
+        .plugins
+        .snapshots()
+        .read(async move |transaction| count(transaction, &caller, &name).await)
+        .await?;
+    Ok(Json(counts).into_response())
+}
 
-    let state = lifecycle::state_of(&mut transaction, &caller.project, &name).await?;
+/// Counts on each read, resolving the flag for every device the caller reaches. See
+/// `design/server/decisions/2026-12-12-count-flag-status-on-read.md`.
+async fn count(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    name: &str,
+) -> Result<Counts, Error> {
+    flag_exists(transaction, &caller.project, name).await?;
+
+    let state = lifecycle::state_of(transaction, &caller.project, name).await?;
     let killed: Option<String> =
         sqlx::query_scalar("SELECT flag FROM kills WHERE project = $1 AND flag = $2")
             .bind(&caller.project)
-            .bind(&name)
-            .fetch_optional(&mut *transaction)
+            .bind(name)
+            .fetch_optional(&mut **transaction)
             .await?;
     let mut flag = resolve::Inputs {
         retired: state.as_deref() == Some(lifecycle::RETIRED),
@@ -99,8 +110,8 @@ async fn flag_status(
          WHERE project = $1 AND flag = $2 ORDER BY id",
     )
     .bind(&caller.project)
-    .bind(&name)
-    .fetch_all(&mut *transaction)
+    .bind(name)
+    .fetch_all(&mut **transaction)
     .await?;
     for limit in limits {
         add_limit(&mut flag, limit);
@@ -113,8 +124,8 @@ async fn flag_status(
          WHERE project = $1 AND flag = $2 AND scope != 'group'",
     )
     .bind(&caller.project)
-    .bind(&name)
-    .fetch_all(&mut *transaction)
+    .bind(name)
+    .fetch_all(&mut **transaction)
     .await?;
     for (scope, device, value) in settings {
         match scope.as_str() {
@@ -131,17 +142,17 @@ async fn flag_status(
          WHERE s.project = $1 AND s.flag = $2 AND s.scope = 'group'",
     )
     .bind(&caller.project)
-    .bind(&name)
-    .fetch_all(&mut *transaction)
+    .bind(name)
+    .fetch_all(&mut **transaction)
     .await?;
     for (device, value) in members {
         grouped.entry(device).or_default().push(value);
     }
 
-    let reported = reports::flag_on_devices(&mut transaction, &caller.project, &name).await?;
-    let reached = roles::reached(&mut transaction, &caller).await?;
+    let reported = reports::flag_on_devices(transaction, &caller.project, name).await?;
+    let reached = roles::reached(transaction, caller).await?;
     let mut counts = Counts::default();
-    for device in lifecycle::declarations(&mut transaction, &caller.project).await? {
+    for device in lifecycle::declarations(transaction, &caller.project).await? {
         if reached
             .as_ref()
             .is_some_and(|ids| !ids.contains(&device.id))
@@ -149,9 +160,9 @@ async fn flag_status(
             continue;
         }
         let reported = reported.get(&device.id);
-        let setting = |value: &String| resolve::setting_for(value, &name, &device.id);
+        let setting = |value: &String| resolve::setting_for(value, name, &device.id);
         let inputs = resolve::Inputs {
-            declared: device.flags.contains(&name),
+            declared: device.flags.iter().any(|flag| flag == name),
             reverted_without_retry: reported.is_some_and(|flag| flag.reverted_without_retry),
             device_setting: own.get(&device.id).map(setting),
             group_settings: grouped
@@ -167,5 +178,5 @@ async fn flag_status(
         };
         counts.add(resolve::resolve(&inputs).is_on(), reported);
     }
-    Ok(Json(counts).into_response())
+    Ok(counts)
 }

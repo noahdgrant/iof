@@ -49,8 +49,8 @@ enum Command {
     ///
     /// It brings back the state at the time of the backup and loses every later action,
     /// kills included. It refuses a file that is not a whole backup of an IoF database,
-    /// while another iof-server is serving the database, and, on SQLite, while a journal
-    /// is left beside it by a server that stopped during a write.
+    /// while another iof-server is serving the database, and, on SQLite, when what the
+    /// stopped server left beside a damaged database cannot be rolled into it.
     ///
     /// Example: iof-server restore /etc/iof/iof.toml /var/backups/iof.db
     Restore {

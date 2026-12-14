@@ -196,7 +196,7 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 
 ### A flag's state across devices
 
-`GET /v1/flags/{name}/status` needs `devices.read` and counts the devices of the project that the caller reaches, on each read ([decision](server/decisions/2026-12-12-count-flag-status-on-read.md)).
+`GET /v1/flags/{name}/status` needs `devices.read` and counts the devices of the project that the caller reaches, on each read ([decision](server/decisions/2026-12-12-count-flag-status-on-read.md)), [beside check-ins](#reads-beside-check-ins).
 
 | Count | Devices |
 |---|---|
@@ -278,12 +278,18 @@ Each table a project owns has a `project` column that begins its keys.
 Only each device's latest reported state is kept, with no report history. Removing a device deletes its rows. Change log entries that name it stay. `iof-server backup <path>` writes a consistent copy with SQLite's `VACUUM INTO`, while the server runs or not, and refuses a file that already holds data. `iof-server restore <path>` puts a backup in place, with the server stopped. It brings back an older state, kills included. It refuses:
 
 - while another copy holds the lock;
-- while a `-journal` or `-wal` file is left beside the database, which SQLite would roll into the restored file. Running `iof-server migrate` once rolls it back;
+- when a `-journal` or `-wal` file that the stopped server left beside the database cannot be rolled into the old database first, as when that is damaged. SQLite would roll it into the restored file;
 - a file that is not a whole IoF database: not SQLite, failing `PRAGMA quick_check`, or without IoF's migration record.
 
-The backup is copied beside the database, checked, and renamed over it, so the database is either the old file or the whole backup.
+The backup is copied beside the database, with what a `-wal` file beside the backup holds, checked, and renamed over it, so the database is either the old file or the whole backup.
 
 A check-in applies its report and decides its set in one transaction, and stores a newly signed set in a second, which writes only if the device's stored set has a lower number. A crash or a signer failure between the two leaves the report recorded, a set number skipped and the old set stored. Each operator change runs in one transaction. IoF takes a lock on a file next to the database, so a second copy on the same data is refused.
+
+SQLite keeps its changes in a write-ahead log, so the database is its file with the `-wal` and `-shm` files beside it, on a disk of the machine itself and not a network file system. The server does not start where SQLite can't keep one. A read beside check-ins first empties a log that has grown long, so reads that follow each other do not let it grow without end.
+
+#### Reads beside check-ins
+
+Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices) and [previewing](#operator-api) a change read the whole fleet, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops.
 
 ## Alternatives considered
 

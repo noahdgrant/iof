@@ -255,7 +255,6 @@ async fn only_a_fingerprint_of_the_key_is_stored() {
     .fetch_all(&mut connection)
     .await
     .unwrap();
-    drop(connection);
 
     assert_eq!(rows.len(), 1);
     let (name, kind, fingerprint, created_by, created_at, revoked_at) = &rows[0];
@@ -278,6 +277,8 @@ async fn only_a_fingerprint_of_the_key_is_stored() {
             "the key is in the database files"
         );
     }
+    // Only now, since closing it writes the write-ahead log into the database and removes it.
+    drop(connection);
 }
 
 #[tokio::test]

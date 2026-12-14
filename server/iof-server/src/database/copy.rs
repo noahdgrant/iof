@@ -7,9 +7,9 @@ use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 
 use sqlx::any::AnyRow;
-use sqlx::{AnyConnection, AssertSqlSafe, Connection, Row, SqliteConnection, TypeInfo, ValueRef};
+use sqlx::{AnyConnection, AssertSqlSafe, Connection, Row, TypeInfo, ValueRef};
 
-use super::{Location, is_iof_database, migrate_sqlite, open, postgres, reason};
+use super::{Location, is_iof_database, migrate_sqlite, open, postgres, reason, vacuum_into};
 
 /// Every table that holds state, each after those it references.
 const TABLES: &[&str] = &[
@@ -93,18 +93,9 @@ async fn staged(source: &Path) -> Result<Staged, String> {
     let directory = private_directory()?;
     let copy = directory.path().join("iof.db");
     let not_iof = |why: &str| format!("it is not a backup of an IoF database ({why})");
-    let text = copy.to_str().ok_or("the temporary path is not UTF-8")?;
-    let options = super::sqlite_options(source).read_only(true);
-    let mut connection = SqliteConnection::connect_with(&options)
+    vacuum_into(source, &copy)
         .await
-        .map_err(|error| not_iof(&reason(error)))?;
-    // VACUUM INTO also takes in what a write-ahead log holds.
-    sqlx::query("VACUUM INTO ?")
-        .bind(text)
-        .execute(&mut connection)
-        .await
-        .map_err(|error| not_iof(&reason(error)))?;
-    connection.close().await.map_err(failed)?;
+        .map_err(|why| not_iof(&why))?;
     is_iof_database(&copy).await.map_err(|why| not_iof(&why))?;
     migrate_sqlite(&copy).await?;
     Ok(Staged {

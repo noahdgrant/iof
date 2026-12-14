@@ -7,6 +7,7 @@
 mod collation;
 mod copy;
 pub(crate) mod postgres;
+mod snapshots;
 
 use std::fmt;
 use std::fs::{File, TryLockError};
@@ -20,6 +21,7 @@ use sqlx::sqlite::SqliteConnectOptions;
 use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, ValueRef};
 
 pub use copy::move_to_postgres;
+pub(crate) use snapshots::Snapshots;
 
 /// Where the state is, as the configuration chooses.
 #[derive(Clone, PartialEq, Eq)]
@@ -151,7 +153,8 @@ pub async fn open(location: impl Into<Location>) -> Result<AnyConnection, String
         .map_err(|error| format!("cannot open the database {location}: {}", reason(error)))
 }
 
-/// Opens the database for serving: one connection, which every request takes in turn.
+/// Opens the database for serving: one connection, which every request takes in turn but
+/// for the long reads, which `Snapshots` does.
 ///
 /// SQLite has one writer at a time, so a second connection would only wait for the first
 /// or fail as busy. On PostgreSQL the connection holds the install's data lock while a
@@ -198,10 +201,14 @@ pub(crate) async fn begin_write(
 }
 
 /// Creates a SQLite file that is not there, and applies every migration the database
-/// lacks. On PostgreSQL it refuses to change the schema under a running server.
+/// lacks. A SQLite file then keeps a write-ahead log. On PostgreSQL it refuses to change
+/// the schema under a running server.
 pub async fn migrate(location: impl Into<Location>) -> Result<(), String> {
     match location.into() {
-        Location::Sqlite(path) => migrate_sqlite(&path).await,
+        Location::Sqlite(path) => {
+            migrate_sqlite(&path).await?;
+            log_ahead(&path).await
+        }
         Location::Postgres(url) => postgres::migrate(&url).await,
     }
 }
@@ -221,6 +228,34 @@ async fn migrate_sqlite(path: &Path) -> Result<(), String> {
         .await
         .map_err(|error| failed(&error))?;
     connection.close().await.map_err(|error| failed(&error))
+}
+
+/// Makes SQLite keep the changes to the database at `path` in a write-ahead log, which the
+/// file then says itself. Without one, a change waits for every read to end, so a count
+/// would hold up check-ins.
+async fn log_ahead(path: &Path) -> Result<(), String> {
+    let failed = |why: &str| {
+        format!(
+            "cannot keep a write-ahead log beside the database {}: {why}",
+            path.display()
+        )
+    };
+    let mut connection = SqliteConnection::connect_with(&sqlite_options(path))
+        .await
+        .map_err(|error| failed(&reason(error)))?;
+    let mode: String = sqlx::query_scalar("PRAGMA journal_mode = WAL")
+        .fetch_one(&mut connection)
+        .await
+        .map_err(|error| failed(&reason(error)))?;
+    connection
+        .close()
+        .await
+        .map_err(|error| failed(&reason(error)))?;
+    // SQLite answers the mode it kept when the file system cannot hold the log.
+    if mode != "wal" {
+        return Err(failed("SQLite cannot use one on this file system"));
+    }
+    Ok(())
 }
 
 /// Takes the lock on the file next to the database at `path` (its name with `.lock`
@@ -280,13 +315,17 @@ pub async fn backup(location: impl Into<Location>, target: &Path) -> Result<(), 
 /// Puts the backup at `backup` in place of the database at `path`. The caller holds the
 /// lock, so no server is using the database.
 ///
-/// It refuses while a `-journal` or `-wal` file is left beside the database by a server
-/// that stopped during a write: SQLite would roll those pages into the restored file and
-/// damage it. The backup is copied beside the database, checked, and renamed over it, so
-/// the database is either the old file or the whole backup. The check is on the copy, so
-/// what is checked is what goes in place: it must be an SQLite file that passes
-/// `PRAGMA quick_check` and holds IoF's migration record. Anything else, such as the
-/// configuration file or a cut-short download, is refused and the database is untouched.
+/// The backup is copied beside the database, with what a log beside it holds, so a copy of
+/// a stopped server's files is restored whole. The copy is checked, and renamed over it, so the database
+/// is either the old file or the whole backup. The check is on the copy, so what is checked
+/// is what goes in place: it must be an SQLite file that passes `PRAGMA quick_check` and
+/// holds IoF's migration record. Anything else, such as the configuration file or a
+/// cut-short download, is refused and the database is untouched.
+///
+/// A server leaves its `-wal` file beside the database as it stops, and one stopped during
+/// a migration may leave a `-journal`. SQLite would roll them into the restored file and
+/// damage it, so they are first rolled into the old one. It refuses when they cannot be,
+/// as when the database is damaged.
 pub async fn restore(location: impl Into<Location>, backup: &Path) -> Result<(), String> {
     match location.into() {
         Location::Sqlite(path) => restore_sqlite(&path, backup).await,
@@ -300,17 +339,6 @@ pub async fn restore(location: impl Into<Location>, backup: &Path) -> Result<(),
 }
 
 async fn restore_sqlite(path: &Path, backup: &Path) -> Result<(), String> {
-    for suffix in ["-journal", "-wal"] {
-        let side = beside(path, suffix);
-        if side.exists() {
-            return Err(format!(
-                "cannot restore over {}: {} is left from a server that stopped during a \
-                 write. Run iof-server migrate once to roll it back, then restore",
-                path.display(),
-                side.display()
-            ));
-        }
-    }
     let failed = |error: &dyn std::fmt::Display| {
         format!(
             "cannot restore {} over {}: {error}",
@@ -319,19 +347,100 @@ async fn restore_sqlite(path: &Path, backup: &Path) -> Result<(), String> {
         )
     };
     let staged = beside(path, ".restoring");
-    let result = match std::fs::copy(backup, &staged) {
-        Err(error) => Err(failed(&error)),
-        Ok(_) => match is_iof_database(&staged).await {
+    let result = match stage(backup, &staged).await {
+        Err(why) => Err(failed(&why)),
+        Ok(()) => match is_iof_database(&staged).await {
             Err(reason) => Err(failed(&format_args!(
                 "it is not a backup of an IoF database ({reason})"
             ))),
-            Ok(()) => std::fs::rename(&staged, path).map_err(|error| failed(&error)),
+            Ok(()) => match roll_in(path).await {
+                Err(why) => Err(why),
+                Ok(()) => std::fs::rename(&staged, path).map_err(|error| failed(&error)),
+            },
         },
     };
     if result.is_err() {
         let _ = std::fs::remove_file(&staged);
     }
     result
+}
+
+/// Makes `staged` the database at `backup` in one file. It holds secrets, so it has the
+/// backup's permissions.
+async fn stage(backup: &Path, staged: &Path) -> Result<(), String> {
+    let text = |error: std::io::Error| error.to_string();
+    let permissions = std::fs::metadata(backup).map_err(text)?.permissions();
+    let file = File::create(staged).map_err(text)?;
+    file.set_permissions(permissions).map_err(text)?;
+    vacuum_into(backup, staged)
+        .await
+        .map_err(|why| format!("it is not a backup of an IoF database ({why})"))?;
+    // On the disk before it takes the place of the old database.
+    file.sync_all().map_err(text)
+}
+
+/// Copies the database at `source` to the file `target`, which holds nothing yet, with what
+/// a write-ahead log beside it holds. `source` and its log are only read.
+async fn vacuum_into(source: &Path, target: &Path) -> Result<(), String> {
+    let text = target.to_str().ok_or("the path is not UTF-8")?;
+    let [log, shared] = ["-wal", "-shm"].map(|suffix| beside(source, suffix));
+    let (no_log, no_shared) = (!log.exists(), !shared.exists());
+    let copied = async {
+        let options = sqlite_options(source).read_only(true);
+        let mut connection = SqliteConnection::connect_with(&options).await?;
+        sqlx::query("VACUUM INTO ?")
+            .bind(text)
+            .execute(&mut connection)
+            .await?;
+        connection.close().await
+    }
+    .await;
+    // A connection that only reads leaves the files it made to read by, its log empty.
+    if no_log && std::fs::metadata(&log).is_ok_and(|log| log.len() == 0) {
+        let _ = std::fs::remove_file(log);
+    }
+    if no_shared {
+        let _ = std::fs::remove_file(shared);
+    }
+    copied.map_err(reason)
+}
+
+/// Leaves the database at `path` in one file, with what its server left beside it in it.
+async fn roll_in(path: &Path) -> Result<(), String> {
+    let [journal, log] = ["-journal", "-wal"].map(|suffix| beside(path, suffix));
+    if !journal.exists() && !log.exists() {
+        return Ok(());
+    }
+    let rolled = async {
+        let options = sqlite_options(path);
+        let mut connection = SqliteConnection::connect_with(&options)
+            .await
+            .map_err(reason)?;
+        // Taking the write lock rolls back a journal, and fails while a program writes.
+        sqlx::raw_sql("BEGIN IMMEDIATE; ROLLBACK")
+            .execute(&mut connection)
+            .await
+            .map_err(reason)?;
+        // The last connection to close writes the log into the file and removes it.
+        connection.close().await.map_err(reason)?;
+        if log.exists() {
+            return Err("another program has it open".to_owned());
+        }
+        // SQLite leaves a journal that has nothing to roll back.
+        match std::fs::remove_file(&journal) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.to_string()),
+            _ => Ok(()),
+        }
+    }
+    .await;
+    rolled.map_err(|why: String| {
+        format!(
+            "cannot restore over {}: what its server left beside it cannot be rolled into it \
+             ({why}). Move it and the files whose names start with its own elsewhere, then \
+             restore",
+            path.display()
+        )
+    })
 }
 
 /// Whether the file at `path` is a whole SQLite database whose migration record holds

@@ -308,6 +308,8 @@ sudo -u iof iof-server backup /etc/iof/iof.toml "$(sudo -u iof mktemp "/var/lib/
 
 With PostgreSQL, the same command writes a SQLite file, from one moment, while the copies serve, and the file is readable only by its owner.
 
+On SQLite, `iof-server backup` is the way to copy the database: the newest changes are in the file `iof.db-wal` beside `iof.db`, so a plain copy of `iof.db` alone can miss them, a kill among them. Keep both on a disk of the machine, not on a network file system.
+
 To restore, stop the server, every copy of it, and run `sudo -u iof iof-server restore /etc/iof/iof.toml <backup>`. It brings back the state at the time of the backup and loses every later change, kills included.
 
 To upgrade, back up, stop every copy of the server, install the new binaries as in step 1, and start it. It applies the new release's migrations as it starts. They only go forward, so going back to the old release means restoring the backup. With PostgreSQL, the old release can't restore over the newer schema: create a new, empty database, put its URL in the `[postgres]` URL file of every copy, and restore into it. Upgrade the server before any device takes firmware built with the new release's agent: an older server may not read its reports. Upgrading from a release without projects puts everything in the project `default`.

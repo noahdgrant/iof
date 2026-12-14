@@ -45,8 +45,8 @@ use crate::webhooks::delivery::Dispatcher;
 /// What the routes share: the database and each project's signer.
 ///
 /// The database is the operator API's pool of one connection, which each request takes
-/// in turn, so the routes never meet a busy database. A check-in lets it go while the
-/// signer signs.
+/// in turn, so the routes never meet a busy database. The long reads take none. A check-in
+/// lets it go while the signer signs.
 pub struct App {
     database: AnyPool,
     signers: Signers,
