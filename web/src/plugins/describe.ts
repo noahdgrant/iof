@@ -49,6 +49,19 @@ export function bars({ decision_hook: hook, projects }: Grant): string | undefin
   return `Asked before changes in ${where}, which are ${hook.on_no_answer === "deny" ? "refused" : "made"} while it has failed`;
 }
 
+/** The role a plugin calls the API with and what that is limited to, where it has one. */
+export function acts({ role, groups, own_flags }: Grant): { role: string; limits: string } | undefined {
+  if (role === null) return undefined;
+  const limits = [groups && `only the groups ${groups.join(", ")}`, own_flags && "only the flags it owns"];
+  return { role, limits: limits.filter(Boolean).join(", ") };
+}
+
+/** What a person should know of who made a plugin before it runs. */
+export function unproven(signed: Plugin["signed_by"]): string | undefined {
+  if (!signed) return "It is unsigned: nothing shows who made it.";
+  return signed.trusted ? undefined : `It was signed by ${signed.publisher}, who is no longer trusted.`;
+}
+
 /** A grant as its form holds it. */
 export interface GrantDraft {
   projects: string[];

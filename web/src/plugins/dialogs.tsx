@@ -7,7 +7,7 @@ import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { bytes } from "../lib/bytes.ts";
 import { cn } from "../lib/cn.ts";
-import { bars, blank, settingsOf, type Grant, type Plugin } from "./describe.ts";
+import { acts, bars, blank, settingsOf, type Grant, type Plugin, unproven } from "./describe.ts";
 import { LimitBoxes, limitsOf } from "./limits.tsx";
 import { usePublishers } from "./reads.ts";
 
@@ -22,15 +22,19 @@ const setEnabled = (plugin: Plugin, csrf: string, enabled: boolean) => () =>
 export function TurnOn({ plugin, csrf, onClose }: Props) {
   const grant = plugin.grant as Grant;
   const asked = bars(grant);
+  const as = acts(grant);
+  const unsure = unproven(plugin.signed_by);
   const again = plugin.state === "failed";
   return (
     <ChangeDialog title={`${again ? "Run" : "Turn on"} ${plugin.name}${again ? " again" : ""}`} project={undefined} onClose={onClose} label={again ? "Run again" : "Turn on"} change={setEnabled(plugin, csrf, true)}>
       <p>
         {grant.projects.length === 0
           ? "It runs, but it is granted no project, so it hears and changes nothing."
-          : `It runs in ${grant.projects.join(", ")}, with ${grant.role === null ? "no role" : `the role ${grant.role}`}.`}
+          : `It runs in ${grant.projects.join(", ")}, with ${as ? `the role ${[as.role, as.limits].filter(Boolean).join(", ")}` : "no role"}.`}
       </p>
+      {grant.hosts.length > 0 && <p className="mt-2 break-words">It may call {grant.hosts.join(", ")}.</p>}
       {asked && <p className="mt-2 font-medium">{asked}.</p>}
+      {unsure && <p className="mt-2 font-medium">{unsure}</p>}
     </ChangeDialog>
   );
 }
@@ -82,7 +86,10 @@ export function UpdatePlugin({ plugin, csrf, onClose }: Props) {
       <p>
         Takes the newest release after version {plugin.version} of{" "}
         <span className="font-mono text-xs break-all">{plugin.source?.replace(/^github:|@.*$/g, "")}</span>. Its grant, storage and
-        settings stay.
+        settings stay.{plugin.enabled && " It starts again."}
+      </p>
+      <p className="mt-2">
+        The release must be signed by {plugin.signed_by?.publisher}, the publisher of this version{others.length > 0 && ", unless you choose another"}.
       </p>
       {others.length > 0 && (
         <Labelled label="Signed by" className="mt-3">
@@ -114,9 +121,10 @@ export function LimitPlugin({ plugin, csrf, onClose }: Props) {
       onClose={onClose}
       label="Save"
       ready={limits !== undefined}
+      replaces={given}
       change={() => operator(undefined).PUT("/v1/plugins/{name}/limits", { ...at(plugin, csrf), body: limits! })}
     >
-      <p className="mb-3 text-ink-muted">A call that passes either one stops the plugin. Empty is what the plugin asks for.</p>
+      <p className="mb-3 text-ink-muted">A call that passes either one stops the plugin. Empty is what the plugin asks for.{plugin.enabled && " Saving starts it again."}</p>
       <LimitBoxes draft={draft} declared={declared} onChange={setDraft} />
     </ChangeDialog>
   );
@@ -131,8 +139,10 @@ export function SetPlugin({ plugin, csrf, onClose }: Props) {
       onClose={onClose}
       className="w-[min(540px,94%)]"
       label="Save"
+      replaces={plugin.settings}
       change={() => operator(undefined).PUT("/v1/plugins/{name}/settings", { ...at(plugin, csrf), body: { settings: settingsOf(typed) } })}
     >
+      {plugin.enabled && <p className="mb-3 text-ink-muted">Saving starts it again.</p>}
       {plugin.settings_schema.map(({ name, description, kind }, index) => {
         const given = {
           "data-start": index === 0 || undefined,

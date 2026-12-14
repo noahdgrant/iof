@@ -27,3 +27,10 @@ export function wholeIn(typed: string): number | undefined {
   const number = /^[\d,]+$/.test(typed.trim()) ? Number(typed.replaceAll(",", "")) : 0;
   return Number.isSafeInteger(number) && number > 0 ? number : undefined;
 }
+
+/** Why a form can't take a size or a time as typed, or false where it can, as where none is
+ * typed. */
+export const wrongSize = (typed: string) =>
+  typed.trim() !== "" && bytesIn(typed) === undefined && "Type a size above 0 in KiB, MiB, GiB or bytes, such as 64 MiB.";
+export const wrongTime = (typed: string) =>
+  typed.trim() !== "" && wholeIn(typed) === undefined && "Type the milliseconds alone, as a whole number above 0.";

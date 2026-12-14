@@ -12,7 +12,6 @@ import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { count } from "../lib/count.ts";
 import { admin, useSession } from "../lib/person.ts";
-import { REFRESH_MS } from "../lib/polling.ts";
 import { useProject } from "../lib/project.ts";
 import { RemoveDecisionHook, RULES, SetDecisionHook, type DecisionHook } from "./dialogs.tsx";
 
@@ -51,7 +50,6 @@ export function DecisionHooksPage() {
   const { data, error } = useQuery({
     queryKey: ["decision-hooks", project],
     enabled: manages,
-    refetchInterval: REFRESH_MS,
     queryFn: () => answered(operator(project).GET("/v1/decision-hooks")),
   });
   if (!session) return <PageHeader title="Decision hooks" />;
@@ -106,7 +104,7 @@ export function DecisionHooksPage() {
         </div>
       )}
       {asked?.kind === "register" && <SetDecisionHook {...context} onSecret={onSecret} />}
-      {asked?.kind === "edit" && <SetDecisionHook {...context} hook={asked.hook} onSecret={onSecret} />}
+      {asked?.kind === "edit" && <SetDecisionHook {...context} hook={asked.hook} last={data?.hooks.find(({ id }) => id === asked.hook.id)} onSecret={onSecret} />}
       {asked?.kind === "remove" && <RemoveDecisionHook {...context} hook={asked.hook} />}
       {asked?.kind === "secret" && <ShownOnce label="Signing secret of the new decision hook" value={asked.secret} onClose={context.onClose} />}
     </>

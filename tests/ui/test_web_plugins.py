@@ -61,13 +61,21 @@ def edit(app, title):
     return app.dialog()
 
 
+def describes(box, text):
+    """That `box` is marked wrong and described by `text`, which a screen reader reads with it."""
+    expect(box).to_have_attribute("aria-invalid", "true")
+    expect(box).to_have_accessible_description(text)
+
+
 def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, component):
     open_plugins(app)
     main = app.page.get_by_role("main")
     expect(main).to_contain_text("No plugins yet.")
     app.check("no-plugins")
 
-    dialog = install(app, component)
+    # A busy machine can take longer over a call than the plugin asks for.
+    dialog = install(app, component, Time="5000")
+    expect(dialog).to_contain_text("Unsigned: nothing shows who made this file.")
     app.check("install")
     app.confirm("Install")
     # It opens, off and granted nothing, so that it can be granted what it needs next.
@@ -84,9 +92,16 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     dialog.get_by_label("Only the devices of some groups").check()
     # Limited to groups and none named is not every device.
     expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    describes(dialog.get_by_label("Groups, one a line"), "Name at least one group.")
     dialog.get_by_label("Groups, one a line").fill("lab\n")
+    dialog.get_by_label("Only the flags it owns").check()
     dialog.get_by_label("flag.killed").check()
+    dialog.get_by_label("Storage").fill("64 KB")
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    describes(dialog.get_by_label("Storage"), "Type a size above 0 in KiB, MiB, GiB or bytes, such as 64 MiB.")
+    app.check("grant-unreadable-size")
     dialog.get_by_label("Storage").fill("64 KiB")
+    expect(dialog.get_by_label("Storage")).not_to_have_attribute("aria-invalid", "true")
     dialog.get_by_label("A clock and timers").check()
     dialog.get_by_label("Hosts").fill("not a host")
     dialog.get_by_label("Asked before").select_option("deny")
@@ -100,7 +115,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     granted = section(app, "Grant")
     for says in [
         "Projectsdefault",
-        "Roleoperator, only the groups lab",
+        "Roleoperator, only the groups lab, only the flags it owns",
         "Storage64 KiB",
         "Clock and timersYes",
         "api.example.net, tickets.example.net:8443",
@@ -120,7 +135,9 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     assert app.installed_log("set_plugin_settings")[1]["settings"] == ["group"]
 
     app.button("Turn on").click()
-    expect(dialog).to_contain_text("It runs in default, with the role operator.")
+    expect(dialog).to_contain_text("It runs in default, with the role operator, only the groups lab, only the flags it owns.")
+    expect(dialog).to_contain_text("It may call api.example.net, tickets.example.net:8443.")
+    expect(dialog).to_contain_text("It is unsigned: nothing shows who made it.")
     expect(dialog).to_contain_text("Asked before changes in default, which are refused while it has failed.")
     app.check("turn-on")
     app.confirm("Turn on")
@@ -141,6 +158,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
 
     # As a hook it refuses a change once it is told to.
     edit(app, "Settings")
+    expect(dialog).to_contain_text("Saving starts it again.")
     dialog.get_by_label("freeze").select_option("true")
     app.confirm("Save")
 
@@ -156,6 +174,7 @@ def test_a_plugin_is_installed_granted_set_up_run_and_removed(app, seeded, compo
     app.check("remove")
     app.confirm("Remove")
     app.heading("Plugins")
+    expect(app.page.get_by_role("heading", name="Plugins", exact=True)).to_be_focused()
     expect(main).to_contain_text("No plugins yet.")
     assert app.installed_log("remove_plugin")[0] == "Ada Admin"
 
@@ -170,8 +189,13 @@ def test_a_plugins_limits_are_the_ones_it_asks_for_until_others_are_given(app, s
     dialog.get_by_role("button", name="Install").click()
     expect(dialog.get_by_role("alert")).to_contain_text("passes this install's maximum of 134217728 bytes")
     app.check("over-the-maximum")
-    dialog.get_by_label("Memory").fill("lots")
+    dialog.get_by_label("Memory").fill("64 MB")
+    dialog.get_by_label("Time").fill("2s")
     expect(dialog.get_by_role("button", name="Install")).to_be_disabled()
+    describes(dialog.get_by_label("Memory"), "Type a size above 0 in KiB, MiB, GiB or bytes, such as 64 MiB.")
+    describes(dialog.get_by_label("Time"), "Type the milliseconds alone, as a whole number above 0.")
+    app.check("unreadable-limits")
+    dialog.get_by_label("Time").fill("")
     dialog.get_by_label("Memory").fill("96 MiB")
     app.confirm("Install")
     app.heading("heavy")
@@ -181,6 +205,8 @@ def test_a_plugins_limits_are_the_ones_it_asks_for_until_others_are_given(app, s
 
     edit(app, "Limits")
     expect(dialog.get_by_label("Memory")).to_have_value("96 MiB")
+    # It is off, so nothing starts.
+    expect(dialog).not_to_contain_text("starts it again")
     dialog.get_by_label("Memory").fill("")
     dialog.get_by_label("Time").fill("1")
     app.check("limits")
@@ -198,6 +224,40 @@ def test_a_plugins_limits_are_the_ones_it_asks_for_until_others_are_given(app, s
     app.watch.expect_refusal(plugins, 409)
     dialog.get_by_role("button", name="Install").click()
     expect(dialog.get_by_role("alert")).to_contain_text('a plugin named "heavy" is already installed')
+
+
+def test_a_form_says_that_what_it_replaces_changed_meanwhile(app, seeded, component):
+    open_plugins(app)
+    install(app, component)
+    app.confirm("Install")
+    app.heading("example")
+    for title, path, change in [
+        ("Grant", "grant", {"projects": ["default"], "role": "viewer"}),
+        ("Settings", "settings", {"settings": {"group": "lab"}}),
+        ("Limits", "limits", {"call_timeout_ms": 400}),
+    ]:
+        dialog = edit(app, title)
+        app.settle()
+        expect(dialog).not_to_contain_text("changed since")
+        seeded.api("PUT", f"/v1/plugins/example/{path}", change)
+        expect(dialog).to_contain_text("changed since you opened it", timeout=15_000)
+        app.check(f"{path}-changed-meanwhile")
+        dialog.get_by_role("button", name="Cancel").click()
+
+
+def test_a_file_that_is_gone_is_said_to_be_and_not_sent(app, seeded, component, tmp_path):
+    open_plugins(app)
+    chosen = tmp_path / "chosen.wasm"
+    chosen.write_bytes(component.read_bytes())
+    dialog = install(app, chosen)
+    chosen.unlink()
+    dialog.get_by_role("button", name="Install").click()
+    expect(dialog.get_by_role("alert")).to_have_text("The file chosen.wasm can't be read. Choose it again.")
+    app.check("file-gone")
+    assert seeded.api("GET", "/v1/plugins")["plugins"] == []
+    dialog.get_by_label("Component").set_input_files(component)
+    app.confirm("Install")
+    app.heading("example")
 
 
 def test_a_plugin_that_failed_says_why_and_is_run_again(app, seeded, component):
@@ -223,13 +283,17 @@ def test_a_plugin_that_failed_says_why_and_is_run_again(app, seeded, component):
     app.page.get_by_role("link", name="example").click()
 
     edit(app, "Limits")
+    expect(app.dialog()).to_contain_text("Saving starts it again.")
     app.dialog().get_by_label("Memory").fill("")
     app.confirm("Save")
     expect(main).to_contain_text("Running")
+    seeded.api("PUT", "/v1/plugins/example/grant", {"projects": [], "hosts": ["api.example.net"]})
     seeded.api("PUT", "/v1/plugins/example/limits", {"memory_bytes": 65536})
     app.button("Run again").click(timeout=30_000)
     expect(app.dialog()).to_contain_text("it is granted no project")
+    expect(app.dialog()).to_contain_text("It may call api.example.net.")
     app.confirm("Run again")
+    expect(app.page.get_by_role("heading", name="example", exact=True)).to_be_focused()
     by, detail = app.installed_log("set_plugin_enabled")
     assert (by, detail["enabled"]) == ("Ada Admin", True)
 
@@ -259,6 +323,7 @@ def test_a_plugin_comes_from_a_url_signed_by_a_trusted_publisher(app, seeded, co
     expect(dialog.get_by_role("button", name="Trust")).to_be_disabled()
     dialog.get_by_label("Public key").fill(acme.key)
     expect(dialog).to_contain_text(acme.fingerprint)
+    expect(dialog).to_contain_text("Any plugin signed with this key can then be installed from a URL or a release.")
     app.check("trust")
     app.confirm("Trust")
     trusted = app.page.get_by_role("table", name="Trusted publishers", exact=True)
@@ -283,7 +348,9 @@ def test_a_plugin_comes_from_a_url_signed_by_a_trusted_publisher(app, seeded, co
     app.heading("Plugins")
     app.settle()
     install(app, component, name="signed")
+    expect(dialog).to_contain_text("Unsigned: nothing shows who made this file.")
     dialog.get_by_label("Its signature").set_input_files(signed)
+    expect(dialog).not_to_contain_text("Unsigned")
     app.confirm("Install")
     app.heading("signed")
     expect(origin).to_contain_text("Publisheracme")
@@ -295,7 +362,11 @@ def test_a_plugin_comes_from_a_url_signed_by_a_trusted_publisher(app, seeded, co
     expect(dialog).to_contain_text("It signed example, signed, which stay installed.")
     app.check("publisher-removed")
     dialog.get_by_role("button", name="Done").click()
+    expect(app.page.get_by_role("heading", name="Plugins", exact=True)).to_be_focused()
     expect(app.row("example")).to_contain_text("acme, no longer trusted")
+    app.page.get_by_role("link", name="example").click()
+    app.button("Turn on").click()
+    expect(dialog).to_contain_text("It was signed by acme, who is no longer trusted.")
     assert app.installed_log("remove_publisher")[0] == "Ada Admin"
 
 
@@ -310,6 +381,17 @@ def test_a_publisher_is_shown_by_the_fingerprint_the_server_has(app, seeded):
     # It signed nothing here, so there is nothing more to say.
     app.confirm("Remove")
     expect(app.page.get_by_role("main")).to_contain_text("No publisher is trusted yet.")
+    # Its table went with it.
+    expect(app.page.get_by_role("heading", name="Plugins", exact=True)).to_be_focused()
+
+    trust(app, Publisher(), "northwind")
+    trust(app, Publisher(), "acme")
+    app.settle()
+    app.page.reload()
+    app.change("acme", "Remove")
+    app.confirm("Remove")
+    expect(app.button("Change northwind")).to_be_visible()
+    expect(app.page.get_by_role("region", name="Table")).to_be_focused()
 
 
 def test_a_plugin_from_a_release_is_updated(app, seeded, component, source, forge):
@@ -334,6 +416,7 @@ def test_a_plugin_from_a_release_is_updated(app, seeded, component, source, forg
 
     app.button("Update").click()
     expect(dialog).to_contain_text("Takes the newest release after version 1.0.0 of acme/watch.")
+    expect(dialog).to_contain_text("The release must be signed by acme, the publisher of this version, unless you choose another.")
     app.watch.expect_refusal(f"{app.server.url}/api/v1/plugins/example/update", 400)
     dialog.get_by_role("button", name="Update").click()
     expect(dialog.get_by_role("alert")).to_contain_text("1.0.0")

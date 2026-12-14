@@ -50,7 +50,7 @@ export function RegisterWebhook({ project, csrf, onClose, onSecret }: Context & 
       label="Register"
       ready={ready}
       change={() => operator(project).POST("/v1/webhooks", { headers: { "X-IoF-CSRF": csrf }, body })}
-      onDone={({ secret }) => onSecret(secret)}
+      onSecret={({ secret }) => onSecret(secret)}
     >
       {fields}
     </ChangeDialog>
@@ -67,6 +67,7 @@ export function EditWebhook({ webhook, project, csrf, onClose }: Context & { web
       className={WIDE}
       label="Save"
       ready={ready}
+      replaces={[webhook.url, webhook.events]}
       change={() =>
         operator(project).PUT("/v1/webhooks/{id}", { params: { path: { id: webhook.id } }, headers: { "X-IoF-CSRF": csrf }, body })
       }

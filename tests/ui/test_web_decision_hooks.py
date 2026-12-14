@@ -30,6 +30,12 @@ def test_a_decision_hook_is_registered_changed_and_removed(app, seeded):
     timeout.fill("60000")
     expect(register).to_be_disabled()
     rule.select_option("deny")
+    timeout.fill("2s")
+    expect(register).to_be_disabled()
+    expect(timeout).to_have_attribute("aria-invalid", "true")
+    expect(timeout).to_have_accessible_description("Type the milliseconds alone, as a whole number above 0.")
+    app.check("unreadable-time")
+    timeout.fill("60000")
     expect(dialog).to_contain_text("Nothing can be turned on while the service is down. A change waits up to 60,000 ms.")
     app.watch.expect_refusal(f"{app.server.url}/api/v1/decision-hooks", 400)
     register.click()
@@ -67,7 +73,36 @@ def test_a_decision_hook_is_registered_changed_and_removed(app, seeded):
     app.check("remove")
     app.confirm("Remove")
     expect(main).to_contain_text("No decision hooks yet.")
+    expect(app.page.get_by_role("heading", name="Decision hooks", exact=True)).to_be_focused()
     assert app.logged("delete_decision_hook")[0] == "Ada Admin"
+
+
+def test_the_form_says_that_the_hook_changed_meanwhile(app, seeded):
+    hook = {"url": URL, "timeout_ms": 2000, "on_no_answer": "deny"}
+    other = "https://tickets.example.net/iof"
+    for url in [URL, other]:
+        seeded.api("POST", "/v1/decision-hooks", {**hook, "url": url})
+    sign_in(app)
+    dialog = app.dialog()
+    app.change(URL, "Edit")
+    dialog.get_by_label("URL").fill("https://decide.example.net/new")
+    app.settle()
+    expect(dialog).not_to_contain_text("changed since")
+    seeded.api("PUT", "/v1/decision-hooks/1", {**hook, "timeout_ms": 500})
+    expect(dialog).to_contain_text("changed since you opened it", timeout=15_000)
+    expect(dialog.get_by_label("URL")).to_have_value("https://decide.example.net/new")
+    app.check("changed-meanwhile")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    # Opened again, it starts from the hook as it is now.
+    app.change(URL, "Edit")
+    expect(dialog.get_by_label("How long")).to_have_value("500")
+    dialog.get_by_role("button", name="Cancel").click()
+
+    app.change(URL, "Remove")
+    app.confirm("Remove")
+    expect(app.row(other)).to_be_visible()
+    expect(app.page.get_by_role("region", name="Table")).to_be_focused()
 
 
 def test_a_change_a_hook_refuses_says_why_in_its_confirmation(app, seeded):

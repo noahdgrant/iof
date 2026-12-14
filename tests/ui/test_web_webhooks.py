@@ -98,12 +98,40 @@ def test_a_webhook_shows_its_deliveries_and_is_changed_and_removed(app, seeded):
     app.check("remove")
     app.confirm("Remove")
     app.heading("Webhooks")
+    expect(app.page.get_by_role("heading", name="Webhooks", exact=True)).to_be_focused()
     expect(main).to_contain_text("No webhooks yet.")
     assert app.logged("delete_webhook") == ("Ada Admin", {"id": 1, "url": "https://hooks.example.net"})
 
     app.open("webhooks/1")
     app.heading("Webhook 1")
     expect(app.page.get_by_role("alert")).to_have_text("This project has no webhook 1.")
+
+
+def test_the_form_says_that_the_webhook_changed_meanwhile(app, seeded):
+    seeded.api("POST", "/v1/webhooks", {"url": URL, "events": ["plugin"]})
+    app.sign_in(path="webhooks/1", heading="127.0.0.1:1")
+    app.button("Edit").click()
+    app.dialog().get_by_label("flag.killed").check()
+    app.settle()
+    expect(app.dialog()).not_to_contain_text("changed since")
+    seeded.api("PUT", "/v1/webhooks/1", {"url": URL, "events": ["plugin", "flag.created"]})
+    expect(app.dialog()).to_contain_text("changed since you opened it", timeout=15_000)
+    # What was typed stays.
+    expect(app.dialog().get_by_label("flag.killed")).to_be_checked()
+
+
+def test_a_new_secret_is_shown_though_the_page_cannot_be_read_again(app, seeded):
+    sign_in(app)
+    app.button("Register").click()
+    dialog = app.dialog()
+    dialog.get_by_label("URL").fill(URL)
+    dialog.get_by_label("plugin").check()
+    app.settle()
+    # Held, so that the reading never ends.
+    app.page.route("**/api/v1/webhooks*", lambda route: None if route.request.method == "GET" else route.fallback())
+    dialog.get_by_role("button", name="Register").click()
+    expect(dialog.get_by_label("Value")).to_have_value(re.compile("whsec_"))
+    app.page.unroute_all(behavior="ignoreErrors")
 
 
 def test_a_webhook_is_the_projects_own(app, seeded):

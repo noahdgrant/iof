@@ -5,8 +5,8 @@ import { useState } from "react";
 import { operator } from "../api/client.ts";
 import type { components } from "../api/schema";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
-import { field, Labelled } from "../components/form.tsx";
-import { wholeIn } from "../lib/bytes.ts";
+import { Checked, field, Labelled } from "../components/form.tsx";
+import { wholeIn, wrongTime } from "../lib/bytes.ts";
 import { cn } from "../lib/cn.ts";
 import { count } from "../lib/count.ts";
 
@@ -21,9 +21,10 @@ const DOES: Record<Rule, string> = {
   allow: "While the service is down, changes are made without it.",
 };
 
-/** Registers a hook and hands on the secret it is answered, or changes `hook`. */
-export function SetDecisionHook(props: Context & { hook?: DecisionHook; onSecret: (secret: string) => void }) {
-  const { hook, project, csrf, onClose, onSecret } = props;
+/** Registers a hook and hands on the secret it is answered, or changes `hook`, which is as it
+ * was when the form opened. `last` is that hook as last read. */
+export function SetDecisionHook(props: Context & { hook?: DecisionHook; last?: DecisionHook; onSecret: (secret: string) => void }) {
+  const { hook, last, project, csrf, onClose, onSecret } = props;
   const [url, setUrl] = useState(hook?.url ?? "");
   const [timeout, setTimeout] = useState(hook ? String(hook.timeout_ms) : "");
   const [rule, setRule] = useState<Rule | "">(hook?.on_no_answer ?? "");
@@ -44,7 +45,8 @@ export function SetDecisionHook(props: Context & { hook?: DecisionHook; onSecret
         const { error, response } = await api.PUT("/v1/decision-hooks/{id}", { params: { path: { id: hook.id } }, headers, body });
         return { error, response };
       }}
-      onDone={(made) => (made?.secret === undefined ? onClose() : onSecret(made.secret))}
+      replaces={last && [last.url, last.timeout_ms, last.on_no_answer]}
+      onSecret={hook ? undefined : (made) => onSecret(made.secret!)}
     >
       {hook && <p className="mb-3 text-ink-muted">Its signing secret stays the same.</p>}
       <Labelled label="URL">
@@ -60,9 +62,11 @@ export function SetDecisionHook(props: Context & { hook?: DecisionHook; onSecret
           onChange={(event) => setUrl(event.target.value)}
         />
       </Labelled>
-      <Labelled label="How long a change waits for its answer, in ms">
-        <input required inputMode="numeric" autoComplete="off" className={field} value={timeout} onChange={(event) => setTimeout(event.target.value)} />
-      </Labelled>
+      <Checked label="How long a change waits for its answer, in ms" wrong={wrongTime(timeout)}>
+        {(given) => (
+          <input required inputMode="numeric" autoComplete="off" className={field} value={timeout} onChange={(event) => setTimeout(event.target.value)} {...given} />
+        )}
+      </Checked>
       <Labelled label="With no answer">
         <select required className={field} value={rule} onChange={(event) => setRule(event.target.value as Rule)}>
           <option value="" disabled>

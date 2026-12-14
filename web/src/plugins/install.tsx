@@ -3,7 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { operator } from "../api/client.ts";
-import { ChangeDialog, type Context } from "../components/dialog.tsx";
+import { ChangeDialog, NotSent, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { cn } from "../lib/cn.ts";
 import { base64 } from "./files.ts";
@@ -12,6 +12,15 @@ import { LimitBoxes, limitsOf, type LimitsDraft } from "./limits.tsx";
 const FROM = { file: "A file", source: "A URL or a release" };
 
 const picker = cn(field, "cursor-pointer file:mr-3 file:cursor-pointer file:border-0 file:bg-transparent file:font-medium file:text-primary");
+
+/** Reads a chosen file. The browser refuses one that was changed, moved or deleted since. */
+async function read(file: File, how: (file: File) => Promise<string>): Promise<string> {
+  try {
+    return await how(file);
+  } catch {
+    throw new NotSent(`The file ${file.name} can't be read. Choose it again.`);
+  }
+}
 
 /** Installs a plugin, then shows its page, where it is granted what it needs. */
 export function InstallPlugin({ project, csrf, onClose }: Context) {
@@ -37,7 +46,7 @@ export function InstallPlugin({ project, csrf, onClose }: Context) {
           headers: { "X-IoF-CSRF": csrf },
           body: {
             ...(from === "file"
-              ? { component: await base64(component!), signature: (await signature?.text()) ?? null }
+              ? { component: await read(component!, base64), signature: signature ? await read(signature, (file) => file.text()) : null }
               : { source: source.trim() }),
             ...(name.trim() && { name: name.trim() }),
             ...limits,
@@ -71,6 +80,7 @@ export function InstallPlugin({ project, csrf, onClose }: Context) {
           <Labelled label="Its signature, a .minisig file (optional)">
             <input type="file" accept=".minisig" className={picker} onChange={(event) => setSignature(event.target.files?.[0])} />
           </Labelled>
+          {component && !signature && <p className="-mt-1.5 mb-3 font-medium">Unsigned: nothing shows who made this file.</p>}
         </>
       ) : (
         <>

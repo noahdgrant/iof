@@ -1,6 +1,6 @@
 /** What each call of a plugin is held to, in place of what the plugin asks for. */
-import { field, Labelled } from "../components/form.tsx";
-import { bytes, bytesIn, wholeIn } from "../lib/bytes.ts";
+import { Checked, field } from "../components/form.tsx";
+import { bytes, bytesIn, wholeIn, wrongSize, wrongTime } from "../lib/bytes.ts";
 import { count } from "../lib/count.ts";
 import type { Plugin } from "./describe.ts";
 
@@ -22,25 +22,31 @@ export function LimitBoxes(props: { draft: LimitsDraft; declared?: Plugin["decla
   const { draft, declared, onChange } = props;
   return (
     <div className="grid grid-cols-2 gap-x-4">
-      <Labelled label="Memory of a call, such as 64 MiB">
-        <input
-          autoComplete="off"
-          placeholder={declared ? bytes(declared.memory_bytes) : "What it asks for"}
-          className={field}
-          value={draft.memory}
-          onChange={(event) => onChange({ ...draft, memory: event.target.value })}
-        />
-      </Labelled>
-      <Labelled label="Time of a call, in ms">
-        <input
-          inputMode="numeric"
-          autoComplete="off"
-          placeholder={declared ? count(declared.call_timeout_ms) : "What it asks for"}
-          className={field}
-          value={draft.time}
-          onChange={(event) => onChange({ ...draft, time: event.target.value })}
-        />
-      </Labelled>
+      <Checked label="Memory of a call, such as 64 MiB" wrong={wrongSize(draft.memory)}>
+        {(given) => (
+          <input
+            autoComplete="off"
+            placeholder={declared ? bytes(declared.memory_bytes) : "What it asks for"}
+            className={field}
+            value={draft.memory}
+            onChange={(event) => onChange({ ...draft, memory: event.target.value })}
+            {...given}
+          />
+        )}
+      </Checked>
+      <Checked label="Time of a call, in ms" wrong={wrongTime(draft.time)}>
+        {(given) => (
+          <input
+            inputMode="numeric"
+            autoComplete="off"
+            placeholder={declared ? count(declared.call_timeout_ms) : "What it asks for"}
+            className={field}
+            value={draft.time}
+            onChange={(event) => onChange({ ...draft, time: event.target.value })}
+            {...given}
+          />
+        )}
+      </Checked>
     </div>
   );
 }

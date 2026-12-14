@@ -57,6 +57,7 @@ function AddPublisher({ csrf, onClose }: Context) {
           <>
             <p>Check that the publisher gives this fingerprint:</p>
             <p className="mt-1 rounded-md bg-surface-muted px-2.5 py-1.5 font-mono text-xs break-all">{print}</p>
+            <p className="mt-2">Any plugin signed with this key can then be installed from a URL or a release.</p>
           </>
         )}
       </div>

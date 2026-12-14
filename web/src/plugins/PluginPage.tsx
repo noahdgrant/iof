@@ -13,7 +13,7 @@ import { bytes } from "../lib/bytes.ts";
 import { count } from "../lib/count.ts";
 import { useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
-import { bars, released, signedBy, state, type Grant, type Plugin } from "./describe.ts";
+import { acts, bars, released, signedBy, state, type Grant, type Plugin } from "./describe.ts";
 import { LimitPlugin, RemovePlugin, SetPlugin, TurnOff, TurnOn, UpdatePlugin } from "./dialogs.tsx";
 import { GrantPlugin } from "./grant.tsx";
 import { usePlugin } from "./reads.ts";
@@ -59,13 +59,13 @@ function Status({ lines }: { lines: Plugin["status"] }) {
 }
 
 function GrantFacts({ grant }: { grant: Grant }) {
-  const limits = [grant.groups && `only the groups ${grant.groups.join(", ")}`, grant.own_flags && "only the flags it owns"].filter(Boolean);
+  const as = acts(grant);
   return (
     <Facts>
       <Fact name="Projects">{grant.projects.join(", ") || <None />}</Fact>
       <Fact name="Role">
-        {grant.role ?? <None />}
-        {limits.length > 0 && <span className="text-ink-muted">, {limits.join(", ")}</span>}
+        {as?.role ?? <None />}
+        {as?.limits && <span className="text-ink-muted">, {as.limits}</span>}
       </Fact>
       <Fact name="Storage">{grant.storage_bytes === null ? <None /> : bytes(grant.storage_bytes)}</Fact>
       <Fact name="Clock and timers">{grant.clock ? "Yes" : <None />}</Fact>
