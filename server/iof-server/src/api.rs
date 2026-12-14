@@ -53,6 +53,7 @@ use iof_protocol::flag_set::flag_id;
 
 mod export;
 mod fields;
+mod fleet;
 mod freeze;
 mod hooks;
 use hooks::{Needs, Proposed, Reach};

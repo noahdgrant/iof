@@ -36,11 +36,27 @@ pub(super) struct State {
     pub taken: BTreeSet<String>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Group {
     pub devices: BTreeSet<String>,
     pub conditions: Vec<Condition>,
     pub any: bool,
+}
+
+impl Group {
+    /// Whether the group holds `device`, whose fields have the values `value` gives, as the
+    /// view `group_members` has it: one lists devices or has conditions, and one with
+    /// neither holds none.
+    pub(super) fn holds<'v>(&self, device: &str, value: impl Fn(&str) -> Option<&'v str>) -> bool {
+        let mut met = self.conditions.iter().map(|condition| {
+            value(&condition.field).is_some_and(|value| condition.test.met_by(value))
+        });
+        match (self.conditions.is_empty(), self.any) {
+            (true, _) => self.devices.contains(device),
+            (false, true) => met.any(|met| met),
+            (false, false) => met.all(|met| met),
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -49,6 +65,8 @@ pub(super) struct Flag {
     pub state: String,
     pub disabled: bool,
     pub frozen: bool,
+    /// Whether a device has ever declared it, which the file leaves out.
+    pub declared: bool,
     pub limits: Limits,
     /// Settings by scope and its ID, which is empty for all devices.
     pub settings: BTreeMap<(String, String), String>,
@@ -131,16 +149,18 @@ impl State {
         connection: &mut AnyConnection,
         project: &str,
     ) -> Result<(), Error> {
-        let flags: Vec<(String, String, String)> =
-            sqlx::query_as("SELECT name, description, state FROM flags WHERE project = $1")
-                .bind(project)
-                .fetch_all(&mut *connection)
-                .await?;
+        let flags: Vec<(String, String, String, Bit)> = sqlx::query_as(
+            "SELECT name, description, state, declared FROM flags WHERE project = $1",
+        )
+        .bind(project)
+        .fetch_all(&mut *connection)
+        .await?;
         let mut values = fields::values(connection, project, fields::FLAG_VALUES).await?;
-        for (name, description, state) in flags {
+        for (name, description, state, Bit(declared)) in flags {
             let flag = Flag {
                 description,
                 state,
+                declared,
                 fields: values.remove(&name).unwrap_or_default(),
                 ..Flag::default()
             };

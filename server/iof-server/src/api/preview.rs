@@ -12,7 +12,7 @@ use sqlx::{Any, Transaction};
 
 use super::freeze::{may_freeze, may_unfreeze};
 use super::lifecycle::{self, Lifecycle};
-use super::moves::{self, Effect, Fleet};
+use super::moves::{self, Effect, Moves, Regrouped};
 use super::{
     Answer, Api, Body, Error, Limits, NewRetry, SettingValue, may_disable, may_enable, may_limit,
     may_retry, may_set, reached_devices,
@@ -253,10 +253,11 @@ async fn reached(
                     ..before.clone()
                 }),
             };
-            let flags = [&before].into_iter().chain(&after).collect();
-            let fleet = Fleet::read(transaction, project, &[(flag, flags)]).await?;
-            let keeps = matches!(to, Becomes::Frozen(_)).then(|| fleet.keeps(flag));
-            let effect = fleet.moved(flag, Some(&before), after.as_ref());
+            let flags = [(flag, Some(&before), after.as_ref())];
+            let mut moves = Moves::of(project, &flags, Regrouped::default());
+            while moves.slice(transaction).await? {}
+            let (_, effect, keeps) = moves.found().next().expect("one flag is counted");
+            let keeps = matches!(to, Becomes::Frozen(_)).then_some(keeps);
             (Some(effect), keeps)
         }
         _ => (None, None),

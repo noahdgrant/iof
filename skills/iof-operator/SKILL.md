@@ -138,7 +138,7 @@ iof import fleet.json --dry-run
 iof import fleet.json
 ```
 
-A file in the [import format](../../docs/import.md) creates what it names, changes what exists to match, and removes nothing. Run the dry run first and tell the person how much it changes, anything it turns on, and every entry of `warnings`; import only when they agree. Over MCP, give `importProject` the preview's `digest` as the expected one, so it does what they saw or nothing. A file with an error is refused whole, naming the line. A group's `devices` in a file replace the ones it has.
+A file in the [import format](../../docs/import.md) creates what it names, changes what exists to match, and removes nothing. Run the dry run first and tell the person how much it changes, how many devices each flag in `counts` turns on and off for, and every entry of `warnings`; import only when they agree. `counts` is null when the devices could not be counted, and stderr says why: tell them that, and never that none is reached. Over MCP, `countImport` gives the counts of what `previewImport` showed; give `importProject` the preview's `digest` as the expected one, so it does what they saw or nothing. A file with an error is refused whole, naming the line. A group's `devices` in a file replace the ones it has.
 
 ## Why a device refused a set or reverted a flag
 

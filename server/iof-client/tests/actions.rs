@@ -15,7 +15,7 @@ use iof_client::{
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
     FlagQuery, FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, ImportChange,
-    ImportCounts, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits,
+    ImportCounts, ImportReach, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits,
     ListedLimits, Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant,
     PluginHook, Preview, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles,
     Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
@@ -674,6 +674,14 @@ async fn import_and_export_a_project() {
     };
 
     assert_eq!(preview, expected);
+    // A flag that nothing sets reaches no device.
+    let digest = Some(preview.digest.as_str());
+    assert_eq!(
+        server.client.count_import(file, digest).await,
+        Ok(ImportReach { flags: Vec::new() })
+    );
+    let changed = server.client.count_import(file, Some("another")).await;
+    assert!(matches!(changed, Err(Error::Conflict(_))), "{changed:?}");
     assert_eq!(server.client.flags().await.unwrap().flags, []);
     assert_eq!(server.client.import(file).await, Ok(expected));
     assert_eq!(server.last().await.0, "import");

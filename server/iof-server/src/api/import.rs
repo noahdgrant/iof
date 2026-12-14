@@ -27,7 +27,7 @@ use super::freeze::takes_freeze;
 use super::hooks::{self, Needs, Proposed, Reach};
 use super::import_file::{FieldValue, File, Flag, Group, Holds, Lined, undefined};
 use super::lifecycle::{self, Lifecycle, Moved, Takes};
-use super::moves::{Effect, Fleet};
+use super::moves;
 use super::{
     Answer, Api, Arrived, Error, Limits, allowed, write_disabled, write_flag, write_group,
     write_group_devices, write_limits, write_settings,
@@ -40,6 +40,8 @@ use crate::roles::{self, Permission};
 use crate::{decision_hooks, freezes, webhooks};
 use iof_protocol::flag_set::flag_id;
 
+mod counts;
+
 /// The action of an import in the change log, whose detail holds the changes it made and
 /// the names of the `flags` it changed.
 pub(super) const LOGGED: &str = "import";
@@ -51,6 +53,10 @@ pub(super) fn routes() -> Router<Api> {
     Router::new()
         .route("/v1/import", post(import).layer(unbounded()))
         .route("/v1/import/preview", post(preview).layer(unbounded()))
+        .route(
+            "/v1/import/preview/counts",
+            post(counts::count).layer(unbounded()),
+        )
 }
 
 type Given = Result<Bytes, BytesRejection>;
@@ -58,8 +64,6 @@ type Given = Result<Bytes, BytesRejection>;
 /// What of the project a file is compared with.
 struct View {
     state: State,
-    /// What closing or reopening does, of each flag the file closes or reopens.
-    moved: HashMap<String, Effect>,
     /// The groups of each device the file has a setting for.
     groups: HashMap<String, Vec<String>>,
 }
@@ -71,7 +75,6 @@ impl View {
         file: &File,
     ) -> Result<Self, Error> {
         let state = State::read(connection, project).await?;
-        let moved = Self::moved(connection, project, file, &state).await?;
         let settings = file.flags.iter().flat_map(|flag| &flag.settings);
         let set: BTreeSet<&str> = settings
             .filter(|setting| setting.value.scope == "device")
@@ -91,87 +94,38 @@ impl View {
                 groups.entry(device).or_default().push(group);
             }
         }
-        Ok(Self {
-            state,
-            moved,
-            groups,
-        })
+        Ok(Self { state, groups })
     }
-
-    /// Counts what closing and reopening does, with the flag's settings, limits and whether
-    /// it is disabled as the file leaves them, and its groups' devices as they are now.
-    async fn moved(
-        connection: &mut AnyConnection,
-        project: &str,
-        file: &File,
-        state: &State,
-    ) -> Result<HashMap<String, Effect>, Error> {
-        let moves: Vec<(&str, Option<&export::Flag>, export::Flag)> = file
-            .flags
-            .iter()
-            .filter_map(|flag| {
-                let name = flag.name.value.as_str();
-                let stored = state.flags.get(name);
-                let from = stored.map_or(Lifecycle::Active.as_str(), |flag| &flag.state);
-                let to = flag.state.as_ref()?.value;
-                (to.as_str() != from).then(|| (name, stored, left(flag, stored, to)))
-            })
-            .collect();
-        if moves.is_empty() {
-            return Ok(HashMap::new());
-        }
-        let flags: Vec<(&str, Vec<&export::Flag>)> = moves
-            .iter()
-            .map(|(name, before, after)| (*name, before.iter().copied().chain([after]).collect()))
-            .collect();
-        let fleet = Fleet::read(connection, project, &flags).await?;
-        Ok(moves
-            .iter()
-            .map(|(name, before, after)| {
-                let effect = fleet.moved(name, *before, Some(after));
-                ((*name).to_owned(), effect)
-            })
-            .collect())
-    }
-}
-
-/// The flag as `file` leaves it, in the state `to`, as far as that decides what devices run.
-fn left(file: &Flag, stored: Option<&export::Flag>, to: Lifecycle) -> export::Flag {
-    let mut flag = stored.cloned().unwrap_or_default();
-    flag.state = to.as_str().to_owned();
-    flag.disabled |= file.disabled.is_some();
-    flag.frozen = to == Lifecycle::Active && (flag.frozen || file.frozen.is_some());
-    if let Some(limits) = &file.limits {
-        flag.limits = limits.value.clone();
-    }
-    for setting in &file.settings {
-        let setting = &setting.value;
-        let target = (setting.scope.to_owned(), setting.scope_id.clone());
-        flag.settings.insert(target, setting.value.clone());
-    }
-    flag
 }
 
 /// What `file` would change now. The project is read beside check-ins, so nobody waits
-/// while a large file is compared, and it can change as soon as this is answered.
+/// while a large file is compared, and it can change as soon as this is answered. One that
+/// is compared `to_make` the changes has what the change log and the decision hooks are told
+/// of devices, which takes reading the fleet.
 async fn compared(
     api: &Api,
     caller: &Caller,
     file: &Arc<File>,
     refusals: Vec<Refusal>,
+    to_make: bool,
 ) -> Result<Plan, Error> {
     let (caller, file) = (caller.clone(), file.clone());
     api.plugins
         .snapshots()
         .read(async move |transaction| {
             let view = View::read(transaction, &caller.project, &file).await?;
-            Plan::of(&view, &caller, &file, refusals)
+            let mut plan = Plan::of(&view, &caller, &file, refusals)?;
+            if to_make {
+                plan.count_declaring(transaction, &caller.project).await?;
+            }
+            Ok(plan)
         })
         .await
 }
 
 /// Says what the file would change, and changes nothing. It refuses what the import would,
-/// but for a decision hook's denial, since none is asked.
+/// but for a decision hook's denial, since none is asked. It counts no devices, so that the
+/// changes are there at once on any fleet: [`counts::count`] does.
 async fn preview(
     Routed(api): Routed<Api>,
     Extension(caller): Extension<Caller>,
@@ -180,11 +134,11 @@ async fn preview(
     may_import(&caller)?;
     let (file, refusals) = read(given)?;
     may_tell(&caller, &file, &refusals)?;
-    let plan = compared(&api, &caller, &Arc::new(file), refusals).await?;
+    let plan = compared(&api, &caller, &Arc::new(file), refusals, false).await?;
     Ok(Json(plan.shown()).into_response())
 }
 
-/// What an import is held to.
+/// What an import, or a count of what one does, is held to.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Held {
@@ -211,7 +165,7 @@ async fn import(
     let (file, refusals) = read(given)?;
     may_tell(&caller, &file, &refusals)?;
     let file = Arc::new(file);
-    let before = compared(&api, &caller, &file, refusals).await?;
+    let before = compared(&api, &caller, &file, refusals, true).await?;
     if held
         .expected
         .is_some_and(|expected| expected != before.digest)
@@ -248,7 +202,7 @@ async fn import(
     may_import(&caller)?;
     may_tell(&caller, &file, &[])?;
     let view = View::read(&mut transaction, &caller.project, &file).await?;
-    let plan = Plan::of(&view, &caller, &file, Vec::new())?;
+    let mut plan = Plan::of(&view, &caller, &file, Vec::new())?;
     // The hooks were asked, and the person who imports confirmed, what `before` does.
     if plan.digest != before.digest {
         return Err(Error::Conflict(
@@ -257,6 +211,8 @@ async fn import(
                 .to_owned(),
         ));
     }
+    plan.count_declaring(&mut transaction, &caller.project)
+        .await?;
     plan.make(&mut transaction, &api, &caller).await?;
     api.log(&mut transaction, &caller, LOGGED, plan.logged())
         .await?;
@@ -368,6 +324,8 @@ struct Change {
     stays_off: bool,
     /// What a setting or limits do to the devices they are for, given what those have now.
     does: Option<decision_hooks::Change>,
+    /// For a flag closed or reopened, whether a device has ever declared it.
+    declared: bool,
 }
 
 /// What the person who imports should know of a change, which refuses nothing.
@@ -375,8 +333,6 @@ struct Warning {
     line: usize,
     flag: String,
     message: String,
-    /// What closing or reopening the flag does.
-    effect: Option<Effect>,
 }
 
 #[derive(Default)]
@@ -404,7 +360,6 @@ impl Plan {
         let mut planner = Planner {
             file,
             state: &view.state,
-            moved: &view.moved,
             contradicted: BTreeSet::new(),
             refusals,
             plan: Self {
@@ -448,16 +403,39 @@ impl Plan {
         }
     }
 
+    /// Writes how many devices declare each flag that is closed or reopened in its change,
+    /// as the route that moves one flag does.
+    async fn count_declaring(
+        &mut self,
+        connection: &mut AnyConnection,
+        project: &str,
+    ) -> Result<(), Error> {
+        let moved = |change: &&mut Change| matches!(change.write, Write::State(_));
+        let mut moved = self.changes.iter_mut().filter(moved).peekable();
+        if moved.peek().is_none() {
+            return Ok(());
+        }
+        let devices = lifecycle::declarations(connection, project).await?;
+        for change in moved {
+            let versions = lifecycle::versions_declaring(&devices, &change.subject);
+            change.detail["devices"] = json!(versions.values().sum::<u64>());
+        }
+        Ok(())
+    }
+
     /// Hashes all that a person is told of the plan but the lines and what moves with each
     /// check-in, and what the devices a setting is for have now. With that gone, a setting
-    /// that turned nothing on could come to turn a flag on.
+    /// that turned nothing on could come to turn a flag on. So it is with a flag that is
+    /// closed, which a device can come to declare, but only for a caller that may know it.
     fn digested(&self) -> String {
         let changes = self.changes.iter().map(|change| {
             let mut told = change.shown();
-            // How many devices declare a flag that is closed moves as they check in. What
-            // that does is in the warning.
+            // How many devices declare a flag that is closed moves as they check in.
             if let (Write::State(_), Some(told)) = (&change.write, told.as_object_mut()) {
                 told.remove("devices");
+                if self.sees_devices {
+                    told.insert("declared".to_owned(), json!(change.declared));
+                }
             }
             if let Some(decision_hooks::Change::Set {
                 current, beneath, ..
@@ -467,20 +445,10 @@ impl Plan {
             }
             told.to_string()
         });
-        let warnings = self.warnings.iter().map(|warning| {
-            // The counts of a move change with each check-in, and so does the message, which
-            // holds them. Whether it turns the flag on or off for any device is told.
-            let does = match &warning.effect {
-                None => json!(warning.message),
-                Some(effect) => json!([
-                    effect.turns_on > 0,
-                    effect.turns_off > 0,
-                    effect.reverted > 0,
-                    effect.declaring > 0,
-                ]),
-            };
-            json!({"flag": warning.flag, "does": does}).to_string()
-        });
+        let warnings = self
+            .warnings
+            .iter()
+            .map(|warning| json!({"flag": warning.flag, "message": warning.message}).to_string());
         let mut told: Vec<String> = changes.chain(warnings).collect();
         told.sort_unstable();
         told.push(json!(self.summary).to_string());
@@ -627,15 +595,11 @@ impl Plan {
             .warnings
             .iter()
             .map(|warning| {
-                let mut shown = json!({
+                json!({
                     "line": warning.line,
                     "flag": warning.flag,
                     "message": warning.message,
-                });
-                if let Some(effect) = &warning.effect {
-                    shown["effect"] = json!(effect);
-                }
-                shown
+                })
             })
             .collect();
         json!({
@@ -786,7 +750,6 @@ impl Change {
 struct Planner<'a> {
     file: &'a File,
     state: &'a State,
-    moved: &'a HashMap<String, Effect>,
     /// The fields the file defines otherwise than the project does, which is refused.
     contradicted: BTreeSet<(Target, String)>,
     refusals: Vec<Refusal>,
@@ -816,6 +779,7 @@ impl Planner<'_> {
             write,
             stays_off: false,
             does: None,
+            declared: false,
         });
     }
 
@@ -1083,7 +1047,6 @@ impl Planner<'_> {
                     "the flag \"{name}\" is frozen and stays frozen: an import unfreezes no \
                      flag, and what it sets takes effect once the flag is unfrozen"
                 ),
-                effect: None,
             });
         }
         if let Some(line) = flag.disabled
@@ -1104,7 +1067,6 @@ impl Planner<'_> {
                 message: format!(
                     "the flag \"{name}\" is disabled and stays disabled: an import enables no flag"
                 ),
-                effect: None,
             });
         }
         if let Some(Lined { line, value }) = asked.filter(|_| reopens.is_none()) {
@@ -1126,28 +1088,19 @@ impl Planner<'_> {
             Ok(_) => {}
             Err(message) => return self.refuse(line, message),
         }
-        let effect = self.moved.get(name).cloned().unwrap_or_default();
-        let devices = effect.declaring;
-        let mut detail =
-            json!({"flag": name, "state": to.as_str(), "from": from, "devices": devices});
+        let mut detail = json!({"flag": name, "state": to.as_str(), "from": from});
         if stored.frozen {
             detail["unfrozen"] = json!(true);
         }
-        // One closed as kept runs on firmware without the flag too, so it is always told.
-        if !self.plan.sees_devices {
-            // With none in the file where no device declares the flag, that would be told.
+        // One closed as kept runs on firmware without the flag too, so it is always told. Who
+        // may not read devices is, or with no warning where no device ever declared the flag,
+        // that would be told.
+        let counts = self.plan.sees_devices;
+        if stored.declared || to == Lifecycle::Kept || !counts {
             self.plan.warnings.push(Warning {
                 line,
                 flag: name.to_owned(),
-                message: Effect::untold(name, to),
-                effect: None,
-            });
-        } else if devices > 0 || to == Lifecycle::Kept {
-            self.plan.warnings.push(Warning {
-                line,
-                flag: name.to_owned(),
-                message: effect.told(name, to),
-                effect: Some(effect),
+                message: moves::warned(name, to, counts),
             });
         }
         self.change(
@@ -1157,6 +1110,9 @@ impl Planner<'_> {
             ("set_state", detail, None),
             Write::State(to),
         );
+        if let Some(change) = self.plan.changes.last_mut() {
+            change.declared = stored.declared;
+        }
     }
 
     fn device_values(&mut self) {

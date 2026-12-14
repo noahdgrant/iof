@@ -974,9 +974,20 @@ pub struct ImportWarning {
     pub line: u64,
     pub flag: String,
     pub message: String,
-    /// What closing or reopening the flag does to devices.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effect: Option<FlagEffect>,
+}
+
+/// What an import would do to devices, with all its changes made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportReach {
+    /// Each flag it can turn on or off for a device, whether or not the file names it.
+    pub flags: Vec<FlagReach>,
+}
+
+/// What an import would do to one flag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlagReach {
+    pub flag: String,
+    pub effect: FlagEffect,
 }
 
 /// How many devices keep a flag that was frozen.
@@ -1459,10 +1470,13 @@ fn project_header(name: &str) -> Result<HeaderValue, Error> {
 }
 
 /// Whether the route `method` `path`, the segments after `/v1`, changes nothing: a GET,
-/// or the preview of a change to a flag or of an import, which is a POST for the body it
-/// takes.
+/// or the preview of a change to a flag or of an import or the count of its devices, which
+/// is a POST for the body it takes.
 fn only_reads(method: &Method, path: &[&str]) -> bool {
-    let previews = matches!(path, ["flags", _, "preview"] | ["import", "preview"]);
+    let previews = matches!(
+        path,
+        ["flags", _, "preview"] | ["import", "preview"] | ["import", "preview", "counts"]
+    );
     *method == Method::GET || *method == Method::POST && previews
 }
 
@@ -2246,16 +2260,36 @@ impl Client {
     /// (`docs/import.md`), or changes nothing and says which line is refused and why. The
     /// text is sent as it is, so that line is the file's.
     pub async fn import(&self, file: &str) -> Result<Imported, Error> {
-        self.send_file(&["import"], file).await
+        self.send_file(&["import"], file, None).await
     }
 
     /// Says what [`Client::import`] of `file` would change, without making it.
     pub async fn preview_import(&self, file: &str) -> Result<Imported, Error> {
-        self.send_file(&["import", "preview"], file).await
+        self.send_file(&["import", "preview"], file, None).await
     }
 
-    async fn send_file(&self, path: &[&str], file: &str) -> Result<Imported, Error> {
-        let (method, url) = (Method::POST, self.url(path)?);
+    /// Counts the devices [`Client::import`] of `file` would turn each flag on and off for,
+    /// which reads the whole fleet. Refused with [`Error::Conflict`] when the import would no
+    /// longer do what the preview with the digest `expected` showed.
+    pub async fn count_import(
+        &self,
+        file: &str,
+        expected: Option<&str>,
+    ) -> Result<ImportReach, Error> {
+        let path = ["import", "preview", "counts"];
+        self.send_file(&path, file, expected).await
+    }
+
+    async fn send_file<T: DeserializeOwned>(
+        &self,
+        path: &[&str],
+        file: &str,
+        expected: Option<&str>,
+    ) -> Result<T, Error> {
+        let (method, mut url) = (Method::POST, self.url(path)?);
+        if let Some(expected) = expected {
+            url.query_pairs_mut().append_pair("expected", expected);
+        }
         let reads = only_reads(&method, path);
         let (status, text) = self.exchange(reads, method, url, None, Some(file)).await?;
         decode(status, self.json(status, &text)?)

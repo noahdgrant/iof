@@ -312,9 +312,9 @@ async fn the_sample_in_the_guide_is_imported() {
     assert_eq!(warnings.len(), 1);
     assert_eq!(
         warnings[0]["message"],
-        "closing the flag \"fast-join\" as kept turns it on or off for no device; firmware \
-         without the flag runs the behaviour with no automatic revert, on devices that reverted \
-         it too"
+        "closing the flag \"fast-join\" as kept can turn it on for devices that declare it; \
+         firmware without the flag runs the behaviour with no automatic revert, on devices that \
+         reverted it too"
     );
     assert_eq!(
         install.state().await,
@@ -503,7 +503,15 @@ async fn the_guide_shows_the_servers_answers() {
     let misspelt = sample().replace("\"oslo\": \"50%\"", "\"olso\": \"50%\"");
     let (_, refusal) = install.post(&install.root, "/v1/import", &misspelt).await;
     install.import(&sample().replace("25%", "10%")).await;
-    let preview = install.preview(&sample()).await;
+    // Of the devices the guide counts, 25% of them takes in one that 10% did not.
+    for device in ["sensor-16", "sensor-20"] {
+        install.check_in(device, "1.4.0", &["dark-mode"]).await;
+    }
+    // `iof` prints the two answers as one.
+    let mut preview = install.preview(&sample()).await;
+    let path = "/v1/import/preview/counts";
+    let (_, mut counts) = install.post(&install.root, path, &sample()).await;
+    preview["counts"] = counts["flags"].take();
 
     let blocks = guide();
     let shown: Vec<Value> = blocks
@@ -831,9 +839,25 @@ async fn a_file_closes_a_flag_either_way_and_reopens_it_with_what_that_does_to_d
             (&warnings[0]["line"], &warnings[0]["flag"]),
             (&json!(3), &json!(flag))
         );
+        let said = warnings[0]["message"].as_str().unwrap();
+        let way = match to {
+            "kept" => "on",
+            "dropped" => "off",
+            _ => "on or off",
+        };
+        let can = format!("can turn it {way} for devices that declare it");
+        assert!(said.contains(&can), "{said}");
+        assert!(!said.contains("devices.read"), "{said}");
+        assert_eq!(said.contains("no automatic revert"), to == "kept", "{said}");
+
+        // How many that is comes apart, so that the changes wait for no count.
+        assert_eq!(preview["changes"][0].get("devices"), None);
+        let path = "/v1/import/preview/counts";
+        let (status, counts) = install.post(&install.root, path, &text).await;
+        assert_eq!(status, StatusCode::OK, "{counts}");
         assert_eq!(
-            warnings[0]["effect"],
-            json!({
+            counts,
+            json!({"flags": [{"flag": flag, "effect": {
                 "turns_on": on, "turns_off": off, "reverted": 0, "on_trial": 0,
                 "not_yet_reported": if from == "dropped" { 0 } else if from == "kept" { 3 } else { 1 },
                 "declaring": 3,
@@ -841,18 +865,13 @@ async fn a_file_closes_a_flag_either_way_and_reopens_it_with_what_that_does_to_d
                     {"firmware_version": "1.0.0", "devices": 1},
                     {"firmware_version": "1.1.0", "devices": 2},
                 ],
-            })
+            }}]})
         );
-        let said = warnings[0]["message"].as_str().unwrap();
-        let (count, way) = if on > 0 { (on, "on") } else { (off, "off") };
-        let plural = if count == 1 { "device" } else { "devices" };
-        assert!(
-            said.contains(&format!("turns it {way} for {count} {plural};")),
-            "{said}"
-        );
-        assert_eq!(said.contains("no automatic revert"), to == "kept", "{said}");
+        assert_eq!(state().await, from);
 
-        assert_eq!(install.import(&text).await, preview);
+        let mut made = preview.clone();
+        made["changes"][0]["devices"] = json!(3);
+        assert_eq!(install.import(&text).await, made);
         assert_eq!(state().await, to);
         assert_eq!(
             install.log("").await.last().unwrap().1["changes"],
@@ -984,9 +1003,12 @@ async fn a_file_reopens_a_flag_before_it_sets_it_and_closes_it_after() {
         "devices": {"d1": "off"}}, "disabled": true},
         {"name": "radio", "settings": {"all_devices": "on"}, "state": "dropped"}]"#,
     ]);
-    let answer = install.import(&text).await;
+    let path = "/v1/import/preview/counts";
+    let (_, counts) = install.post(&install.root, path, &text).await;
     // As the file leaves the flag, reopening it turns it on for no device.
-    assert_eq!(answer["warnings"][0]["effect"]["turns_on"], 0, "{answer}");
+    assert_eq!(counts["flags"][1]["flag"], "was-dropped");
+    assert_eq!(counts["flags"][1]["effect"]["turns_on"], 0, "{counts}");
+    install.import(&text).await;
     let state = install.state().await;
     assert_eq!(
         state["flags"][1],
@@ -1735,7 +1757,11 @@ async fn the_sample_an_export_and_each_answer_fit_the_schema() {
         r#""flags": [{"name": "old-radio", "state": "dropped", "fields": {"ticket": "x"}}]"#,
     ]);
     install.check_in("d1", "1.0.0", &["old-radio"]).await;
+    let path = "/v1/import/preview/counts";
+    let (_, counts) = install.post(&install.root, path, &change).await;
+    assert_eq!(counts["flags"][1]["effect"]["declaring"], 1, "{counts}");
     let answers = [
+        ("ImportReach", counts),
         ("Imported", install.preview(&change).await),
         (
             "Imported",

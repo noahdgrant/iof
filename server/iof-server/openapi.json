@@ -1787,7 +1787,7 @@
         "operationId": "previewImport",
         "x-iof-read-only": true,
         "summary": "Say what an import of a file would change, without making it",
-        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs what the import needs, and refuses what it would refuse, but for a decision hook's denial.",
+        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs what the import needs, and refuses what it would refuse, but for a decision hook's denial. It is answered without counting devices: countImport does that.",
         "parameters": [
           {
             "$ref": "#/components/parameters/Project"
@@ -1846,6 +1846,110 @@
           },
           "404": {
             "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is larger than the server's max_body_bytes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/import/preview/counts": {
+      "post": {
+        "operationId": "countImport",
+        "x-iof-read-only": true,
+        "summary": "Count the devices an import of a file would turn each flag on and off for",
+        "description": "Counts with every change of the file applied, and changes nothing. Needs what the import needs, and devices.read. It reads the whole fleet, which takes a while on a large one and keeps no check-in waiting. When the project changes meanwhile it starts over.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          },
+          {
+            "name": "expected",
+            "in": "query",
+            "required": false,
+            "description": "The digest that previewImport answered. The count is refused with 409 when the import would do anything else than that preview showed. Left out, it counts what the file would do to the project as it is now.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportFile"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReach"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The file is wrong. The error is its first, by line",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller may not import or may not read devices, or may not make a change the file asks for",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The import would not do what the preview with the expected digest showed",
             "content": {
               "application/json": {
                 "schema": {
@@ -6925,7 +7029,7 @@
       },
       "FlagEffect": {
         "type": "object",
-        "description": "What closing, reopening, deleting, freezing or unfreezing a flag does, by what each device last reported. Absent without devices.read",
+        "description": "What closing, reopening, deleting, freezing or unfreezing a flag does, or all that an import does to it, by what each device last reported. Absent without devices.read",
         "required": [
           "turns_on",
           "turns_off",
@@ -7282,7 +7386,7 @@
           },
           "devices": {
             "type": "integer",
-            "description": "How many devices declare the flag that is closed or reopened"
+            "description": "How many devices declare the flag that is closed or reopened, in what importProject answers. countImport counts them before"
           },
           "unfrozen": {
             "type": "boolean",
@@ -7362,9 +7466,6 @@
           },
           "message": {
             "type": "string"
-          },
-          "effect": {
-            "$ref": "#/components/schemas/FlagEffect"
           }
         },
         "additionalProperties": false
@@ -7419,6 +7520,35 @@
             "description": "Names all this tells and what the changes do to devices, whatever the file's lines and order. importProject takes it as expected"
           }
         }
+      },
+      "ImportReach": {
+        "type": "object",
+        "required": [
+          "flags"
+        ],
+        "properties": {
+          "flags": {
+            "type": "array",
+            "description": "By name, each flag the import can turn on or off for a device: one whose state, limits or settings it changes, or that it disables or freezes, and one set for a group whose devices it can change, whether or not the file names the flag. A flag left out stays as it is on every device",
+            "items": {
+              "type": "object",
+              "required": [
+                "flag",
+                "effect"
+              ],
+              "properties": {
+                "flag": {
+                  "type": "string"
+                },
+                "effect": {
+                  "$ref": "#/components/schemas/FlagEffect"
+                }
+              },
+              "additionalProperties": false
+            }
+          }
+        },
+        "additionalProperties": false
       },
       "ImportError": {
         "type": "object",

@@ -21,12 +21,13 @@ impl Snapshots {
             .after_connect(move |connection, _| {
                 Box::pin(async move {
                     // A SQLite transaction reads one moment as it is. One of PostgreSQL
-                    // does from this level up.
+                    // does from this level up. Its estimates of a group's conditions are so
+                    // high that it compiles the queries, which takes longer than they do.
                     let reads_only = if sqlite {
                         "PRAGMA query_only = ON"
                     } else {
                         "SET SESSION CHARACTERISTICS AS TRANSACTION \
-                         ISOLATION LEVEL REPEATABLE READ, READ ONLY"
+                         ISOLATION LEVEL REPEATABLE READ, READ ONLY; SET jit = off"
                     };
                     sqlx::raw_sql(reads_only)
                         .execute(connection)

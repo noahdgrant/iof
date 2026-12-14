@@ -2,7 +2,7 @@
  * the person confirms what was shown (IOF-276). The file is read once and held in memory, so
  * what is imported is what was compared, whatever happens to it on disk. */
 import { useQueryClient } from "@tanstack/react-query";
-import { useState, type DragEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
 
 import { operator, refusal } from "../api/client.ts";
 import { Dialog, Failure, type Context } from "../components/dialog.tsx";
@@ -10,7 +10,8 @@ import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count } from "../lib/count.ts";
-import { heldIn, sections, takesAway, unchanged, type Imported, type Section } from "./changes.ts";
+import { heldIn, reached, sections, takesAway, unchanged, type Held, type Imported, type Section } from "./changes.ts";
+import { useCounts, type Counts } from "./counts.ts";
 import { Sections } from "./Sections.tsx";
 
 interface Chosen {
@@ -31,14 +32,16 @@ type Step =
   | { at: "refused"; file: Chosen; refused: Refused }
   /** An import got no answer, and neither can it be said what is still to change. */
   | { at: "unsure"; file: Chosen; refused: Refused }
-  /** `lost` once an import of the file got no answer. */
-  | { at: "shown"; file: Chosen; preview: Imported; shown: Section[]; notice?: string; lost: boolean }
+  /** `shown` is the changes before their devices are counted, and `lost` once an import of the
+   * file got no answer. */
+  | { at: "shown"; file: Chosen; preview: Imported; held: Held; shown: Section[]; notice?: string; lost: boolean }
   | { at: "done"; changes: number };
 
 const CHANGED = "The project changed after this was shown, so nothing was imported. This is what the file would change now.";
 /** The dry run's digest also holds what devices have now from the settings a change replaces. */
 const CHANGED_BENEATH =
   "The project changed after this was shown, so nothing was imported. The changes are the same, but what devices have before them is not. Check them and import again.";
+const CHANGED_COUNTING = "The project changed while its devices were counted. This is what the file would change now.";
 const LOST = "No answer came back, so the import may have been made, or still be under way. This is what the file would still change.";
 /** The import that got no answer can be what changed the project. */
 const CHANGED_AFTER_LOST =
@@ -135,7 +138,8 @@ function Excerpt({ text, line }: { text: string; line: number }) {
 
 const Foot = ({ children }: { children: ReactNode }) => <div className="mt-4 flex flex-wrap items-center justify-end gap-2">{children}</div>;
 
-export function ImportDialog({ project, csrf, onClose }: Context) {
+/** `readsDevices` is whether the person may know how many devices a flag reaches. */
+export function ImportDialog({ project, csrf, onClose, readsDevices }: Context & { readsDevices: boolean }) {
   const queries = useQueryClient();
   const [step, setStep] = useState<Step>({ at: "pick" });
   const [making, setMaking] = useState(false);
@@ -157,9 +161,10 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
       const none = `No answer came back from the server, only a ${response.status} on the way to it.`;
       return refuse(unanswered(response.status, error) ? { message: lost ? none : `${none} Nothing was changed.` } : why(response.status, error));
     }
-    const shown = sections(data, heldIn(file.text));
+    const held = heldIn(file.text);
+    const shown = sections(data, held);
     const same = before !== undefined && JSON.stringify(shown) === JSON.stringify(before);
-    setStep({ at: "shown", file, preview: data, shown, notice: same ? CHANGED_BENEATH : notice, lost });
+    setStep({ at: "shown", file, preview: data, held, shown, notice: same ? CHANGED_BENEATH : notice, lost });
   };
 
   const pick = async (picked: File) => {
@@ -205,6 +210,24 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
     setMaking(false);
   };
 
+  const now = step.at === "shown" ? step : undefined;
+  const dry = useMemo(
+    () => (now && readsDevices && now.preview.changes.length > 0 ? { digest: now.preview.digest, bytes: now.file.bytes } : undefined),
+    [now, readsDevices],
+  );
+  const counts = useCounts(dry, {
+    project,
+    csrf,
+    onChanged: () => {
+      // The import under way says itself that the project changed.
+      if (!now || making) return;
+      setStep({ at: "comparing", name: now.file.name });
+      void compare(now.file, now.lost ? { notice: CHANGED_AFTER_LOST, lost: true } : { notice: CHANGED_COUNTING });
+    },
+  });
+  const { reach } = counts;
+  const shown = useMemo(() => (now && reach ? sections(now.preview, now.held, reach) : now?.shown) ?? [], [now, reach]);
+
   const another = (
     <Button variant={step.at === "refused" ? "primary" : "secondary"} disabled={making} onClick={() => setStep({ at: "pick" })}>
       Choose another file
@@ -212,7 +235,7 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
   );
   const named = step.at === "comparing" ? step.name : "file" in step ? step.file.name : undefined;
   return (
-    <Dialog held={making} title={named === undefined ? "Import" : `Import ${named}`} project={project} onClose={onClose} className={step.at === "shown" && step.shown.length > 0 ? "w-[min(680px,94%)]" : "w-[min(520px,90%)]"}>
+    <Dialog held={making} title={named === undefined ? "Import" : `Import ${named}`} project={project} onClose={onClose} className={shown.length > 0 ? "w-[min(680px,94%)]" : "w-[min(520px,90%)]"}>
       {step.at === "pick" && (
         <>
           <Picker failed={step.failed} onPick={(file) => void pick(file)} />
@@ -259,7 +282,9 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
           </Foot>
         </>
       )}
-      {step.at === "shown" && <Shown key={step.preview.digest + (step.notice ?? "")} {...step} />}
+      {step.at === "shown" && (
+        <Shown key={step.preview.digest + (step.notice ?? "")} preview={step.preview} notice={step.notice} shown={shown} counts={counts} readsDevices={readsDevices} />
+      )}
       {step.at === "shown" && (
         <>
           <Failure message={failed?.message} />
@@ -275,7 +300,7 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
                   Cancel
                 </Button>
                 {/* Not disabled while it imports, which would take the focus from it. */}
-                <Button variant={takesAway(step.shown) ? "danger" : "primary"} aria-busy={making} onClick={() => void make(step)}>
+                <Button variant={takesAway(shown, reach !== undefined) ? "danger" : "primary"} aria-busy={making} onClick={() => void make(step)}>
                   {making ? "Importing…" : "Import"}
                 </Button>
               </>
@@ -299,8 +324,36 @@ export function ImportDialog({ project, csrf, onClose }: Context) {
   );
 }
 
+/** How many devices the changes reach: being counted, counted, or why they could not be. */
+function Counted({ counts: { reach, failed, again }, readsDevices }: { counts: Counts; readsDevices: boolean }) {
+  const said = useRef<HTMLParagraphElement>(null);
+  return (
+    <div className="mt-2 flex min-h-7 flex-wrap items-center gap-x-2.5 gap-y-1">
+      <p ref={said} tabIndex={-1} role="status" className={cn("outline-none", failed ? "text-warn" : !reach && "text-ink-muted")}>
+        {!readsDevices
+          ? "Your role can't see devices, so how many get or lose a flag is not shown."
+          : failed
+            ? `The devices could not be counted. ${failed}`
+            : reach
+              ? reached(reach)
+              : "Counting devices…"}
+      </p>
+      {failed && (
+        <Button className="min-h-7 px-2.5 py-0.5 text-xs" onClick={() => {
+            // The button goes, and the focus it had would go with it.
+            said.current?.focus();
+            again();
+          }}>
+          Count again
+        </Button>
+      )}
+    </div>
+  );
+}
+
 /** What the file would change. */
-function Shown({ preview, shown, notice }: Extract<Step, { at: "shown" }>) {
+function Shown(props: { preview: Imported; shown: Section[]; notice?: string; counts: Counts; readsDevices: boolean }) {
+  const { preview, shown, notice, counts, readsDevices } = props;
   const already = unchanged(preview.summary);
   const nothing = preview.changes.length === 0;
   const counted = preview.changes.length === 1 ? "1 change" : `${count(preview.changes.length)} changes`;
@@ -317,6 +370,7 @@ function Shown({ preview, shown, notice }: Extract<Step, { at: "shown" }>) {
           ))}
         </ul>
       )}
+      {!nothing && <Counted counts={counts} readsDevices={readsDevices} />}
       {shown.length > 0 && <Sections sections={shown} />}
       {already && !nothing && <p className="mt-3 text-xs text-ink-muted">Already as the file says: {already}.</p>}
     </>
