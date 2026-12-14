@@ -4,10 +4,13 @@
 # audits the application's packages. The browser tests of it are the ui part.
 # CI runs it in the Web UI job in .github/workflows/check.yml.
 set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 scripts/test-fetch-node.sh
 scripts/test-web-required.sh
 scripts/build-web.sh typecheck lint test
 if [ -n "${CI:-}" ]; then
   PATH="$(scripts/fetch-node.sh "${IOF_WEB_TOOLS:-$HOME/.cache/iof-web}"):$PATH"
   (cd web && ../scripts/retry.sh npm audit)
+  pass_not_kept "npm's list of vulnerable packages changes by itself"
 fi

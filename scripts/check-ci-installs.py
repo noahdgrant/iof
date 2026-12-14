@@ -9,7 +9,8 @@ step that installs has no timeout-minutes of its own below its job's. Fails too 
 of a workflow or of an action in .github/actions saves a cache on a change request: no other
 change request can read it, and it takes the place of main's, which they all read. So
 actions/cache/save is for a push alone, and actions/cache, which always saves, only for the
-small tools in SMALL_TOOLS. What the setup actions cache themselves, such as setup-python's
+small tools in SMALL_TOOLS. The one exception is the records of the checks' passes
+(PASSES), a few kilobytes by which a change request does not run a part again. What the setup actions cache themselves, such as setup-python's
 pip cache, is not looked at. Comment lines and documents are not read. Exits 0 when all hold and 1 otherwise, naming each line.
 """
 import pathlib
@@ -25,6 +26,11 @@ EXEMPT = {'scripts/apt-install.sh', 'scripts/test-apt-install.sh',
 
 # How the key starts of each cache actions/cache may keep, a pinned tool that seldom changes.
 SMALL_TOOLS = ('arm-gnu-toolchain-', 'cargo-deny-', 'cddl-')
+
+
+# The start of the key and the one path of the cache a change request may save
+# (scripts/ci-passes.py).
+PASSES = ('check-passes-', 'build/check-passes/kept/passes.tsv')
 
 
 def runs_commands(path):
@@ -66,6 +72,8 @@ def unguarded_saves(path, lines):
             yield (f"{path}: step '{name}' uses actions/cache, which saves on a change request too; "
                    'use actions/cache/restore, and actions/cache/save on a push')
         if not uses.startswith('actions/cache/save@'):
+            continue
+        if value('key', keys + '  ').startswith(PASSES[0]) and value('path', keys + '  ') == PASSES[1]:
             continue
         condition = value('if')
         if not re.match(r"github\.event_name == 'push'( && |$)", condition) or '||' in condition:
@@ -112,7 +120,7 @@ def main(root):
     if failures:
         print('\n'.join(failures), file=sys.stderr)
         return 1
-    print('check-ci-installs: every install gives up on a stall, and only a push saves a cache')
+    print('check-ci-installs: every install gives up on a stall, and only a push saves a large cache')
     return 0
 
 

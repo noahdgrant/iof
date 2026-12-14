@@ -18,11 +18,14 @@
 #                none is another workflow's, which check.sh does not have.
 #   reads        optional: what else can decide its result, as patterns like those of paths, for
 #                the files that a change to does not choose it for in CI, as another part
-#                checks them there. A machine runs the part again when one of them changes
-#                (scripts/check.sh), and they win over its ! patterns.
+#                checks them there. A pass does not count any more when one of them changes
+#                (scripts/check.sh, and scripts/ci-passes.py in CI), and they win over its ! patterns.
 #   state        optional: a bash script, run from the repository's root, that prints what
 #                decides its result and is not a file of the working tree, such as the Zephyr
 #                workspace or the repository's tags. When it fails, the part always runs.
+#   state-in-ci  with a state: one line that says how the part's own files, such as its job's
+#                workflow, tell in CI what state prints. Without it CI keeps no record of the
+#                part's passes, and runs it every time it is chosen (scripts/ci-passes.py).
 #   job          the id, in its workflow, of the CI job that runs it, which CI skips when
 #                none of its parts is to run. Parts that build the same Rust workspace
 #                share a job, so that it builds once.
@@ -45,7 +48,7 @@
 # A part's run script, and any script it calls, calls pass_not_kept where it passes without
 # doing all its work, for want of a tool or for any other reason, and where its result depends
 # on something that changes by itself, such as packages installed with no version. Then the
-# pass does not count for the next run (scripts/check.sh).
+# pass does not count for the next run (scripts/check.sh), in CI either.
 
 # pass_not_kept <why>: prints why, and keeps check.sh from recording the running part's pass.
 # It does so through the file IOF_CHECK_NOT_KEPT names, which a program that is not bash adds

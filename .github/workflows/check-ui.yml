@@ -48,6 +48,9 @@ jobs:
         run: |
           read -ra parts <<<"$PARTS"
           scripts/check.sh --job ui "${parts[@]}"
+      # What passed does not run again on the same content (scripts/ci-passes.py).
+      - if: always()
+        uses: ./.github/actions/check-passes/keep
       - name: Keep the screenshots
         if: always()
         id: screenshots

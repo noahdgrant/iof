@@ -1,0 +1,1 @@
+The container's image, by digest in the job's workflow, holds the SDK and the Python packages, and scripts/zephyr-workspace.sh makes the workspace at a commit it names.

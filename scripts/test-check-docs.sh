@@ -133,6 +133,19 @@ commit
 printf 'More.\n' >>"$work/repo/design/x/decisions/2026-12-10-a-topic.md"
 check 'an Accepted decision edited' fail 'design/x/decisions/2026-12-10-a-topic.md: an Accepted decision is edited beyond its Status'
 
+# One whose name git would quote, and one with a space.
+repo
+decision 2026-12-10-é.md Accepted
+commit
+rm "$work/repo/design/x/decisions/2026-12-10-é.md"
+check 'an Accepted decision with an odd name removed' fail 'design/x/decisions/2026-12-10-é.md: an Accepted decision is removed'
+
+repo
+decision '2026-12-10-a topic.md' Accepted
+commit
+rm "$work/repo/design/x/decisions/2026-12-10-a topic.md"
+check 'an Accepted decision with a space in its name removed' fail 'design/x/decisions/2026-12-10-a topic.md: an Accepted decision is removed'
+
 repo
 decision 2026-12-10-a-topic.md Accepted
 commit

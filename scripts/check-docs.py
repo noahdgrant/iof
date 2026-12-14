@@ -220,10 +220,10 @@ if base is None:
         with open(os.environ['IOF_CHECK_NOT_KEPT'], 'a') as not_kept:
             not_kept.write(unchecked + '\n')
 else:
-    listed = git('ls-tree', '-r', '--name-only', base, '--', 'design', 'requirements')
+    listed = git('ls-tree', '-r', '-z', '--name-only', base, '--', 'design', 'requirements')
     if listed is None:
         problems.append(f'cannot read the decisions at the base commit {base}')
-    for name in (listed or '').split():
+    for name in (listed or '').split('\0'):
         if not DECISION.fullmatch(name):
             continue
         before = git('show', f'{base}:{name}') or ''

@@ -39,3 +39,6 @@ jobs:
         run: scripts/fetch-arm-toolchain.sh ~/.cache/iof-arm "$RUNNER_TEMP/arm-gnu-toolchain" >>"$GITHUB_PATH"
       - name: Build the NuttX sample
         run: scripts/check.sh nuttx-sample
+      # What passed does not run again on the same content (scripts/ci-passes.py).
+      - if: always()
+        uses: ./.github/actions/check-passes/keep

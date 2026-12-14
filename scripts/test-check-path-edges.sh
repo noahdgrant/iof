@@ -116,6 +116,16 @@ file cmake app/CMakeLists.txt $'if(X)\n  add_subdirectory(../lib)\nendif()\nfunc
 paths cmake app '^app/CMakeLists\.txt$'
 check "CMake under a condition" cmake 0 "the lists hold all 0 edges"
 
+# A file whose name git would quote is checked as any other.
+repo odd
+file odd $'app/é\t"\nb/CMakeLists.txt' 'add_subdirectory(../../lib lib)'
+file odd lib/CMakeLists.txt 'project(lib)'
+file odd $'app/\xe9' 'not valid UTF-8'
+paths odd app '^app/'
+check "odd file names" odd 1 "lib/CMakeLists.txt: the app part reads app/é"
+paths odd app '^app/' '^lib/'
+check "odd file names with their patterns" odd 0 "the lists hold all 1 edges"
+
 # Rust: the directory of a source reads what include_str!, include_bytes! and #[path] name.
 repo rust
 file rust app/Cargo.toml $'[package]\nname = "app"'

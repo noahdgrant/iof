@@ -40,3 +40,6 @@ jobs:
       - name: Test the server against PostgreSQL
         timeout-minutes: 38
         run: scripts/check.sh postgres
+      # What passed does not run again on the same content (scripts/ci-passes.py).
+      - if: always()
+        uses: ./.github/actions/check-passes/keep
