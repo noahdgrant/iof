@@ -102,7 +102,7 @@ The Linux and Zephyr gateways hold nothing between connections; "The phone" says
 
 ### The agent's transport
 
-`agent/ports/zephyr/src/ble.c`, in the Zephyr package, declared in `iof/ble.h`, with the framing and the contact rules in `ble_link.c`, which uses no Zephyr API, so tests on `native_sim` can drive it without a radio. It adds no call to the core. The application owns the Bluetooth stack and calls `bt_enable`, as it owns the LwM2M client for the LwM2M transport.
+`agent/ports/zephyr/src/ble.c`, in the Zephyr package, declared in `iof/ble.h`, with the framing and the contact rules in the core's [`iof/ble_link.h`](../agent/core/include/iof/ble_link.h) and `src/ble_link.c`, which use no Zephyr API, so tests can drive them without a radio, and other ports' BLE transports can share them ([Shared BLE framing](transports.md#shared-ble-framing)). They are not one of the core's sources (`agent/core/sources.cmake`). It adds no call to the core. The application owns the Bluetooth stack and calls `bt_enable`, as it owns the LwM2M client for the LwM2M transport.
 
 | Call | Meaning |
 |---|---|
@@ -228,7 +228,7 @@ The device ID is readable by anyone in radio range who connects, and so is the a
 
 ## Validation
 
-- **Framing and contact rules** (`ble_link.c`): a Zephyr test on `native_sim` with no radio and the real core drives every chunk and opcode case, a set across chunks, a drop in the middle, and each Delivered, Refused and Contact (IOF-83). The transport's GATT code builds on `native_sim` with the Bluetooth host, with and without the encrypted link.
+- **Framing and contact rules** (`ble_link.c`): a test on Linux with no Zephyr (`agent/core/test/ble_link_test.c`) and a Zephyr test on `native_sim`, each with no radio and the real core, drive every chunk and opcode case, a set across chunks, a drop in the middle, and each Delivered, Refused and Contact (IOF-83, IOF-127). The transport's GATT code builds on `native_sim` with the Bluetooth host, with and without the encrypted link.
 - **Conformance:** the gateway's adapter, whose devices are simulated GATT servers speaking this design's chunks and opcodes, passes the suite against an unchanged server (IOF-82). The gateway's own tests cover each way a contact ends against a stub of IoF's check-in call, and the frames against a board played by the test.
 - **End to end:** `scripts/test-ble-end-to-end.sh` runs the agent on `native_sim`, the gateway program and the real server, joined by a simulated gateway board that speaks the Zephyr gateway's frames over a socket: a flag change reaches the device, which confirms it, and its report comes back. It then stops the gateway program and sends the board frames with an old connection number, which it must answer with nothing. It leaves out the radio and the GATT service.
 - **Phone:** the library's tests run its gateway against emulated GATT peers and a stub of the check-in call, with no phone: each way a contact ends, and holding a report and a flag set across a restart of the app. Its adapter passes the conformance suite against an unchanged server (IOF-82). The Android binding and an example app build into an APK; no test runs them. A person should run the example app against a real device (IOF-144).

@@ -15,6 +15,12 @@ add_executable(serial_frame_test test/serial_frame_test.c)
 target_link_libraries(serial_frame_test PRIVATE iof_serial_frame iof_test_support)
 add_test(NAME serial_frame COMMAND serial_frame_test)
 
+# The BLE transports' framing and contact rules (design/ble.md): portable C, built only
+# beside a transport that uses it, as the serial framing is. Unlike that framing it calls
+# the core.
+add_library(iof_ble_link src/ble_link.c)
+target_link_libraries(iof_ble_link PUBLIC iof_core)
+
 add_executable(core_platform_test test/platform_test.c)
 target_link_libraries(core_platform_test PRIVATE iof_core iof_test_support)
 add_test(NAME core_platform COMMAND core_platform_test)
@@ -73,6 +79,21 @@ target_compile_definitions(core_flag_collision_test PRIVATE
   "IOF_FLAGS_HEADER=\"colliding_flags.h\"" ${IOF_TEST_CONTACT} ${IOF_TEST_STORAGE})
 target_link_libraries(core_flag_collision_test PRIVATE zcbor OpenSSL::Crypto Threads::Threads)
 add_test(NAME core_flag_collision COMMAND core_flag_collision_test)
+
+# The BLE link's rules on the core, built again under flags that the shared vector
+# signed-flag-set/ok-large lists, and storage sizes that hold it.
+add_executable(core_ble_link_test test/ble_link_test.c src/ble_link.c ${IOF_CORE_SOURCES}
+  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
+target_include_directories(core_ble_link_test PRIVATE include test/firmware ../test-support
+  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
+  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
+target_compile_definitions(core_ble_link_test PRIVATE
+  "IOF_FLAGS_HEADER=\"large_flags.h\"" IOF_CONTACT_LIMIT_S=3600 IOF_CONTACT_SAVE_S=600
+  IOF_SET_SLOT_SIZE=1024 IOF_SET_PIECE_SIZE=256 IOF_RECEIVE_BUFFER_SIZE=512)
+target_link_libraries(core_ble_link_test PRIVATE zcbor OpenSSL::Crypto Threads::Threads)
+add_test(NAME core_ble_link COMMAND core_ble_link_test
+  ${CMAKE_CURRENT_SOURCE_DIR}/../../protocol/vectors)
 
 # Confirming by condition, with flags declared as files that state one: alone, with a
 # condition for every flag too, with a contact limit, and with read marks in flash.

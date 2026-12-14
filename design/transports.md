@@ -121,7 +121,7 @@ The samples run on the computer, on the FreeRTOS POSIX port, the ThreadX Linux p
 
 ### Shared BLE framing
 
-`ble_link.c` and `ble_link.h` move from the Zephyr package to `agent/core`, as `iof/ble_link.h`, with an `iof_` prefix on their names. The chunks, opcodes and contact rules are those of the [BLE design](ble.md), and the Zephyr transport sends the same bytes.
+[`iof/ble_link.h`](../agent/core/include/iof/ble_link.h) and `src/ble_link.c` in `agent/core` hold the chunks, opcodes and contact rules of the [BLE design](ble.md). The caller owns the instance, gives it the two buffers, and makes one call at a time. The Zephyr transport is built on them. `IOF_ERR_BUSY`, which they share with the ports, is defined in [`iof/busy.h`](../agent/core/include/iof/busy.h).
 
 ### BLE on ESP-IDF
 

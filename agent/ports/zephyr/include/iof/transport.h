@@ -3,6 +3,8 @@
 #ifndef IOF_TRANSPORT_H
 #define IOF_TRANSPORT_H
 
-enum { IOF_ERR_BUSY = -5, IOF_ERR_SEND = -6 };
+#include "iof/busy.h"
+
+enum { IOF_ERR_SEND = -6 };
 
 #endif

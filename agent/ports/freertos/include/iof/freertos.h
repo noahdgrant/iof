@@ -21,12 +21,13 @@
 
 #include "FreeRTOS.h"
 
+#include "iof/busy.h"
 #include "iof/chip.h"
 #include "iof/core.h"
 
-/* What the functions below return besides 0, with the same values as the Zephyr package
- * and after the codes of iof/core.h. */
-enum { IOF_ERR_BUSY = -5, IOF_ERR_SEND = -6 };
+/* What the functions below return besides 0, IOF_ERR_BUSY of iof/busy.h and the codes of
+ * iof/core.h, with the same value as in the Zephyr package. */
+enum { IOF_ERR_SEND = -6 };
 
 /* Fills `platform` from `chip` and FreeRTOS: lock and unlock are a recursive mutex in
  * static memory, uptime_s is the tick count widened across wraps, and the rest is the
