@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::AddAssign;
 
 use iof_protocol::report::{FlagState, RevertReason};
-use resolve::{Setting, setting_for};
+use resolve::{Outcome, Setting, setting_for};
 
 use super::*;
 use crate::shared::Shared;
@@ -436,7 +436,9 @@ impl Count {
                         all_devices,
                     )
                 };
-                let on = open && matches!(decided(), Some((Setting::On, _)));
+                // One closed as kept is on whatever its settings say.
+                let kept = rules[flag].inputs.closed == Some(Outcome::Kept);
+                let on = open && (kept || matches!(decided(), Some((Setting::On, _))));
                 found.counts.add(on, reported);
             }
             for (flag, _) in grouped {
@@ -493,7 +495,7 @@ impl Count {
                 continue;
             };
             let inputs = &mut rules[*place].inputs;
-            inputs.retired = state == lifecycle::RETIRED;
+            inputs.closed = resolve::closed(&state);
             inputs.disabled = disabled.is_some();
         }
         let limits: Vec<StoredLimit> = sqlx::query_as(

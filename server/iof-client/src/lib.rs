@@ -156,17 +156,27 @@ impl Serialize for Setting {
     }
 }
 
-/// Where a flag is in its life.
+/// Whether a flag is active, or how it is closed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum FlagState {
     Active,
-    /// The behaviour has shipped to everyone, so the flag should leave the firmware.
-    MadeDefault,
-    /// Not to be used for new work.
-    Deprecated,
-    /// Off on every device for good, and its name is never used again.
-    Retired,
+    /// Closed with its behaviour left in: on for every device that declares it, so the
+    /// firmware drops the check and keeps the behaviour.
+    Kept,
+    /// Closed with its behaviour taken out: off on every device, so the firmware drops both.
+    Dropped,
+}
+
+impl FlagState {
+    /// As the API names it.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            FlagState::Active => "active",
+            FlagState::Kept => "kept",
+            FlagState::Dropped => "dropped",
+        }
+    }
 }
 
 /// Which part of a list to answer, searched and sorted how. The default asks for the
@@ -288,9 +298,8 @@ pub struct Paged<T> {
 pub struct StaleCriteria {
     /// Days in the state after which a flag in it is stale.
     pub active_days: Option<u32>,
-    pub made_default_days: Option<u32>,
-    pub deprecated_days: Option<u32>,
-    pub retired_days: Option<u32>,
+    pub kept_days: Option<u32>,
+    pub dropped_days: Option<u32>,
     /// Stale when at least this percentage of the devices declaring the flag have it on.
     pub on_at_least: Option<u8>,
     /// Stale when at most this percentage of the devices declaring the flag have it on.
@@ -304,9 +313,8 @@ impl StaleCriteria {
         let text = |value: Option<u32>| value.map(|value| value.to_string());
         [
             ("active_days", text(self.active_days)),
-            ("made_default_days", text(self.made_default_days)),
-            ("deprecated_days", text(self.deprecated_days)),
-            ("retired_days", text(self.retired_days)),
+            ("kept_days", text(self.kept_days)),
+            ("dropped_days", text(self.dropped_days)),
             ("on_at_least", text(self.on_at_least.map(u32::from))),
             ("on_at_most", text(self.on_at_most.map(u32::from))),
             ("not_declared_from", self.not_declared_from.clone()),
@@ -363,13 +371,21 @@ pub enum Scope<'a> {
 /// the change takes.
 #[derive(Debug, Clone, Copy)]
 pub enum FlagChange<'a> {
-    Set { scope: Scope<'a>, setting: Setting },
+    Set {
+        scope: Scope<'a>,
+        setting: Setting,
+    },
     Disable,
     Enable,
     Limits(&'a Limits),
-    Retry { device: Option<&'a str> },
-    State { state: FlagState, force: bool },
-    Delete,
+    Retry {
+        device: Option<&'a str>,
+    },
+    /// Closes the flag as kept or dropped, or reopens it for [`FlagState::Active`].
+    State(FlagState),
+    Delete {
+        force: bool,
+    },
 }
 
 impl FlagChange<'_> {
@@ -396,14 +412,9 @@ impl FlagChange<'_> {
             FlagChange::Retry {
                 device: Some(device),
             } => json!({"change": "retry", "device": device}),
-            FlagChange::State { state, force } => {
-                let mut body = json!({"change": "state", "state": state});
-                if force {
-                    body["force"] = json!(true);
-                }
-                body
-            }
-            FlagChange::Delete => json!({"change": "delete"}),
+            FlagChange::State(FlagState::Active) => json!({"change": "reopen"}),
+            FlagChange::State(outcome) => json!({"change": "close", "outcome": outcome}),
+            FlagChange::Delete { force } => json!({"change": "delete", "force": force}),
         }
     }
 }
@@ -866,6 +877,33 @@ pub struct Preview {
     /// How many of them a percentage takes in.
     #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
     pub taken_in: Option<u64>,
+    /// What closing, reopening or deleting the flag does, or `None` for another change and
+    /// for a caller that may not read devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<FlagEffect>,
+    /// For a deletion, whether devices have declared the flag, so that its name is never
+    /// used again.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name_stays_taken: Option<bool>,
+}
+
+/// What closing, reopening or deleting a flag does, by what each device last reported.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlagEffect {
+    /// Devices that come to run the flag on.
+    pub turns_on: u64,
+    /// Devices that come to run it off.
+    pub turns_off: u64,
+    /// Devices that have reverted it.
+    pub reverted: u64,
+    /// Devices that report it on trial now.
+    pub on_trial: u64,
+    /// Devices it is on for now that report it neither on nor reverted.
+    pub not_yet_reported: u64,
+    /// Devices that declare it.
+    pub declaring: u64,
+    /// Those devices by firmware version.
+    pub versions: Vec<DeclaringVersion>,
 }
 
 /// What an import changed, or would change.
@@ -915,12 +953,9 @@ pub struct ImportWarning {
     pub line: u64,
     pub flag: String,
     pub message: String,
-    /// How many devices declare a flag the file retires.
+    /// What closing or reopening the flag does to devices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub devices: Option<u64>,
-    /// Those devices by firmware version.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub versions: Vec<DeclaringVersion>,
+    pub effect: Option<FlagEffect>,
 }
 
 /// How many devices a retry reached.
@@ -975,11 +1010,11 @@ pub struct Refusal {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeviceFlag {
     pub name: String,
-    /// What IoF wants the device to run, and why: `unsupported`, `disabled`,
+    /// What IoF wants the device to run, and why: `unsupported`, `dropped`, `disabled`,
     /// `outside_hardware_limits`, `reverted`, `outside_firmware_limits`, `on` or `off`.
     pub resolution: String,
     /// The level whose setting decided an `on`, `off` or `outside_firmware_limits`
-    /// resolution: `device`, `group` or `all_devices`.
+    /// resolution: `device`, `group` or `all_devices`. `closed` for a flag closed as kept.
     pub level: Option<String>,
     /// The state the device last reported: `off`, `on_trial`, `confirmed` or `reverted`.
     pub state: Option<String>,
@@ -1476,24 +1511,23 @@ impl Client {
             .await
     }
 
-    /// Removes a flag with its settings, limits and retries.
-    pub async fn remove_flag(&self, name: &str) -> Result<(), Error> {
-        self.done(Method::DELETE, &["flags", name], None).await
+    /// Deletes a flag made by mistake, with its settings, limits and retries; closing one
+    /// with [`Client::set_flag_state`] keeps its record. Refused with [`Error::Conflict`]
+    /// while any device still declares the flag, unless `force` is set. Once a device has
+    /// declared the flag, its name is never used again.
+    pub async fn delete_flag(&self, name: &str, force: bool) -> Result<(), Error> {
+        let mut url = self.url(&["flags", name])?;
+        if force {
+            url.query_pairs_mut().append_pair("force", "true");
+        }
+        self.send(false, Method::DELETE, url, None, None).await?;
+        Ok(())
     }
 
-    /// Moves the flag to `state`. Retiring is final, and refused with [`Error::Conflict`]
-    /// while any device still declares the flag, unless `force` is set. `force` goes only
-    /// with [`FlagState::Retired`].
-    pub async fn set_flag_state(
-        &self,
-        name: &str,
-        state: FlagState,
-        force: bool,
-    ) -> Result<(), Error> {
-        let mut body = json!({"state": state});
-        if force {
-            body["force"] = json!(true);
-        }
+    /// Closes the flag as kept or dropped, or reopens it. A closed flag is reopened before
+    /// it is closed the other way, or it is refused with [`Error::Conflict`].
+    pub async fn set_flag_state(&self, name: &str, state: FlagState) -> Result<(), Error> {
+        let body = json!({"state": state});
         self.done(Method::PUT, &["flags", name, "state"], Some(body))
             .await
     }
@@ -1579,12 +1613,7 @@ impl Client {
     /// Lists the flags `query` asks for, or one page of them.
     pub async fn find_flags(&self, query: &FlagQuery) -> Result<Paged<Flags>, Error> {
         let mut parameters = query.page.query();
-        let state = query.state.map(|state| match state {
-            FlagState::Active => "active",
-            FlagState::MadeDefault => "made_default",
-            FlagState::Deprecated => "deprecated",
-            FlagState::Retired => "retired",
-        });
+        let state = query.state.map(FlagState::as_str);
         add(&mut parameters, "state", state);
         add(&mut parameters, "disabled", query.disabled);
         let owner = query

@@ -1360,7 +1360,7 @@ async fn each_change_is_logged_with_who_and_when() {
             Method::DELETE,
             "/v1/flags/new-radio",
             None,
-            json!({"action": "delete_flag", "detail": {"flag": "new-radio"}}),
+            json!({"action": "delete_flag", "detail": {"flag": "new-radio", "forced": false, "devices": 0}}),
         ),
         (
             "alice",
@@ -1993,7 +1993,7 @@ fn role_table() -> Vec<(
         (
             Method::DELETE,
             "/v1/flags/{name}",
-            "/v1/flags/new-radio",
+            "/v1/flags/new-radio?force=true",
             None,
             "OA",
         ),
@@ -2057,7 +2057,7 @@ fn role_table() -> Vec<(
             Method::PUT,
             "/v1/flags/{name}/state",
             "/v1/flags/new-radio/state",
-            Some(json!({"state": "deprecated"})),
+            Some(json!({"state": "dropped"})),
             "OA",
         ),
         (
@@ -2141,14 +2141,14 @@ fn role_table() -> Vec<(
             Method::POST,
             "/v1/flags/{name}/preview",
             "/v1/flags/new-radio/preview",
-            Some(json!({"change": "state", "state": "deprecated"})),
+            Some(json!({"change": "close", "outcome": "dropped"})),
             "OA",
         ),
         (
             Method::POST,
             "/v1/flags/{name}/preview",
             "/v1/flags/new-radio/preview",
-            Some(json!({"change": "delete"})),
+            Some(json!({"change": "delete", "force": true})),
             "OA",
         ),
         (
@@ -3507,22 +3507,27 @@ async fn devices_that_still_run_a_flag_now_off_for_them_are_turning_off() {
 }
 
 #[tokio::test]
-async fn a_retired_flag_is_on_for_no_device() {
+async fn a_closed_flag_counts_the_devices_its_outcome_turns_it_on_for() {
     let api = Api::new().await;
     api.create_flag("new-radio").await;
     api.set("/v1/flags/new-radio/settings/all", "on").await;
+    api.set("/v1/flags/new-radio/settings/devices/d1", "off")
+        .await;
     radio_device(&api, "d1", "1.0.0", Vec::new()).await;
+    radio_device(&api, "d2", "1.0.0", Vec::new()).await;
     assert_eq!(status(&api).await["on_for"], 1);
 
-    api.expect(
-        Method::PUT,
-        "/v1/flags/new-radio/state",
-        Some(json!({"state": "retired", "force": true})),
-        StatusCode::NO_CONTENT,
-    )
-    .await;
+    for (state, on_for) in [("dropped", 0), ("active", 1), ("kept", 2)] {
+        api.expect(
+            Method::PUT,
+            "/v1/flags/new-radio/state",
+            Some(json!({"state": state})),
+            StatusCode::NO_CONTENT,
+        )
+        .await;
 
-    assert_eq!(status(&api).await["on_for"], 0);
+        assert_eq!(status(&api).await["on_for"], on_for, "{state}");
+    }
 }
 
 #[tokio::test]
@@ -3961,7 +3966,9 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
             "disable" | "enable" => "flags.disable",
             "limits" => "flags.limits",
             "retry" => "flags.retry",
-            "state" | "delete" => "flags.delete",
+            // As kept, and reopening, need flags.set-all too: tests/lifecycle.rs.
+            "close" => "flags.close",
+            "delete" => "flags.delete",
             other => panic!("no permission listed for the change {other}"),
         });
     }
@@ -3982,7 +3989,8 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/flags" => "flags.create",
         "/v1/flags/{name}" if get => return None,
         "/v1/flags/{name}/status" => "devices.read",
-        "/v1/flags/{name}" | "/v1/flags/{name}/state" => "flags.delete",
+        "/v1/flags/{name}" => "flags.delete",
+        "/v1/flags/{name}/state" => "flags.close",
         "/v1/stale-flags" => "devices.read",
         "/v1/flags/{name}/limits" => "flags.limits",
         "/v1/flags/{name}/settings/all" => "flags.set-all",
@@ -4015,10 +4023,11 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
 }
 
 /// Every permission, as design/roles.md lists them.
-const PERMISSIONS: [&str; 17] = [
+const PERMISSIONS: [&str; 18] = [
     "devices.read",
     "change-log.read",
     "flags.create",
+    "flags.close",
     "flags.delete",
     "flags.limits",
     "flags.set",
@@ -4094,7 +4103,7 @@ async fn the_built_in_roles_hold_todays_powers() {
         .expect(Method::GET, "/v1/roles", None, StatusCode::OK)
         .await;
 
-    let operator = &PERMISSIONS[..13];
+    let operator = &PERMISSIONS[..14];
     assert_eq!(
         listed,
         json!({"roles": [
@@ -4529,7 +4538,7 @@ fn flag_changes(flag: &str) -> [(Method, String, Option<Value>); 11] {
         ),
         (Method::PUT, path("/owners/team/1"), None),
         (Method::DELETE, path("/owners/team/1"), None),
-        (Method::DELETE, path(""), None),
+        (Method::DELETE, path("?force=true"), None),
     ]
 }
 
@@ -5800,7 +5809,7 @@ async fn flags_are_searched_filtered_sorted_and_paged() {
     api.expect(
         Method::PUT,
         "/v1/flags/beta_ui/state",
-        Some(json!({"state": "deprecated"})),
+        Some(json!({"state": "dropped"})),
         StatusCode::NO_CONTENT,
     )
     .await;
@@ -5845,7 +5854,7 @@ async fn flags_are_searched_filtered_sorted_and_paged() {
     for (query, expected) in [
         ("q=new", vec!["alpha"]),
         ("q=_UI", vec!["beta_ui"]),
-        ("state=deprecated", vec!["beta_ui"]),
+        ("state=dropped", vec!["beta_ui"]),
         ("disabled=true", vec!["gamma"]),
         ("disabled=false", vec!["alpha", "beta_ui"]),
         (team_owned.as_str(), vec!["alpha"]),
@@ -5864,10 +5873,7 @@ async fn flags_are_searched_filtered_sorted_and_paged() {
     let whole = api.get("/v1/flags").await;
     assert_eq!(page["flags"][0], whole["flags"][2]);
     for (query, sentence) in [
-        (
-            "state=gone",
-            "state is active, made_default, deprecated or retired",
-        ),
+        ("state=gone", "state is active, kept or dropped"),
         ("disabled=yes", "disabled is true or false"),
         (
             "owner=alice",
@@ -5996,8 +6002,8 @@ async fn every_sort_of_every_list_orders_by_its_own_column() {
         api.person(name, "iof-admins").await;
     }
     for statement in [
-        "UPDATE flags SET created_at = 3, state = 'deprecated' WHERE name = 'a'",
-        "UPDATE flags SET created_at = 1, state = 'made_default' WHERE name = 'b'",
+        "UPDATE flags SET created_at = 3, state = 'dropped' WHERE name = 'a'",
+        "UPDATE flags SET created_at = 1, state = 'kept' WHERE name = 'b'",
         "UPDATE flags SET created_at = 2, state = 'active' WHERE name = 'c'",
         "UPDATE groups SET created_at = 3 WHERE name = 'a'",
         "UPDATE groups SET created_at = 1 WHERE name = 'b'",
@@ -6273,6 +6279,10 @@ async fn every_kind_of_change_is_previewed_and_none_is_made() {
     let api = fleet_to_preview().await;
     let before = api.everything().await;
     let all = json!({"reach": "all_devices", "devices": 3});
+    // Nothing sets the flag, so it is on for no device.
+    let off = json!({"turns_on": 0, "turns_off": 0, "reverted": 2, "on_trial": 0,
+        "not_yet_reported": 0, "declaring": 3,
+        "versions": [{"firmware_version": "1.0.0", "devices": 3}]});
 
     let cases = [
         (json!({"change": "set", "value": "on"}), all.clone()),
@@ -6308,14 +6318,27 @@ async fn every_kind_of_change_is_previewed_and_none_is_made() {
             json!({"reach": "device", "devices": 1}),
         ),
         (
-            json!({"change": "state", "state": "deprecated"}),
-            all.clone(),
+            json!({"change": "close", "outcome": "kept"}),
+            json!({"reach": "all_devices", "devices": 3, "effect": {
+                // d1 and d2 reverted it, and keep it off.
+                "turns_on": 1, "turns_off": 0, "reverted": 2, "on_trial": 0,
+                "not_yet_reported": 0, "declaring": 3,
+                "versions": [{"firmware_version": "1.0.0", "devices": 3}]}}),
         ),
         (
-            json!({"change": "state", "state": "retired", "force": true}),
-            all.clone(),
+            json!({"change": "close", "outcome": "dropped"}),
+            json!({"reach": "all_devices", "devices": 3, "effect": off}),
         ),
-        (json!({"change": "delete"}), all.clone()),
+        (
+            json!({"change": "reopen"}),
+            json!({"reach": "all_devices", "devices": 3,
+            "effect": off}),
+        ),
+        (
+            json!({"change": "delete", "force": true}),
+            json!({"reach": "all_devices", "devices": 3, "effect": off,
+                "name_stays_taken": true}),
+        ),
     ];
     for (change, reach) in cases {
         assert_eq!(api.preview(change.clone()).await, reach, "{change}");
@@ -6412,15 +6435,10 @@ async fn a_preview_refuses_what_the_change_would_refuse() {
             "a hardware revision cannot be empty",
         ),
         (
-            json!({"change": "state", "state": "active", "force": true}),
-            StatusCode::BAD_REQUEST,
-            "\"force\" is only for retiring a flag",
-        ),
-        (
-            json!({"change": "state", "state": "retired"}),
+            json!({"change": "delete"}),
             StatusCode::CONFLICT,
             "3 devices still report declaring the flag \"new-radio\", on firmware 1.0.0 (3); \
-             retire it with force to turn it off on them",
+             close the flag to finish with it, or delete it with force to turn it off on them",
         ),
     ] {
         let (got, answer) = api.call(Method::POST, PREVIEW, Some(change.clone())).await;
@@ -6436,6 +6454,9 @@ async fn a_preview_refuses_what_the_change_would_refuse() {
         json!({"change": "disable", "group": "lab"}),
         json!({"change": "set"}),
         json!({"change": "set", "value": "on", "devices": "d1"}),
+        json!({"change": "close"}),
+        json!({"change": "close", "outcome": "active"}),
+        json!({"change": "reopen", "outcome": "kept"}),
         json!({}),
     ] {
         let (status, answer) = api.call(Method::POST, PREVIEW, Some(change.clone())).await;

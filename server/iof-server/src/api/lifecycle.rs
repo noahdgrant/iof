@@ -12,13 +12,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use sqlx::{Any, AnyConnection, Transaction};
 
-use super::{Answer, Api, Body, Error, allowed, may_own, no_content, unlimited};
+use super::hooks::{Needs, Proposed, Reach};
+use super::{Answer, Api, Body, Error, allowed, may_change, may_own, no_content, unlimited};
 use crate::conditions;
+use crate::decision_hooks::Change;
 use crate::keys::Caller;
+use crate::resolve::{self, Outcome};
 use crate::roles::{self, Permission};
-
-/// The state a retired flag has, which it never leaves.
-pub(super) const RETIRED: &str = "retired";
 
 const DAY: i64 = 24 * 60 * 60 * 1000;
 
@@ -32,46 +32,109 @@ pub(super) fn routes() -> Router<Api> {
 #[serde(rename_all = "snake_case")]
 pub(super) enum Lifecycle {
     Active,
-    MadeDefault,
-    Deprecated,
-    Retired,
+    Kept,
+    Dropped,
 }
 
 impl Lifecycle {
+    /// Every state, in the order a refusal lists them.
+    pub(super) const ALL: [Lifecycle; 3] = [Lifecycle::Active, Lifecycle::Kept, Lifecycle::Dropped];
+
     pub(super) fn as_str(self) -> &'static str {
         match self {
             Lifecycle::Active => "active",
-            Lifecycle::MadeDefault => "made_default",
-            Lifecycle::Deprecated => "deprecated",
-            Lifecycle::Retired => RETIRED,
+            Lifecycle::Kept => "kept",
+            Lifecycle::Dropped => "dropped",
+        }
+    }
+
+    /// What moving a flag to this state needs. Closing as dropped only turns it off.
+    pub(super) fn permissions(self) -> &'static [Permission] {
+        match self {
+            Lifecycle::Dropped => &[Permission::FlagsClose],
+            Lifecycle::Active | Lifecycle::Kept => {
+                &[Permission::FlagsClose, Permission::FlagsSetAll]
+            }
+        }
+    }
+
+    /// What moving a flag from the stored state `from` to this one does, or why the flag
+    /// must be reopened first.
+    pub(super) fn moved(self, flag: &str, from: &str) -> Result<Moved, String> {
+        match (resolve::closed(from), self) {
+            (Some(Outcome::Kept), Lifecycle::Kept)
+            | (Some(Outcome::Dropped), Lifecycle::Dropped)
+            | (None, Lifecycle::Active) => Ok(Moved::Nowhere),
+            (None, Lifecycle::Kept) | (Some(Outcome::Dropped), Lifecycle::Active) => {
+                Ok(Moved::CanTurnOn)
+            }
+            (None, Lifecycle::Dropped) | (Some(Outcome::Kept), Lifecycle::Active) => {
+                Ok(Moved::TurnsOff)
+            }
+            (Some(_), Lifecycle::Kept | Lifecycle::Dropped) => Err(format!(
+                "the flag \"{flag}\" is closed as {from}: reopen it before closing it as {}",
+                self.as_str()
+            )),
         }
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct NewState {
-    state: Lifecycle,
-    /// Retires a flag that devices still declare.
-    #[serde(default)]
-    force: bool,
+/// What a move does to the devices that declare the flag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Moved {
+    /// The flag is in that state already.
+    Nowhere,
+    /// It can turn the flag on, so decision hooks are asked about it (IOF-264).
+    CanTurnOn,
+    /// It only takes devices toward off (IOF-224).
+    TurnsOff,
 }
 
-/// Refuses a flag that is retired, which nothing changes (IOF-265).
-pub(super) async fn not_retired(
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewState {
+    state: Lifecycle,
+}
+
+/// The lifecycle states in which a flag takes a change (IOF-265).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Takes {
+    /// Active only, such as a setting, which a closed flag does not use.
+    Active,
+    /// All but dropped, such as disabling: one closed as kept is on.
+    NotDropped,
+    /// Any, such as its limits and owners.
+    Any,
+}
+
+impl Takes {
+    /// Refuses the change to a flag in the stored state `state`.
+    pub(super) fn check(self, flag: &str, state: &str) -> Result<(), String> {
+        match (self, resolve::closed(state)) {
+            (Takes::Any, _) | (_, None) | (Takes::NotDropped, Some(Outcome::Kept)) => Ok(()),
+            (Takes::Active, Some(Outcome::Kept)) => Err(format!(
+                "the flag \"{flag}\" is closed as kept: it is on whatever its settings say, and \
+                 they can't be changed until it is reopened"
+            )),
+            (_, Some(Outcome::Dropped)) => Err(format!(
+                "the flag \"{flag}\" is closed as dropped: it is off on every device until it is \
+                 reopened"
+            )),
+        }
+    }
+}
+
+/// Refuses a flag whose state does not take the change.
+pub(super) async fn takes(
     connection: &mut AnyConnection,
     project: &str,
     flag: &str,
+    takes: Takes,
 ) -> Result<(), Error> {
-    if state_of(connection, project, flag).await?.as_deref() == Some(RETIRED) {
-        return Err(Error::Conflict(unchangeable(flag)));
-    }
-    Ok(())
-}
-
-/// Why a retired flag is not changed.
-pub(super) fn unchangeable(flag: &str) -> String {
-    format!("the flag \"{flag}\" is retired: it is off on every device and can't be changed")
+    let state = state_of(connection, project, flag).await?;
+    takes
+        .check(flag, state.as_deref().unwrap_or_default())
+        .map_err(Error::Conflict)
 }
 
 /// The flag's state, or `None` when there is no such flag.
@@ -87,40 +150,34 @@ pub(super) async fn state_of(
         .await
 }
 
-/// Refuses whatever this move would be refused for, and returns what the change log would
-/// say of it, or `None` for a move to the state the flag is in.
-pub(super) async fn may_move(
+/// Refuses whatever this move would be refused for before a hook is asked, and returns
+/// what it needs and what it does.
+pub(super) async fn may_move<'a>(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
-    name: &str,
-    asked: &NewState,
-) -> Result<Option<Value>, Error> {
-    unlimited(caller, Permission::FlagsDelete)?;
-    if asked.force && asked.state != Lifecycle::Retired {
-        return Err(Error::BadRequest(
-            "\"force\" is only for retiring a flag".to_owned(),
-        ));
-    }
+    name: &'a str,
+    to: Lifecycle,
+) -> Result<(Needs<'a>, Moved), Error> {
+    let needs = Needs::of_flag(to.permissions(), Reach::Unlimited, name, Takes::Any);
+    needs.access(transaction, caller).await?;
     may_own(transaction, caller, name).await?;
-    not_retired(transaction, &caller.project, name).await?;
     let from = state_of(transaction, &caller.project, name)
         .await?
         .unwrap_or_default();
-    let to = asked.state.as_str();
-    if from == to {
-        return Ok(None);
-    }
-    let mut detail = json!({"flag": name, "state": to, "from": from});
-    if asked.state == Lifecycle::Retired {
-        let versions = declaring(transaction, &caller.project, name).await?;
-        let devices: u64 = versions.values().sum();
-        if devices > 0 && !asked.force {
-            return Err(Error::Conflict(still_declared(name, &versions)));
-        }
-        detail["forced"] = json!(devices > 0);
-        detail["devices"] = json!(devices);
-    }
-    Ok(Some(detail))
+    let moved = to.moved(name, &from).map_err(Error::Conflict)?;
+    Ok((needs, moved))
+}
+
+/// What the change log says of a move.
+async fn detail(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    name: &str,
+    to: Lifecycle,
+) -> Result<Value, Error> {
+    let from = state_of(transaction, project, name).await?;
+    let devices: u64 = declaring(transaction, project, name).await?.values().sum();
+    Ok(json!({"flag": name, "state": to.as_str(), "from": from, "devices": devices}))
 }
 
 /// Stores the flag's state and when it moved to it.
@@ -141,8 +198,7 @@ pub(super) async fn write_state(
     Ok(())
 }
 
-/// Moves the flag to a state. Only retiring changes what a device runs, so no decision
-/// hook is asked (IOF-224, IOF-264).
+/// Closes the flag, or reopens it (IOF-264).
 async fn set_state(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -150,16 +206,113 @@ async fn set_state(
     Body(asked): Body<NewState>,
 ) -> Answer {
     let Path(name) = name?;
+    let to = asked.state;
     let mut transaction = api.begin().await?;
-    let Some(detail) = may_move(&mut transaction, &caller, &name, &asked).await? else {
-        return no_content();
+    let (needs, moved) = may_move(&mut transaction, &caller, &name, to).await?;
+    let asking = match moved {
+        Moved::Nowhere => return no_content(),
+        Moved::TurnsOff => Vec::new(),
+        Moved::CanTurnOn => {
+            let asking = detail(&mut transaction, &caller.project, &name, to).await?;
+            vec![Proposed::new(&name, "set_state", asking, Change::Move)]
+        }
     };
-    let to = asked.state.as_str();
-    write_state(&mut transaction, &caller.project, &name, to, (api.clock)()).await?;
+    let (mut transaction, caller) = api.decided(transaction, &caller, needs, asking).await?;
+    // Counted again, since devices went on checking in while the hooks decided.
+    let detail = detail(&mut transaction, &caller.project, &name, to).await?;
+    let now = (api.clock)();
+    write_state(&mut transaction, &caller.project, &name, to.as_str(), now).await?;
     api.log(&mut transaction, &caller, "set_state", detail)
         .await?;
     transaction.commit().await?;
     no_content()
+}
+
+// Deleting a flag made by mistake: IOF-94.
+
+/// Refuses whatever deleting the flag would be refused for, and returns how many devices
+/// declare it, by firmware version.
+pub(super) async fn may_delete(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &str,
+    force: bool,
+) -> Result<BTreeMap<Option<String>, u64>, Error> {
+    unlimited(caller, Permission::FlagsDelete)?;
+    may_change(transaction, caller, flag, Takes::Any).await?;
+    let versions = declaring(transaction, &caller.project, flag).await?;
+    if !versions.is_empty() && !force {
+        let who = if roles::has(caller, Permission::DevicesRead) {
+            who_declares(flag, &versions)
+        } else {
+            format!("devices still report declaring the flag \"{flag}\"")
+        };
+        return Err(Error::Conflict(format!(
+            "{who}; close the flag to finish with it, or delete it with force to turn it off on \
+             them"
+        )));
+    }
+    Ok(versions)
+}
+
+/// Whether the name of `flag` stays taken once it is deleted: a device that has declared it
+/// may come back, and would get the answer of another flag of that name.
+pub(super) async fn was_declared(
+    connection: &mut AnyConnection,
+    project: &str,
+    flag: &str,
+) -> Result<bool, sqlx::Error> {
+    let declared: Option<i64> =
+        sqlx::query_scalar("SELECT declared FROM flags WHERE project = $1 AND name = $2")
+            .bind(project)
+            .bind(flag)
+            .fetch_optional(connection)
+            .await?;
+    Ok(declared == Some(1))
+}
+
+/// Deletes the flag with its settings, limits and retries (the schema cascades), and keeps
+/// its name taken when a device `declares` it now or ever did.
+pub(super) async fn delete(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    flag: &str,
+    declares: bool,
+    now: i64,
+) -> Result<(), Error> {
+    if declares || was_declared(transaction, project, flag).await? {
+        sqlx::query("INSERT INTO deleted_flags (project, name, deleted_at) VALUES ($1, $2, $3)")
+            .bind(project)
+            .bind(flag)
+            .bind(now)
+            .execute(&mut **transaction)
+            .await?;
+    }
+    sqlx::query("DELETE FROM flags WHERE project = $1 AND name = $2")
+        .bind(project)
+        .bind(flag)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
+/// The names of the project's deleted flags that stay taken.
+pub(super) async fn taken(
+    connection: &mut AnyConnection,
+    project: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT name FROM deleted_flags WHERE project = $1")
+        .bind(project)
+        .fetch_all(connection)
+        .await
+}
+
+/// Why a deleted flag's name is not used again.
+pub(super) fn never_again(name: &str) -> String {
+    format!(
+        "the name \"{name}\" was a flag's that devices have declared, so it is never used again \
+         in this project: a device that still has that firmware would get the new flag's answer"
+    )
 }
 
 /// The devices whose last full report declares the flag, counted by firmware version.
@@ -188,13 +341,14 @@ pub(super) fn versions_declaring(
     versions
 }
 
-/// A device's ID, firmware version and declared flags, as stored.
-type DeclarationRow = (String, Option<String>, Option<String>);
+/// A device's ID, firmware version, hardware revision and declared flags, as stored.
+type DeclarationRow = (String, Option<String>, Option<String>, Option<String>);
 
 /// What a device's last full report says it is and the flags it declares.
 pub(super) struct Declaration {
     pub(super) id: String,
     pub(super) firmware_version: Option<String>,
+    pub(super) hardware_revision: Option<String>,
     pub(super) flags: Vec<String>,
 }
 
@@ -203,7 +357,7 @@ pub(super) async fn declarations(
     project: &str,
 ) -> Result<Vec<Declaration>, Error> {
     let devices: Vec<DeclarationRow> = sqlx::query_as(
-        "SELECT id, firmware_version, declared_flags FROM devices
+        "SELECT id, firmware_version, hardware_revision, declared_flags FROM devices
          WHERE project = $1",
     )
     .bind(project)
@@ -211,10 +365,11 @@ pub(super) async fn declarations(
     .await?;
     devices
         .into_iter()
-        .map(|(id, firmware_version, declared)| {
+        .map(|(id, firmware_version, hardware_revision, declared)| {
             Ok(Declaration {
                 id,
                 firmware_version,
+                hardware_revision,
                 flags: self::declared(declared.as_deref())?,
             })
         })
@@ -229,14 +384,6 @@ pub(super) fn declared(stored: Option<&str>) -> Result<Vec<String>, Error> {
     let declared: Vec<(String, bool)> = serde_json::from_str(text)
         .map_err(|error| Error::Internal(format!("declared flags: {error}")))?;
     Ok(declared.into_iter().map(|(flag, _)| flag).collect())
-}
-
-/// Why a flag that is still declared is not retired (IOF-266).
-fn still_declared(flag: &str, versions: &BTreeMap<Option<String>, u64>) -> String {
-    format!(
-        "{}; retire it with force to turn it off on them",
-        who_declares(flag, versions)
-    )
 }
 
 /// How many devices declare the flag, and on which firmware.
@@ -264,9 +411,8 @@ pub(super) fn who_declares(flag: &str, versions: &BTreeMap<Option<String>, u64>)
 struct Stale {
     /// Days in the state after which a flag in it is stale.
     active_days: Option<u32>,
-    made_default_days: Option<u32>,
-    deprecated_days: Option<u32>,
-    retired_days: Option<u32>,
+    kept_days: Option<u32>,
+    dropped_days: Option<u32>,
     /// Stale when at least this percentage of the devices that declare it have it on.
     on_at_least: Option<u8>,
     /// Stale when at most this percentage of the devices that declare it have it on.
@@ -294,23 +440,21 @@ impl Stale {
         }
     }
 
-    /// The criteria a flag meets. A retired flag is off for good, so only its age counts.
+    /// The criteria a flag meets. A closed flag is judged by its age and by the firmware that
+    /// still declares it, since what is on no longer says whether it is done.
     fn met(&self, flag: &Measured) -> Vec<&'static str> {
         let mut met = Vec::new();
-        let days = match flag.state.as_str() {
-            "active" => self.active_days,
-            "made_default" => self.made_default_days,
-            "deprecated" => self.deprecated_days,
-            _ => self.retired_days,
+        let closed = resolve::closed(&flag.state);
+        let days = match closed {
+            None => self.active_days,
+            Some(Outcome::Kept) => self.kept_days,
+            Some(Outcome::Dropped) => self.dropped_days,
         };
         if days.is_some_and(|days| flag.age >= i64::from(days) * DAY) {
             met.push("age");
         }
-        if flag.state == RETIRED {
-            return met;
-        }
         // A flag no device declares has no share.
-        if flag.declaring > 0 {
+        if closed.is_none() && flag.declaring > 0 {
             let on = flag.on * 100;
             if self
                 .on_at_least

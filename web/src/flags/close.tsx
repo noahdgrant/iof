@@ -1,20 +1,20 @@
 /** Closing a flag, reopening it, and what a closed flag's page says (design/lifecycle.md).
  * Closing is never refused for what devices have not proven, so the dialog says it first. */
-import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
 import { operator } from "../api/client.ts";
-import { Dialog, Failure, PREVIEW, useMake, type Context } from "../components/dialog.tsx";
+import { Dialog, Failure, useMake, type Context } from "../components/dialog.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { utc } from "../lib/time.ts";
-import { readStatus, type DeviceCounts } from "./cells.tsx";
-import { readDeclared, useDeclared, Versions } from "./declared.tsx";
+import type { DeviceCounts } from "./cells.tsx";
+import { useDeclared, Versions } from "./declared.tsx";
 import { targeting, type Flag } from "./describe.ts";
-import { ONCE, readReach } from "./dialogs.tsx";
-import { canReopen, CLOSED, closeBody, olderGets, REOPEN_BODY, type Outcome } from "./lifecycle.ts";
+import { useReach } from "./dialogs.tsx";
+import { CLOSED, olderGets, type Lifecycle, type Outcome } from "./lifecycle.ts";
+import { limited } from "./limits.ts";
 
 const OUTCOMES = {
   kept: {
@@ -32,12 +32,12 @@ const OUTCOMES = {
 } as const;
 
 /** Puts the flag in a state, then reads every page again. */
-function move(flag: string, body: ReturnType<typeof closeBody> | typeof REOPEN_BODY, { project, csrf }: Context) {
+function move(flag: string, state: Lifecycle, { project, csrf }: Context) {
   return () =>
     operator(project).PUT("/v1/flags/{name}/state", {
       params: { path: { name: flag } },
       headers: { "X-IoF-CSRF": csrf },
-      body,
+      body: { state },
     });
 }
 
@@ -65,85 +65,101 @@ function Fact({ number, words, tone, children }: { number: number; words: string
   );
 }
 
-/** The numbers a dialog weighs against each other, all read when it opens, so that none moves
- * under the person or is of another time than the rest. `kept` adds what turning it on for
- * every device reaches, and `declares` who still declares it. */
-function useNumbers(flag: Flag, reads: { kept: boolean; declares: boolean }, context: Context, enabled: boolean) {
-  const { project } = context;
-  return useQuery({
-    ...ONCE,
-    queryKey: [PREVIEW, project, flag.name, "numbers", reads],
-    enabled,
-    queryFn: async () => {
-      const [status, stale, reach] = await Promise.all([
-        readStatus(flag.name, project),
-        reads.declares ? readDeclared(project) : undefined,
-        // Turning it on for all devices reaches every device that has checked in.
-        reads.kept ? readReach(flag.name, { change: "set", value: "on" }, context) : undefined,
-      ]);
-      return { status, declared: stale?.flags.find(({ name }) => name === flag.name), every: reach?.devices ?? 0 };
-    },
-  });
-}
+/** What each count means for a move to each state. */
+const MEANS = {
+  kept: {
+    on: "Whatever its settings say.",
+    reverted:
+      "They keep it off only while their firmware has the check. Firmware without the check runs the behaviour on them, with no automatic revert.",
+    trial: "The behaviour is not proven there yet.",
+    unreported: "Nothing says yet that the behaviour works there.",
+    declared: "gets it on",
+  },
+  dropped: {
+    on: undefined,
+    reverted: "The behaviour is off there already.",
+    trial: "The behaviour was not proven there.",
+    unreported: "Nothing says that the behaviour worked there.",
+    declared: "gets it off",
+  },
+  active: {
+    on: undefined,
+    reverted: "It stays off there until it is retried.",
+    trial: "The behaviour is not proven there yet.",
+    unreported: "Nothing says yet that the behaviour works there.",
+    declared: "its settings decide",
+  },
+} as const;
 
-/** What closing with this outcome does, in numbers. A line of no devices is left out. */
-function Effects({ flag, outcome, context, readsDevices }: { flag: Flag; outcome: Outcome; context: Context; readsDevices: boolean }) {
-  const kept = outcome === "kept";
-  const numbers = useNumbers(flag, { kept, declares: true }, context, readsDevices);
+/** What a move to the state `to` does, in numbers (IOF-266). A line of no devices is left out. */
+function Effects(props: { flag: Flag; to: Lifecycle; preview: ReturnType<typeof useReach>; readsDevices: boolean }) {
+  const { flag, to, preview, readsDevices } = props;
+  if (preview.error) return <Failure message={preview.error.message} />;
+  if (!readsDevices) return <p className="mb-2 text-ink-muted">You can't see devices, so there are no numbers to show.</p>;
+  const effect = preview.data?.effect;
+  if (!effect) return <p className="text-ink-muted">Counting devices…</p>;
 
-  if (!readsDevices) return <p className="text-ink-muted">You can't see devices, so there are no numbers to show.</p>;
-  if (numbers.error) return <Failure message={numbers.error.message} />;
-  if (!numbers.data) return <p className="text-ink-muted">Counting devices…</p>;
-
-  const { status, declared, every } = numbers.data;
-  const { on_for, on_trial, not_yet_reported, reverted } = status;
-  const { declaring, versions } = declared ?? { declaring: 0, versions: [] };
-  const more = kept ? Math.max(0, every - on_for) : 0;
-  const disabled = flag.disabled !== null;
-  const facts = kept
-    ? [more, reverted.devices, on_trial, not_yet_reported, declaring]
-    : [on_for, declaring];
-
+  const { turns_on, turns_off, reverted, on_trial, not_yet_reported, declaring, versions } = effect;
+  const means = MEANS[to];
+  const told = flag.disabled && to !== "dropped" ? "gets it off" : means.declared;
+  // Only a kept behaviour runs on in firmware that cannot revert it.
+  const risk = to === "kept";
   return (
     <>
-      {facts.every((number) => number === 0) && <p className="border-t border-line py-2.5">No device is affected.</p>}
+      {turns_on === 0 && turns_off === 0 && <p className="border-t border-line py-2.5 font-medium">No device is turned on or off.</p>}
       <ul>
-        {kept && more > 0 && (
-          <Fact number={more} words={disabled ? `more ${devicesWord(more)} once it is enabled` : `more ${devicesWord(more)} turned on`}>
-            {disabled
-              ? "The flag is disabled, so nothing turns on until it is enabled."
-              : `Beyond the ${count(on_for)} it is on for now, whatever its settings say.`}
-            {reverted.devices > 0 && ` Counts the ${count(reverted.devices)} that reverted it, below.`}
+        {turns_off > 0 && (
+          <Fact number={turns_off} words={`${devicesWord(turns_off)} turned off`} tone="warn">
+            At {turns_off === 1 ? "its" : "their"} next check-in.
           </Fact>
         )}
-        {!kept && on_for > 0 && (
-          <Fact number={on_for} words={`${devicesWord(on_for)} turned off`} tone="warn">
-            Each turns it off at its next check-in.
+        {turns_on > 0 && (
+          <Fact number={turns_on} words={`${to === "kept" ? "more " : ""}${devicesWord(turns_on)} turned on`}>
+            {means.on ?? `At ${turns_on === 1 ? "its" : "their"} next check-in.`}
+            {to === "kept" && limited(flag.limits) && " Its limits still leave devices out."}
           </Fact>
         )}
-        {kept && reverted.devices > 0 && (
-          <Fact number={reverted.devices} words={`${devicesWord(reverted.devices)} reverted it`} tone="crit">
-            They keep it off only while their firmware has the check. Firmware without the check runs the behaviour on them,
-            with no automatic revert.
+        {reverted > 0 && (
+          <Fact number={reverted} words={`${devicesWord(reverted)} reverted it`} tone={risk ? "crit" : undefined}>
+            {means.reverted}
           </Fact>
         )}
-        {kept && on_trial > 0 && (
-          <Fact number={on_trial} words={`${devicesWord(on_trial)} still on trial`} tone="warn">
-            The behaviour is not proven on {on_trial === 1 ? "it" : "them"} yet.
+        {on_trial > 0 && (
+          <Fact number={on_trial} words={`${devicesWord(on_trial)} still on trial`} tone={risk ? "warn" : undefined}>
+            {means.trial}
           </Fact>
         )}
-        {kept && not_yet_reported > 0 && (
-          <Fact number={not_yet_reported} words={`${devicesWord(not_yet_reported)} on, not yet reported`} tone="warn">
-            Nothing says the behaviour works on {not_yet_reported === 1 ? "it" : "them"}.
+        {not_yet_reported > 0 && (
+          <Fact number={not_yet_reported} words={`${devicesWord(not_yet_reported)} on, not yet reported`} tone={risk ? "warn" : undefined}>
+            {means.unreported}
           </Fact>
         )}
         {declaring > 0 && (
           <Fact number={declaring} words={`${devicesWord(declaring)} still ${declaring === 1 ? "declares" : "declare"} it`}>
-            <p className="mb-1">Until a device has new firmware it still asks for the flag, and is told {kept && !disabled ? "on" : "off"}.</p>
+            <p className="mb-1">Until a device has new firmware it still asks for the flag, and {told}.</p>
             <Versions versions={versions} />
           </Fact>
         )}
       </ul>
+    </>
+  );
+}
+
+/** What closing with the picked outcome does, and what is left to do after it. */
+function Closing({ flag, outcome, context, readsDevices }: { flag: Flag; outcome: Outcome; context: Context; readsDevices: boolean }) {
+  const preview = useReach(flag.name, { change: "close", outcome }, context);
+  return (
+    <>
+      <Effects flag={flag} to={outcome} preview={preview} readsDevices={readsDevices} />
+      {outcome === "kept" && flag.disabled && (
+        <p className="border-t border-line py-2.5 text-warn">
+          It is disabled, so it stays off until it is enabled. It is then on for every device that declares it.
+        </p>
+      )}
+      <p className="rounded-md bg-surface-muted px-3 py-2">
+        <b className="font-semibold">Then</b> {OUTCOMES[outcome].then}
+        {outcome === "kept" && " It runs there with no automatic revert."}
+      </p>
     </>
   );
 }
@@ -190,16 +206,7 @@ export function CloseFlag(props: Context & { flag: Flag; readsDevices: boolean; 
         })}
       </fieldset>
       <div aria-live="polite">
-        {outcome && (
-          <>
-            <Effects flag={flag} outcome={outcome} context={props} readsDevices={readsDevices} />
-            <p className="rounded-md bg-surface-muted px-3 py-2">
-              <b className="font-semibold">Then</b> {OUTCOMES[outcome].then}
-              {outcome === "kept" && " It runs there with no automatic revert."}
-            </p>
-            {!canReopen(outcome) && <p className="mt-2 text-xs text-warn">The server can't reopen a dropped flag yet, so this can't be undone.</p>}
-          </>
-        )}
+        {outcome && <Closing flag={flag} outcome={outcome} context={props} readsDevices={readsDevices} />}
       </div>
       <Failure message={making.failed} />
       <div className="mt-4 flex justify-end gap-2">
@@ -207,7 +214,7 @@ export function CloseFlag(props: Context & { flag: Flag; readsDevices: boolean; 
         <Button
           variant={outcome === "dropped" ? "danger" : "primary"}
           disabled={!outcome || making.busy}
-          onClick={() => outcome && void making.make(move(flag.name, closeBody(outcome), props))}
+          onClick={() => outcome && void making.make(move(flag.name, outcome, props))}
         >
           {outcome ? OUTCOMES[outcome].button : "Close"}
         </Button>
@@ -218,47 +225,26 @@ export function CloseFlag(props: Context & { flag: Flag; readsDevices: boolean; 
 
 /** Reopening a kept flag takes it from every device its settings leave out, which can be
  * most of them, so the number comes first. */
-function TurnsOff({ flag, context, readsDevices }: { flag: Flag; context: Context; readsDevices: boolean }) {
-  // A kept flag is on for all devices, so it turns off on those its settings leave out.
-  const numbers = useNumbers(flag, { kept: true, declares: false }, context, readsDevices);
-  const settings = targeting({ ...flag, state: "active", disabled: null });
-
-  if (!readsDevices) return <p className="mt-2 text-ink-muted">You can't see devices, so there are no numbers to show.</p>;
-  if (numbers.error) return <Failure message={numbers.error.message} />;
-  if (!numbers.data) return <p className="mt-2 text-ink-muted">Counting devices…</p>;
-  const off = flag.disabled ? 0 : Math.max(0, numbers.data.every - numbers.data.status.on_for);
-
-  return (
-    <ul className="mt-2">
-      <Fact number={off} words={`${devicesWord(off)} turned off`} tone={off > 0 ? "warn" : undefined}>
-        {flag.disabled ? "The flag is disabled, so it is off already." : "At their next check-in."} The flag returns to:{" "}
-        <b className="font-semibold text-ink">{settings}</b>.
-      </Fact>
-    </ul>
-  );
-}
-
-export function Reopen(props: Context & { flag: Flag; outcome: Outcome; readsDevices: boolean }) {
-  const { flag, outcome, project, onClose } = props;
+export function Reopen(props: Context & { flag: Flag; readsDevices: boolean }) {
+  const { flag, readsDevices, project, onClose } = props;
   const making = useMake(onClose);
-  const possible = canReopen(outcome);
+  const preview = useReach(flag.name, { change: "reopen" }, props);
+  const settings = targeting({ ...flag, state: "active", disabled: null });
   return (
-    <Dialog title={`Reopen ${flag.name}`} project={project} onClose={onClose}>
-      <p>The flag is active again, and its settings decide what each device gets, as they did before it was closed.</p>
-      {outcome === "kept" ? (
-        <TurnsOff flag={flag} context={props} readsDevices={props.readsDevices} />
-      ) : (
-        <p className="mt-2 text-ink-muted">Devices they turn it on for get it again, if their firmware still has the check.</p>
-      )}
-      {!possible && (
-        <p className="mt-2 rounded-md bg-warn-soft px-3 py-2 text-warn">The server can't reopen a dropped flag yet.</p>
-      )}
+    <Dialog title={`Reopen ${flag.name}`} project={project} onClose={onClose} className="w-[min(560px,94%)]">
+      <div aria-live="polite">
+        <Effects flag={flag} to="active" preview={preview} readsDevices={readsDevices} />
+      </div>
+      <p className="border-t border-line pt-2.5">
+        Its settings decide what each device gets again, from its next check-in: <b className="font-semibold">{settings}</b>.
+        {flag.disabled && " It is disabled, so it stays off until it is enabled."}
+      </p>
       <Failure message={making.failed} />
       <div className="mt-4 flex justify-end gap-2">
         <Button data-start onClick={onClose}>
           Cancel
         </Button>
-        <Button variant="primary" disabled={!possible || making.busy} onClick={() => void making.make(move(flag.name, REOPEN_BODY, props))}>
+        <Button variant="primary" disabled={!preview.isSuccess || making.busy} onClick={() => void making.make(move(flag.name, "active", props))}>
           Reopen
         </Button>
       </div>

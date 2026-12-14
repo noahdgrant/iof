@@ -596,10 +596,10 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     run("enableFlag", json!({"name": "f"})).await;
     run(
         "setFlagState",
-        json!({"name": "f", "body": {"state": "made_default"}}),
+        json!({"name": "f", "body": {"state": "kept"}}),
     )
     .await;
-    run("listStaleFlags", json!({"made_default_days": 0})).await;
+    run("listStaleFlags", json!({"kept_days": 0})).await;
     run("listDevices", json!({})).await;
     run("showDevice", json!({"id": "pump-3"})).await;
     run("requestReport", json!({"id": "pump-3"})).await;

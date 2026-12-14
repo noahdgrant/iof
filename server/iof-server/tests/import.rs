@@ -308,7 +308,14 @@ async fn the_sample_in_the_guide_is_imported() {
     // A device is made by checking in, so one the file names is changed.
     summary["devices"] = json!({"created": 0, "changed": 2, "unchanged": 0});
     assert_eq!(answer["summary"], summary);
-    assert_eq!(answer["warnings"], json!([]));
+    let warnings = answer["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(
+        warnings[0]["message"],
+        "closing the flag \"fast-join\" as kept turns it on or off for no device; firmware \
+         without the flag runs the behaviour with no automatic revert, on devices that reverted \
+         it too"
+    );
     assert_eq!(
         install.state().await,
         json!({
@@ -344,8 +351,8 @@ async fn the_sample_in_the_guide_is_imported() {
                     },
                     "fields": {"ticket": "FW-12"},
                 },
-                {"name": "fast-join", "state": "made_default", "settings": {"all_devices": "on"}},
-                {"name": "old-radio", "state": "deprecated", "disabled": true},
+                {"name": "fast-join", "state": "kept", "settings": {"all_devices": "on"}},
+                {"name": "old-radio", "state": "active", "disabled": true},
             ],
             "devices": [
                 {"id": "sensor-1", "fields": {"modem": "2.1.3", "site": "oslo"}},
@@ -366,12 +373,13 @@ async fn an_export_imported_into_a_new_project_exports_the_same() {
     let install = Install::new().await;
     install.import(&sample()).await;
     // What a file can say and the sample does not: text to escape, an empty group, a
-    // retired flag, and the exact and open limits.
+    // flag closed as dropped and disabled with a setting, and the exact and open limits.
     let more = json!({
         "version": 1,
         "groups": [{"name": "empty"}, {"name": "søk \"x\"/y", "devices": ["d 1", "dé"]}],
         "flags": [
-            {"name": "gone", "state": "retired"},
+            {"name": "gone", "state": "dropped", "disabled": true,
+             "settings": {"all_devices": "on"}},
             {"name": "ü", "description": "two\nlines", "limits": {"firmware": [
                 {"exact": "1.0.0-rc1"}, {"min": "2.0.0", "max": "3.0.0"}, {"max": "0.9.0"},
             ]}, "settings": {"groups": {"søk \"x\"/y": "0%"}}},
@@ -511,9 +519,17 @@ async fn the_guide_shows_the_servers_answers() {
 async fn each_error_is_refused_at_its_line() {
     let install = Install::new().await;
     install.import(&sample()).await;
-    let retired = r#"{"version": 1, "flags": [{"name": "gone", "state": "retired"}]}"#;
-    install.import(retired).await;
-    let gone = "the flag \"gone\" is retired: it is off on every device and can't be changed";
+    let dropped = r#"{"version": 1, "flags": [{"name": "gone", "state": "dropped"}]}"#;
+    install.import(dropped).await;
+    let gone = "the flag \"gone\" is closed as dropped: it is off on every device until it is \
+                reopened";
+    let kept = "the flag \"fast-join\" is closed as kept: it is on whatever its settings say, and \
+                they can't be changed until it is reopened";
+    install.check_in("d1", "1.0.0", &["once"]).await;
+    let once = json!({"name": "once"});
+    install.ok(Method::POST, "/v1/flags", once).await;
+    let path = "/v1/flags/once?force=true";
+    install.ok(Method::DELETE, path, Value::Null).await;
 
     let cases = [
         (
@@ -569,7 +585,24 @@ async fn each_error_is_refused_at_its_line() {
             r#""flags": [{"name": "costarring"}, {"name": "liquid"}]"#,
             "the flags \"costarring\" and \"liquid\" have one identifier: choose another name",
         ),
-        (r#""flags": [{"name": "gone", "state": "active"}]"#, gone),
+        (
+            r#""flags": [{"name": "gone", "state": "kept"}]"#,
+            "the flag \"gone\" is closed as dropped: reopen it before closing it as kept",
+        ),
+        (
+            r#""flags": [{"name": "fast-join", "state": "dropped"}]"#,
+            "the flag \"fast-join\" is closed as kept: reopen it before closing it as dropped",
+        ),
+        (r#""flags": [{"name": "gone", "disabled": true}]"#, gone),
+        (
+            r#""flags": [{"name": "fast-join", "settings": {"all_devices": "off"}}]"#,
+            kept,
+        ),
+        (
+            r#""flags": [{"name": "once"}]"#,
+            "the name \"once\" was a flag's that devices have declared, so it is never used again \
+             in this project: a device that still has that firmware would get the new flag's answer",
+        ),
         (
             r#""flags": [{"name": "gone", "settings": {"all_devices": "on"}}]"#,
             gone,
@@ -744,59 +777,225 @@ async fn an_error_before_a_bad_name_is_the_one_named() {
     }
 }
 
-#[tokio::test]
-async fn closing_a_flag_devices_declare_is_warned_of_and_applied() {
+/// A project with `radio`, on for one of the three devices that declare it, and the same
+/// flag closed either way.
+async fn with_closed_flags() -> Install {
     let install = Install::new().await;
-    install
-        .import(
-            r#"{"version": 1, "flags": [{"name": "radio", "settings": {"all_devices": "on"}}]}"#,
-        )
-        .await;
-    install.check_in("d1", "1.0.0", &["radio"]).await;
-    install.check_in("d2", "1.1.0", &["radio"]).await;
-    install.check_in("d3", "1.1.0", &["radio"]).await;
+    let flags = file(&[
+        r#""flags": [{"name": "radio", "settings": {"devices": {"d1": "on"}}},
+        {"name": "was-kept", "state": "kept", "settings": {"devices": {"d1": "on"}}},
+        {"name": "was-dropped", "state": "dropped", "settings": {"devices": {"d1": "on"}}}]"#,
+    ]);
+    install.import(&flags).await;
+    let declared = ["radio", "was-kept", "was-dropped"];
+    for (device, firmware) in [("d1", "1.0.0"), ("d2", "1.1.0"), ("d3", "1.1.0")] {
+        install.check_in(device, firmware, &declared).await;
+    }
     install.check_in("d4", "1.1.0", &[]).await;
-    let file = "{\"version\": 1, \"flags\": [\n{\"name\": \"radio\",\n\"state\": \"retired\"}]}";
+    install
+}
 
-    let preview = install.preview(file).await;
+/// Each move a file can make of `with_closed_flags`: the flag, its state before and after,
+/// the devices it turns on and off, and whether it can turn the flag on.
+const MOVES: [(&str, &str, &str, u64, u64, bool); 4] = [
+    ("radio", "active", "kept", 2, 0, true),
+    ("radio", "active", "dropped", 0, 1, false),
+    ("was-kept", "kept", "active", 0, 2, false),
+    ("was-dropped", "dropped", "active", 1, 0, true),
+];
 
-    let warning = &preview["warnings"][0];
-    assert_eq!(warning["line"], 3);
-    assert_eq!(warning["flag"], "radio");
-    assert_eq!(warning["devices"], 3);
-    assert_eq!(
-        warning["versions"],
-        json!([
-            {"firmware_version": "1.0.0", "devices": 1},
-            {"firmware_version": "1.1.0", "devices": 2},
-        ])
-    );
-    assert!(
-        warning["message"]
-            .as_str()
-            .unwrap()
-            .ends_with("and retiring it turns it off on them"),
-        "{warning}"
-    );
-    assert_eq!(install.state().await["flags"][0]["state"], "active");
-
-    assert_eq!(install.import(file).await, preview);
-    assert_eq!(install.state().await["flags"][0]["state"], "retired");
-    assert_eq!(
-        install.log("").await.last().unwrap().1["changes"],
-        json!([{"action": "set_state", "flag": "radio", "from": "active", "state": "retired",
-                "forced": true, "devices": 3}])
-    );
+fn moving(flag: &str, state: &str) -> String {
+    format!("{{\"version\": 1, \"flags\": [\n{{\"name\": \"{flag}\",\n\"state\": \"{state}\"}}]}}")
 }
 
 #[tokio::test]
-async fn a_state_moves_back_to_active() {
-    let install = Install::new().await;
-    install.import(&sample()).await;
-    let file = file(&[r#""flags": [{"name": "fast-join", "state": "active"}]"#]);
-    let answer = install.import(&file).await;
-    assert_eq!(lines_and_actions(&answer), [(2, "set_state")]);
-    assert_eq!(install.state().await["flags"][1]["state"], "active");
+async fn a_file_closes_a_flag_either_way_and_reopens_it_with_what_that_does_to_devices() {
+    for (flag, from, to, on, off, _) in MOVES {
+        let install = with_closed_flags().await;
+        let state = async || {
+            let held = install.state().await;
+            let flags = held["flags"].as_array().unwrap();
+            flags.iter().find(|one| one["name"] == flag).unwrap()["state"].clone()
+        };
+        let text = moving(flag, to);
+
+        let preview = install.preview(&text).await;
+
+        assert_eq!(state().await, from);
+        assert_eq!(lines_and_actions(&preview), [(3, "set_state")]);
+        let warnings = preview["warnings"].as_array().unwrap();
+        assert_eq!(warnings.len(), 1, "{preview}");
+        assert_eq!(
+            (&warnings[0]["line"], &warnings[0]["flag"]),
+            (&json!(3), &json!(flag))
+        );
+        assert_eq!(
+            warnings[0]["effect"],
+            json!({
+                "turns_on": on, "turns_off": off, "reverted": 0, "on_trial": 0,
+                "not_yet_reported": if from == "dropped" { 0 } else if from == "kept" { 3 } else { 1 },
+                "declaring": 3,
+                "versions": [
+                    {"firmware_version": "1.0.0", "devices": 1},
+                    {"firmware_version": "1.1.0", "devices": 2},
+                ],
+            })
+        );
+        let said = warnings[0]["message"].as_str().unwrap();
+        let (count, way) = if on > 0 { (on, "on") } else { (off, "off") };
+        let plural = if count == 1 { "device" } else { "devices" };
+        assert!(
+            said.contains(&format!("turns it {way} for {count} {plural};")),
+            "{said}"
+        );
+        assert_eq!(said.contains("no automatic revert"), to == "kept", "{said}");
+
+        assert_eq!(install.import(&text).await, preview);
+        assert_eq!(state().await, to);
+        assert_eq!(
+            install.log("").await.last().unwrap().1["changes"],
+            json!([{"action": "set_state", "flag": flag, "from": from, "state": to, "devices": 3}])
+        );
+    }
+}
+
+/// IOF-277: the permission to close, and to set the flag for all where it can turn it on.
+#[tokio::test]
+async fn a_file_that_closes_or_reopens_a_flag_needs_the_permission_of_the_route() {
+    let install = with_closed_flags().await;
+    let mut keys = Vec::new();
+    for (name, permissions) in [
+        ("close", json!(["devices.read", "flags.close"])),
+        (
+            "set-all",
+            json!(["devices.read", "flags.set-all", "flags.delete"]),
+        ),
+        (
+            "both",
+            json!(["devices.read", "flags.close", "flags.set-all"]),
+        ),
+    ] {
+        let role = json!({"name": name, "permissions": permissions});
+        install.ok(Method::POST, "/v1/roles", role).await;
+        keys.push(install.key(name, json!({"role": name})).await);
+    }
+    let before = install.export_of("default").await;
+    for (flag, _, to, _, _, on) in MOVES {
+        let text = moving(flag, to);
+        // Reopening sets the flag for all devices again, whichever way it was closed.
+        let sets_all = on || to == "active";
+        for (key, needed) in [
+            (&keys[0], sets_all.then_some("flags.set-all")),
+            (&keys[1], Some("flags.close")),
+        ] {
+            let Some(needed) = needed else { continue };
+            for path in ["/v1/import/preview", "/v1/import"] {
+                let (status, answer) = install.post(key, path, &text).await;
+                assert_eq!(status, StatusCode::FORBIDDEN, "{flag} to {to}: {answer}");
+                assert_eq!(answer["line"], 3);
+                assert!(
+                    answer["error"].as_str().unwrap().contains(needed),
+                    "{answer}"
+                );
+            }
+        }
+        assert_eq!(install.export_of("default").await, before);
+        let allowed = if sets_all { &keys[2] } else { &keys[0] };
+        let (status, answer) = install.post(allowed, "/v1/import", &text).await;
+        assert_eq!(status, StatusCode::OK, "{flag} to {to}: {answer}");
+        let back = "UPDATE flags SET state = CASE name WHEN 'was-kept' THEN 'kept' \
+                            WHEN 'was-dropped' THEN 'dropped' ELSE 'active' END";
+        sqlx::query(back).execute(&install.pool).await.unwrap();
+    }
+}
+
+/// Who may not read devices may close a flag, and is not told how many declare it or on
+/// which firmware, nor whether any does.
+#[tokio::test]
+async fn without_devices_read_a_file_that_closes_a_flag_tells_nothing_of_devices() {
+    let install = with_closed_flags().await;
+    install
+        .ok(Method::POST, "/v1/flags", json!({"name": "undeclared"}))
+        .await;
+    let role = json!({"name": "closer", "permissions": ["flags.close", "flags.set-all"]});
+    install.ok(Method::POST, "/v1/roles", role).await;
+    let key = install.key("closer", json!({"role": "closer"})).await;
+    for flag in ["radio", "undeclared"] {
+        let text = moving(flag, "dropped");
+        for path in ["/v1/import/preview", "/v1/import"] {
+            let (status, answer) = install.post(&key, path, &text).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(
+                answer["warnings"],
+                json!([{"line": 3, "flag": flag, "message": format!(
+                    "closing the flag \"{flag}\" as dropped can turn it off for devices that \
+                     declare it; how many takes the permission devices.read")}])
+            );
+            assert_eq!(
+                answer["changes"],
+                json!([{"line": 3, "action": "set_state", "flag": flag, "state": "dropped",
+                        "from": "active"}])
+            );
+        }
+    }
+}
+
+/// IOF-224: what can turn a flag on is put to the hooks, and nothing else is.
+#[tokio::test]
+async fn a_hook_denies_a_file_that_closes_a_flag_as_kept_or_reopens_a_dropped_one() {
+    for (flag, from, to, _, _, on) in MOVES {
+        let install = with_closed_flags().await;
+        let service = install.hook(false).await;
+        let before = install.export_of("default").await;
+
+        let (status, answer) = install
+            .post(&install.root, "/v1/import", &moving(flag, to))
+            .await;
+
+        let asked = service.received_requests().await.unwrap();
+        if !on {
+            assert_eq!(status, StatusCode::OK, "{flag} to {to}: {answer}");
+            assert_eq!(asked.len(), 0);
+            continue;
+        }
+        assert_eq!(status, StatusCode::FORBIDDEN, "{flag} to {to}: {answer}");
+        assert_eq!(answer["line"], 3);
+        assert_eq!(install.export_of("default").await, before);
+        assert_eq!(asked.len(), 1);
+        let question: Value = serde_json::from_slice(&asked[0].body).unwrap();
+        assert_eq!(question["type"], "flag.state_set");
+        assert_eq!(
+            question["data"],
+            json!({"flag": flag, "from": from, "state": to, "devices": 3, "by": "root",
+                   "by_kind": "key"})
+        );
+    }
+}
+
+/// A file that reopens a flag sets it too, and one that closes it sets what it is
+/// reopened to.
+#[tokio::test]
+async fn a_file_reopens_a_flag_before_it_sets_it_and_closes_it_after() {
+    let install = with_closed_flags().await;
+    let text = file(&[
+        r#""flags": [{"name": "was-dropped", "state": "active", "settings": {"all_devices": "off",
+        "devices": {"d1": "off"}}, "disabled": true},
+        {"name": "radio", "settings": {"all_devices": "on"}, "state": "dropped"}]"#,
+    ]);
+    let answer = install.import(&text).await;
+    // As the file leaves the flag, reopening it turns it on for no device.
+    assert_eq!(answer["warnings"][0]["effect"]["turns_on"], 0, "{answer}");
+    let state = install.state().await;
+    assert_eq!(
+        state["flags"][1],
+        json!({"name": "was-dropped", "state": "active", "disabled": true,
+               "settings": {"all_devices": "off", "devices": {"d1": "off"}}})
+    );
+    assert_eq!(
+        state["flags"][0],
+        json!({"name": "radio", "state": "dropped",
+               "settings": {"all_devices": "on", "devices": {"d1": "on"}}})
+    );
 }
 
 #[tokio::test]
@@ -863,12 +1062,13 @@ async fn each_change_needs_its_permission() {
             r#""flags": [{"name": "dark-mode", "disabled": true}]"#,
         ),
         (
-            "flags.delete",
-            r#""flags": [{"name": "dark-mode", "state": "deprecated"}]"#,
+            "flags.close",
+            r#""flags": [{"name": "dark-mode", "state": "dropped"}]"#,
         ),
     ];
     let all = [
         "devices.read",
+        "flags.close",
         "flags.create",
         "flags.delete",
         "flags.limits",
@@ -951,9 +1151,9 @@ async fn a_caller_limited_to_groups_or_its_own_flags_imports_nothing() {
 async fn without_devices_read_no_file_tells_what_the_project_holds_of_devices() {
     let install = Install::new().await;
     install.import(&sample()).await;
-    let retired = r#"{"version": 1, "flags": [{"name": "gone", "state": "retired",
+    let dropped = r#"{"version": 1, "flags": [{"name": "gone", "state": "dropped",
         "settings": {"devices": {"d": "on"}}}]}"#;
-    install.import(retired).await;
+    install.import(dropped).await;
     for permission in ["groups.manage", "flags.create", "flags.set"] {
         let role = json!({"name": permission, "permissions": [permission]});
         install.ok(Method::POST, "/v1/roles", role).await;
@@ -992,7 +1192,7 @@ async fn a_hook_that_denies_one_change_refuses_the_whole_file() {
     let before = install.export_of("default").await;
     let text = file(&[
         r#""groups": [{"name": "new", "devices": ["d"]}]"#,
-        r#""flags": [{"name": "fast-join", "settings": {"all_devices": "off"}},"#,
+        r#""flags": [{"name": "old-radio", "settings": {"all_devices": "off"}},"#,
         r#"{"name": "dark-mode", "settings": {"all_devices": "26%"}}]"#,
     ])
     .replace(",,\n", ",\n");
@@ -1034,9 +1234,9 @@ async fn hooks_that_allow_let_the_file_through() {
         .iter()
         .map(|request| serde_json::from_slice(&request.body).unwrap())
         .collect();
-    // The settings of both flags, but the one that is off for a device. The limits of a new
-    // flag admit less than none do.
-    assert_eq!(asked.len(), 4, "{asked:?}");
+    // The settings of both flags, but the one that is off for a device, and the one closed as
+    // kept. The limits of a new flag admit less than none do.
+    assert_eq!(asked.len(), 5, "{asked:?}");
 }
 
 /// However many changes a file makes, a few questions are out at a time, so none fails for
@@ -1109,13 +1309,13 @@ async fn a_file_with_more_questions_than_fit_the_request_is_refused() {
     }
 }
 
-/// A flag the file retires is off when the import is done, whatever it was set to.
+/// A flag the file closes as dropped is off when the import is done, whatever it was set to.
 #[tokio::test]
-async fn hooks_are_not_asked_about_a_flag_the_file_retires() {
+async fn hooks_are_not_asked_about_a_flag_the_file_closes_as_dropped() {
     let install = Install::new().await;
     let service = install.hook(false).await;
     let text = file(&[
-        r#""flags": [{"name": "a", "state": "retired", "settings": {"all_devices": "on"}}]"#,
+        r#""flags": [{"name": "a", "state": "dropped", "settings": {"all_devices": "on"}}]"#,
     ]);
     install.import(&text).await;
     assert_eq!(service.received_requests().await.unwrap().len(), 0);
@@ -1229,7 +1429,7 @@ async fn a_change_that_comes_to_turn_a_flag_on_while_others_are_decided_is_not_m
 
 /// A device that comes to declare a flag while the hooks decide is one it is closed on.
 #[tokio::test]
-async fn a_retirement_is_not_made_on_what_devices_declared_before() {
+async fn a_flag_is_not_closed_on_what_devices_declared_before() {
     let install = Install::new().await;
     install
         .import(&file(&[r#""flags": [{"name": "a"}, {"name": "b"}]"#]))
@@ -1237,7 +1437,7 @@ async fn a_retirement_is_not_made_on_what_devices_declared_before() {
     let busy = Busy::hook(&install, true, Duration::from_millis(300), "deny").await;
     let text = file(&[
         r#""flags": [{"name": "a", "settings": {"all_devices": "on"}},
-        {"name": "b", "state": "retired"}]"#,
+        {"name": "b", "state": "dropped"}]"#,
     ]);
     let path = held(&install.preview(&text).await);
 
@@ -1253,10 +1453,7 @@ async fn a_retirement_is_not_made_on_what_devices_declared_before() {
     let log = install.log("").await;
     let changes = log.last().unwrap().1["changes"].as_array().unwrap().clone();
     let closed = changes.iter().find(|one| one["flag"] == "b").unwrap();
-    assert_eq!(
-        (&closed["forced"], &closed["devices"]),
-        (&json!(true), &json!(2))
-    );
+    assert_eq!(closed["devices"], 2);
 }
 
 /// The import held to the dry run `preview`.
@@ -1308,7 +1505,7 @@ async fn an_import_can_be_held_to_the_dry_run_that_was_confirmed() {
     install.check_in("d1", "1.0.0", &["dark-mode"]).await;
     let text = file(&[
         r#""groups": [{"name": "bench", "devices": ["x"]}]"#,
-        r#""flags": [{"name": "dark-mode", "state": "retired"}, {"name": "new"}]"#,
+        r#""flags": [{"name": "dark-mode", "state": "dropped"}, {"name": "new"}]"#,
     ]);
     let preview = install.preview(&text).await;
     let digest = preview["digest"].as_str().unwrap().to_owned();
@@ -1448,7 +1645,7 @@ async fn webhooks_are_told_of_each_change_to_a_flag() {
     let mut expected = vec!["flag.created"; 3];
     expected.extend(["flag.disabled", "flag.limits_set"]);
     expected.extend(["flag.setting_set"; 5]);
-    expected.extend(["flag.state_set"; 2]);
+    expected.push("flag.state_set");
     assert_eq!(told, expected);
 }
 
@@ -1528,7 +1725,7 @@ async fn the_sample_an_export_and_each_answer_fit_the_schema() {
     let exported = install.state().await;
     let change = file(&[
         r#""groups": [{"name": "oslo", "devices": ["d"]}]"#,
-        r#""flags": [{"name": "old-radio", "state": "retired", "fields": {"ticket": "x"}}]"#,
+        r#""flags": [{"name": "old-radio", "state": "dropped", "fields": {"ticket": "x"}}]"#,
     ]);
     install.check_in("d1", "1.0.0", &["old-radio"]).await;
     let answers = [

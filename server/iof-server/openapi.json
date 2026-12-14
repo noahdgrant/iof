@@ -89,7 +89,7 @@
             }
           },
           "409": {
-            "description": "A flag with that name exists",
+            "description": "A flag with that name exists, or a deleted one that devices have declared had it",
             "content": {
               "application/json": {
                 "schema": {
@@ -255,9 +255,8 @@
               "type": "string",
               "enum": [
                 "active",
-                "made_default",
-                "deprecated",
-                "retired"
+                "kept",
+                "dropped"
               ]
             }
           },
@@ -373,7 +372,8 @@
       },
       "delete": {
         "operationId": "deleteFlag",
-        "summary": "Delete a flag with its settings, limits and retries",
+        "summary": "Delete a flag made by mistake, with its settings, limits and retries",
+        "description": "Close a flag to finish with it: that keeps its record. Deleting is refused while any device still reports declaring the flag, unless force is set. Once a device has declared the flag, its name is never used again in the project. Needs flags.delete.",
         "parameters": [
           {
             "name": "name",
@@ -382,6 +382,15 @@
             "description": "The flag's name",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "force",
+            "in": "query",
+            "required": false,
+            "description": "Delete a flag that devices still declare, which turns it off on them",
+            "schema": {
+              "type": "boolean"
             }
           },
           {
@@ -394,6 +403,16 @@
           },
           "404": {
             "description": "No flag has that name or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Devices still report declaring the flag, and force is not set",
             "content": {
               "application/json": {
                 "schema": {
@@ -667,7 +686,7 @@
             }
           },
           "409": {
-            "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
+            "description": "The flag is closed. Or: the flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -772,7 +791,7 @@
             }
           },
           "409": {
-            "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
+            "description": "The flag is closed. Or: the flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -877,7 +896,7 @@
             }
           },
           "409": {
-            "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
+            "description": "The flag is closed. Or: the flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -902,8 +921,8 @@
     "/v1/flags/{name}/state": {
       "put": {
         "operationId": "setFlagState",
-        "summary": "Move the flag to a lifecycle state, retiring it included",
-        "description": "A flag is active, made_default, deprecated or retired. Retired is final: the flag is off on every device, can't be changed or removed, and its name is never used again in the project. Retiring is refused while any device still reports declaring the flag, unless force is set. Needs flags.delete.",
+        "summary": "Close the flag as kept or dropped, or reopen it",
+        "description": "kept closes the flag and leaves the behaviour in: it is on for every device that declares it, unless it is disabled, the device has reverted it or the flag's limits leave the device out. dropped closes it and takes the behaviour out: it is off on every device. active reopens it, and the flag works as its settings say again. A closed flag's settings can't be changed, and it is reopened before it is closed the other way. previewFlagChange says what this turns on and off. Needs flags.close, and flags.set-all for kept and active.",
         "parameters": [
           {
             "name": "name",
@@ -933,14 +952,9 @@
                     "type": "string",
                     "enum": [
                       "active",
-                      "made_default",
-                      "deprecated",
-                      "retired"
+                      "kept",
+                      "dropped"
                     ]
-                  },
-                  "force": {
-                    "type": "boolean",
-                    "description": "Retire a flag that devices still declare, which turns it off on them. Only with retired"
                   }
                 }
               }
@@ -972,7 +986,7 @@
             }
           },
           "409": {
-            "description": "The flag is retired, or devices still declare it",
+            "description": "The flag is closed the other way, so it is reopened first. Or: the flag changed while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -1008,7 +1022,7 @@
       "get": {
         "operationId": "listStaleFlags",
         "summary": "Report each flag's age, the share of devices that have it on and the firmware versions that declare it, and which are stale",
-        "description": "A flag is stale when it meets any criterion given, and IoF sets no default, so with none no flag is stale. Counts cover the devices the caller reaches. A retired flag is judged by its age alone. Needs devices.read.",
+        "description": "A flag is stale when it meets any criterion given, and IoF sets no default, so with none no flag is stale. Counts cover the devices the caller reaches. A closed flag is judged by its age and by the firmware that declares it. Needs devices.read.",
         "parameters": [
           {
             "name": "active_days",
@@ -1022,10 +1036,10 @@
             }
           },
           {
-            "name": "made_default_days",
+            "name": "kept_days",
             "in": "query",
             "required": false,
-            "description": "The same for a flag made default",
+            "description": "The same for a flag closed as kept",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -1033,21 +1047,10 @@
             }
           },
           {
-            "name": "deprecated_days",
+            "name": "dropped_days",
             "in": "query",
             "required": false,
-            "description": "The same for a deprecated flag",
-            "schema": {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 4294967295
-            }
-          },
-          {
-            "name": "retired_days",
-            "in": "query",
-            "required": false,
-            "description": "The same for a retired flag",
+            "description": "The same for a flag closed as dropped",
             "schema": {
               "type": "integer",
               "minimum": 0,
@@ -1166,6 +1169,16 @@
               }
             }
           },
+          "409": {
+            "description": "The flag is closed as dropped, so it is off on every device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
           "401": {
             "description": "The key is missing, unknown or revoked",
             "content": {
@@ -1191,7 +1204,7 @@
       "delete": {
         "operationId": "enableFlag",
         "summary": "Enable a disabled flag",
-        "description": "By default this also deletes the flag's settings at every level, so it stays off until an operator chooses who gets it. If the server's configuration sets restore_on_enable = true, the settings stay and the devices they turn on get the flag again. Limits are kept.",
+        "description": "By default this also deletes the flag's settings at every level, so it stays off until an operator chooses who gets it. If the server's configuration sets restore_on_enable = true, the settings stay and the devices they turn on get the flag again. A flag closed as kept keeps its settings either way and is on again for every device that declares it, so enabling it also needs the permission flags.set-all. Limits are kept.",
         "parameters": [
           {
             "name": "name",
@@ -1221,7 +1234,7 @@
             }
           },
           "409": {
-            "description": "The flag is not disabled. Or: the flag changed while the project's decision hooks were deciding; try again",
+            "description": "The flag is not disabled, or it is closed as dropped. Or: the flag changed while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -1345,7 +1358,7 @@
             }
           },
           "409": {
-            "description": "The change would be refused: the flag is retired, it is not disabled, or devices still declare it",
+            "description": "The change would be refused: the flag is closed, it is not disabled, or devices still declare it",
             "content": {
               "application/json": {
                 "schema": {
@@ -1454,7 +1467,7 @@
             }
           },
           "409": {
-            "description": "The flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
+            "description": "The flag is closed as dropped. Or: the flag changed, or the device was removed, while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -6640,14 +6653,24 @@
         },
         {
           "type": "object",
-          "required": ["change", "state"],
+          "required": ["change", "outcome"],
           "properties": {
             "change": {
               "type": "string",
-              "enum": ["state"]
+              "enum": ["close"]
             },
-            "state": {"type": "string", "enum": ["active", "made_default", "deprecated", "retired"]},
-            "force": {"type": "boolean", "description": "Retire a flag that devices still declare. Only with retired"}
+            "outcome": {"type": "string", "enum": ["kept", "dropped"]}
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["change"],
+          "properties": {
+            "change": {
+              "type": "string",
+              "enum": ["reopen"]
+            }
           },
           "additionalProperties": false
         },
@@ -6658,7 +6681,8 @@
             "change": {
               "type": "string",
               "enum": ["delete"]
-            }
+            },
+            "force": {"type": "boolean", "description": "Delete a flag that devices still declare"}
           },
           "additionalProperties": false
         }
@@ -6682,6 +6706,82 @@
             "type": "integer",
             "minimum": 0,
             "description": "For a percentage, how many of those devices it takes in"
+          },
+          "effect": {
+            "$ref": "#/components/schemas/FlagEffect"
+          },
+          "name_stays_taken": {
+            "type": "boolean",
+            "description": "For a deletion, whether devices have declared the flag, so that its name is never used again"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlagEffect": {
+        "type": "object",
+        "description": "What closing, reopening or deleting a flag does, by what each device last reported. Absent without devices.read",
+        "required": [
+          "turns_on",
+          "turns_off",
+          "reverted",
+          "on_trial",
+          "not_yet_reported",
+          "declaring",
+          "versions"
+        ],
+        "properties": {
+          "turns_on": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices that come to run the flag on"
+          },
+          "turns_off": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices that come to run it off"
+          },
+          "reverted": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices that have reverted it"
+          },
+          "on_trial": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices that report it on trial now"
+          },
+          "not_yet_reported": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices it is on for now that report it neither on nor reverted"
+          },
+          "declaring": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices that declare it"
+          },
+          "versions": {
+            "type": "array",
+            "description": "Those devices by firmware version",
+            "items": {
+              "type": "object",
+              "required": [
+                "firmware_version",
+                "devices"
+              ],
+              "properties": {
+                "firmware_version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "null for devices that reported no version"
+                },
+                "devices": {
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "additionalProperties": false
@@ -6966,13 +7066,9 @@
           "state": {
             "$ref": "#/components/schemas/FlagState"
           },
-          "forced": {
-            "type": "boolean",
-            "description": "Devices still declare the flag that is retired"
-          },
           "devices": {
             "type": "integer",
-            "description": "How many devices declare the flag that is retired"
+            "description": "How many devices declare the flag that is closed or reopened"
           },
           "firmware": {
             "type": "array",
@@ -7049,36 +7145,8 @@
           "message": {
             "type": "string"
           },
-          "devices": {
-            "type": "integer",
-            "description": "For a flag that is retired, how many devices declare it"
-          },
-          "versions": {
-            "type": "array",
-            "description": "Those devices by firmware version",
-            "items": {
-              "type": "object",
-              "required": [
-                "firmware_version",
-                "devices"
-              ],
-              "properties": {
-                "firmware_version": {
-                  "description": "null for devices that reported no version",
-                  "oneOf": [
-                    {
-                      "type": "string"
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "devices": {
-                  "type": "integer"
-                }
-              }
-            }
+          "effect": {
+            "$ref": "#/components/schemas/FlagEffect"
           }
         },
         "additionalProperties": false
@@ -7280,9 +7348,8 @@
         "type": "string",
         "enum": [
           "active",
-          "made_default",
-          "deprecated",
-          "retired"
+          "kept",
+          "dropped"
         ]
       },
       "Time": {
@@ -7509,7 +7576,7 @@
           "resolution": {
             "enum": [
               "unsupported",
-              "retired",
+              "dropped",
               "disabled",
               "outside_hardware_limits",
               "reverted",
@@ -7517,16 +7584,17 @@
               "on",
               "off"
             ],
-            "description": "What IoF wants the device to run, and why. retired: the flag is retired, so it is off. outside_firmware_limits: set on, but the device's firmware version is outside the flag's limits, so it runs off"
+            "description": "What IoF wants the device to run, and why. dropped: the flag is closed as dropped, so it is off. outside_firmware_limits: set on, but the device's firmware version is outside the flag's limits, so it runs off"
           },
           "level": {
             "enum": [
               "device",
               "group",
               "all_devices",
+              "closed",
               null
             ],
-            "description": "The level whose setting decided an on, off or outside_firmware_limits resolution"
+            "description": "The level whose setting decided an on, off or outside_firmware_limits resolution. closed: none did, as the flag is closed as kept"
           },
           "state": {
             "enum": [
@@ -8060,6 +8128,7 @@
           "devices.read",
           "change-log.read",
           "flags.create",
+          "flags.close",
           "flags.delete",
           "flags.limits",
           "flags.set",

@@ -68,19 +68,58 @@ describe("a flag that is off whatever is set", () => {
     });
   });
 
-  it("is turned off where devices still declare it", () => {
-    const state = { action: "set_state", flag: "a", state: "retired", from: "active" };
-    const warning = { line: 4, flag: "a", message: "…", devices: 2, versions: [{ firmware_version: "1.4.0", devices: 2 }] };
-    expect(said([on, state], [warning])).toEqual({
-      "1 flag turns off on some or all devices": [["a", "Closed as dropped. 2 devices still declare it and get it off"]],
-      "1 flag changes in other ways": [["a", "Unused once dropped: on for all devices"]],
+  it("turns nothing on: closed by the file", () => {
+    const state = { action: "set_state", flag: "a", state: "dropped", from: "active" };
+    expect(said([on, state])).toEqual({
+      "1 flag changes in other ways": [["a", "Closed as dropped. No device declares it", "Unused once closed: on for all devices"]],
     });
-    expect(said([state])).toEqual({ "1 flag changes in other ways": [["a", "Closed as dropped. No device declares it"]] });
+  });
+});
+
+describe("a flag closed or reopened", () => {
+  const move = (from: string, state: string) => ({ action: "set_state", flag: "a", state, from });
+  const warning = (given: object) => ({
+    line: 4,
+    flag: "a",
+    message: "…",
+    effect: { turns_on: 0, turns_off: 0, reverted: 0, on_trial: 0, not_yet_reported: 0, declaring: 5, versions: [{ firmware_version: "1.4.0", devices: 5 }], ...given },
+  });
+  const revert = "Firmware without the flag runs the behaviour with no automatic revert";
+
+  it("says how many devices it turns on and off", () => {
+    expect(said([move("active", "kept")], [warning({ turns_on: 2, reverted: 1 })])).toEqual({
+      "1 flag turns on for more devices": [["a", "Closed as kept. Turns on for 2 devices", "1 device reverted it", revert]],
+    });
+    expect(said([move("active", "dropped")], [warning({ turns_off: 1 })])).toEqual({
+      "1 flag turns off on some or all devices": [["a", "Closed as dropped. Turns off on 1 device"]],
+    });
+    expect(said([move("kept", "active")], [warning({ turns_on: 1, turns_off: 3 })])).toEqual({
+      "1 flag turns off on some or all devices": [["a", "Reopened. Turns off on 3 devices"]],
+      "1 flag turns on for more devices": [["a", "Reopened. Turns on for 1 device"]],
+    });
+  });
+
+  it("is another change where it turns none on or off", () => {
+    expect(said([move("active", "kept")], [warning({})])).toEqual({ "1 flag changes in other ways": [["a", "Closed as kept", revert]] });
+    expect(said([move("dropped", "active")])).toEqual({ "1 flag changes in other ways": [["a", "Reopened. No device declares it"]] });
+  });
+
+  it("does not say that none declares it to someone who may not read devices", () => {
+    const told = { line: 4, flag: "a", message: "closing it can turn it on; no automatic revert" };
+    expect(said([move("active", "kept")], [told])).toEqual({
+      "1 flag changes in other ways": [["a", "Closing it can turn it on; no automatic revert", "Closed as kept"]],
+    });
+  });
+
+  it("names the firmware that declares it", () => {
+    const changes = [{ line: 4, ...move("active", "dropped") }];
+    const [off] = sections({ changes, warnings: [warning({ turns_off: 1 })] } as unknown as Imported, new Set());
+    expect(off!.rows[0]!.versions).toEqual([{ firmware_version: "1.4.0", devices: 5 }]);
   });
 });
 
 it("says a warning it does not know in the server's words", () => {
-  expect(said([], [{ line: 1, flag: "a", message: "something new" }])).toEqual({ "1 flag changes in other ways": [["a", "something new"]] });
+  expect(said([], [{ line: 1, flag: "a", message: "something new" }])).toEqual({ "1 flag changes in other ways": [["a", "Something new"]] });
 });
 
 it("says a new flag is off until something turns it on", () => {

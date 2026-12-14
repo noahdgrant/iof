@@ -478,6 +478,7 @@ fn serve_applies_the_migrations_first() {
             "change_log",
             "change_log_flags",
             "decision_hooks",
+            "deleted_flags",
             "device_fields",
             "device_flags",
             "device_sets",

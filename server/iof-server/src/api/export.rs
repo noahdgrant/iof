@@ -14,7 +14,7 @@ use sqlx::AnyConnection;
 
 use super::fields::{self, NewField, Target, Values};
 use super::import_file::VERSION;
-use super::{Answer, Api, Error, FirmwareLimit, Limits, StoredLimit, unlimited};
+use super::{Answer, Api, Error, Limits, StoredLimit, lifecycle, unlimited};
 use crate::conditions::{self, Condition};
 use crate::database::Bit;
 use crate::keys::Caller;
@@ -32,6 +32,8 @@ pub(super) struct State {
     pub flags: BTreeMap<String, Flag>,
     /// The values operators set, by device. A field devices report is theirs to say.
     pub devices: BTreeMap<String, Values>,
+    /// The names of deleted flags that stay taken, which the file leaves out.
+    pub taken: BTreeSet<String>,
 }
 
 #[derive(Default)]
@@ -41,7 +43,7 @@ pub(super) struct Group {
     pub any: bool,
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct Flag {
     pub description: String,
     pub state: String,
@@ -116,6 +118,10 @@ impl State {
         }
 
         state.read_flags(connection, project).await?;
+        state.taken = lifecycle::taken(connection, project)
+            .await?
+            .into_iter()
+            .collect();
         Ok(state)
     }
 
@@ -156,15 +162,9 @@ impl State {
         .bind(project)
         .fetch_all(&mut *connection)
         .await?;
-        for (flag, kind, value, min, max) in limits {
-            let Some(Flag { limits, .. }) = self.flags.get_mut(&flag) else {
-                continue;
-            };
-            if kind == "hardware" {
-                limits.hardware.extend(value);
-            } else {
-                let exact = value;
-                limits.firmware.push(FirmwareLimit { exact, min, max });
+        for limit in limits {
+            if let Some(flag) = self.flags.get_mut(&limit.0) {
+                flag.limits.add(limit);
             }
         }
         let settings: Vec<(String, String, String, String)> =

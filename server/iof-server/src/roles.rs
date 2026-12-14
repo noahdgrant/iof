@@ -40,6 +40,7 @@ permissions! {
     DevicesRead => "devices.read",
     ChangeLogRead => "change-log.read",
     FlagsCreate => "flags.create",
+    FlagsClose => "flags.close",
     FlagsDelete => "flags.delete",
     FlagsLimits => "flags.limits",
     FlagsSet => "flags.set",
@@ -90,6 +91,7 @@ impl Role {
         let viewer = [DevicesRead, ChangeLogRead];
         let operator = [
             FlagsCreate,
+            FlagsClose,
             FlagsDelete,
             FlagsLimits,
             FlagsSet,

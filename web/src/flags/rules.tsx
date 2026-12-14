@@ -15,7 +15,6 @@ import { utc } from "../lib/time.ts";
 import { Toggle, type DeviceCounts } from "./cells.tsx";
 import type { Flag } from "./describe.ts";
 import { percentOf, type Switch, type Target } from "./dialogs.tsx";
-import { lifecycleOf } from "./lifecycle.ts";
 import { limited, limitWords } from "./limits.ts";
 import type { Owner } from "./owners.tsx";
 
@@ -214,7 +213,7 @@ export function Rules(props: {
   ask: (ask: Ask) => void;
 }) {
   const { flag, project, counts, may, readsDevices, ask } = props;
-  const lifecycle = lifecycleOf(flag.state);
+  const lifecycle = flag.state;
   const closed = lifecycle !== "active";
   const dropped = lifecycle === "dropped";
   const disabled = flag.disabled;

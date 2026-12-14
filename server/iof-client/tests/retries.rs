@@ -165,6 +165,8 @@ async fn a_preview_is_retried_after_a_502() {
             reach: "all_devices".to_owned(),
             devices: None,
             taken_in: None,
+            effect: None,
+            name_stays_taken: None,
         })
     );
     assert_eq!(calls(&server).await, 2);
@@ -229,7 +231,7 @@ async fn a_preview_that_keeps_failing_was_not_applied() {
     let server = flaky("POST", "/v1/flags/dark-mode/preview", 502, 3).await;
 
     let answer = client(&server.uri())
-        .preview_flag("dark-mode", &FlagChange::Delete)
+        .preview_flag("dark-mode", &FlagChange::Delete { force: false })
         .await;
 
     assert_eq!(answer, Err(busy(502)));

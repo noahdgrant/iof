@@ -10,7 +10,7 @@ import { PageHeader } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
-import { CLOSED, lifecycleOf } from "../flags/lifecycle.ts";
+import { CLOSED } from "../flags/lifecycle.ts";
 import { cn } from "../lib/cn.ts";
 import { count } from "../lib/count.ts";
 import { may, useSession } from "../lib/person.ts";
@@ -77,7 +77,7 @@ const GROUPS: { legend: string; of: { name: Criterion; before: string; after?: s
 ];
 
 function FlagRow({ flag, search }: { flag: StaleFlag; search: StaleSearch }) {
-  const state = lifecycleOf(flag.state);
+  const state = flag.state;
   const versions = versionsOf(flag);
   return (
     <tr className="hover:bg-surface-hover">

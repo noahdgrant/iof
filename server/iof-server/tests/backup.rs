@@ -145,7 +145,7 @@ fn a_backup_restores_to_the_same_state() {
         flags_and_disabled(&database),
         [
             "disabled_flags: 'new-radio'|'admin'|2|'default'",
-            "flags: 'new-radio'|''|1|'default'|'active'|NULL"
+            "flags: 'new-radio'|''|1|'default'|NULL|'active'|0"
         ]
     );
 }
@@ -282,7 +282,7 @@ fn a_restore_after_a_server_was_stopped_brings_back_the_backup_alone() {
     assert!(!workspace.path("iof.db-wal").exists());
     assert_eq!(
         flags_and_disabled(&workspace.path("iof.db")),
-        ["flags: 'new-radio'|''|1|'default'|'active'|NULL"]
+        ["flags: 'new-radio'|''|1|'default'|NULL|'active'|0"]
     );
 }
 
@@ -336,7 +336,7 @@ fn a_restore_from_a_copy_of_a_stopped_servers_files_holds_its_last_change() {
     assert_eq!(mode & 0o777, 0o600, "as the copy's, which may be secret");
     assert_eq!(
         flags_and_disabled(&database),
-        ["flags: 'late'|''|2|'default'|'active'|NULL"]
+        ["flags: 'late'|''|2|'default'|NULL|'active'|0"]
     );
 }
 
@@ -384,7 +384,7 @@ fn a_restore_after_a_migration_was_cut_off_brings_back_the_backup_alone() {
     assert!(!workspace.path("iof.db-journal").exists());
     assert_eq!(
         flags_and_disabled(&database),
-        ["flags: 'new-radio'|''|1|'default'|'active'|NULL"]
+        ["flags: 'new-radio'|''|1|'default'|NULL|'active'|0"]
     );
 }
 
@@ -400,7 +400,7 @@ fn a_backup_of_a_stopped_server_holds_its_last_change() {
     assert_eq!(output.status.code(), Some(0), "stderr: {}", stderr(&output));
     assert_eq!(
         flags_and_disabled(&backup),
-        ["flags: 'late'|''|2|'default'|'active'|NULL"]
+        ["flags: 'late'|''|2|'default'|NULL|'active'|0"]
     );
 }
 
@@ -440,7 +440,7 @@ fn a_restore_over_a_damaged_database_with_a_log_is_refused_until_it_is_moved() {
     );
     assert_eq!(
         flags_and_disabled(&database),
-        ["flags: 'new-radio'|''|1|'default'|'active'|NULL"]
+        ["flags: 'new-radio'|''|1|'default'|NULL|'active'|0"]
     );
 }
 

@@ -2,7 +2,6 @@
  * for more devices, which turn off, and what else changes (design/ui.md, "Import and
  * export"). A file can hold a fleet, so each group counts what it holds and names only a few. */
 import type { components } from "../api/schema";
-import { lifecycleOf } from "../flags/lifecycle.ts";
 import { limited, limitWords, type Limits } from "../flags/limits.ts";
 import { conditionsOf, conditionWords, type Group } from "../groups/conditions.ts";
 import { count, devicesWord } from "../lib/count.ts";
@@ -10,6 +9,7 @@ import { count, devicesWord } from "../lib/count.ts";
 export type Imported = components["schemas"]["Imported"];
 type Change = components["schemas"]["ImportChange"];
 type Warning = components["schemas"]["ImportWarning"];
+type Effect = components["schemas"]["FlagEffect"];
 
 /** A line about many things: the words before their names, every name, and the words after. */
 export interface Named {
@@ -26,8 +26,8 @@ export interface Row {
   /** The first line of the file that asks for it. */
   line: number;
   says: Say[];
-  /** For a flag turned off on devices that still declare it, those devices. */
-  versions?: Warning["versions"];
+  /** For a flag closed or reopened, the devices that declare it. */
+  versions?: Effect["versions"];
 }
 
 export interface Section {
@@ -129,19 +129,22 @@ function groupWords(change: Change): string {
 function flagSections(changes: Change[], warnings: Warning[], disabled: Set<string>): Section[] {
   const rows = { on: new Rows(), off: new Rows(), shifts: new Rows(), stays: new Rows(), created: new Rows(), others: new Rows() };
   const created = new Set(changes.flatMap(({ action, flag }) => (action === "create_flag" ? [flag!] : [])));
-  const dropped = new Set(
-    changes.flatMap(({ action, state, flag }) => (action === "set_state" && lifecycleOf(state!) === "dropped" ? [flag!] : [])),
-  );
-  // Besides the devices that declare a dropped flag, the server warns of flags that stay disabled.
+  const closed = new Set(changes.flatMap(({ action, state, flag }) => (action === "set_state" && state !== "active" ? [flag!] : [])));
+  // Besides what closing and reopening does, the server warns of flags that stay disabled.
   const stays = new Set<string>();
-  const declaring = new Map<string, Warning>();
+  const effects = new Map<string, Effect>();
+  // The flags whose devices the person may not read, so the server says only that.
+  const untold = new Set<string>();
   for (const warning of warnings) {
-    if (warning.versions) declaring.set(warning.flag, warning);
+    if (warning.effect) effects.set(warning.flag, warning.effect);
     else if (warning.message.includes("stays disabled")) stays.add(warning.flag);
-    else rows.others.say(warning.flag, warning.line, warning.message);
+    else {
+      untold.add(warning.flag);
+      rows.others.say(warning.flag, warning.line, capital(warning.message));
+    }
   }
-  /** Why the flag is off whatever its settings say, once the file is imported. */
-  const unused = (flag: string) => (dropped.has(flag) ? "Unused once dropped: " : disabled.has(flag) || stays.has(flag) ? "Unused while disabled: " : undefined);
+  /** Why the flag's settings do nothing once the file is imported. */
+  const unused = (flag: string) => (closed.has(flag) ? "Unused once closed: " : disabled.has(flag) || stays.has(flag) ? "Unused while disabled: " : undefined);
 
   // The settings of a flag that do the same are one line, however many devices they name.
   const alike = new Map<string, { flag: string; line: number; scope: Change["scope"]; move: Move; names: string[] }>();
@@ -179,16 +182,22 @@ function flagSections(changes: Change[], warnings: Warning[], disabled: Set<stri
         else rows.off.say(flag, line, "Disabled, so off on every device whatever its settings say");
         break;
       case "set_state": {
-        const now = lifecycleOf(change.state!);
-        const warned = declaring.get(flag);
-        if (warned) {
-          const { devices = 0, versions } = warned;
-          const declare = devices === 1 ? "declares it and gets" : "declare it and get";
-          rows.off.say(flag, line, `Closed as dropped. ${count(devices)} ${devicesWord(devices)} still ${declare} it off`).versions = versions;
-        } else {
-          const before = lifecycleOf((change.from as unknown as string) ?? "active");
-          const closed = now === "dropped" && !isNew ? "Closed as dropped. No device declares it" : `Closed as ${now}`;
-          quiet.say(flag, line, now !== "active" ? closed : before === "active" ? "Stays active" : "Reopened");
+        const to = change.state!;
+        const before = (change.from as unknown as string) ?? "active";
+        const what = to !== "active" ? `Closed as ${to}` : before === "active" ? "Stays active" : "Reopened";
+        const effect = effects.get(flag);
+        const { turns_on = 0, turns_off = 0, reverted = 0, declaring = 0, versions } = effect ?? {};
+        const told: Row[] = [];
+        if (turns_off > 0) told.push(rows.off.say(flag, line, `${what}. Turns off on ${count(turns_off)} ${devicesWord(turns_off)}`));
+        if (turns_on > 0) told.push(rows.on.say(flag, line, `${what}. Turns on for ${count(turns_on)} ${devicesWord(turns_on)}`));
+        if (told.length === 0) {
+          told.push(quiet.say(flag, line, isNew || what === "Stays active" || declaring > 0 || untold.has(flag) ? what : `${what}. No device declares it`));
+        }
+        const [first] = told as [Row];
+        if (declaring > 0) first.versions = versions;
+        if (to === "kept" && !untold.has(flag)) {
+          if (reverted > 0) first.says.push(`${count(reverted)} ${devicesWord(reverted)} reverted it`);
+          first.says.push("Firmware without the flag runs the behaviour with no automatic revert");
         }
         break;
       }

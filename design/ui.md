@@ -151,7 +151,7 @@ The list is read without its device counts, which take longer on a large fleet, 
 
 A flag is **rolled out** when its settings turn it on for all devices, none turns it off, at least one device has it on, and none is on trial, is yet to report it or has reverted it, so every one that has it on has confirmed it. It is then ready to close. A flag is **disabled** when an operator has disabled it.
 
-Freezing and the closing of a flag are shown as far as the server has them: a freeze is not yet made ([#286](https://github.com/noahdgrant/iof/issues/286)), and closed as kept and dropped stand on the server's `made_default` and `retired` until [#433](https://github.com/noahdgrant/iof/issues/433).
+The list shows active flags, and closed ones, as kept or as dropped, where the person asks for them. A freeze is not shown until the server has one.
 
 ### Import and export
 

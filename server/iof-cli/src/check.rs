@@ -56,9 +56,13 @@ fn flag_name(name: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
-/// Each declared flag with its state, or an error naming every one that is retired or
-/// that the server does not have.
-pub(crate) async fn flags(client: &Client, folder: &Path) -> Result<Option<Value>, Error> {
+/// Each declared flag with its state, or an error naming every one the server does not have.
+/// A closed flag is warned of, and with `strict` fails too.
+pub(crate) async fn flags(
+    client: &Client,
+    folder: &Path,
+    strict: bool,
+) -> Result<Option<Value>, Error> {
     let declared = declared(folder)?;
     let states: BTreeMap<String, FlagState> = client
         .flags()
@@ -70,17 +74,34 @@ pub(crate) async fn flags(client: &Client, folder: &Path) -> Result<Option<Value
     let mut passed = Vec::new();
     let mut failed = Vec::new();
     for name in declared {
-        match states.get(&name) {
-            None => failed.push(format!("\n  {name}: unknown to the server")),
-            Some(FlagState::Retired) => failed.push(format!("\n  {name}: retired")),
-            Some(state) => passed.push(json!({"name": name, "state": state})),
+        let Some(state) = states.get(&name) else {
+            failed.push(format!("\n  {name}: unknown to the server"));
+            continue;
+        };
+        let behaviour = match state {
+            FlagState::Active => None,
+            FlagState::Kept => Some("keep"),
+            FlagState::Dropped => Some("delete"),
+        };
+        if let Some(behaviour) = behaviour {
+            let closed = format!(
+                "{name}: closed as {}: remove its check and {behaviour} the behaviour",
+                state.as_str()
+            );
+            if strict {
+                failed.push(format!("\n  {closed}"));
+            } else {
+                eprintln!("iof: warning: {closed}");
+            }
         }
+        passed.push(json!({"name": name, "state": state}));
     }
     if failed.is_empty() {
         Ok(Some(json!({"flags": passed})))
     } else {
+        let or_closed = if strict { " or that are closed" } else { "" };
         Err(Error::Check(format!(
-            "{} declares flags the firmware must drop or the server must have:{}",
+            "{} declares flags the server does not have{or_closed}:{}",
             folder.display(),
             failed.concat()
         )))

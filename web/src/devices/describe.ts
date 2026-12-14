@@ -39,11 +39,13 @@ export function healthDetail(device: Device): string | undefined {
   return pending > 0 ? `${pending} ${pending === 1 ? "change" : "changes"} not applied yet` : undefined;
 }
 
-/** The setting that decides, which may be a percentage that takes the device in or not. */
+/** What decides: a setting, which may be a percentage that takes the device in or not, or
+ * that the flag is closed. */
 const LEVELS = {
   device: "Its own setting",
   group: "The setting of a group it is in",
   all_devices: "The setting for all devices",
+  closed: "The flag is closed as kept",
 } as const;
 
 /** Whether the rules turn the flag on for the device, and the one that decides it. */
@@ -55,7 +57,7 @@ export function decided({ resolution, level }: DeviceFlag): { on: boolean; why: 
       return { on: false, why: level ? LEVELS[level] : "No rule turns it on" };
     case "unsupported":
       return { on: false, why: "Its firmware does not have the flag" };
-    case "retired":
+    case "dropped":
       return { on: false, why: "The flag is closed as dropped" };
     case "disabled":
       return { on: false, why: "The flag is disabled" };

@@ -51,7 +51,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 
 | Method | Route |
 |---|---|
-| `create_flag`, `remove_flag` | `POST /v1/flags`, `DELETE /v1/flags/{name}` |
+| `create_flag`, `delete_flag` | `POST /v1/flags`, `DELETE /v1/flags/{name}` |
 | `set_limits` | `PUT /v1/flags/{name}/limits` |
 | `set_flag` with `Scope::AllDevices`, `Group` or `Device` | `PUT /v1/flags/{name}/settings/...` |
 | `disable_flag`, `enable_flag` | `PUT`, `DELETE /v1/flags/{name}/disable` |

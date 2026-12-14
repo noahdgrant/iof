@@ -3,7 +3,8 @@
 
 use Setting::{Off, On};
 use iof_server::resolve::{
-    Inputs, Level, Limit, Resolution, Setting, Version, percentage, resolve, setting_for, takes_in,
+    Inputs, Level, Limit, Outcome, Resolution, Setting, Version, closed, percentage, resolve,
+    setting_for, takes_in,
 };
 
 fn version(major: u64, minor: u64, patch: u64) -> Version {
@@ -386,7 +387,7 @@ fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
                             for all_devices_setting in settings {
                                 let inputs = Inputs {
                                     declared: true,
-                                    retired: false,
+                                    closed: None,
                                     disabled,
                                     hardware_limits: hardware_limits.clone(),
                                     hardware_revision: Some("B".to_owned()),
@@ -559,21 +560,99 @@ fn a_stored_setting_comes_to_on_or_off_on_one_device() {
     assert_eq!(setting_for("101%", "new_ui", "d1"), Off);
 }
 
-/// IOF-265: nothing turns a retired flag on, a device's own setting included.
+/// IOF-265: nothing turns a flag closed as dropped on, a device's own setting included, and
+/// it is left out of the set rather than listed as disabled.
 #[test]
-fn a_retired_flag_is_off_whatever_its_settings_say() {
-    let inputs = Inputs {
+fn a_flag_closed_as_dropped_is_off_whatever_its_settings_say() {
+    for disabled in [false, true] {
+        let inputs = Inputs {
+            declared: true,
+            closed: Some(Outcome::Dropped),
+            disabled,
+            device_setting: Some(On),
+            group_settings: vec![On],
+            all_devices_setting: Some(On),
+            ..Inputs::default()
+        };
+
+        let resolution = resolve(&inputs);
+
+        assert_eq!(resolution, Resolution::Dropped);
+        assert!(!resolution.is_on());
+        assert!(!resolution.listed_on());
+    }
+}
+
+/// IOF-265: a flag closed as kept is on whatever its settings say, and only what turns any
+/// flag off turns it off.
+#[test]
+fn a_flag_closed_as_kept_is_on_unless_disabled_reverted_or_outside_its_limits() {
+    let kept = Inputs {
         declared: true,
-        retired: true,
-        device_setting: Some(On),
-        group_settings: vec![On],
-        all_devices_setting: Some(On),
+        closed: Some(Outcome::Kept),
+        hardware_revision: Some("B".to_owned()),
+        firmware_version: Some("1.0.0".to_owned()),
         ..Inputs::default()
     };
+    for setting in [None, Some(On), Some(Off)] {
+        for group_settings in [vec![], vec![On, Off]] {
+            let inputs = Inputs {
+                device_setting: setting,
+                group_settings,
+                all_devices_setting: setting,
+                ..kept.clone()
+            };
+            let resolution = resolve(&inputs);
+            assert_eq!(resolution, Resolution::On(Level::Closed), "{inputs:?}");
+            assert!(resolution.is_on() && resolution.listed_on());
+        }
+    }
+    let cases = [
+        (
+            Inputs {
+                declared: false,
+                ..kept.clone()
+            },
+            Resolution::Unsupported,
+        ),
+        (
+            Inputs {
+                disabled: true,
+                ..kept.clone()
+            },
+            Resolution::Disabled,
+        ),
+        (
+            Inputs {
+                hardware_limits: vec!["A".to_owned()],
+                ..kept.clone()
+            },
+            Resolution::OutsideHardwareLimits,
+        ),
+        (
+            Inputs {
+                reverted_without_retry: true,
+                ..kept.clone()
+            },
+            Resolution::Reverted,
+        ),
+        (
+            Inputs {
+                firmware_limits: vec![exact("9.9.9")],
+                ..kept.clone()
+            },
+            Resolution::OutsideFirmwareLimits(Level::Closed),
+        ),
+    ];
+    for (inputs, expected) in cases {
+        assert_eq!(resolve(&inputs), expected);
+    }
+}
 
-    let resolution = resolve(&inputs);
-
-    assert_eq!(resolution, Resolution::Retired);
-    assert!(!resolution.is_on());
-    assert!(!resolution.listed_on());
+#[test]
+fn a_stored_state_the_server_does_not_know_is_read_as_dropped() {
+    assert_eq!(closed("active"), None);
+    assert_eq!(closed("kept"), Some(Outcome::Kept));
+    assert_eq!(closed("dropped"), Some(Outcome::Dropped));
+    assert_eq!(closed("frozen"), Some(Outcome::Dropped));
 }

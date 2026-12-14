@@ -8,26 +8,25 @@ import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { count, devicesWord } from "../lib/count.ts";
-import type { DeviceCounts } from "./cells.tsx";
-import { useDeclared } from "./declared.tsx";
+import { useReach } from "./dialogs.tsx";
 
 export function DeleteFlag(
   props: Context & {
     name: string;
-    dropped: boolean;
-    counts: DeviceCounts | undefined;
     readsDevices: boolean;
     closeInstead: (() => void) | undefined;
   },
 ) {
-  const { name, dropped, counts, readsDevices, closeInstead, project, csrf, onClose } = props;
+  const { name, readsDevices, closeInstead, project, csrf, onClose } = props;
   const navigate = useNavigate();
-  const declared = useDeclared(name, project, readsDevices);
+  // With force, so that it answers what deleting does where devices declare the flag too.
+  const preview = useReach(name, { change: "delete", force: true }, props);
   const [typed, setTyped] = useState("");
   const [anyway, setAnyway] = useState(false);
-  const declaring = declared.data?.declaring ?? 0;
-  const unread = readsDevices && !declared.data;
-  const confirmed = typed === name && (declaring === 0 || anyway) && !unread && !dropped;
+  const { turns_off: off = 0, declaring = 0 } = preview.data?.effect ?? {};
+  // A person who may not read devices is told to force it by the server's refusal alone.
+  const asksForce = declaring > 0 || !readsDevices;
+  const confirmed = preview.isSuccess && typed === name && (declaring === 0 || anyway);
 
   return (
     <ChangeDialog
@@ -38,8 +37,8 @@ export function DeleteFlag(
       label="Delete"
       danger
       ready={confirmed}
-      refused={declared.error?.message}
-      change={() => operator(project).DELETE("/v1/flags/{name}", { params: { path: { name } }, headers: { "X-IoF-CSRF": csrf } })}
+      refused={preview.error?.message}
+      change={() => operator(project).DELETE("/v1/flags/{name}", { params: { path: { name }, query: { force: anyway } }, headers: { "X-IoF-CSRF": csrf } })}
       // The flag's page is gone with it, so the list takes its place.
       goTo={() => navigate({ to: "/flags", search: { project } })}
     >
@@ -52,30 +51,29 @@ export function DeleteFlag(
           </Button>
         )}
       </div>
-      <ul className="mb-3 list-disc pl-5">
-        {counts && counts.on_for > 0 && (
+      <ul aria-live="polite" className="mb-3 list-disc pl-5">
+        {off > 0 && (
           <li>
-            Turns it off on {count(counts.on_for)} {devicesWord(counts.on_for)} at their next check-in.
+            Turns it off on {count(off)} {devicesWord(off)} at {off === 1 ? "its" : "their"} next check-in.
           </li>
         )}
-        {unread || !readsDevices ? (
+        {declaring > 0 && (
           <li>
-            {readsDevices ? "Reading which devices declare it…" : "You can't see which devices declare it."} If any device ever did, the name
-            can never be used again.
+            {count(declaring)} {devicesWord(declaring)} still {declaring === 1 ? "declares" : "declare"} it.
           </li>
-        ) : declaring > 0 ? (
+        )}
+        {preview.data && (
           <li>
-            {count(declaring)} {devicesWord(declaring)} still {declaring === 1 ? "declares" : "declare"} it. The name can never be used
-            again.
+            {preview.data.name_stays_taken
+              ? "Devices have declared it, so the name can never be used again."
+              : "No device has ever declared it, so the name can be used again."}
           </li>
-        ) : (
-          <li>No device declares it now. If one ever did, the name can never be used again.</li>
         )}
       </ul>
-      {declaring > 0 && (
+      {asksForce && (
         <label className="mb-3 flex items-baseline gap-2">
           <input type="checkbox" checked={anyway} onChange={(event) => setAnyway(event.target.checked)} />
-          Delete it although devices still declare it
+          {declaring > 0 ? "Delete it although devices still declare it" : "Delete it even if devices still declare it"}
         </label>
       )}
       <Labelled
@@ -87,7 +85,6 @@ export function DeleteFlag(
       >
         <input className={`${field} font-mono`} value={typed} onChange={(event) => setTyped(event.target.value)} autoComplete="off" spellCheck={false} />
       </Labelled>
-      {dropped && <p className="mt-2 text-ink-muted">The server can't delete a flag closed as dropped yet.</p>}
     </ChangeDialog>
   );
 }

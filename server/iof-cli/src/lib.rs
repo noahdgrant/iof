@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 
 mod check;
 mod mcp;
+mod moves;
 
 #[derive(Parser)]
 #[command(
@@ -39,8 +40,8 @@ Output:
 
 Exit codes:
   0  done
-  1  the server refused the request, or `flag check` found a flag that is retired or
-     unknown
+  1  the server refused the request, or `flag check` found a flag the server does not
+     have or, with --strict, a closed one
   2  iof could not run: a usage mistake, a missing setting, no answer from the
      server, or a change the server may have applied before its answer failed
 
@@ -168,11 +169,15 @@ pub enum FlagVerb {
         #[arg(long, default_value = "")]
         description: String,
     },
-    /// Remove a flag with its settings, limits and retries
-    #[command(after_help = "Example:\n  iof flag remove dark-mode --yes")]
-    Remove {
+    /// Delete a flag made by mistake, with its settings, limits and retries. To finish with
+    /// a flag, close it: that keeps its record
+    #[command(after_help = "Example:\n  iof flag delete dark-mode --yes")]
+    Delete {
         name: String,
-        /// Confirm the removal
+        /// Delete it although devices still declare it, which turns it off on them
+        #[arg(long)]
+        force: bool,
+        /// Confirm the deletion
         #[arg(long)]
         yes: bool,
         /// Say what the change reaches, without making it
@@ -227,7 +232,8 @@ pub enum FlagVerb {
     },
     /// Enable a disabled flag. By default this clears its settings, so it stays off until you
     /// choose who gets it. If the server has restore_on_enable, the settings stay and the
-    /// devices they turn on get it again
+    /// devices they turn on get it again. A flag closed as kept keeps its settings either way
+    /// and is on again for every device that declares it
     #[command(after_help = "Example:\n  iof flag enable dark-mode --yes")]
     Enable {
         name: String,
@@ -249,23 +255,32 @@ pub enum FlagVerb {
         #[arg(long)]
         dry_run: bool,
     },
-    /// Move a flag between active, made default and deprecated
-    #[command(after_help = "Example:\n  iof flag mark dark-mode made-default")]
-    Mark {
+    /// Close a flag to finish with it. Until devices have firmware without it, they get the
+    /// outcome you choose, whatever its settings say
+    #[command(
+        group = clap::ArgGroup::new("outcome").required(true),
+        after_help = "Example:\n  iof flag close dark-mode --kept --yes"
+    )]
+    Close {
         name: String,
-        state: MarkState,
+        /// The behaviour stays in the firmware: the flag is on for every device
+        #[arg(long, group = "outcome")]
+        kept: bool,
+        /// The behaviour comes out of the firmware: the flag is off on every device
+        #[arg(long, group = "outcome")]
+        dropped: bool,
+        /// Confirm closing it
+        #[arg(long)]
+        yes: bool,
         /// Say what the change reaches, without making it
         #[arg(long)]
         dry_run: bool,
     },
-    /// Retire a flag for good: off on every device, and its name never used again
-    #[command(after_help = "Example:\n  iof flag retire dark-mode --yes")]
-    Retire {
+    /// Reopen a closed flag, which works as its settings say again
+    #[command(after_help = "Example:\n  iof flag reopen dark-mode --yes")]
+    Reopen {
         name: String,
-        /// Retire it although devices still declare it, which turns it off on them
-        #[arg(long)]
-        force: bool,
-        /// Confirm the retirement
+        /// Confirm reopening it
         #[arg(long)]
         yes: bool,
         /// Say what the change reaches, without making it
@@ -275,22 +290,19 @@ pub enum FlagVerb {
     /// Report each flag's age, share of devices on and declaring versions, and which
     /// are stale by what you give. With nothing given, none is stale
     #[command(
-        after_help = "Example:\n  iof flag stale --made-default-days 30 --on-at-least 100 \
+        after_help = "Example:\n  iof flag stale --kept-days 30 --on-at-least 100 \
                       --not-declared-from 2.0.0"
     )]
     Stale {
         /// An active flag this many days in the state is stale
         #[arg(long, value_name = "DAYS")]
         active_days: Option<u32>,
-        /// The same for a flag made default
+        /// The same for a flag closed as kept
         #[arg(long, value_name = "DAYS")]
-        made_default_days: Option<u32>,
-        /// The same for a deprecated flag
+        kept_days: Option<u32>,
+        /// The same for a flag closed as dropped
         #[arg(long, value_name = "DAYS")]
-        deprecated_days: Option<u32>,
-        /// The same for a retired flag
-        #[arg(long, value_name = "DAYS")]
-        retired_days: Option<u32>,
+        dropped_days: Option<u32>,
         /// Stale when at least this percentage of the devices declaring it have it on
         #[arg(long, value_name = "PERCENT")]
         on_at_least: Option<u8>,
@@ -302,11 +314,14 @@ pub enum FlagVerb {
         not_declared_from: Option<String>,
     },
     /// Compare a firmware's folder of flag files with the server's flags, for its CI.
-    /// Exits 1 when the folder declares a flag that is retired or unknown
+    /// Warns of each flag that is closed, and exits 1 when the server does not have one
     #[command(after_help = "Example:\n  iof flag check flags")]
     Check {
         /// The folder of flag files, one for each flag, NAME.live or NAME.restart
         folder: PathBuf,
+        /// Exit 1 for a closed flag too
+        #[arg(long)]
+        strict: bool,
     },
     /// Make a key, person or team an owner of the flag
     #[command(after_help = "Example:\n  iof flag own dark-mode team 2")]
@@ -386,24 +401,6 @@ pub enum FieldVerb {
         #[arg(long)]
         yes: bool,
     },
-}
-
-/// The states a flag moves between and back; retiring is `iof flag retire`.
-#[derive(Clone, Copy, ValueEnum)]
-pub enum MarkState {
-    Active,
-    MadeDefault,
-    Deprecated,
-}
-
-impl From<MarkState> for FlagState {
-    fn from(state: MarkState) -> Self {
-        match state {
-            MarkState::Active => FlagState::Active,
-            MarkState::MadeDefault => FlagState::MadeDefault,
-            MarkState::Deprecated => FlagState::Deprecated,
-        }
-    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -573,18 +570,16 @@ pub struct KeyList {
 #[derive(Clone, Copy, ValueEnum)]
 pub enum ListedState {
     Active,
-    MadeDefault,
-    Deprecated,
-    Retired,
+    Kept,
+    Dropped,
 }
 
 impl From<ListedState> for FlagState {
     fn from(state: ListedState) -> Self {
         match state {
             ListedState::Active => FlagState::Active,
-            ListedState::MadeDefault => FlagState::MadeDefault,
-            ListedState::Deprecated => FlagState::Deprecated,
-            ListedState::Retired => FlagState::Retired,
+            ListedState::Kept => FlagState::Kept,
+            ListedState::Dropped => FlagState::Dropped,
         }
     }
 }
@@ -1360,6 +1355,23 @@ async fn preview(
     printed(client.preview_flag(name, &change).await?)
 }
 
+/// Closes the flag, or reopens it, once what that does is confirmed.
+async fn moved(
+    client: &Client,
+    name: &str,
+    to: FlagState,
+    yes: bool,
+    dry_run: bool,
+) -> Result<Option<Value>, Error> {
+    let change = FlagChange::State(to);
+    if dry_run {
+        return preview(client, name, change).await;
+    }
+    moves::confirmed(client, name, change, yes).await?;
+    client.set_flag_state(name, to).await?;
+    Ok(None)
+}
+
 /// Runs the command through `client` and returns the text to print, the route's answer, or
 /// `None` when it has no body. `Noun::Mcp` serves until its client closes stdin, and
 /// answers `None`.
@@ -1414,15 +1426,18 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             FlagVerb::New { name, description } => {
                 printed(client.create_flag(name, description).await?)
             }
-            FlagVerb::Remove { name, yes, dry_run } => {
+            FlagVerb::Delete {
+                name,
+                force,
+                yes,
+                dry_run,
+            } => {
+                let change = FlagChange::Delete { force: *force };
                 if *dry_run {
-                    return preview(client, name, FlagChange::Delete).await;
+                    return preview(client, name, change).await;
                 }
-                confirmed(
-                    *yes,
-                    format!("removes flag \"{name}\" with its settings, limits and retries"),
-                )?;
-                client.remove_flag(name).await?;
+                moves::confirmed(client, name, change, *yes).await?;
+                client.delete_flag(name, *force).await?;
                 Ok(None)
             }
             FlagVerb::Limit {
@@ -1481,73 +1496,49 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                         "enables flag \"{name}\". By default this clears its settings, so it \
                          stays off until you choose who gets it; if the server has \
                          restore_on_enable, the settings stay and the devices they turn on get \
-                         it again"
+                         it again. A flag closed as kept keeps its settings either way and is on \
+                         again for every device that declares it"
                     ),
                 )?;
                 client.enable_flag(name).await?;
                 Ok(None)
             }
-            FlagVerb::Mark {
+            FlagVerb::Close {
                 name,
-                state,
-                dry_run,
-            } => {
-                if *dry_run {
-                    let change = FlagChange::State {
-                        state: (*state).into(),
-                        force: false,
-                    };
-                    return preview(client, name, change).await;
-                }
-                client.set_flag_state(name, (*state).into(), false).await?;
-                Ok(None)
-            }
-            FlagVerb::Retire {
-                name,
-                force,
+                kept,
                 yes,
                 dry_run,
+                ..
             } => {
-                if *dry_run {
-                    let change = FlagChange::State {
-                        state: FlagState::Retired,
-                        force: *force,
-                    };
-                    return preview(client, name, change).await;
-                }
-                confirmed(
-                    *yes,
-                    format!(
-                        "retires flag \"{name}\" for good: it is off on every device and its \
-                         name is never used again"
-                    ),
-                )?;
-                client
-                    .set_flag_state(name, FlagState::Retired, *force)
-                    .await?;
-                Ok(None)
+                let outcome = if *kept {
+                    FlagState::Kept
+                } else {
+                    FlagState::Dropped
+                };
+                moved(client, name, outcome, *yes, *dry_run).await
+            }
+            FlagVerb::Reopen { name, yes, dry_run } => {
+                moved(client, name, FlagState::Active, *yes, *dry_run).await
             }
             FlagVerb::Stale {
                 active_days,
-                made_default_days,
-                deprecated_days,
-                retired_days,
+                kept_days,
+                dropped_days,
                 on_at_least,
                 on_at_most,
                 not_declared_from,
             } => {
                 let criteria = StaleCriteria {
                     active_days: *active_days,
-                    made_default_days: *made_default_days,
-                    deprecated_days: *deprecated_days,
-                    retired_days: *retired_days,
+                    kept_days: *kept_days,
+                    dropped_days: *dropped_days,
                     on_at_least: *on_at_least,
                     on_at_most: *on_at_most,
                     not_declared_from: not_declared_from.clone(),
                 };
                 printed(client.stale_flags(&criteria).await?)
             }
-            FlagVerb::Check { folder } => check::flags(client, folder).await,
+            FlagVerb::Check { folder, strict } => check::flags(client, folder, *strict).await,
             FlagVerb::Retry {
                 name,
                 device,

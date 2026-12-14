@@ -13,12 +13,12 @@ use sqlx::AnyPool;
 use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
-    FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagQuery,
-    FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, ImportChange, ImportCounts,
-    ImportSummary, Imported, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits, Member,
-    OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook, Preview,
-    Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles, Rollout, Rollouts, Scope,
-    Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
+    FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
+    FlagQuery, FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, ImportChange,
+    ImportCounts, ImportSummary, Imported, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits,
+    Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook,
+    Preview, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles, Rollout, Rollouts,
+    Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -202,13 +202,16 @@ async fn a_name_in_use_is_a_conflict() {
 }
 
 #[tokio::test]
-async fn remove_flag_removes_it() {
+async fn delete_flag_deletes_it() {
     let server = Server::start().await;
     server.client.create_flag("dark-mode", "").await.unwrap();
-    assert_eq!(server.client.remove_flag("dark-mode").await, Ok(()));
+    assert_eq!(server.client.delete_flag("dark-mode", false).await, Ok(()));
     assert_eq!(
         server.last().await,
-        log("delete_flag", json!({"flag": "dark-mode"}))
+        log(
+            "delete_flag",
+            json!({"flag": "dark-mode", "forced": false, "devices": 0})
+        )
     );
 }
 
@@ -410,34 +413,41 @@ async fn set_flag_sets_a_percentage_and_flags_counts_the_devices_in() {
 }
 
 #[tokio::test]
-async fn move_and_retire_a_flag() {
+async fn close_reopen_and_delete_a_declared_flag() {
     let server = Server::start().await;
-    server.client.create_flag("dark-mode", "").await.unwrap();
+    let client = &server.client;
+    client.create_flag("dark-mode", "").await.unwrap();
+    sqlx::query(
+        "INSERT INTO devices (id, first_check_in, last_check_in, firmware_version,
+             declared_flags) VALUES ('d1', 0, 0, '1.0.0', '[[\"dark-mode\", false]]')",
+    )
+    .execute(&server.pool)
+    .await
+    .unwrap();
+    let state = async || client.flags().await.unwrap().flags[0].state;
+    let mut from = "active";
+    for to in [FlagState::Kept, FlagState::Active, FlagState::Dropped] {
+        let moved = client.set_flag_state("dark-mode", to).await;
+        assert_eq!(moved, Ok(()));
+        let detail = json!({"flag": "dark-mode", "state": to.as_str(), "from": from, "devices": 1});
+        assert_eq!(server.last().await, log("set_state", detail));
+        assert_eq!(state().await, to);
+        from = to.as_str();
+    }
+    let other = client.set_flag_state("dark-mode", FlagState::Kept).await;
+    assert!(matches!(other, Err(Error::Conflict(_))), "{other:?}");
 
-    let moved = server
-        .client
-        .set_flag_state("dark-mode", FlagState::MadeDefault, false)
-        .await;
-    assert_eq!(moved, Ok(()));
+    let unforced = client.delete_flag("dark-mode", false).await;
+    assert!(matches!(unforced, Err(Error::Conflict(_))), "{unforced:?}");
+    assert_eq!(client.delete_flag("dark-mode", true).await, Ok(()));
     assert_eq!(
         server.last().await,
         log(
-            "set_state",
-            json!({"flag": "dark-mode", "state": "made_default", "from": "active"})
+            "delete_flag",
+            json!({"flag": "dark-mode", "forced": true, "devices": 1})
         )
     );
-    let flags = server.client.flags().await.unwrap().flags;
-    assert_eq!(flags[0].state, FlagState::MadeDefault);
-
-    server
-        .client
-        .set_flag_state("dark-mode", FlagState::Retired, true)
-        .await
-        .unwrap();
-    let again = server
-        .client
-        .set_flag_state("dark-mode", FlagState::Active, false)
-        .await;
+    let again = client.create_flag("dark-mode", "").await;
     assert!(matches!(again, Err(Error::Conflict(_))), "{again:?}");
 }
 
@@ -447,27 +457,13 @@ async fn move_and_retire_a_flag() {
 #[tokio::test]
 async fn stale_flags_sends_each_criterion() {
     let server = Server::start().await;
-    for name in ["on-most", "on-few", "made", "old", "gone"] {
+    for name in ["on-most", "on-few", "made", "gone"] {
         server.client.create_flag(name, "").await.unwrap();
     }
-    for (name, state) in [
-        ("made", FlagState::MadeDefault),
-        ("old", FlagState::Deprecated),
-        ("gone", FlagState::Retired),
-    ] {
-        server
-            .client
-            .set_flag_state(name, state, false)
-            .await
-            .unwrap();
+    for (name, state) in [("made", FlagState::Kept), ("gone", FlagState::Dropped)] {
+        server.client.set_flag_state(name, state).await.unwrap();
     }
-    for (name, days) in [
-        ("on-most", 4),
-        ("on-few", 4),
-        ("made", 3),
-        ("old", 2),
-        ("gone", 1),
-    ] {
+    for (name, days) in [("on-most", 4), ("on-few", 4), ("made", 3), ("gone", 1)] {
         sqlx::query("UPDATE flags SET state_since = $1 WHERE name = $2")
             .bind(NOW - days * 24 * 60 * 60 * 1000_i64)
             .bind(name)
@@ -511,9 +507,8 @@ async fn stale_flags_sends_each_criterion() {
         .client
         .stale_flags(&StaleCriteria {
             active_days: Some(4),
-            made_default_days: Some(3),
-            deprecated_days: Some(2),
-            retired_days: Some(1),
+            kept_days: Some(3),
+            dropped_days: Some(1),
             on_at_least: Some(75),
             on_at_most: Some(25),
             not_declared_from: Some("2.0.0".to_owned()),
@@ -522,7 +517,7 @@ async fn stale_flags_sends_each_criterion() {
         .unwrap();
 
     assert_eq!(
-        none.flags[4],
+        none.flags[3],
         StaleFlag {
             name: "on-most".to_owned(),
             state: FlagState::Active,
@@ -550,9 +545,8 @@ async fn stale_flags_sends_each_criterion() {
     assert_eq!(
         met,
         BTreeMap::from([
-            ("gone", vec!["age"]),
+            ("gone", vec!["age", "not_declared_from"]),
             ("made", vec!["age", "not_declared_from"]),
-            ("old", vec!["age", "not_declared_from"]),
             ("on-few", vec!["age", "on_at_most", "not_declared_from"]),
             ("on-most", vec!["age", "on_at_least", "not_declared_from"]),
         ])
@@ -689,6 +683,26 @@ async fn preview_each_change_to_a_flag() {
             reach: reach.to_owned(),
             devices: Some(devices),
             taken_in,
+            effect: None,
+            name_stays_taken: None,
+        })
+    };
+    // The one device that has checked in declares nothing.
+    let ending = |name_stays_taken| {
+        Ok(Preview {
+            reach: "all_devices".to_owned(),
+            devices: Some(1),
+            taken_in: None,
+            effect: Some(FlagEffect {
+                turns_on: 0,
+                turns_off: 0,
+                reverted: 0,
+                on_trial: 0,
+                not_yet_reported: 0,
+                declaring: 0,
+                versions: vec![],
+            }),
+            name_stays_taken,
         })
     };
     let before = server.last().await;
@@ -719,14 +733,10 @@ async fn preview_each_change_to_a_flag() {
             },
             preview("device", 0, None),
         ),
-        (
-            FlagChange::State {
-                state: FlagState::Retired,
-                force: true,
-            },
-            preview("all_devices", 1, None),
-        ),
-        (FlagChange::Delete, preview("all_devices", 1, None)),
+        (FlagChange::State(FlagState::Kept), ending(None)),
+        (FlagChange::State(FlagState::Dropped), ending(None)),
+        (FlagChange::State(FlagState::Active), ending(None)),
+        (FlagChange::Delete { force: true }, ending(Some(false))),
     ] {
         assert_eq!(
             server.client.preview_flag("dark-mode", &change).await,
@@ -2190,22 +2200,18 @@ async fn find_devices_sends_its_page_and_filters() {
 async fn each_flag_filter_narrows_the_list() {
     let server = Server::start().await;
     let client = &server.client;
-    for name in ["new", "shipped", "old", "gone"] {
+    for name in ["new", "shipped", "gone"] {
         client.create_flag(name, "").await.unwrap();
     }
-    for (name, state) in [
-        ("shipped", FlagState::MadeDefault),
-        ("old", FlagState::Deprecated),
-        ("gone", FlagState::Retired),
-    ] {
-        client.set_flag_state(name, state, false).await.unwrap();
+    for (name, state) in [("shipped", FlagState::Kept), ("gone", FlagState::Dropped)] {
+        client.set_flag_state(name, state).await.unwrap();
     }
     client.disable_flag("shipped").await.unwrap();
     let team = client.create_team("radio", None).await.unwrap().id;
     let person = server.person("Ann").await;
     let party = |kind, id| Party { kind, id };
     for (flag, owner) in [
-        ("old", party(PartyKind::Team, team)),
+        ("gone", party(PartyKind::Team, team)),
         ("shipped", party(PartyKind::Person, person)),
     ] {
         client.add_owner(flag, owner).await.unwrap();
@@ -2227,15 +2233,14 @@ async fn each_flag_filter_narrows_the_list() {
         owner: Some(party(kind, id)),
         ..FlagQuery::default()
     };
-    let cases: [(FlagQuery, &[&str]); 10] = [
+    let cases: [(FlagQuery, &[&str]); 9] = [
         (state(FlagState::Active), &["new"]),
-        (state(FlagState::MadeDefault), &["shipped"]),
-        (state(FlagState::Deprecated), &["old"]),
-        (state(FlagState::Retired), &["gone"]),
+        (state(FlagState::Kept), &["shipped"]),
+        (state(FlagState::Dropped), &["gone"]),
         (disabled(true), &["shipped"]),
-        (disabled(false), &["gone", "new", "old"]),
-        (owner(PartyKind::Key, 1), &["gone", "old", "shipped"]),
-        (owner(PartyKind::Team, team), &["old"]),
+        (disabled(false), &["gone", "new"]),
+        (owner(PartyKind::Key, 1), &["gone", "shipped"]),
+        (owner(PartyKind::Team, team), &["gone"]),
         (owner(PartyKind::Person, person), &["shipped"]),
         (owner(PartyKind::Plugin, 1), &[]),
     ];

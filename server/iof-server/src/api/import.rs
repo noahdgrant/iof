@@ -5,7 +5,7 @@
 //! (`export::State`), which gives the changes. Nothing is written until every change is
 //! known, allowed and put to the decision hooks.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use axum::body::Bytes;
@@ -21,11 +21,12 @@ use sha2::{Digest, Sha256};
 use sqlx::{Any, AnyConnection, Transaction};
 use tokio::time::Instant;
 
-use super::export::State;
+use super::export::{self, State};
 use super::fields::{self, NewField, Target, Values};
 use super::hooks::{self, Needs, Proposed, Reach};
 use super::import_file::{FieldValue, File, Flag, Group, Holds, Lined, undefined};
-use super::lifecycle::{self, Lifecycle};
+use super::lifecycle::{self, Lifecycle, Moved, Takes};
+use super::moves::{Effect, Fleet};
 use super::{
     Answer, Api, Arrived, Error, Limits, allowed, write_disabled, write_flag, write_group,
     write_group_devices, write_limits, write_settings,
@@ -33,6 +34,7 @@ use super::{
 use crate::conditions::{self, Condition, FIRMWARE_VERSION};
 use crate::keys::Caller;
 use crate::lined::{Refusal, Text};
+use crate::resolve::{self, Outcome};
 use crate::roles::{self, Permission};
 use crate::{decision_hooks, webhooks};
 use iof_protocol::flag_set::flag_id;
@@ -55,8 +57,8 @@ type Given = Result<Bytes, BytesRejection>;
 /// What of the project a file is compared with.
 struct View {
     state: State,
-    /// What devices declare, read only for a file that retires a flag.
-    devices: Vec<lifecycle::Declaration>,
+    /// What closing or reopening does, of each flag the file closes or reopens.
+    moved: HashMap<String, Effect>,
     /// The groups of each device the file has a setting for.
     groups: HashMap<String, Vec<String>>,
 }
@@ -68,19 +70,7 @@ impl View {
         file: &File,
     ) -> Result<Self, Error> {
         let state = State::read(connection, project).await?;
-        let retires = |flag: &Flag| {
-            let asked = flag.state.as_ref().map(|state| state.value);
-            asked == Some(Lifecycle::Retired)
-                && state
-                    .flags
-                    .get(&flag.name.value)
-                    .is_none_or(|flag| flag.state != lifecycle::RETIRED)
-        };
-        let devices = if file.flags.iter().any(retires) {
-            lifecycle::declarations(connection, project).await?
-        } else {
-            Vec::new()
-        };
+        let moved = Self::moved(connection, project, file, &state).await?;
         let settings = file.flags.iter().flat_map(|flag| &flag.settings);
         let set: BTreeSet<&str> = settings
             .filter(|setting| setting.value.scope == "device")
@@ -102,10 +92,62 @@ impl View {
         }
         Ok(Self {
             state,
-            devices,
+            moved,
             groups,
         })
     }
+
+    /// Counts what closing and reopening does, with the flag's settings, limits and whether
+    /// it is disabled as the file leaves them, and its groups' devices as they are now.
+    async fn moved(
+        connection: &mut AnyConnection,
+        project: &str,
+        file: &File,
+        state: &State,
+    ) -> Result<HashMap<String, Effect>, Error> {
+        let moves: Vec<(&str, Option<&export::Flag>, export::Flag)> = file
+            .flags
+            .iter()
+            .filter_map(|flag| {
+                let name = flag.name.value.as_str();
+                let stored = state.flags.get(name);
+                let from = stored.map_or(Lifecycle::Active.as_str(), |flag| &flag.state);
+                let to = flag.state.as_ref()?.value;
+                (to.as_str() != from).then(|| (name, stored, left(flag, stored, to)))
+            })
+            .collect();
+        if moves.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let flags: Vec<(&str, Vec<&export::Flag>)> = moves
+            .iter()
+            .map(|(name, before, after)| (*name, before.iter().copied().chain([after]).collect()))
+            .collect();
+        let fleet = Fleet::read(connection, project, &flags).await?;
+        Ok(moves
+            .iter()
+            .map(|(name, before, after)| {
+                let effect = fleet.moved(name, *before, Some(after));
+                ((*name).to_owned(), effect)
+            })
+            .collect())
+    }
+}
+
+/// The flag as `file` leaves it, in the state `to`, as far as that decides what devices run.
+fn left(file: &Flag, stored: Option<&export::Flag>, to: Lifecycle) -> export::Flag {
+    let mut flag = stored.cloned().unwrap_or_default();
+    flag.state = to.as_str().to_owned();
+    flag.disabled |= file.disabled.is_some();
+    if let Some(limits) = &file.limits {
+        flag.limits = limits.value.clone();
+    }
+    for setting in &file.settings {
+        let setting = &setting.value;
+        let target = (setting.scope.to_owned(), setting.scope_id.clone());
+        flag.settings.insert(target, setting.value.clone());
+    }
+    flag
 }
 
 /// What `file` would change now. The project is read beside check-ins, so nobody waits
@@ -181,13 +223,13 @@ async fn import(
     if before.changes.is_empty() {
         return Ok(Json(before.shown()).into_response());
     }
-    let (asked, permission) = before.asked();
+    let (asked, permissions) = before.asked();
     let transaction = api.begin().await?;
-    let (mut transaction, caller) = match permission {
+    let (mut transaction, caller) = match permissions {
         None => (transaction, caller),
-        Some(permission) => {
+        Some(permissions) => {
             let needs = Needs {
-                permission,
+                permissions,
                 reach: Reach::Unlimited,
                 flag: None,
             };
@@ -223,7 +265,7 @@ async fn import(
 /// What an import can need. A caller with none of these could import nothing.
 const CHANGES: [Permission; 7] = [
     Permission::FlagsCreate,
-    Permission::FlagsDelete,
+    Permission::FlagsClose,
     Permission::FlagsLimits,
     Permission::FlagsSet,
     Permission::FlagsSetAll,
@@ -283,7 +325,8 @@ fn first_of(refusals: &[Refusal]) -> Option<Refusal> {
 enum Needed {
     /// What only a project's admins do, whatever their permissions (IOF-237).
     Admin,
-    Permission(Permission),
+    /// Every one of them.
+    Permissions(&'static [Permission]),
 }
 
 /// What a change writes.
@@ -328,8 +371,8 @@ struct Warning {
     line: usize,
     flag: String,
     message: String,
-    /// The devices declaring a flag that is turned off on them, by firmware version.
-    declaring: Option<BTreeMap<Option<String>, u64>>,
+    /// What closing or reopening the flag does.
+    effect: Option<Effect>,
 }
 
 #[derive(Default)]
@@ -340,6 +383,8 @@ struct Plan {
     /// What the plan tells and what its changes do, whatever the lines that ask for them:
     /// the same for two plans that do the same.
     digest: String,
+    /// Whether the answer tells what the changes do to devices: the caller may read them.
+    sees_devices: bool,
 }
 
 impl Plan {
@@ -355,10 +400,13 @@ impl Plan {
         let mut planner = Planner {
             file,
             state: &view.state,
-            devices: &view.devices,
+            moved: &view.moved,
             contradicted: BTreeSet::new(),
             refusals,
-            plan: Self::default(),
+            plan: Self {
+                sees_devices: roles::has(caller, Permission::DevicesRead),
+                ..Self::default()
+            },
         };
         planner.fields();
         planner.groups();
@@ -384,7 +432,9 @@ impl Plan {
         let refused = self.changes.iter().filter_map(|change| {
             let check = match change.needs {
                 Needed::Admin => roles::admin(caller),
-                Needed::Permission(permission) => roles::permission(caller, permission),
+                Needed::Permissions(permissions) => permissions
+                    .iter()
+                    .try_for_each(|permission| roles::permission(caller, *permission)),
             };
             Some((change.line, check.err()?))
         });
@@ -400,8 +450,8 @@ impl Plan {
     fn digested(&self) -> String {
         let changes = self.changes.iter().map(|change| {
             let mut told = change.shown();
-            // How many devices declare a flag that is retired moves as they check in.
-            // Whether any does is `forced`, and stays.
+            // How many devices declare a flag that is closed moves as they check in. What
+            // that does is in the warning.
             if let (Write::State(_), Some(told)) = (&change.write, told.as_object_mut()) {
                 told.remove("devices");
             }
@@ -414,9 +464,18 @@ impl Plan {
             told.to_string()
         });
         let warnings = self.warnings.iter().map(|warning| {
-            // The message of one with a count holds the count. `forced` tells the same.
-            let message = warning.declaring.is_none().then_some(&warning.message);
-            json!({"flag": warning.flag, "message": message}).to_string()
+            // The counts of a move change with each check-in, and so does the message, which
+            // holds them. Whether it turns the flag on or off for any device is told.
+            let does = match &warning.effect {
+                None => json!(warning.message),
+                Some(effect) => json!([
+                    effect.turns_on > 0,
+                    effect.turns_off > 0,
+                    effect.reverted > 0,
+                    effect.declaring > 0,
+                ]),
+            };
+            json!({"flag": warning.flag, "does": does}).to_string()
         });
         let mut told: Vec<String> = changes.chain(warnings).collect();
         told.sort_unstable();
@@ -469,21 +528,21 @@ impl Plan {
     }
 
     /// The changes to put to the decision hooks, and what the first of them needs.
-    fn asked(&self) -> (Vec<Proposed>, Option<Permission>) {
+    fn asked(&self) -> (Vec<Proposed>, Option<&'static [Permission]>) {
         let mut asked = Vec::new();
-        let mut permission = None;
+        let mut permissions = None;
         for change in self.changes.iter().filter(|change| !change.stays_off) {
             let Some(does) = change.does.as_ref().filter(|does| does.can_turn_on()) else {
                 continue;
             };
-            if let (None, Needed::Permission(needed)) = (permission, change.needs) {
-                permission = Some(needed);
+            if let (None, Needed::Permissions(needed)) = (permissions, change.needs) {
+                permissions = Some(needed);
             }
             let (flag, detail) = (change.subject.as_str(), change.detail.clone());
             let proposed = Proposed::new(flag, change.action, detail, does.clone());
             asked.push(proposed.on_line(change.line));
         }
-        (asked, permission)
+        (asked, permissions)
     }
 
     /// Makes the changes and tells of them. What there can be a fleet of is written in one
@@ -551,6 +610,12 @@ impl Plan {
             .map(|change| {
                 let mut shown = change.shown();
                 shown["line"] = json!(change.line);
+                // How many declare a flag that is closed or reopened.
+                if let (false, Some(told)) = (self.sees_devices, shown.as_object_mut())
+                    && change.action == "set_state"
+                {
+                    told.remove("devices");
+                }
                 shown
             })
             .collect();
@@ -563,15 +628,8 @@ impl Plan {
                     "flag": warning.flag,
                     "message": warning.message,
                 });
-                if let Some(versions) = &warning.declaring {
-                    let listed: Vec<Value> = versions
-                        .iter()
-                        .map(|(version, devices)| {
-                            json!({"firmware_version": version, "devices": devices})
-                        })
-                        .collect();
-                    shown["devices"] = json!(versions.values().sum::<u64>());
-                    shown["versions"] = json!(listed);
+                if let Some(effect) = &warning.effect {
+                    shown["effect"] = json!(effect);
                 }
                 shown
             })
@@ -623,8 +681,8 @@ impl Write {
 }
 
 impl Change {
-    /// What a setting or limits do to the devices they are for, and `None` for any other
-    /// change.
+    /// What a setting, limits or a move do to the devices they are for, and `None` for any
+    /// other change.
     fn effect(&self, view: &View) -> Option<decision_hooks::Change> {
         let unmade = super::export::Flag::default();
         let flag = self.subject.as_str();
@@ -653,6 +711,10 @@ impl Change {
                 })
             }
             Write::Limits(limits) => Some(hooks::limits_replaced(&stored.limits, limits)),
+            Write::State(Lifecycle::Kept) => Some(decision_hooks::Change::Move),
+            Write::State(Lifecycle::Active) => (resolve::closed(&stored.state)
+                == Some(Outcome::Dropped))
+            .then_some(decision_hooks::Change::Move),
             _ => None,
         }
     }
@@ -710,12 +772,12 @@ impl Change {
 }
 
 /// Compares a file with a project's state. The changes come in the order they are made:
-/// what is defined before what uses it, and a flag's state last, since a flag that is
-/// retired takes no change.
+/// what is defined before what uses it, a flag's reopening before its other changes, and its
+/// closing after them, since a closed flag takes no setting.
 struct Planner<'a> {
     file: &'a File,
     state: &'a State,
-    devices: &'a [lifecycle::Declaration],
+    moved: &'a HashMap<String, Effect>,
     /// The fields the file defines otherwise than the project does, which is refused.
     contradicted: BTreeSet<(Target, String)>,
     refusals: Vec<Refusal>,
@@ -791,7 +853,7 @@ impl Planner<'_> {
     }
 
     fn groups(&mut self) {
-        const NEEDS: Needed = Needed::Permission(Permission::GroupsManage);
+        const NEEDS: Needed = Needed::Permissions(&[Permission::GroupsManage]);
         let nothing = super::export::Group::default();
         for Group { name, holds } in &self.file.groups {
             let stored = self.state.groups.get(&name.value);
@@ -866,6 +928,7 @@ impl Planner<'_> {
             .state
             .flags
             .keys()
+            .chain(&self.state.taken)
             .map(|name| (flag_id(name), name.clone()))
             .collect();
         let groups: BTreeSet<&str> = self
@@ -881,7 +944,9 @@ impl Planner<'_> {
                 .entry(flag_id(&name.value))
                 .or_insert_with(|| name.value.clone())
                 .clone();
-            if other != name.value {
+            if self.state.taken.contains(&name.value) {
+                self.refuse(name.line, lifecycle::never_again(&name.value));
+            } else if other != name.value {
                 // A set could not tell the two apart (IOF-253).
                 let message = format!(
                     "the flags \"{other}\" and \"{}\" have one identifier: choose another name",
@@ -894,7 +959,11 @@ impl Planner<'_> {
     }
 
     fn flag(&mut self, flag: &Flag, groups: &BTreeSet<&str>) {
-        let needs = Needed::Permission;
+        const CREATE: Needed = Needed::Permissions(&[Permission::FlagsCreate]);
+        const LIMITS: Needed = Needed::Permissions(&[Permission::FlagsLimits]);
+        const SET: Needed = Needed::Permissions(&[Permission::FlagsSet]);
+        const SET_ALL: Needed = Needed::Permissions(&[Permission::FlagsSetAll]);
+        const DISABLE: Needed = Needed::Permissions(&[Permission::FlagsDisable]);
         let name = flag.name.value.as_str();
         let first = self.plan.changes.len();
         let description = flag.description.as_ref();
@@ -910,7 +979,7 @@ impl Planner<'_> {
             let write = Write::Flag { description };
             let does = ("create_flag", detail, None);
             let line = flag.name.line;
-            self.change(line, name, needs(Permission::FlagsCreate), does, write);
+            self.change(line, name, CREATE, does, write);
         }
         let stored = stored.unwrap_or(&new);
 
@@ -920,7 +989,7 @@ impl Planner<'_> {
             let detail = json!({"flag": name, "description": value});
             let does = ("set_description", detail, Some(json!(stored.description)));
             let write = Write::Description(value.clone());
-            self.change(*line, name, needs(Permission::FlagsCreate), does, write);
+            self.change(*line, name, CREATE, does, write);
         }
         if let Some((line, values, from)) =
             self.values(Target::Flag, &flag.fields, Some(&stored.fields))
@@ -928,10 +997,16 @@ impl Planner<'_> {
             let detail = json!({"flag": name, "fields": values});
             let does = ("set_flag_fields", detail, Some(json!(from)));
             let write = Write::FlagValues(values);
-            self.change(line, name, needs(Permission::FlagsCreate), does, write);
+            self.change(line, name, CREATE, does, write);
         }
 
-        let unfrozen = self.plan.changes.len();
+        // A flag is reopened before the changes a closed one does not take.
+        let asked = flag.state.as_ref();
+        let reopens = asked.filter(|state| state.value == Lifecycle::Active);
+        if let Some(Lined { line, value }) = reopens {
+            self.state(*line, name, &stored.state, *value);
+        }
+        let state = reopens.map_or(stored.state.as_str(), |_| Lifecycle::Active.as_str());
         if let Some(Lined { line, value }) = &flag.limits
             && *value != stored.limits
         {
@@ -941,7 +1016,7 @@ impl Planner<'_> {
             detail["flag"] = json!(name);
             let does = ("set_limits", detail, Some(limits(&stored.limits)));
             let write = Write::Limits(value.clone());
-            self.change(*line, name, needs(Permission::FlagsLimits), does, write);
+            self.change(*line, name, LIMITS, does, write);
         }
         for Lined { line, value } in &flag.settings {
             let scope = value.scope;
@@ -962,29 +1037,32 @@ impl Planner<'_> {
             if was == Some(&value.value) {
                 continue;
             }
+            if let Err(message) = Takes::Active.check(name, state) {
+                self.refuse(*line, message);
+                continue;
+            }
             let mut detail = json!({"flag": name, "scope": scope, "value": value.value});
-            let permission = if scope == "all" {
-                Permission::FlagsSetAll
+            let needs = if scope == "all" {
+                SET_ALL
             } else {
                 detail[scope] = json!(value.scope_id);
-                Permission::FlagsSet
+                SET
             };
             let from = was.map_or("unset", String::as_str);
             let does = ("set_setting", detail, Some(json!(from)));
             let write = Write::Setting(scope, value.scope_id.clone(), value.value.clone());
-            self.change(*line, name, needs(permission), does, write);
+            self.change(*line, name, needs, does, write);
         }
         if let Some(line) = flag.disabled
             && !stored.disabled
         {
-            let does = ("disable_flag", json!({"flag": name}), None);
-            self.change(
-                line,
-                name,
-                needs(Permission::FlagsDisable),
-                does,
-                Write::Disable,
-            );
+            match Takes::NotDropped.check(name, state) {
+                Err(message) => self.refuse(line, message),
+                Ok(()) => {
+                    let does = ("disable_flag", json!({"flag": name}), None);
+                    self.change(line, name, DISABLE, does, Write::Disable);
+                }
+            }
         }
         if stored.disabled && flag.disabled.is_none() {
             self.plan.warnings.push(Warning {
@@ -993,57 +1071,51 @@ impl Planner<'_> {
                 message: format!(
                     "the flag \"{name}\" is disabled and stays disabled: an import enables no flag"
                 ),
-                declaring: None,
+                effect: None,
             });
         }
-        if let Some(Lined { line, value }) = &flag.state
-            && value.as_str() != stored.state
-        {
+        if let Some(Lined { line, value }) = asked.filter(|_| reopens.is_none()) {
             self.state(*line, name, &stored.state, *value);
         }
-        if stored.state == lifecycle::RETIRED {
-            let refused: Vec<usize> = self.plan.changes[unfrozen..]
-                .iter()
-                .map(|change| change.line)
-                .collect();
-            for line in refused {
-                self.refuse(line, lifecycle::unchangeable(name));
-            }
-        }
-        let ends = flag.state.as_ref().map(|state| state.value);
-        if ends == Some(Lifecycle::Retired) {
+        if asked.is_some_and(|state| state.value == Lifecycle::Dropped) {
             for change in &mut self.plan.changes[first..] {
                 change.stays_off = true;
             }
         }
     }
 
-    /// Moves a flag to a state. Retiring one that devices declare turns it off on them,
-    /// which is warned of and not refused (IOF-276).
+    /// Closes a flag or reopens it, when it is not in that state. What that does to devices
+    /// is warned of and not refused (IOF-266, IOF-276).
     fn state(&mut self, line: usize, name: &str, from: &str, to: Lifecycle) {
-        let mut detail = json!({"flag": name, "state": to.as_str(), "from": from});
-        if to == Lifecycle::Retired {
-            let versions = lifecycle::versions_declaring(self.devices, name);
-            let devices: u64 = versions.values().sum();
-            detail["forced"] = json!(devices > 0);
-            detail["devices"] = json!(devices);
-            if devices > 0 {
-                self.plan.warnings.push(Warning {
-                    line,
-                    flag: name.to_owned(),
-                    message: format!(
-                        "{}, and retiring it turns it off on them",
-                        lifecycle::who_declares(name, &versions)
-                    ),
-                    declaring: Some(versions),
-                });
-            }
+        match to.moved(name, from) {
+            Ok(Moved::Nowhere) => return,
+            Ok(_) => {}
+            Err(message) => return self.refuse(line, message),
         }
-        let needs = Needed::Permission(Permission::FlagsDelete);
+        let effect = self.moved.get(name).cloned().unwrap_or_default();
+        let devices = effect.declaring;
+        let detail = json!({"flag": name, "state": to.as_str(), "from": from, "devices": devices});
+        // One closed as kept runs on firmware without the flag too, so it is always told.
+        if !self.plan.sees_devices {
+            // With none in the file where no device declares the flag, that would be told.
+            self.plan.warnings.push(Warning {
+                line,
+                flag: name.to_owned(),
+                message: Effect::untold(name, to),
+                effect: None,
+            });
+        } else if devices > 0 || to == Lifecycle::Kept {
+            self.plan.warnings.push(Warning {
+                line,
+                flag: name.to_owned(),
+                message: effect.told(name, to),
+                effect: Some(effect),
+            });
+        }
         self.change(
             line,
             name,
-            needs,
+            Needed::Permissions(to.permissions()),
             ("set_state", detail, None),
             Write::State(to),
         );
@@ -1059,7 +1131,7 @@ impl Planner<'_> {
             };
             let detail = json!({"device": id, "fields": values});
             let does = ("set_device_fields", detail, Some(json!(from)));
-            let needs = Needed::Permission(Permission::GroupsManage);
+            let needs = Needed::Permissions(&[Permission::GroupsManage]);
             self.change(line, id, needs, does, Write::DeviceValues(values));
         }
     }

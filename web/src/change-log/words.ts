@@ -2,7 +2,6 @@
  * the change log, a flag's history and the install's log say the same of it. */
 import type { components } from "../api/schema";
 import { count, devicesWord } from "../lib/count.ts";
-import { lifecycleOf } from "../flags/lifecycle.ts";
 import { conditionsOf, conditionWords, type Condition } from "../groups/conditions.ts";
 
 export type Entry = components["schemas"]["LogEntry"];
@@ -103,6 +102,9 @@ const reasons = ({ hooks = [] }: Detail) => [...new Set(hooks.map(({ reason }) =
 
 const SCHEDULE: Record<string, string> = { start: "started", pause: "paused", resume: "resumed", stop: "stopped" };
 
+/** The states a flag had before one was closed as kept or dropped, in the entries of then. */
+const BEFORE: Record<string, string> = { made_default: "made default", deprecated: "deprecated", retired: "retired" };
+
 /** Where an action belongs in the filter's list. The install's are in its own log alone. */
 export type Section = "Flags" | "Devices and groups" | "Access" | "Webhooks, hooks and plugins" | "Install";
 
@@ -148,10 +150,12 @@ export const ACTIONS: Record<Action, Words> = {
     return say`retried ${flagOf(given)} on ${on ? device(on) : `${count(retried)} ${devicesWord(retried)}`}`;
   }),
   set_state: flags("Flag closed or reopened", (given) => {
-    const now = lifecycleOf(given.state ?? "");
-    if (now !== "active") return say`closed ${flagOf(given)} as ${now}`;
-    const was = given.from === undefined ? now : lifecycleOf(given.from);
-    return was === "active" ? say`left ${flagOf(given)} active` : say`reopened ${flagOf(given)}`;
+    const { state = "", from = "active" } = given;
+    const before = BEFORE[state];
+    if (before) return say`marked ${flagOf(given)} ${before}`;
+    if (state !== "active") return say`closed ${flagOf(given)} as ${state}`;
+    if (from === "active") return say`left ${flagOf(given)} active`;
+    return BEFORE[from] ? say`marked ${flagOf(given)} active` : say`reopened ${flagOf(given)}`;
   }),
   add_owner: flags("Owner added", (given) => say`made the ${given.kind ?? ""} ${named(given)} an owner of ${flagOf({ flag: given.flag })}`),
   remove_owner: flags(

@@ -58,7 +58,9 @@ mod import;
 mod import_file;
 mod install;
 mod lifecycle;
+use lifecycle::{Lifecycle, Takes};
 mod listing;
+mod moves;
 use listing::{Key, List, Listing, number, text};
 mod ownership;
 mod plugins;
@@ -574,17 +576,19 @@ async fn reaching(
 }
 
 /// Refuses a missing flag, a caller limited to its own flags that does not own this one,
-/// and a retired flag. Every route that changes what devices run calls it.
+/// and a flag whose lifecycle state does not take the change. Every route that changes what
+/// devices run calls it.
 async fn may_change(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
     flag: &str,
+    takes: Takes,
 ) -> Result<(), Error> {
     may_own(transaction, caller, flag).await?;
-    lifecycle::not_retired(transaction, &caller.project, flag).await
+    lifecycle::takes(transaction, &caller.project, flag, takes).await
 }
 
-/// As [`may_change`], for a change that a retired flag still takes, such as to its owners.
+/// Refuses a missing flag, and a caller limited to its own flags that does not own this one.
 async fn may_own(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
@@ -616,9 +620,9 @@ fn flags_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing, E
     let project = list.bind(project);
     list.only(format!("t.project = {project}"));
     if let Some(state) = list.take("state")? {
-        if !["active", "made_default", "deprecated", lifecycle::RETIRED].contains(&state.as_str()) {
+        if !Lifecycle::ALL.iter().any(|one| one.as_str() == state) {
             return Err(Error::BadRequest(
-                "state is active, made_default, deprecated or retired".to_owned(),
+                "state is active, kept or dropped".to_owned(),
             ));
         }
         let state = list.bind(state.as_str());
@@ -667,13 +671,6 @@ async fn create_flag(
     named("flag", &flag.name)?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
-    let state = lifecycle::state_of(&mut transaction, &caller.project, &flag.name).await?;
-    if state.as_deref() == Some(lifecycle::RETIRED) {
-        return Err(Error::Conflict(format!(
-            "the name \"{}\" is retired and is never used again in this project",
-            flag.name
-        )));
-    }
     distinct_identifier(&mut transaction, &caller.project, &flag.name).await?;
     write_flag(
         &mut transaction,
@@ -722,18 +719,26 @@ async fn write_flag(
         .map_err(ownership::team_error)
 }
 
-/// Refuses a flag whose identifier another flag of the project has, as a set could not
-/// tell the two apart (IOF-253). A name already used is left to the insert to refuse.
+/// Refuses a name a deleted flag keeps taken (IOF-94), and a flag whose identifier another
+/// flag of the project has or a deleted one keeps, as a set could not tell the two apart
+/// (IOF-253). The name of a flag there is now is left to the insert to refuse.
 async fn distinct_identifier(
     transaction: &mut Transaction<'static, Any>,
     project: &str,
     name: &str,
 ) -> Result<(), Error> {
+    let taken = lifecycle::taken(transaction, project).await?;
+    if taken.iter().any(|one| one == name) {
+        return Err(Error::Conflict(lifecycle::never_again(name)));
+    }
     let names: Vec<String> = sqlx::query_scalar("SELECT name FROM flags WHERE project = $1")
         .bind(project)
         .fetch_all(&mut **transaction)
         .await?;
     match names
+        .into_iter()
+        .chain(taken)
+        .collect::<Vec<_>>()
         .iter()
         .find(|other| *other != name && flag_id(other) == flag_id(name))
     {
@@ -744,37 +749,31 @@ async fn distinct_identifier(
     }
 }
 
-/// Refuses whatever deleting the flag would be refused for.
-async fn may_delete(
-    transaction: &mut Transaction<'static, Any>,
-    caller: &Caller,
-    flag: &str,
-) -> Result<(), Error> {
-    unlimited(caller, Permission::FlagsDelete)?;
-    may_change(transaction, caller, flag).await
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Deletion {
+    /// Deletes a flag that devices declare, which turns it off on them.
+    #[serde(default)]
+    force: bool,
 }
 
-/// Deletes the flag with its settings, limits and retries (the schema cascades).
+/// Deletes a flag made by mistake (IOF-94). See `design/lifecycle.md`.
 async fn delete_flag(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     name: Result<Path<String>, PathRejection>,
+    asked: Result<Query<Deletion>, QueryRejection>,
 ) -> Answer {
     let Path(name) = name?;
+    let Query(asked) = asked.map_err(|rejection| Error::BadRequest(rejection.body_text()))?;
     let mut transaction = api.begin().await?;
-    may_delete(&mut transaction, &caller, &name).await?;
-    sqlx::query("DELETE FROM flags WHERE project = $1 AND name = $2")
-        .bind(&caller.project)
-        .bind(&name)
-        .execute(&mut *transaction)
+    let versions = lifecycle::may_delete(&mut transaction, &caller, &name, asked.force).await?;
+    let devices: u64 = versions.values().sum();
+    let now = (api.clock)();
+    lifecycle::delete(&mut transaction, &caller.project, &name, devices > 0, now).await?;
+    let detail = json!({"flag": name, "forced": devices > 0, "devices": devices});
+    api.log(&mut transaction, &caller, "delete_flag", detail)
         .await?;
-    api.log(
-        &mut transaction,
-        &caller,
-        "delete_flag",
-        json!({"flag": name}),
-    )
-    .await?;
     transaction.commit().await?;
     no_content()
 }
@@ -1106,10 +1105,11 @@ async fn may_limit<'a>(
     flag: &'a str,
     limits: &Limits,
 ) -> Result<Needs<'a>, Error> {
-    let needs = Needs::of_flag(Permission::FlagsLimits, Reach::Unlimited, flag);
+    const PERMISSIONS: &[Permission] = &[Permission::FlagsLimits];
+    let needs = Needs::of_flag(PERMISSIONS, Reach::Unlimited, flag, Takes::Any);
     needs.access(transaction, caller).await?;
     limits.rows()?;
-    may_change(transaction, caller, flag).await?;
+    may_change(transaction, caller, flag, Takes::Any).await?;
     Ok(needs)
 }
 
@@ -1225,18 +1225,19 @@ async fn may_set<'a>(
     scope_id: &'a str,
     value: SettingValue,
 ) -> Result<Needs<'a>, Error> {
-    let needs = match scope {
-        "group" => Needs::of_flag(Permission::FlagsSet, Reach::Group(scope_id), flag),
-        "device" => Needs::of_flag(Permission::FlagsSet, Reach::Device(scope_id), flag),
-        _ => Needs::of_flag(Permission::FlagsSetAll, Reach::Unlimited, flag),
+    let (permissions, reach): (&[Permission], _) = match scope {
+        "group" => (&[Permission::FlagsSet], Reach::Group(scope_id)),
+        "device" => (&[Permission::FlagsSet], Reach::Device(scope_id)),
+        _ => (&[Permission::FlagsSetAll], Reach::Unlimited),
     };
+    let needs = Needs::of_flag(permissions, reach, flag, Takes::Active);
     needs.access(transaction, caller).await?;
     if scope == "device" && matches!(value, SettingValue::Percentage(_)) {
         return Err(Error::BadRequest(
             "a percentage is for all devices or a group, not for one device".to_owned(),
         ));
     }
-    may_change(transaction, caller, flag).await?;
+    may_change(transaction, caller, flag, Takes::Active).await?;
     if scope == "group" {
         group_exists(transaction, &caller.project, scope_id).await?;
     }
@@ -1370,7 +1371,7 @@ async fn may_disable(
     flag: &str,
 ) -> Result<(), Error> {
     unlimited(caller, Permission::FlagsDisable)?;
-    may_change(transaction, caller, flag).await
+    may_change(transaction, caller, flag, Takes::NotDropped).await
 }
 
 /// Disables the flag, or keeps who disabled it and when.
@@ -1422,9 +1423,17 @@ async fn may_enable<'a>(
     caller: &Caller,
     flag: &'a str,
 ) -> Result<Needs<'a>, Error> {
-    let needs = Needs::of_flag(Permission::FlagsDisable, Reach::Unlimited, flag);
+    const PERMISSIONS: &[Permission] = &[Permission::FlagsDisable];
+    // Enabling a flag closed as kept turns it on for every device that declares it.
+    const KEPT: &[Permission] = &[Permission::FlagsDisable, Permission::FlagsSetAll];
+    let mut needs = Needs::of_flag(PERMISSIONS, Reach::Unlimited, flag, Takes::NotDropped);
     needs.access(transaction, caller).await?;
-    may_change(transaction, caller, flag).await?;
+    may_change(transaction, caller, flag, Takes::NotDropped).await?;
+    let state = lifecycle::state_of(transaction, &caller.project, flag).await?;
+    if state.as_deref().and_then(resolve::closed) == Some(resolve::Outcome::Kept) {
+        needs.permissions = KEPT;
+        needs.access(transaction, caller).await?;
+    }
     let disabled: Option<i64> =
         sqlx::query_scalar("SELECT 1 FROM disabled_flags WHERE project = $1 AND flag = $2")
             .bind(&caller.project)
@@ -1440,7 +1449,8 @@ async fn may_enable<'a>(
 }
 
 /// Enables the flag. Unless `restore_on_enable` is set, it also deletes the flag's settings at
-/// every level, keeping its limits, so the flag stays off until an operator sets it again.
+/// every level, keeping its limits, so the flag stays off until an operator sets it again. A
+/// flag closed as kept is on again and keeps its settings, which it does not use (IOF-71).
 /// A flag that is not disabled is refused, so enabling it by mistake cannot clear its settings.
 async fn enable(
     State(api): State<Api>,
@@ -1450,7 +1460,11 @@ async fn enable(
     let Path(name) = name?;
     let mut transaction = api.begin().await?;
     let needs = may_enable(&mut transaction, &caller, &name).await?;
-    let asked = json!({"flag": name, "settings_kept": api.restore_on_enable});
+    // The state can't change while the hooks decide: the change is then refused.
+    let state = lifecycle::state_of(&mut transaction, &caller.project, &name).await?;
+    let closed = state.as_deref().and_then(resolve::closed).is_some();
+    let keeps = api.restore_on_enable || closed;
+    let asked = json!({"flag": name, "settings_kept": keeps});
     let asking = Proposed::new(&name, "enable_flag", asked, Change::Enable);
     let (mut transaction, caller) = api
         .decided(transaction, &caller, needs, vec![asking])
@@ -1460,7 +1474,7 @@ async fn enable(
         .bind(&name)
         .execute(&mut *transaction)
         .await?;
-    let cleared = if api.restore_on_enable {
+    let cleared = if keeps {
         0
     } else {
         sqlx::query("DELETE FROM settings WHERE project = $1 AND flag = $2")
@@ -1470,8 +1484,7 @@ async fn enable(
             .await?
             .rows_affected()
     };
-    let detail =
-        json!({"flag": name, "settings_kept": api.restore_on_enable, "settings_cleared": cleared});
+    let detail = json!({"flag": name, "settings_kept": keeps, "settings_cleared": cleared});
     api.log(&mut transaction, &caller, "enable_flag", detail)
         .await?;
     transaction.commit().await?;
@@ -1496,9 +1509,10 @@ async fn may_retry<'a>(
     device: Option<&'a str>,
 ) -> Result<Needs<'a>, Error> {
     let reach = device.map_or(Reach::Any, Reach::Device);
-    let needs = Needs::of_flag(Permission::FlagsRetry, reach, flag);
+    const PERMISSIONS: &[Permission] = &[Permission::FlagsRetry];
+    let needs = Needs::of_flag(PERMISSIONS, reach, flag, Takes::NotDropped);
     needs.access(transaction, caller).await?;
-    may_change(transaction, caller, flag).await?;
+    may_change(transaction, caller, flag, Takes::NotDropped).await?;
     Ok(needs)
 }
 
@@ -1771,10 +1785,11 @@ fn describe(resolution: Resolution) -> (&'static str, Option<&'static str>) {
         Level::Device => "device",
         Level::Group => "group",
         Level::AllDevices => "all_devices",
+        Level::Closed => "closed",
     };
     match resolution {
         Resolution::Unsupported => ("unsupported", None),
-        Resolution::Retired => ("retired", None),
+        Resolution::Dropped => ("dropped", None),
         Resolution::Disabled => ("disabled", None),
         Resolution::OutsideHardwareLimits => ("outside_hardware_limits", None),
         Resolution::Reverted => ("reverted", None),
@@ -1914,7 +1929,7 @@ async fn remove_device(
 ) -> Answer {
     let Path(id) = id?;
     let needs = Needs {
-        permission: Permission::DevicesRemove,
+        permissions: &[Permission::DevicesRemove],
         reach: Reach::Device(&id),
         flag: None,
     };
@@ -1932,6 +1947,7 @@ async fn remove_device(
              try again"
         )));
     }
+    reports::mark_declared_by(&mut transaction, &caller.project, &id).await?;
     let mut removed = 0;
     for statement in [
         "DELETE FROM devices WHERE id = $1 AND project = $2",
@@ -2519,18 +2535,11 @@ async fn load_inputs(
 ) -> Result<Vec<(String, resolve::Inputs)>, sqlx::Error> {
     use std::collections::HashSet;
 
-    let names: Vec<String> =
-        sqlx::query_scalar("SELECT name FROM flags WHERE project = $1 ORDER BY name")
+    let flags: Vec<(String, String)> =
+        sqlx::query_as("SELECT name, state FROM flags WHERE project = $1 ORDER BY name")
             .bind(project)
             .fetch_all(&mut *connection)
             .await?;
-    let retired: HashSet<String> =
-        sqlx::query_scalar("SELECT name FROM flags WHERE project = $1 AND state = 'retired'")
-            .bind(project)
-            .fetch_all(&mut *connection)
-            .await?
-            .into_iter()
-            .collect();
     let disabled: HashSet<String> =
         sqlx::query_scalar("SELECT flag FROM disabled_flags WHERE project = $1")
             .bind(project)
@@ -2556,16 +2565,16 @@ async fn load_inputs(
     .fetch_all(&mut *connection)
     .await?;
 
-    let mut inputs: HashMap<&str, resolve::Inputs> = names
+    let mut inputs: HashMap<&str, resolve::Inputs> = flags
         .iter()
-        .map(|name| {
+        .map(|(name, state)| {
             let flag = resolve::Inputs {
                 declared: device
                     .declared
                     .iter()
                     .flatten()
                     .any(|declared| &declared.name == name),
-                retired: retired.contains(name),
+                closed: resolve::closed(state),
                 disabled: disabled.contains(name),
                 hardware_revision: device.hardware_revision.clone(),
                 firmware_version: device.firmware_version.clone(),
@@ -2594,9 +2603,9 @@ async fn load_inputs(
             _ => inputs.all_devices_setting = Some(setting),
         }
     }
-    Ok(names
+    Ok(flags
         .iter()
-        .map(|name| {
+        .map(|(name, _)| {
             let flag = inputs.remove(name.as_str()).expect("one entry per name");
             (name.clone(), flag)
         })

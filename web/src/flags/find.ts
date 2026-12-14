@@ -1,7 +1,7 @@
 import { answered, operator } from "../api/client.ts";
 import { FEW, type Find } from "../palette/find.ts";
 import { status } from "./describe.ts";
-import { CLOSED, lifecycleOf } from "./lifecycle.ts";
+import { CLOSED } from "./lifecycle.ts";
 
 export const flags: Find = {
   kind: "Flags",
@@ -9,7 +9,7 @@ export const flags: Find = {
   read: async (project, q) => {
     const { flags, total } = await answered(operator(project).GET("/v1/flags", { params: { query: { q, limit: FEW } } }));
     const found = flags.map((flag) => {
-      const lifecycle = lifecycleOf(flag.state);
+      const lifecycle = flag.state;
       const detail = lifecycle === "active" ? status(flag) : CLOSED[lifecycle];
       return { name: flag.name, detail, place: { to: "/flags/$name", params: { name: flag.name } } };
     });

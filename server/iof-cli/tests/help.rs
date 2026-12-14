@@ -26,14 +26,14 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof flag show",
             "iof flag status",
             "iof flag new",
-            "iof flag remove",
+            "iof flag delete",
             "iof flag limit",
             "iof flag set",
             "iof flag disable",
             "iof flag enable",
             "iof flag retry",
-            "iof flag mark",
-            "iof flag retire",
+            "iof flag close",
+            "iof flag reopen",
             "iof flag stale",
             "iof flag check",
             "iof flag own",
@@ -139,8 +139,8 @@ fn the_help_states_each_exit_code() {
         codes,
         Some(
             "  0  done\n\
-             \x20 1  the server refused the request, or `flag check` found a flag that is retired or\n\
-             \x20    unknown\n\
+             \x20 1  the server refused the request, or `flag check` found a flag the server does not\n\
+             \x20    have or, with --strict, a closed one\n\
              \x20 2  iof could not run: a usage mistake, a missing setting, no answer from the\n\
              \x20    server, or a change the server may have applied before its answer failed"
         )

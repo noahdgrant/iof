@@ -114,6 +114,31 @@ impl Server {
         }
     }
 
+    /// Runs `iof` with --yes and expects exit 0, and returns what it says it does.
+    fn warned(&self, args: &[&str]) -> String {
+        let output = self.iof(&[args, &["--yes"]].concat());
+        assert_eq!(output.status.code(), Some(0), "{args:?}: {output:?}");
+        assert_eq!(output.stdout, b"", "{args:?}");
+        stderr(&output)
+    }
+
+    /// A device on `firmware` that declares `flags` and reports none of them yet.
+    fn declares(&self, id: &str, firmware: &str, flags: &[&str]) {
+        let declared: Vec<Value> = flags.iter().map(|flag| json!([flag, false])).collect();
+        self.runtime.block_on(async {
+            sqlx::query(
+                "INSERT INTO devices (id, first_check_in, last_check_in, firmware_version,
+                     declared_flags) VALUES ($1, 0, 0, $2, $3)",
+            )
+            .bind(id)
+            .bind(firmware)
+            .bind(json!(declared).to_string())
+            .execute(&self.pool)
+            .await
+            .unwrap();
+        });
+    }
+
     /// Simulates a device checking in, which only a connector does.
     fn device(&self, id: &str) {
         self.runtime.block_on(async {
@@ -207,54 +232,62 @@ fn flag_folder(files: &[&str]) -> tempfile::TempDir {
     folder
 }
 
-/// IOF-268: an active, a deprecated, a retired and an unknown flag.
+/// IOF-268: an active flag, one closed each way and an unknown one.
 #[test]
-fn flag_check_fails_on_retired_and_unknown_flags_naming_each() {
+fn flag_check_fails_on_unknown_flags_and_warns_of_closed_ones_which_strict_fails_too() {
     let server = Server::start();
-    for name in ["active-one", "old-one", "gone-one"] {
+    for name in ["active-one", "kept-one", "gone-one"] {
         server.ok(&["flag", "new", name]);
     }
-    server.ok(&["flag", "mark", "old-one", "deprecated"]);
-    server.ok(&["flag", "retire", "gone-one", "--yes"]);
-    let folder = flag_folder(&[
-        "active-one.live",
-        "old-one.restart",
-        "gone-one.live",
-        "never-made.live",
-    ]);
-    let path = folder.path().to_str().unwrap();
+    server.warned(&["flag", "close", "kept-one", "--kept"]);
+    server.warned(&["flag", "close", "gone-one", "--dropped"]);
+    let known = ["active-one.live", "kept-one.restart", "gone-one.live"];
+    let known = flag_folder(&known);
+    let path = known.path().to_str().unwrap();
+    let gone = "gone-one: closed as dropped: remove its check and delete the behaviour";
+    let kept = "kept-one: closed as kept: remove its check and keep the behaviour";
+    let warnings = format!("iof: warning: {gone}\niof: warning: {kept}\n");
 
-    let output = server.iof(&["flag", "check", path]);
-
-    assert_eq!(output.status.code(), Some(1));
-    assert_eq!(output.stdout, b"");
+    let checked = server.iof(&["flag", "check", path]);
+    assert_eq!(checked.status.code(), Some(0));
+    assert_eq!(stderr(&checked), warnings);
     assert_eq!(
-        stderr(&output),
-        format!(
-            "iof: {path} declares flags the firmware must drop or the server must have:\n  \
-             gone-one: retired\n  never-made: unknown to the server\n"
-        )
-    );
-}
-
-#[test]
-fn flag_check_passes_a_folder_of_flags_the_server_has_and_lists_their_states() {
-    let server = Server::start();
-    server.ok(&["flag", "new", "active-one"]);
-    server.ok(&["flag", "new", "old-one"]);
-    server.ok(&["flag", "mark", "old-one", "made-default"]);
-    server.ok(&["flag", "mark", "active-one", "deprecated"]);
-    server.ok(&["flag", "mark", "active-one", "active"]);
-    let folder = flag_folder(&["old-one.restart", "active-one.live"]);
-
-    let checked = server.ok(&["flag", "check", folder.path().to_str().unwrap()]);
-
-    assert_eq!(
-        checked,
+        serde_json::from_slice::<Value>(&checked.stdout).unwrap(),
         json!({"flags": [
             {"name": "active-one", "state": "active"},
-            {"name": "old-one", "state": "made_default"},
+            {"name": "gone-one", "state": "dropped"},
+            {"name": "kept-one", "state": "kept"},
         ]})
+    );
+    let strict = server.iof(&["flag", "check", path, "--strict"]);
+    assert_eq!(strict.status.code(), Some(1));
+    assert_eq!(strict.stdout, b"");
+    assert_eq!(
+        stderr(&strict),
+        format!(
+            "iof: {path} declares flags the server does not have or that are closed:\n  \
+             {gone}\n  {kept}\n"
+        )
+    );
+
+    std::fs::write(known.path().join("never-made.live"), "").unwrap();
+    let unknown = server.iof(&["flag", "check", path]);
+    assert_eq!(unknown.status.code(), Some(1));
+    assert_eq!(unknown.stdout, b"");
+    assert_eq!(
+        stderr(&unknown),
+        format!(
+            "{warnings}iof: {path} declares flags the server does not have:\n  \
+             never-made: unknown to the server\n"
+        )
+    );
+
+    // Active ones pass strictly, with nothing to say.
+    let active = flag_folder(&["active-one.live"]);
+    let path = active.path().to_str().unwrap();
+    assert_eq!(
+        server.ok(&["flag", "check", path, "--strict"]),
+        json!({"flags": [{"name": "active-one", "state": "active"}]})
     );
 }
 
@@ -279,36 +312,117 @@ fn flag_check_does_not_pass_a_folder_the_build_would_not_read() {
 }
 
 #[test]
-fn flag_retire_needs_yes_and_force_for_a_declared_flag() {
+fn closing_and_reopening_say_what_they_do_to_devices_and_need_yes() {
     let server = Server::start();
     server.ok(&["flag", "new", "dark-mode"]);
-    server.runtime.block_on(async {
-        sqlx::query(
-            "INSERT INTO devices (id, first_check_in, last_check_in, firmware_version,
-                 declared_flags) VALUES ('d1', 0, 0, '1.0.0', '[[\"dark-mode\", false]]')",
-        )
-        .execute(&server.pool)
-        .await
-        .unwrap();
-    });
+    server.ok(&["flag", "set", "dark-mode", "on", "--device", "d1"]);
+    server.declares("d1", "1.0.0", &["dark-mode"]);
+    server.declares("d2", "1.1.0", &["dark-mode"]);
+    server.declares("d3", "1.1.0", &["dark-mode"]);
+    let declared = "declared by 3 devices, on firmware 1.0.0 (1), 1.1.0 (2)";
+    let revert = "firmware without the flag runs the behaviour with no automatic revert, on \
+                  devices that reverted it too";
+    let returns = "it returns to its settings: all devices not set, device \"d1\" on";
+    let moves = [
+        (
+            vec!["flag", "close", "dark-mode", "--kept"],
+            format!(
+                "iof: this closes flag \"dark-mode\" as kept\n  turns it on for 2 devices\n  on \
+                 and not yet reported: 1 device\n  {declared}\n  {revert}"
+            ),
+            ("kept", "active"),
+        ),
+        (
+            vec!["flag", "reopen", "dark-mode"],
+            format!(
+                "iof: this reopens flag \"dark-mode\"\n  turns it off for 2 devices\n  on and not yet reported: 3 devices\n  {declared}\n  {returns}"
+            ),
+            ("active", "kept"),
+        ),
+        (
+            vec!["flag", "close", "dark-mode", "--dropped"],
+            format!(
+                "iof: this closes flag \"dark-mode\" as dropped\n  turns it off for 1 device\n  on and not yet reported: 1 device\n  {declared}"
+            ),
+            ("dropped", "active"),
+        ),
+        (
+            vec!["flag", "reopen", "dark-mode"],
+            format!(
+                "iof: this reopens flag \"dark-mode\"\n  turns it on for 1 device\n  {declared}\n  {returns}"
+            ),
+            ("active", "dropped"),
+        ),
+    ];
+    for (args, says, (to, from)) in moves {
+        let before = server.last();
+        let refused = server.iof(&args);
+        assert_eq!(refused.status.code(), Some(2), "{args:?}");
+        assert_eq!(
+            stderr(&refused),
+            format!("{says}\nrun it again with --yes to do it\n")
+        );
+        assert_eq!(server.last(), before);
 
-    let unconfirmed = server.iof(&["flag", "retire", "dark-mode"]);
-    let unforced = server.iof(&["flag", "retire", "dark-mode", "--yes"]);
+        assert_eq!(server.warned(&args), format!("{says}\n"));
+        assert_eq!(
+            server.last(),
+            (
+                "set_state".to_owned(),
+                json!({"flag": "dark-mode", "state": to, "from": from, "devices": 3})
+            )
+        );
+    }
 
+    // One outcome, and only one, is given.
+    for outcomes in [&[][..], &["--kept", "--dropped"]] {
+        let args = [&["flag", "close", "dark-mode", "--yes"], outcomes].concat();
+        assert_eq!(server.iof(&args).status.code(), Some(2), "{outcomes:?}");
+    }
+    server.ok(&["flag", "disable", "dark-mode"]);
+    let said = server.warned(&["flag", "close", "dark-mode", "--kept"]);
+    let disabled = "\n  it is disabled, so it stays off until it is enabled\n";
+    assert!(said.ends_with(disabled), "{said}");
+}
+
+#[test]
+fn flag_delete_says_to_close_it_and_needs_yes_and_force_for_a_declared_flag() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    let says = "deletes flag \"dark-mode\" with its settings, limits and retries, which is for one \
+                made by mistake; `iof flag close` finishes with a flag and keeps its record";
+    let unconfirmed = server.iof(&["flag", "delete", "dark-mode"]);
     assert_eq!(unconfirmed.status.code(), Some(2));
+    assert_eq!(
+        stderr(&unconfirmed),
+        format!(
+            "iof: this {says}\n  turns it on or off for no device\n  no device has \
+             declared it, so its name is free again\nrun it again with --yes to do it\n"
+        )
+    );
+    server.declares("d1", "1.0.0", &["dark-mode"]);
+
+    let unforced = server.iof(&["flag", "delete", "dark-mode", "--yes"]);
     assert_eq!(unforced.status.code(), Some(1));
     assert!(
         stderr(&unforced).contains("1 device still reports declaring the flag \"dark-mode\""),
         "{}",
         stderr(&unforced)
     );
-    server.ok(&["flag", "retire", "dark-mode", "--force", "--yes"]);
+    let said = server.warned(&["flag", "delete", "dark-mode", "--force"]);
+    assert_eq!(
+        said,
+        format!(
+            "iof: this {says}\n  turns it on or off for no device\n  declared by 1 \
+             device, on firmware 1.0.0 (1)\n  devices have declared it, so the name \"dark-mode\" \
+             is never used again\n"
+        )
+    );
     assert_eq!(
         server.last(),
         (
-            "set_state".to_owned(),
-            json!({"flag": "dark-mode", "state": "retired", "from": "active",
-                "forced": true, "devices": 1})
+            "delete_flag".to_owned(),
+            json!({"flag": "dark-mode", "forced": true, "devices": 1})
         )
     );
 }
@@ -319,20 +433,13 @@ fn flag_retire_needs_yes_and_force_for_a_declared_flag() {
 #[test]
 fn flag_stale_sends_each_argument_as_the_criterion_it_names() {
     let server = Server::start();
-    for name in ["on-most", "on-few", "made", "old", "gone"] {
+    for name in ["on-most", "on-few", "made", "gone"] {
         server.ok(&["flag", "new", name]);
     }
-    server.ok(&["flag", "mark", "made", "made-default"]);
-    server.ok(&["flag", "mark", "old", "deprecated"]);
-    server.ok(&["flag", "retire", "gone", "--yes"]);
+    server.warned(&["flag", "close", "made", "--kept"]);
+    server.warned(&["flag", "close", "gone", "--dropped"]);
     server.runtime.block_on(async {
-        for (name, days) in [
-            ("on-most", 4),
-            ("on-few", 4),
-            ("made", 3),
-            ("old", 2),
-            ("gone", 1),
-        ] {
+        for (name, days) in [("on-most", 4), ("on-few", 4), ("made", 3), ("gone", 1)] {
             sqlx::query("UPDATE flags SET state_since = $1 WHERE name = $2")
                 .bind(NOW - days * 24 * 60 * 60 * 1000_i64)
                 .bind(name)
@@ -388,11 +495,9 @@ fn flag_stale_sends_each_argument_as_the_criterion_it_names() {
         "stale",
         "--active-days",
         "4",
-        "--made-default-days",
+        "--kept-days",
         "3",
-        "--deprecated-days",
-        "2",
-        "--retired-days",
+        "--dropped-days",
         "1",
         "--on-at-least",
         "75",
@@ -404,14 +509,13 @@ fn flag_stale_sends_each_argument_as_the_criterion_it_names() {
 
     assert_eq!(
         stale(plain),
-        json!({"gone": [], "made": [], "old": [], "on-few": [], "on-most": []})
+        json!({"gone": [], "made": [], "on-few": [], "on-most": []})
     );
     assert_eq!(
         stale(defined),
         json!({
-            "gone": ["age"],
+            "gone": ["age", "not_declared_from"],
             "made": ["age", "not_declared_from"],
-            "old": ["age", "not_declared_from"],
             "on-few": ["age", "on_at_most", "not_declared_from"],
             "on-most": ["age", "on_at_least", "not_declared_from"],
         })
@@ -442,32 +546,17 @@ fn flag_show_and_flag_status_read_one_flag_and_its_devices() {
 }
 
 #[test]
-fn flag_remove_with_yes_removes_the_flag() {
+fn flag_delete_with_yes_deletes_the_flag() {
     let server = Server::start();
     server.ok(&["flag", "new", "dark-mode"]);
-    assert_eq!(
-        server.ok(&["flag", "remove", "dark-mode", "--yes"]),
-        Value::Null
-    );
+    server.warned(&["flag", "delete", "dark-mode"]);
     assert_eq!(
         server.last(),
-        ("delete_flag".to_owned(), json!({"flag": "dark-mode"}))
+        (
+            "delete_flag".to_owned(),
+            json!({"flag": "dark-mode", "forced": false, "devices": 0})
+        )
     );
-}
-
-#[test]
-fn flag_remove_without_yes_says_what_it_would_destroy_and_changes_nothing() {
-    let server = Server::start();
-    server.ok(&["flag", "new", "dark-mode"]);
-    let output = server.iof(&["flag", "remove", "dark-mode"]);
-    assert_eq!(output.status.code(), Some(2));
-    assert_eq!(output.stdout, b"");
-    assert_eq!(
-        stderr(&output),
-        "iof: this removes flag \"dark-mode\" with its settings, limits and retries; \
-         run it again with --yes to do it\n"
-    );
-    assert_eq!(server.last().0, "create_flag");
 }
 
 #[test]
@@ -687,7 +776,9 @@ fn flag_enable_without_yes_changes_nothing() {
         stderr(&output),
         "iof: this enables flag \"dark-mode\". By default this clears its settings, so it stays \
          off until you choose who gets it; if the server has restore_on_enable, the settings \
-         stay and the devices they turn on get it again; run it again with --yes to do it\n"
+         stay and the devices they turn on get it again. A flag closed as kept keeps its \
+         settings either way and is on again for every device that declares it; run it again \
+         with --yes to do it\n"
     );
     assert_eq!(server.last().0, "disable_flag");
 }
@@ -701,6 +792,11 @@ fn a_dry_run_says_what_each_change_reaches_and_makes_none() {
     server.device("pump-3");
     let before = (server.ok(&["flag", "list"]), server.last());
     let all = json!({"reach": "all_devices", "devices": 1});
+    let mut ending = all.clone();
+    ending["effect"] = json!({"turns_on": 0, "turns_off": 0, "reverted": 0, "on_trial": 0,
+        "not_yet_reported": 0, "declaring": 0, "versions": []});
+    let mut deleted = ending.clone();
+    deleted["name_stays_taken"] = json!(false);
     let group = json!({"reach": "group", "devices": 2});
     let one = json!({"reach": "device", "devices": 1});
 
@@ -720,10 +816,11 @@ fn a_dry_run_says_what_each_change_reaches_and_makes_none() {
             &["flag", "retry", "dark-mode", "--device", "sensor-17"],
             &json!({"reach": "device", "devices": 0}),
         ),
-        (&["flag", "mark", "dark-mode", "deprecated"], &all),
         // What needs --yes to be done needs none to be previewed.
-        (&["flag", "retire", "dark-mode", "--force"], &all),
-        (&["flag", "remove", "dark-mode"], &all),
+        (&["flag", "close", "dark-mode", "--kept"], &ending),
+        (&["flag", "close", "dark-mode", "--dropped"], &ending),
+        (&["flag", "reopen", "dark-mode"], &ending),
+        (&["flag", "delete", "dark-mode"], &deleted),
     ];
     for (args, reach) in cases {
         let args = [*args, &["--dry-run"]].concat();
@@ -829,7 +926,7 @@ fn export_prints_a_file_that_import_reads_from_standard_input() {
     assert!(text.starts_with("{\n  \"version\": 1,\n"), "{text}");
     assert!(text.ends_with("}\n") && !text.ends_with("\n\n"), "{text}");
 
-    server.ok(&["flag", "remove", "dark-mode", "--yes"]);
+    server.warned(&["flag", "delete", "dark-mode"]);
     let mut import = Command::new(env!("CARGO_BIN_EXE_iof"))
         .args(["import", "-"])
         .env_clear()
@@ -2508,29 +2605,27 @@ fn device_list_searches_filters_sorts_and_pages() {
 #[test]
 fn each_flag_filter_narrows_the_list() {
     let server = Server::start();
-    for name in ["new", "shipped", "old", "gone"] {
+    for name in ["new", "shipped", "gone"] {
         server.ok(&["flag", "new", name]);
     }
-    server.ok(&["flag", "mark", "shipped", "made-default"]);
-    server.ok(&["flag", "mark", "old", "deprecated"]);
-    server.ok(&["flag", "retire", "gone", "--yes"]);
+    server.warned(&["flag", "close", "shipped", "--kept"]);
+    server.warned(&["flag", "close", "gone", "--dropped"]);
     server.ok(&["flag", "disable", "shipped"]);
     server.ok(&["team", "new", "radio"]);
     let ann = server.signed_in("Ann", &[]).to_string();
-    server.ok(&["flag", "own", "old", "team", "1"]);
+    server.ok(&["flag", "own", "gone", "team", "1"]);
     server.ok(&["flag", "own", "shipped", "person", &ann]);
     server.ok(&["flag", "disown", "new", "key", "1"]);
     let person = format!("person:{ann}");
 
     let cases: &[(&str, &str, &[&str])] = &[
         ("--state", "active", &["new"]),
-        ("--state", "made-default", &["shipped"]),
-        ("--state", "deprecated", &["old"]),
-        ("--state", "retired", &["gone"]),
+        ("--state", "kept", &["shipped"]),
+        ("--state", "dropped", &["gone"]),
         ("--disabled", "true", &["shipped"]),
-        ("--disabled", "false", &["gone", "new", "old"]),
-        ("--owner", "key:1", &["gone", "old", "shipped"]),
-        ("--owner", "team:1", &["old"]),
+        ("--disabled", "false", &["gone", "new"]),
+        ("--owner", "key:1", &["gone", "shipped"]),
+        ("--owner", "team:1", &["gone"]),
         ("--owner", &person, &["shipped"]),
         ("--owner", "plugin:1", &[]),
     ];

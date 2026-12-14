@@ -13,15 +13,14 @@ import { devicesWord } from "../lib/count.ts";
 import { useDeviceSearch, useGroupSearch } from "../lib/reads.ts";
 import { useSettled } from "../lib/settled.ts";
 import type { Flag } from "./describe.ts";
-import { lifecycleOf } from "./lifecycle.ts";
 import { reaches, shareTyped, takesIn } from "./reach.ts";
 
 export type Change = components["schemas"]["FlagChange"];
 
 /** For what a dialog reads when it opens, and not again while the person reads it. */
-export const ONCE = { gcTime: 0, refetchInterval: false, refetchOnWindowFocus: false } as const;
+const ONCE = { gcTime: 0, refetchInterval: false, refetchOnWindowFocus: false } as const;
 
-export const readReach = (flag: string, change: Change, { project, csrf }: Context) =>
+const readReach = (flag: string, change: Change, { project, csrf }: Context) =>
   answered(
     operator(project).POST("/v1/flags/{name}/preview", {
       params: { path: { name: flag } },
@@ -128,8 +127,8 @@ export function Confirm(props: Context & { flag: Flag; change: Switch }) {
   const at = { params: { path: { name: flag.name } }, headers: { "X-IoF-CSRF": csrf } };
   const { title, label } = WORDS[change];
   // A flag closed as kept has no settings in use: once enabled it is on again.
-  const kept = change === "enable" && lifecycleOf(flag.state) === "kept";
-  const says = kept ? "Older firmware gets it on again, since the flag is closed as kept." : WORDS[change].says;
+  const kept = change === "enable" && flag.state === "kept";
+  const says = kept ? "On again for every device that declares it, since the flag is closed as kept. Its settings are kept." : WORDS[change].says;
   return (
     <FlagChange
       {...props}
@@ -137,7 +136,7 @@ export function Confirm(props: Context & { flag: Flag; change: Switch }) {
       title={`${title} ${flag.name}`}
       label={label}
       says={says}
-      off={change !== "on"}
+      off={change !== "on" && !kept}
       change={change === "on" ? settingChange("all", "on") : { change }}
       make={() =>
         change === "disable"

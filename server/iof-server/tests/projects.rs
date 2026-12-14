@@ -327,7 +327,7 @@ async fn two_projects_flags_of_one_name_never_change_each_others_sets() {
     install.ok("lab", Method::DELETE, DISABLE, None).await;
     install.ok("lab", Method::PUT, ALL, on()).await;
     install
-        .ok("lab", Method::DELETE, "/v1/flags/new_ui", None)
+        .ok("lab", Method::DELETE, "/v1/flags/new_ui?force=true", None)
         .await;
     assert_eq!(install.check_in(&here, "d1").await.unwrap(), first);
     let flags = install.ok("default", Method::GET, "/v1/flags", None).await;
@@ -1333,14 +1333,14 @@ async fn a_flags_status_counts_only_its_own_projects_devices() {
         })
     );
 
-    // A limit, disabling a flag and a retirement in the other project leave these counts.
+    // A limit, disabling a flag and a closing in the other project leave these counts.
     let limits = Some(json!({"firmware": [{"min": "2.0.0"}], "hardware": []}));
     let path = "/v1/flags/new_ui/limits";
     install.ok("lab", Method::PUT, path, limits).await;
     install.ok("lab", Method::PUT, DISABLE, None).await;
-    let retire = Some(json!({"state": "retired", "force": true}));
+    let close = Some(json!({"state": "dropped"}));
     let path = "/v1/flags/new_ui/state";
-    install.ok("lab", Method::PUT, path, retire).await;
+    install.ok("lab", Method::PUT, path, close).await;
     assert_eq!(
         install.ok("lab", Method::GET, STATUS, None).await["on_for"],
         0

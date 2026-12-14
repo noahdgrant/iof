@@ -17,11 +17,11 @@ import { mayEverywhere, useSession } from "../lib/person.ts";
 import { utc } from "../lib/time.ts";
 import { CloseFlag, ClosedBanner, Reopen } from "./close.tsx";
 import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.tsx";
-import { rolledOut, status, type Flag } from "./describe.ts";
+import { rolledOut, sameRules, status, type Flag } from "./describe.ts";
 import { AddTarget, Confirm, Retry, Rollout, SettingChange } from "./dialogs.tsx";
 import { flagQuery } from "./editing.tsx";
 import { Fields, SetFields } from "./fields.tsx";
-import { CLOSED, lifecycleOf } from "./lifecycle.ts";
+import { CLOSED } from "./lifecycle.ts";
 import { SetLimits } from "./limits-dialog.tsx";
 import { AddOwner, Owners, RemoveOwner } from "./owners.tsx";
 import { DeleteFlag } from "./remove.tsx";
@@ -33,14 +33,16 @@ const TAGS = { Disabled: "crit", "Rolling out": "warn", On: "good", Off: "neutra
 function permissions(flag: Flag, session: Session): May {
   // Some people change only the flags they own. A closed flag takes no change of setting,
   // and one closed as dropped no disabling or retry either.
-  const lifecycle = lifecycleOf(flag.state);
+  const lifecycle = flag.state;
   const mine = !session.own_flags || flag.owned;
-  const has = (permission: string) => mine && lifecycle !== "dropped" && session.permissions.includes(permission);
+  const holds = (permission: string) => mine && session.permissions.includes(permission);
+  const has = (permission: string) => lifecycle !== "dropped" && holds(permission);
   const sets = (permission: string) => lifecycle === "active" && has(permission);
   const unlimited = session.groups === null;
   return {
-    disable: has("flags.disable") && unlimited,
-    limits: has("flags.limits") && unlimited,
+    // Enabling one closed as kept turns it on for every device that declares it.
+    disable: has("flags.disable") && unlimited && (!(flag.disabled && lifecycle === "kept") || holds("flags.set-all")),
+    limits: holds("flags.limits") && unlimited,
     setAll: sets("flags.set-all") && unlimited,
     setGroup: (group) => sets("flags.set") && (session.groups?.includes(group) ?? true),
     addGroup: sets("flags.set"),
@@ -144,7 +146,9 @@ export function FlagPage() {
   const session = useSession(project);
   const read = useQuery(flagQuery(name, project));
   const readsDevices = session.data?.permissions.includes("devices.read") ?? false;
-  const counts = useStatus(name, project, { enabled: readsDevices });
+  const counting = useStatus(name, project, { enabled: readsDevices });
+  const counted = counting.data;
+  const counts = counted?.counts;
 
   const crumbs = <Breadcrumb to="/flags" list="Flags" name={name} project={project} />;
   const flag = read.data;
@@ -158,17 +162,15 @@ export function FlagPage() {
   }
 
   const may = permissions(flag, session.data);
-  // A flag is closed with the permission to delete one, by someone not limited to groups.
-  // Closing as kept and reopening can turn it on, so they need flags.set-all too.
-  const lifecycle = lifecycleOf(flag.state);
-  const closes =
-    session.data.groups === null &&
-    (!session.data.own_flags || flag.owned) &&
-    session.data.permissions.includes("flags.delete");
-  const setsAll = session.data.permissions.includes("flags.set-all");
-  // One permission does for both until the server has one for closing (design/roles.md).
-  const deletes = closes;
+  // Closing as kept and reopening can turn the flag on, so they need flags.set-all too.
+  const lifecycle = flag.state;
+  const ends = (permission: string) =>
+    mayEverywhere(session.data, permission) && (!session.data.own_flags || flag.owned);
+  const closes = ends("flags.close");
+  const setsAll = ends("flags.set-all");
   const word = status(flag);
+  // Counts of other rules say nothing of these: a rollout just raised has yet to reach devices.
+  const done = counted?.of !== undefined && sameRules(flag, counted.of) && rolledOut(flag, counts);
   const context = { project, csrf: session.data.csrf, onClose: () => setAsked(undefined) };
   // Who owns a flag and what describes it can change once it is closed, however it was.
   const describes = (permission: string) => mayEverywhere(session.data, permission) && (!session.data.own_flags || flag.owned);
@@ -180,7 +182,7 @@ export function FlagPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <PageHeading title={flag.name} />
           {lifecycle !== "active" && <Badge kind={lifecycle === "kept" ? "good" : "neutral"}>{CLOSED[lifecycle]}</Badge>}
-          {rolledOut(flag, counts.data) ? (
+          {done ? (
             <Badge kind="good">Rolled out</Badge>
           ) : (
             (lifecycle === "active" || word === "Disabled") && <Badge kind={TAGS[word]}>{word}</Badge>
@@ -217,13 +219,13 @@ export function FlagPage() {
       </header>
 
       {lifecycle !== "active" && (
-        <ClosedBanner flag={flag} outcome={lifecycle} counts={counts.data} project={project} readsDevices={readsDevices} />
+        <ClosedBanner flag={flag} outcome={lifecycle} counts={counts} project={project} readsDevices={readsDevices} />
       )}
 
       {/* What was last read stays, and so does a change under way, when reading it again fails. */}
       {read.isError && <p role="alert">{read.error.message}</p>}
-      {counts.data && <HealthCard counts={counts.data} />}
-      {counts.isError && <p role="alert">{counts.error.message}</p>}
+      {counts && <HealthCard counts={counts} />}
+      {counting.isError && <p role="alert">{counting.error.message}</p>}
 
       <div>
         <SectionHeading>Targeting rules</SectionHeading>
@@ -236,7 +238,7 @@ export function FlagPage() {
       <Rules
         flag={flag}
         project={project}
-        counts={counts.data}
+        counts={counts}
         may={may}
         readsDevices={readsDevices}
         ask={setAsked}
@@ -266,7 +268,7 @@ export function FlagPage() {
         </>
       )}
 
-      {deletes && (
+      {ends("flags.delete") && (
         <section aria-label="Delete" className="mt-8 flex flex-wrap items-center gap-3 border-t border-line pt-3">
           <p className="mr-auto text-xs text-ink-muted">
             Made this flag by mistake? To finish with a flag, close it instead of deleting it.
@@ -285,11 +287,9 @@ export function FlagPage() {
         <DeleteFlag
           {...context}
           name={flag.name}
-          dropped={lifecycle === "dropped"}
-          counts={counts.data}
           readsDevices={readsDevices}
           closeInstead={
-            lifecycle === "active"
+            closes && lifecycle === "active"
               ? () => {
                   setDeleting(false);
                   setMoving("close");
@@ -324,7 +324,6 @@ export function FlagPage() {
         <Reopen
           {...context}
           flag={flag}
-          outcome={lifecycle === "dropped" ? "dropped" : "kept"}
           readsDevices={readsDevices}
           onClose={() => setMoving(undefined)}
         />

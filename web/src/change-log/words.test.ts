@@ -18,10 +18,19 @@ it("says what was done to a flag, and for whom", () => {
   );
   expect(words("enable_flag", { flag, settings_cleared: 2 })).toBe("enabled new-ui, which cleared its settings");
   expect(words("retry", { flag, device: null, retried: 1 })).toBe("retried new-ui on 1 device");
-  expect(words("set_state", { flag, state: "retired", from: "active" })).toBe("closed new-ui as dropped");
-  expect(words("set_state", { flag, state: "active", from: "made_default" })).toBe("reopened new-ui");
+  expect(words("set_state", { flag, state: "kept", from: "active" })).toBe("closed new-ui as kept");
+  expect(words("set_state", { flag, state: "dropped", from: "active" })).toBe("closed new-ui as dropped");
+  expect(words("set_state", { flag, state: "active", from: "kept" })).toBe("reopened new-ui");
+  expect(words("set_state", { flag, state: "active", from: "dropped" })).toBe("reopened new-ui");
   expect(words("set_flag_fields", { flag, fields: { area: "power" } })).toBe("set the fields of new-ui to area = power");
   expect(words("set_flag_fields", { flag, fields: {} })).toBe("cleared the fields of new-ui");
+});
+
+it("says of an entry from before flags were closed what was done then", () => {
+  expect(words("set_state", { flag: "a", state: "made_default", from: "active" })).toBe("marked a made default");
+  expect(words("set_state", { flag: "a", state: "deprecated", from: "made_default" })).toBe("marked a deprecated");
+  expect(words("set_state", { flag: "a", state: "retired", from: "deprecated" })).toBe("marked a retired");
+  expect(words("set_state", { flag: "a", state: "active", from: "deprecated" })).toBe("marked a active");
 });
 
 it("names who denied a change and why", () => {

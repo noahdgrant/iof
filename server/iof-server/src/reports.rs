@@ -7,7 +7,10 @@
 //! factory reset, still has the flag left out of its set (IOF-30). Only the end of a
 //! retry for that revert clears it.
 
+use std::collections::HashMap;
+
 use crate::database::Bit;
+use serde_json::json;
 use sha2::{Digest, Sha256};
 
 use sqlx::any::AnyRow;
@@ -163,6 +166,9 @@ pub async fn apply(
             // Set numbers only rise, so a set above the recorded one was issued since:
             // the report is newer than the record, whatever its sequence number.
             let newer_set = held.is_some_and(|held| last_held.is_none_or(|last| held > last));
+            if report.full.is_some() {
+                keep_declared(&mut transaction, project, device_id, report).await?;
+            }
             if older && !(report.full.is_some() && newer_set) {
                 if report.full.is_some() && sequence == 0 {
                     request_full_report(&mut transaction, project, device_id).await?;
@@ -233,6 +239,64 @@ pub async fn apply(
     };
     transaction.commit().await?;
     Ok(outcome)
+}
+
+/// Marks the flags a full report declares, however late it arrives, and those the device
+/// declared until now, one of which may have been made since it said so. The name of a flag
+/// that any device has ever declared is never used again (IOF-94).
+async fn keep_declared(
+    connection: &mut AnyConnection,
+    project: &str,
+    device_id: &str,
+    report: &Report,
+) -> Result<(), ApplyError> {
+    let full = report.full.as_ref().expect("a full report");
+    let names: Vec<&str> = full
+        .declared
+        .iter()
+        .map(|flag| flag.name.as_str())
+        .collect();
+    mark_declared(connection, project, &json!(names).to_string()).await?;
+    mark_declared_by(connection, project, device_id).await?;
+    Ok(())
+}
+
+/// Marks the flags `device_id` declares now, before its record goes.
+pub(crate) async fn mark_declared_by(
+    connection: &mut AnyConnection,
+    project: &str,
+    device_id: &str,
+) -> Result<(), sqlx::Error> {
+    let stored: Option<Option<String>> =
+        sqlx::query_scalar("SELECT declared_flags FROM devices WHERE project = $1 AND id = $2")
+            .bind(project)
+            .bind(device_id)
+            .fetch_optional(&mut *connection)
+            .await?;
+    let Some(stored) = stored.flatten() else {
+        return Ok(());
+    };
+    let declared: Vec<(String, bool)> =
+        serde_json::from_str(&stored).expect("declared flags are JSON");
+    let names: Vec<String> = declared.into_iter().map(|(name, _)| name).collect();
+    mark_declared(connection, project, &json!(names).to_string()).await
+}
+
+/// Marks the flags of `names`, a JSON list, as declared by a device.
+async fn mark_declared(
+    connection: &mut AnyConnection,
+    project: &str,
+    names: &str,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "UPDATE flags SET declared = 1
+         WHERE project = $1 AND declared = 0 AND name IN (SELECT value FROM json_each($2))",
+    )
+    .bind(project)
+    .bind(names)
+    .execute(connection)
+    .await?;
+    Ok(())
 }
 
 /// Marks the device's set refused: the one `refusal` names, unless the report holds it.
@@ -732,6 +796,30 @@ fn device_flag(row: &AnyRow) -> DeviceFlag {
         retry: retry.map(|n| n as u64),
         reverted_without_retry: reverted && retry.is_none(),
     }
+}
+
+/// What each device of `project` last reported of `flag`, by device ID.
+pub(crate) async fn flag_on_devices(
+    connection: &mut AnyConnection,
+    project: &str,
+    flag: &str,
+) -> Result<HashMap<String, DeviceFlag>, sqlx::Error> {
+    let rows = sqlx::query(
+        "SELECT f.device_id, f.flag, f.state, f.waiting_for_restart, f.revert_reason,
+             f.revert_number, f.confirmed_by_condition, r.revert_number AS retry
+         FROM device_flags f
+         LEFT JOIN retries r ON r.project = f.project AND r.device_id = f.device_id
+             AND r.flag = f.flag
+         WHERE f.project = $1 AND f.flag = $2",
+    )
+    .bind(project)
+    .bind(flag)
+    .fetch_all(connection)
+    .await?;
+    Ok(rows
+        .iter()
+        .map(|row| (row.get("device_id"), device_flag(row)))
+        .collect())
 }
 
 /// A number from a report as SQLite stores it. SQLite's integers are signed 64-bit, so a

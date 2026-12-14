@@ -424,8 +424,8 @@ fn look(
         stop(schedule, reason, "rollout-schedules", events);
         return Ok(None);
     };
-    if flag["state"] == "retired" {
-        let reason = "the flag was retired".to_owned();
+    if let Some(state) = closed(&flag["state"]) {
+        let reason = format!("the flag was closed as {state}");
         stop(schedule, reason, "rollout-schedules", events);
         return Ok(None);
     }
@@ -610,8 +610,8 @@ fn start(request: &Request) -> Result<Value, String> {
     let Some(flag) = reader.flag(&request.project, &asked.flag)? else {
         return Err(format!("no flag is named \"{}\"", asked.flag));
     };
-    if flag["state"] == "retired" {
-        return Err("the flag is retired".to_owned());
+    if let Some(state) = closed(&flag["state"]) {
+        return Err(format!("the flag is closed as {state}"));
     }
     if reader::disabled(&flag)? {
         return Err("the flag is disabled".to_owned());
@@ -698,8 +698,8 @@ fn resume(request: &Request) -> Result<Value, String> {
     let Some(flag) = reader.flag(&schedule.project, &schedule.flag)? else {
         return Err("the flag was deleted".to_owned());
     };
-    if flag["state"] == "retired" {
-        return Err("the flag is retired".to_owned());
+    if let Some(state) = closed(&flag["state"]) {
+        return Err(format!("the flag is closed as {state}"));
     }
     if reader::disabled(&flag)? {
         return Err("the flag is disabled".to_owned());
@@ -748,6 +748,11 @@ fn list(request: &Request) -> Result<Value, String> {
     Ok(json!({"schedules": schedules}))
 }
 
+/// How a flag in the lifecycle state `state` is closed, or `None` for an active one.
+fn closed(state: &Value) -> Option<&str> {
+    state.as_str().filter(|state| *state != "active")
+}
+
 /// What an event of a flag does to the flag's schedules (IOF-214, IOF-235). The schedule
 /// is not told of its own changes, so anything it hears of is someone else's.
 fn heard(event: &Event) -> Result<(), String> {
@@ -770,8 +775,12 @@ fn heard(event: &Event) -> Result<(), String> {
                 let reason = format!("the flag was disabled by {by}");
                 stop(schedule, reason, by, &mut events);
             }
-            "flag.state_set" if event.data["state"] == "retired" => {
-                let reason = format!("the flag was retired by {by}");
+            "flag.state_set" => {
+                // Reopening a flag starts no schedule again.
+                let Some(state) = closed(&event.data["state"]) else {
+                    continue;
+                };
+                let reason = format!("the flag was closed as {state} by {by}");
                 stop(schedule, reason, by, &mut events);
             }
             "flag.deleted" => {

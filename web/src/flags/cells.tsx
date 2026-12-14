@@ -1,25 +1,33 @@
 /** What the flag list and a flag's page both show of a flag. */
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { answered, operator } from "../api/client.ts";
 import { ChangeButton } from "../components/change-button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count } from "../lib/count.ts";
+import { flagQuery } from "./editing.tsx";
 import { healthWords } from "./health.ts";
 
-export const readStatus = (name: string, project: string | undefined) =>
+const readStatus = (name: string, project: string | undefined) =>
   answered(operator(project).GET("/v1/flags/{name}/status", { params: { path: { name } } }));
 
-/** A flag's state across its devices. */
-export function useStatus(name: string, project: string | undefined, options: { enabled?: boolean; refetchInterval?: false } = {}) {
+/** A flag's state across its devices, and `of`, the flag as it was before they were counted.
+ * Counts that started after a change of its rules are the ones that say what it did. */
+export function useStatus(name: string, project: string | undefined, options: { enabled?: boolean } = {}) {
+  const queries = useQueryClient();
   return useQuery({
     queryKey: ["status", project, name],
     ...options,
-    queryFn: () => readStatus(name, project),
+    queryFn: async () => {
+      // The page reads the flag at the same times, and this joins that read. Where it fails
+      // the counts stand, of rules nobody knows.
+      const of = await queries.fetchQuery(flagQuery(name, project)).catch(() => undefined);
+      return { counts: await readStatus(name, project), of };
+    },
   });
 }
 
-export type DeviceCounts = NonNullable<ReturnType<typeof useStatus>["data"]>;
+export type DeviceCounts = Awaited<ReturnType<typeof readStatus>>;
 
 /** The parts of a flag's bar, in the order they are drawn and said. */
 export const healthParts = (data: DeviceCounts | undefined) => [
