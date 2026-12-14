@@ -25,6 +25,7 @@ declare module "@tanstack/react-router" {
     router: typeof router;
   }
   interface HistoryState {
-    trail?: string[];
+    /** The cursors of the pages before the one shown, by the list's prefix (components/list.tsx). */
+    trails?: Record<string, string[]>;
   }
 }

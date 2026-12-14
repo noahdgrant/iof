@@ -24,11 +24,12 @@ class App:
         self.page.goto(f"{self.server.url}/{path}")
 
     def sign_in(self, person=ADMIN, path="flags", heading="Flags"):
-        """Signs in from the list at `path`, which is then shown under `heading`."""
+        """Signs in from the page at `path`, which is then shown under `heading`."""
         self.server.provider.person = person
         self.open(path)
         self.follow_sign_in()
-        self.loaded(heading)
+        self.heading(heading)
+        self.settle()
 
     def follow_sign_in(self):
         """Leaves the sign-in page by its link, once its fonts are there: the link shows
@@ -38,12 +39,11 @@ class App:
         self.settle()
         link.click()
 
-    def loaded(self, heading="Flags"):
-        """The list has its answer. Leaving before it would drop the request, which counts
-        as trouble."""
+    def listed(self, heading="Flags", name=None):
+        """The page under `heading` has its list, or why not. A page of several lists has the
+        one of `name`. Leaving before would drop the request, which counts as trouble."""
         self.heading(heading)
-        status = self.page.get_by_role("status")
-        expect(status.or_(self.page.get_by_role("alert"))).to_be_visible()
+        expect(self.shown(name).or_(self.page.get_by_role("alert"))).to_be_visible()
         self.settle()
 
     def settle(self):
@@ -97,9 +97,11 @@ class App:
         self.page.get_by_role("button", name="Settings").click()
         expect(self.page.get_by_role("menu")).to_be_visible()
 
-    def shown(self):
-        """How many of the list the page shows, at its foot."""
-        return self.page.get_by_role("status")
+    def shown(self, name=None):
+        """How many of the list the page shows, at its foot: the list of `name`, such as
+        "Keys", where the page has several."""
+        foot = self.page if name is None else self.page.get_by_role("navigation", name=f"Pages of {name.lower()}")
+        return foot.get_by_role("status")
 
     def dialog(self):
         return self.page.get_by_role("dialog")

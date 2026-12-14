@@ -9,6 +9,7 @@ import shutil
 import pytest
 from playwright.sync_api import expect
 
+from app import App
 from people import ADMIN
 from server import CONFIRMED, ON_TRIAL, REVERTED, Server
 from watch import Watch
@@ -120,6 +121,11 @@ def axe():
     if not program:
         raise RuntimeError("IOF_AXE names no axe-core; run the tests with scripts/check.sh ui")
     return pathlib.Path(program).read_text()
+
+
+@pytest.fixture
+def app(page, server, shot, watch, axe):
+    return App(page, server, shot, watch, axe)
 
 
 @pytest.fixture

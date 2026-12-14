@@ -1,11 +1,11 @@
 /** The dialogs of the flag list and a flag's page: each change is shown before it is made,
  * with its reach, and each is made on its own. */
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
-import { answered, operator, refusal } from "../api/client.ts";
+import { answered, operator } from "../api/client.ts";
 import type { components } from "../api/schema";
-import { ChangeDialog, Dialog, Failure, type Call, type Context } from "../components/dialog.tsx";
+import { ChangeDialog, Dialog, type Call, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
@@ -169,52 +169,46 @@ export function SettingChange(props: Context & { flag: string; target: Target; v
  * many devices it was made on, since that may be none. */
 export function Retry(props: Context & { flag: string; device?: string }) {
   const { flag, device, project, csrf, onClose } = props;
-  const queries = useQueryClient();
   const reach = useReach(flag, { change: "retry", device }, props);
   const [retried, setRetried] = useState<number>();
-  const [failed, setFailed] = useState<string>();
-  const [busy, setBusy] = useState(false);
-  const retry = async () => {
-    setBusy(true);
-    const { data, error, response } = await operator(project).POST("/v1/flags/{name}/retries", {
-      params: { path: { name: flag } },
-      headers: { "X-IoF-CSRF": csrf },
-      body: { device },
-    });
-    setBusy(false);
-    if (!data) return setFailed(refusal(response.status, error).message);
-    await queries.invalidateQueries();
-    setRetried(data.retried);
-  };
-  const devices = reach.data?.devices;
-  return (
-    <Dialog title={`Retry ${flag}${device ? ` on ${device}` : ""}`} project={project} onClose={onClose}>
-      {retried === undefined ? (
-        <p>
-          {device ? "The device" : "Each device that reverted it"} takes the flag on again at its next check-in.
-          {typeof devices === "number" && ` Reaches ${devices} ${devicesWord(devices)}.`}
-        </p>
-      ) : (
+  const title = `Retry ${flag}${device ? ` on ${device}` : ""}`;
+  if (retried !== undefined) {
+    return (
+      <Dialog title={title} project={project} onClose={onClose}>
         <p role="status">
           Retried on {retried} {devicesWord(retried)}.
         </p>
-      )}
-      <Failure message={failed ?? reach.error?.message} />
-      <div className="mt-4 flex justify-end gap-2">
-        {retried === undefined ? (
-          <>
-            <Button onClick={onClose}>Cancel</Button>
-            <Button data-start variant="primary" disabled={busy || reach.isPending || reach.isError} onClick={() => void retry()}>
-              Retry
-            </Button>
-          </>
-        ) : (
-          <Button variant="primary" onClick={onClose}>
+        <div className="mt-4 flex justify-end">
+          <Button data-start variant="primary" onClick={onClose}>
             Close
           </Button>
-        )}
-      </div>
-    </Dialog>
+        </div>
+      </Dialog>
+    );
+  }
+  const devices = reach.data?.devices;
+  return (
+    <ChangeDialog
+      title={title}
+      project={project}
+      onClose={onClose}
+      label="Retry"
+      ready={reach.isSuccess}
+      refused={reach.error?.message}
+      change={() =>
+        operator(project).POST("/v1/flags/{name}/retries", {
+          params: { path: { name: flag } },
+          headers: { "X-IoF-CSRF": csrf },
+          body: { device },
+        })
+      }
+      onDone={(made) => setRetried(made.retried)}
+    >
+      <p>
+        {device ? "The device" : "Each device that reverted it"} takes the flag on again at its next check-in.
+        {typeof devices === "number" && ` Reaches ${devices} ${devicesWord(devices)}.`}
+      </p>
+    </ChangeDialog>
   );
 }
 

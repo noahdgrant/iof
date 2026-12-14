@@ -2,13 +2,7 @@
 import pytest
 from playwright.sync_api import expect
 
-from app import App
 from people import VIEWER
-
-
-@pytest.fixture
-def app(page, server, shot, watch, axe):
-    return App(page, server, shot, watch, axe)
 
 
 def sign_in(app, **options):
@@ -58,6 +52,13 @@ def test_the_list_is_searched_sorted_and_paged(app, sited):
     expect(app.shown()).to_have_text("50 of 60 groups")
     app.button("Next").click()
     expect(app.names()).to_have_count(10)
+
+
+def test_signing_in_returns_to_a_groups_page(app, sited):
+    # It is empty, so the page has no list.
+    app.sign_in(path="groups/north", heading="north")
+
+    expect(app.page.get_by_role("main")).to_contain_text("It lists no devices and has no conditions.")
 
 
 def test_a_group_is_made_and_given_devices(app, seeded):
@@ -186,7 +187,7 @@ def test_a_person_limited_to_a_group_sees_it_alone_and_changes_nothing(app, site
     app.sign_in(VIEWER)
     app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
     app.open("groups")
-    app.loaded("Groups")
+    app.listed("Groups")
     expect(app.names()).to_have_text(["lab"])
     expect(app.button("Create")).to_have_count(0)
 

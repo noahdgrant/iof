@@ -2,17 +2,10 @@
 import re
 import urllib.parse
 
-import pytest
 from playwright.sync_api import expect
 
-from app import App
 from people import VIEWER
 from server import CONFIRMED, OFF, ON_TRIAL, REVERTED
-
-
-@pytest.fixture
-def app(page, server, shot, watch, axe):
-    return App(page, server, shot, watch, axe)
 
 
 def sign_in(app, path="devices", **options):
@@ -103,6 +96,28 @@ def test_the_list_is_searched_filtered_and_sorted(app, seeded):
     app.button("Last check-in").click()
     expect(app.names()).to_have_text(["sensor-1", "sensor-2", "pump-1"])
     expect(page.get_by_role("columnheader", name="Last check-in")).to_have_attribute("aria-sort", "ascending")
+
+
+def test_another_field_is_picked_in_place_of_the_one_filtered_by(app, seeded):
+    for name, value in {"site": "oslo", "region": "north"}.items():
+        seeded.api("POST", "/v1/fields", {"on": "device", "name": name})
+        seeded.api("PUT", "/v1/devices/sensor-2/fields", {"fields": {name: value}})
+    sign_in(app, path="devices?field=site%3Doslo")
+    field = app.page.get_by_label("Field", exact=True)
+    expect(field).to_have_value("site")
+
+    field.select_option("region")
+
+    expect(app.page).not_to_have_url(re.compile("field="))
+    expect(field).to_have_value("region")
+    app.page.get_by_label("Value of region").fill("north")
+    app.page.get_by_label("Value of region").press("Enter")
+    expect(app.names()).to_have_text(["sensor-2"])
+    expect(app.page).to_have_url(re.compile("field=region%3Dnorth"))
+    # The URL has the last word when it names a field, as when the person goes back.
+    app.page.go_back()
+    app.page.go_back()
+    expect(field).to_have_value("site")
 
 
 def test_only_the_page_shown_is_loaded(app, server):
@@ -203,6 +218,52 @@ def test_a_full_report_is_requested(app, seeded):
     expect(fact(app, "Full report")).to_have_text("Requested, sent at its next check-in")
     expect(app.button("Request report")).to_have_count(0)
     assert app.logged("request_full_report") == ("Ada Admin", {"device": "sensor-1"})
+
+
+def test_a_change_whose_answer_is_lost_says_it_may_have_been_made(app, seeded):
+    sign_in(app)
+    open_device(app, "sensor-1")
+    request = f"{app.server.url}/api/v1/devices/sensor-1/report-requests"
+    app.watch.expect_lost(request)
+    app.page.route(request, lambda route: route.abort())
+
+    app.button("Request report").click()
+    app.dialog().get_by_role("button", name="Request").click()
+
+    expect(app.dialog().get_by_role("alert")).to_contain_text("the change may have been made")
+    app.check("answer-lost")
+    app.page.unroute(request)
+    app.confirm("Request")
+    assert app.logged("request_full_report") == ("Ada Admin", {"device": "sensor-1"})
+
+
+def test_a_change_is_made_once_while_the_page_is_read_again(app, seeded):
+    sign_in(app)
+    open_device(app, "sensor-1")
+    made, held = [], []
+    app.page.on("request", lambda request: request.method == "POST" and made.append(request.url))
+    app.button("Request report").click()
+
+    def hold(route):
+        # Every reading of the device waits, until none is held any more.
+        route.continue_() if held is None else held.append(route)
+
+    app.page.route(f"{app.server.url}/api/v1/devices/sensor-1", hold)
+    request = app.dialog().get_by_role("button", name="Request")
+
+    request.click()
+    while not held:
+        app.page.wait_for_timeout(20)
+    app.page.wait_for_timeout(200)
+    request.evaluate("button => button.click()")
+    app.page.wait_for_timeout(200)
+
+    expect(request).to_be_disabled()
+    assert len(made) == 1
+    waiting, held = held, None
+    for route in waiting:
+        route.continue_()
+    expect(app.dialog()).to_have_count(0)
 
 
 def test_the_fields_of_a_device_are_set_changed_and_cleared(app, seeded):
@@ -306,7 +367,7 @@ def test_a_person_limited_to_a_group_sees_and_changes_its_devices_only(app, seed
     app.sign_in(VIEWER)
     app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
     app.open("devices")
-    app.loaded("Devices")
+    app.listed("Devices")
     expect(app.names()).to_have_text(["sensor-1"])
 
     open_device(app, "sensor-1")

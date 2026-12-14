@@ -3,11 +3,11 @@
  * `list.search`, and draws `ListFilters` and `ListTable`. */
 import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { tableFeatures, useTable, type ColumnDef, type ColumnDefTemplate } from "@tanstack/react-table";
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 
 import { count } from "../lib/count.ts";
 import { cn } from "../lib/cn.ts";
-import { direction, sortedBy, type ListSearch } from "../lib/search.ts";
+import { asking, direction, own, sortedBy, type ListSearch } from "../lib/search.ts";
 import { inline } from "./form.tsx";
 import { Button } from "./ui/button.tsx";
 import { Table, TableCell, TableHead } from "./ui/table.tsx";
@@ -15,21 +15,25 @@ import { Table, TableCell, TableHead } from "./ui/table.tsx";
 /** How long typing rests before the search is made. */
 const TYPING_PAUSE_MS = 250;
 
-/** The state of a list, held by the URL: what it shows, and the ways to ask for another. */
-export function useList<Search extends ListSearch>(read: (given: Record<string, unknown>) => Search) {
-  const search = read(useSearch({ strict: false }));
+const NO_TRAIL: string[] = [];
+
+/** The state of a list, held by the URL: what it shows, and the ways to ask for another. On
+ * a page of several lists all but one take a `prefix`, such as "keys", which starts their
+ * names in the URL: `keys_q`, `keys_sort`. */
+export function useList<Search extends ListSearch>(read: (given: Record<string, unknown>) => Search, prefix?: string) {
+  const search = read(own(prefix, useSearch({ strict: false })));
   const navigate = useNavigate();
   // The cursors of the pages before this one, so Previous can go back to them.
-  const trail = useRouterState({ select: (state) => state.location.state.trail ?? [] });
+  const trail = useRouterState({ select: (state) => state.location.state.trails?.[prefix ?? ""] ?? NO_TRAIL });
 
   /** Makes `change` to what the URL asks for when this runs, not when the caller rendered:
    * a search still waiting must keep a filter picked after it was typed. */
   const change = (changes: Partial<ListSearch>, options: { replace?: boolean; trail?: string[] } = {}) =>
     void navigate({
       to: ".",
-      search: (current: Record<string, unknown>) => ({ ...read(current), ...changes }),
+      search: (current: Record<string, unknown>) => asking(read, prefix, current, changes),
       replace: options.replace,
-      state: (state) => ({ ...state, trail: options.trail }),
+      state: (state) => ({ ...state, trails: { ...state.trails, [prefix ?? ""]: options.trail ?? NO_TRAIL } }),
     });
   /** Asks for another list, which starts at its first page. */
   const ask = (changes: Partial<Search>, replace = false) => change({ cursor: undefined, ...changes }, { replace });
@@ -71,7 +75,7 @@ type Shown = Omit<List<ListSearch>, "ask">;
 /** The search box, and beside it the list's own filters, which take `inline`. */
 export function ListFilters({ list, find, children }: { list: Pick<Shown, "typed" | "setTyped">; find: string; children?: ReactNode }) {
   return (
-    <form role="search" className="flex flex-wrap gap-2" onSubmit={(event) => event.preventDefault()}>
+    <form role="search" aria-label={find} className="flex flex-wrap gap-2" onSubmit={(event) => event.preventDefault()}>
       <input
         type="search"
         aria-label="Search"
@@ -107,7 +111,7 @@ export function FilterBox(props: {
   const pick = (picked: string) => {
     if (picked.trim() !== value) onPick(picked.trim() || undefined);
   };
-  const id = `filter-${label.toLowerCase().replaceAll(" ", "-")}`;
+  const id = useId();
   return (
     <>
       <input

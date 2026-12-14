@@ -13,6 +13,7 @@ import { ago } from "../lib/ago.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { mayEverywhere, useSession } from "../lib/person.ts";
 import { REFRESH_MS } from "../lib/polling.ts";
+import { useGroups } from "../lib/reads.ts";
 import { utc } from "../lib/time.ts";
 import { CloseFlag, ClosedBanner, Reopen } from "./close.tsx";
 import { HealthBar, healthParts, useStatus, type DeviceCounts } from "./cells.tsx";
@@ -138,10 +139,7 @@ export function FlagPage() {
   });
   const readsDevices = session.data?.permissions.includes("devices.read") ?? false;
   const counts = useStatus(name, project, { enabled: readsDevices, refetchInterval: REFRESH_MS });
-  const groups = useQuery({
-    queryKey: ["groups", project],
-    queryFn: async () => (await operator(project).GET("/v1/groups")).data?.groups ?? null,
-  });
+  const groups = useGroups(project, { enabled: readsDevices });
 
   const crumbs = <Breadcrumb to="/flags" list="Flags" name={name} project={project} />;
   const flag = read.data;
@@ -169,7 +167,7 @@ export function FlagPage() {
   const context = { project, csrf: session.data.csrf, onClose: () => setAsked(undefined) };
   // A person limited to groups may give a setting to those groups only.
   const limitedTo = session.data.groups;
-  const offered = groups.data?.filter((group) => limitedTo?.includes(group.name) ?? true);
+  const offered = groups.data?.groups.filter((group) => limitedTo?.includes(group.name) ?? true);
 
   return (
     <>
@@ -208,6 +206,7 @@ export function FlagPage() {
 
       {counts.data && <HealthCard counts={counts.data} dropped={lifecycle === "dropped"} />}
       {counts.isError && <p role="alert">{counts.error.message}</p>}
+      {groups.isError && <p role="alert">Its groups could not be read: {groups.error.message}</p>}
 
       <div>
         <SectionHeading>Targeting rules</SectionHeading>
@@ -221,7 +220,7 @@ export function FlagPage() {
         flag={flag}
         project={project}
         counts={counts.data}
-        groups={groups.data ?? undefined}
+        groups={groups.data?.groups}
         may={may}
         readsDevices={readsDevices}
         ask={setAsked}

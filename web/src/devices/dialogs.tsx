@@ -1,13 +1,13 @@
 /** The changes to a device. Each takes the device's ID typed in where the page names none:
  * a person may change a device they may not read, and one can be in a group or have a
  * setting and never have checked in. */
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useState, type ReactNode } from "react";
 
-import { answered, operator } from "../api/client.ts";
+import { operator } from "../api/client.ts";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
+import { useFields } from "../lib/reads.ts";
 import { setByOperators, type Device } from "./describe.ts";
 
 /** The device's ID: the page's, or one typed in the box to show. */
@@ -38,7 +38,7 @@ export function RemoveDevice({ device, project, csrf, onClose }: Context & { dev
       danger
       ready={id !== ""}
       change={() => operator(project).DELETE("/v1/devices/{id}", { params: { path: { id } }, headers: { "X-IoF-CSRF": csrf } })}
-      leave={device && (() => navigate({ to: "/devices", search: { project } }))}
+      goTo={device && (() => navigate({ to: "/devices", search: { project } }))}
     >
       {box}
       <p>
@@ -78,7 +78,7 @@ export function RequestReport({ device, project, csrf, onClose }: Context & { de
 export function SetDeviceFields({ device, project, csrf, onClose }: Context & { device?: Device }) {
   const { id, box } = useDeviceId(device);
   const [given, setGiven] = useState<Record<string, string>>(device ? setByOperators(device) : {});
-  const defined = useQuery({ queryKey: ["fields", project], queryFn: () => answered(operator(project).GET("/v1/fields")) });
+  const defined = useFields(project);
   const names = defined.data?.device.filter((name) => !defined.data.reported?.includes(name));
   const fields = Object.fromEntries((names ?? []).flatMap((name) => (given[name] ? [[name, given[name]]] : [])));
   return (

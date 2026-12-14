@@ -12,6 +12,7 @@ import { ListFilters, ListTable, useList, type Features } from "../components/li
 import { PageHeader } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { useTeams } from "../lib/reads.ts";
 import { Changed, Health, Toggle, useStatus } from "./cells.tsx";
 import { isOn, rolledOut, status, targeting, type Flag } from "./describe.ts";
 import { Confirm, CreateFlag, Freeze, Rollout, switchOf, type Switch } from "./dialogs.tsx";
@@ -196,10 +197,9 @@ export function FlagsPage() {
     placeholderData: keepPreviousData,
   });
   const session = useSession(search.project);
-  const teams = useQuery({
-    queryKey: ["teams", search.project],
-    queryFn: async () => (await operator(search.project).GET("/v1/teams")).data?.teams ?? [],
-  });
+  const teams = useTeams(search.project);
+  // A person with no role is refused both, in the same words.
+  const failed = page.error ?? teams.error;
   const [confirming, setConfirming] = useState<{ flag: Flag; change: Switch }>();
   const [creating, setCreating] = useState(false);
   const [rolling, setRolling] = useState<Flag>();
@@ -240,7 +240,7 @@ export function FlagsPage() {
           onChange={(event) => ask({ owner: event.target.value || undefined })}
         >
           <option value="">Any owner</option>
-          {teams.data?.map((team) => (
+          {teams.data?.teams.map((team) => (
             <option key={team.id} value={`team:${team.id}`}>
               {team.name}
             </option>
@@ -249,7 +249,7 @@ export function FlagsPage() {
         </select>
       </ListFilters>
 
-      {page.isError && <p role="alert">{page.error.message}</p>}
+      {failed && <p role="alert">{failed.message}</p>}
       {page.isPending && <p>Loading…</p>}
       {page.data && (
         <ListTable

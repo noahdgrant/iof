@@ -13,6 +13,7 @@ import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { useSession } from "../lib/person.ts";
 import { REFRESH_MS } from "../lib/polling.ts";
+import { useFields } from "../lib/reads.ts";
 import { health, healthDetail, type Device } from "./describe.ts";
 import { devicesQuery, devicesSearch, filtered, HEALTH, type DevicesSearch } from "./search.ts";
 
@@ -117,7 +118,9 @@ function FieldFilter(props: { names: string[]; value: string | undefined; onPick
   const [shown, setShown] = useState(asked);
   if (shown !== asked) {
     setShown(asked);
-    setPicked(undefined);
+    // Only a URL that names a field has the last word: picking another field clears the one
+    // it named, and that must not undo the pick.
+    if (asked !== undefined) setPicked(undefined);
   }
   const name = picked ?? asked ?? "";
   return (
@@ -162,12 +165,8 @@ export function DeviceList({ group }: { group?: string }) {
     refetchInterval: REFRESH_MS,
   });
   const { data: session } = useSession(project);
-  const fields = useQuery({
-    queryKey: ["fields", project],
-    // The server refuses the definitions to a person limited to groups.
-    enabled: session?.groups === null,
-    queryFn: () => answered(operator(project).GET("/v1/fields")),
-  });
+  // The server refuses the definitions to a person limited to groups.
+  const fields = useFields(project, { enabled: session?.groups === null });
   const [typedGroup, setTypedGroup] = useState("");
   const groups = useQuery({
     queryKey: ["groups", project, "suggest", typedGroup],

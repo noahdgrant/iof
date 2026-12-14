@@ -191,6 +191,59 @@ def test_a_change_from_the_list_is_confirmed_before_it_is_made(app, seeded):
     expect(app.row("new-ui")).to_contain_text("Disabled")
 
 
+def test_a_flag_is_retried_on_a_device_and_says_on_how_many(app, seeded):
+    app.sign_in(path="flags/fast-boot", heading="fast-boot")
+    dialog = app.dialog()
+    retries = f"{app.server.url}/api/v1/flags/fast-boot/retries"
+    app.watch.expect_lost(retries)
+    app.page.route(retries, lambda route: route.abort())
+
+    app.button("Retry on sensor-1").click()
+    dialog.get_by_role("button", name="Retry").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("the change may have been made")
+    app.page.unroute(retries)
+    dialog.get_by_role("button", name="Retry").click()
+
+    expect(dialog.get_by_role("status")).to_have_text("Retried on 1 device.")
+    expect(dialog.get_by_role("button", name="Close")).to_be_focused()
+    app.check("retried")
+    app.confirm("Close")
+    expect(app.page.get_by_role("main")).to_contain_text("Retry sent")
+
+
+def test_teams_and_groups_that_cannot_be_read_are_not_shown_as_none(app, seeded):
+    for path in ["teams", "groups"]:
+        url = f"{app.server.url}/api/v1/{path}"
+        app.watch.expect_refusal(url, 500)
+        app.page.route(url, lambda route: route.fulfill(status=500, json={"error": "the database is gone"}))
+
+    app.sign_in()
+    expect(app.page.get_by_role("alert")).to_have_text("the database is gone")
+    expect(app.names()).to_have_count(2)
+
+    app.open("flags/new-ui")
+    expect(app.page.get_by_role("alert")).to_contain_text("the database is gone")
+    app.settle()
+
+
+def test_a_person_who_cannot_see_groups_names_the_one_they_set(app, seeded):
+    seeded.api("POST", "/v1/roles", {"name": "blind", "permissions": ["flags.set"]})
+    app.sign_in(VIEWER)
+    app.limit(VIEWER, {"role": "blind", "groups": None, "own_flags": False})
+    app.settle()
+    expect(app.page.get_by_role("navigation", name="Pages", exact=True)).not_to_contain_text("Stale flags")
+
+    # The server refuses them the groups, so they are not asked for.
+    app.open("flags/fast-boot")
+    app.heading("fast-boot")
+    app.settle()
+    app.button("Add group").click()
+    app.dialog().get_by_label("Group").fill("lab")
+    app.confirm("Add group")
+
+    assert app.logged("set_setting")[0] == "Vic Viewer"
+
+
 def test_freezing_is_drawn_but_cannot_be_done_yet(app, seeded):
     app.sign_in()
 
@@ -384,7 +437,7 @@ def test_a_person_who_is_signed_in_goes_from_the_sign_in_page_to_the_flags(app, 
 
     app.open("sign-in")
 
-    app.loaded()
+    app.listed()
     assert app.page.url == f"{server.url}/flags"
 
 
@@ -401,7 +454,7 @@ def test_a_limited_person_with_a_role_only_in_another_project_goes_to_it(app, se
 
     app.open()
 
-    app.loaded()
+    app.listed()
     assert app.page.url == f"{server.url}/flags?project=meters"
     expect(app.account()).to_contain_text("Nia Nobody (viewer, limited to lab, own flags only)")
     app.check("limited")
@@ -479,7 +532,7 @@ def test_the_theme_follows_the_browser_until_the_person_chooses(app, server):
     expect(html).to_have_class(dark)
     app.settle()
     page.reload()
-    app.loaded()
+    app.listed()
     expect(html).to_have_class(dark)
     app.settings()
     expect(page.get_by_role("menuitemradio", name="Dark")).to_be_checked()

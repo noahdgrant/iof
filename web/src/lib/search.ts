@@ -28,3 +28,25 @@ export function direction(sort: string | undefined, column: string, unsorted: st
   if (current === column) return "ascending";
   return current === `-${column}` ? "descending" : undefined;
 }
+
+/** What the URL asks of the list whose names in it start with `prefix`, by their plain
+ * names. The project is the page's, so it is every list's. */
+export function own(prefix: string | undefined, url: Record<string, unknown>): Record<string, unknown> {
+  if (prefix === undefined) return url;
+  const start = `${prefix}_`;
+  const named = Object.entries(url).filter(([name]) => name.startsWith(start));
+  return { ...Object.fromEntries(named.map(([name, value]) => [name.slice(start.length), value])), project: url.project };
+}
+
+/** The URL's query once the list asks for `changes`. What it asks of another list on the
+ * page stays. */
+export function asking<Search extends ListSearch>(
+  read: (given: Record<string, unknown>) => Search,
+  prefix: string | undefined,
+  url: Record<string, unknown>,
+  changes: Partial<ListSearch>,
+): Record<string, unknown> {
+  const { project, ...rest } = { ...read(own(prefix, url)), ...changes };
+  const named = Object.entries(rest).map(([name, value]) => [prefix === undefined ? name : `${prefix}_${name}`, value]);
+  return { ...url, project, ...Object.fromEntries(named) };
+}

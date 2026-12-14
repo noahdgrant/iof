@@ -46,22 +46,38 @@ export const Failure = ({ message }: { message: string | undefined }) =>
   ) : null;
 
 /** A call that changes something, as `operator(project)` answers it. */
-export type Call = () => Promise<{ error?: unknown; response: Response }>;
+export type Call<Data = unknown> = () => Promise<{ data?: Data; error?: unknown; response: Response }>;
 
-/** Makes a change, keeping the refusal, the API's own words, if there is one. */
-export function useMake(onDone: () => void | Promise<void>, { leaves = false }: { leaves?: boolean } = {}) {
+const LOST = "No answer came back, so the change may have been made. Check before you try again.";
+
+/** Makes a change, keeping the refusal, the API's own words, if there is one. Once it is
+ * made, every page is read again and then `onDone` has what it answered. `goTo` comes
+ * before the reading (see `ChangeDialog`). */
+export function useMake<Data = unknown>(onDone: (data: Data) => void, goTo?: (data: Data) => Promise<void>) {
   const queries = useQueryClient();
   const [failed, setFailed] = useState<string>();
+  // From the press until `onDone` has run, so that a second press cannot make it twice.
   const [busy, setBusy] = useState(false);
-  const make = async (call: Call) => {
-    setBusy(true);
-    const { error, response } = await call();
+  const fail = (message: string) => {
+    setFailed(message);
     setBusy(false);
-    if (!response.ok) return setFailed(refusal(response.status, error).message);
-    // A page about what is now gone is left before anything is read again.
-    if (leaves) await onDone();
+  };
+  const make = async (call: Call<Data>) => {
+    setBusy(true);
+    setFailed(undefined);
+    let answer: Awaited<ReturnType<Call<Data>>>;
+    try {
+      answer = await call();
+    } catch {
+      fail(LOST);
+      // So that the page says whether it was made.
+      return void queries.invalidateQueries();
+    }
+    const { data, error, response } = answer;
+    if (!response.ok) return fail(refusal(response.status, error).message);
+    await goTo?.(data as Data);
     await queries.invalidateQueries();
-    if (!leaves) await onDone();
+    onDone(data as Data);
   };
   return { make, busy, failed };
 }
@@ -76,7 +92,7 @@ const toCancel = (event: KeyboardEvent<HTMLFormElement>) => {
 /** The dialog of one change: what it does, any fields it takes, and the button that makes
  * it. A refusal is shown in it. The focus starts in the first field with `data-start`, or
  * else on the button, or on Cancel where the change takes something away. */
-export function ChangeDialog(props: {
+export function ChangeDialog<Data = unknown>(props: {
   title: string;
   project: string | undefined;
   onClose: () => void;
@@ -89,13 +105,18 @@ export function ChangeDialog(props: {
   ready?: boolean;
   /** Why the change would be refused, where that is known before it is made. */
   refused?: string;
-  change: Call;
-  /** Where to go from a page whose subject the change removes, in place of `onClose`. */
-  leave?: () => Promise<void>;
+  change: Call<Data>;
+  /** Hears what the change answered, once every page is read again, and closes the dialog
+   * or shows something else in its place, such as a key that is shown once. `onClose` if
+   * left out. */
+  onDone?: (data: Data) => void;
+  /** Goes to another page before any page is read again: away from one whose subject the
+   * change removed, or to the one of what it made. */
+  goTo?: (data: Data) => Promise<void>;
   children: ReactNode;
 }) {
-  const { title, project, onClose, className, label, danger = false, ready = true, refused, change, leave, children } = props;
-  const making = useMake(leave ?? onClose, { leaves: leave !== undefined });
+  const { title, project, onClose, className, label, danger = false, ready = true, refused, change, onDone = onClose, goTo, children } = props;
+  const making = useMake<Data>(onDone, goTo);
   return (
     <Dialog title={title} project={project} onClose={onClose} className={className}>
       <form

@@ -1,16 +1,16 @@
 /** The changes to a group. Setting what it holds takes its name typed in where the page
  * names none: a person may change a group they may not read. */
-import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { answered, operator } from "../api/client.ts";
+import { operator } from "../api/client.ts";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, inline, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
+import { useFields } from "../lib/reads.ts";
 import { conditionOf, conditionsOf, draftOf, FIRMWARE, idsIn, OPS, opsOf, type Draft, type Group, type Op } from "./conditions.ts";
 
 /** Makes a group with no devices, then shows it where the person may read it. */
@@ -26,7 +26,7 @@ export function CreateGroup({ reads, project, csrf, onClose }: Context & { reads
       label="Create"
       ready={name !== ""}
       change={() => operator(project).POST("/v1/groups", { headers: { "X-IoF-CSRF": csrf }, body: { name } })}
-      leave={reads ? () => navigate({ to: "/groups/$name", params: { name }, search: { project } }) : undefined}
+      goTo={reads ? () => navigate({ to: "/groups/$name", params: { name }, search: { project } }) : undefined}
     >
       <Labelled label="Name">
         <input data-start required autoComplete="off" className={field} value={typed} onChange={(event) => setTyped(event.target.value)} placeholder="beta-sites" />
@@ -170,7 +170,7 @@ export function SetConditions({ group, project, csrf, onClose }: Context & { gro
     return given.length > 0 ? given : [BLANK];
   });
   const [any, setAny] = useState(group?.any ?? false);
-  const defined = useQuery({ queryKey: ["fields", project], queryFn: () => answered(operator(project).GET("/v1/fields")) });
+  const defined = useFields(project);
   const conditions = drafts.map(conditionOf).filter((condition) => condition !== undefined);
   const whole = conditions.length === drafts.length;
   const clears = drafts.length === 0;

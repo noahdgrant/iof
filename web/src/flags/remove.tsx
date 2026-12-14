@@ -41,7 +41,7 @@ export function DeleteFlag(
       refused={declared.error?.message}
       change={() => operator(project).DELETE("/v1/flags/{name}", { params: { path: { name } }, headers: { "X-IoF-CSRF": csrf } })}
       // The flag's page is gone with it, so the list takes its place.
-      leave={() => navigate({ to: "/flags", search: { project } })}
+      goTo={() => navigate({ to: "/flags", search: { project } })}
     >
       <div className="mb-3 rounded-md border border-warn bg-warn-soft px-3 py-2.5 text-warn">
         <p className="font-semibold">Delete only a flag made by mistake.</p>
