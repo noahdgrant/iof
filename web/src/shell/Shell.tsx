@@ -96,7 +96,7 @@ export function Shell() {
           <nav aria-label="Pages">
             {SECTIONS.map(({ heading, pages }) => (
               <div key={heading}>
-                <h2 className="px-2 pt-3 pb-[3px] text-xs font-medium text-nav-heading">{heading}</h2>
+                <h2 className="px-2 pt-4 pb-1 text-[15px] font-semibold text-nav-heading">{heading}</h2>
                 <ul className="flex flex-col gap-0.5">
                   {pages.map((page) => (
                     <li key={page.label}>
