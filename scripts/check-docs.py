@@ -14,9 +14,10 @@ problem and exits 1, or prints a count and exits 0. scripts/test-check-docs.sh t
 A living document is design/<area>.md or requirements/<name>.md, edited in place. A
 decision, an ADR, is design/<area>/decisions/<date>-<topic>.md, or the same under
 requirements/<name>/. Whether an Accepted decision was edited is checked against a base
-commit: the one IOF_DOCS_BASE names, none when it is set but empty, the pull request's
-base branch in CI (GITHUB_BASE_REF, fetched from origin), or else where HEAD left
-origin/main. Without one, that check is skipped, and says so.
+commit: the one IOF_DOCS_BASE names, none when it is set but empty, in a pull request's CI
+(GITHUB_BASE_REF is set) the base branch as HEAD, the pull request's merge, was merged into
+it, fetched from origin if need be, or else where HEAD left origin/main. Without one, that
+check is skipped, and says so.
 
 Usage: check-docs.py [root]
 """
@@ -188,12 +189,17 @@ def base_commit():
     """The commit an Accepted decision is compared with, or None."""
     if 'IOF_DOCS_BASE' in os.environ:
         return os.environ['IOF_DOCS_BASE'] or None
-    branch = os.environ.get('GITHUB_BASE_REF')
-    if branch:
-        if git('fetch', '-q', '--depth=1', 'origin', branch) is None:
-            problems.append(f'cannot fetch the base branch {branch} from origin, to compare the decisions with')
+    if os.environ.get('GITHUB_BASE_REF'):
+        # The parents as the commit itself names them: git leaves out those a shallow clone lacks.
+        parents = re.findall(r'^parent (.+)$', (git('cat-file', 'commit', 'HEAD') or '').split('\n\n')[0], re.M)
+        if len(parents) != 2:
+            problems.append("HEAD is not the pull request's merge, so there is no base branch to compare the decisions with")
             return None
-        return git('rev-parse', 'FETCH_HEAD').strip()
+        if git('cat-file', '-e', parents[0] + '^{commit}') is None and \
+                git('fetch', '-q', '--depth=1', 'origin', parents[0]) is None:
+            problems.append(f'cannot fetch the base commit {parents[0]} from origin, to compare the decisions with')
+            return None
+        return parents[0]
     found = git('merge-base', 'HEAD', 'origin/main')
     return found.strip() if found else None
 

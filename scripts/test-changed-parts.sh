@@ -325,22 +325,89 @@ has() {
     grep -qx -- "$word" <<<"$(output "$2" "$3")" || expect "$1" "$word in $2" "$3"
   done
 }
+# merged <name> [<file on main>]: makes the clone <name>, checked out as CI checks out a pull
+# request: the merge of its branch, `change`, into a main that has moved on since the branch
+# left it, by that file if one is named.
+merged() {
+  local repo="$work/$1"
+  git -C "$repo" checkout -q -B change
+  git -C "$repo" checkout -q -B main "$base"
+  if [ -n "${2:-}" ]; then
+    mkdir -p "$repo/$(dirname "$2")" && echo main >"$repo/$2"
+  fi
+  git -C "$repo" add -A
+  # Not commit's message, or with nothing changed the two branches' commits could be one.
+  git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m main
+  git -C "$repo" -c user.name=t -c user.email=t@t merge -q --no-ff -m merge change
+}
+# outputs_of <name> [<head>]: the outputs there for a pull request whose head is that commit,
+# or the clone's `change`.
+outputs_of() {
+  (cd "$work/$1" && "$script" --outputs "${2-$(git rev-parse change)}" 2>"$work/said")
+}
 git clone -q "$work/origin" "$work/outputs"
 mkdir -p "$work/outputs/site/blog" && echo post >"$work/outputs/site/blog/new.md"
 commit "$work/outputs"
-expect outputs-post $'parts=docs site\njobs=docs site' \
-  "$(cd "$work/outputs" && "$script" --outputs "$base")"
+merged outputs
+expect outputs-post $'parts=docs site\njobs=docs site' "$(outputs_of outputs)"
+git -C "$work/outputs" checkout -q change
 mkdir -p "$work/outputs/agent/core/src" && echo code >"$work/outputs/agent/core/src/iof.c"
 commit "$work/outputs"
-got="$(cd "$work/outputs" && "$script" --outputs "$base")"
+merged outputs
+got="$(outputs_of outputs)"
 has outputs-agent-core jobs "$got" docs agent-core rust-agent nuttx-sample zephyr esp-idf end-to-end fuzz site
-got="$(cd "$work/origin" && "$script" --outputs "")"
+all_outputs="$(cd "$work/origin" && "$script" --outputs "")"
 expect outputs-push-jobs "agent-core connectors docs end-to-end esp-idf fuzz image java-connectors linux-sample nuttx-sample postgres rust-agent server site ui zephyr" \
-  "$(output jobs "$got" | LC_ALL=C sort | paste -sd' ')"
-has outputs-push parts "$got" docs server zephyr quickstart
-expect outputs-no-change $'parts=\njobs=' "$(cd "$work/origin" && "$script" --outputs "$base")"
+  "$(output jobs "$all_outputs" | LC_ALL=C sort | paste -sd' ')"
+has outputs-push parts "$all_outputs" docs server zephyr quickstart
+git clone -q "$work/origin" "$work/outputs-none"
+commit "$work/outputs-none"
+merged outputs-none
+expect outputs-no-change $'parts=\njobs=' "$(outputs_of outputs-none)"
 
-# A shallow clone, as CI's checkout makes, fetches the base it lacks.
+# A branch behind main runs its own parts and none of those of what main gained, and so does
+# a branch that has main merged into it, and a run again of it when main has moved on since.
+git clone -q "$work/origin" "$work/behind"
+mkdir -p "$work/behind/site/blog" && echo post >"$work/behind/site/blog/new.md"
+commit "$work/behind"
+merged behind agent/core/src/iof.c
+expect behind-main $'parts=docs site\njobs=docs site' "$(outputs_of behind)"
+merge="$(git -C "$work/behind" rev-parse HEAD)"
+git -C "$work/behind" checkout -q change
+git -C "$work/behind" -c user.name=t -c user.email=t@t merge -q --no-ff -m update "$merge^1"
+git -C "$work/behind" checkout -q -B main "$merge^1"
+mkdir -p "$work/behind/server" && echo main >"$work/behind/server/Cargo.toml"
+commit "$work/behind"
+git -C "$work/behind" -c user.name=t -c user.email=t@t merge -q --no-ff -m merge change
+expect behind-main-updated $'parts=docs site\njobs=docs site' "$(outputs_of behind)"
+git -C "$work/behind" checkout -q --detach "$merge"
+expect behind-main-run-again $'parts=docs site\njobs=docs site' "$(outputs_of behind "$(git -C "$work/behind" rev-parse "$merge^2")")"
+
+# When the checkout is not that merge, it cannot tell what the pull request changes, so every
+# part runs: a merge of another head, a head that is not there, and a checkout of the head.
+expect outputs-other-head "$all_outputs" "$(outputs_of behind "$(git -C "$work/behind" rev-parse change)")"
+expect outputs-other-head-said "changed-parts: HEAD is not the merge of the pull request's head" \
+  "$(grep -o "^changed-parts: HEAD is not the merge of the pull request's head" "$work/said")"
+expect outputs-missing-head "$all_outputs" "$(outputs_of behind 0000000000000000000000000000000000000001)"
+git -C "$work/behind" checkout -q --detach "$merge^2"
+expect outputs-no-merge "$all_outputs" "$(outputs_of behind "$(git -C "$work/behind" rev-parse HEAD)")"
+
+# CI's checkout is shallow: two commits deep it has the main that was merged into, and one
+# deep it is fetched. When it cannot be, every part runs.
+git -C "$work/behind" branch -q merge "$merge"
+git -C "$work/behind" config uploadpack.allowAnySHA1InWant true
+head="$(git -C "$work/behind" rev-parse "$merge^2")"
+for depth in 2 1; do
+  git clone -q --depth="$depth" --branch merge "file://$work/behind" "$work/depth-$depth"
+  [ "$depth" = 1 ] || git -C "$work/depth-$depth" remote remove origin
+  expect "depth-$depth" $'parts=docs site\njobs=docs site' "$(outputs_of "depth-$depth" "$head")"
+done
+git clone -q --depth=1 --branch merge "file://$work/behind" "$work/unfetched"
+git -C "$work/unfetched" remote remove origin
+expect unfetched "$all_outputs" "$(outputs_of unfetched "$head")"
+
+# A shallow clone fetches a base commit it lacks, and runs every part when origin does not
+# have it either.
 git -C "$work/origin" config uploadpack.allowAnySHA1InWant true
 git -C "$work/origin" -c user.name=t -c user.email=t@t commit -q --allow-empty -m next
 mkdir -p "$work/origin/docs" && echo changed >"$work/origin/docs/x.md"
@@ -348,12 +415,8 @@ git -C "$work/origin" add -A
 git -C "$work/origin" -c user.name=t -c user.email=t@t commit -q -m change
 git clone -q --depth=1 "file://$work/origin" "$work/shallow"
 expect shallow-clone 'docs' "$(only_known "$(cd "$work/shallow" && "$script" "$base" 2>/dev/null)")"
-
-# A base commit that origin does not have: it cannot tell, so it fails rather than run
-# nothing.
-status=0
-(cd "$work/shallow" && "$script" 0000000000000000000000000000000000000001 >/dev/null 2>&1) || status=$?
-expect unknown-base 2 "$status"
+expect unknown-base "$every" \
+  "$(cd "$work/shallow" && "$script" 0000000000000000000000000000000000000001 2>/dev/null)"
 
 # The workflows take which job runs which part from those outputs.
 # job_block <job> [workflow]: that job's lines in the workflow, or in the first that has it.
@@ -501,9 +564,12 @@ done
 # Each output reaches the jobs under its own name. A name lost on the way reads as empty,
 # which skips every job that asks for it and leaves Check passing with nothing checked.
 first=.github/workflows/changed-parts.yml
-in_job changed 'BASE: ${{ github.event.pull_request.base.sha }}'
+in_job changed 'HEAD: ${{ github.event.pull_request.head.sha }}'
+# The merge commit and the main it was merged into; its checkout names no other commit.
+in_job changed 'fetch-depth: 2'
+expect "changed job's checkout" "" "$(job_block changed "$first" | grep -E '^ +ref:' || true)"
 in_job changed 'id: changed'
-in_job changed 'outputs="$(scripts/changed-parts.sh --outputs "$BASE")"'
+in_job changed 'outputs="$(scripts/changed-parts.sh --outputs "$HEAD")"'
 in_job changed 'echo "$outputs" >>"$GITHUB_OUTPUT"'
 expect step-to-job-outputs 'parts: ${{ steps.changed.outputs.parts }}
 jobs: ${{ steps.changed.outputs.jobs }}' \
