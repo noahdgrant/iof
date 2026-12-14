@@ -74,6 +74,8 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 
 So a first 50% on a group is not asked about where all devices are `on`, and removing an all-devices setting never is. A removed device is in no group afterwards, so only the all-devices setting counts for it. A device that only its group held off comes back with what all devices get: group membership is access, which is never asked about.
 
+An [import](import.md) is asked about as the changes it makes, and one denial refuses all of it (IOF-277).
+
 A hook is asked only about a change that IoF would otherwise make: the caller's access and the request are checked first.
 
 ### The question

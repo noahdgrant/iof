@@ -1,0 +1,121 @@
+# Import and export: a project's state as one file
+
+| | |
+|---|---|
+| Author | Noah Grant |
+| Team | IoF |
+| Reviewers | Noah Grant: every decision, above all what an import leaves alone and who may make one |
+| Kind | Proposal |
+| Google Doc | None yet |
+| Requirements | [IoF requirements](../requirements/iof.md) |
+| Code | [`api/import.rs`](../server/iof-server/src/api/import.rs), [`api/import_file.rs`](../server/iof-server/src/api/import_file.rs), [`api/export.rs`](../server/iof-server/src/api/export.rs), [`lined.rs`](../server/iof-server/src/lined.rs) |
+| Related | [Server design](server.md); [roles design](roles.md); [custom fields design](fields.md); [flag lifecycle design](lifecycle.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [MCP server design](mcp.md); [Rust design](rust-client.md); [import guide](../docs/import.md) |
+
+## Summary
+
+`iof export` writes a project's flags, groups, settings and custom field values as one JSON file, and `iof import` makes a project match one. An import creates what the file names, changes what exists and removes nothing, in one transaction. A file with anything wrong is refused whole, naming the first line at fault. A dry run answers the same list of changes and makes none. The format is IoF's own, with a schema; other tools' files are converted outside the server.
+
+## Problem
+
+A team that moves to IoF has its flags and device lists elsewhere, and a large fleet is not set up one call at a time. A script of many calls can stop half way, and leaves a change log entry for each.
+
+## Requirements
+
+### Goals
+
+- IOF-275: a documented format with a schema.
+- IOF-276: an import in one transaction, a dry run, and a refusal that names the line.
+- IOF-277: who may import, decision hooks, and one change log entry.
+- IOF-278: an export that round-trips.
+- IOF-295: through the API, `iof` and the MCP server.
+
+### Non-goals
+
+- **Reading other flag tools' files** (IOF-300). The [guide](../docs/import.md#write-a-converter) shows how to write a converter.
+- **History, access and the install:** the change log, keys, people, roles, teams, owners, webhooks, decision hooks and plugins. Keys are secrets and people are one install's, so a file could not carry them to another.
+- **A backup.** It restores no device state, so `iof-server backup` stays the way to keep an install.
+- **Removing what the file leaves out** (IOF-276).
+
+## Design
+
+### The format
+
+The [guide](../docs/import.md#what-the-file-says) describes each part and holds the sample file the tests import. The schema is `ImportFile` in the [OpenAPI document](../server/iof-server/openapi.json), so the API, the MCP tools and the web application read one definition.
+
+- **What is left out stays.** Every member but `version` and a thing's name is optional. An empty file is valid and changes nothing.
+- **A value that is one thing is replaced whole:** a flag's limits, a group's list of devices and its match or conditions, as the routes for each replace them. Settings and field values are many things, each with a name, and are merged.
+- **Nothing is undone.** `unset` and `"killed": false` are refused, since the file says what is so and not what to remove. A flag that is killed and in the file without `killed` stays killed, with a warning: an import must never turn on a flag someone turned off in an emergency.
+- **A typo is refused.** A member the format lacks, a member given twice and a thing named twice are errors.
+- **A lifecycle state is a word** of the list `FlagState` has, so a state the [lifecycle design](lifecycle.md) adds is added there and nowhere else in the format.
+- `version` is 1. A change that an older server would read wrongly raises it.
+
+Devices are never created: they appear by checking in (IOF-12). A file may hold values for a device that has not, as a group may list one and a setting name one, so a fleet can be described before it is switched on. Values devices report are theirs to give (IOF-261), so the export leaves them out and an import refuses them.
+
+### An import
+
+1. **Read.** The whole file is read and each part keeps its line. Every error is collected, not only the first met.
+2. **Compare.** The file is compared with the project, inside the transaction, which gives the changes in the order they are made: field definitions, groups, flags, then device values, and a flag's state after its other changes, since a retired flag takes none. What does not fit the project, such as a group nobody made or a change to a retired flag, joins the errors.
+3. **Refuse or go on.** The error with the lowest line is the answer, 400. With none, the first change by line that the caller may not make is refused with 403.
+4. **Ask.** The changes that can turn a flag on go to the decision hooks, each as its own question, as the [decision hooks design](decision-hooks.md) has it. A denial refuses the file and names the line of the change. A flag the file retires is off afterwards, so nothing of it is asked. The project is free while the hooks decide, so the file is compared again after it, and if the changes are no longer the same ones the import is refused with 409.
+5. **Write.** Each change is made as its own route makes it. Webhooks and plugins are told of each change to a flag, since whoever listens for a kill must hear of it however it was made.
+6. **Log.** One entry, `import`, holds every change as its own entry's detail would, with what it replaced, and the names of the `flags` it changed. The log filtered by a flag finds the entry and shows that flag's changes only. An import that changes nothing is not logged.
+
+The line is in the sentence and beside it: `{"error": "line 12: ...", "line": 12}`.
+
+### The dry run
+
+`POST /v1/import/preview` does the first three steps and answers what the import would: `summary`, how many fields, groups, flags and devices of the file are created, changed and unchanged; `changes`, each with its `line`, its `action` as the change log names it, and what it sets and replaces; and `warnings`. It is a route of its own, and not a parameter, so that a client can know it only reads: `iof` makes it again after a failure, and an MCP client need not ask before it. No hook is asked, as for the [preview of a change to a flag](server.md#operator-api), so a file it accepts may still be denied.
+
+Warnings refuse nothing. Retiring a flag that devices declare is one, with how many devices by firmware version, and takes no `force`: the dry run is where the operator learns of it.
+
+### Who may
+
+An import may change anything, so a caller limited to groups or to its own flags makes none, whatever the file holds (IOF-277). Each change needs the permission its own route needs, which the [roles design](roles.md#each-route) lists, and a field definition the `admin` role (IOF-237). A caller that holds none of those permissions is refused before the file is read, so an interface can offer an import to whoever could use one.
+
+An answer shows what the project holds now, such as the devices that leave a group. A caller without `devices.read` is told only what its file says of groups' and devices' state.
+
+An export reads the settings and values of every device, so it needs `devices.read` and no limit to groups.
+
+### An export
+
+The export is the state in the order it reads best, names sorted, indented with a value to a line. The same state gives the same bytes, so a file under version control changes only where the project did, and a round trip can be compared as text (IOF-278). Conditions that only name equal values are written as `match`.
+
+### Size
+
+The server's `max_body_bytes` is the only limit on a file, and the operator sets it. The file is held in memory, and its changes are made on the connection the import holds, so a large import makes other changes wait, as any long transaction does. A fleet can be split into several files, each an import.
+
+### Storage
+
+A device's values no longer reference its row: a migration drops that, and removing a device removes its values itself (IOF-95). A value for a device that has not checked in puts it in no group, since `group_members` starts from devices.
+
+## Alternatives considered
+
+- **YAML or TOML.** Easier to write by hand. A device list of a fleet is written by a program, which has JSON, and YAML reads some names as other types. One format is one parser to bound.
+- **CSV for device lists.** The [guide](../docs/import.md#write-a-converter) turns one into the format in a few lines.
+- **`iof` makes the calls one by one,** with no route. It can't be one transaction or one log entry, and the web UI and MCP would each need it again.
+- **Make the project equal to the file,** removing the rest. IOF-276 rules it out, and a file that lists half the fleet would turn flags off for the other half.
+- **A `dry_run` parameter on the import.** The caller that forgets it changes a fleet, and the API document could not mark the read as one.
+- **One log entry for each change.** An import of a fleet would bury every other entry.
+
+## Failure modes and risks
+
+| Failure | Effect | Handling |
+|---|---|---|
+| The server stops during an import | Nothing is changed | One transaction |
+| The connection breaks before the answer | The caller does not know whether it was applied | Importing the same file again changes nothing the second time |
+| A file is imported into the wrong project | Flags and groups are made there | The dry run; the log entry holds what each change replaced |
+| A device's ID is mistyped | Its values and settings wait for a device that never comes | Remove it by its ID, as for a setting (IOF-95) |
+| An older server reads a newer file | It would miss what it does not know | It refuses the version, or the member |
+
+## Security
+
+The file is input from an operator with power over the whole project. Its size is bounded before it is read, and its text goes to the database as parameters. An export holds device IDs and field values, so it is as private as they are; it holds no key or secret.
+
+## Validation
+
+- `iof-server/tests/import.rs`: the guide's sample imported and checked against the schema, the guide's answers, each error at its line, the dry run, the round trip, each permission and limit, hooks that allow and deny, the one log entry and the events.
+- The role table in `tests/api.rs`, each MCP tool in `tests/mcp.rs`, and the methods and commands in the tests of `iof-client` and `iof-cli`.
+
+## Open questions
+
+None.

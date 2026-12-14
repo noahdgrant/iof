@@ -3,6 +3,10 @@
 
 use iof_server_test_support::database as test_database;
 
+#[path = "support/schema.rs"]
+mod schema;
+use schema::misfits;
+
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
@@ -1463,6 +1467,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/devices/1",
             "PUT /v1/devices/1/fields",
             "POST /v1/devices/1/report-requests",
+            "GET /v1/export",
             "GET /v1/fields",
             "POST /v1/fields",
             "DELETE /v1/fields/device/new-radio",
@@ -1487,6 +1492,8 @@ async fn the_document_describes_every_route_in_the_design() {
             "POST /v1/groups",
             "PUT /v1/groups/lab/devices",
             "PUT /v1/groups/lab/match",
+            "POST /v1/import",
+            "POST /v1/import/preview",
             "GET /v1/install/change-log",
             "GET /v1/keys",
             "POST /v1/keys",
@@ -1705,6 +1712,21 @@ fn role_table() -> Vec<(
             "VOAvoa",
         ),
         (Method::GET, "/v1/change-log", "/v1/change-log", None, "VOA"),
+        (Method::GET, "/v1/export", "/v1/export", None, "VOA"),
+        (
+            Method::POST,
+            "/v1/import",
+            "/v1/import",
+            Some(json!({"version": 1, "groups": [{"name": "imported"}]})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/import/preview",
+            "/v1/import/preview",
+            Some(json!({"version": 1, "groups": [{"name": "imported"}]})),
+            "OA",
+        ),
         // No caller here is an install admin.
         (Method::GET, "/v1/projects", "/v1/projects", None, "VOAvoa"),
         (
@@ -3001,104 +3023,6 @@ async fn a_person_cannot_revoke_the_key_that_shares_their_id() {
 // The OpenAPI document checked against the server's answers, so the web UI and the Rust
 // client, both built from the document, read what the server sends.
 
-/// Adds to `errors` each way `value`, at `at`, does not fit `schema`. It knows the parts of
-/// JSON Schema the document uses: `$ref`, `oneOf`, `enum`, `type`, `required`,
-/// `properties`, `additionalProperties`, `items`, `minItems` and `maxItems`.
-fn misfits(document: &Value, schema: &Value, value: &Value, at: &str, errors: &mut Vec<String>) {
-    if let Some(reference) = schema["$ref"].as_str() {
-        let name = reference.trim_start_matches("#/components/schemas/");
-        let target = &document["components"]["schemas"][name];
-        assert!(!target.is_null(), "{at}: no schema {reference}");
-        return misfits(document, target, value, at, errors);
-    }
-    if let Some(options) = schema["oneOf"].as_array() {
-        let fitting = options
-            .iter()
-            .filter(|option| {
-                let mut inner = Vec::new();
-                misfits(document, option, value, at, &mut inner);
-                inner.is_empty()
-            })
-            .count();
-        if fitting != 1 {
-            errors.push(format!("{at}: {value} fits {fitting} of oneOf"));
-        }
-        return;
-    }
-    if let Some(allowed) = schema["enum"].as_array()
-        && !allowed.contains(value)
-    {
-        errors.push(format!("{at}: {value} is not one of {allowed:?}"));
-    }
-    let types: Vec<&str> = match &schema["type"] {
-        Value::String(one) => vec![one.as_str()],
-        Value::Array(many) => many.iter().filter_map(Value::as_str).collect(),
-        _ => Vec::new(),
-    };
-    let is = |kind: &str| match kind {
-        "null" => value.is_null(),
-        "boolean" => value.is_boolean(),
-        "integer" => value.is_i64() || value.is_u64(),
-        "number" => value.is_number(),
-        "string" => value.is_string(),
-        "array" => value.is_array(),
-        "object" => value.is_object(),
-        _ => panic!("{at}: unknown type {kind}"),
-    };
-    if !types.is_empty() && !types.iter().any(|kind| is(kind)) {
-        errors.push(format!("{at}: {value} is not of type {types:?}"));
-        return;
-    }
-    if let Some(object) = value.as_object() {
-        for name in schema["required"].as_array().into_iter().flatten() {
-            let name = name.as_str().unwrap();
-            if !object.contains_key(name) {
-                errors.push(format!("{at}: lacks {name}"));
-            }
-        }
-        for (name, member) in object {
-            let at = format!("{at}.{name}");
-            match (&schema["properties"][name], &schema["additionalProperties"]) {
-                (Value::Null, Value::Bool(false)) => {
-                    errors.push(format!("{at}: not in the schema"))
-                }
-                (Value::Null, Value::Object(_)) => misfits(
-                    document,
-                    &schema["additionalProperties"],
-                    member,
-                    &at,
-                    errors,
-                ),
-                (Value::Null, _) => {
-                    if schema["properties"].is_object() {
-                        errors.push(format!("{at}: not in the schema"));
-                    }
-                }
-                (property, _) => misfits(document, property, member, &at, errors),
-            }
-        }
-    }
-    if let Some(items) = value.as_array() {
-        let length = items.len() as u64;
-        if schema["minItems"].as_u64().is_some_and(|min| length < min)
-            || schema["maxItems"].as_u64().is_some_and(|max| length > max)
-        {
-            errors.push(format!("{at}: {length} items"));
-        }
-        if !schema["items"].is_null() {
-            for (index, item) in items.iter().enumerate() {
-                misfits(
-                    document,
-                    &schema["items"],
-                    item,
-                    &format!("{at}[{index}]"),
-                    errors,
-                );
-            }
-        }
-    }
-}
-
 #[tokio::test]
 async fn each_read_answers_as_the_document_describes() {
     let (api, tokens, _) = roles_fixture().await;
@@ -3538,6 +3462,9 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         route if route == "/v1/plugins" || route.starts_with("/v1/plugins/") => "install admin",
         "/v1/publishers" | "/v1/publishers/{name}" => "install admin",
         "/v1/roles" | "/v1/teams" if get => return None,
+        "/v1/export" => "devices.read",
+        // The file of the table makes a group. tests/import.rs has each other change.
+        "/v1/import" | "/v1/import/preview" => "groups.manage",
         "/v1/flags" if get => return None,
         "/v1/flags" => "flags.create",
         "/v1/flags/{name}" if get => return None,

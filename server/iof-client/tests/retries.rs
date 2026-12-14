@@ -205,7 +205,10 @@ async fn request_retries_after_a_502_exactly_the_routes_the_document_says_only_r
             assert_eq!(made > 1, reads, "{verb} {route}: {made} calls");
         }
     }
-    assert_eq!(reading_posts, ["post /v1/flags/{name}/preview"]);
+    assert_eq!(
+        reading_posts,
+        ["post /v1/flags/{name}/preview", "post /v1/import/preview"]
+    );
 }
 
 /// A plugin names its own actions, so one called "preview" is not taken for a read.

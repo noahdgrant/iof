@@ -64,6 +64,7 @@
 ^server/iof-server/(migrations/0016_flag_lifecycle\.sql|src/api/lifecycle\.rs)$
 ^server/iof-server/config-keys\.txt$
 ^server/iof-server/openapi\.json$
+^server/iof-server/src/(api/(export|import|import_file)|lined)\.rs$
 ^server/iof-server/src/(plugins(/(host|needs|sandbox))?|api/plugins)\.rs$
 ^server/iof-server/src/(roles|teams|ui|ui/fields|ui/schedules|oidc|people)\.rs$
 ^skills/

@@ -8,6 +8,7 @@ pub mod config;
 pub mod database;
 pub mod decision_hooks;
 pub mod keys;
+mod lined;
 mod mcp;
 pub mod oidc;
 pub mod people;

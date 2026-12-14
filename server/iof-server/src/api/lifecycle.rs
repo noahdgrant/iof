@@ -28,7 +28,7 @@ pub(super) fn routes() -> Router<Api> {
         .route("/v1/stale-flags", get(stale_flags))
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub(super) enum Lifecycle {
     Active,
@@ -38,7 +38,7 @@ pub(super) enum Lifecycle {
 }
 
 impl Lifecycle {
-    fn as_str(self) -> &'static str {
+    pub(super) fn as_str(self) -> &'static str {
         match self {
             Lifecycle::Active => "active",
             Lifecycle::MadeDefault => "made_default",
@@ -64,11 +64,14 @@ pub(super) async fn not_retired(
     flag: &str,
 ) -> Result<(), Error> {
     if state_of(connection, project, flag).await?.as_deref() == Some(RETIRED) {
-        return Err(Error::Conflict(format!(
-            "the flag \"{flag}\" is retired: it is off on every device and can't be changed"
-        )));
+        return Err(Error::Conflict(unchangeable(flag)));
     }
     Ok(())
+}
+
+/// Why a retired flag is not changed.
+pub(super) fn unchangeable(flag: &str) -> String {
+    format!("the flag \"{flag}\" is retired: it is off on every device and can't be changed")
 }
 
 /// The flag's state, or `None` when there is no such flag.
@@ -120,6 +123,24 @@ pub(super) async fn may_move(
     Ok(Some(detail))
 }
 
+/// Stores the flag's state and when it moved to it.
+pub(super) async fn write_state(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    flag: &str,
+    state: &str,
+    now: i64,
+) -> Result<(), Error> {
+    sqlx::query("UPDATE flags SET state = $1, state_since = $2 WHERE project = $3 AND name = $4")
+        .bind(state)
+        .bind(now)
+        .bind(project)
+        .bind(flag)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
 /// Moves the flag to a state. Only retiring changes what a device runs, so no decision
 /// hook is asked (IOF-224, IOF-264).
 async fn set_state(
@@ -134,13 +155,7 @@ async fn set_state(
         return no_content();
     };
     let to = asked.state.as_str();
-    sqlx::query("UPDATE flags SET state = $1, state_since = $2 WHERE project = $3 AND name = $4")
-        .bind(to)
-        .bind((api.clock)())
-        .bind(&caller.project)
-        .bind(&name)
-        .execute(&mut *transaction)
-        .await?;
+    write_state(&mut transaction, &caller.project, &name, to, (api.clock)()).await?;
     api.log(&mut transaction, &caller, "set_state", detail)
         .await?;
     transaction.commit().await?;
@@ -153,13 +168,24 @@ async fn declaring(
     project: &str,
     flag: &str,
 ) -> Result<BTreeMap<Option<String>, u64>, Error> {
+    Ok(versions_declaring(
+        &declarations(connection, project).await?,
+        flag,
+    ))
+}
+
+/// Those of `devices` that declare the flag, counted by firmware version.
+pub(super) fn versions_declaring(
+    devices: &[Declaration],
+    flag: &str,
+) -> BTreeMap<Option<String>, u64> {
     let mut versions = BTreeMap::new();
-    for device in declarations(connection, project).await? {
+    for device in devices {
         if device.flags.iter().any(|name| name == flag) {
-            *versions.entry(device.firmware_version).or_default() += 1;
+            *versions.entry(device.firmware_version.clone()).or_default() += 1;
         }
     }
-    Ok(versions)
+    versions
 }
 
 /// A device's ID, firmware version, hardware revision and declared flags, as stored.
@@ -204,6 +230,14 @@ pub(super) async fn declarations(
 
 /// Why a flag that is still declared is not retired (IOF-266).
 fn still_declared(flag: &str, versions: &BTreeMap<Option<String>, u64>) -> String {
+    format!(
+        "{}; retire it with force to turn it off on them",
+        who_declares(flag, versions)
+    )
+}
+
+/// How many devices declare the flag, and on which firmware.
+pub(super) fn who_declares(flag: &str, versions: &BTreeMap<Option<String>, u64>) -> String {
     let devices: u64 = versions.values().sum();
     let listed: Vec<String> = versions
         .iter()
@@ -215,8 +249,7 @@ fn still_declared(flag: &str, versions: &BTreeMap<Option<String>, u64>) -> Strin
         ("devices", "report")
     };
     format!(
-        "{devices} {noun} still {verb} declaring the flag \"{flag}\", on firmware {}; \
-         retire it with force to turn it off on them",
+        "{devices} {noun} still {verb} declaring the flag \"{flag}\", on firmware {}",
         listed.join(", ")
     )
 }

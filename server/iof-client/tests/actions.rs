@@ -14,11 +14,11 @@ use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagQuery,
-    FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, Key, KeyKind, KeyQuery, Keys,
-    Limits, ListedLimits, Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person,
-    PluginGrant, PluginHook, Preview, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail,
-    Roles, Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink,
-    Teams, Webhook,
+    FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, ImportChange, ImportCounts,
+    ImportSummary, Imported, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits, Member,
+    OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook, Preview,
+    Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles, Rollout, Rollouts, Scope,
+    Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -604,6 +604,59 @@ async fn retry_flag_on_every_device_or_one() {
             "retry",
             json!({"flag": "dark-mode", "device": "sensor-17", "retried": 0})
         )
+    );
+}
+
+#[tokio::test]
+async fn import_and_export_a_project() {
+    let server = Server::start().await;
+    let file = "{\"version\": 1, \"flags\": [\n{\"name\": \"dark-mode\"}]}";
+    let nothing = ImportCounts {
+        created: 0,
+        changed: 0,
+        unchanged: 0,
+    };
+    let detail = json!({"flag": "dark-mode", "name": "dark-mode", "description": ""});
+    let expected = Imported {
+        summary: ImportSummary {
+            fields: nothing.clone(),
+            groups: nothing.clone(),
+            flags: ImportCounts {
+                created: 1,
+                changed: 0,
+                unchanged: 0,
+            },
+            devices: nothing,
+        },
+        changes: vec![ImportChange {
+            line: 2,
+            action: "create_flag".to_owned(),
+            detail: detail.as_object().unwrap().clone(),
+        }],
+        warnings: Vec::new(),
+    };
+
+    assert_eq!(
+        server.client.preview_import(file).await,
+        Ok(expected.clone())
+    );
+    assert_eq!(server.client.flags().await.unwrap().flags, []);
+    assert_eq!(server.client.import(file).await, Ok(expected));
+    assert_eq!(server.last().await.0, "import");
+
+    let exported = server.client.export().await.unwrap();
+    assert!(exported.starts_with("{\n  \"version\": 1,\n"), "{exported}");
+    let again = server.client.import(&exported).await.unwrap();
+    assert_eq!((again.changes, again.summary.flags.unchanged), (vec![], 1));
+    assert_eq!(
+        server
+            .client
+            .import("{\"version\": 1,\n\"flag\": []}")
+            .await,
+        Err(Error::BadRequest(
+            "line 2: the file has no \"flag\": it has version, fields, groups, flags, devices"
+                .to_owned()
+        ))
     );
 }
 

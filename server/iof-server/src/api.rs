@@ -39,6 +39,7 @@ use crate::conditions;
 use crate::database::Bit;
 use crate::decision_hooks::{self, Change};
 use crate::keys::{self, Caller, Kind};
+use crate::lined::Refusal;
 use crate::people;
 use crate::plugins::{Options, Plugins};
 use crate::reports::{self, Device, DeviceFlag, refusal_text, revert_reason_text, state_text};
@@ -48,9 +49,12 @@ use crate::teams;
 use crate::webhooks::Registration;
 use iof_protocol::flag_set::flag_id;
 
+mod export;
 mod fields;
 mod hooks;
 use hooks::{Needs, Proposed, Reach};
+mod import;
+mod import_file;
 mod install;
 mod lifecycle;
 mod listing;
@@ -212,6 +216,8 @@ fn routes() -> Router<Api> {
         .merge(preview::routes())
         .merge(ownership::routes())
         .merge(fields::routes())
+        .merge(export::routes())
+        .merge(import::routes())
         .merge(install::routes())
         .merge(webhooks::routes())
         .merge(hooks::routes())
@@ -227,12 +233,18 @@ enum Error {
     Forbidden(String),
     NotFound(String),
     Conflict(String),
+    /// A file is refused for what is on this line of it.
+    Line(StatusCode, Refusal),
     Internal(String),
 }
 
 impl IntoResponse for Error {
     fn into_response(self) -> Response {
         let (status, message) = match self {
+            Error::Line(status, Refusal { line, message }) => {
+                let body = json!({"error": format!("line {line}: {message}"), "line": line});
+                return (status, Json(body)).into_response();
+            }
             Error::BadRequest(message) => (StatusCode::BAD_REQUEST, message),
             Error::Unauthorized(message) => (StatusCode::UNAUTHORIZED, message),
             Error::Forbidden(message) => (StatusCode::FORBIDDEN, message),
@@ -376,8 +388,27 @@ impl Api {
         Ok(self.pool.begin().await?)
     }
 
+    /// Queues the event of a change to a flag, if it has one, inside the change's
+    /// transaction.
+    async fn tell(
+        &self,
+        transaction: &mut Transaction<'static, Any>,
+        caller: &Caller,
+        action: &str,
+        detail: &Value,
+    ) -> Result<(), Error> {
+        let by_kind = caller.holder.as_str();
+        if let Some((event_type, data)) =
+            crate::webhooks::of_change(action, detail, &caller.name, by_kind)
+        {
+            let now = (self.clock)();
+            crate::webhooks::emit(transaction, &caller.project, event_type, data, now).await?;
+        }
+        Ok(())
+    }
+
     /// Writes the change log entry of the caller's project for a change, inside the
-    /// change's transaction.
+    /// change's transaction, and queues its event.
     async fn log(
         &self,
         transaction: &mut Transaction<'static, Any>,
@@ -385,13 +416,8 @@ impl Api {
         action: &str,
         detail: Value,
     ) -> Result<(), Error> {
+        self.tell(transaction, caller, action, &detail).await?;
         let now = (self.clock)();
-        let by_kind = caller.holder.as_str();
-        if let Some((event_type, data)) =
-            crate::webhooks::of_change(action, &detail, &caller.name, by_kind)
-        {
-            crate::webhooks::emit(transaction, &caller.project, event_type, data, now).await?;
-        }
         sqlx::query(
             "INSERT INTO change_log (at, key_name, action, detail, by_kind, by_id, project) \
              VALUES ($1, $2, $3, $4, $5, $6, $7)",
@@ -605,22 +631,40 @@ async fn create_flag(
         )));
     }
     distinct_identifier(&mut transaction, &caller.project, &flag.name).await?;
+    write_flag(
+        &mut transaction,
+        &caller,
+        &flag.name,
+        &flag.description,
+        now,
+    )
+    .await?;
+    let created = json!({"name": flag.name, "description": flag.description, "created_at": now});
+    api.log(&mut transaction, &caller, "create_flag", created.clone())
+        .await?;
+    transaction.commit().await?;
+    Ok((StatusCode::CREATED, Json(created)).into_response())
+}
+
+/// Makes a flag, which its creator owns, so a caller limited to its own flags can roll it
+/// out.
+async fn write_flag(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    name: &str,
+    description: &str,
+    now: i64,
+) -> Result<(), Error> {
     sqlx::query(
         "INSERT INTO flags (name, description, created_at, project) VALUES ($1, $2, $3, $4)",
     )
-    .bind(&flag.name)
-    .bind(&flag.description)
+    .bind(name)
+    .bind(description)
     .bind(now)
     .bind(&caller.project)
-    .execute(&mut *transaction)
+    .execute(&mut **transaction)
     .await
-    .map_err(|error| {
-        unique(
-            error,
-            format!("a flag named \"{}\" already exists", flag.name),
-        )
-    })?;
-    // The creator owns the flag, so a caller limited to its own flags can roll it out.
+    .map_err(|error| unique(error, format!("a flag named \"{name}\" already exists")))?;
     let creator = teams::Party {
         kind: match caller.holder {
             keys::Holder::Key => teams::Kind::Key,
@@ -629,14 +673,9 @@ async fn create_flag(
         },
         id: caller.id,
     };
-    teams::add_owner(&mut transaction, &caller.project, &flag.name, creator)
+    teams::add_owner(transaction, &caller.project, name, creator)
         .await
-        .map_err(ownership::team_error)?;
-    let created = json!({"name": flag.name, "description": flag.description, "created_at": now});
-    api.log(&mut transaction, &caller, "create_flag", created.clone())
-        .await?;
-    transaction.commit().await?;
-    Ok((StatusCode::CREATED, Json(created)).into_response())
+        .map_err(ownership::team_error)
 }
 
 /// Refuses a flag whose identifier another flag of the project has, as a set could not
@@ -927,17 +966,17 @@ impl Targets {
 
 // Limits: IOF-76, IOF-77, IOF-98, IOF-99.
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Limits {
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     firmware: Vec<FirmwareLimit>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     hardware: Vec<String>,
 }
 
 /// An exact firmware version, or a range of major.minor.patch versions with at least one end.
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct FirmwareLimit {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -989,28 +1028,68 @@ impl FirmwareLimit {
     }
 }
 
+impl Limits {
+    /// The rows the limits are stored as, the firmware's first, or why one can't be.
+    fn rows(&self) -> Result<Vec<LimitRow<'_>>, Error> {
+        let mut rows = self
+            .firmware
+            .iter()
+            .map(FirmwareLimit::row)
+            .collect::<Result<Vec<_>, _>>()?;
+        for revision in &self.hardware {
+            if revision.is_empty() {
+                return Err(Error::BadRequest(
+                    "a hardware revision cannot be empty".to_owned(),
+                ));
+            }
+            rows.push(("hardware", Some(revision.as_str()), None, None));
+        }
+        Ok(rows)
+    }
+}
+
 /// Refuses whatever setting these limits would be refused for before a hook is asked,
-/// and returns what the change needs and the rows to store.
+/// and returns what the change needs.
 async fn may_limit<'a>(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
     flag: &'a str,
-    limits: &'a Limits,
-) -> Result<(Needs<'a>, Vec<LimitRow<'a>>), Error> {
+    limits: &Limits,
+) -> Result<Needs<'a>, Error> {
     let needs = Needs::of_flag(Permission::FlagsLimits, Reach::Unlimited, flag);
     needs.access(transaction, caller).await?;
-    let firmware = limits
-        .firmware
-        .iter()
-        .map(FirmwareLimit::row)
-        .collect::<Result<Vec<_>, _>>()?;
-    if limits.hardware.iter().any(|revision| revision.is_empty()) {
-        return Err(Error::BadRequest(
-            "a hardware revision cannot be empty".to_owned(),
-        ));
-    }
+    limits.rows()?;
     may_change(transaction, caller, flag).await?;
-    Ok((needs, firmware))
+    Ok(needs)
+}
+
+/// Replaces the flag's limits with ones already checked.
+async fn write_limits(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    flag: &str,
+    limits: &Limits,
+) -> Result<(), Error> {
+    sqlx::query("DELETE FROM flag_limits WHERE project = $1 AND flag = $2")
+        .bind(project)
+        .bind(flag)
+        .execute(&mut **transaction)
+        .await?;
+    for (kind, value, min, max) in limits.rows()? {
+        sqlx::query(
+            "INSERT INTO flag_limits (flag, kind, value, range_min, range_max, project)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(flag)
+        .bind(kind)
+        .bind(value)
+        .bind(min)
+        .bind(max)
+        .bind(project)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    Ok(())
 }
 
 /// Replaces the flag's limits. Empty lists remove that kind of limit.
@@ -1022,36 +1101,14 @@ async fn set_limits(
 ) -> Answer {
     let Path(name) = name?;
     let mut transaction = api.begin().await?;
-    let (needs, firmware) = may_limit(&mut transaction, &caller, &name, &limits).await?;
+    let needs = may_limit(&mut transaction, &caller, &name, &limits).await?;
     let detail = json!({"flag": name, "firmware": limits.firmware, "hardware": limits.hardware});
     let change = hooks::limits_change(&mut transaction, &caller.project, &name, &limits).await?;
     let asking = Proposed::new(&name, "set_limits", detail.clone(), change);
     let (mut transaction, caller) = api
         .decided(transaction, &caller, needs, vec![asking])
         .await?;
-    sqlx::query("DELETE FROM flag_limits WHERE project = $1 AND flag = $2")
-        .bind(&caller.project)
-        .bind(&name)
-        .execute(&mut *transaction)
-        .await?;
-    let hardware = limits
-        .hardware
-        .iter()
-        .map(|revision| ("hardware", Some(revision.as_str()), None, None));
-    for (kind, value, min, max) in firmware.into_iter().chain(hardware) {
-        sqlx::query(
-            "INSERT INTO flag_limits (flag, kind, value, range_min, range_max, project)
-             VALUES ($1, $2, $3, $4, $5, $6)",
-        )
-        .bind(&name)
-        .bind(kind)
-        .bind(value)
-        .bind(min)
-        .bind(max)
-        .bind(&caller.project)
-        .execute(&mut *transaction)
-        .await?;
-    }
+    write_limits(&mut transaction, &caller.project, &name, &limits).await?;
     api.log(&mut transaction, &caller, "set_limits", detail)
         .await?;
     transaction.commit().await?;
@@ -1068,6 +1125,18 @@ enum SettingValue {
     Unset,
     /// On for this share of the target's devices.
     Percentage(u8),
+}
+
+impl SettingValue {
+    /// The text the setting is stored as, or `None` for no setting.
+    fn stored(self) -> Option<String> {
+        match self {
+            Self::On => Some("on".to_owned()),
+            Self::Off => Some("off".to_owned()),
+            Self::Unset => None,
+            Self::Percentage(share) => Some(format!("{share}%")),
+        }
+    }
 }
 
 impl TryFrom<String> for SettingValue {
@@ -1124,6 +1193,45 @@ async fn may_set<'a>(
     Ok(needs)
 }
 
+/// Stores the flag's setting at one target, or with `None` removes it.
+async fn write_setting(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    flag: &str,
+    (scope, scope_id): (&str, &str),
+    text: Option<&str>,
+) -> Result<(), Error> {
+    match text {
+        Some(text) => {
+            sqlx::query(
+                "INSERT INTO settings (flag, scope, scope_id, value, project) VALUES ($1, $2, $3, $4, $5)
+                 ON CONFLICT (project, flag, scope, scope_id)
+                 DO UPDATE SET value = excluded.value",
+            )
+            .bind(flag)
+            .bind(scope)
+            .bind(scope_id)
+            .bind(text)
+            .bind(project)
+            .execute(&mut **transaction)
+            .await?;
+        }
+        None => {
+            sqlx::query(
+                "DELETE FROM settings
+                 WHERE project = $1 AND flag = $2 AND scope = $3 AND scope_id = $4",
+            )
+            .bind(project)
+            .bind(flag)
+            .bind(scope)
+            .bind(scope_id)
+            .execute(&mut **transaction)
+            .await?;
+        }
+    }
+    Ok(())
+}
+
 /// Sets, or with `unset` removes, the flag's setting at one level. `scope_id` is empty for
 /// all devices. A percentage is for all devices or a group, and needs what `on` there needs.
 async fn set(
@@ -1136,12 +1244,7 @@ async fn set(
 ) -> Answer {
     let mut transaction = api.begin().await?;
     let needs = may_set(&mut transaction, caller, flag, scope, scope_id, value).await?;
-    let text = match value {
-        SettingValue::On => Some("on".to_owned()),
-        SettingValue::Off => Some("off".to_owned()),
-        SettingValue::Unset => None,
-        SettingValue::Percentage(share) => Some(format!("{share}%")),
-    };
+    let text = value.stored();
     let text = text.as_deref();
     let mut detail = json!({"flag": flag, "scope": scope, "value": text.unwrap_or("unset")});
     match scope {
@@ -1156,34 +1259,7 @@ async fn set(
     let (mut transaction, caller) = api
         .decided(transaction, caller, needs, vec![asking])
         .await?;
-    match text {
-        Some(text) => {
-            sqlx::query(
-                "INSERT INTO settings (flag, scope, scope_id, value, project) VALUES ($1, $2, $3, $4, $5)
-                 ON CONFLICT (project, flag, scope, scope_id)
-                 DO UPDATE SET value = excluded.value",
-            )
-            .bind(flag)
-            .bind(scope)
-            .bind(scope_id)
-            .bind(text)
-            .bind(&caller.project)
-            .execute(&mut *transaction)
-            .await?;
-        }
-        None => {
-            sqlx::query(
-                "DELETE FROM settings
-                 WHERE project = $1 AND flag = $2 AND scope = $3 AND scope_id = $4",
-            )
-            .bind(&caller.project)
-            .bind(flag)
-            .bind(scope)
-            .bind(scope_id)
-            .execute(&mut *transaction)
-            .await?;
-        }
-    }
+    write_setting(&mut transaction, &caller.project, flag, target, text).await?;
     api.log(&mut transaction, &caller, "set_setting", detail)
         .await?;
     transaction.commit().await?;
@@ -1232,6 +1308,26 @@ async fn may_kill(
     may_change(transaction, caller, flag).await
 }
 
+/// Kills the flag, or keeps the kill it has.
+async fn write_kill(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &str,
+    now: i64,
+) -> Result<(), Error> {
+    sqlx::query(
+        "INSERT INTO kills (flag, killed_by, killed_at, project) VALUES ($1, $2, $3, $4)
+         ON CONFLICT (project, flag) DO NOTHING",
+    )
+    .bind(flag)
+    .bind(&caller.name)
+    .bind(now)
+    .bind(&caller.project)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
 /// Kills the flag. A kill is an override: the flag's settings stay as they are. Killing a
 /// killed flag keeps the first kill's who and when.
 async fn kill(
@@ -1242,16 +1338,7 @@ async fn kill(
     let Path(name) = name?;
     let mut transaction = api.begin().await?;
     may_kill(&mut transaction, &caller, &name).await?;
-    sqlx::query(
-        "INSERT INTO kills (flag, killed_by, killed_at, project) VALUES ($1, $2, $3, $4)
-         ON CONFLICT (project, flag) DO NOTHING",
-    )
-    .bind(&name)
-    .bind(&caller.name)
-    .bind((api.clock)())
-    .bind(&caller.project)
-    .execute(&mut *transaction)
-    .await?;
+    write_kill(&mut transaction, &caller, &name, (api.clock)()).await?;
     api.log(&mut transaction, &caller, "kill", json!({"flag": name}))
         .await?;
     transaction.commit().await?;
@@ -1388,6 +1475,22 @@ struct NewGroup {
     name: String,
 }
 
+async fn write_group(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    name: &str,
+    now: i64,
+) -> Result<(), Error> {
+    sqlx::query("INSERT INTO groups (name, created_at, project) VALUES ($1, $2, $3)")
+        .bind(name)
+        .bind(now)
+        .bind(project)
+        .execute(&mut **transaction)
+        .await
+        .map_err(|error| unique(error, format!("a group named \"{name}\" already exists")))?;
+    Ok(())
+}
+
 async fn create_group(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
@@ -1397,18 +1500,7 @@ async fn create_group(
     named("group", &group.name)?;
     let now = (api.clock)();
     let mut transaction = api.begin().await?;
-    sqlx::query("INSERT INTO groups (name, created_at, project) VALUES ($1, $2, $3)")
-        .bind(&group.name)
-        .bind(now)
-        .bind(&caller.project)
-        .execute(&mut *transaction)
-        .await
-        .map_err(|error| {
-            unique(
-                error,
-                format!("a group named \"{}\" already exists", group.name),
-            )
-        })?;
+    write_group(&mut transaction, &caller.project, &group.name, now).await?;
     let created = json!({"name": group.name, "created_at": now});
     api.log(&mut transaction, &caller, "create_group", created.clone())
         .await?;
@@ -1483,6 +1575,31 @@ struct Members {
     devices: Vec<String>,
 }
 
+/// Replaces the devices the group lists.
+async fn write_group_devices(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    group: &str,
+    devices: &[String],
+) -> Result<(), Error> {
+    sqlx::query("DELETE FROM group_devices WHERE project = $1 AND group_name = $2")
+        .bind(project)
+        .bind(group)
+        .execute(&mut **transaction)
+        .await?;
+    for device in devices {
+        sqlx::query(
+            "INSERT INTO group_devices (group_name, device_id, project) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        )
+        .bind(group)
+        .bind(device)
+        .bind(project)
+        .execute(&mut **transaction)
+        .await?;
+    }
+    Ok(())
+}
+
 /// Replaces the group's devices. A device need not have checked in yet.
 async fn set_group_devices(
     State(api): State<Api>,
@@ -1498,21 +1615,7 @@ async fn set_group_devices(
     let mut transaction = api.begin().await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
     fields::lists_devices(&mut transaction, &caller.project, &group).await?;
-    sqlx::query("DELETE FROM group_devices WHERE project = $1 AND group_name = $2")
-        .bind(&caller.project)
-        .bind(&group)
-        .execute(&mut *transaction)
-        .await?;
-    for device in &members.devices {
-        sqlx::query(
-            "INSERT INTO group_devices (group_name, device_id, project) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
-        )
-        .bind(&group)
-        .bind(device)
-        .bind(&caller.project)
-        .execute(&mut *transaction)
-        .await?;
-    }
+    write_group_devices(&mut transaction, &caller.project, &group, &members.devices).await?;
     let detail = json!({"group": group, "devices": members.devices});
     api.log(&mut transaction, &caller, "set_group_devices", detail)
         .await?;
@@ -1725,7 +1828,8 @@ async fn show_device(
     Ok(Json(view(&mut connection, &caller.project, &device).await?).into_response())
 }
 
-/// Removes the device's record, its settings and its group membership (IOF-95). Change
+/// Removes the device's record, its settings, its group membership and its field values
+/// (IOF-95), which one that never checked in may have too. Change
 /// log entries that name it stay.
 async fn remove_device(
     State(api): State<Api>,
@@ -1757,6 +1861,7 @@ async fn remove_device(
         "DELETE FROM devices WHERE id = $1 AND project = $2",
         "DELETE FROM settings WHERE scope = 'device' AND scope_id = $1 AND project = $2",
         "DELETE FROM group_devices WHERE device_id = $1 AND project = $2",
+        "DELETE FROM device_fields WHERE device_id = $1 AND project = $2",
     ] {
         removed += sqlx::query(statement)
             .bind(&id)
@@ -2208,7 +2313,9 @@ fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing,
         // Only the entry of a flag's creation names it "name".
         list.only(format!(
             "json_extract(t.detail, '$.flag') = {flag} \
-             OR (t.action = 'create_flag' AND json_extract(t.detail, '$.name') = {flag})"
+             OR (t.action = 'create_flag' AND json_extract(t.detail, '$.name') = {flag}) \
+             OR (t.action = 'import' AND EXISTS \
+                 (SELECT 1 FROM json_each(t.detail, '$.flags') WHERE value = {flag}))"
         ));
     }
     for (parameter, column) in [("by", "t.key_name"), ("action", "t.action")] {
@@ -2220,7 +2327,8 @@ fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing,
     Ok(list)
 }
 
-/// Reads the project's log. A caller limited to groups is refused: entries name devices and
+/// Reads the project's log. An import is one entry however many flags it changed, so to a
+/// reader that asks about one flag it shows only that flag's changes. A caller limited to groups is refused: entries name devices and
 /// groups it does not reach.
 async fn change_log(
     State(api): State<Api>,
@@ -2228,7 +2336,12 @@ async fn change_log(
     given: Parameters,
 ) -> Answer {
     unlimited(&caller, Permission::ChangeLogRead)?;
-    let asked = changes_asked(&caller.project, parameters(given)?)?;
+    let given = parameters(given)?;
+    let flag = given
+        .iter()
+        .find(|(name, _)| name == "flag")
+        .map(|(_, flag)| flag.clone());
+    let asked = changes_asked(&caller.project, given)?;
     let mut connection = api.pool.acquire().await?;
     let page = asked.page(&mut connection).await?;
     let ids: Vec<String> = page
@@ -2248,7 +2361,15 @@ async fn change_log(
     .fetch_all(&mut *connection)
     .await?;
     let rows = page.of(rows, |(id, ..)| Key::Number(*id));
-    Ok(Json(page.answer("entries", entries(rows))).into_response())
+    let mut entries = entries(rows);
+    if let Some(flag) = flag.filter(|flag| !flag.is_empty()) {
+        for entry in &mut entries {
+            if entry["action"] == import::LOGGED {
+                import::only_of(&mut entry["detail"], &flag);
+            }
+        }
+    }
+    Ok(Json(page.answer("entries", entries)).into_response())
 }
 
 /// A row of a change log: ID, time, who by name, kind and ID, action and detail.

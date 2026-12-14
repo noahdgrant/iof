@@ -63,6 +63,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 | `request_report` | `POST /v1/devices/{id}/report-requests` |
 | `create_key`, `revoke_key` | `POST /v1/keys`, `DELETE /v1/keys/{id}` |
 | `change_log` | `GET /v1/change-log` |
+| `import`, `preview_import`, `export` | `POST /v1/import`, `POST /v1/import/preview`, `GET /v1/export`. A file is text, sent and answered as it is, so that a refusal's line is the file's |
 | `find_flags`, `find_devices`, `find_groups`, `find_people`, `find_keys`, `find_change_log` | The same lists, with their [parameters](server.md#lists), answered as a `Paged` |
 | `openapi` | `GET /v1/openapi.json` |
 | `request` | Any route, by its path |
@@ -71,7 +72,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 
 **Errors:** `Error` has a variant for each error the API gives (400, 401, 403, 404, 409), one for any other status with its reason, and one each for a change that may have been applied, no answer, an answer the API does not give, and a call that cannot be made. `Error::status` gives the status of a refusal.
 
-**Retries:** the rules `iof` had move into the crate unchanged. A GET, and the preview of a change to a flag, which only reads, is made again after any failure that can pass, whether `preview_flag` or `request` makes it, a PUT or DELETE only when the server cannot have applied it, any other POST once; at most three attempts, each wait double the last. `on_retry` lets a caller hear of each retry; `iof` prints it.
+**Retries:** the rules `iof` had move into the crate unchanged. A GET, and the preview of a change to a flag or of an import, which only reads, is made again after any failure that can pass, whether `preview_flag` or `request` makes it, a PUT or DELETE only when the server cannot have applied it, any other POST once; at most three attempts, each wait double the last. `on_retry` lets a caller hear of each retry; `iof` prints it.
 
 **Names in a path:** a name a URL would change (`.`, `..`, or one with a tab, line feed or carriage return) is refused before any call, as `iof` refused it.
 
@@ -81,7 +82,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 
 ### The CLI
 
-`iof` parses its arguments, maps each command to one method, and prints the answer as JSON. Confirmation with `--yes` and the `MIN..MAX` range syntax stay in the CLI. Its exit codes are unchanged, 1 when `Error::status` is a status and 2 otherwise, with one exception: `iof key revoke` takes the key ID as a number, so an ID that is not one is a usage mistake and exits 2 before any call, where the server used to refuse it with exit 1.
+`iof` parses its arguments, maps each command to one method, and prints the answer as JSON. `iof export` prints the server's own text. Confirmation with `--yes` and the `MIN..MAX` range syntax stay in the CLI. Its exit codes are unchanged, 1 when `Error::status` is a status and 2 otherwise, with one exception: `iof key revoke` takes the key ID as a number, so an ID that is not one is a usage mistake and exits 2 before any call, where the server used to refuse it with exit 1.
 
 ### Release
 

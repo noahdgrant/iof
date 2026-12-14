@@ -1,9 +1,10 @@
 # The server. The evals of the skills that use iof are
-# server/iof-cli/tests/skills.rs, which also runs the commands of the MCP guide.
+# server/iof-cli/tests/skills.rs, which also runs the commands of the MCP and
+# import guides. The import guide's files are server/iof-server/tests/import.rs's.
 ^\.github/workflows/check-server\.yml$
+^docs/(import|mcp)\.md$
 ^docs/assets/(logo-light|logo-dark)\.svg$
 ^docs/assets/favicon\.ico$
-^docs/mcp\.md$
 ^protocol/
 ^scripts/(test-)?publish-dry-run\.sh$
 ^scripts/(test-)?release-plugins\.sh$

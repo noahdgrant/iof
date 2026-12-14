@@ -1,0 +1,1059 @@
+//! Import and export of a project's state (IOF-275 to IOF-278): through the operator API,
+//! with the sample file of `docs/import.md`. See `design/import.md`. The decision hooks
+//! listen on a local port.
+
+use iof_server_test_support::database as test_database;
+
+#[path = "support/schema.rs"]
+mod schema;
+use schema::misfits;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use serde_json::{Value, json};
+use sqlx::AnyPool;
+use tower::ServiceExt;
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
+
+use iof_protocol::report::{Declared, Full, Report};
+use iof_server::decision_hooks::Settings;
+use iof_server::{api, database, keys, projects, reports};
+
+const NOW: i64 = 1_764_633_600_000;
+
+fn guide() -> String {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/import.md");
+    std::fs::read_to_string(path).unwrap()
+}
+
+/// The file `docs/import.md` shows, which is its first JSON.
+fn sample() -> String {
+    let guide = guide();
+    let (_, rest) = guide.split_once("```json\n").unwrap();
+    rest.split("```").next().unwrap().to_owned()
+}
+
+struct Install {
+    _dir: tempfile::TempDir,
+    router: Router,
+    pool: AnyPool,
+    /// The key of an install admin.
+    root: String,
+}
+
+impl Install {
+    /// A server with the projects `default` and `lab`.
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = test_database::database(dir.path());
+        database::migrate(&path).await.unwrap();
+        let pool = database::pool(&path).await.unwrap();
+        let mut connection = pool.acquire().await.unwrap();
+        let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 1)
+            .await
+            .unwrap();
+        projects::create(&mut connection, "lab", 1).await.unwrap();
+        drop(connection);
+        let settings = Settings {
+            allow_http: true,
+            request_timeout: None,
+            first_wait: Duration::ZERO,
+        };
+        let clock: api::Clock = Arc::new(|| NOW);
+        let router = api::router_deciding(pool.clone(), false, clock, Vec::new(), settings);
+        Self {
+            _dir: dir,
+            router,
+            pool,
+            root,
+        }
+    }
+
+    /// Calls the API with the body's bytes as they are, and answers its text.
+    async fn call(
+        &self,
+        token: &str,
+        project: &str,
+        method: Method,
+        path: &str,
+        body: String,
+    ) -> (StatusCode, String) {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {token}"))
+            .header(api::PROJECT_HEADER, project)
+            .header("content-type", "application/json")
+            .body(Body::from(body))
+            .unwrap();
+        let response = self.router.clone().oneshot(request).await.unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (status, String::from_utf8(bytes.to_vec()).unwrap())
+    }
+
+    async fn post(&self, token: &str, path: &str, file: &str) -> (StatusCode, Value) {
+        let body = file.to_owned();
+        let (status, text) = self.call(token, "default", Method::POST, path, body).await;
+        (status, serde_json::from_str(&text).unwrap())
+    }
+
+    /// Imports `file` as root, which must succeed.
+    async fn import(&self, file: &str) -> Value {
+        let (status, answer) = self.post(&self.root, "/v1/import", file).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer
+    }
+
+    /// The dry run of `file` as root, which must succeed.
+    async fn preview(&self, file: &str) -> Value {
+        let (status, answer) = self.post(&self.root, "/v1/import/preview", file).await;
+        assert_eq!(status, StatusCode::OK, "{answer}");
+        answer
+    }
+
+    /// Checks that the import of `file` and its dry run are refused with 400 for `line`, and
+    /// that neither changes anything.
+    async fn refuses(&self, file: &str, line: usize, reason: &str) {
+        let before = self.everything().await;
+        let refusal = json!({"error": format!("line {line}: {reason}"), "line": line});
+        for path in ["/v1/import", "/v1/import/preview"] {
+            let answer = self.post(&self.root, path, file).await;
+            assert_eq!(answer, (StatusCode::BAD_REQUEST, refusal.clone()), "{file}");
+        }
+        assert_eq!(self.everything().await, before, "{file}");
+    }
+
+    async fn ok(&self, method: Method, path: &str, body: Value) -> Value {
+        let body = if body.is_null() {
+            String::new()
+        } else {
+            body.to_string()
+        };
+        let (status, text) = self
+            .call(&self.root, "default", method.clone(), path, body)
+            .await;
+        assert!(status.is_success(), "{method} {path}: {status} {text}");
+        serde_json::from_str(&text).unwrap_or(Value::Null)
+    }
+
+    async fn export_of(&self, project: &str) -> String {
+        let (status, text) = self
+            .call(
+                &self.root,
+                project,
+                Method::GET,
+                "/v1/export",
+                String::new(),
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{text}");
+        text
+    }
+
+    async fn state(&self) -> Value {
+        serde_json::from_str(&self.export_of("default").await).unwrap()
+    }
+
+    /// The project's state and its change log.
+    async fn everything(&self) -> (String, Vec<(String, Value)>) {
+        (self.export_of("default").await, self.log("").await)
+    }
+
+    async fn log(&self, query: &str) -> Vec<(String, Value)> {
+        let path = format!("/v1/change-log{query}");
+        self.ok(Method::GET, &path, Value::Null).await["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                assert_eq!(entry["at"], NOW);
+                assert_eq!(entry["by"], "root");
+                let action = entry["action"].as_str().unwrap().to_owned();
+                (action, entry["detail"].clone())
+            })
+            .collect()
+    }
+
+    /// An operator key with `access` (`role`, `groups`, `own_flags`).
+    async fn key(&self, name: &str, access: Value) -> String {
+        let mut body = access;
+        body["name"] = json!(name);
+        body["kind"] = json!("operator");
+        let created = self.ok(Method::POST, "/v1/keys", body).await;
+        created["key"].as_str().unwrap().to_owned()
+    }
+
+    /// A device checks in declaring `flags`.
+    async fn check_in(&self, device: &str, firmware: &str, flags: &[&str]) {
+        let declared = flags.iter().map(|name| Declared {
+            name: (*name).to_owned(),
+            restart: false,
+        });
+        let report = Report {
+            version: (1, 0),
+            device_id: device.to_owned(),
+            sequence: 1,
+            held_set: None,
+            full: Some(Full {
+                firmware_version: firmware.to_owned(),
+                hardware_revision: "B".to_owned(),
+                declared: declared.collect(),
+            }),
+            states: Vec::new(),
+            refusal: None,
+            key_ids: Some(vec![1]),
+            fields: None,
+            take: None,
+        };
+        let mut connection = self.pool.acquire().await.unwrap();
+        reports::apply(&mut connection, "default", device, Some(&report), NOW)
+            .await
+            .unwrap();
+    }
+
+    /// Registers a decision hook that allows, or denies with a reason.
+    async fn hook(&self, allow: bool) -> MockServer {
+        let server = MockServer::start().await;
+        let answer = json!({"allow": allow, "reason": "release freeze"});
+        Mock::given(matchers::method("POST"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(answer))
+            .mount(&server)
+            .await;
+        let hook = json!({"url": server.uri(), "timeout_ms": 5000, "on_no_answer": "deny"});
+        self.ok(Method::POST, "/v1/decision-hooks", hook).await;
+        server
+    }
+}
+
+/// A file of these parts beside its version, a line for each.
+fn file(parts: &[&str]) -> String {
+    format!("{{\"version\": 1,\n{}\n}}", parts.join(",\n"))
+}
+
+fn lines_and_actions(answer: &Value) -> Vec<(u64, &str)> {
+    let changes = answer["changes"].as_array().unwrap().iter();
+    changes
+        .map(|change| {
+            (
+                change["line"].as_u64().unwrap(),
+                change["action"].as_str().unwrap(),
+            )
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn the_sample_in_the_guide_is_imported() {
+    let install = Install::new().await;
+
+    let answer = install.import(&sample()).await;
+
+    let count = |created| json!({"created": created, "changed": 0, "unchanged": 0});
+    let mut summary = json!({"fields": count(4), "groups": count(4), "flags": count(3)});
+    // A device is made by checking in, so one the file names is changed.
+    summary["devices"] = json!({"created": 0, "changed": 2, "unchanged": 0});
+    assert_eq!(answer["summary"], summary);
+    assert_eq!(answer["warnings"], json!([]));
+    assert_eq!(
+        install.state().await,
+        json!({
+            "version": 1,
+            "fields": [
+                {"on": "device", "name": "battery", "reported": true},
+                {"on": "device", "name": "modem", "version": true},
+                {"on": "device", "name": "site"},
+                {"on": "flag", "name": "ticket"},
+            ],
+            "groups": [
+                {"name": "any-store", "any": true, "conditions": [
+                    {"field": "site", "op": "equals", "value": "store"},
+                    {"field": "site", "op": "equals", "value": "depot"},
+                ]},
+                {"name": "bench", "devices": ["sensor-1", "sensor-2"]},
+                {"name": "new-modems", "conditions": [
+                    {"field": "modem", "op": "at_least", "value": "2.1.0"},
+                    {"field": "site", "op": "not_in", "values": ["lab", "store"]},
+                ]},
+                {"name": "oslo", "match": {"site": "oslo"}},
+            ],
+            "flags": [
+                {
+                    "name": "dark-mode",
+                    "description": "A darker screen",
+                    "state": "active",
+                    "limits": {"firmware": [{"min": "1.4.0"}], "hardware": ["B"]},
+                    "settings": {
+                        "all_devices": "25%",
+                        "groups": {"bench": "on", "oslo": "50%"},
+                        "devices": {"sensor-9": "off"},
+                    },
+                    "fields": {"ticket": "FW-12"},
+                },
+                {"name": "fast-join", "state": "made_default", "settings": {"all_devices": "on"}},
+                {"name": "old-radio", "state": "deprecated", "killed": true},
+            ],
+            "devices": [
+                {"id": "sensor-1", "fields": {"modem": "2.1.3", "site": "oslo"}},
+                {"id": "sensor-9", "fields": {"site": "store"}},
+            ],
+        })
+    );
+
+    // The rest of the API has what the routes of their own would have made.
+    let flags = install.ok(Method::GET, "/v1/flags", Value::Null).await;
+    assert_eq!(flags["flags"][0]["owners"][0]["name"], "root");
+    assert_eq!(flags["flags"][0]["created_at"], NOW);
+    assert_eq!(flags["flags"][2]["killed"]["by"], "root");
+}
+
+#[tokio::test]
+async fn an_export_imported_into_a_new_project_exports_the_same() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    // What a file can say and the sample does not: text to escape, an empty group, a
+    // retired flag, and the exact and open limits.
+    let more = json!({
+        "version": 1,
+        "groups": [{"name": "empty"}, {"name": "søk \"x\"/y", "devices": ["d 1", "dé"]}],
+        "flags": [
+            {"name": "gone", "state": "retired"},
+            {"name": "ü", "description": "two\nlines", "limits": {"firmware": [
+                {"exact": "1.0.0-rc1"}, {"min": "2.0.0", "max": "3.0.0"}, {"max": "0.9.0"},
+            ]}, "settings": {"groups": {"søk \"x\"/y": "0%"}}},
+        ],
+    });
+    install.import(&more.to_string()).await;
+    let exported = install.export_of("default").await;
+
+    let (status, answer) = install
+        .call(
+            &install.root,
+            "lab",
+            Method::POST,
+            "/v1/import",
+            exported.clone(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+
+    assert_eq!(install.export_of("lab").await, exported);
+    // And it changes nothing of the project it came from.
+    let again = install.import(&exported).await;
+    assert_eq!(again["changes"], json!([]));
+    assert_eq!(again["summary"]["flags"]["unchanged"], 5);
+}
+
+#[tokio::test]
+async fn an_empty_project_exports_an_empty_file_that_is_imported() {
+    let install = Install::new().await;
+    let empty = install.export_of("default").await;
+    assert_eq!(
+        serde_json::from_str::<Value>(&empty).unwrap(),
+        json!({"version": 1, "fields": [], "groups": [], "flags": [], "devices": []})
+    );
+    install.import(&empty).await;
+    assert_eq!(install.log("").await, []);
+}
+
+/// What a file changes of a project that has things already, and what it leaves.
+#[tokio::test]
+async fn an_import_changes_what_the_file_names_and_removes_nothing() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    let file = file(&[
+        r#""groups": [{"name": "bench", "devices": ["sensor-2", "sensor-3"]},"#,
+        r#"  {"name": "oslo", "devices": ["sensor-4"]}]"#,
+        r#""flags": [{"name": "dark-mode","#,
+        r#"  "settings": {"all_devices": "30%", "groups": {"bench": "on"}},"#,
+        r#"  "limits": {"hardware": ["C"]}}]"#,
+        r#""devices": [{"id": "sensor-1", "fields": {"site": "bergen"}}]"#,
+    ])
+    .replace(",,\n", ",\n");
+    let before = install.state().await;
+
+    let preview = install.preview(&file).await;
+    assert_eq!(install.state().await, before, "a dry run changed something");
+    let answer = install.import(&file).await;
+
+    assert_eq!(answer, preview);
+    assert_eq!(
+        answer["changes"],
+        json!([
+            {"line": 2, "action": "set_group_devices", "group": "bench",
+             "added": ["sensor-3"], "removed": ["sensor-1"]},
+            {"line": 3, "action": "set_group_match", "group": "oslo", "match": {},
+             "from": {"match": {"site": "oslo"}}},
+            {"line": 3, "action": "set_group_devices", "group": "oslo",
+             "added": ["sensor-4"], "removed": []},
+            {"line": 6, "action": "set_limits", "flag": "dark-mode",
+             "firmware": [], "hardware": ["C"],
+             "from": {"firmware": [{"min": "1.4.0"}], "hardware": ["B"]}},
+            {"line": 5, "action": "set_setting", "flag": "dark-mode", "scope": "all",
+             "value": "30%", "from": "25%"},
+            {"line": 7, "action": "set_device_fields", "device": "sensor-1",
+             "fields": {"site": "bergen"}, "from": {"site": "oslo"}},
+        ])
+    );
+    assert_eq!(
+        answer["summary"],
+        json!({
+            "fields": {"created": 0, "changed": 0, "unchanged": 0},
+            "groups": {"created": 0, "changed": 2, "unchanged": 0},
+            "flags": {"created": 0, "changed": 1, "unchanged": 0},
+            "devices": {"created": 0, "changed": 1, "unchanged": 0},
+        })
+    );
+    let mut expected = before;
+    expected["groups"][1]["devices"] = json!(["sensor-2", "sensor-3"]);
+    expected["groups"][3] = json!({"name": "oslo", "devices": ["sensor-4"]});
+    expected["flags"][0]["limits"] = json!({"hardware": ["C"]});
+    expected["flags"][0]["settings"]["all_devices"] = json!("30%");
+    expected["devices"][0]["fields"]["site"] = json!("bergen");
+    assert_eq!(install.state().await, expected);
+}
+
+#[tokio::test]
+async fn a_file_with_an_error_in_the_middle_changes_nothing_and_names_its_line() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    let file = file(&[
+        r#""flags": [{"name": "first", "settings": {"all_devices": "on"}},"#,
+        r#"  {"name": "second", "settings": {"groups": {"olso": "on"}}},"#,
+        r#"  {"name": "third", "settings": {"all_devices": "101%"}}]"#,
+    ])
+    .replace(",,\n", ",\n");
+    install
+        .refuses(
+            &file,
+            3,
+            "no group is named \"olso\", in the project or in the file",
+        )
+        .await;
+}
+
+/// What the guide shows of a dry run and of a refusal is what the server answers.
+#[tokio::test]
+async fn the_guide_shows_the_servers_answers() {
+    let install = Install::new().await;
+    let misspelt = sample().replace("\"oslo\": \"50%\"", "\"olso\": \"50%\"");
+    let (_, refusal) = install.post(&install.root, "/v1/import", &misspelt).await;
+    install.import(&sample().replace("25%", "10%")).await;
+    let preview = install.preview(&sample()).await;
+
+    let blocks = guide();
+    let shown: Vec<Value> = blocks
+        .split("```json\n")
+        .skip(1)
+        .map(|rest| serde_json::from_str(rest.split("```").next().unwrap()).unwrap())
+        .collect();
+    assert_eq!(shown[1..], [preview, refusal.clone()]);
+    let printed = format!("(400): {}\n", refusal["error"].as_str().unwrap());
+    assert!(blocks.contains(&printed), "{printed}");
+}
+
+/// Each error a file can have of its own or against a project, on its line.
+#[tokio::test]
+async fn each_error_is_refused_at_its_line() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    let retired = r#"{"version": 1, "flags": [{"name": "gone", "state": "retired"}]}"#;
+    install.import(retired).await;
+    let gone = "the flag \"gone\" is retired: it is off on every device and can't be changed";
+
+    let cases = [
+        (
+            r#""groups": [{"name": "a"}, {"name": "a"}]"#,
+            "the group \"a\" is in the file twice",
+        ),
+        (
+            r#""groups": [{"name": "a", "devices": ["d", "d"]}]"#,
+            "the group lists the device \"d\" twice",
+        ),
+        (
+            r#""groups": [{"name": "a", "devices": [], "match": {}}]"#,
+            "the group \"a\" has one of devices, match and conditions",
+        ),
+        (
+            r#""groups": [{"name": "a", "match": {"colour": "red"}}]"#,
+            "no device field is named \"colour\", in the project or in the file",
+        ),
+        (
+            r#""groups": [{"name": "a", "conditions": ["site>=1.0.0"]}]"#,
+            "the field \"site\" is not marked as a version",
+        ),
+        (
+            r#""flags": [{"name": " "}]"#,
+            "the \"name\" of a flag cannot be empty",
+        ),
+        (
+            r#""flags": [{"name": "a", "colour": "red"}]"#,
+            "a flag has no \"colour\": it has name, description, state, killed, limits, \
+             settings, fields",
+        ),
+        (
+            r#""flags": [{"name": "a", "killed": false}]"#,
+            "\"killed\" is only true: an import lifts no kill, so leave it out",
+        ),
+        (
+            r#""flags": [{"name": "a", "settings": {"devices": {"d": "5%"}}}]"#,
+            "a percentage is for all devices or a group, not for one device",
+        ),
+        (
+            r#""flags": [{"name": "a", "settings": {"all_devices": "unset"}}]"#,
+            "an import removes no setting: give on, off or a percentage, or leave it out",
+        ),
+        (
+            r#""flags": [{"name": "a", "fields": {"colour": "red"}}]"#,
+            "no flag field is named \"colour\", in the project or in the file",
+        ),
+        (
+            r#""flags": [{"name": "costarring"}, {"name": "liquid"}]"#,
+            "the flags \"costarring\" and \"liquid\" have one identifier: choose another name",
+        ),
+        (r#""flags": [{"name": "gone", "state": "active"}]"#, gone),
+        (
+            r#""flags": [{"name": "gone", "settings": {"all_devices": "on"}}]"#,
+            gone,
+        ),
+        (
+            r#""fields": [{"on": "device", "name": "site", "version": true}]"#,
+            "the device field \"site\" is defined already, and its version and reported marks \
+             never change",
+        ),
+        (
+            r#""devices": [{"id": "d", "fields": {"battery": "low"}}]"#,
+            "the device field \"battery\" is reported by devices, so no operator sets it",
+        ),
+        (
+            r#""devices": [{"id": "d"}, {"id": "d"}]"#,
+            "the device \"d\" is in the file twice",
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (part, reason) in cases {
+        let text =
+            file(&[r#""fields": []"#, part]).replace("\"fields\": [],\n\"fields\"", "\n\"fields\"");
+        let (status, answer) = install.post(&install.root, "/v1/import", &text).await;
+        let expected = json!({"error": format!("line 3: {reason}"), "line": 3});
+        if (status, &answer) != (StatusCode::BAD_REQUEST, &expected) {
+            wrong.push(format!("{part}\n  got {status} {answer}\n  not {expected}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[tokio::test]
+async fn a_file_that_is_not_one_is_refused_at_its_line() {
+    let install = Install::new().await;
+    for (text, line) in [
+        ("", 1),
+        ("{\"version\": 1,\n\"flags\": [\n{\"name\": \"a\",}]}", 3),
+        ("{\n\"version\": 2}", 2),
+        ("{\"flags\": []}", 1),
+        ("{\"version\": 1,\n\"flag\": []}", 2),
+        ("{\"version\": 1,\n\"flags\": {}}", 2),
+        ("{\"version\": 1,\n\"flags\": [],\n\"flags\": []}", 3),
+        ("[]", 1),
+    ] {
+        let (status, answer) = install.post(&install.root, "/v1/import", text).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{text}: {answer}");
+        assert_eq!(answer["line"], line, "{text}: {answer}");
+        let error = answer["error"].as_str().unwrap();
+        assert!(error.starts_with(&format!("line {line}: ")), "{error}");
+    }
+    assert_eq!(install.log("").await, []);
+}
+
+/// The whole file is read before one error is chosen, so an earlier line wins over a later
+/// one whichever check finds it.
+#[tokio::test]
+async fn the_first_error_by_line_is_the_one_named() {
+    let install = Install::new().await;
+    let file = file(&[
+        r#""devices": [{"id": "d", "fields": {"colour": "red"}}]"#,
+        r#""flags": [{"name": "a", "state": "asleep"}]"#,
+    ]);
+    install
+        .refuses(
+            &file,
+            2,
+            "no device field is named \"colour\", in the project or in the file",
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn closing_a_flag_devices_declare_is_warned_of_and_applied() {
+    let install = Install::new().await;
+    install
+        .import(
+            r#"{"version": 1, "flags": [{"name": "radio", "settings": {"all_devices": "on"}}]}"#,
+        )
+        .await;
+    install.check_in("d1", "1.0.0", &["radio"]).await;
+    install.check_in("d2", "1.1.0", &["radio"]).await;
+    install.check_in("d3", "1.1.0", &["radio"]).await;
+    install.check_in("d4", "1.1.0", &[]).await;
+    let file = "{\"version\": 1, \"flags\": [\n{\"name\": \"radio\",\n\"state\": \"retired\"}]}";
+
+    let preview = install.preview(file).await;
+
+    let warning = &preview["warnings"][0];
+    assert_eq!(warning["line"], 3);
+    assert_eq!(warning["flag"], "radio");
+    assert_eq!(warning["devices"], 3);
+    assert_eq!(
+        warning["versions"],
+        json!([
+            {"firmware_version": "1.0.0", "devices": 1},
+            {"firmware_version": "1.1.0", "devices": 2},
+        ])
+    );
+    assert!(
+        warning["message"]
+            .as_str()
+            .unwrap()
+            .ends_with("and retiring it turns it off on them"),
+        "{warning}"
+    );
+    assert_eq!(install.state().await["flags"][0]["state"], "active");
+
+    assert_eq!(install.import(file).await, preview);
+    assert_eq!(install.state().await["flags"][0]["state"], "retired");
+    assert_eq!(
+        install.log("").await.last().unwrap().1["changes"],
+        json!([{"action": "set_state", "flag": "radio", "from": "active", "state": "retired",
+                "forced": true, "devices": 3}])
+    );
+}
+
+#[tokio::test]
+async fn a_state_moves_back_to_active() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    let file = file(&[r#""flags": [{"name": "fast-join", "state": "active"}]"#]);
+    let answer = install.import(&file).await;
+    assert_eq!(lines_and_actions(&answer), [(2, "set_state")]);
+    assert_eq!(install.state().await["flags"][1]["state"], "active");
+}
+
+#[tokio::test]
+async fn a_killed_flag_stays_killed_with_a_warning() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    let file = file(&[r#""flags": [{"name": "old-radio", "settings": {"all_devices": "on"}}]"#]);
+    let answer = install.import(&file).await;
+    assert_eq!(
+        answer["warnings"],
+        json!([{"line": 2, "flag": "old-radio", "message":
+            "the flag \"old-radio\" is killed and stays killed: an import lifts no kill"}])
+    );
+    assert_eq!(install.state().await["flags"][2]["killed"], true);
+}
+
+/// Each kind of change needs the permission its own route needs, and a caller with every
+/// other is refused at its line (IOF-277).
+#[tokio::test]
+async fn each_change_needs_its_permission() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    let cases = [
+        ("groups.manage", r#""groups": [{"name": "new"}]"#),
+        (
+            "groups.manage",
+            r#""groups": [{"name": "bench", "devices": []}]"#,
+        ),
+        (
+            "groups.manage",
+            r#""groups": [{"name": "oslo", "match": {"site": "x"}}]"#,
+        ),
+        (
+            "groups.manage",
+            r#""devices": [{"id": "sensor-1", "fields": {"site": "x"}}]"#,
+        ),
+        ("flags.create", r#""flags": [{"name": "new"}]"#),
+        (
+            "flags.create",
+            r#""flags": [{"name": "dark-mode", "description": "x"}]"#,
+        ),
+        (
+            "flags.create",
+            r#""flags": [{"name": "dark-mode", "fields": {"ticket": "x"}}]"#,
+        ),
+        (
+            "flags.limits",
+            r#""flags": [{"name": "dark-mode", "limits": {}}]"#,
+        ),
+        (
+            "flags.set-all",
+            r#""flags": [{"name": "dark-mode", "settings": {"all_devices": "off"}}]"#,
+        ),
+        (
+            "flags.set",
+            r#""flags": [{"name": "dark-mode", "settings": {"groups": {"bench": "off"}}}]"#,
+        ),
+        (
+            "flags.set",
+            r#""flags": [{"name": "dark-mode", "settings": {"devices": {"d": "off"}}}]"#,
+        ),
+        (
+            "flags.kill",
+            r#""flags": [{"name": "dark-mode", "killed": true}]"#,
+        ),
+        (
+            "flags.delete",
+            r#""flags": [{"name": "dark-mode", "state": "deprecated"}]"#,
+        ),
+    ];
+    let all = [
+        "devices.read",
+        "flags.create",
+        "flags.delete",
+        "flags.limits",
+        "flags.set",
+        "flags.set-all",
+        "flags.kill",
+        "groups.manage",
+    ];
+    let mut wrong = Vec::new();
+    for (number, (needed, part)) in cases.iter().enumerate() {
+        let others: Vec<&str> = all.into_iter().filter(|one| one != needed).collect();
+        let mut tokens = Vec::new();
+        for (name, permissions) in [("one", vec![*needed]), ("others", others)] {
+            let role = format!("{name}-{number}");
+            let body = json!({"name": role, "permissions": permissions});
+            install.ok(Method::POST, "/v1/roles", body).await;
+            tokens.push(install.key(&role, json!({"role": role})).await);
+        }
+        let text = file(&[part]);
+        let path = "/v1/import/preview";
+        let (allowed, answer) = install.post(&tokens[0], path, &text).await;
+        let (refused, refusal) = install.post(&tokens[1], path, &text).await;
+        let said = refusal["error"].as_str().unwrap_or_default();
+        if allowed != StatusCode::OK
+            || refused != StatusCode::FORBIDDEN
+            || refusal["line"] != 2
+            || !said.starts_with("line 2: ")
+            || !said.contains(needed)
+        {
+            wrong.push(format!("{part}: {allowed} {answer}, {refused} {refusal}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+#[tokio::test]
+async fn only_an_admin_imports_a_field_definition() {
+    let install = Install::new().await;
+    let operator = install.key("operator", json!({"role": "operator"})).await;
+    let admin = install.key("admin", json!({"role": "admin"})).await;
+    let before = install.export_of("default").await;
+    let text = file(&[
+        r#""flags": [{"name": "a"}]"#,
+        r#""fields": [{"on": "flag", "name": "ticket"}]"#,
+    ]);
+    let (status, answer) = install.post(&operator, "/v1/import", &text).await;
+    assert_eq!(
+        (status, &answer["line"]),
+        (StatusCode::FORBIDDEN, &json!(3))
+    );
+    assert_eq!(install.export_of("default").await, before);
+    let (status, answer) = install.post(&admin, "/v1/import", &text).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+}
+
+/// A limited caller may import no file at all, and neither may one that changes nothing.
+#[tokio::test]
+async fn a_caller_limited_to_groups_or_its_own_flags_imports_nothing() {
+    let install = Install::new().await;
+    let lab = json!({"name": "lab"});
+    install.ok(Method::POST, "/v1/groups", lab).await;
+    let empty = file(&[r#""flags": []"#]);
+    for (name, access) in [
+        ("group", json!({"role": "admin", "groups": ["lab"]})),
+        ("own", json!({"role": "admin", "own_flags": true})),
+        ("viewer", json!({"role": "viewer"})),
+    ] {
+        let key = install.key(name, access).await;
+        for path in ["/v1/import", "/v1/import/preview"] {
+            let (status, answer) = install.post(&key, path, &empty).await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{name}: {answer}");
+        }
+    }
+}
+
+/// What a file replaces of a group or a device is for a caller that reads devices.
+#[tokio::test]
+async fn without_devices_read_an_answer_holds_no_device_the_file_does_not_name() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    let role = json!({"name": "blind", "permissions": ["groups.manage", "flags.set"]});
+    install.ok(Method::POST, "/v1/roles", role).await;
+    let key = install.key("blind", json!({"role": "blind"})).await;
+    let text = file(&[
+        r#""groups": [{"name": "bench", "devices": []}, {"name": "oslo", "match": {"site": "x"}}]"#,
+        r#""flags": [{"name": "dark-mode", "settings": {"devices": {"sensor-9": "on"}}}]"#,
+        r#""devices": [{"id": "sensor-1", "fields": {"site": "x"}}]"#,
+    ]);
+    let (status, answer) = install.post(&key, "/v1/import/preview", &text).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(answer["changes"].as_array().unwrap().len(), 4);
+    let text = answer.to_string();
+    for held in ["from", "removed", "sensor-2"] {
+        assert!(!text.contains(held), "{held} is in {text}");
+    }
+}
+
+#[tokio::test]
+async fn a_hook_that_denies_one_change_refuses_the_whole_file() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    let service = install.hook(false).await;
+    let before = install.export_of("default").await;
+    let text = file(&[
+        r#""groups": [{"name": "new", "devices": ["d"]}]"#,
+        r#""flags": [{"name": "fast-join", "settings": {"all_devices": "off"}},"#,
+        r#"{"name": "dark-mode", "settings": {"all_devices": "26%"}}]"#,
+    ])
+    .replace(",,\n", ",\n");
+
+    let preview = install.preview(&text).await;
+    assert_eq!(service.received_requests().await.unwrap().len(), 0);
+    assert_eq!(preview["changes"].as_array().unwrap().len(), 4);
+    let (status, answer) = install.post(&install.root, "/v1/import", &text).await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(answer["line"], 4);
+    let said = answer["error"].as_str().unwrap();
+    assert!(
+        said.starts_with("line 4: ") && said.contains("release freeze"),
+        "{said}"
+    );
+    assert_eq!(install.export_of("default").await, before);
+    let log = install.log("").await;
+    assert_eq!(log.last().unwrap().0, "deny_change");
+    // Only what can turn a flag on was asked about (IOF-224).
+    let asked = service.received_requests().await.unwrap();
+    assert_eq!(asked.len(), 1);
+    let question: Value = serde_json::from_slice(&asked[0].body).unwrap();
+    assert_eq!(question["type"], "flag.setting_set");
+    assert_eq!(question["data"]["flag"], "dark-mode");
+    assert_eq!(question["data"]["value"], "26%");
+}
+
+#[tokio::test]
+async fn hooks_that_allow_let_the_file_through() {
+    let install = Install::new().await;
+    let service = install.hook(true).await;
+    install.import(&sample()).await;
+    assert_eq!(install.state().await["flags"].as_array().unwrap().len(), 3);
+    let asked: Vec<Value> = service
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| serde_json::from_slice(&request.body).unwrap())
+        .collect();
+    // The settings of both flags, but the one that is off for a device. The limits of a new
+    // flag admit less than none do.
+    assert_eq!(asked.len(), 4, "{asked:?}");
+}
+
+/// A flag the file retires is off when the import is done, whatever it was set to.
+#[tokio::test]
+async fn hooks_are_not_asked_about_a_flag_the_file_retires() {
+    let install = Install::new().await;
+    let service = install.hook(false).await;
+    let text = file(&[
+        r#""flags": [{"name": "a", "state": "retired", "settings": {"all_devices": "on"}}]"#,
+    ]);
+    install.import(&text).await;
+    assert_eq!(service.received_requests().await.unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn an_import_is_one_log_entry_with_every_change() {
+    let install = Install::new().await;
+
+    let answer = install.import(&sample()).await;
+
+    let log = install.log("").await;
+    assert_eq!(log.len(), 1);
+    let (action, detail) = &log[0];
+    assert_eq!(action, "import");
+    assert_eq!(
+        detail["flags"],
+        json!(["dark-mode", "fast-join", "old-radio"])
+    );
+    // As answered, but for the lines, which are the file's.
+    let mut changes = answer["changes"].clone();
+    for change in changes.as_array_mut().unwrap() {
+        change.as_object_mut().unwrap().remove("line");
+    }
+    assert_eq!(detail["changes"], changes);
+
+    // Asked about one flag, it shows that flag's changes.
+    let log = install.log("?flag=fast-join").await;
+    assert_eq!(log.len(), 1);
+    assert_eq!(log[0].1["flags"], json!(["fast-join"]));
+    let changes = log[0].1["changes"].as_array().unwrap();
+    assert!(changes.len() > 1);
+    assert!(changes.iter().all(|change| change["flag"] == "fast-join"));
+    assert_eq!(install.log("?flag=other").await, []);
+
+    install.import(&sample()).await;
+    assert_eq!(install.log("").await.len(), 1, "nothing changed");
+}
+
+#[tokio::test]
+async fn webhooks_are_told_of_each_change_to_a_flag() {
+    let install = Install::new().await;
+    let events = [
+        "flag.created",
+        "flag.limits_set",
+        "flag.setting_set",
+        "flag.killed",
+        "flag.state_set",
+    ];
+    let hook = json!({"url": "https://hooks.example.net", "events": events});
+    install.ok(Method::POST, "/v1/webhooks", hook).await;
+    install.import(&sample()).await;
+
+    let path = "/v1/webhooks/1/deliveries";
+    let queued = install.ok(Method::GET, path, Value::Null).await;
+    let mut told: Vec<&str> = queued["deliveries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|delivery| delivery["type"].as_str().unwrap())
+        .collect();
+    told.sort_unstable();
+    let mut expected = vec!["flag.created"; 3];
+    expected.extend(["flag.killed", "flag.limits_set"]);
+    expected.extend(["flag.setting_set"; 5]);
+    expected.extend(["flag.state_set"; 2]);
+    assert_eq!(told, expected);
+}
+
+/// A file may come before the fleet: what it says of a device waits for it, and goes when
+/// the device is removed.
+#[tokio::test]
+async fn what_a_file_says_of_a_device_waits_for_its_first_check_in() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    install.check_in("sensor-1", "1.4.0", &["dark-mode"]).await;
+
+    let shown = install
+        .ok(Method::GET, "/v1/devices/sensor-1", Value::Null)
+        .await;
+    assert_eq!(shown["fields"], json!({"modem": "2.1.3", "site": "oslo"}));
+    let groups = install.ok(Method::GET, "/v1/groups", Value::Null).await;
+    assert_eq!(groups["groups"][3]["name"], "oslo");
+    assert_eq!(groups["groups"][3]["devices"], json!(["sensor-1"]));
+
+    install
+        .ok(Method::DELETE, "/v1/devices/sensor-1", Value::Null)
+        .await;
+    assert_eq!(
+        install.state().await["devices"],
+        json!([{"id": "sensor-9", "fields": {"site": "store"}}])
+    );
+}
+
+#[tokio::test]
+async fn a_caller_limited_to_groups_or_without_devices_read_exports_nothing() {
+    let install = Install::new().await;
+    install
+        .ok(Method::POST, "/v1/groups", json!({"name": "lab"}))
+        .await;
+    let role = json!({"name": "blind", "permissions": ["groups.manage"]});
+    install.ok(Method::POST, "/v1/roles", role).await;
+    for (name, access, status) in [
+        (
+            "limited",
+            json!({"role": "admin", "groups": ["lab"]}),
+            StatusCode::FORBIDDEN,
+        ),
+        ("blind", json!({"role": "blind"}), StatusCode::FORBIDDEN),
+        ("viewer", json!({"role": "viewer"}), StatusCode::OK),
+    ] {
+        let key = install.key(name, access).await;
+        let (got, _) = install
+            .call(&key, "default", Method::GET, "/v1/export", String::new())
+            .await;
+        assert_eq!(got, status, "{name}");
+    }
+}
+
+/// A file larger than what the framework takes by itself: the server's `max_body_bytes` is
+/// the only bound.
+#[tokio::test]
+async fn a_file_of_a_large_group_is_imported() {
+    let install = Install::new().await;
+    let devices: Vec<String> = (0..40_000)
+        .map(|number| format!("a-device-with-a-rather-long-identifier-{number:012}"))
+        .collect();
+    let text = json!({"version": 1, "groups": [{"name": "all", "devices": devices}]}).to_string();
+    assert!(text.len() > 2 * 1024 * 1024);
+    let answer = install.preview(&text).await;
+    let added = answer["changes"][1]["added"].as_array().unwrap();
+    assert_eq!(added.len(), 40_000);
+}
+
+// The schema: IOF-275.
+
+#[tokio::test]
+async fn the_sample_an_export_and_each_answer_fit_the_schema() {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+    let sample: Value = serde_json::from_str(&sample()).unwrap();
+    let exported = install.state().await;
+    let change = file(&[
+        r#""groups": [{"name": "oslo", "devices": ["d"]}]"#,
+        r#""flags": [{"name": "old-radio", "state": "retired", "fields": {"ticket": "x"}}]"#,
+    ]);
+    install.check_in("d1", "1.0.0", &["old-radio"]).await;
+    let answers = [
+        ("Imported", install.preview(&change).await),
+        (
+            "Imported",
+            Install::new().await.import(&sample.to_string()).await,
+        ),
+        ("ImportFile", sample),
+        ("ImportFile", exported),
+    ];
+    for (name, value) in &answers {
+        let mut errors = Vec::new();
+        let schema = &document["components"]["schemas"][*name];
+        misfits(&document, schema, value, name, &mut errors);
+        assert!(errors.is_empty(), "{errors:?}");
+    }
+}
+
+/// The sample shows every member of the format, and the guide names each.
+#[test]
+fn the_sample_shows_each_part_of_the_format() {
+    let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
+    let sample = sample();
+    for part in [
+        "ImportFile",
+        "ImportField",
+        "ImportGroup",
+        "ImportFlag",
+        "ImportDevice",
+    ] {
+        let schema = &document["components"]["schemas"][part];
+        for name in schema["properties"].as_object().unwrap().keys() {
+            let shown = sample.contains(&format!("\"{name}\":"));
+            assert!(shown, "{part}'s \"{name}\" is not in the sample");
+        }
+    }
+}

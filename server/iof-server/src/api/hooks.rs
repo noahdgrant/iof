@@ -15,6 +15,7 @@ use tokio::task::JoinSet;
 use super::{Answer, Api, Body, Clock, Error, allowed, may_change, no_content};
 use crate::decision_hooks::{self, Change, Registration, Rule, Verdict};
 use crate::keys::{self, Caller, Holder};
+use crate::lined::Refusal;
 use crate::plugins::{self, Plugins};
 use crate::resolve::{self, Limit, Version};
 use crate::roles::{self, Permission};
@@ -78,6 +79,8 @@ pub(super) struct Proposed {
     action: &'static str,
     detail: Value,
     change: Change,
+    /// The line of the file that asks for the change, for one of an import.
+    line: Option<usize>,
 }
 
 impl Proposed {
@@ -87,7 +90,19 @@ impl Proposed {
             action,
             detail,
             change,
+            line: None,
         }
+    }
+
+    pub(super) fn on_line(self, line: usize) -> Self {
+        Self {
+            line: Some(line),
+            ..self
+        }
+    }
+
+    pub(super) fn can_turn_on(&self) -> bool {
+        self.change.can_turn_on()
     }
 }
 
@@ -395,7 +410,7 @@ impl Api {
         decided.sort_by(|(a, ..), (b, ..)| a.flag.cmp(&b.flag));
 
         let mut flags = Vec::new();
-        let mut sentences: Vec<String> = Vec::new();
+        let mut sentences: Vec<(Option<usize>, String)> = Vec::new();
         let mut denied = Vec::new();
         let mut unanswered = Vec::new();
         for (proposed, event_type, answers) in decided {
@@ -423,6 +438,7 @@ impl Api {
                         continue;
                     }
                 };
+                let sentence = (proposed.line, sentence);
                 if !sentences.contains(&sentence) {
                     sentences.push(sentence);
                 }
@@ -449,7 +465,18 @@ impl Api {
                     .await?;
             }
             transaction.commit().await?;
-            return Err(Error::Forbidden(sentences.join("; ")));
+            // A file is refused for the first line that is denied.
+            let first = sentences.iter().filter_map(|(line, _)| *line).min();
+            sentences.retain(|(line, _)| *line == first);
+            let sentences: Vec<String> = sentences
+                .into_iter()
+                .map(|(_, sentence)| sentence)
+                .collect();
+            let message = sentences.join("; ");
+            return Err(match first {
+                Some(line) => Error::Line(StatusCode::FORBIDDEN, Refusal::new(line, message)),
+                None => Error::Forbidden(message),
+            });
         }
         let caller = self.current(&mut transaction, caller).await?;
         needs.access(&mut transaction, &caller).await?;
@@ -473,10 +500,13 @@ impl Api {
         for flag in &flags {
             let changed: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM change_log
-                 WHERE id > $1 AND project = $2 AND action IN ('create_flag', 'delete_flag',
-                     'set_limits', 'set_setting', 'retry', 'kill', 'lift_kill')
-                 AND json_extract(detail,
-                     CASE action WHEN 'create_flag' THEN '$.name' ELSE '$.flag' END) = $3",
+                 WHERE id > $1 AND project = $2 AND (
+                     action IN ('create_flag', 'delete_flag',
+                         'set_limits', 'set_setting', 'retry', 'kill', 'lift_kill')
+                     AND json_extract(detail,
+                         CASE action WHEN 'create_flag' THEN '$.name' ELSE '$.flag' END) = $3
+                     OR action = 'import' AND EXISTS
+                         (SELECT 1 FROM json_each(detail, '$.flags') WHERE value = $3))",
             )
             .bind(last)
             .bind(&caller.project)

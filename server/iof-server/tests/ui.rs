@@ -1872,6 +1872,11 @@ fn ui_actions() -> Vec<(&'static str, Result<UiAction, &'static str>)> {
                  a_plugin_is_installed_from_its_file_after_a_review"),
         ),
         (
+            "POST /v1/import",
+            Err("the React application imports, and the server-rendered pages are going"),
+        ),
+        ("POST /v1/import/preview", Err("it changes nothing")),
+        (
             "POST /v1/publishers",
             to(
                 "/ui/plugins",
