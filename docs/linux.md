@@ -48,7 +48,14 @@ There is nothing to call when the program crashes: the next start sees that the 
 
 The POSIX platform layer ticks nothing, so your program calls `iof_core_tick` at intervals, shorter than `IOF_CONTACT_SAVE_S` and `IOF_CONFIRM_SAVE_S`, with the link up or down.
 
-**MQTT** is ready: [`iof/mqtt.h`](../agent/ports/posix/include/iof/mqtt.h), for the [MQTT connector](../connectors/mqtt/README.md). Add `ports/posix/src/mqtt.c` to the build. It uses your program's own MQTT client: you give `iof_mqtt_init` a function that publishes, subscribe your client to `iof_mqtt_flag_set_topic` and `iof_mqtt_refusal_topic`, pass each message to `iof_mqtt_receive` and each acknowledgement to `iof_mqtt_published`, and call `iof_mqtt_report_send` when your policy says to send a report. It is tested with a fake client, and not yet against a broker.
+**MQTT** is ready: [`iof/mqtt.h`](../agent/ports/posix/include/iof/mqtt.h), for the [MQTT connector](../connectors/mqtt/README.md). Add its files to the build:
+
+```cmake
+include(${iof_agent}/ports/posix/sources.cmake)
+target_sources(program PRIVATE ${IOF_POSIX_MQTT_SOURCES})
+```
+
+It uses your program's own MQTT client: you give `iof_mqtt_init` a function that publishes, subscribe your client to `iof_mqtt_flag_set_topic` and `iof_mqtt_refusal_topic`, pass each message to `iof_mqtt_receive` and each acknowledgement to `iof_mqtt_published`, and call `iof_mqtt_report_send` when your policy says to send a report. It is tested with a fake client, and not yet against a broker.
 
 **Serial** is in the sample: its [serial link](../samples/linux/serial/src/serial_link.h), for the [serial connector](../connectors/serial/README.md), is one to copy.
 

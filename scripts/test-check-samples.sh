@@ -31,7 +31,7 @@ git ls-files -z --cached --others --exclude-standard -- scripts |
 cd "$copy"
 for script in check-core-calls check-core-no-zephyr test-check-core-calls \
   test-check-core-no-zephyr test-check-samples test-download-cmake test-footprint \
-  test-footprint-table test-nuttx; do
+  test-footprint-table test-linux-guide test-nuttx; do
   echo '#!/usr/bin/env bash' >"scripts/$script.sh"
 done
 mkdir agent

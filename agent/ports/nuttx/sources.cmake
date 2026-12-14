@@ -11,12 +11,13 @@ get_filename_component(here ${CMAKE_CURRENT_LIST_DIR} REALPATH)
 get_filename_component(IOF_AGENT_DIR ${here}/../.. REALPATH)
 include(${IOF_AGENT_DIR}/core/sources.cmake)
 include(${IOF_AGENT_DIR}/zcbor.cmake)
+include(${IOF_AGENT_DIR}/ports/posix/sources.cmake)
 set_target_properties(zcbor PROPERTIES EXCLUDE_FROM_ALL TRUE)
 set(IOF_NUTTX_ZCBOR_SOURCES ${zcbor_SOURCE_DIR}/src/zcbor_common.c
                             ${zcbor_SOURCE_DIR}/src/zcbor_decode.c)
 set(IOF_NUTTX_SOURCES ${IOF_CORE_SOURCES} ${IOF_NUTTX_ZCBOR_SOURCES}
   ${IOF_AGENT_DIR}/ports/posix/src/posix_port.c
-  ${IOF_AGENT_DIR}/ports/posix/src/mqtt.c)
+  ${IOF_POSIX_MQTT_SOURCES})
 # The reset cause needs a board that answers boardctl's BOARDIOC_RESET_CAUSE, which the
 # simulator does not.
 if(CONFIG_BOARDCTL_RESET_CAUSE)

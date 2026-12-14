@@ -5,6 +5,7 @@
 ^agent/CMakeLists\.txt$
 ^agent/core/
 ^agent/ports/([^/]+|esp-idf/test)/CMakeLists\.txt$
+^agent/ports/posix/sources\.cmake$
 ^agent/test-support/
 ^protocol/vectors/
 ^scripts/fuzz\.sh$
