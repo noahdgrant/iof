@@ -1,10 +1,11 @@
 /** One device: what it last reported, its fields, and how each flag resolves for it. */
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "@tanstack/react-router";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 
 import { answered, operator } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
+import { Fact, Facts } from "../components/facts.tsx";
 import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -15,31 +16,22 @@ import { useProject } from "../lib/project.ts";
 import { decided, health, pending, refusalWords, reported, type Device, type DeviceFlag } from "./describe.ts";
 import { RemoveDevice, RequestReport, SetDeviceFields } from "./dialogs.tsx";
 
-const Fact = ({ name, children }: { name: string; children: ReactNode }) => (
-  <div className="min-w-0">
-    <dt className="text-xs text-ink-muted">{name}</dt>
-    <dd className="break-words">{children}</dd>
-  </div>
-);
-
-function Facts({ device }: { device: Device }) {
+function DeviceFacts({ device }: { device: Device }) {
   return (
-    <section aria-label="Device" className="rounded-lg border border-line bg-surface px-4 py-3.5">
-      <dl className="grid grid-cols-2 gap-x-6 gap-y-3 sm:grid-cols-3 lg:grid-cols-4">
-        <Fact name="Firmware">{device.firmware_version ?? "—"}</Fact>
-        <Fact name="Hardware">{device.hardware_revision ?? "—"}</Fact>
-        <Fact name="Last check-in">
-          <Ago at={device.last_check_in} className="text-[length:inherit] text-ink" />
-        </Fact>
-        <Fact name="First check-in">
-          <Ago at={device.first_check_in} className="text-[length:inherit] text-ink" />
-        </Fact>
-        <Fact name="Flag set held">{device.held_set ?? "None"}</Fact>
-        <Fact name="Signing keys held">{device.key_ids?.join(", ") || "—"}</Fact>
-        <Fact name="Protocol version">{device.protocol_version?.join(".") ?? "—"}</Fact>
-        <Fact name="Full report">{device.full_report_requested ? "Requested, sent at its next check-in" : "Not requested"}</Fact>
-      </dl>
-    </section>
+    <Facts label="Device">
+      <Fact name="Firmware">{device.firmware_version ?? "—"}</Fact>
+      <Fact name="Hardware">{device.hardware_revision ?? "—"}</Fact>
+      <Fact name="Last check-in">
+        <Ago at={device.last_check_in} className="text-[length:inherit] text-ink" />
+      </Fact>
+      <Fact name="First check-in">
+        <Ago at={device.first_check_in} className="text-[length:inherit] text-ink" />
+      </Fact>
+      <Fact name="Flag set held">{device.held_set ?? "None"}</Fact>
+      <Fact name="Signing keys held">{device.key_ids?.join(", ") || "—"}</Fact>
+      <Fact name="Protocol version">{device.protocol_version?.join(".") ?? "—"}</Fact>
+      <Fact name="Full report">{device.full_report_requested ? "Requested, sent at its next check-in" : "Not requested"}</Fact>
+    </Facts>
   );
 }
 
@@ -226,7 +218,7 @@ export function DevicePage() {
           {refusalWords(device.refusal)}. It keeps running the flags it has.
         </p>
       )}
-      <Facts device={device} />
+      <DeviceFacts device={device} />
 
       <SectionHeading>Flags</SectionHeading>
       <Flags device={device} project={project} />

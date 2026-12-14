@@ -5157,6 +5157,7 @@ async fn the_session_route_says_who_is_signed_in_and_what_they_may_do() {
             "install_admin": false,
             "schedules": false,
             "refresh_seconds": 10,
+            "webhooks": true,
         })
     );
 }
@@ -5170,6 +5171,17 @@ async fn the_session_route_says_when_rollout_schedules_are_on() {
     let session = ui.app_read("/api/session", &cookie).await;
 
     assert_eq!(session.body["schedules"], json!(true), "{}", session.body);
+}
+
+#[tokio::test]
+async fn the_session_route_says_when_webhooks_are_off() {
+    let mut ui = Ui::new().await;
+    ui.webhooks_off = true;
+    let (_, cookie) = ui.signed_in("Ada", "iof-admins").await;
+
+    let session = ui.app_read("/api/session", &cookie).await;
+
+    assert_eq!(session.body["webhooks"], json!(false), "{}", session.body);
 }
 
 #[tokio::test]

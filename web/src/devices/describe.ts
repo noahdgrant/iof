@@ -1,10 +1,9 @@
 /** A device's state in words. */
 import type { components } from "../api/schema";
+import type { Kind } from "../components/ui/badge.tsx";
 
 export type Device = components["schemas"]["Device"];
 export type DeviceFlag = Device["flags"][number];
-
-type Kind = "good" | "warn" | "crit" | "neutral";
 
 const REFUSALS = {
   signature: "no key it holds matches the signature",

@@ -2,25 +2,9 @@
 it, sets it, turns it on, sees what it says of itself and what its calls used, is refused an
 install over the install's maximum, and removes it. They also install it from an https URL and
 from a file with its signature, are refused a bad signature, and stop trusting its publisher."""
-import subprocess
-
-import pytest
 from playwright.sync_api import expect
 
-from server import REPOSITORY
-from source import Publisher, Source
-
-
-@pytest.fixture(scope="session")
-def component():
-    """The example plugin, built as the plugin guide says."""
-    workspace = REPOSITORY / "server/plugins"
-    subprocess.run(
-        ["cargo", "build", "--release", "--target", "wasm32-wasip2", "--locked"],
-        cwd=workspace,
-        check=True,
-    )
-    return workspace / "target/wasm32-wasip2/release/iof_plugin_example.wasm"
+from source import Publisher
 
 
 def open_plugins(ui, server):
@@ -30,14 +14,6 @@ def open_plugins(ui, server):
     server.api("PUT", f"/v1/people/{ada['id']}/install-admin", {"install_admin": True})
     ui.page.reload()
     ui.visit("Plugins")
-
-
-@pytest.fixture
-def source(tmp_path, server):
-    """Publishes files with the certificate the server was told to trust."""
-    running = Source(tmp_path)
-    yield running
-    running.close()
 
 
 def test_plugins_from_a_url(ui, seeded, component, source, watch, tmp_path):

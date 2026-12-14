@@ -120,6 +120,12 @@ class App:
         self.dialog().get_by_role("button", name=button, exact=True).click()
         expect(self.dialog()).to_have_count(0)
 
+    def installed_log(self, action):
+        """The latest entry of `action` in the install's change log: who made it, and its detail."""
+        entries = self.server.api("GET", "/v1/install/change-log")["entries"]
+        found = next(entry for entry in reversed(entries) if entry["action"] == action)
+        return found["by"], found["detail"]
+
     def logged(self, action):
         """The latest change log entry of `action`: who made it, and its detail."""
         entries = self.server.api("GET", f"/v1/change-log?action={action}&sort=-id&limit=1")["entries"]

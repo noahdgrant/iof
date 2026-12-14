@@ -14,3 +14,7 @@ it("knows a server with sign-in off", () => {
 it("has a message for an answer that says none", () => {
   expect(refusal(502, null).message).toBe("the server refused the request");
 });
+
+it("says that a body was too large, which the server's edge says in no JSON", () => {
+  expect(refusal(413, "length limit exceeded").message).toBe("this is larger than the server takes in one request");
+});

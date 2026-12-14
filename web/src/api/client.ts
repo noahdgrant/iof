@@ -18,7 +18,9 @@ export class ApiError extends Error {
 /** The error an answer that is not a success stands for, from the API's `{"error": ...}`. */
 export function refusal(status: number, body: unknown): ApiError {
   const said = (typeof body === "object" && body !== null ? body : {}) as { error?: unknown; sign_in?: unknown };
-  const message = typeof said.error === "string" ? said.error : "the server refused the request";
+  // The server's edge refuses a body over max_body_bytes before the API reads it, in no JSON.
+  const unsaid = status === 413 ? "this is larger than the server takes in one request" : "the server refused the request";
+  const message = typeof said.error === "string" ? said.error : unsaid;
   return new ApiError(status, message, said.sign_in !== false);
 }
 
@@ -58,6 +60,7 @@ export interface Session {
   schedules: boolean;
   /** How often a visible page reads what it shows again. */
   refresh_seconds: number;
+  webhooks: boolean;
   csrf: string;
 }
 

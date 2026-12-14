@@ -84,7 +84,7 @@ The image builds the application in a stage of its own, from a Node.js image pin
 
 The operator API's routes are served again under `/api`, so `/api/v1/flags` is `GET /v1/flags`, called in the server's process as the person signed in (`api::router_as`). Each route checks the person's role and groups exactly as it checks a key's, so a refusal in the UI is the API's refusal. `?project=` names the project, `default` when left out. `/v1` itself takes only keys.
 
-`GET /api/session` answers with the person's name, their projects, their role, permissions and limits in the project, whether they are an install admin, whether rollout schedules are on, how often its pages [read again](#keeping-pages-current), and the token the next paragraph describes. It is a route of the UI and not of the operator API.
+`GET /api/session` answers with the person's name, their projects, their role, permissions and limits in the project, whether they are an install admin, whether rollout schedules and webhooks are on, how often its pages [read again](#keeping-pages-current), and the token the next paragraph describes. It is a route of the UI and not of the operator API.
 
 The session cookie is sent by the browser. Every request made with it that changes something also carries a token derived from the session token (SHA-256) in the header `X-IoF-CSRF`, and is refused without it. Another site can read no answer of `/api` and set no such header, since the server allows no cross-origin request.
 
@@ -131,10 +131,10 @@ The sign-in page is the application's; `/sign-in/start`, `/callback` and `/sign-
 | `/teams` | Each team, its provider group and members | Make, rename, link, fill and delete teams |
 | `/access` | People, and live keys, connector keys among them | Set a person's or key's role and limits; make and revoke keys; for an install admin, make people install admins and make install admin keys |
 | `/decision-hooks` | For a project's admins not limited to groups: each decision hook, its timeout and its rule | Register, change and remove a hook; a new one's secret is shown once |
-| `/webhooks`, `/webhooks/{id}` | For the same people: each endpoint, the events it gets and its latest deliveries | Register, change and remove an endpoint; a new one's secret is shown once |
+| `/webhooks`, `/webhooks/{id}` | For the same people: each endpoint and the events it gets; one endpoint and its latest deliveries, under its URL's [host](ui/decisions/2026-12-13-webhook-pages.md) | Register, change and remove an endpoint; a new one's secret is shown once |
 | `/fields` | The [custom fields](fields.md) of devices and flags | For a project's admins: define and remove fields |
 | `/schedules` | Only where the [rollout schedules](rollout-schedules.md) plugin is on and granted the project: each schedule, its state, step, why it waits and its steps | Start, pause, resume and stop a schedule |
-| `/plugins`, `/plugins/{name}` | For install admins: each plugin and whether it runs; one plugin's state, why it failed, its status, grant, limits and settings | Install one from its file; turn it on or off; set its settings, grant and limits; remove it |
+| `/plugins`, `/plugins/{name}` | For install admins: each plugin, whether it runs and who signed it, and the [publishers](plugin-sources.md) trusted; one plugin's state, why it failed, its status, grant, limits and settings, and where it came from | Install one from its file, a URL or a release; update one from a release; turn it on or off; set its settings, grant and limits; remove it; trust a publisher, once its key's fingerprint is shown, and stop trusting one |
 | `/projects` | For install admins: the projects, and the install's change log | Create a project |
 
 Every page but `/projects` and the plugin pages shows one project, which its URL names as `?project=`, left out for the default one. The choice is in the URL, so choosing a project in one tab can't move a change made in another. A page asked for with no project, by a person with no role in the default one, goes to their first. Times are shown in UTC.
