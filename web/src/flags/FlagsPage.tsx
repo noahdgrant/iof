@@ -14,11 +14,13 @@ import { ListFilters, ListTable, useList, type Features } from "../components/li
 import { PageHeader } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ImportExport } from "../imports/ImportExport.tsx";
-import { may, useSession } from "../lib/person.ts";
+import { cn } from "../lib/cn.ts";
+import { may, mayEverywhere, useSession } from "../lib/person.ts";
 import { useTeams } from "../lib/reads.ts";
 import { Health, Toggle } from "./cells.tsx";
 import { isOn, rolledOut, sameRules, status, targeting, type Flag } from "./describe.ts";
-import { Confirm, CreateFlag, Freeze, Rollout, switchOf, type Switch } from "./dialogs.tsx";
+import { Confirm, CreateFlag, Rollout, switchOf, type Switch } from "./dialogs.tsx";
+import { Freeze, Unfreeze } from "./freeze.tsx";
 import { CLOSED } from "./lifecycle.ts";
 import { flagsQuery, flagsSearch, type FlagsSearch } from "./search.ts";
 
@@ -28,18 +30,20 @@ const WIDTHS: Record<string, string> = { on: "92px", targeting: "25%", health: "
 /** The statuses the switch does not already say, and their tags. */
 const TAGS = { Disabled: "crit", "Rolling out": "warn" } as const;
 
-/** What sets a flag apart in the list: closed, disabled, part way out or all the way. */
+/** What sets a flag apart in the list: closed, disabled, frozen, part way out or all the way. */
 function Tags({ flag, counted }: { flag: Flag; counted: Flag | undefined }) {
   const lifecycle = flag.state;
   const word = status(flag);
   const tag = word === "Disabled" || word === "Rolling out" ? word : undefined;
   // Counts of other rules say nothing of these: a rollout just raised has yet to reach devices.
   const done = counted !== undefined && sameRules(flag, counted) && rolledOut(flag, counted.counts);
-  if (!tag && !done && lifecycle === "active") return null;
+  if (!tag && !done && !flag.frozen && lifecycle === "active") return null;
   return (
     <span className="flex gap-1.5">
       {lifecycle !== "active" && <Badge kind={lifecycle === "kept" ? "good" : "neutral"}>{CLOSED[lifecycle]}</Badge>}
       {done ? <Badge kind="good">Rolled out</Badge> : tag && <Badge kind={TAGS[tag]}>{tag}</Badge>}
+      {/* The snowflake is on the button beside it. */}
+      {flag.frozen && <Badge className="text-primary">Frozen</Badge>}
     </span>
   );
 }
@@ -56,7 +60,7 @@ interface Cells {
   counted: Map<string, Flag> | undefined;
   /** The counts could not be read. */
   uncounted: boolean;
-  may: (change: Switch) => boolean;
+  may: (change: Switch, flag: Flag) => boolean;
   flip: (flag: Flag, change: Switch) => void;
   rollOut: (flag: Flag) => void;
   freeze: (flag: Flag) => void;
@@ -92,7 +96,7 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
         const lifecycle = original.state;
         const change = switchOf(original, on);
         // Enabling one closed as kept turns it on for every device that declares it.
-        const turns = may(change) && (change !== "enable" || lifecycle !== "kept" || may("on"));
+        const turns = may(change, original) && (change !== "enable" || lifecycle !== "kept" || may("on", original));
         return (
           <div className="flex items-center gap-1.5">
             <Toggle
@@ -104,16 +108,21 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
               onClick={() => flip(original, change)}
             />
             {/* Only a flag that is on has devices to keep. */}
-            {on && lifecycle === "active" && may("disable") && (
-              <button
-                type="button"
-                aria-label={`Freeze ${original.name}`}
-                title="Freeze: keep it on the devices that have it, give it to no new one"
+            {(original.frozen ? may("on", original) : on && lifecycle === "active" && may("disable", original)) && (
+              <ChangeButton
+                plain
+                offer={original.frozen ? "Unfreeze" : "Freeze"}
+                of={original.name}
+                aria-label={`${original.frozen ? "Unfreeze" : "Freeze"} ${original.name}`}
+                title={original.frozen ? "Unfreeze: its settings decide who gets it again" : "Freeze: keep it on the devices that have it, give it to no new one"}
                 onClick={() => freeze(original)}
-                className="grid size-6 cursor-pointer place-items-center rounded-md text-ink-muted hover:bg-surface-muted hover:text-primary"
+                className={cn(
+                  "grid size-6 cursor-pointer place-items-center rounded-md hover:bg-surface-muted hover:text-primary",
+                  original.frozen ? "bg-surface-muted text-primary" : "text-ink-muted",
+                )}
               >
                 <Snowflake aria-hidden="true" className="size-4" />
-              </button>
+              </ChangeButton>
             )}
           </div>
         );
@@ -133,7 +142,7 @@ function columns({ project, readsDevices, counted, uncounted, may, flip, rollOut
             </span>
           </>
         );
-        if (original.disabled || lifecycle !== "active" || !may("on")) return said;
+        if (original.disabled || lifecycle !== "active" || !may("on", original)) return said;
         return (
           <ChangeButton
             plain
@@ -209,11 +218,15 @@ async function readCounts(search: FlagsSearch, signal: AbortSignal) {
 
 /** The one filter of the mockup's "status". Its first choice, the active flags, leaves the
  * URL bare. */
-const STATUSES = { active: "Active", kept: CLOSED.kept, dropped: CLOSED.dropped, all: "All flags", disabled: "Disabled" } as const;
-const statusValue = (search: FlagsSearch) => (search.disabled ? "disabled" : (search.show ?? "active"));
-const statusSearch = (value: string) => flagsSearch(value === "disabled" ? { disabled: "true" } : { show: value });
+const STATUSES = { active: "Active", kept: CLOSED.kept, dropped: CLOSED.dropped, all: "All flags", frozen: "Frozen", disabled: "Disabled" } as const;
+const statusValue = (search: FlagsSearch) => (search.disabled ? "disabled" : search.frozen ? "frozen" : (search.show ?? "active"));
+const statusSearch = (value: string) => flagsSearch(value === "disabled" || value === "frozen" ? { [value]: "true" } : { show: value });
 
 const NEEDS = { disable: "flags.disable", enable: "flags.disable", on: "flags.set-all" } as const;
+
+function FreezeOrEnd(props: Parameters<typeof Freeze>[0]) {
+  return props.flag.frozen ? <Unfreeze {...props} /> : <Freeze {...props} />;
+}
 
 export function FlagsPage() {
   const list = useList(flagsSearch);
@@ -239,9 +252,10 @@ export function FlagsPage() {
   const [confirming, setConfirming] = useState<{ flag: Flag; change: Switch }>();
   const [creating, setCreating] = useState(false);
   const [rolling, setRolling] = useState<Flag>();
+  // As it was when asked: read again frozen, the dialog that froze it would turn into the other.
   const [freezing, setFreezing] = useState<Flag>();
 
-  const filtered = Boolean(search.q || search.show || search.disabled || search.owner);
+  const filtered = Boolean(search.q || search.show || search.disabled || search.frozen || search.owner);
   const activeOnly = statusValue(search) === "active";
 
   return (
@@ -259,7 +273,7 @@ export function FlagsPage() {
           aria-label="Status"
           className={inline}
           value={statusValue(search)}
-          onChange={(event) => ask({ show: undefined, disabled: undefined, ...statusSearch(event.target.value) })}
+          onChange={(event) => ask({ show: undefined, disabled: undefined, frozen: undefined, ...statusSearch(event.target.value) })}
         >
           {Object.entries(STATUSES).map(([value, words]) => (
             <option key={value} value={value}>
@@ -296,7 +310,8 @@ export function FlagsPage() {
             readsDevices,
             counted: counts.data,
             uncounted: counts.isError,
-            may: (change) => may(session.data, NEEDS[change]),
+            // Each is for every device, and some people change only the flags they own.
+            may: (change, flag) => mayEverywhere(session.data, NEEDS[change]) && (!session.data?.own_flags || flag.owned),
             flip: (flag, change) => setConfirming({ flag, change }),
             rollOut: setRolling,
             freeze: setFreezing,
@@ -322,7 +337,9 @@ export function FlagsPage() {
       {rolling && session.data && (
         <Rollout flag={rolling} project={search.project} csrf={session.data.csrf} onClose={() => setRolling(undefined)} />
       )}
-      {freezing && <Freeze flag={freezing} onClose={() => setFreezing(undefined)} />}
+      {freezing && session.data && (
+        <FreezeOrEnd flag={freezing} readsDevices={readsDevices} project={search.project} csrf={session.data.csrf} onClose={() => setFreezing(undefined)} />
+      )}
       {creating && session.data && (
         <CreateFlag project={search.project} csrf={session.data.csrf} onClose={() => setCreating(false)} />
       )}

@@ -766,6 +766,59 @@ fn flag_disable_and_enable() {
 }
 
 #[test]
+fn flag_freeze_and_unfreeze_say_what_they_do_to_devices() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "dark-mode"]);
+    server.ok(&["flag", "set", "dark-mode", "on", "--device", "d1"]);
+    server.declares("d1", "1.0.0", &["dark-mode"]);
+    let before = server.last();
+    // The device has not been sent it yet, so it has none to keep.
+    let preview = server.ok(&["flag", "freeze", "dark-mode", "--dry-run"]);
+    assert_eq!(preview["keeps"], 0);
+    assert_eq!(preview["effect"]["turns_off"], 1);
+    assert_eq!(server.last(), before);
+
+    assert_eq!(
+        server.ok(&["flag", "freeze", "dark-mode"]),
+        json!({"devices": 0})
+    );
+    let frozen = (
+        "freeze_flag".to_owned(),
+        json!({"flag": "dark-mode", "devices": 0}),
+    );
+    assert_eq!(server.last(), frozen);
+    let shown = server.ok(&["flag", "show", "dark-mode"]);
+    assert_eq!(shown["frozen"], json!({"by": "alice", "at": NOW}));
+
+    let unfreeze = ["flag", "unfreeze", "dark-mode"];
+    let preview = server.ok(&[&unfreeze[..], &["--dry-run"]].concat());
+    assert_eq!(preview["effect"]["turns_on"], 1);
+    let says = "iof: this unfreezes flag \"dark-mode\"\n  turns it on for 1 device\n  declared \
+                by 1 device, on firmware 1.0.0 (1)\n  it returns to its settings: all devices \
+                not set, device \"d1\" on";
+    let refused = server.iof(&unfreeze);
+    assert_eq!(refused.status.code(), Some(2));
+    assert_eq!(
+        stderr(&refused),
+        format!("{says}\nrun it again with --yes to do it\n")
+    );
+    assert_eq!(server.last(), frozen);
+
+    assert_eq!(server.warned(&unfreeze), format!("{says}\n"));
+    assert_eq!(
+        server.last(),
+        ("unfreeze_flag".to_owned(), json!({"flag": "dark-mode"}))
+    );
+
+    server.ok(&["flag", "freeze", "dark-mode"]);
+    let said = server.warned(&["flag", "close", "dark-mode", "--dropped"]);
+    assert!(
+        said.ends_with("\n  it is frozen, and this ends the freeze\n"),
+        "{said}"
+    );
+}
+
+#[test]
 fn flag_enable_without_yes_changes_nothing() {
     let server = Server::start();
     server.ok(&["flag", "new", "dark-mode"]);
@@ -774,11 +827,11 @@ fn flag_enable_without_yes_changes_nothing() {
     assert_eq!(output.status.code(), Some(2));
     assert_eq!(
         stderr(&output),
-        "iof: this enables flag \"dark-mode\". By default this clears its settings, so it stays \
-         off until you choose who gets it; if the server has restore_on_enable, the settings \
-         stay and the devices they turn on get it again. A flag closed as kept keeps its \
-         settings either way and is on again for every device that declares it; run it again \
-         with --yes to do it\n"
+        "iof: this enables flag \"dark-mode\". By default this clears its settings and ends \
+         its freeze, so it stays off until you choose who gets it; if the server has \
+         restore_on_enable, both stay and the devices they turn on get it again. A flag \
+         closed as kept keeps its settings either way and is on again for every device that \
+         declares it; run it again with --yes to do it\n"
     );
     assert_eq!(server.last().0, "disable_flag");
 }
@@ -1143,6 +1196,7 @@ fn flag_list_and_group_list_print_what_the_server_holds() {
             "description": "",
             "created_at": NOW,
             "disabled": null,
+            "frozen": null,
             "limits": {"firmware": [], "hardware": []},
             "settings": {"all_devices": null, "groups": {"beta": "on"}, "devices": {}},
             "owners": [{"kind": "key", "id": 1, "name": "alice"}],
@@ -2611,6 +2665,7 @@ fn each_flag_filter_narrows_the_list() {
     server.warned(&["flag", "close", "shipped", "--kept"]);
     server.warned(&["flag", "close", "gone", "--dropped"]);
     server.ok(&["flag", "disable", "shipped"]);
+    server.ok(&["flag", "freeze", "new"]);
     server.ok(&["team", "new", "radio"]);
     let ann = server.signed_in("Ann", &[]).to_string();
     server.ok(&["flag", "own", "gone", "team", "1"]);
@@ -2624,6 +2679,8 @@ fn each_flag_filter_narrows_the_list() {
         ("--state", "dropped", &["gone"]),
         ("--disabled", "true", &["shipped"]),
         ("--disabled", "false", &["gone", "new"]),
+        ("--frozen", "true", &["new"]),
+        ("--frozen", "false", &["gone", "shipped"]),
         ("--owner", "key:1", &["gone", "shipped"]),
         ("--owner", "team:1", &["gone"]),
         ("--owner", &person, &["shipped"]),
@@ -2636,6 +2693,28 @@ fn each_flag_filter_narrows_the_list() {
             printed_column(&answer, "flags", "name"),
             expected,
             "{option} {value}"
+        );
+    }
+
+    // Alone, or before another option, each means true.
+    let bare: &[(&[&str], &[&str])] = &[
+        (&["--disabled"], &["shipped"]),
+        (&["--disabled", "--sort", "-name"], &["shipped"]),
+        (&["--frozen"], &["new"]),
+        (&["--frozen", "--sort", "-name"], &["new"]),
+        (&["--frozen", "--disabled"], &[]),
+        (
+            &["--frozen", "false", "--sort", "-name"],
+            &["shipped", "gone"],
+        ),
+    ];
+    for (options, expected) in bare {
+        let answer = server.ok(&[&["flag", "list"], *options].concat());
+        let expected: Vec<Value> = expected.iter().map(|name| json!(name)).collect();
+        assert_eq!(
+            printed_column(&answer, "flags", "name"),
+            expected,
+            "{options:?}"
         );
     }
 
@@ -2678,6 +2757,13 @@ fn each_device_filter_narrows_the_list() {
     server.ok(&["group", "set", "lab", "d-reverted"]);
     server.ok(&["field", "new", "device", "site"]);
     server.ok(&["device", "fields", "d-refused", "site=north"]);
+    server.ok(&["flag", "new", "radio"]);
+    server.ok(&["flag", "freeze", "radio"]);
+    let keeps = "INSERT INTO frozen_devices SELECT project, flag, number, 'd-ok' FROM frozen_flags";
+    server
+        .runtime
+        .block_on(sqlx::query(keeps).execute(&server.pool))
+        .unwrap();
 
     for (option, value, expected) in [
         ("--health", "ok", "d-ok"),
@@ -2687,6 +2773,7 @@ fn each_device_filter_narrows_the_list() {
         ("--hardware", "B", "d-reverted"),
         ("--group", "lab", "d-reverted"),
         ("--field", "site=north", "d-refused"),
+        ("--keeps", "radio", "d-ok"),
     ] {
         let answer = server.ok(&["device", "list", option, value]);
         assert_eq!(
@@ -2727,10 +2814,16 @@ fn group_key_and_person_lists_search_sort_and_page() {
         assert_eq!(server.ok(&args)["total"], 2, "{noun}");
     }
     server.ok(&["key", "revoke", "2", "--yes"]);
-    for (revoked, name) in [("true", "ci-a"), ("false", "ci-b")] {
-        let args = ["key", "list", "--search", "ci", "--revoked", revoked];
+    let cases: &[(&[&str], &str)] = &[
+        (&["--revoked"], "ci-a"),
+        (&["--revoked", "true"], "ci-a"),
+        (&["--revoked", "false"], "ci-b"),
+        (&["--revoked", "--sort", "-name"], "ci-a"),
+    ];
+    for (options, name) in cases {
+        let args = [&["key", "list", "--search", "ci"], *options].concat();
         let found = printed_column(&server.ok(&args), "keys", "name");
-        assert_eq!(found, [json!(name)], "{revoked}");
+        assert_eq!(found, [json!(name)], "{options:?}");
     }
 }
 

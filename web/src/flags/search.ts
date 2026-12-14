@@ -10,6 +10,8 @@ export interface FlagsSearch extends ListSearch {
   show?: (typeof SHOWN)[number];
   /** The disabled flags, active or closed. */
   disabled?: "true";
+  /** The frozen flags. */
+  frozen?: "true";
   owner?: string;
   sort?: Sort;
 }
@@ -22,6 +24,7 @@ export function flagsSearch(given: Record<string, unknown>): FlagsSearch {
     q: text(given.q),
     show: one(SHOWN, given.show),
     disabled: one(["true"], given.disabled),
+    frozen: one(["true"], given.frozen),
     owner: owner !== undefined && /^(key|person|team|plugin):\d+$/.test(owner) ? owner : undefined,
     sort: one(SORTS, given.sort),
     cursor: text(given.cursor),
@@ -30,7 +33,7 @@ export function flagsSearch(given: Record<string, unknown>): FlagsSearch {
 
 /** The query of `GET /v1/flags` for the page the URL asks for. Closed flags stay on
  * record, so with nothing asked for it is the active ones. */
-export function flagsQuery({ q, show, disabled, owner, sort, cursor }: FlagsSearch) {
-  const state = disabled || show === "all" ? undefined : (show ?? ("active" as const));
-  return { limit: PAGE_SIZE, q, state, disabled, owner, sort, cursor };
+export function flagsQuery({ q, show, disabled, frozen, owner, sort, cursor }: FlagsSearch) {
+  const state = disabled || frozen || show === "all" ? undefined : (show ?? ("active" as const));
+  return { limit: PAGE_SIZE, q, state, disabled, frozen, owner, sort, cursor };
 }

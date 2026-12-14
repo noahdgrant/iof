@@ -65,6 +65,8 @@ pub(super) struct Flag {
     pub state: Option<Lined<Lifecycle>>,
     /// The line that says the flag is disabled.
     pub disabled: Option<usize>,
+    /// The line that says the flag is frozen.
+    pub frozen: Option<usize>,
     pub limits: Option<Lined<Limits>>,
     pub settings: Vec<Lined<Setting>>,
     pub fields: Vec<FieldValue>,
@@ -428,6 +430,7 @@ impl Reader<'_> {
             "description",
             "state",
             "disabled",
+            "frozen",
             "limits",
             "settings",
             "fields",
@@ -439,6 +442,7 @@ impl Reader<'_> {
             description: None,
             state: None,
             disabled: None,
+            frozen: None,
             limits: None,
             settings: Vec::new(),
             fields: Vec::new(),
@@ -455,6 +459,14 @@ impl Reader<'_> {
                     Some(false) => self.refuse(
                         at,
                         "\"disabled\" is only true: an import enables no flag, so leave it out",
+                    ),
+                    None => {}
+                },
+                "frozen" => match self.keep(at.read()) {
+                    Some(true) => flag.frozen = Some(line),
+                    Some(false) => self.refuse(
+                        at,
+                        "\"frozen\" is only true: an import unfreezes no flag, so leave it out",
                     ),
                     None => {}
                 },

@@ -48,6 +48,7 @@ pub(super) struct Flag {
     pub description: String,
     pub state: String,
     pub disabled: bool,
+    pub frozen: bool,
     pub limits: Limits,
     /// Settings by scope and its ID, which is empty for all devices.
     pub settings: BTreeMap<(String, String), String>,
@@ -155,6 +156,16 @@ impl State {
                 flag.disabled = true;
             }
         }
+        let frozen: Vec<String> =
+            sqlx::query_scalar("SELECT flag FROM frozen_flags WHERE project = $1")
+                .bind(project)
+                .fetch_all(&mut *connection)
+                .await?;
+        for flag in frozen {
+            if let Some(flag) = self.flags.get_mut(&flag) {
+                flag.frozen = true;
+            }
+        }
         let limits: Vec<StoredLimit> = sqlx::query_as(
             "SELECT flag, kind, value, range_min, range_max FROM flag_limits
              WHERE project = $1 ORDER BY id",
@@ -210,6 +221,8 @@ struct WrittenFlag<'a> {
     state: &'a str,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     disabled: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    frozen: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     limits: Option<&'a Limits>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -272,6 +285,7 @@ impl State {
                         description: &flag.description,
                         state: &flag.state,
                         disabled: flag.disabled,
+                        frozen: flag.frozen,
                         limits: (flag.limits != Limits::default()).then_some(&flag.limits),
                         settings: (!flag.settings.is_empty()).then(|| WrittenSettings {
                             all_devices: at("all").remove(""),

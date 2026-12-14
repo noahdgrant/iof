@@ -144,10 +144,11 @@ export function settingNow({ settings }: Set, group: string | undefined): string
 export const shareNow = ({ settings }: Set, group: string | undefined) =>
   percentOf((group ? settings.groups[group] : undefined) ?? settings.all_devices);
 
-/** Why no schedule can start for the flag, if none can: it would stop at once. */
-export function barred({ name, state, disabled }: Pick<Flag, "name" | "state" | "disabled">): string | undefined {
+/** Why no schedule can start for the flag, if none can. */
+export function barred({ name, state, disabled, frozen }: Pick<Flag, "name" | "state" | "disabled" | "frozen">): string | undefined {
   if (state !== "active") return `${name} is closed, so no schedule can start.`;
-  return disabled ? `${name} is disabled, so no schedule can start. Enable it first.` : undefined;
+  if (disabled) return `${name} is disabled, so no schedule can start. Enable it first.`;
+  return frozen ? `${name} is frozen, so no schedule can start. Unfreeze it first.` : undefined;
 }
 
 /** What lets a schedule take its next step, where `share` percent of the devices must confirm. */

@@ -23,6 +23,7 @@ use tokio::time::Instant;
 
 use super::export::{self, State};
 use super::fields::{self, NewField, Target, Values};
+use super::freeze::takes_freeze;
 use super::hooks::{self, Needs, Proposed, Reach};
 use super::import_file::{FieldValue, File, Flag, Group, Holds, Lined, undefined};
 use super::lifecycle::{self, Lifecycle, Moved, Takes};
@@ -36,7 +37,7 @@ use crate::keys::Caller;
 use crate::lined::{Refusal, Text};
 use crate::resolve::{self, Outcome};
 use crate::roles::{self, Permission};
-use crate::{decision_hooks, webhooks};
+use crate::{decision_hooks, freezes, webhooks};
 use iof_protocol::flag_set::flag_id;
 
 /// The action of an import in the change log, whose detail holds the changes it made and
@@ -139,6 +140,7 @@ fn left(file: &Flag, stored: Option<&export::Flag>, to: Lifecycle) -> export::Fl
     let mut flag = stored.cloned().unwrap_or_default();
     flag.state = to.as_str().to_owned();
     flag.disabled |= file.disabled.is_some();
+    flag.frozen = to == Lifecycle::Active && (flag.frozen || file.frozen.is_some());
     if let Some(limits) = &file.limits {
         flag.limits = limits.value.clone();
     }
@@ -259,6 +261,7 @@ async fn import(
     api.log(&mut transaction, &caller, LOGGED, plan.logged())
         .await?;
     transaction.commit().await?;
+    api.clear_freezes();
     Ok(Json(plan.shown()).into_response())
 }
 
@@ -342,6 +345,7 @@ enum Write {
     Limits(Limits),
     Setting(&'static str, String, String),
     Disable,
+    Freeze,
     State(Lifecycle),
     DeviceValues(Values),
 }
@@ -675,6 +679,7 @@ impl Write {
                 | Write::Limits(_)
                 | Write::Setting(..)
                 | Write::Disable
+                | Write::Freeze
                 | Write::State(_)
         )
     }
@@ -762,6 +767,10 @@ impl Change {
             }
             Write::Limits(limits) => write_limits(transaction, project, subject, limits).await,
             Write::Disable => write_disabled(transaction, caller, subject, now).await,
+            Write::Freeze => {
+                let by = (caller.name.as_str(), now);
+                Ok(freezes::at_once(transaction, project, subject, by).await?)
+            }
             Write::State(state) => {
                 lifecycle::write_state(transaction, project, subject, state.as_str(), now).await
             }
@@ -1004,7 +1013,7 @@ impl Planner<'_> {
         let asked = flag.state.as_ref();
         let reopens = asked.filter(|state| state.value == Lifecycle::Active);
         if let Some(Lined { line, value }) = reopens {
-            self.state(*line, name, &stored.state, *value);
+            self.state(*line, name, stored, *value);
         }
         let state = reopens.map_or(stored.state.as_str(), |_| Lifecycle::Active.as_str());
         if let Some(Lined { line, value }) = &flag.limits
@@ -1053,6 +1062,30 @@ impl Planner<'_> {
             let write = Write::Setting(scope, value.scope_id.clone(), value.value.clone());
             self.change(*line, name, needs, does, write);
         }
+        let closes = asked.filter(|state| state.value != Lifecycle::Active);
+        if let Some(line) = flag.frozen
+            && !(stored.frozen && closes.is_none())
+        {
+            let ends_in = closes.map_or(state, |state| state.value.as_str());
+            match takes_freeze(name, ends_in, stored.disabled) {
+                Err(message) => self.refuse(line, message),
+                Ok(()) => {
+                    let does = ("freeze_flag", json!({"flag": name}), None);
+                    self.change(line, name, DISABLE, does, Write::Freeze);
+                }
+            }
+        }
+        if stored.frozen && flag.frozen.is_none() && closes.is_none() {
+            self.plan.warnings.push(Warning {
+                line: flag.name.line,
+                flag: name.to_owned(),
+                message: format!(
+                    "the flag \"{name}\" is frozen and stays frozen: an import unfreezes no \
+                     flag, and what it sets takes effect once the flag is unfrozen"
+                ),
+                effect: None,
+            });
+        }
         if let Some(line) = flag.disabled
             && !stored.disabled
         {
@@ -1075,7 +1108,7 @@ impl Planner<'_> {
             });
         }
         if let Some(Lined { line, value }) = asked.filter(|_| reopens.is_none()) {
-            self.state(*line, name, &stored.state, *value);
+            self.state(*line, name, stored, *value);
         }
         if asked.is_some_and(|state| state.value == Lifecycle::Dropped) {
             for change in &mut self.plan.changes[first..] {
@@ -1086,7 +1119,8 @@ impl Planner<'_> {
 
     /// Closes a flag or reopens it, when it is not in that state. What that does to devices
     /// is warned of and not refused (IOF-266, IOF-276).
-    fn state(&mut self, line: usize, name: &str, from: &str, to: Lifecycle) {
+    fn state(&mut self, line: usize, name: &str, stored: &export::Flag, to: Lifecycle) {
+        let from = stored.state.as_str();
         match to.moved(name, from) {
             Ok(Moved::Nowhere) => return,
             Ok(_) => {}
@@ -1094,7 +1128,11 @@ impl Planner<'_> {
         }
         let effect = self.moved.get(name).cloned().unwrap_or_default();
         let devices = effect.declaring;
-        let detail = json!({"flag": name, "state": to.as_str(), "from": from, "devices": devices});
+        let mut detail =
+            json!({"flag": name, "state": to.as_str(), "from": from, "devices": devices});
+        if stored.frozen {
+            detail["unfrozen"] = json!(true);
+        }
         // One closed as kept runs on firmware without the flag too, so it is always told.
         if !self.plan.sees_devices {
             // With none in the file where no device declares the flag, that would be told.

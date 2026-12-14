@@ -30,6 +30,8 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof flag limit",
             "iof flag set",
             "iof flag disable",
+            "iof flag freeze",
+            "iof flag unfreeze",
             "iof flag enable",
             "iof flag retry",
             "iof flag close",

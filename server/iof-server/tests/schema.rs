@@ -86,7 +86,7 @@ const BASE: &str = "
 async fn every_table_has_the_columns_in_the_design() {
     let (_dir, mut connection) = migrated_sqlite().await;
 
-    let expected: [(&str, &[&str]); 16] = [
+    let expected: [(&str, &[&str]); 20] = [
         (
             "flags",
             &[
@@ -119,6 +119,16 @@ async fn every_table_has_the_columns_in_the_design() {
             "disabled_flags",
             &["flag", "disabled_by", "disabled_at", "project"],
         ),
+        (
+            "frozen_flags",
+            &["project", "flag", "number", "frozen_by", "frozen_at"],
+        ),
+        (
+            "frozen_devices",
+            &["project", "flag", "number", "device_id"],
+        ),
+        ("loose_freezes", &["number", "project", "flag", "ended"]),
+        ("loose_devices", &["number", "project", "device_id"]),
         ("groups", &["name", "created_at", "project", "match_any"]),
         ("group_devices", &["group_name", "device_id", "project"]),
         (
@@ -200,7 +210,7 @@ async fn every_table_has_the_columns_in_the_design() {
                 "id", "at", "key_name", "action", "detail", "by_kind", "by_id", "project",
             ],
         ),
-        ("meta", &["id", "last_set_number"]),
+        ("meta", &["id", "last_set_number", "outdated_through"]),
         (
             "decision_hooks",
             &[
@@ -346,6 +356,14 @@ async fn states_the_design_does_not_allow_are_refused() {
             "FOREIGN KEY constraint failed",
         ),
         (
+            "INSERT INTO frozen_flags VALUES ('default', 'nope', 1, 'admin', 1)",
+            "FOREIGN KEY constraint failed",
+        ),
+        (
+            "INSERT INTO frozen_devices VALUES ('default', 'f', 1, 'nope')",
+            "FOREIGN KEY constraint failed",
+        ),
+        (
             "INSERT INTO retries (device_id, flag, revert_number, requested_by, requested_at) VALUES ('d', 'nope', 1, 'admin', 1)",
             "FOREIGN KEY constraint failed",
         ),
@@ -410,7 +428,7 @@ async fn states_the_design_does_not_allow_are_refused() {
             "INSERT INTO plugin_timers (plugin, name, due_at) VALUES (9, 't', 1)",
             "FOREIGN KEY constraint failed",
         ),
-        ("INSERT INTO meta VALUES (2, 0)", "id = 1"),
+        ("INSERT INTO meta VALUES (2, 0, 0)", "id = 1"),
         (
             "UPDATE devices SET key_ids = 'not json'",
             "key_ids IS NULL OR json_valid(key_ids)",
@@ -469,6 +487,8 @@ async fn deleting_a_flag_deletes_its_limits_settings_disable_retries_and_owners(
         "INSERT INTO flag_limits (flag, kind, value) VALUES ('f', 'hardware', 'B');
          INSERT INTO settings (flag, scope, scope_id, value) VALUES ('f', 'all', '', 'on');
          INSERT INTO disabled_flags (flag, disabled_by, disabled_at) VALUES ('f', 'admin', 1);
+         INSERT INTO frozen_flags VALUES ('default', 'f', 1, 'admin', 1);
+         INSERT INTO frozen_devices VALUES ('default', 'f', 1, 'd');
          INSERT INTO retries (device_id, flag, revert_number, requested_by, requested_at) VALUES ('d', 'f', 1, 'admin', 1);
          INSERT INTO flag_owners (flag, kind, owner_id) VALUES ('f', 'key', 1);
          INSERT INTO device_flags (device_id, flag, state) VALUES ('d', 'f', 'confirmed');",
@@ -484,6 +504,8 @@ async fn deleting_a_flag_deletes_its_limits_settings_disable_retries_and_owners(
         "flag_limits",
         "settings",
         "disabled_flags",
+        "frozen_flags",
+        "frozen_devices",
         "retries",
         "flag_owners",
     ] {
@@ -503,6 +525,7 @@ async fn deleting_a_device_deletes_its_flags_retries_and_set() {
          INSERT INTO retries (device_id, flag, revert_number, requested_by, requested_at) VALUES ('d', 'f', 1, 'admin', 1);
          INSERT INTO device_sets (device_id, number, content_hash, bytes, key_id) \
          VALUES ('d', 1, x'00', x'00', 1);
+         INSERT INTO frozen_devices VALUES ('default', 'f', 1, 'd');
          INSERT INTO group_devices (group_name, device_id) VALUES ('g', 'd');",
     )
     .await
@@ -512,7 +535,7 @@ async fn deleting_a_device_deletes_its_flags_retries_and_set() {
         .await
         .unwrap();
 
-    for table in ["device_flags", "retries", "device_sets"] {
+    for table in ["device_flags", "retries", "device_sets", "frozen_devices"] {
         assert_eq!(count(&mut connection, table).await, 0, "table {table}");
     }
     // A group can name a device that has not checked in, so membership stays.

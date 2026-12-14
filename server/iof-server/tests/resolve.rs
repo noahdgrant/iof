@@ -139,11 +139,29 @@ fn steps_before_the_settings_win_in_order() {
     fn reverted(i: &mut Inputs) {
         i.reverted_without_retry = true;
     }
+    fn keeps(i: &mut Inputs) {
+        i.frozen = Some(true);
+    }
+    fn left_out(i: &mut Inputs) {
+        i.frozen = Some(false);
+    }
+    fn set_off(i: &mut Inputs) {
+        i.device_setting = Some(Off);
+    }
 
     type Change = fn(&mut Inputs);
     #[rustfmt::skip]
     let cases: Vec<(&str, Vec<Change>, Resolution)> = vec![
         ("inside every limit",             vec![],                                     Resolution::On(Level::Device)),
+        // A frozen flag is on for the devices it keeps alone, whatever its settings say.
+        ("frozen on it",                   vec![keeps as Change],                               Resolution::On(Level::Frozen)),
+        ("frozen on it, set off",          vec![keeps as Change, set_off as Change],            Resolution::On(Level::Frozen)),
+        ("frozen on others",               vec![left_out as Change],                            Resolution::Off(Some(Level::Frozen))),
+        ("frozen on it and disabled",      vec![keeps as Change, disabled as Change],           Resolution::Disabled),
+        ("frozen on it and reverted",      vec![keeps as Change, reverted as Change],           Resolution::Reverted),
+        ("frozen on it, outside hardware", vec![keeps as Change, hardware_outside as Change],   Resolution::OutsideHardwareLimits),
+        ("frozen on it, outside firmware", vec![keeps as Change, firmware_outside as Change],   Resolution::OutsideFirmwareLimits(Level::Frozen)),
+        ("frozen on it and undeclared",    vec![keeps as Change, undeclared as Change],         Resolution::Unsupported),
         ("undeclared",                     vec![undeclared as Change],                          Resolution::Unsupported),
         ("undeclared and disabled",          vec![undeclared as Change, disabled as Change],                 Resolution::Unsupported),
         ("undeclared, outside both limits",vec![undeclared as Change, hardware_outside as Change, firmware_outside as Change], Resolution::Unsupported),
@@ -389,6 +407,7 @@ fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
                                     declared: true,
                                     closed: None,
                                     disabled,
+                                    frozen: None,
                                     hardware_limits: hardware_limits.clone(),
                                     hardware_revision: Some("B".to_owned()),
                                     reverted_without_retry: reverted,

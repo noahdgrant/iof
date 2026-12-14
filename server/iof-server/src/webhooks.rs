@@ -15,7 +15,7 @@ use sqlx::AnyConnection;
 pub mod delivery;
 
 /// What an endpoint can choose. `plugin` stands for every `plugin.<name>`.
-pub const EVENT_TYPES: [&str; 12] = [
+pub const EVENT_TYPES: [&str; 14] = [
     "flag.created",
     "flag.deleted",
     "flag.limits_set",
@@ -23,6 +23,8 @@ pub const EVENT_TYPES: [&str; 12] = [
     "flag.retried",
     "flag.disabled",
     "flag.enabled",
+    "flag.frozen",
+    "flag.unfrozen",
     "flag.state_set",
     "device.flag_confirmed",
     "device.flag_reverted",
@@ -397,6 +399,8 @@ pub(crate) fn of_change(
         "retry" => "flag.retried",
         "disable_flag" => "flag.disabled",
         "enable_flag" => "flag.enabled",
+        "freeze_flag" => "flag.frozen",
+        "unfreeze_flag" => "flag.unfrozen",
         "set_state" => "flag.state_set",
         _ => return None,
     };

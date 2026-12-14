@@ -10,6 +10,7 @@
 use std::collections::HashMap;
 
 use crate::database::Bit;
+use crate::freezes;
 use serde_json::json;
 use sha2::{Digest, Sha256};
 
@@ -460,6 +461,7 @@ async fn replace_record(
         .iter()
         .map(|flag| (flag.name.as_str(), flag.restart))
         .collect();
+    freezes::firmware_reported(connection, project, device_id, &full.firmware_version).await?;
     sqlx::query(
         "UPDATE devices SET firmware_version = $1, hardware_revision = $2, protocol_major = $3,
              protocol_minor = $4, key_ids = $5, report_sequence = $6, held_set = $7,

@@ -62,8 +62,8 @@ Three fixed roles can't express "this developer rolls out their own flags and no
 | `flags.delete` | [delete a flag made by mistake](lifecycle.md#deleting-for-mistakes-only) |
 | `flags.limits` | set a flag's firmware-version and hardware-revision limits |
 | `flags.set` | set a flag for a group or a device |
-| `flags.set-all` | set a flag for every device |
-| `flags.disable` | disable and enable a flag; enabling one [closed as kept](lifecycle.md#a-closed-flag) also needs `flags.set-all` |
+| `flags.set-all` | set a flag for every device, and [unfreeze](freezing.md) one |
+| `flags.disable` | disable, enable and [freeze](freezing.md) a flag; enabling one [closed as kept](lifecycle.md#a-closed-flag) also needs `flags.set-all` |
 | `flags.retry` | retry a reverted flag |
 | `flags.owners` | add and remove a flag's owners |
 | `groups.manage` | create a group, set its devices or its match, and set a device's custom field values, which decide the groups defined by fields that hold it |

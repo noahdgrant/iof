@@ -43,7 +43,8 @@ To start from nothing, write what you need of this. `version` is the only part t
       "fields": {"ticket": "FW-12"}
     },
     {"name": "fast-join", "state": "kept", "settings": {"all_devices": "on"}},
-    {"name": "old-radio", "state": "active", "disabled": true}
+    {"name": "old-radio", "state": "active", "disabled": true},
+    {"name": "new-codec", "state": "active", "frozen": true}
   ],
   "devices": [
     {"id": "sensor-1", "fields": {"site": "oslo", "modem": "2.1.3"}},
@@ -65,14 +66,14 @@ This changes nothing. It prints how much of the file is new, changed or already 
   "summary": {
     "fields": {"created": 0, "changed": 0, "unchanged": 4},
     "groups": {"created": 0, "changed": 0, "unchanged": 4},
-    "flags": {"created": 0, "changed": 1, "unchanged": 2},
+    "flags": {"created": 0, "changed": 1, "unchanged": 3},
     "devices": {"created": 0, "changed": 0, "unchanged": 2}
   },
   "changes": [
     {"line": 22, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
   ],
   "warnings": [],
-  "digest": "cb6f939e57e72a9034b0a1b37e88eded26f2f8bdfc080a0885b2c4d31248f54d"
+  "digest": "6d17df167ad9f840dea33d9082bf41f7f4c1943e18c48c6c8a72e472616b2ed5"
 }
 ```
 
@@ -81,6 +82,7 @@ A warning refuses nothing. You get one when the file:
 - closes or reopens a flag that devices declare. It says how many devices that turns the flag on and off for, how many have reverted it, and what firmware the devices that declare it run.
 - closes a flag as kept, whether devices declare it or not: firmware without the flag runs the behaviour with no automatic revert, on devices that reverted it too.
 - names a flag that is disabled without saying so. The flag stays disabled.
+- names a flag that is frozen without saying so. The flag stays frozen, and what the file sets takes effect once it is unfrozen.
 
 ## 3. Import it
 
@@ -107,7 +109,7 @@ A file **creates** what it names and the project lacks, **changes** what exists 
 | `version` | The version of the format, `1` |
 | `fields` | Custom field definitions: `on` is `device` or `flag`. `version` marks a device field whose values are versions, and `reported` one that devices report. A field that exists must be defined the same way |
 | `groups` | Each group's `name` and how it is made up: `devices`, every device in it; `match`, the value each field equals; or `conditions`, written as `iof group match` takes them or as the API gives them, which a device meets all of, or with `"any": true` one of. What the file gives **replaces** what the group had |
-| `flags` | Each flag's `name`, and what to set of its `description`, `state`, `disabled`, `limits`, `settings` and `fields` |
+| `flags` | Each flag's `name`, and what to set of its `description`, `state`, `disabled`, `frozen`, `limits`, `settings` and `fields` |
 | `devices` | Field values by device `id` |
 
 For a flag:
@@ -116,6 +118,7 @@ For a flag:
 |---|---|
 | `state` | `active`, or how it is closed: `kept`, on for every device, or `dropped`, off for every device. A new flag is `active` when it is left out. `active` reopens a closed flag, and one closed as `kept` is reopened before it is closed as `dropped`, or the other way round |
 | `disabled` | Only `true`, which disables the flag. An import never enables a flag |
+| `frozen` | Only `true`, which [freezes](../design/freezing.md) the flag: the devices that have it on keep it, and no other gets it. A new flag is on nowhere until it is unfrozen. Refused for a flag that is closed or disabled. An import never unfreezes a flag, but one that closes it ends the freeze |
 | `limits` | `firmware`, a list of `{"exact": "1.4.0-rc1"}` or `{"min": "1.4.0", "max": "1.9.0"}` with either end left out, and `hardware`, a list of revisions. They replace all the flag's limits |
 | `settings` | `all_devices`, `groups` by name and `devices` by ID, each `on`, `off` or, except for a device, a percentage such as `25%`. A closed flag takes no new ones, unless the file reopens it |
 | `fields` | Values of the fields defined on flags. Those left out stay |
@@ -138,7 +141,7 @@ You need a key or sign-in that isn't limited to groups or to its own flags, with
 | Limits | `flags.limits` |
 | A setting for all devices | `flags.set-all` |
 | A setting for a group or a device | `flags.set` |
-| Disable a flag | `flags.disable` |
+| Disable or freeze a flag | `flags.disable` |
 | Close a flag as `dropped` | `flags.close` |
 | Close a flag as `kept`, or reopen one | `flags.close` and `flags.set-all` |
 

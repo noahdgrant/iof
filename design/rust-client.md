@@ -55,6 +55,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 | `set_limits` | `PUT /v1/flags/{name}/limits` |
 | `set_flag` with `Scope::AllDevices`, `Group` or `Device` | `PUT /v1/flags/{name}/settings/...` |
 | `disable_flag`, `enable_flag` | `PUT`, `DELETE /v1/flags/{name}/disable` |
+| `freeze_flag`, `unfreeze_flag` | `PUT`, `DELETE /v1/flags/{name}/freeze` |
 | `retry_flag` | `POST /v1/flags/{name}/retries` |
 | `flag`, `flag_status` | `GET /v1/flags/{name}`, `GET /v1/flags/{name}/status` |
 | `preview_flag` with a `FlagChange` | `POST /v1/flags/{name}/preview` |

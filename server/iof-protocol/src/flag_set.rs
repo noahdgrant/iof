@@ -4,8 +4,8 @@
 //! Signing is the caller's: `to_be_signed` gives the bytes to sign and `envelope` wraps
 //! the payload with the signature, so the key can live in a file or a signing service.
 
-use minicbor::Encoder;
-use minicbor::data::Tag;
+use minicbor::data::{Tag, Type};
+use minicbor::{Decoder, Encoder, decode};
 
 /// The protocol version a set is written in. A device is sent sets of the major version it
 /// last reported.
@@ -71,6 +71,18 @@ pub enum Limit {
         min: Option<Version>,
         max: Option<Version>,
     },
+}
+
+impl Limit {
+    /// Whether the firmware version `firmware` matches this limit (IOF-98, IOF-99).
+    pub fn admits(&self, firmware: &str) -> bool {
+        match self {
+            Limit::Exact(text) => text == firmware,
+            Limit::Range { min, max } => Version::parse(firmware).is_some_and(|version| {
+                min.is_none_or(|min| min <= version) && max.is_none_or(|max| version <= max)
+            }),
+        }
+    }
 }
 
 /// A firmware version of the form major.minor.patch, the only form a range compares.
@@ -215,4 +227,70 @@ pub fn envelope(protected: &[u8], payload: &[u8], signature: &[u8; 64]) -> Vec<u
         .and_then(|e| e.bytes(signature))
         .expect(INFALLIBLE);
     e.into_writer()
+}
+
+/// The firmware limits with which the signed set `message`, as [`envelope`] gives it, lists
+/// the flag `name` on, or `None` when the set does not list it on. The signature is not
+/// checked: this reads back a set the server keeps.
+pub fn listed_on(message: &[u8], name: &str) -> Result<Option<Vec<Limit>>, decode::Error> {
+    let mut d = Decoder::new(message);
+    d.tag()?;
+    d.array()?;
+    d.bytes()?;
+    d.skip()?;
+    let mut d = Decoder::new(d.bytes()?);
+    let mut found = None;
+    for _ in 0..length(d.map()?)? {
+        if d.u8()? != 3 {
+            d.skip()?;
+            continue;
+        }
+        for _ in 0..length(d.array()?)? {
+            let mut named = false;
+            let mut limits = Vec::new();
+            for _ in 0..length(d.map()?)? {
+                match d.u8()? {
+                    0 if d.datatype()? == Type::String => named = d.str()? == name,
+                    0 => named = d.u32()? == flag_id(name),
+                    1 => limits = decode_limits(&mut d)?,
+                    _ => d.skip()?,
+                }
+            }
+            if named {
+                found = Some(limits);
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// A length [`encode`] wrote, which is always stated.
+fn length(stated: Option<u64>) -> Result<u64, decode::Error> {
+    stated.ok_or_else(|| decode::Error::message("a length is not stated"))
+}
+
+fn decode_limits(d: &mut Decoder<'_>) -> Result<Vec<Limit>, decode::Error> {
+    let mut limits = Vec::new();
+    for _ in 0..length(d.array()?)? {
+        if d.datatype()? == Type::String {
+            limits.push(Limit::Exact(d.str()?.to_owned()));
+            continue;
+        }
+        d.array()?;
+        let mut end = || -> Result<Option<Version>, decode::Error> {
+            if d.datatype()? == Type::Null {
+                d.null()?;
+                return Ok(None);
+            }
+            d.array()?;
+            Ok(Some(Version {
+                major: d.u64()?,
+                minor: d.u64()?,
+                patch: d.u64()?,
+            }))
+        };
+        let (min, max) = (end()?, end()?);
+        limits.push(Limit::Range { min, max });
+    }
+    Ok(limits)
 }

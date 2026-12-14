@@ -13,6 +13,7 @@ import { devicesWord } from "../lib/count.ts";
 import { useDeviceSearch, useGroupSearch } from "../lib/reads.ts";
 import { useSettled } from "../lib/settled.ts";
 import type { Flag } from "./describe.ts";
+import { Waits } from "./waits.tsx";
 import { reaches, shareTyped, takesIn } from "./reach.ts";
 
 export type Change = components["schemas"]["FlagChange"];
@@ -89,10 +90,12 @@ function FlagChange(
     /** Whether the change turns something off or removes it. */
     off: boolean;
     change: Change;
+    /** Whether a freeze keeps the change from doing anything yet. */
+    waits?: boolean;
     make: Call;
   },
 ) {
-  const { flag, title, says, label, off, change, project, onClose, make } = props;
+  const { flag, title, says, label, off, change, waits = false, project, onClose, make } = props;
   const reach = useReach(flag, change, props);
   return (
     <ChangeDialog
@@ -106,7 +109,7 @@ function FlagChange(
       change={make}
     >
       <p>{says}</p>
-      <ReachLine>{reach.data && reaches(reach.data)}</ReachLine>
+      {waits ? <Waits /> : <ReachLine>{reach.data && reaches(reach.data)}</ReachLine>}
     </ChangeDialog>
   );
 }
@@ -128,7 +131,12 @@ export function Confirm(props: Context & { flag: Flag; change: Switch }) {
   const { title, label } = WORDS[change];
   // A flag closed as kept has no settings in use: once enabled it is on again.
   const kept = change === "enable" && flag.state === "kept";
-  const says = kept ? "On again for every device that declares it, since the flag is closed as kept. Its settings are kept." : WORDS[change].says;
+  const ends = change === "enable" && !kept && flag.frozen;
+  const says = kept
+    ? "On again for every device that declares it, since the flag is closed as kept. Its settings are kept."
+    : ends
+      ? WORDS.enable.says.replace("every setting of the flag", "every setting of the flag and ends its freeze")
+      : WORDS[change].says;
   return (
     <FlagChange
       {...props}
@@ -150,7 +158,7 @@ export function Confirm(props: Context & { flag: Flag; change: Switch }) {
 }
 
 /** Confirms a setting turned on or off for a target, or cleared. */
-export function SettingChange(props: Context & { flag: string; target: Target; value: "on" | "off" | "unset" }) {
+export function SettingChange(props: Context & { flag: string; target: Target; value: "on" | "off" | "unset"; waits: boolean }) {
   const { flag, target, value } = props;
   const to = targetWords(target);
   const words = {
@@ -180,7 +188,7 @@ export function SettingChange(props: Context & { flag: string; target: Target; v
 /** Retries the flag on one device, or on every device that reverted it. A retry says how
  * many devices it was made on, since that may be none. With `asks` the device is typed in, by
  * a person who may not read which reverted it. */
-export function Retry(props: Context & { flag: string; device?: string; asks?: boolean }) {
+export function Retry(props: Context & { flag: string; device?: string; asks?: boolean; frozen: boolean }) {
   const { flag, asks = false, project, csrf, onClose } = props;
   const [typed, setTyped] = useState("");
   const device = asks ? typed.trim() : props.device;
@@ -221,6 +229,7 @@ export function Retry(props: Context & { flag: string; device?: string; asks?: b
       onDone={(made) => setRetried(made.retried)}
     >
       <p>{asks || device ? "The device takes" : "Each device that reverted it takes"} the flag on trial again.</p>
+      {props.frozen && <p className="mt-2 text-warn">The flag is frozen, so a device that reverted it before that stays off until it is unfrozen.</p>}
       {asks && (
         <Labelled label="Device ID" className="mt-3">
           <input
@@ -331,14 +340,15 @@ export function Rollout(props: Context & { flag: Flag; group?: string }) {
         <input data-start type="number" min="0" max="100" step="1" className={cn(field, "block w-28")} value={typed} onChange={(e) => setTyped(e.target.value)} />
       </Labelled>
       {group !== undefined && <Rest percent={percent} />}
-      <ReachLine>{percent !== undefined && reach.data && takesIn(reach.data, percent)}</ReachLine>
+      <ReachLine>{percent !== undefined && reach.data && takesIn(reach.data, percent, flag.frozen !== null)}</ReachLine>
+      {flag.frozen && <Waits />}
     </ChangeDialog>
   );
 }
 
 /** Gives a group or one device a setting it has not got yet. It is typed in, with the ones
  * the server finds for what is typed suggested where the person may read them. */
-export function AddTarget(props: Context & { flag: string; kind: "group" | "device"; taken: string[]; reads: boolean }) {
+export function AddTarget(props: Context & { flag: string; kind: "group" | "device"; taken: string[]; reads: boolean; waits: boolean }) {
   const { flag, kind, taken, reads, project, onClose } = props;
   const [name, setName] = useState("");
   const [serve, setServe] = useState<"on" | "off" | "percent">("on");
@@ -407,25 +417,10 @@ export function AddTarget(props: Context & { flag: string; kind: "group" | "devi
         )}
       </fieldset>
       <Rest percent={percent} />
-      <ReachLine>{ready && reach.data && (percent === undefined ? reaches(reach.data) : takesIn(reach.data, percent))}</ReachLine>
+      <ReachLine>
+        {ready && reach.data && (percent !== undefined ? takesIn(reach.data, percent, props.waits) : !props.waits && reaches(reach.data))}
+      </ReachLine>
+      {props.waits && <Waits />}
     </ChangeDialog>
-  );
-}
-
-/** What freezing will ask, before the server can do it (#286). */
-export function Freeze({ flag, onClose }: { flag: Flag; onClose: () => void }) {
-  return (
-    <Dialog title={`Freeze ${flag.name}`} onClose={onClose}>
-      <p>The devices that have it on keep it. No other device gets it, including ones that join a group later.</p>
-      <p className="mt-2 text-ink-muted">The server can't freeze a flag yet, so this does nothing.</p>
-      <div className="mt-4 flex justify-end gap-2">
-        <Button data-start onClick={onClose}>
-          Cancel
-        </Button>
-        <Button variant="primary" disabled>
-          Freeze
-        </Button>
-      </div>
-    </Dialog>
   );
 }

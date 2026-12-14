@@ -292,17 +292,6 @@ def test_a_person_who_cannot_see_groups_names_the_one_they_set(app, seeded):
     assert app.logged("set_setting")[0] == "Vic Viewer"
 
 
-def test_freezing_is_drawn_but_cannot_be_done_yet(app, seeded):
-    app.sign_in()
-
-    app.page.get_by_role("button", name="Freeze new-ui").click()
-
-    dialog = app.page.get_by_role("dialog")
-    expect(dialog).to_contain_text("The server can't freeze a flag yet")
-    expect(dialog.get_by_role("button", name="Freeze")).to_be_disabled()
-    app.check("freeze")
-
-
 def test_a_flags_page_leads_to_the_groups_and_devices_it_names(app, seeded):
     app.server.api("PUT", "/v1/flags/fast-boot/settings/devices/sensor-2", {"value": "on"})
     app.sign_in()

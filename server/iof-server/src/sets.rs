@@ -127,38 +127,54 @@ pub async fn check_in(
     report: Option<&Report>,
     now: i64,
 ) -> Result<Option<Vec<u8>>, CheckInError> {
-    let (stored, device, pending) = {
-        let mut connection = acquire(database).await?;
-        decide(&mut connection, project, device_id, report, now).await?
-    };
-    let Some(pending) = pending else {
-        return Ok(offered(stored, &device));
-    };
-    let signed = match signer {
-        Some(signer) => sign(signer, &pending).await,
-        None => Err(format!("the project {project:?} has no signer configured")),
-    };
-    let signed = match signed {
-        Ok(signed) => signed,
-        Err(error) => {
-            eprintln!(
-                "iof-server: cannot build a flag set for device {device_id:?} of project \
-                 {project:?}: {error}"
-            );
+    let mut attempt = 1;
+    loop {
+        let (stored, device, pending) = {
+            let mut connection = acquire(database).await?;
+            decide(&mut connection, project, device_id, report, now).await?
+        };
+        let Some(pending) = pending else {
             return Ok(offered(stored, &device));
+        };
+        let signed = match signer {
+            Some(signer) => sign(signer, &pending).await,
+            None => Err(format!("the project {project:?} has no signer configured")),
+        };
+        let signed = match signed {
+            Ok(signed) => signed,
+            Err(error) => {
+                eprintln!(
+                    "iof-server: cannot build a flag set for device {device_id:?} of project \
+                     {project:?}: {error}"
+                );
+                return Ok(offered(stored, &device));
+            }
+        };
+        let mut connection = acquire(database).await?;
+        if store(&mut connection, project, &pending, &signed).await? {
+            return Ok(Some(signed.0));
         }
-    };
-    let mut connection = acquire(database).await?;
-    if store(&mut connection, project, &pending, &signed).await? {
-        return Ok(Some(signed.0));
+        let stored = self::stored(&mut connection, project, device_id).await?;
+        let overtaken = stored
+            .as_ref()
+            .is_some_and(|stored| stored.number > pending.set.number as i64);
+        if !overtaken && attempt < ATTEMPTS {
+            // A flag was frozen after this set was decided, so it may turn the flag on for a
+            // device the freeze leaves out: decide again.
+            attempt += 1;
+            continue;
+        }
+        // Another check-in decided later and stored its set: offer that one.
+        let device = reports::device(&mut connection, project, device_id)
+            .await
+            .map_err(CheckInError::Database)?;
+        return Ok(device.and_then(|device| offered(stored, &device)));
     }
-    // Another check-in decided later and stored its set: offer that one.
-    let device = reports::device(&mut connection, project, device_id)
-        .await
-        .map_err(CheckInError::Database)?;
-    let stored = self::stored(&mut connection, project, device_id).await?;
-    Ok(device.and_then(|device| offered(stored, &device)))
 }
+
+/// How many times a check-in decides a set while flags are being frozen. After that the
+/// device gets the set stored for it before, and a new one at a later check-in.
+const ATTEMPTS: u32 = 5;
 
 async fn acquire(
     database: &AnyPool,
@@ -267,7 +283,7 @@ async fn sign(signer: &Signer, pending: &Pending) -> Result<(Vec<u8>, i64), Stri
 }
 
 /// Stores the signed set as the device's last set unless a set with a higher number is
-/// stored. Returns whether it was stored.
+/// stored, or a flag was frozen after the set was decided. Returns whether it was stored.
 async fn store(
     connection: &mut AnyConnection,
     project: &str,
@@ -279,7 +295,7 @@ async fn store(
     let done = sqlx::query(
         "INSERT INTO device_sets
              (device_id, number, content_hash, bytes, key_id, refusal_reason, project)
-         VALUES ($1, $2, $3, $4, $5, NULL, $6)
+         SELECT $1, $2, $3, $4, $5, NULL, $6 FROM meta WHERE $2 > outdated_through
          ON CONFLICT (project, device_id) DO UPDATE SET number = excluded.number,
              content_hash = excluded.content_hash, bytes = excluded.bytes,
              key_id = excluded.key_id, refusal_reason = NULL
@@ -333,13 +349,18 @@ async fn content(
         .flatten()
         .map(|flag| flag.name.as_str())
         .collect();
-    let flags: Vec<(String, String, Bit)> = sqlx::query_as(
-        "SELECT f.name, f.state, k.flag IS NOT NULL FROM flags f
+    let flags: Vec<(String, String, Bit, Bit, Bit)> = sqlx::query_as(
+        "SELECT f.name, f.state, k.flag IS NOT NULL, z.flag IS NOT NULL, y.flag IS NOT NULL
+         FROM flags f
          LEFT JOIN disabled_flags k ON k.project = f.project AND k.flag = f.name
+         LEFT JOIN frozen_flags z ON z.project = f.project AND z.flag = f.name
+         LEFT JOIN frozen_devices y ON y.project = z.project AND y.flag = z.flag
+             AND y.number = z.number AND y.device_id = $2
          WHERE f.project = $1
          ORDER BY f.name",
     )
     .bind(project)
+    .bind(&device.id)
     .fetch_all(&mut *connection)
     .await?;
     let mut hardware: HashMap<String, Vec<String>> = HashMap::new();
@@ -392,13 +413,14 @@ async fn content(
     }
     let mut on = Vec::new();
     let mut disabled = Vec::new();
-    for (name, state, Bit(is_disabled)) in flags {
+    for (name, state, Bit(is_disabled), Bit(is_frozen), Bit(keeps)) in flags {
         let reported = device.flags.iter().find(|flag| flag.name == name);
         let firmware_limits = firmware.remove(&name).unwrap_or_default();
         let inputs = Inputs {
             declared: declared.contains(name.as_str()),
             closed: closed(&state),
             disabled: is_disabled,
+            frozen: is_frozen.then_some(keeps),
             hardware_limits: hardware.remove(&name).unwrap_or_default(),
             hardware_revision: device.hardware_revision.clone(),
             reverted_without_retry: reported.is_some_and(|flag| flag.reverted_without_retry),

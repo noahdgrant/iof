@@ -349,6 +349,9 @@ pub(crate) enum Change {
         new: Limits,
     },
     Enable,
+    /// Returning a frozen flag to its settings. Freezing it only takes devices toward off, so
+    /// it is never proposed.
+    Unfreeze,
     Retry,
     /// Closing a flag as kept, or reopening one closed as dropped. The other two moves only
     /// take devices toward off, so they are never proposed.
@@ -371,7 +374,7 @@ impl Change {
                 !(within(&old.hardware, &new.hardware, |old, new| old.contains(new))
                     && within(&old.firmware, &new.firmware, covered))
             }
-            Change::Enable | Change::Retry | Change::Move => true,
+            Change::Enable | Change::Unfreeze | Change::Retry | Change::Move => true,
         }
     }
 }

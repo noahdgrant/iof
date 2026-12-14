@@ -39,6 +39,7 @@ use sqlx::{Any, AnyPool, Transaction};
 use crate::conditions;
 use crate::database::Bit;
 use crate::decision_hooks::{self, Change};
+use crate::freezes;
 use crate::keys::{self, Caller, Kind};
 use crate::lined::Refusal;
 use crate::people;
@@ -52,6 +53,7 @@ use iof_protocol::flag_set::flag_id;
 
 mod export;
 mod fields;
+mod freeze;
 mod hooks;
 use hooks::{Needs, Proposed, Reach};
 mod import;
@@ -241,6 +243,7 @@ fn routes() -> Router<Api> {
         .route("/v1/people/{id}/access", put(set_person_access))
         .route("/v1/change-log", get(change_log))
         .merge(lifecycle::routes())
+        .merge(freeze::routes())
         .merge(preview::routes())
         .merge(ownership::routes())
         .merge(fields::routes())
@@ -614,7 +617,8 @@ const FLAGS: List = List {
     searched: &["t.name", "t.description"],
 };
 
-/// The flags of the project that the request's `state`, `disabled` and `owner` leave.
+/// The flags of the project that the request's `state`, `disabled`, `frozen` and `owner`
+/// leave.
 fn flags_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing, Error> {
     let mut list = Listing::new(FLAGS, given);
     let project = list.bind(project);
@@ -628,11 +632,13 @@ fn flags_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing, E
         let state = list.bind(state.as_str());
         list.only(format!("t.state = {state}"));
     }
-    if let Some(disabled) = list.take_bool("disabled")? {
-        let not = if disabled { "" } else { "NOT " };
-        list.only(format!(
-            "{not}EXISTS (SELECT 1 FROM disabled_flags k WHERE k.project = t.project AND k.flag = t.name)"
-        ));
+    for (parameter, table) in [("disabled", "disabled_flags"), ("frozen", "frozen_flags")] {
+        if let Some(is) = list.take_bool(parameter)? {
+            let not = if is { "" } else { "NOT " };
+            list.only(format!(
+                "{not}EXISTS (SELECT 1 FROM {table} k WHERE k.project = t.project AND k.flag = t.name)"
+            ));
+        }
     }
     if let Some(owner) = list.take("owner")? {
         let (kind, id) = owner
@@ -838,6 +844,11 @@ async fn listed(
     .bind(&caller.project)
     .fetch_all(&mut *connection)
     .await?;
+    let frozen_flags: Vec<(String, String, i64)> =
+        sqlx::query_as("SELECT flag, frozen_by, frozen_at FROM frozen_flags WHERE project = $1")
+            .bind(&caller.project)
+            .fetch_all(&mut *connection)
+            .await?;
     let limits: Vec<StoredLimit> = sqlx::query_as(
         "SELECT flag, kind, value, range_min, range_max FROM flag_limits
          WHERE project = $1 ORDER BY id",
@@ -875,10 +886,12 @@ async fn listed(
     Ok(flags
         .into_iter()
         .map(|(name, description, created_at, state, state_since)| {
-            let disabled = disabled_flags
-                .iter()
-                .find(|(flag, ..)| flag == &name)
-                .map(|(_, by, at)| json!({"by": by, "at": at}));
+            let since = |flags: &[(String, String, i64)]| {
+                let found = flags.iter().find(|(flag, ..)| flag == &name);
+                found.map(|(_, by, at)| json!({"by": by, "at": at}))
+            };
+            let disabled = since(&disabled_flags);
+            let frozen = since(&frozen_flags);
             let firmware: Vec<Value> = limits
                 .iter()
                 .filter(|(flag, kind, ..)| flag == &name && kind != "hardware")
@@ -927,6 +940,7 @@ async fn listed(
                 "state": state,
                 "state_since": state_since,
                 "disabled": disabled,
+                "frozen": frozen,
                 "limits": {"firmware": firmware, "hardware": hardware},
                 "settings": {"all_devices": all, "groups": at("group"), "devices": at("device")},
             });
@@ -1374,6 +1388,20 @@ async fn may_disable(
     may_change(transaction, caller, flag, Takes::NotDropped).await
 }
 
+async fn is_disabled(
+    connection: &mut sqlx::AnyConnection,
+    project: &str,
+    flag: &str,
+) -> Result<bool, sqlx::Error> {
+    let disabled: Option<i64> =
+        sqlx::query_scalar("SELECT 1 FROM disabled_flags WHERE project = $1 AND flag = $2")
+            .bind(project)
+            .bind(flag)
+            .fetch_optional(connection)
+            .await?;
+    Ok(disabled.is_some())
+}
+
 /// Disables the flag, or keeps who disabled it and when.
 async fn write_disabled(
     transaction: &mut Transaction<'static, Any>,
@@ -1434,13 +1462,7 @@ async fn may_enable<'a>(
         needs.permissions = KEPT;
         needs.access(transaction, caller).await?;
     }
-    let disabled: Option<i64> =
-        sqlx::query_scalar("SELECT 1 FROM disabled_flags WHERE project = $1 AND flag = $2")
-            .bind(&caller.project)
-            .bind(flag)
-            .fetch_optional(&mut **transaction)
-            .await?;
-    if disabled.is_none() {
+    if !is_disabled(transaction, &caller.project, flag).await? {
         return Err(Error::Conflict(format!(
             "the flag \"{flag}\" is not disabled"
         )));
@@ -1449,7 +1471,8 @@ async fn may_enable<'a>(
 }
 
 /// Enables the flag. Unless `restore_on_enable` is set, it also deletes the flag's settings at
-/// every level, keeping its limits, so the flag stays off until an operator sets it again. A
+/// every level, keeping its limits, and ends its freeze, so the flag stays off until an
+/// operator sets it again. A
 /// flag closed as kept is on again and keeps its settings, which it does not use (IOF-71).
 /// A flag that is not disabled is refused, so enabling it by mistake cannot clear its settings.
 async fn enable(
@@ -1474,6 +1497,8 @@ async fn enable(
         .bind(&name)
         .execute(&mut *transaction)
         .await?;
+    // The devices a freeze keeps are who gets the flag as much as its settings are.
+    let unfrozen = !keeps && freezes::end(&mut transaction, &caller.project, &name).await?;
     let cleared = if keeps {
         0
     } else {
@@ -1484,10 +1509,16 @@ async fn enable(
             .await?
             .rows_affected()
     };
-    let detail = json!({"flag": name, "settings_kept": keeps, "settings_cleared": cleared});
+    let mut detail = json!({"flag": name, "settings_kept": keeps, "settings_cleared": cleared});
+    if unfrozen {
+        detail["unfrozen"] = json!(true);
+    }
     api.log(&mut transaction, &caller, "enable_flag", detail)
         .await?;
     transaction.commit().await?;
+    if unfrozen {
+        api.clear_freezes();
+    }
     no_content()
 }
 
@@ -1786,6 +1817,7 @@ fn describe(resolution: Resolution) -> (&'static str, Option<&'static str>) {
         Level::Group => "group",
         Level::AllDevices => "all_devices",
         Level::Closed => "closed",
+        Level::Frozen => "frozen",
     };
     match resolution {
         Resolution::Unsupported => ("unsupported", None),
@@ -1822,7 +1854,7 @@ const DEVICES: List = List {
 };
 
 /// The devices the caller reaches that the request's `health`, `firmware`, `hardware`,
-/// `group` and `field` leave.
+/// `group`, `field` and `keeps` leave.
 fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listing, Error> {
     let mut list = Listing::new(DEVICES, given);
     let project = list.bind(caller.project.as_str());
@@ -1866,6 +1898,14 @@ fn devices_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listin
         list.only(format!(
             "t.id IN (SELECT device_id FROM group_members \
              WHERE project = {project} AND group_name = {group})"
+        ));
+    }
+    if let Some(flag) = list.take("keeps")? {
+        let flag = list.bind(flag.as_str());
+        list.only(format!(
+            "t.id IN (SELECT y.device_id FROM frozen_flags z JOIN frozen_devices y \
+                 ON y.project = z.project AND y.flag = z.flag AND y.number = z.number \
+             WHERE z.project = {project} AND z.flag = {flag})"
         ));
     }
     if let Some(field) = list.take("field")? {
@@ -2535,11 +2575,17 @@ async fn load_inputs(
 ) -> Result<Vec<(String, resolve::Inputs)>, sqlx::Error> {
     use std::collections::HashSet;
 
-    let flags: Vec<(String, String)> =
-        sqlx::query_as("SELECT name, state FROM flags WHERE project = $1 ORDER BY name")
-            .bind(project)
-            .fetch_all(&mut *connection)
-            .await?;
+    let flags: Vec<(String, String, Bit, Bit)> = sqlx::query_as(
+        "SELECT f.name, f.state, z.flag IS NOT NULL, y.flag IS NOT NULL FROM flags f
+         LEFT JOIN frozen_flags z ON z.project = f.project AND z.flag = f.name
+         LEFT JOIN frozen_devices y ON y.project = z.project AND y.flag = z.flag
+             AND y.number = z.number AND y.device_id = $2
+         WHERE f.project = $1 ORDER BY f.name",
+    )
+    .bind(project)
+    .bind(&device.id)
+    .fetch_all(&mut *connection)
+    .await?;
     let disabled: HashSet<String> =
         sqlx::query_scalar("SELECT flag FROM disabled_flags WHERE project = $1")
             .bind(project)
@@ -2567,7 +2613,7 @@ async fn load_inputs(
 
     let mut inputs: HashMap<&str, resolve::Inputs> = flags
         .iter()
-        .map(|(name, state)| {
+        .map(|(name, state, Bit(frozen), Bit(keeps))| {
             let flag = resolve::Inputs {
                 declared: device
                     .declared
@@ -2576,6 +2622,7 @@ async fn load_inputs(
                     .any(|declared| &declared.name == name),
                 closed: resolve::closed(state),
                 disabled: disabled.contains(name),
+                frozen: frozen.then_some(*keeps),
                 hardware_revision: device.hardware_revision.clone(),
                 firmware_version: device.firmware_version.clone(),
                 reverted_without_retry: device
@@ -2605,7 +2652,7 @@ async fn load_inputs(
     }
     Ok(flags
         .iter()
-        .map(|(name, _)| {
+        .map(|(name, ..)| {
             let flag = inputs.remove(name.as_str()).expect("one entry per name");
             (name.clone(), flag)
         })

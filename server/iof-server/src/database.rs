@@ -22,6 +22,8 @@ use sqlx::{AnyConnection, AnyPool, Connection, SqliteConnection, ValueRef};
 
 pub use copy::move_to_postgres;
 pub(crate) use snapshots::Snapshots;
+#[cfg(test)]
+pub(crate) use snapshots::tests::opened;
 
 /// Where the state is, as the configuration chooses.
 #[derive(Clone, PartialEq, Eq)]

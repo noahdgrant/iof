@@ -592,6 +592,8 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     )
     .await;
     assert_eq!(previewed, json!({"reach": "all_devices", "devices": 1}));
+    run("freezeFlag", json!({"name": "f"})).await;
+    run("unfreezeFlag", json!({"name": "f"})).await;
     run("disableFlag", json!({"name": "f"})).await;
     run("enableFlag", json!({"name": "f"})).await;
     run(

@@ -222,3 +222,20 @@ def test_devices_that_could_not_be_counted_are_said_to_be(app, seeded):
     expect(app.page.get_by_role("alert")).to_contain_text("the count took too long")
     app.settle()
     app.page.unroute_all()
+
+
+def test_the_switch_is_for_those_who_may_change_the_flag_for_every_device(app, seeded):
+    seeded.api("PUT", "/v1/flags/fast-boot/settings/all", {"value": "on"})
+    app.sign_in(VIEWER)
+    seeded.api("PUT", f"/v1/flags/new-ui/owners/person/{app.id_of(VIEWER)}")
+    switch = app.page.get_by_role("switch")
+
+    app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
+    app.listed()
+    for name in ["new-ui on", "fast-boot on"]:
+        expect(switch.and_(app.page.get_by_label(name, exact=True))).to_be_disabled()
+
+    app.limit(VIEWER, {"role": "operator", "groups": None, "own_flags": True})
+    app.listed()
+    expect(switch.and_(app.page.get_by_label("new-ui on", exact=True))).to_be_enabled()
+    expect(switch.and_(app.page.get_by_label("fast-boot on", exact=True))).to_be_disabled()

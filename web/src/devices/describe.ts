@@ -40,12 +40,13 @@ export function healthDetail(device: Device): string | undefined {
 }
 
 /** What decides: a setting, which may be a percentage that takes the device in or not, or
- * that the flag is closed. */
+ * that the flag is closed or frozen. */
 const LEVELS = {
   device: "Its own setting",
   group: "The setting of a group it is in",
   all_devices: "The setting for all devices",
   closed: "The flag is closed as kept",
+  frozen: "The flag is frozen, and the device keeps it",
 } as const;
 
 /** Whether the rules turn the flag on for the device, and the one that decides it. */
@@ -54,6 +55,7 @@ export function decided({ resolution, level }: DeviceFlag): { on: boolean; why: 
     case "on":
       return { on: true, why: level ? LEVELS[level] : "The flag is on for all devices" };
     case "off":
+      if (level === "frozen") return { on: false, why: "The flag is frozen, and the device did not have it" };
       return { on: false, why: level ? LEVELS[level] : "No rule turns it on" };
     case "unsupported":
       return { on: false, why: "Its firmware does not have the flag" };

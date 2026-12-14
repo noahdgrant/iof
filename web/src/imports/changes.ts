@@ -31,7 +31,7 @@ export interface Row {
 }
 
 export interface Section {
-  kind: "on" | "off" | "shifts" | "stays" | "created" | "others" | "groups" | "values" | "fields";
+  kind: "on" | "off" | "shifts" | "stays" | "frozen" | "created" | "others" | "groups" | "values" | "fields";
   /** How many the section is about, which `title` follows. */
   number: number;
   title: string;
@@ -75,11 +75,18 @@ class Rows {
   list = () => [...this.#rows.values()];
 }
 
-/** The file's flags that are disabled in it, and so are after the import, whether or not that
- * is a change. The preview accepted the file, so it has the format's shape. */
-export function disabledIn(text: string): Set<string> {
-  const file = JSON.parse(text) as components["schemas"]["ImportFile"];
-  return new Set((file.flags ?? []).filter((flag) => flag.disabled).map((flag) => flag.name));
+/** The flags a file says are disabled, and those it says are frozen. */
+export interface Held {
+  disabled: Set<string>;
+  frozen: Set<string>;
+}
+
+/** The file's flags that are disabled or frozen in it, and so are after the import, whether or
+ * not that is a change. The preview accepted the file, so it has the format's shape. */
+export function heldIn(text: string): Held {
+  const { flags = [] } = JSON.parse(text) as components["schemas"]["ImportFile"];
+  const named = (held: typeof flags) => new Set(held.map((flag) => flag.name));
+  return { disabled: named(flags.filter((flag) => flag.disabled)), frozen: named(flags.filter((flag) => flag.frozen)) };
 }
 
 type Way = "on" | "off" | "shifts" | "others";
@@ -125,26 +132,33 @@ function groupWords(change: Change): string {
   return held.length === 0 ? "no conditions" : `every device whose ${held.join(any ? " or " : " and ")}`;
 }
 
-/** The flags' changes. `disabled` are those the file says are, as `disabledIn` has them. */
-function flagSections(changes: Change[], warnings: Warning[], disabled: Set<string>): Section[] {
-  const rows = { on: new Rows(), off: new Rows(), shifts: new Rows(), stays: new Rows(), created: new Rows(), others: new Rows() };
+/** The flags' changes. `held` is what `heldIn` says of the file. */
+function flagSections(changes: Change[], warnings: Warning[], { disabled, frozen }: Held): Section[] {
+  const rows = { on: new Rows(), off: new Rows(), shifts: new Rows(), stays: new Rows(), frozen: new Rows(), created: new Rows(), others: new Rows() };
   const created = new Set(changes.flatMap(({ action, flag }) => (action === "create_flag" ? [flag!] : [])));
   const closed = new Set(changes.flatMap(({ action, state, flag }) => (action === "set_state" && state !== "active" ? [flag!] : [])));
-  // Besides what closing and reopening does, the server warns of flags that stay disabled.
+  // Besides what closing and reopening does, the server warns of flags that stay disabled or
+  // frozen.
   const stays = new Set<string>();
+  const staysFrozen = new Set<string>();
   const effects = new Map<string, Effect>();
   // The flags whose devices the person may not read, so the server says only that.
   const untold = new Set<string>();
   for (const warning of warnings) {
     if (warning.effect) effects.set(warning.flag, warning.effect);
     else if (warning.message.includes("stays disabled")) stays.add(warning.flag);
+    else if (warning.message.includes("stays frozen")) staysFrozen.add(warning.flag);
     else {
       untold.add(warning.flag);
       rows.others.say(warning.flag, warning.line, capital(warning.message));
     }
   }
   /** Why the flag's settings do nothing once the file is imported. */
-  const unused = (flag: string) => (closed.has(flag) ? "Unused once closed: " : disabled.has(flag) || stays.has(flag) ? "Unused while disabled: " : undefined);
+  const unused = (flag: string) => {
+    if (closed.has(flag)) return "Unused once closed: ";
+    if (disabled.has(flag) || stays.has(flag)) return "Unused while disabled: ";
+    return frozen.has(flag) || staysFrozen.has(flag) ? "Unused while frozen: " : undefined;
+  };
 
   // The settings of a flag that do the same are one line, however many devices they name.
   const alike = new Map<string, { flag: string; line: number; scope: Change["scope"]; move: Move; names: string[] }>();
@@ -173,13 +187,18 @@ function flagSections(changes: Change[], warnings: Warning[], disabled: Set<stri
         const was = limited(before) ? `, was ${limitsWords(before)}` : "";
         const way = !limited(change) ? "on" : limited(before) ? "shifts" : "off";
         const off = unused(flag);
-        if (off) quiet.say(flag, line, off + words + was);
+        // A limit still takes a frozen flag from a device that keeps it.
+        if (off && !off.includes("frozen")) quiet.say(flag, line, off + words + was);
         else (isNew ? quiet : rows[way]).say(flag, line, capital(words + was));
         break;
       }
       case "disable_flag":
         if (isNew) quiet.say(flag, line, "Disabled");
         else rows.off.say(flag, line, "Disabled, so off on every device whatever its settings say");
+        break;
+      case "freeze_flag":
+        if (isNew) quiet.say(flag, line, "Frozen, so on no device until it is unfrozen");
+        else rows.shifts.say(flag, line, "Frozen: the devices that have it keep it, and no other gets it");
         break;
       case "set_state": {
         const to = change.state!;
@@ -218,7 +237,9 @@ function flagSections(changes: Change[], warnings: Warning[], disabled: Set<stri
     if (off) (isNew ? rows.created : rows.others).say(flag, line, says);
     else rows[isNew && move.way !== "on" ? "created" : move.way].say(flag, line, says);
   }
-  for (const flag of stays) rows.stays.say(flag, warnings.find((warning) => warning.flag === flag)!.line);
+  for (const [kind, held] of [["stays", stays], ["frozen", staysFrozen]] as const) {
+    for (const flag of held) rows[kind].say(flag, warnings.find((warning) => warning.flag === flag)!.line);
+  }
   for (const { name, says } of rows.created.list()) {
     if (!rows.on.has(name) && !unused(name)) says.push("Off on every device");
   }
@@ -235,6 +256,10 @@ function flagSections(changes: Change[], warnings: Warning[], disabled: Set<stri
     section("stays", "flag stays disabled", "flags stay disabled", ["stays disabled", "stay disabled"], {
       tone: "warn",
       note: "The file doesn't say so, and an import never enables a flag.",
+    }),
+    section("frozen", "flag stays frozen", "flags stay frozen", ["stays frozen", "stay frozen"], {
+      tone: "warn",
+      note: "The file doesn't say so, and an import never unfreezes a flag. What it sets takes effect once the flag is unfrozen.",
     }),
     section("created", "new flag", "new flags", ["new flag", "new flags"]),
     section("others", "flag changes in other ways", "flags change in other ways", ["other flag change", "other flag changes"]),
@@ -321,8 +346,8 @@ function fieldSection(changes: Change[]): Section {
 }
 
 /** What the import changes, what matters most first. A section with nothing in it is left out. */
-export function sections({ changes, warnings }: Pick<Imported, "changes" | "warnings">, disabled: Set<string>): Section[] {
-  return [...flagSections(changes, warnings, disabled), groupSection(changes), valueSection(changes), fieldSection(changes)].filter(
+export function sections({ changes, warnings }: Pick<Imported, "changes" | "warnings">, held: Held): Section[] {
+  return [...flagSections(changes, warnings, held), groupSection(changes), valueSection(changes), fieldSection(changes)].filter(
     ({ number }) => number > 0,
   );
 }

@@ -12,6 +12,8 @@ export const EVENTS: Record<EventType, string> = {
   "flag.retried": "A flag is retried",
   "flag.disabled": "A flag is disabled",
   "flag.enabled": "A flag is enabled again",
+  "flag.frozen": "A flag is frozen",
+  "flag.unfrozen": "A flag is unfrozen",
   "flag.state_set": "A flag is closed or reopened",
   "device.flag_confirmed": "A device confirms a flag",
   "device.flag_reverted": "A device reverts a flag",

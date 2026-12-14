@@ -178,8 +178,8 @@ async fn only_a_get_is_marked_read_only() {
 #[tokio::test]
 async fn a_route_added_to_the_document_is_a_tool_that_calls_it() {
     let mut document = document();
-    document["paths"]["/v1/flags/{name}/freeze"] = json!({"put": {
-        "operationId": "freeze",
+    document["paths"]["/v1/flags/{name}/notes"] = json!({"put": {
+        "operationId": "addNote",
         "parameters": [{"name": "name", "in": "path", "required": true, "schema": {"type": "string"}}]
     }});
     let fake = answering(Ok(Answer {
@@ -188,16 +188,16 @@ async fn a_route_added_to_the_document_is_a_tool_that_calls_it() {
     }));
     let client = client(&document, fake.clone()).await;
     let listed = client.list_all_tools().await.unwrap();
-    assert!(listed.iter().any(|tool| tool.name == "freeze"));
+    assert!(listed.iter().any(|tool| tool.name == "addNote"));
 
-    let result = call(&client, "freeze", json!({"name": "dark mode"})).await;
+    let result = call(&client, "addNote", json!({"name": "dark mode"})).await;
     assert_ne!(result.is_error, Some(true));
     assert_eq!(text(&result), "Done.");
     assert_eq!(
         *fake.calls.lock().unwrap(),
         [Call {
             method: "PUT".to_owned(),
-            path: vec!["flags".into(), "dark mode".into(), "freeze".into()],
+            path: vec!["flags".into(), "dark mode".into(), "notes".into()],
             query: vec![],
             project: None,
             body: None,

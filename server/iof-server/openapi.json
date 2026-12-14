@@ -137,7 +137,7 @@
       },
       "get": {
         "operationId": "listFlags",
-        "summary": "Every flag with its owners, limits, settings, last change and whether it is disabled",
+        "summary": "Every flag with its owners, limits, settings, last change and whether it is disabled or frozen",
         "description": "A caller limited to groups sees the group settings of its own groups and the device settings of the devices it reaches. With `counts`, each flag also has its `counts` and `rollouts`.",
         "responses": {
           "200": {
@@ -274,6 +274,19 @@
             }
           },
           {
+            "name": "frozen",
+            "in": "query",
+            "required": false,
+            "description": "Flags that are frozen, or are not.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
+          },
+          {
             "name": "owner",
             "in": "query",
             "required": false,
@@ -301,7 +314,7 @@
     "/v1/flags/{name}": {
       "get": {
         "operationId": "showFlag",
-        "summary": "One flag with its owners, limits, settings, last change and whether it is disabled",
+        "summary": "One flag with its owners, limits, settings, last change and whether it is disabled or frozen",
         "description": "The flag as `listFlags` has it, with its `rollouts` and without its `counts`, which `showFlagStatus` answers.",
         "parameters": [
           {
@@ -922,7 +935,7 @@
       "put": {
         "operationId": "setFlagState",
         "summary": "Close the flag as kept or dropped, or reopen it",
-        "description": "kept closes the flag and leaves the behaviour in: it is on for every device that declares it, unless it is disabled, the device has reverted it or the flag's limits leave the device out. dropped closes it and takes the behaviour out: it is off on every device. active reopens it, and the flag works as its settings say again. A closed flag's settings can't be changed, and it is reopened before it is closed the other way. previewFlagChange says what this turns on and off. Needs flags.close, and flags.set-all for kept and active.",
+        "description": "kept closes the flag and leaves the behaviour in: it is on for every device that declares it, unless it is disabled, the device has reverted it or the flag's limits leave the device out. dropped closes it and takes the behaviour out: it is off on every device. active reopens it, and the flag works as its settings say again. Closing a frozen flag ends its freeze. A closed flag's settings can't be changed, and it is reopened before it is closed the other way. previewFlagChange says what this turns on and off. Needs flags.close, and flags.set-all for kept and active.",
         "parameters": [
           {
             "name": "name",
@@ -1204,7 +1217,7 @@
       "delete": {
         "operationId": "enableFlag",
         "summary": "Enable a disabled flag",
-        "description": "By default this also deletes the flag's settings at every level, so it stays off until an operator chooses who gets it. If the server's configuration sets restore_on_enable = true, the settings stay and the devices they turn on get the flag again. A flag closed as kept keeps its settings either way and is on again for every device that declares it, so enabling it also needs the permission flags.set-all. Limits are kept.",
+        "description": "By default this also deletes the flag's settings at every level and ends its freeze, so it stays off until an operator chooses who gets it. If the server's configuration sets restore_on_enable = true, the settings and the freeze stay and the devices they turn on get the flag again. A flag closed as kept keeps its settings either way and is on again for every device that declares it, so enabling it also needs the permission flags.set-all. Limits are kept.",
         "parameters": [
           {
             "name": "name",
@@ -1235,6 +1248,163 @@
           },
           "409": {
             "description": "The flag is not disabled, or it is closed as dropped. Or: the flag changed while the project's decision hooks were deciding; try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key, or a decision hook of the project denied the change, and the error gives its reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server could not ask a decision hook, for want of a socket of its own. Nothing was changed: try again",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/flags/{name}/freeze": {
+      "put": {
+        "operationId": "freezeFlag",
+        "summary": "Freeze the flag: it stays on the devices that have it, and no other gets it",
+        "description": "The devices whose latest flag set has the flag on keep it, whether or not they have reported since. For every other device, one that checks in for the first time or joins a group included, it is off. Limits, a revert and disabling still turn it off on a device that keeps it. A setting changed while the flag is frozen takes effect once it is unfrozen. Freezing a flag that is frozen already changes nothing. Needs flags.disable; no decision hook is asked. previewFlagChange says how many devices keep the flag.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many devices keep the flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "devices"
+                  ],
+                  "properties": {
+                    "devices": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag has that name or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The flag is closed, or it is disabled, so no device has it on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "unfreezeFlag",
+        "summary": "Unfreeze a frozen flag: its settings decide who gets it again",
+        "description": "previewFlagChange says how many devices that turns on and off. Enabling a disabled flag also ends its freeze, unless the server's configuration sets restore_on_enable = true, and so does closing a flag. Needs flags.set-all, and the project's decision hooks are asked.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "404": {
+            "description": "No flag has that name or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The flag is not frozen. Or: the flag changed while the project's decision hooks were deciding; try again",
             "content": {
               "application/json": {
                 "schema": {
@@ -1358,7 +1528,7 @@
             }
           },
           "409": {
-            "description": "The change would be refused: the flag is closed, it is not disabled, or devices still declare it",
+            "description": "The change would be refused: the flag is closed, it is not disabled or not frozen, or devices still declare it",
             "content": {
               "application/json": {
                 "schema": {
@@ -2201,6 +2371,15 @@
             "in": "query",
             "required": false,
             "description": "Devices in this group. A caller limited to groups names one of its own.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "keeps",
+            "in": "query",
+            "required": false,
+            "description": "Devices that keep this flag while it is frozen.",
             "schema": {
               "type": "string"
             }
@@ -6632,6 +6811,28 @@
           "properties": {
             "change": {
               "type": "string",
+              "enum": ["freeze"]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["change"],
+          "properties": {
+            "change": {
+              "type": "string",
+              "enum": ["unfreeze"]
+            }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["change"],
+          "properties": {
+            "change": {
+              "type": "string",
               "enum": ["limits"]
             },
             "firmware": {"type": "array", "items": {"$ref": "#/components/schemas/FirmwareLimit"}},
@@ -6710,6 +6911,11 @@
           "effect": {
             "$ref": "#/components/schemas/FlagEffect"
           },
+          "keeps": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For a freeze or its end, how many devices keep the flag while it is frozen. Absent without devices.read"
+          },
           "name_stays_taken": {
             "type": "boolean",
             "description": "For a deletion, whether devices have declared the flag, so that its name is never used again"
@@ -6719,7 +6925,7 @@
       },
       "FlagEffect": {
         "type": "object",
-        "description": "What closing, reopening or deleting a flag does, by what each device last reported. Absent without devices.read",
+        "description": "What closing, reopening, deleting, freezing or unfreezing a flag does, by what each device last reported. Absent without devices.read",
         "required": [
           "turns_on",
           "turns_off",
@@ -6928,6 +7134,13 @@
             ],
             "description": "Disables the flag. An import enables no flag"
           },
+          "frozen": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Freezes the flag on the devices that have it on. An import unfreezes no flag"
+          },
           "limits": {
             "$ref": "#/components/schemas/Limits"
           },
@@ -7024,6 +7237,7 @@
               "set_flag_fields",
               "set_limits",
               "set_setting",
+              "freeze_flag",
               "disable_flag",
               "set_state",
               "set_device_fields"
@@ -7069,6 +7283,10 @@
           "devices": {
             "type": "integer",
             "description": "How many devices declare the flag that is closed or reopened"
+          },
+          "unfrozen": {
+            "type": "boolean",
+            "description": "Present, and true, when closing the flag ends its freeze"
           },
           "firmware": {
             "type": "array",
@@ -7592,9 +7810,10 @@
               "group",
               "all_devices",
               "closed",
+              "frozen",
               null
             ],
-            "description": "The level whose setting decided an on, off or outside_firmware_limits resolution. closed: none did, as the flag is closed as kept"
+            "description": "The level whose setting decided an on, off or outside_firmware_limits resolution. closed: none did, as the flag is closed as kept. frozen: none did, as the flag is frozen, and is on only for the devices that keep it"
           },
           "state": {
             "enum": [
@@ -7734,6 +7953,8 @@
               "set_setting",
               "disable_flag",
               "enable_flag",
+              "freeze_flag",
+              "unfreeze_flag",
               "retry",
               "set_state",
               "deny_change",
@@ -7885,6 +8106,7 @@
           "state",
           "state_since",
           "disabled",
+          "frozen",
           "limits",
           "settings",
           "owners",
@@ -7908,6 +8130,29 @@
           },
           "disabled": {
             "description": "Who disabled the flag and when, or null when it is not disabled",
+            "oneOf": [
+              {
+                "type": "object",
+                "required": [
+                  "by",
+                  "at"
+                ],
+                "properties": {
+                  "by": {
+                    "type": "string"
+                  },
+                  "at": {
+                    "$ref": "#/components/schemas/Time"
+                  }
+                }
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "frozen": {
+            "description": "Who froze the flag and when, or null when it is not frozen",
             "oneOf": [
               {
                 "type": "object",
@@ -8490,6 +8735,8 @@
           "flag.retried",
           "flag.disabled",
           "flag.enabled",
+          "flag.frozen",
+          "flag.unfrozen",
           "flag.state_set",
           "device.flag_confirmed",
           "device.flag_reverted",

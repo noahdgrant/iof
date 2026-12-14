@@ -29,11 +29,13 @@ pub fn closed(state: &str) -> Option<Outcome> {
     }
 }
 
-/// What turned a flag on or off: the level whose setting did, or its closing.
+/// What turned a flag on or off: the level whose setting did, its closing or its freeze.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     /// The flag is closed as kept, which is on whatever its settings say.
     Closed,
+    /// The flag is frozen: on for the devices it keeps and off for every other (IOF-269).
+    Frozen,
     Device,
     Group,
     AllDevices,
@@ -70,20 +72,14 @@ pub fn setting_for(value: &str, flag: &str, device: &str) -> Setting {
     if on { Setting::On } else { Setting::Off }
 }
 
-/// Whether the firmware version `firmware` matches `limit` (IOF-98, IOF-99).
-fn matches(limit: &Limit, firmware: &str) -> bool {
-    match limit {
-        Limit::Exact(text) => text == firmware,
-        Limit::Range { min, max } => Version::parse(firmware).is_some_and(|version| {
-            min.is_none_or(|min| min <= version) && max.is_none_or(|max| version <= max)
-        }),
-    }
-}
-
 /// Whether `value` is inside `limits`. An empty list is no limit and admits anything, as a
 /// flag with no rows in `flag_limits` has none. A device that hasn't reported the value is
 /// outside any limit, so the flag stays off.
-fn inside<T>(limits: &[T], value: Option<&str>, matches: impl Fn(&T, &str) -> bool) -> bool {
+pub(crate) fn inside<T>(
+    limits: &[T],
+    value: Option<&str>,
+    matches: impl Fn(&T, &str) -> bool,
+) -> bool {
     limits.is_empty() || value.is_some_and(|value| limits.iter().any(|limit| matches(limit, value)))
 }
 
@@ -95,6 +91,8 @@ pub struct Inputs {
     /// How the flag was closed, or `None` for an active flag (IOF-265).
     pub closed: Option<Outcome>,
     pub disabled: bool,
+    /// For a frozen flag, whether the device is one that keeps it (IOF-270).
+    pub frozen: Option<bool>,
     /// The hardware revisions the flag is limited to. Empty is no hardware limit.
     pub hardware_limits: Vec<String>,
     /// The revision the device last reported, `None` before it reports one.
@@ -179,7 +177,7 @@ pub fn resolve(inputs: &Inputs) -> Resolution {
             let firmware = inside(
                 &inputs.firmware_limits,
                 inputs.firmware_version.as_deref(),
-                matches,
+                Limit::admits,
             );
             if firmware {
                 Resolution::On(level)
@@ -190,10 +188,15 @@ pub fn resolve(inputs: &Inputs) -> Resolution {
     }
 }
 
-/// On for a flag closed as kept, and else what its settings say.
+/// On for a flag closed as kept, what its freeze says for a frozen one, and else what its
+/// settings say.
 fn settings(inputs: &Inputs) -> Option<(Setting, Level)> {
     if inputs.closed == Some(Outcome::Kept) {
         return Some((Setting::On, Level::Closed));
+    }
+    if let Some(keeps) = inputs.frozen {
+        let setting = if keeps { Setting::On } else { Setting::Off };
+        return Some((setting, Level::Frozen));
     }
     decided(
         inputs.device_setting,

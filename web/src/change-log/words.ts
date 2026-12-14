@@ -31,9 +31,12 @@ interface Detail {
   value?: string;
   group?: string | null;
   device?: string | null;
-  devices?: string[];
+  /** A group's devices, or how many a change is about. */
+  devices?: string[] | number;
   retried?: number;
   settings_cleared?: number;
+  /** Whether the change also ended a freeze. */
+  unfrozen?: boolean;
   state?: string;
   from?: string;
   firmware?: unknown[];
@@ -138,8 +141,15 @@ export const ACTIONS: Record<Action, Words> = {
   ),
   disable_flag: flags("Flag disabled", (given) => say`disabled ${flagOf(given)}`),
   enable_flag: flags("Flag enabled", (given) =>
-    given.settings_cleared ? say`enabled ${flagOf(given)}, which cleared its settings` : say`enabled ${flagOf(given)}`,
+    given.settings_cleared || given.unfrozen
+      ? say`enabled ${flagOf(given)}, which ${[given.settings_cleared && "cleared its settings", given.unfrozen && "ended its freeze"].filter(Boolean).join(" and ")}`
+      : say`enabled ${flagOf(given)}`,
   ),
+  freeze_flag: flags("Flag frozen", (given) => {
+    const devices = typeof given.devices === "number" ? given.devices : 0;
+    return say`froze ${flagOf(given)} on the ${count(devices)} ${devicesWord(devices)} that ${devices === 1 ? "has" : "have"} it`;
+  }),
+  unfreeze_flag: flags("Flag unfrozen", (given) => say`unfroze ${flagOf(given)}`),
   retry: flags("Flag retried", (given) => {
     const { device: on, retried = 0 } = given;
     if (retried === 0) {
@@ -153,7 +163,7 @@ export const ACTIONS: Record<Action, Words> = {
     const { state = "", from = "active" } = given;
     const before = BEFORE[state];
     if (before) return say`marked ${flagOf(given)} ${before}`;
-    if (state !== "active") return say`closed ${flagOf(given)} as ${state}`;
+    if (state !== "active") return say`closed ${flagOf(given)} as ${state}${given.unfrozen ? ", which ended its freeze" : ""}`;
     if (from === "active") return say`left ${flagOf(given)} active`;
     return BEFORE[from] ? say`marked ${flagOf(given)} active` : say`reopened ${flagOf(given)}`;
   }),
@@ -179,9 +189,10 @@ export const ACTIONS: Record<Action, Words> = {
   ),
 
   create_group: fleet("Group created", ({ name = "" }) => say`created the group ${group(name)}`),
-  set_group_devices: fleet("Group's devices set", ({ group: name, devices = [] }) =>
-    say`set the group ${group(name ?? "")} to ${devices.length ? `${count(devices.length)} ${devicesWord(devices.length)}` : "no devices"}`,
-  ),
+  set_group_devices: fleet("Group's devices set", ({ group: name, devices }) => {
+    const held = Array.isArray(devices) ? devices.length : 0;
+    return say`set the group ${group(name ?? "")} to ${held ? `${count(held)} ${devicesWord(held)}` : "no devices"}`;
+  }),
   set_group_match: fleet("Group's conditions set", ({ group: name, any, match, conditions }) => {
     const all = conditionsOf({ match, conditions }).map(conditionWords);
     return all.length
