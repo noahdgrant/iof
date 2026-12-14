@@ -1,3 +1,4 @@
+^\.github/actions/rust-cache/
 ^\.github/workflows/check-java-connectors\.yml$
 ^connectors/lwm2m-leshan/
 ^scripts/(test-)?fetch-maven\.sh$

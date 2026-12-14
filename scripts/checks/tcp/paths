@@ -1,2 +1,3 @@
+^\.github/actions/rust-cache/
 ^\.github/workflows/check-connectors\.yml$
 ^connectors/(serial|tcp)/

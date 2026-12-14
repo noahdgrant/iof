@@ -1,4 +1,5 @@
 # The web application, what it is built from and with, and how a release build requires it.
+^\.github/actions/rust-cache/
 ^\.github/workflows/check-ui\.yml$
 ^docs/assets/(favicon\.ico|logo-(dark|light)\.svg)$
 ^scripts/(build-web|fetch-node|test-fetch-node|test-web-required)\.sh$
