@@ -1,0 +1,52 @@
+/** The rail's pages under their headings, in the order design/ui.md gives them. Each is
+ * named here once; it becomes a link when its area adds the route (routes.ts), and until
+ * then is marked as not built. */
+import type { Session } from "../api/client.ts";
+
+export interface RailPage {
+  to: string;
+  label: string;
+  /** Who is shown it, where that is not everyone. */
+  shown?: (session: Session) => boolean;
+}
+
+/** A project's admin, limited neither to groups nor to their own flags. */
+const admin = ({ role, groups, own_flags }: Session) => role === "admin" && groups === null && !own_flags;
+const installAdmin = (session: Session) => session.install_admin;
+
+export const RAIL: { heading: string; pages: RailPage[] }[] = [
+  {
+    heading: "Release",
+    pages: [
+      { to: "/flags", label: "Flags" },
+      { to: "/schedules", label: "Rollout schedules", shown: (session) => session.schedules },
+      { to: "/stale", label: "Stale flags" },
+    ],
+  },
+  {
+    heading: "Fleet",
+    pages: [
+      { to: "/devices", label: "Devices" },
+      { to: "/groups", label: "Groups" },
+      { to: "/fields", label: "Fields" },
+    ],
+  },
+  {
+    heading: "Govern",
+    pages: [
+      { to: "/change-log", label: "Change log" },
+      { to: "/access", label: "Access" },
+      { to: "/teams", label: "Teams" },
+      { to: "/roles", label: "Roles" },
+      { to: "/webhooks", label: "Webhooks", shown: admin },
+      { to: "/decision-hooks", label: "Decision hooks", shown: admin },
+    ],
+  },
+  {
+    heading: "Install",
+    pages: [
+      { to: "/plugins", label: "Plugins", shown: installAdmin },
+      { to: "/projects", label: "Projects", shown: installAdmin },
+    ],
+  },
+];

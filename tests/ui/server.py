@@ -20,8 +20,10 @@ REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 # The key pair the protocol's test vectors are signed with, never one a device trusts.
 SIGNING_KEY = REPOSITORY / "protocol/vectors/keys/key-1-private.pem"
 # The values a report gives for a flag's state and why it reverted (protocol/iof.cddl).
-ON_TRIAL, CONFIRMED, REVERTED = 1, 2, 3
+OFF, ON_TRIAL, CONFIRMED, REVERTED = 0, 1, 2, 3
 RESET = 1
+# A refusal's reason: the set's signature is by no key the device holds.
+SIGNATURE = 1
 
 
 def _secret(path, content):
@@ -139,10 +141,11 @@ keep_seconds = 3600
             content = response.read()
         return json.loads(content) if content else None
 
-    def check_in(self, device, declared, states, fields=None, by_condition=()):
+    def check_in(self, device, declared, states, fields=None, by_condition=(), firmware="1.4.0", hardware="rev-b", refuses=False):
         """Checks `device` in with a full report: the flags it declares, the state of
         each flag in `states`, a name to a state value, and the `fields` it reports.
-        The flags in `by_condition` are reported confirmed by their conditions."""
+        The flags in `by_condition` are reported confirmed by their conditions. With
+        `refuses` it refuses the set it was last sent, which no key it holds has signed."""
         if self._connector_key is None:
             made = self.api("POST", "/v1/keys", {"name": "gateway", "kind": "connector"})
             self._connector_key = made["key"]
@@ -158,10 +161,12 @@ keep_seconds = 3600
             0: [1, 0],
             1: device,
             2: 1,
-            4: {0: "1.4.0", 1: "rev-b", 2: [[name, False] for name in declared]},
+            4: {0: firmware, 1: hardware, 2: [[name, False] for name in declared]},
             5: reported,
             7: [1],
         }
+        if refuses:
+            report |= {6: [0, SIGNATURE], 7: [9]}
         if fields is not None:
             report[8] = fields
         self.api(

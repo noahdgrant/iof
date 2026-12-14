@@ -122,7 +122,8 @@ The sign-in page is the application's; `/sign-in/start`, `/callback` and `/sign-
 | `/flags` | A dense list, two lines a flag: name and description; a switch for on, with a freeze control beside a flag that is on; who it is on for, with a tag where it is closed, disabled, rolling out or [rolled out](#the-flag-list); the state of its devices as one bar; owner; and last change. Searched, filtered and sorted | Create a flag; turn it on, disable or enable it; change its rollout |
 | `/flags/{name}` | The flag's [state across its devices](#a-flags-page), the rules that decide it, its limits, lifecycle state, fields, owners and changes | Set it for all devices, a group or a device, or to a [percentage](percentage.md); kill it and lift the kill; retry it on one device or on every device that reverted it; set its limits and fields; add and remove owners; [close and reopen](lifecycle.md) it, and delete one made by mistake |
 | `/stale` | Each flag measured against what the person types in as [stale](lifecycle.md#stale-report) | |
-| `/groups` | Each group, its device count, and its devices or its match | Make a group; set its devices or its match |
+| `/groups` | Each group, its device count, and its devices or its match. Searched and sorted | Make a group |
+| `/groups/{name}` | One [group](ui/decisions/2026-12-13-group-page.md): its devices or its match, and those of its devices that have checked in, listed as on `/devices` | Set its devices or its match |
 | `/devices` | Devices, searched and filtered: health, firmware, hardware, last check-in | Remove a device by its ID |
 | `/devices/{id}` | One device: also its first check-in, protocol version, key IDs, held set, refusal, fields, whether a full report is asked for, the flags it declares that IoF lacks, and how each flag resolves for it and why | Set its fields; ask for a full report; remove it |
 | `/change-log` | Every change, newest first, in words, with who made it and the detail on request. Filtered by flag, person and action | |
@@ -138,7 +139,7 @@ The sign-in page is the application's; `/sign-in/start`, `/callback` and `/sign-
 
 Every page but `/projects` and the plugin pages shows one project, which its URL names as `?project=`, left out for the default one. The choice is in the URL, so choosing a project in one tab can't move a change made in another. A page asked for with no project, by a person with no role in the default one, goes to their first. Times are shown in UTC.
 
-A page offers only the actions the person's permissions and limits allow, and the API checks again. A role may allow a change to a group or device without `devices.read`; the page then takes the name typed in, and shows nothing the person may not read. A removal by ID is offered because a group or a setting can name a device that has never checked in.
+A page offers only the actions the person's permissions and limits allow, and the API checks again. A role may allow a change to a group or device without `devices.read`; the page then takes the name typed in, and shows nothing the person may not read. On `/groups` and `/devices` that is every change their own pages make. A removal by ID is offered because a group or a setting can name a device that has never checked in.
 
 ### The flag list
 

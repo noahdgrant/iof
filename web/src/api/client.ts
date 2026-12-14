@@ -36,6 +36,13 @@ export function operator(project: string | undefined) {
   return client;
 }
 
+/** What a call answers, or the refusal it was given. */
+export async function answered<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
+  const { data, error, response } = await call;
+  if (data === undefined) throw refusal(response.status, error);
+  return data;
+}
+
 /** Who is signed in, as they stand in one project. */
 export interface Session {
   name: string;

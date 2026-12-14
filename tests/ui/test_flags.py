@@ -1,7 +1,7 @@
 """The flags page: create a flag, set it, kill it and lift the kill."""
 from playwright.sync_api import expect
 
-from conftest import VIEWER
+from people import VIEWER
 
 
 def test_flags(ui, seeded):

@@ -1,0 +1,18 @@
+/** The routes of every page in the frame. An area exports its own from its `routes.ts` and
+ * adds a line here under its heading, so that work on two areas touches different lines.
+ * The rail (shell/rail.ts) links to a page once it has a route here. */
+
+// Flags
+export * from "./flags/routes.ts";
+// Rollout schedules
+// Stale flags
+// Devices
+export * from "./devices/routes.ts";
+// Groups
+export * from "./groups/routes.ts";
+// Fields
+// Change log
+// Access, teams and roles
+// Webhooks and decision hooks
+// Plugins
+// Projects
