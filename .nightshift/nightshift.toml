@@ -1,4 +1,4 @@
-version = "0.17.0"
+version = "0.18.0"
 # The harnesses that run the sessions: a list of harness names; only "claude" is supported.
 harness = ["claude"]
 
@@ -20,12 +20,16 @@ human_review = [
 queue = true
 # Times the base branch may move while one change request is merged before the unit is stuck: a whole number of at least 1.
 max_base_moves = 3
+# Whether a unit that a rebase conflict in ship sent back to build merges next, while the others wait for it in ship: true or false; false lets units merge in the order they are ready. Needs `queue = true`.
+reserve_after_conflict = true
 
 [run]
 # Attempts a state may spend before its unit is stuck: a whole number of at least 1. `--max-attempts` wins over it.
 max_attempts = 3
 # Days a session's transcript is kept: a whole number; 0 keeps them for ever.
 transcript_days = 7
+# Whether a unit resumed in build, verify or review is first rebased onto a base branch that moved: true or false; false leaves the new base to ship.
+rebase_on_resume = true
 
 # Variables each unit's sessions and checks get in its workspace, read from the main checkout: a table of strings that may name {unit}, {workspace} and {env:NAME}, NAME's value in ns's own environment.
 # Only values that hold on every machine: the checks find the JDK and the Zephyr workspace
