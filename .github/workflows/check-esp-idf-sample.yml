@@ -1,0 +1,90 @@
+name: ESP-IDF samples
+
+# The ESP-IDF samples, each run on QEMU for the ESP32 against iof-server (the esp-idf-sample
+# part of scripts/check.sh), in the ESP-IDF job's image. What the firmware builds compile is
+# cached as the top of check-esp-idf.yml says, and the server's and the MQTT connector's
+# builds as .github/actions/rust-cache/restore says, under a name that holds the image, whose
+# C compiler and libraries they use.
+#
+# check.yml calls it when a part it runs has changed, with the changed parts.
+
+on:
+  workflow_call:
+    inputs:
+      parts:
+        description: Every part to run, separated by spaces
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+# Every run step stops at the first failing command, in a pipe too (bash -eo pipefail).
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  esp-idf-sample:
+    name: ESP-IDF samples
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      matrix:
+        # One image, here so that the caches' keys can name it.
+        image: ['espressif/idf@sha256:4317595a911886e04cbc6d731315d5fc2918e510b6733fc7d03381ab2d270082']
+    container:
+      image: ${{ matrix.image }}
+      options: --entrypoint /bin/bash
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+      - name: Trust the checkout
+        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
+      # The libraries Espressif's QEMU needs, which the image does not carry,
+      # and the broker of the MQTT sample's run.
+      - name: Install QEMU's libraries and Mosquitto
+        timeout-minutes: 12
+        run: scripts/apt-install.sh libgcrypt20 libglib2.0-0 libpixman-1-0 libsdl2-2.0-0 libslirp0 mosquitto
+      - name: Say where and how to cache what is compiled
+        run: |
+          {
+            echo "IDF_CCACHE_ENABLE=1"
+            echo "CCACHE_DIR=$HOME/.cache/ccache"
+            echo "CCACHE_BASEDIR=/tmp"
+            echo "CCACHE_NOHASHDIR=1"
+          } >>"$GITHUB_ENV"
+      - name: Restore what was compiled
+        id: ccache
+        uses: actions/cache/restore@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/ccache
+          key: ccache-esp-idf-sample-${{ runner.os }}-${{ matrix.image }}-${{ hashFiles('scripts/test-esp-idf-sample.sh', 'samples/esp-idf/mqtt/sdkconfig*', 'samples/esp-idf/serial/sdkconfig*') }}
+          restore-keys: ${{ github.event_name != 'push' && format('ccache-esp-idf-sample-{0}-{1}-', runner.os, matrix.image) || '' }}
+      - uses: ./.github/actions/rust-cache/restore
+        with:
+          name: esp-idf-sample-${{ matrix.image }}
+          paths: |
+            server/target
+            connectors/mqtt/target
+      # The samples run against iof-server, built here: rustup 1.28.2, checked against its
+      # checksum and downloaded again after a failure that can pass (scripts/fetch-pinned.py),
+      # installs the toolchain server/rust-toolchain.toml pins.
+      - name: Install rustup
+        run: |
+          scripts/fetch-pinned.py https://static.rust-lang.org/rustup/archive/1.28.2/x86_64-unknown-linux-gnu/rustup-init \
+            20a06e644b0d9bd2fbdbfd52d42540bdde820ea7df86e92e533c073da0cdd43c "$RUNNER_TEMP/rustup-init"
+          chmod +x "$RUNNER_TEMP/rustup-init"
+          "$RUNNER_TEMP/rustup-init" -y --no-modify-path --default-toolchain none
+      - name: Check the ESP-IDF samples
+        run: |
+          export IDF_PATH=/opt/esp/idf
+          scripts/check.sh esp-idf-sample
+      - name: Say how much was compiled before
+        run: ccache --show-stats
+      - name: Save what was compiled
+        if: github.event_name == 'push' && steps.ccache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@1bd1e32a3bdc45362d1e726936510720a7c30a57 # v4.2.0
+        with:
+          path: ~/.cache/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+      - uses: ./.github/actions/rust-cache/save

@@ -43,7 +43,8 @@ name: Check
 # GitHub keeps 10 GB of caches for the repository and drops what was used longest ago, so
 # what main saves has to fit with room to spare, or Maven's caches go with the rest. Only a
 # push to main saves a build, at most once for each state of the Cargo.lock files, and jobs
-# that build the same share one.
+# that build the same share one. The ESP-IDF jobs keep what their firmware builds compile too,
+# as the top of check-esp-idf.yml says.
 #
 # A stalled package mirror once held a job until it was cancelled, so every package install
 # goes through scripts/apt-install.sh, which gives up on a stall and tries another mirror,
@@ -172,6 +173,14 @@ jobs:
     with:
       parts: ${{ needs.changed.outputs.parts }}
 
+  esp-idf-sample:
+    name: ESP-IDF samples
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' esp-idf-sample ')
+    uses: ./.github/workflows/check-esp-idf-sample.yml
+    with:
+      parts: ${{ needs.changed.outputs.parts }}
+
   end-to-end:
     name: End to end
     needs: changed
@@ -220,7 +229,7 @@ jobs:
   # as an apt command can come in with any part's files.
   all-checks:
     name: All checks
-    needs: [changed, docs, agent-core, server, linux-sample, connectors, java-connectors, rust-agent, nuttx-sample, zephyr, esp-idf, end-to-end, ui, postgres, earlier-connectors, image]
+    needs: [changed, docs, agent-core, server, linux-sample, connectors, java-connectors, rust-agent, nuttx-sample, zephyr, esp-idf, esp-idf-sample, end-to-end, ui, postgres, earlier-connectors, image]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
