@@ -6,7 +6,7 @@ it.each(["/", "/flags", "/?q=a", "/flags?q=a&project=b"])("returns to %s", (path
   expect(returnable(path)).toBe(path);
 });
 
-it.each([undefined, "", "/ui/flags", "/v1/flags", "//evil.example", "/\\evil.example", "https://evil.example/flags"])(
+it.each([undefined, "", "/v1/flags", "//evil.example", "/\\evil.example", "https://evil.example/flags"])(
   "does not return to %s",
   (path) => {
     expect(returnable(path)).toBeUndefined();

@@ -8,9 +8,12 @@ import { ApiError, readSession } from "../api/client.ts";
 import { PageHeading } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { returnable } from "./back.ts";
+import { failure } from "./failures.ts";
 
 export function SignInPage() {
-  const back = returnable((useSearch({ strict: false }) as { back?: string }).back) ?? "/flags";
+  const search = useSearch({ strict: false }) as { back?: string; failed?: string };
+  const back = returnable(search.back) ?? "/flags";
+  const failed = failure(search.failed);
   const session = useQuery({ queryKey: ["signed-in"], queryFn: () => readSession(undefined) });
   const off = session.error instanceof ApiError && !session.error.signIn;
   const signedOut = session.error instanceof ApiError && session.error.status === 401;
@@ -28,6 +31,7 @@ export function SignInPage() {
           keys still work with the API and <code>iof</code>.
         </p>
       )}
+      {signedOut && !off && failed && <p role="alert">{failed}</p>}
       {signedOut && !off && (
         <Button asChild variant="primary">
           <a href={`/sign-in/start?${new URLSearchParams({ next: back })}`}>Sign in</a>

@@ -206,14 +206,11 @@ fn the_web_ui_is_served_and_says_sign_in_is_off_without_oidc() {
 
     let response = exchange(
         TcpStream::connect(server.address).unwrap(),
-        "GET /ui/sign-in HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n",
+        "GET /api/session HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\r\n",
     );
 
-    assert_eq!(status_line(&response), "HTTP/1.1 200 OK");
-    assert!(
-        response.contains("Sign-in to the web UI is off"),
-        "{response}"
-    );
+    assert_eq!(status_line(&response), "HTTP/1.1 401 Unauthorized");
+    assert!(response.contains("\"sign_in\":false"), "{response}");
 }
 
 #[test]
@@ -916,32 +913,31 @@ fn serve_gives_the_api_and_the_web_ui_the_decision_hook_settings() {
         "{slow}"
     );
 
-    let browse = |method: &str, path: &str, body: &str| {
+    let browse = |method: &str, path: &str, csrf: &str, body: &str| {
         let request = format!(
             "{method} {path} HTTP/1.1\r\nHost: iof\r\nConnection: close\r\n\
-             Cookie: iof_session={session}\r\n\
-             Content-Type: application/x-www-form-urlencoded\r\n\
-             Content-Length: {}\r\n\r\n{body}",
+             Cookie: iof_session={session}\r\nX-IoF-CSRF: {csrf}\r\n\
+             Content-Type: application/json\r\nContent-Length: {}\r\n\r\n{body}",
             body.len()
         );
         exchange(TcpStream::connect(server.address).unwrap(), &request)
     };
-    let page = browse("GET", "/ui/flags", "");
-    let at = page.find("name=\"csrf\" value=\"").unwrap() + 19;
-    let csrf = &page[at..at + 64];
-    let confirm = |url: &str, timeout: u32| {
-        let form = format!(
-            "csrf={csrf}&action=hook-new&url={url}&timeout_ms={timeout}&on_no_answer=deny\
-             &confirmed=yes"
-        );
-        browse("POST", "/ui/change", &form)
+    let signed_in = browse("GET", "/api/session", "", "");
+    let at = signed_in.find("\"csrf\":\"").unwrap() + 8;
+    let csrf = &signed_in[at..at + 64];
+    let register = |url: &str, timeout: u32| {
+        let body = format!(r#"{{"url":"{url}","timeout_ms":{timeout},"on_no_answer":"deny"}}"#);
+        browse("POST", "/api/v1/decision-hooks", csrf, &body)
     };
 
-    let made = confirm("http%3A%2F%2F127.0.0.1%3A9%2Fc", 100);
-    let slow = confirm("http%3A%2F%2F127.0.0.1%3A9%2Fd", 30_000);
+    let made = register("http://127.0.0.1:9/c", 100);
+    let slow = register("http://127.0.0.1:9/d", 30_000);
 
-    assert!(made.contains("<code>whsec_"), "{made}");
-    assert!(slow.contains("request timeout of 30000 ms"), "{slow}");
+    assert_eq!(status_line(&made), "HTTP/1.1 201 Created", "{made}");
+    assert!(
+        slow.contains("under the server's request timeout of 30000 ms"),
+        "{slow}"
+    );
 }
 
 /// Makes an install admin who is signed in, and returns the session's token.

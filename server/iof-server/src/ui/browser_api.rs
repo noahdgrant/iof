@@ -3,7 +3,7 @@
 //! `/api/session`, which says who that is. See "How it calls the API" in
 //! `design/ui.md`.
 //!
-//! A request that may change something also carries the session's form token in the header
+//! A request that may change something also carries the session's token in the header
 //! `X-IoF-CSRF`. Another site can read no answer here and set no such header.
 
 use axum::body::Body;
@@ -15,11 +15,11 @@ use axum::{Json, Router};
 use serde_json::json;
 use tower::ServiceExt;
 
-use super::{Session, Ui, Unanswered, secured};
+use super::{Session, Ui, Unanswered, private};
 use crate::api;
 use crate::config::DEFAULT_UI_REFRESH;
 
-/// The header that carries the session's form token.
+/// The header that carries the session's token.
 const CSRF_HEADER: &str = "X-IoF-CSRF";
 
 pub(super) fn routes() -> Router<Ui> {
@@ -30,7 +30,7 @@ pub(super) fn routes() -> Router<Ui> {
 
 /// An error as the operator API says one.
 fn error(status: StatusCode, message: &str) -> Response {
-    secured((status, Json(json!({ "error": message }))).into_response())
+    private((status, Json(json!({ "error": message }))).into_response())
 }
 
 /// The answer to a request with no session. On a server with sign-in off it says so, which
@@ -41,7 +41,7 @@ fn signed_out(sign_in: bool) -> Response {
         return error(StatusCode::UNAUTHORIZED, message);
     }
     let body = Json(json!({ "error": message, "sign_in": false }));
-    secured((StatusCode::UNAUTHORIZED, body).into_response())
+    private((StatusCode::UNAUTHORIZED, body).into_response())
 }
 
 /// The session the request carries, or the answer that says why there is none.
@@ -73,7 +73,7 @@ async fn session(State(ui): State<Ui>, headers: HeaderMap, uri: Uri) -> Response
         .sign_in
         .as_ref()
         .map_or(DEFAULT_UI_REFRESH, |sign_in| sign_in.refresh);
-    secured(
+    private(
         Json(json!({
             "name": caller.name,
             "project": caller.project,
@@ -112,7 +112,7 @@ async fn operator(State(ui): State<Ui>, request: Request) -> Response {
     }
     let router = api::router_as_hosting(&ui.plugins, session.caller.clone(), Some(&session.token));
     match router.oneshot(forwarded(request)).await {
-        Ok(response) => secured(response),
+        Ok(response) => private(response),
         Err(never) => match never {},
     }
 }

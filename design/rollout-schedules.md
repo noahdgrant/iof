@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`rollout-schedules`](../server/plugins/rollout-schedules), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`ui/schedules.rs`](../server/iof-server/src/ui/schedules.rs), [`web/src/schedules`](../web/src/schedules) |
+| Code | [`rollout-schedules`](../server/plugins/rollout-schedules), [`api/plugins.rs`](../server/iof-server/src/api/plugins.rs), [`web/src/schedules`](../web/src/schedules) |
 | Related | [Plugins design](plugins.md); [percentage rollout design](percentage.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [roles design](roles.md); [web UI design](ui.md); [plugin guide](../docs/plugins.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.
@@ -178,7 +178,7 @@ The plugin holds only its grant, and a step is an operation the API would allow 
 - Permissions and limits of each action, and the change log (IOF-236).
 - Webhook events, and that with no plugin nothing is there.
 
-The `iof` and web UI tests start, pause, resume and stop a schedule, and the web UI's table of actions covers the route. The tests of actions in `tests/plugins.rs` cover the general feature.
+The `iof` and web UI tests start, pause, resume and stop a schedule, and the web UI's tests of its routes cover this one. The tests of actions in `tests/plugins.rs` cover the general feature.
 
 ## Rollout and back-out
 

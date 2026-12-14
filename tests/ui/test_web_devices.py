@@ -2,6 +2,7 @@
 import re
 import urllib.parse
 
+import pytest
 from playwright.sync_api import expect
 
 from people import VIEWER
@@ -206,6 +207,7 @@ def test_a_device_that_refused_its_set_says_why(app, seeded):
     app.check("refused")
 
 
+@pytest.mark.changes("POST /v1/devices/{id}/report-requests")
 def test_a_full_report_is_requested(app, seeded):
     sign_in(app)
     open_device(app, "sensor-1")
@@ -266,6 +268,7 @@ def test_a_change_is_made_once_while_the_page_is_read_again(app, seeded):
     expect(app.dialog()).to_have_count(0)
 
 
+@pytest.mark.changes("PUT /v1/devices/{id}/fields")
 def test_the_fields_of_a_device_are_set_changed_and_cleared(app, seeded):
     for field in [{"name": "site"}, {"name": "owner"}, {"name": "channel", "reported": True}]:
         seeded.api("POST", "/v1/fields", {"on": "device", **field})
@@ -299,6 +302,7 @@ def test_the_fields_of_a_device_are_set_changed_and_cleared(app, seeded):
     expect(app.row("channel")).to_contain_text("beta")
 
 
+@pytest.mark.changes("DELETE /v1/devices/{id}")
 def test_a_device_is_removed_from_its_page(app, seeded):
     seeded.api("PUT", "/v1/flags/new-ui/settings/devices/sensor-1", {"value": "off"})
     sign_in(app)

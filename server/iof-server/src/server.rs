@@ -2,7 +2,7 @@
 //! configuration switches it on. Every request passes the edge first: it is logged, held
 //! to the rate limit and the request timeout, and its body to `max_body_bytes`. Then it
 //! needs a key: a connector key for the check-in call, an operator key for the operator
-//! API and the MCP server at `/mcp`, or a person's session for the web UI under `/ui`.
+//! API and the MCP server at `/mcp`, or a person's session for the web UI's calls under `/api`.
 
 use std::collections::HashMap;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};

@@ -99,7 +99,7 @@ until = "06:00"
 
 [ui]
 # Globs of the files of the repository's web UI, whose change verify shows in screenshots: a list of globs.
-paths = ["server/iof-server/src/ui.rs", "server/iof-server/src/ui/**", "tests/ui/**"]
+paths = ["web/**", "server/iof-server/src/ui.rs", "server/iof-server/src/ui/**", "tests/ui/**"]
 # The command that starts the app for verify to look at: a command line, set with `url`.
 # start = "npm start"  # unset: the browser tests start the app
 # The address of the started app: a URL, set with `start`.

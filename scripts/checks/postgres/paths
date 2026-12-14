@@ -2,7 +2,6 @@
 # server part's tests, with what they read (scripts/checks/server/paths says which).
 ^\.github/workflows/check-postgres\.yml$
 ^docs/(import|mcp)\.md$
-^docs/assets/(favicon\.ico|logo-(dark|light)\.svg)$
 ^protocol/
 ^server/
 ^skills/

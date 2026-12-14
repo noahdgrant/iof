@@ -124,7 +124,7 @@ A project has one endpoint for each URL, compared as written: registering or cha
 
 Each needs the admin role in the project, not limited to groups (IOF-216, IOF-240). No permission grants it, so a custom role can't have it. A limit to owned flags does not refuse it, since it changes no flag. Registering, changing and removing are in the change log, which every role reads, so an entry holds the URL's scheme, host and port only: a path or query often carries a token.
 
-`iof` has `webhook list`, `new`, `set`, `remove` and `delivery list`. The web UI has `/ui/webhooks` and a page for each endpoint with its deliveries.
+`iof` has `webhook list`, `new`, `set`, `remove` and `delivery list`. The web UI has `/webhooks` and a page for each endpoint with its deliveries.
 
 ## Alternatives considered
 

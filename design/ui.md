@@ -8,18 +8,18 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`server/iof-server/src/ui.rs`](../server/iof-server/src/ui.rs), [`oidc.rs`](../server/iof-server/src/oidc.rs), [`people.rs`](../server/iof-server/src/people.rs); the application in `web/` |
+| Code | [`server/iof-server/src/ui.rs`](../server/iof-server/src/ui.rs) and the modules under it, [`oidc.rs`](../server/iof-server/src/oidc.rs), [`people.rs`](../server/iof-server/src/people.rs); the application in `web/` |
 | Related | [Projects design](projects.md); [server design](server.md); [percentage rollout design](percentage.md); [roles design](roles.md); [webhooks design](webhooks.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [plugins design](plugins.md); [rollout schedules design](rollout-schedules.md); [import design](import.md) |
 
 Approved by Noah Grant's decisions of 2026-12-12.
 
 ## Summary
 
-`iof-server` serves a web UI from `/`: a single-page application written in TypeScript with React, built into the server's binary. People sign in with OIDC single sign-on. The application calls the operator API's routes as the person signed in, so it can do nothing the API can't, and every change is shown before it is made. It is built for a large fleet: lists are searched and paged by the server, a flag's page shows its state across its devices and the rules that decide it, and everything can be done from the keyboard. Each page works in one [project](projects.md). It replaces pages the server rendered itself; see [Rollout and back-out](#rollout-and-back-out).
+`iof-server` serves a web UI from `/`: a single-page application written in TypeScript with React, built into the server's binary. People sign in with OIDC single sign-on. The application calls the operator API's routes as the person signed in, so it can do nothing the API can't, and every change is shown before it is made. It is built for a large fleet: lists are searched and paged by the server, a flag's page shows its state across its devices and the rules that decide it, and everything can be done from the keyboard. Each page works in one [project](projects.md).
 
 ## Problem
 
-The pages the server rendered cover every operator action, but load every flag and device onto one page, show nothing of a flag's state across its devices, and put every action's form in a table. A large fleet can't be run from them.
+The pages the server first rendered itself covered every operator action, but loaded every flag and device onto one page, showed nothing of a flag's state across its devices, and put every action's form in a table. A large fleet could not be run from them.
 
 ## Requirements
 
@@ -79,7 +79,7 @@ The source is `web/` at the repository's root. Its build writes static files tha
 
 The image builds the application in a stage of its own, from a Node.js image pinned by digest. Packages are installed with `npm ci --ignore-scripts`, and CI audits them. A check part `web` type-checks, lints, unit-tests and builds the application; the part `ui` drives a server built with it in a browser.
 
-`index.html` answers a `GET` of every path that is no file and no route of the server, so a page's URL can be opened directly. A path under `/v1`, `/connector`, `/mcp`, `/api` or `/ui` is never a page, so an unknown route there is not found ([decision](ui/decisions/2026-12-13-serve-at-the-root.md)). A file whose name holds a hash of its content is cached for good; `index.html` and every answer of the API are not cached.
+`index.html` answers a `GET` of every path that is no file and no route of the server, so a page's URL can be opened directly. A path under `/v1`, `/connector`, `/mcp` or `/api` is never a page, so an unknown route there is not found ([decision](ui/decisions/2026-12-13-serve-at-the-root.md)). A file whose name holds a hash of its content is cached for good; `index.html` and every answer of the API are not cached.
 
 ### How it calls the API
 
@@ -114,7 +114,9 @@ The authorization code flow with PKCE (S256), configured by `[oidc]` as the role
 
 The discovery document and the keys are read at each sign-in, retried after a dropped connection, a timeout, a 5xx or a 429, with a doubling wait; the code exchange is made once. Each call is bounded by the server's `request_timeout_seconds`.
 
-The sign-in page is the application's; `/sign-in/start`, `/callback` and `/sign-out` are the server's. A call answered 401 sends the person to sign in, and back to the page they were on: `/sign-in/start` takes that page as `next` and `/sign-out` the page to go to, and each takes only a path under the application, which a sign-in under way keeps in a cookie.
+The sign-in page is the application's; `/sign-in/start`, `/callback` and `/sign-out` are the server's. A call answered 401 sends the person to sign in, and back to the page they were on: `/sign-in/start` takes that page as `next`, only if it is a page of the application, and a sign-in under way keeps it in a cookie. `/sign-out` ends on the sign-in page.
+
+A sign-in that fails leads back to the sign-in page as `/sign-in?failed=<code>`, with the page it was for as `back`. The page has words for each code the server sends and shows no other text from its URL; the server's log has the detail ([decision](ui/decisions/2026-12-14-sign-in-failures.md)).
 
 ### Pages
 
@@ -197,7 +199,7 @@ What the [mockups](../research/2026-12-12-web-ui-mockups.md) show that IoF does 
 
 ### Keeping the UI whole
 
-A test holds a table from each route of the OpenAPI document that changes something to the UI's action for it, or to a reason it has none. It fails when the two lists differ, drives each action in a browser to its change log entry, and checks that a viewer is offered none. A second test fails when the API's source routes a path, or a path answers a method, that the document leaves out.
+Each browser test that drives an action to its change log entry is marked with the routes the action calls, and fails if its browser made no accepted request to one of them. `tests/ui/test_routes.py` fails when the OpenAPI document has a route that changes something and neither a marked test nor a reason to have no action (`tests/ui/routes.py`), so a new route fails it until the UI has the action. The tests of each page check that a viewer is offered none of its changes. A test of the API fails when its source routes a path, or a path answers a method, that the document leaves out.
 
 ### Safety of the pages
 
@@ -234,7 +236,7 @@ A person reaches only what their role and limits allow, because every call goes 
 
 ## Rollout and back-out
 
-The application is served from `/`, and the pages the server rendered itself stay under `/ui` until the application covers them; they sign in through the same routes and are reached by their URL. When the application covers every row of [Pages](#pages) and every action, the old pages, their tests and the `/ui/theme` route are removed. An install that registered `/ui/callback` with its provider registers `/callback`, and `redirect_url` changes with it. Nothing redirects the old paths: IoF has no users yet. There is no migration: backing out is reverting the change, and what people did through it stays.
+The application replaced pages the server rendered itself under `/ui`, which are removed. Nothing redirects the old paths: IoF has no users yet. An install that registered `/ui/callback` with its provider registers `/callback`, and `redirect_url` changes with it. There is no migration: backing out is reverting the change, and what people did through it stays.
 
 ## Open questions
 

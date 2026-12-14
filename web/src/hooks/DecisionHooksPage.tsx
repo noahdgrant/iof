@@ -20,8 +20,11 @@ type Ask = { kind: "register" } | { kind: "edit" | "remove"; hook: DecisionHook 
 function Row({ hook, ask }: { hook: DecisionHook; ask: (ask: Ask) => void }) {
   return (
     <tr className="hover:bg-surface-hover">
-      <TableCell className="truncate font-semibold" title={hook.url}>
-        {hook.url}
+      <TableCell>
+        <span className="block truncate font-semibold" title={hook.url}>
+          {hook.url}
+        </span>
+        <span className="block text-xs text-ink-muted">ID {hook.id}</span>
       </TableCell>
       <TableCell className="tabular-nums">{count(hook.timeout_ms)} ms</TableCell>
       <TableCell>{RULES[hook.on_no_answer]}</TableCell>

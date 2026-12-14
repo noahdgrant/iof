@@ -59,6 +59,7 @@ def test_people_and_keys_are_searched_sorted_and_paged_apart(app, staffed):
     expect(app.shown("People")).to_have_text("2 of 2 people")
 
 
+@pytest.mark.changes("POST /v1/keys", "PUT /v1/keys/{id}/access", "DELETE /v1/keys/{id}")
 def test_a_key_is_made_shown_once_limited_and_revoked(app, staffed):
     sign_in(app)
     dialog = app.dialog()
@@ -139,6 +140,7 @@ def test_a_key_is_copied_and_lost_on_leaving(app, staffed):
     expect(app.dialog()).to_have_count(0)
 
 
+@pytest.mark.changes("PUT /v1/people/{id}/access")
 def test_a_persons_access_is_set(app, staffed):
     sign_in(app)
     dialog = app.dialog()
@@ -163,6 +165,7 @@ def test_a_persons_access_is_set(app, staffed):
     expect(app.page.get_by_role("menuitem")).to_have_text(["Set access"])
 
 
+@pytest.mark.changes("PUT /v1/people/{id}/install-admin")
 def test_an_install_admin_makes_people_and_keys_manage_the_install(app, staffed):
     def last():
         entry = staffed.api("GET", "/v1/install/change-log")["entries"][-1]

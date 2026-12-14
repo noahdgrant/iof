@@ -19,7 +19,7 @@ const DEFAULT_PROJECT = "default";
 
 const ITEM = "block rounded-md px-2 py-1.5 no-underline";
 
-/** The person's role and limits, in the words the server's pages use. */
+/** The person's role and limits. */
 function standing({ role, groups, own_flags }: Session): string {
   const limited = groups === null ? "" : `, limited to ${groups.join(", ")}`;
   return `${role ?? "no role"}${limited}${own_flags ? ", own flags only" : ""}`;

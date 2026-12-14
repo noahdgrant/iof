@@ -140,7 +140,6 @@ async fn an_unknown_route_of_another_interface_is_not_answered_with_a_page() {
         "/connector/v1/nope",
         "/mcp/nope",
         "/api",
-        "/ui/nope",
         "//evil.example",
     ] {
         let none = get(app_router(BUILT), path).await;

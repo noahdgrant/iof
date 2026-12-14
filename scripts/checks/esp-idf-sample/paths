@@ -8,7 +8,6 @@
 ^agent/(core|(download|zcbor)\.cmake)
 ^agent/ports/(chip|esp-idf/iof|freertos/(include|src))/
 ^connectors/(serial|tcp)/
-^docs/assets/(favicon\.ico|logo-(dark|light)\.svg)$
 ^protocol/
 ^scripts/(end-to-end-lib|test-check-esp-idf|test-esp-idf-sample)\.sh$
 ^server/

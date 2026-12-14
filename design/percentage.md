@@ -96,7 +96,7 @@ A percentage is a string, as on and off are, so a client built before it reads t
 
 `iof-client` has `Setting::Percentage`, and `rollouts` on a listed flag. `iof flag set <name> 25%` takes `--group` as it does for on, and `iof flag list` shows `rollouts`.
 
-On `/ui/flags`, the setting form offers "a percentage" with a box for the number, and a percentage is shown with how many devices are in. The confirmation also says how many of the devices it reaches are in at the new number, so an operator sees what a raise or a lower does before making it.
+A flag's page sets each of its rules to a percentage, and shows one with how many devices are in. The confirmation also says how many of the devices it reaches are in at the new number, so an operator sees what a raise or a lower does before making it.
 
 ### Storage
 

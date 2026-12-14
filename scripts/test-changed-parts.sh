@@ -240,15 +240,13 @@ only requirements-decision $'docs\nsite' requirements/iof/decisions/2026-01-01-x
 only integrator-skill $'docs\nserver\npostgres\nconformance\nearlier-connectors' skills/iof-integrator/SKILL.md
 # A file no part reads (owner `none`) runs no part alone, and only the other file's part
 # beside a file of another part.
-# The web UI's browser tests run for its pages and their own files, and for no other change.
-# The pages' Rust code runs no part that only runs devices or connectors against the server.
-case_ ui-page $'docs\nserver\npostgres\nui\nimage' \
+# The web UI's browser tests run for the application, the Rust code that serves it and their own
+# files, and for no other change. That Rust code runs no part that only runs devices or
+# connectors against the server.
+case_ ui-server $'docs\nserver\npostgres\nui\nimage' \
   server/iof-server/src/ui.rs
 case_ ui-module $'server\npostgres\nui\nimage' \
   server/iof-server/src/ui/browser_api.rs
-# The server embeds it, so every part that builds the server needs it.
-case_ ui-style $'server\npostgres\nui\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nimage\nend-to-end' \
-  server/iof-server/src/ui/style.css
 only ui-tests 'ui' tests/ui/conftest.py tests/ui/requirements.txt
 # The web application is no part of a device, a connector or an end-to-end test.
 only web-application $'web\nui\nimage' web/src/main.tsx web/package-lock.json web/.node-version

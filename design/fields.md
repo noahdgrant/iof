@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`api/fields.rs`](../server/iof-server/src/api/fields.rs), [`0010_fields.sql`](../server/iof-server/migrations/0010_fields.sql), [`ui/fields.rs`](../server/iof-server/src/ui/fields.rs) |
+| Code | [`api/fields.rs`](../server/iof-server/src/api/fields.rs), [`0010_fields.sql`](../server/iof-server/migrations/0010_fields.sql), [`web/src/fields`](../web/src/fields) |
 | Related | [Server design](server.md); [projects design](projects.md); [roles design](roles.md); [percentage rollout design](percentage.md); [web UI design](ui.md); [decision hooks design](decision-hooks.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.

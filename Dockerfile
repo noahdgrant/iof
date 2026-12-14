@@ -33,9 +33,6 @@ RUN npm run build
 # against musl and the binaries are static.
 FROM rust:1.95.0-alpine3.22@sha256:064dfc925d68d1a63f4fd2871bd7dc6e6ea56692989a487185855d62885d90aa AS sources
 WORKDIR /src/server
-# The pages the server renders embed the logo and favicon through the crate's assets link to
-# docs/assets.
-COPY docs/assets/logo-light.svg docs/assets/logo-dark.svg docs/assets/favicon.ico /src/docs/assets/
 COPY server/ ./
 
 # The programs without the web application, for the quickstart, which signs no one in.
