@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`agent/ports/zephyr/src/ble.c`](../agent/ports/zephyr/src/ble.c); [`connectors/ble-gateway`](../connectors/ble-gateway/README.md); [`connectors/ble-gateway/zephyr-radio`](../connectors/ble-gateway/zephyr-radio/README.md); [`connectors/ble-android`](../connectors/ble-android/README.md) |
+| Code | [`agent/ports/zephyr/src/ble.c`](../agent/ports/zephyr/src/ble.c); [`agent/ports/esp-idf/iof/src/esp_idf_ble.c`](../agent/ports/esp-idf/iof/src/esp_idf_ble.c); [`connectors/ble-gateway`](../connectors/ble-gateway/README.md); [`connectors/ble-gateway/zephyr-radio`](../connectors/ble-gateway/zephyr-radio/README.md); [`connectors/ble-android`](../connectors/ble-android/README.md) |
 | Related | [Protocol design](protocol.md); [Agent design](agent.md) |
 
 ## Summary

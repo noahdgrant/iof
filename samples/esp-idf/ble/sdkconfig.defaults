@@ -1,0 +1,38 @@
+# The sample's build settings: what your product changes. IoF has no default for the
+# CONFIG_IOF_ ones (agent/ports/esp-idf/iof/Kconfig).
+CONFIG_IOF_FLAGS_DIR="flags"
+CONFIG_IOF_RETAINED_SIZE=64
+CONFIG_IOF_STORE_RECORD_MAX=269
+CONFIG_IOF_RECEIVE_BUFFER_SIZE=1024
+CONFIG_IOF_SET_SLOT_SIZE=1024
+CONFIG_IOF_SET_PIECE_SIZE=256
+CONFIG_IOF_CONTACT_LIMIT_S=3600
+CONFIG_IOF_CONTACT_SAVE_S=600
+CONFIG_IOF_TRANSPORT_TICK_S=1
+# The FreeRTOS transport's, which the component needs set. This firmware does not start
+# it, so the build leaves its buffers out.
+CONFIG_IOF_TRANSPORT_TASK_STACK=8192
+CONFIG_IOF_REPORT_SIZE=512
+
+# The BLE transport.
+CONFIG_IOF_BLE=y
+CONFIG_IOF_BLE_TASK_STACK=8192
+CONFIG_IOF_BLE_REPORT_SIZE=512
+
+# NimBLE, as a peripheral that one gateway at a time connects to. Its host task makes the
+# agent's report calls, which read and write NVS.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_NIMBLE_ENABLED=y
+CONFIG_BT_NIMBLE_MAX_CONNECTIONS=1
+CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE=6144
+
+CONFIG_SAMPLE_LED_GPIO=2
+
+# The agent's start checks a signature on the main task.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# A hang ends in a panic, and the panic handler reboots.
+CONFIG_ESP_TASK_WDT_EN=y
+CONFIG_ESP_TASK_WDT_INIT=y
+CONFIG_ESP_TASK_WDT_PANIC=y
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+CONFIG_ESP_SYSTEM_PANIC_PRINT_REBOOT=y

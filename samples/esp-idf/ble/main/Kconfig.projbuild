@@ -1,0 +1,7 @@
+menu "IoF sample"
+
+config SAMPLE_LED_GPIO
+	int "The LED's GPIO, or -1 for a board with none"
+	range -1 33
+
+endmenu

@@ -1,6 +1,6 @@
 # IoF for ESP-IDF
 
-IoF (Internet of Flags) turns new firmware behaviour on and off on IoT devices. This component is the IoF agent for ESP-IDF 5.3 or later: it verifies a signed set of on/off flags, keeps it in NVS, and turns a flag on trial off again after a crash. With `CONFIG_IOF_MQTT` set, [`iof/esp_idf_mqtt.h`](https://github.com/noahdgrant/iof/blob/main/agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h) carries them over your application's esp-mqtt client.
+IoF (Internet of Flags) turns new firmware behaviour on and off on IoT devices. This component is the IoF agent for ESP-IDF 5.3 or later: it verifies a signed set of on/off flags, keeps it in NVS, and turns a flag on trial off again after a crash. With `CONFIG_IOF_MQTT` set, [`iof/esp_idf_mqtt.h`](https://github.com/noahdgrant/iof/blob/main/agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h) carries them over your application's esp-mqtt client. With `CONFIG_IOF_BLE`, [`iof/esp_idf_ble.h`](https://github.com/noahdgrant/iof/blob/main/agent/ports/esp-idf/iof/include/iof/esp_idf_ble.h) is a BLE transport on NimBLE.
 
 Add it to a project:
 
