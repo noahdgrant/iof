@@ -11,8 +11,13 @@
 # armored private key) and MAVEN_GPG_PASSPHRASE. With any of them unset it publishes
 # nothing, prints a notice for the workflow's summary and passes, so the release still
 # goes out. A version Maven Central has already is skipped, so a repeated run is safe.
+#
+# It downloads nothing while it holds the secrets: scripts/prefetch-maven.sh --release must run
+# before it, without them. Every file Maven then uses must have its recorded checksum
+# (scripts/maven-from-sources.sh --fetched), or nothing is signed or uploaded.
+#
 # IOF_MAVEN_REPOSITORY names the repository to ask (default: Maven Central) and IOF_MAVEN
-# the Maven command to run, from connectors/lwm2m-leshan (default: ./mvnw).
+# the Maven command to run, from connectors/lwm2m-leshan (default: that one).
 # Exits 2 with no version, otherwise as the first command that fails.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -51,9 +56,10 @@ cat >"$work/settings.xml" <<'XML'
   </servers>
 </settings>
 XML
-cd connectors/lwm2m-leshan
-if [ -z "${IOF_MAVEN:-}" ]; then
-  ../../scripts/fetch-maven.sh .
+mvn=("$PWD/scripts/maven-from-sources.sh" --fetched)
+if [ -n "${IOF_MAVEN:-}" ]; then
+  mvn=("$IOF_MAVEN")
 fi
-"${IOF_MAVEN:-./mvnw}" --batch-mode --no-transfer-progress --settings "$work/settings.xml" \
-  -P release -Dmaven.test.skip=true deploy
+cd connectors/lwm2m-leshan
+"${mvn[@]}" --settings "$work/settings.xml" -P release -Dmaven.install.skip=true \
+  -Dmaven.test.skip=true deploy

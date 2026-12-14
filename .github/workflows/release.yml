@@ -398,12 +398,17 @@ jobs:
   # version on Maven Central can never be deleted. With any Maven Central secret unset it
   # publishes nothing, with a notice, and the release still goes out
   # (scripts/publish-maven.sh).
+  # What Maven uses is downloaded first, by a step without the secrets. The step that has them
+  # downloads nothing, and uses a file only with its checksum in this repository.
   maven:
     name: Maven Central
     needs: [release-please, image, notes]
     if: needs.release-please.outputs.publish == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      # Whether every secret is set, and not the secrets.
+      HAS_SECRETS: ${{ secrets.MAVEN_CENTRAL_USERNAME != '' && secrets.MAVEN_CENTRAL_PASSWORD != '' && secrets.MAVEN_GPG_PRIVATE_KEY != '' && secrets.MAVEN_GPG_PASSPHRASE != '' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -412,6 +417,9 @@ jobs:
         with:
           distribution: temurin
           java-version-file: connectors/lwm2m-leshan/.java-version
+      - name: Download what the publish uses
+        if: env.HAS_SECRETS == 'true'
+        run: scripts/prefetch-maven.sh --release
       - name: Publish the Leshan connector to Maven Central
         env:
           MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}

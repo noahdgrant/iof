@@ -3,7 +3,7 @@
 # scripts/maven-sources.txt, and runs the same command again with the next place when it
 # fails, so that one place that throttles or lacks a file does not fail it.
 #
-#   scripts/maven-from-sources.sh [--record] <Maven argument>...
+#   scripts/maven-from-sources.sh [--record | --fetched] <Maven argument>...
 #
 # Every artifact, plugins and POMs included, must have the SHA-256 that
 # connectors/lwm2m-leshan/.mvn/checksums/checksums.sha256 gives it, whichever place it came
@@ -11,6 +11,11 @@
 # from Maven's repository, so that the next place is asked for it. --record adds the
 # checksum of what is missing there instead (scripts/prefetch-maven.sh --record makes the
 # file anew).
+#
+# --fetched downloads nothing: it runs the command once, with what Maven's repository holds
+# already, and any file that is missing or has another checksum fails it. It is for a command
+# that holds a secret or must not run twice, such as a publish. It blocks every place instead
+# of giving Maven --offline, with which Maven skips a goal that uploads and still succeeds.
 #
 # While another place is left to ask, Maven tries a request only twice more, and gives up on
 # a place whose Retry-After asks for more than five seconds. The last place gets the tries
@@ -26,10 +31,17 @@ scripts="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 checksums="${IOF_MAVEN_CHECKSUMS:-$scripts/../connectors/lwm2m-leshan/.mvn/checksums}"
 checksums="$(realpath -m "$checksums")"
 unknown=-Daether.artifactResolver.postProcessor.trustedChecksums.failIfMissing=true
-if [ "${1:-}" = --record ]; then
+fetched=""
+case "${1:-}" in
+--record)
   unknown=-Daether.artifactResolver.postProcessor.trustedChecksums.record=true
   shift
-fi
+  ;;
+--fetched)
+  fetched=1
+  shift
+  ;;
+esac
 read -ra sources <<<"${IOF_MAVEN_SOURCES:-$(grep -v '^#' "$scripts/maven-sources.txt" | tr '\n' ' ')}"
 repository="$HOME/.m2/repository"
 if [[ " ${MAVEN_ARGS:-} " =~ \ -Dmaven\.repo\.local=([^ ]+) ]]; then
@@ -52,6 +64,29 @@ delete_wrong() {
   )
 }
 
+# run <settings' mirrors> <Maven argument>...: Maven with those mirrors and every check, once.
+run() {
+  echo "<settings><mirrors>$1</mirrors></settings>" >"$work/settings.xml"
+  shift
+  "${IOF_MVNW:-./mvnw}" --batch-mode --no-transfer-progress --global-settings "$work/settings.xml" \
+    -Dmaven.repo.local="$repository" \
+    -Daether.trustedChecksumsSource.summaryFile=true \
+    -Daether.trustedChecksumsSource.summaryFile.basedir="$checksums" \
+    -Daether.trustedChecksumsSource.summaryFile.originAware=false \
+    -Daether.artifactResolver.postProcessor.trustedChecksums=true \
+    -Daether.artifactResolver.postProcessor.trustedChecksums.checksumAlgorithms=SHA-256 \
+    "$unknown" "$@"
+}
+
+if [ -n "$fetched" ]; then
+  code=0
+  run '<mirror><id>central</id><mirrorOf>*</mirrorOf><url>http://0.0.0.0/</url><blocked>true</blocked></mirror>' \
+    "$@" || code=$?
+  # Maven reports some files that are missing as an internal error, a NullPointerException.
+  [ "$code" = 0 ] || echo "maven-from-sources: Maven failed (exit $code) with only what was fetched before. If a file is missing, run what downloads it first, such as scripts/prefetch-maven.sh: $*" >&2
+  exit "$code"
+fi
+
 # The place that worked for the command before, first.
 if [ -n "${IOF_MAVEN_WORKED:-}" ] && [ -s "$IOF_MAVEN_WORKED" ]; then
   worked="$(cat "$IOF_MAVEN_WORKED")"
@@ -72,21 +107,10 @@ for ((i = 0; i < ${#sources[@]}; i++)); do
   # As Maven's own settings, under the ID `central`: Maven notes the ID an artifact came
   # from, and later builds look for those of `central`. The second mirror is the one Maven's
   # own settings have, which blocks plain HTTP from any other computer.
-  cat >"$work/settings.xml" <<XML
-<settings><mirrors>
-  <mirror><id>central</id><mirrorOf>central</mirrorOf><url>$source</url></mirror>
-  <mirror><id>maven-default-http-blocker</id><mirrorOf>external:http:*</mirrorOf><url>http://0.0.0.0/</url><blocked>true</blocked></mirror>
-</mirrors></settings>
-XML
   code=0
-  "${IOF_MVNW:-./mvnw}" --batch-mode --no-transfer-progress --global-settings "$work/settings.xml" \
-    -Dmaven.repo.local="$repository" \
-    -Daether.trustedChecksumsSource.summaryFile=true \
-    -Daether.trustedChecksumsSource.summaryFile.basedir="$checksums" \
-    -Daether.trustedChecksumsSource.summaryFile.originAware=false \
-    -Daether.artifactResolver.postProcessor.trustedChecksums=true \
-    -Daether.artifactResolver.postProcessor.trustedChecksums.checksumAlgorithms=SHA-256 \
-    "${patience[@]}" "$unknown" "$@" || code=$?
+  run "<mirror><id>central</id><mirrorOf>central</mirrorOf><url>$source</url></mirror>
+    <mirror><id>maven-default-http-blocker</id><mirrorOf>external:http:*</mirrorOf><url>http://0.0.0.0/</url><blocked>true</blocked></mirror>" \
+    "${patience[@]}" "$@" || code=$?
   if [ "$code" = 0 ]; then
     [ -z "${IOF_MAVEN_WORKED:-}" ] || echo "$source" >"$IOF_MAVEN_WORKED"
     exit 0

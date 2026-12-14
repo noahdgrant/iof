@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Tests scripts/publish-maven.sh, which publishes the Leshan connector to Maven Central in
 # the release workflow. A stand-in gpg and Maven record each call instead of signing and
-# uploading, and a directory stands in for Maven Central.
+# uploading, and a directory stands in for Maven Central. scripts/test-publish-maven-run.sh
+# runs it with the real ones.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 work="$(mktemp -d)"
@@ -36,7 +37,7 @@ repository() {
 }
 
 all='gpg --batch --quiet --import key=KEY
-lwm2m-leshan mvn --batch-mode --no-transfer-progress --settings settings.xml -P release -Dmaven.test.skip=true deploy'
+lwm2m-leshan mvn --settings settings.xml -P release -Dmaven.install.skip=true -Dmaven.test.skip=true deploy'
 
 # expect "<case>" "<exit>" "<calls>" "<text the output must hold, or empty>" <version> NAME=value...
 expect() {
@@ -72,6 +73,16 @@ expect "it skips a version Maven Central has, as when a run is repeated" 0 "" \
   "iof-connector-leshan 0.1.0 is on Maven Central already" 0.1.0 "${secrets[@]}"
 expect "another version is published" 0 "$all" "" 0.2.0 "${secrets[@]}"
 expect "with no version it publishes nothing" 2 "" "" "" "${secrets[@]}"
+
+# What downloads for it runs without its secrets.
+for secret in "${secrets[@]}"; do
+  code=0
+  out="$(env "$secret" scripts/prefetch-maven.sh --release 2>&1)" || code=$?
+  if [ "$code" != 2 ] || ! grep -qF "${secret%%=*} is set" <<<"$out"; then
+    printf 'publish-maven: prefetch-maven.sh with %s: exit %s, want 2\n%s\n' "${secret%%=*}" "$code" "$out" >&2
+    status=1
+  fi
+done
 
 [ "$status" = 0 ] && echo "publish maven: the connector once, signed, and nothing without its secrets"
 exit "$status"

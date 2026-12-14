@@ -19,14 +19,9 @@ scripts/test-fetch-maven.sh
   ../../scripts/test-maven-retry.sh
   ../../scripts/test-maven-from-sources.sh
   ./mvnw --batch-mode --no-transfer-progress verify
-  # The release profile (sources, javadoc, signing) is what a release publishes; build it with
-  # signing skipped, so a javadoc or pom break shows here and not after the release is tagged.
-  version="$(./mvnw --batch-mode --quiet -DforceStdout help:evaluate -Dexpression=project.version)"
-  ./mvnw --batch-mode --no-transfer-progress -P release -Dgpg.skip=true -DskipTests clean verify
-  for jar in "" -sources -javadoc; do
-    [ -s "target/iof-connector-leshan-$version$jar.jar" ] || {
-      echo "connectors/lwm2m-leshan: the release profile built no target/iof-connector-leshan-$version$jar.jar" >&2
-      exit 1
-    }
-  done
+  # What a release publishes (sources, javadoc, signatures), built, signed with a key of the
+  # test's and uploaded to a server on this computer, so that a break of the javadoc or the
+  # pom, or a publishing plugin's file with no recorded checksum, shows here and not after the
+  # release is tagged.
+  ../../scripts/test-publish-maven-run.sh
 )
