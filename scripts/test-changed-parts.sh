@@ -154,11 +154,11 @@ case_ esp-idf-chip $'docs\ncore\nzephyr\nesp-idf' agent/ports/chip/src/chip.c
 # The agent's build configures every port's directory, so a host test that adds agent/ reads
 # each port's CMakeLists.txt; the Zephyr builds and the end-to-end devices read none of them
 # but their own. Docs reads each CMakeLists.txt for its edges (scripts/check-path-edges.py).
-only agent-cmake $'docs\ncore\nlinux-sample\nfuzz' agent/CMakeLists.txt
-only port-cmake $'docs\ncore\nzephyr\nlinux-sample\nfuzz' agent/ports/threadx/CMakeLists.txt
+only agent-cmake $'docs\ncore\nfuzz' agent/CMakeLists.txt
+only port-cmake $'docs\ncore\nzephyr\nfuzz' agent/ports/threadx/CMakeLists.txt
 # The publish test, in docs, packs the component with the real script.
 case_ pack-esp-idf-component $'docs\nesp-idf' scripts/pack-esp-idf-component.sh
-case_ nuttx-sample $'core\nnuttx-sample' samples/nuttx/serial/src/main.c
+case_ nuttx-sample $'docs\nnuttx-sample' samples/nuttx/serial/src/main.c
 # The NuttX builds share how they fetch and configure NuttX.
 case_ nuttx-lib $'core\nnuttx-sample' scripts/nuttx-lib.sh
 case_ doc-links 'docs' scripts/doc-links.py
@@ -206,7 +206,7 @@ case_ server-test $'server\npostgres' server/iof-server/tests/postgres.rs \
 # A sample's own check-paths names the parts that read it.
 case_ sample-source $'core\nzephyr' samples/threadx/serial/src/serial_link.c
 case_ sample-linked-file $'docs\ncore\nzephyr' samples/freertos/serial/src/verify_p256.c
-case_ sample-test-of-another-part '' samples/linux/serial/test/link_test.c
+case_ sample-of-another-part '' samples/linux/serial/src/operator_key.inc
 case_ sample-of-no-test $'docs\nzephyr' samples/zephyr/lwm2m/west.yml
 # A list of patterns runs the part or the parts it concerns, and docs, which checks the lists.
 edit docs-list 'docs' scripts/checks/docs/paths

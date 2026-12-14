@@ -22,8 +22,7 @@ if(CONFIG_IOF_SAMPLE_SERIAL)
     IOF_SERIAL_REPORT_SIZE=512)
 
   nuttx_add_library(iof_sample_agent)
-  target_sources(iof_sample_agent PRIVATE ${IOF_NUTTX_SOURCES}
-    ${iof_root}/agent/core/src/serial_frame.c)
+  target_sources(iof_sample_agent PRIVATE ${IOF_NUTTX_SOURCES} ${IOF_NUTTX_SERIAL_SOURCES})
   target_include_directories(iof_sample_agent PRIVATE ${IOF_NUTTX_INCLUDES}
     ${sample}/src ${iof_flags_dir})
   target_compile_definitions(iof_sample_agent PRIVATE ${iof_settings})
@@ -31,7 +30,7 @@ if(CONFIG_IOF_SAMPLE_SERIAL)
 
   nuttx_add_application(
     NAME iof_sample
-    SRCS src/main.c src/serial_link.c ${board}/board.c
+    SRCS src/main.c ${board}/board.c
     INCLUDE_DIRECTORIES ${IOF_NUTTX_INCLUDES} ${sample}/src ${iof_flags_dir} ${board}
     DEFINITIONS ${iof_settings}
     DEPENDS iof_sample_agent)

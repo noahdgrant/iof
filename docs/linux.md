@@ -57,6 +57,14 @@ target_sources(program PRIVATE ${IOF_POSIX_MQTT_SOURCES})
 
 It uses your program's own MQTT client: you give `iof_mqtt_init` a function that publishes, subscribe your client to `iof_mqtt_flag_set_topic` and `iof_mqtt_refusal_topic`, pass each message to `iof_mqtt_receive` and each acknowledgement to `iof_mqtt_published`, and call `iof_mqtt_report_send` when your policy says to send a report. It is tested with a fake client, and not yet against a broker.
 
-**Serial** is in the sample: its [serial link](../samples/linux/serial/src/serial_link.h), for the [serial connector](../connectors/serial/README.md), is one to copy.
+**Serial** is ready: [`iof/posix_serial.h`](../agent/ports/posix/include/iof/posix_serial.h), for the [serial connector](../connectors/serial/README.md). Add its files to the build, with the largest report it sends, which has no default, such as 512 bytes:
+
+```cmake
+include(${iof_agent}/ports/posix/sources.cmake)
+target_sources(program PRIVATE ${IOF_POSIX_SERIAL_SOURCES})
+target_compile_definitions(program PRIVATE IOF_SERIAL_REPORT_SIZE=512)
+```
+
+Open the port and set it to raw bytes at the connector's speed, give the descriptor to `iof_posix_serial_start`, and call `iof_posix_serial_step` over and over from a thread of your choosing. The step calls `iof_core_tick` while the port works; after it returns -1, call `iof_core_tick` yourself. Call `iof_posix_serial_report_send` when your policy says to send a report. The [sample](../samples/linux/serial/src/main.c) does all of it.
 
 For LwM2M, BLE or a protocol of your own, the transport is yours to write: see the [custom protocol guide](custom-protocol.md).

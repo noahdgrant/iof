@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Builds and tests the Linux sample (samples/linux/serial; IOF-146, IOF-151): its serial
-# link's tests, then the program itself, with no hardware, over a pseudo terminal to the
-# serial connector and iof-server.
+# Builds and tests the Linux sample (samples/linux/serial; IOF-146, IOF-151, IOF-331): the
+# program, with the POSIX port's serial transport and no hardware, over a pseudo terminal to
+# the serial connector and iof-server.
 #
 # End to end, an operator turns the flag new-greeting on and then off: the program's
 # greeting changes each time, and IoF shows the flag confirmed, then off, with nothing
@@ -40,13 +40,8 @@ fail() {
 # shellcheck source=scripts/end-to-end-lib.sh
 . scripts/end-to-end-lib.sh
 
-cmake -S samples/linux/serial/test -B "$out/test" >"$out/test.log" 2>&1 &&
-  cmake --build "$out/test" >>"$out/test.log" 2>&1 || fail "the link's test did not build"
-(cd "$out/test" && ctest --output-on-failure --no-tests=error -R '^sample_linux_')
-
 # The sample, with the repository's key, the public half of the key start_server signs with.
-cmake -S samples/linux/serial -B "$out/build" \
-  -DFETCHCONTENT_SOURCE_DIR_ZCBOR="$out/test/_deps/zcbor-src" >"$out/build.log" 2>&1 &&
+cmake -S samples/linux/serial -B "$out/build" >"$out/build.log" 2>&1 &&
   cmake --build "$out/build" >>"$out/build.log" 2>&1 || fail "the sample did not build"
 sample="$out/build/iof-linux-sample"
 (cd server && cargo build --locked --quiet --bins)

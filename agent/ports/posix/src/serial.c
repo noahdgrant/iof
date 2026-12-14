@@ -1,4 +1,5 @@
-#include "serial_link.h"
+/* The serial transport on a file descriptor (iof/posix_serial.h). */
+#include "iof/posix_serial.h"
 
 #include <errno.h>
 #include <poll.h>
@@ -10,7 +11,10 @@
 #include "iof/serial_frame.h"
 
 #ifndef IOF_SERIAL_REPORT_SIZE
-#error "Define IOF_SERIAL_REPORT_SIZE: IoF has no default for it (see serial_link.h)"
+#error "Define IOF_SERIAL_REPORT_SIZE, the largest report sent (see iof/posix_serial.h)"
+#endif
+#ifndef IOF_RECEIVE_BUFFER_SIZE
+#error "Define IOF_RECEIVE_BUFFER_SIZE, the largest flag set (see iof/posix_serial.h)"
 #endif
 
 /* Device to connector, and connector to device. A REFUSED, which says IoF refused a
@@ -23,26 +27,29 @@
 
 #define TICK_MS 1000
 
-static struct serial_link_config config;
+static struct iof_posix_serial_config config;
 static bool started;
 
 static uint8_t rx_frame[IOF_FRAME_OVERHEAD + IOF_RECEIVE_BUFFER_SIZE];
 static struct iof_frame_decoder decoder;
 /* A report is the largest payload sent; the device ID is no longer. */
 static uint8_t tx_frame[IOF_FRAME_ENCODED_MAX(IOF_SERIAL_REPORT_SIZE)];
+/* The frame's length, and how much of it the port has taken. */
+static size_t tx_len, tx_done;
 static uint8_t report[IOF_SERIAL_REPORT_SIZE];
 static uint32_t report_sequence;
-/* Whether the agent may have a report waiting. */
+/* Whether the firmware asked for a report. Set from any thread. */
 static bool report_wanted;
 
-/* The type of the frame that waits for its ACK, or 0; its number; and when it went. */
+/* The type of the frame that waits for its ACK, or 0; its number; and when the port
+ * last took bytes of it. */
 static uint8_t awaited;
 static uint8_t number;
 static uint32_t sent_ms;
 static uint32_t ticked_ms;
 static bool hello_needed;
 
-int serial_link_start(const struct serial_link_config *given)
+int iof_posix_serial_start(const struct iof_posix_serial_config *given)
 {
     started = false;
     if (given == NULL || given->fd < 0 || given->device_id == NULL ||
@@ -52,18 +59,17 @@ int serial_link_start(const struct serial_link_config *given)
         return IOF_ERR_CONFIG;
     config = *given;
     iof_frame_decoder_init(&decoder, rx_frame, sizeof rx_frame);
-    /* The first start's report was ready before the link was. */
-    report_wanted = true;
     awaited = 0;
+    tx_len = tx_done = 0;
     hello_needed = true;
     ticked_ms = config.now_ms();
     started = true;
     return 0;
 }
 
-void serial_link_report_ready(void)
+void iof_posix_serial_report_send(void)
 {
-    report_wanted = true;
+    __atomic_store_n(&report_wanted, true, __ATOMIC_RELEASE);
 }
 
 static void handle(void)
@@ -77,8 +83,6 @@ static void handle(void)
             hello_needed = false;
         } else if (awaited == FRAME_REPORT) {
             iof_core_report_delivered(report_sequence);
-            /* A change made after the report was taken is in the next one. */
-            report_wanted = true;
         }
         awaited = 0;
         iof_core_contact();
@@ -89,7 +93,10 @@ static void handle(void)
  * Returns 0, or -1 when the device failed or closed. */
 static int receive(int wait_ms)
 {
-    struct pollfd p = {.fd = config.fd, .events = POLLIN};
+    /* Also wakes when the port has room for the rest of a frame. Only a non-blocking
+     * port leaves one, so the read below then returns EAGAIN rather than block. */
+    struct pollfd p = {.fd = config.fd,
+                       .events = (short)(tx_done < tx_len ? POLLIN | POLLOUT : POLLIN)};
     uint8_t bytes[256];
     int ready = poll(&p, 1, wait_ms);
     ssize_t n;
@@ -106,56 +113,64 @@ static int receive(int wait_ms)
     return 0;
 }
 
-/* Returns 0, or -1 when the device took no more. */
+/* Writes what is left of the frame, as far as the port takes it: a non-blocking port
+ * that is full takes the rest in later steps. Returns 0, or -1 when the port failed. */
+static int flush_frame(void)
+{
+    while (tx_done < tx_len) {
+        ssize_t wrote = write(config.fd, tx_frame + tx_done, tx_len - tx_done);
+
+        if (wrote > 0) {
+            tx_done += (size_t)wrote;
+            sent_ms = config.now_ms();
+        } else if (wrote < 0 && errno == EAGAIN) {
+            break;
+        } else if (wrote == 0 || errno != EINTR) {
+            return -1;
+        }
+    }
+    return 0;
+}
+
 static int send_frame(uint8_t type, const uint8_t *payload, size_t len)
 {
     /* Fits: no payload is longer than IOF_SERIAL_REPORT_SIZE. */
-    size_t n = iof_frame_encode(type, ++number, payload, len, tx_frame, sizeof tx_frame);
-    size_t done = 0;
-
+    tx_len = iof_frame_encode(type, ++number, payload, len, tx_frame, sizeof tx_frame);
+    tx_done = 0;
     awaited = type;
     sent_ms = config.now_ms();
-    while (done < n) {
-        ssize_t wrote = write(config.fd, tx_frame + done, n - done);
-
-        if (wrote > 0)
-            done += (size_t)wrote;
-        else if (wrote == 0 || errno != EINTR)
-            return -1;
-    }
-    return 0;
+    return flush_frame();
 }
 
 static int send_due(void)
 {
-    uint32_t now = config.now_ms();
-    bool due;
+    uint32_t now;
     size_t len;
 
     if (awaited != 0) {
-        if (now - sent_ms < config.ack_timeout_ms)
+        if (flush_frame() != 0)
+            return -1;
+        if (config.now_ms() - sent_ms < config.ack_timeout_ms)
             return 0;
-        /* No ACK. The report stays pending in the agent, and the connector may have
-         * restarted and forgotten the device's name. */
+        /* No ACK, or a port that stayed full: the next frame replaces this one. The report
+         * stays pending in the agent for the firmware's next call, and the connector may
+         * have restarted and forgotten the device's name. */
         awaited = 0;
         hello_needed = true;
-        report_wanted = true;
     }
+    now = config.now_ms();
     if (hello_needed)
         return send_frame(FRAME_HELLO, (const uint8_t *)config.device_id,
                           strlen(config.device_id));
-    due = now - sent_ms >= config.checkin_period_s * 1000;
-    if (report_wanted || due) {
-        if (iof_core_report_take(report, sizeof report, &len, &report_sequence) == 0)
-            return send_frame(FRAME_REPORT, report, len);
-        report_wanted = false;
-        if (due)
-            return send_frame(FRAME_CHECKIN, NULL, 0);
-    }
+    if (__atomic_exchange_n(&report_wanted, false, __ATOMIC_ACQ_REL) &&
+        iof_core_report_take(report, sizeof report, &len, &report_sequence) == 0)
+        return send_frame(FRAME_REPORT, report, len);
+    if (now - sent_ms >= config.checkin_period_s * 1000)
+        return send_frame(FRAME_CHECKIN, NULL, 0);
     return 0;
 }
 
-int serial_link_step(int wait_ms)
+int iof_posix_serial_step(int wait_ms)
 {
     int rc;
 

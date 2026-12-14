@@ -1,7 +1,7 @@
 # shellcheck shell=bash
-# How the NuttX builds get NuttX, and what they share of its configuration for the STM32L476
-# Discovery kit. Sourced by scripts/test-nuttx.sh, scripts/test-board-nuttx.sh and
-# scripts/build-nuttx-sample.sh.
+# How the NuttX builds get NuttX, and what they share of its configuration for the simulator
+# and for the STM32L476 Discovery kit. Sourced by scripts/test-nuttx.sh,
+# scripts/test-nuttx-serial.sh, scripts/test-board-nuttx.sh and scripts/build-nuttx-sample.sh.
 # shellcheck source=scripts/retry.sh
 . "$(dirname "${BASH_SOURCE[0]}")/retry.sh"
 
@@ -30,6 +30,27 @@ nuttx_fetch() {
   printf 'nuttx_add_subdirectory()\nnuttx_generate_kconfig(MENUDESC "External")\n' \
     >"$work/apps/external/CMakeLists.txt"
   ln -sfn "$app" "$work/apps/external/iof"
+}
+
+# nuttx_sim_build <work> <setting>...: the configuration sim:iof, which is the simulator's
+# own nsh one without its init script (which needs genromfs), with mbedTLS, tmpfs and the
+# settings given, built; the program is <work>/build/nuttx. Prints why and fails when it
+# does not build. NuttX's configure downloads mbedTLS, so it is tried again as
+# nuttx_disco_build's is.
+nuttx_sim_build() {
+  local work=$1 config="$1/nuttx/boards/sim/sim/sim/configs/iof"
+  shift
+  mkdir -p "$config"
+  {
+    grep -v '^CONFIG_ETC_ROMFS\|^CONFIG_SYSTEM_NXINIT\|^CONFIG_INIT_ENTRYPOINT' \
+      "$work/nuttx/boards/sim/sim/sim/configs/nsh/defconfig"
+    printf '%s\n' CONFIG_CRYPTO_MBEDTLS=y CONFIG_FS_TMPFS=y "$@"
+  } >"$config/defconfig"
+  retry cmake -S "$work/nuttx" -B "$work/build" -GNinja -DBOARD_CONFIG=sim:iof \
+    -DNUTTX_APPS_DIR="$work/apps" >"$work/configure.log" 2>&1 ||
+    { cat "$work/configure.log" >&2; echo "NuttX did not configure" >&2; return 1; }
+  ninja -C "$work/build" >"$work/build.log" 2>&1 ||
+    { tail -50 "$work/build.log" >&2; echo "NuttX did not build" >&2; return 1; }
 }
 
 # nuttx_disco_config <work> <setting>...: the configuration stm32l476vg-disco:iof, which is

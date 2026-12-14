@@ -72,7 +72,7 @@ flowchart TD
 | Linux port, for tests | `agent/ports/linux` | Core, the standard library and OpenSSL 3 libcrypto, for real P-256 signature checks |
 | Zephyr package (IOF-48, IOF-127) | `agent/ports/zephyr` | Core and Zephyr |
 | Serial example framing (IOF-83, IOF-146) | `agent/core` | C99 alone |
-| Serial example transports (IOF-83, IOF-146) | `agent/ports/zephyr`, `agent/ports/freertos` and `agent/ports/baremetal` | Core, the framing, and the package or layer of the port it is in |
+| Serial example transports (IOF-83, IOF-146) | `agent/ports/zephyr`, `agent/ports/freertos`, `agent/ports/baremetal` and `agent/ports/posix` | Core, the framing, and the package or layer of the port it is in |
 
 Dependencies point only towards the core. CI builds the core with no Zephyr on the machine, and fails on a Zephyr include, `CONFIG_` option or kernel call in `agent/core`.
 
@@ -242,20 +242,21 @@ The worked example of the [custom protocol guide](../docs/custom-protocol.md) ca
 | The transport on a Zephyr UART, with a thread to receive and one to send | [`iof/serial.h`](../agent/ports/zephyr/include/iof/serial.h) and `src/serial.c` in the [Zephyr package](../agent/ports/zephyr/README.md) | The end-to-end test on `native_sim`, `tests/end-to-end/serial-device` |
 | The transport on FreeRTOS, on the FreeRTOS port's transport, with one task for the link | [`iof/freertos_serial.h`](../agent/ports/freertos/include/iof/freertos_serial.h) and `src/freertos_serial.c` in the [FreeRTOS port](../agent/ports/freertos/README.md) | `agent/ports/freertos/test/serial_test.c`, on FreeRTOS's POSIX port |
 | The transport for a firmware with no operating system, polled from its main loop | [`iof/baremetal_serial.h`](../agent/ports/baremetal/include/iof/baremetal_serial.h) and `src/baremetal_serial.c` in the [bare metal layer](../agent/ports/baremetal/README.md) | `agent/ports/baremetal/test/serial_test.c`, on Linux |
+| The transport on Linux and NuttX, over a file descriptor the firmware has opened, stepped from a thread of its choosing | [`iof/posix_serial.h`](../agent/ports/posix/include/iof/posix_serial.h) and `src/serial.c` in `agent/ports/posix` | `agent/ports/posix/test/serial_test.c`, on Linux; the end-to-end tests of the Linux sample and of `tests/end-to-end/nuttx-serial-device` on NuttX's simulator |
 | The transport for Rust firmware, on the [Rust bindings](../agent/rust/README.md) and the C framing. It knows no chip and no executor: the [Embassy sample](../samples/embassy/serial/README.md) runs it in a task | [`agent/rust/serial-link`](../agent/rust/serial-link/src/lib.rs) | Its own tests, in the Rust agent's checks |
 
-The Linux, NuttX and ThreadX samples have a link of their own on the same framing: [`samples/linux/serial`](../samples/linux/serial/README.md), [`samples/nuttx/serial`](../samples/nuttx/serial/README.md) and [`samples/threadx/serial`](../samples/threadx/serial/README.md).
+The ThreadX sample has a link of its own on the same framing: [`samples/threadx/serial`](../samples/threadx/serial/README.md). The Linux and NuttX samples use the POSIX transport.
 
 Each C transport:
 
 - Sends HELLO, and takes each ACK as server contact (`iof_core_contact()`).
-- Does not call `iof_core_tick()`: its platform's package or layer does, with the link up or down, so a device that loses contact reverts its flags on trial (IOF-32).
+- Does not call `iof_core_tick()`: its platform's package or layer does, with the link up or down, so a device that loses contact reverts its flags on trial (IOF-32). The POSIX platform layer ticks nothing, so the POSIX transport's step does, while its port works.
 - Sends CHECKIN every `checkin_period_s`, so a flag change reaches the device at its next check-in at the latest.
-- Sends the report `iof_serial_report_send()` took as REPORT, and calls `iof_core_report_delivered()` when the ACK comes. When it does not come within `ack_timeout_ms`, the report stays pending for the next call.
+- Sends the report `iof_serial_report_send()` took (on POSIX, `iof_posix_serial_report_send()`) as REPORT, and calls `iof_core_report_delivered()` when the ACK comes. When it does not come within `ack_timeout_ms`, the report stays pending for the next call.
 - Gives each SET to the core. A set bigger than the transport takes is dropped like a damaged frame, and the next check-in offers it again.
 - After a frame gets no ACK, sends HELLO again before the next one, in case the connector restarted.
 
-Each port's README says how its transport differs: the threads or task it runs on, and who gives the set to the core.
+Each port's README, or the POSIX transport's header, says how its transport differs: the threads or task it runs on, and who gives the set to the core.
 
 ## Alternatives considered
 

@@ -3,7 +3,7 @@
  * green-led is on. The README says how to run it.
  *
  * It is the system's first program, and one loop: it feeds the watchdog, steps the link
- * to the connector (serial_link.c), runs the LED and confirms the flag once it has
+ * to the connector (iof/posix_serial.h), runs the LED and confirms the flag once it has
  * worked. The link carries frames only, so the firmware prints nothing. */
 #include <nuttx/config.h>
 
@@ -23,7 +23,7 @@
 #include "board.h"
 #include "iof/core.h"
 #include "iof/posix_port.h"
-#include "serial_link.h"
+#include "iof/posix_serial.h"
 
 /* The architecture's own, which NuttX declares in a header outside the include path. */
 void stm32_iwdginitialize(const char *devpath, uint32_t lsifreq);
@@ -38,6 +38,8 @@ void stm32_iwdginitialize(const char *devpath, uint32_t lsifreq);
  * ACK. */
 #define CHECKIN_PERIOD_S 2
 #define ACK_TIMEOUT_MS 1000
+/* How often the loop asks for a report again, for one that was not delivered. */
+#define REPORT_RETRY_MS 500
 
 /* The chip's registers, read directly: NuttX keeps their names inside the
  * architecture's own folder. */
@@ -86,9 +88,10 @@ void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
     (void)reason;
 }
 
+/* The report policy (IOF-101): as soon as a report waits. The loop asks again too. */
 void iof_app_report_ready(void)
 {
-    serial_link_report_ready();
+    iof_posix_serial_report_send();
 }
 
 /* Returns the watchdog's descriptor, which is negative when there is none. */
@@ -132,7 +135,7 @@ static int start_agent(void)
 
 static int start_link(void)
 {
-    struct serial_link_config link = {
+    struct iof_posix_serial_config link = {
         .device_id = device_id,
         .checkin_period_s = CHECKIN_PERIOD_S,
         .ack_timeout_ms = ACK_TIMEOUT_MS,
@@ -147,11 +150,12 @@ static int start_link(void)
     cfsetspeed(&raw, B115200);
     if (tcsetattr(link.fd, TCSANOW, &raw) != 0)
         return -1;
-    return serial_link_start(&link);
+    return iof_posix_serial_start(&link);
 }
 
 int iof_sample_main(int argc, char *argv[])
 {
+    uint32_t reported_ms = 0;
     int watchdog;
 
     (void)argc;
@@ -173,10 +177,14 @@ int iof_sample_main(int argc, char *argv[])
         bool on;
 
         ioctl(watchdog, WDIOC_KEEPALIVE, 0);
-        if (serial_link_step(POLL_MS) != 0) {
+        if (iof_posix_serial_step(POLL_MS) != 0) {
             /* With no link, a flag on trial must still revert in time (IOF-32). */
             iof_core_tick();
             usleep(POLL_MS * 1000);
+        }
+        if (now_ms() - reported_ms >= REPORT_RETRY_MS) {
+            reported_ms = now_ms();
+            iof_posix_serial_report_send();
         }
         on = iof_flag_is_on(IOF_FLAG_GREEN_LED);
         /* The new behaviour. */
