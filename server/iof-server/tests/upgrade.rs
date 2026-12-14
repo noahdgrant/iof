@@ -147,6 +147,10 @@ async fn an_earlier_data_file_upgrades_into_the_default_project() {
             "owners": [{"kind": "team", "id": 1, "name": "radio"}],
             "owned": false,
             "state": "active", "state_since": 1,
+            "last_change": {
+                "id": 1, "at": 1, "by": "boss", "by_kind": "key", "by_id": 1,
+                "action": "create_flag", "detail": {"name": "new_ui"},
+            },
         })
     );
     let groups = get(&pool, "/v1/groups").await;

@@ -19,6 +19,7 @@ pub mod resolve;
 pub mod roles;
 pub mod server;
 pub mod sets;
+mod shared;
 pub mod signer;
 pub mod teams;
 pub mod ui;

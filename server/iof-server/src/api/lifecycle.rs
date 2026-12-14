@@ -188,14 +188,13 @@ pub(super) fn versions_declaring(
     versions
 }
 
-/// A device's ID, firmware version, hardware revision and declared flags, as stored.
-type DeclarationRow = (String, Option<String>, Option<String>, Option<String>);
+/// A device's ID, firmware version and declared flags, as stored.
+type DeclarationRow = (String, Option<String>, Option<String>);
 
 /// What a device's last full report says it is and the flags it declares.
 pub(super) struct Declaration {
     pub(super) id: String,
     pub(super) firmware_version: Option<String>,
-    pub(super) hardware_revision: Option<String>,
     pub(super) flags: Vec<String>,
 }
 
@@ -204,7 +203,7 @@ pub(super) async fn declarations(
     project: &str,
 ) -> Result<Vec<Declaration>, Error> {
     let devices: Vec<DeclarationRow> = sqlx::query_as(
-        "SELECT id, firmware_version, hardware_revision, declared_flags FROM devices
+        "SELECT id, firmware_version, declared_flags FROM devices
          WHERE project = $1",
     )
     .bind(project)
@@ -212,20 +211,24 @@ pub(super) async fn declarations(
     .await?;
     devices
         .into_iter()
-        .map(|(id, firmware_version, hardware_revision, declared)| {
-            let declared: Vec<(String, bool)> = match declared {
-                Some(text) => serde_json::from_str(&text)
-                    .map_err(|error| Error::Internal(format!("declared flags: {error}")))?,
-                None => Vec::new(),
-            };
+        .map(|(id, firmware_version, declared)| {
             Ok(Declaration {
                 id,
                 firmware_version,
-                hardware_revision,
-                flags: declared.into_iter().map(|(flag, _)| flag).collect(),
+                flags: self::declared(declared.as_deref())?,
             })
         })
         .collect()
+}
+
+/// The flags a device's stored declaration names.
+pub(super) fn declared(stored: Option<&str>) -> Result<Vec<String>, Error> {
+    let Some(text) = stored else {
+        return Ok(Vec::new());
+    };
+    let declared: Vec<(String, bool)> = serde_json::from_str(text)
+        .map_err(|error| Error::Internal(format!("declared flags: {error}")))?;
+    Ok(declared.into_iter().map(|(flag, _)| flag).collect())
 }
 
 /// Why a flag that is still declared is not retired (IOF-266).

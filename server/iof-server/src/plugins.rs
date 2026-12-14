@@ -19,7 +19,7 @@ use tokio::task::JoinSet;
 
 use sqlx::postgres::PgConnection;
 
-use crate::api::Clock;
+use crate::api::{Clock, PageCounts};
 use crate::database::{Bit, Snapshots, postgres};
 use crate::decision_hooks::{self, Rule, Verdict};
 use crate::keys::{self, Caller, Holder, Kind};
@@ -1449,6 +1449,7 @@ struct Inner {
     pool: AnyPool,
     /// Opened by the first read that asks for it.
     snapshots: OnceLock<Snapshots>,
+    page_counts: PageCounts,
     clock: Clock,
     options: Options,
     /// Each component compiled so far, by its fingerprint.
@@ -1478,6 +1479,7 @@ impl Plugins {
         Self(Arc::new(Inner {
             pool,
             snapshots: OnceLock::new(),
+            page_counts: PageCounts::default(),
             clock,
             options,
             compiled: Mutex::default(),
@@ -1500,6 +1502,11 @@ impl Plugins {
     /// A permit for each question to a decision hook the server may have out.
     pub(crate) fn questions(&self) -> Arc<tokio::sync::Semaphore> {
         self.0.questions.clone()
+    }
+
+    /// The device counts of the flag list, shared between those who read it.
+    pub(crate) fn page_counts(&self) -> &PageCounts {
+        &self.0.page_counts
     }
 
     pub(crate) fn clock(&self) -> &Clock {

@@ -86,7 +86,7 @@ Setting a percentage is setting the flag for that target: the route, the permiss
 |---|---|
 | `PUT /v1/flags/{name}/settings/all`, `.../groups/{group}` | `value` also takes a percentage. Any other text gets 400 |
 | `PUT /v1/flags/{name}/settings/devices/{device}` | A percentage gets 400 |
-| `GET /v1/flags` | A target's setting may be a percentage. A flag with one gains `rollouts`: `{"all_devices": {"in", "devices"} or null, "groups": {name: {"in", "devices"}}}` |
+| `GET /v1/flags`, `GET /v1/flags/{name}` | A target's setting may be a percentage. A flag with one gains `rollouts`, in the list only with `counts=true`, since counting reads the whole fleet: `{"all_devices": {"in", "devices"} or null, "groups": {name: {"in", "devices"}}}` |
 
 `devices` counts, for all devices, those that have checked in, and for a group, its members, whether or not they have. `in` counts those the percentage takes in, even where a device's own setting, a kill or a limit decides otherwise; the device routes show what each one runs. A count says how many devices there are, so it needs `devices.read`, and a caller limited to groups counts only the devices it reaches.
 
@@ -94,7 +94,7 @@ A percentage is a string, as on and off are, so a client built before it reads t
 
 ### In `iof-client`, `iof` and the web UI
 
-`iof-client` has `Setting::Percentage`, and `rollouts` on a listed flag. `iof flag set <name> 25%` takes `--group` as it does for on, and `iof flag list` shows `rollouts`.
+`iof-client` has `Setting::Percentage`, and `rollouts` on a listed flag. `iof flag set <name> 25%` takes `--group` as it does for on, and `iof flag show` and `iof flag list --counts` show `rollouts`.
 
 A flag's page sets each of its rules to a percentage, and shows one with how many devices are in. The confirmation also says how many of the devices it reaches are in at the new number, so an operator sees what a raise or a lower does before making it.
 

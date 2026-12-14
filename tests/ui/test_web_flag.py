@@ -781,7 +781,7 @@ def test_devices_that_still_report_a_disabled_flag_on_are_said(quick):
     health = app.region("Device health")
     expect(health).to_contain_text("The rules turn it on for 1 device.")
     expect(health).to_contain_text("1 device last reported it on.")
-    note = "One the rules now turn off counts as on until it reports again."
+    note = "1 device the rules now turn off still runs it, until the next check-in."
     expect(health).not_to_contain_text(note)
 
     app.server.api("PUT", "/v1/flags/new-ui/kill")
@@ -864,13 +864,17 @@ def test_a_visible_page_reads_again_every_10_seconds_and_when_it_is_shown(app, s
     app.page.clock.install()
     app.sign_in(path=path, heading=heading)
     asked = []
-    app.page.on("request", lambda request: asked.append(urllib.parse.urlsplit(request.url).path))
+    app.page.on("request", lambda request: asked.append(request.url))
 
     def reads():
+        """How often the page asked for what it shows. The list of flags asks for its counts
+        apart, as often."""
         app.settle()
-        count = asked.count(read)
+        urls = [url for url in asked if urllib.parse.urlsplit(url).path == read]
         asked.clear()
-        return count
+        times = {urls.count(url) for url in urls} or {0}
+        assert len(times) == 1, urls
+        return times.pop()
 
     app.page.clock.run_for(5_000)
     assert reads() == 0

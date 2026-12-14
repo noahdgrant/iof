@@ -43,7 +43,7 @@ use crate::keys::{self, Caller, Kind};
 use crate::lined::Refusal;
 use crate::people;
 use crate::plugins::{Options, Plugins};
-use crate::reports::{self, Device, DeviceFlag, refusal_text, revert_reason_text, state_text};
+use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text};
 use crate::resolve::{self, Level, Resolution, Version};
 use crate::roles::{self, Access, Permission, Role};
 use crate::teams;
@@ -64,6 +64,7 @@ mod ownership;
 mod plugins;
 mod preview;
 mod status;
+pub(crate) use status::PageCounts;
 mod webhooks;
 
 /// The request header that names the project a call acts in.
@@ -757,19 +758,38 @@ async fn delete_flag(
 /// reads every flag. A caller limited to groups sees the group settings of its own groups
 /// and the device settings of the devices it reaches; the all-devices setting and the
 /// limits apply to every device. Device settings name devices, so they need
-/// `devices.read`. So do `rollouts`, the counts of the devices each percentage takes in,
-/// which a flag with nothing to count leaves out.
+/// `devices.read`. So does what `counts` asks for: each flag's counts of devices, which
+/// take the longer the larger the fleet.
 async fn list_flags(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
     given: Parameters,
 ) -> Answer {
     allowed(roles::any(&caller))?;
-    let asked = flags_asked(&caller.project, parameters(given)?)?;
+    let mut asked = flags_asked(&caller.project, parameters(given)?)?;
+    let counted = match asked.take("counts")?.as_deref() {
+        Some("true") => roles::has(&caller, Permission::DevicesRead),
+        Some("false") | None => false,
+        Some(_) => return Err(Error::BadRequest("counts is true or false".to_owned())),
+    };
     let mut connection = api.pool.acquire().await?;
     let page = asked.page(&mut connection).await?;
-    let flags = listed(&mut connection, &caller, &page).await?;
+    let mut flags = listed(&mut connection, &caller, &page).await?;
+    if counted {
+        let version = last_entry(&mut connection).await?;
+        // Its turn of the database ends here: counting reads the whole fleet.
+        drop(connection);
+        status::add_counts(&api, &caller, version, &mut flags).await?;
+    }
     Ok(Json(page.answer("flags", flags)).into_response())
+}
+
+/// The newest entry of the change log, of any project.
+async fn last_entry(connection: &mut sqlx::AnyConnection) -> Result<i64, sqlx::Error> {
+    let last: Option<i64> = sqlx::query_scalar("SELECT max(id) FROM change_log")
+        .fetch_one(connection)
+        .await?;
+    Ok(last.unwrap_or(0))
 }
 
 /// The flags on `page`, in its order, as `caller` sees them.
@@ -823,7 +843,7 @@ async fn listed(
             visible.push((flag, scope, scope_id, value));
         }
     }
-    let targets = Targets::read(connection, caller, &visible).await?;
+    let mut changes = last_changes(connection, caller, &on_page).await?;
     let mut values = fields::values(connection, &caller.project, fields::FLAG_VALUES).await?;
     let owners = teams::owners(connection, &caller.project).await?;
     let owned = teams::owned(connection, caller).await?;
@@ -872,17 +892,6 @@ async fn listed(
                 .filter(|(flag, _)| flag == &name)
                 .map(|(_, owner)| owner)
                 .collect();
-            let all_rolled_out = all.and_then(|value| targets.as_ref()?.count(&name, value, None));
-            let groups_rolled_out: serde_json::Map<String, Value> = visible
-                .iter()
-                .filter(|(flag, scope, ..)| flag == &name && scope == "group")
-                .filter_map(|(.., group, value)| {
-                    let count = targets.as_ref()?.count(&name, value, Some(group))?;
-                    Some((group.clone(), count))
-                })
-                .collect();
-            let rolled_out = (all_rolled_out.is_some() || !groups_rolled_out.is_empty())
-                .then(|| json!({"all_devices": all_rolled_out, "groups": groups_rolled_out}));
             let carried = values.remove(&name);
             let mut flag = json!({
                 "owners": owners,
@@ -896,8 +905,8 @@ async fn listed(
                 "limits": {"firmware": firmware, "hardware": hardware},
                 "settings": {"all_devices": all, "groups": at("group"), "devices": at("device")},
             });
-            if let Some(rolled_out) = rolled_out {
-                flag["rollouts"] = rolled_out;
+            if let Some(change) = changes.remove(&name) {
+                flag["last_change"] = change;
             }
             if let Some(carried) = carried {
                 flag["fields"] = json!(carried);
@@ -923,63 +932,71 @@ async fn reached_devices(
     Ok(ids)
 }
 
-/// The devices of each target a percentage can name, to count those it takes in.
-struct Targets {
-    /// The devices that have checked in and that the caller reaches.
-    all: Vec<String>,
-    /// Each group's members, as group and device ID. A member need not have checked in.
-    members: Vec<(String, String)>,
-}
-
-impl Targets {
-    /// Reads the targets, or `None` for a caller without `devices.read`, which counts
-    /// none. Nothing is read when no setting among `settings` is a percentage.
-    async fn read(
-        connection: &mut sqlx::AnyConnection,
-        caller: &Caller,
-        settings: &[(String, String, String, String)],
-    ) -> Result<Option<Self>, sqlx::Error> {
-        if !roles::has(caller, Permission::DevicesRead) {
-            return Ok(None);
-        }
-        let mut targets = Self {
-            all: Vec::new(),
-            members: Vec::new(),
-        };
-        let any = settings
-            .iter()
-            .any(|(.., value)| resolve::percentage(value).is_some());
-        if !any {
-            return Ok(Some(targets));
-        }
-        targets.all = reached_devices(connection, caller).await?;
-        targets.members =
-            sqlx::query_as("SELECT group_name, device_id FROM group_members WHERE project = $1")
-                .bind(&caller.project)
-                .fetch_all(connection)
-                .await?;
-        Ok(Some(targets))
+/// The change log's last entry about each of `flags`, for a caller that may read the log. A change
+/// a decision hook refused is no change. An import's entry holds all it changed, which can be a
+/// whole fleet's settings, so of its detail only the flag is kept.
+async fn last_changes(
+    connection: &mut sqlx::AnyConnection,
+    caller: &Caller,
+    flags: &std::collections::HashSet<&str>,
+) -> Result<std::collections::HashMap<String, Value>, sqlx::Error> {
+    if flags.is_empty() || unlimited(caller, Permission::ChangeLogRead).is_err() {
+        return Ok(Default::default());
     }
-
-    /// How many of the target's devices `value` takes in, when it is a percentage. `group`
-    /// is `None` for all devices.
-    fn count(&self, flag: &str, value: &str, group: Option<&str>) -> Option<Value> {
-        let share = resolve::percentage(value)?;
-        let devices: Vec<&String> = match group {
-            None => self.all.iter().collect(),
-            Some(group) => self
-                .members
-                .iter()
-                .filter(|(name, _)| name == group)
-                .map(|(_, device)| device)
-                .collect(),
-        };
-        let taken = devices
-            .iter()
-            .filter(|device| resolve::takes_in(flag, device, share))
-            .count();
-        Some(json!({"in": taken, "devices": devices.len()}))
+    let asked = serde_json::to_string(flags).expect("names are JSON");
+    let sql = format!(
+        "SELECT asked.value, (
+             SELECT max(t.id) FROM change_log t
+             WHERE t.project = $1 AND {ABOUT_FLAG} = asked.value AND t.action <> 'deny_change')
+         FROM json_each($2) asked"
+    );
+    let single: Vec<(String, Option<i64>)> = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(&caller.project)
+        .bind(&asked)
+        .fetch_all(&mut *connection)
+        .await?;
+    let mut last: std::collections::HashMap<String, i64> = single
+        .into_iter()
+        .filter_map(|(flag, id)| Some((flag, id?)))
+        .collect();
+    let imported: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT named.value, max(t.id)
+         FROM change_log t CROSS JOIN json_each(t.detail, '$.flags') named
+         WHERE t.project = $1 AND t.action = 'import'
+             AND named.value IN (SELECT value FROM json_each($2))
+         GROUP BY named.value",
+    )
+    .bind(&caller.project)
+    .bind(&asked)
+    .fetch_all(&mut *connection)
+    .await?;
+    for (flag, id) in imported {
+        let newest = last.entry(flag).or_insert(id);
+        *newest = id.max(*newest);
     }
+    let ids: std::collections::HashSet<i64> = last.values().copied().collect();
+    let rows: Vec<LogRow> = sqlx::query_as(
+        "SELECT id, at, key_name, by_kind, by_id, action,
+                CASE action WHEN 'import' THEN '{}' ELSE detail END
+         FROM change_log WHERE id IN (SELECT CAST(value AS BIGINT) FROM json_each($1))",
+    )
+    .bind(serde_json::to_string(&ids).expect("IDs are JSON"))
+    .fetch_all(connection)
+    .await?;
+    let entries: std::collections::HashMap<i64, Value> = entries(rows)
+        .into_iter()
+        .filter_map(|entry| Some((entry["id"].as_i64()?, entry)))
+        .collect();
+    Ok(last
+        .into_iter()
+        .filter_map(|(flag, id)| {
+            let mut entry = entries.get(&id)?.clone();
+            if entry["action"] == import::LOGGED {
+                entry["detail"] = json!({"flags": [flag]});
+            }
+            Some((flag, entry))
+        })
+        .collect())
 }
 
 // Limits: IOF-76, IOF-77, IOF-98, IOF-99.
@@ -2351,6 +2368,11 @@ const CHANGES: List = List {
     searched: &["t.key_name", "t.action", "t.detail"],
 };
 
+/// The flag an entry of the change log, `t`, is about. Only the entry of a flag's creation
+/// names it "name". An index holds these very words, so the two change together.
+const ABOUT_FLAG: &str = "CASE t.action WHEN 'create_flag' THEN json_extract(t.detail, '$.name') \
+                          ELSE json_extract(t.detail, '$.flag') END";
+
 /// The entries of the project that the request's `flag`, `by` and `action` leave.
 fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing, Error> {
     let mut list = Listing::new(CHANGES, given);
@@ -2358,12 +2380,15 @@ fn changes_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing,
     list.only(format!("t.project = {project}"));
     if let Some(flag) = list.take("flag")? {
         let flag = list.bind(flag.as_str());
-        // Only the entry of a flag's creation names it "name".
         list.only(format!(
-            "json_extract(t.detail, '$.flag') = {flag} \
-             OR (t.action = 'create_flag' AND json_extract(t.detail, '$.name') = {flag}) \
-             OR (t.action = 'import' AND EXISTS \
-                 (SELECT 1 FROM json_each(t.detail, '$.flags') WHERE value = {flag}))"
+            // Two queries rather than an OR, so that each is answered from its index.
+            "t.id IN (SELECT t.id FROM change_log t \
+                      WHERE t.project = {project} AND {ABOUT_FLAG} = {flag} \
+                      UNION ALL \
+                      SELECT t.id FROM change_log t \
+                      CROSS JOIN json_each(t.detail, '$.flags') named \
+                      WHERE t.project = {project} AND t.action = 'import' \
+                          AND named.value = {flag})"
         ));
     }
     for (parameter, column) in [("by", "t.key_name"), ("action", "t.action")] {

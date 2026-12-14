@@ -1,6 +1,6 @@
 /** Dialogs. Each change is shown before it is made, and made on its own (design/ui.md,
  * "Changes and confirmation"). */
-import { useQueryClient } from "@tanstack/react-query";
+import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { refusal } from "../api/client.ts";
@@ -94,6 +94,14 @@ export class NotSent extends Error {}
 
 const LOST = "No answer came back, so the change may have been made. Check before you try again.";
 
+/** Reads every page again after a change, and waits for it but for what takes the server long,
+ * which a query says in its `meta`. The dialog's own preview is not read again: a change made
+ * once may be refused a second time. */
+async function readAgain(queries: QueryClient) {
+  void queries.invalidateQueries({ predicate: ({ meta }) => Boolean(meta?.slow) });
+  await queries.invalidateQueries({ predicate: ({ meta, queryKey }) => !meta?.slow && queryKey[0] !== PREVIEW });
+}
+
 /** Makes a change, keeping the refusal, the API's own words, if there is one. Once it is
  * made, every page is read again and then `onDone` has what it answered. `goTo` comes
  * before the reading, and `onSecret` in place of waiting for it (see `ChangeDialog`). */
@@ -128,8 +136,7 @@ export function useMake<Data = unknown>(
       return void queries.invalidateQueries();
     }
     await goTo?.(data as Data);
-    // But for the dialog's own preview: a change made once may be refused a second time.
-    await queries.invalidateQueries({ predicate: ({ queryKey }) => queryKey[0] !== PREVIEW });
+    await readAgain(queries);
     onDone(data as Data);
   };
   return { make, busy, failed };

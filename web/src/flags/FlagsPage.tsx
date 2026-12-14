@@ -9,13 +9,14 @@ import { answered, operator } from "../api/client.ts";
 import { ChangeButton } from "../components/change-button.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { inline } from "../components/form.tsx";
+import { Ago } from "../components/ago.tsx";
 import { ListFilters, ListTable, useList, type Features } from "../components/list.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { ImportExport } from "../imports/ImportExport.tsx";
-import { may, mayEverywhere, useSession } from "../lib/person.ts";
+import { may, useSession } from "../lib/person.ts";
 import { useTeams } from "../lib/reads.ts";
-import { Changed, Health, Toggle, useStatus } from "./cells.tsx";
+import { Health, Toggle, type DeviceCounts } from "./cells.tsx";
 import { isOn, rolledOut, status, targeting, type Flag } from "./describe.ts";
 import { Confirm, CreateFlag, Freeze, Rollout, switchOf, type Switch } from "./dialogs.tsx";
 import { CLOSED, lifecycleOf } from "./lifecycle.ts";
@@ -28,13 +29,11 @@ const WIDTHS: Record<string, string> = { on: "92px", targeting: "25%", health: "
 const TAGS = { Disabled: "crit", "Rolling out": "warn" } as const;
 
 /** What sets a flag apart in the list: closed, disabled, part way out or all the way. */
-function Tags({ flag, project, readsDevices }: { flag: Flag; project: string | undefined; readsDevices: boolean }) {
-  // The counts the health column reads, so this asks the server for nothing more.
-  const { data } = useStatus(flag.name, project, { enabled: readsDevices, refetchInterval: false });
+function Tags({ flag, counts }: { flag: Flag; counts: DeviceCounts | undefined }) {
   const lifecycle = lifecycleOf(flag.state);
   const word = status(flag);
   const tag = word === "Disabled" || word === "Rolling out" ? word : undefined;
-  const done = rolledOut(flag, data);
+  const done = rolledOut(flag, counts);
   if (!tag && !done && lifecycle === "active") return null;
   return (
     <span className="flex gap-1.5">
@@ -51,8 +50,9 @@ const column = createColumnHelper<Features, Flag>();
 
 interface Cells {
   project: string | undefined;
-  readsLog: boolean;
   readsDevices: boolean;
+  /** Each flag's device counts by its name, once they are read. */
+  counts: Map<string, DeviceCounts> | undefined;
   may: (change: Switch) => boolean;
   flip: (flag: Flag, change: Switch) => void;
   rollOut: (flag: Flag) => void;
@@ -60,7 +60,7 @@ interface Cells {
   filterByOwner: (owner: string) => void;
 }
 
-function columns({ project, readsLog, readsDevices, may, flip, rollOut, freeze, filterByOwner }: Cells) {
+function columns({ project, readsDevices, counts, may, flip, rollOut, freeze, filterByOwner }: Cells) {
   return column.columns([
     column.accessor("name", {
       header: "Flag",
@@ -122,7 +122,7 @@ function columns({ project, readsLog, readsDevices, may, flip, rollOut, freeze, 
         const lifecycle = lifecycleOf(original.state);
         const said = (
           <>
-            <Tags flag={original} project={project} readsDevices={readsDevices} />
+            <Tags flag={original} counts={counts?.get(original.name)} />
             <span className="block truncate text-xs text-ink-muted" title={line}>
               {line}
             </span>
@@ -150,9 +150,12 @@ function columns({ project, readsLog, readsDevices, may, flip, rollOut, freeze, 
     column.display({
       id: "health",
       header: "Device health",
-      cell: ({ row: { original } }) => (
-        <Health name={original.name} project={project} dropped={lifecycleOf(original.state) === "dropped"} enabled={readsDevices} />
-      ),
+      cell: ({ row: { original } }) =>
+        readsDevices ? (
+          <Health data={counts?.get(original.name)} />
+        ) : (
+          <span className="text-xs text-ink-muted">—</span>
+        ),
     }),
     column.accessor("owners", {
       header: "Owner",
@@ -179,7 +182,9 @@ function columns({ project, readsLog, readsDevices, may, flip, rollOut, freeze, 
     column.display({
       id: "changed",
       header: "Changed",
-      cell: ({ row: { original } }) => <Changed name={original.name} project={project} enabled={readsLog} />,
+      // Left out for a person who may not read the change log.
+      cell: ({ row: { original: { last_change: last } } }) =>
+        last ? <Ago at={last.at} /> : <span className="text-xs text-ink-muted">—</span>,
     }),
   ]);
 }
@@ -187,6 +192,14 @@ function columns({ project, readsLog, readsDevices, may, flip, rollOut, freeze, 
 async function readPage(search: FlagsSearch) {
   const read = await answered(operator(search.project).GET("/v1/flags", { params: { query: flagsQuery(search) } }));
   return { rows: read.flags, total: read.total ?? read.flags.length, next: read.next_cursor };
+}
+
+/** The device counts of the page's flags. The server counts the whole fleet for them, so they
+ * come after the flags. */
+async function readCounts(search: FlagsSearch) {
+  const query = { ...flagsQuery(search), counts: "true" } as const;
+  const { flags } = await answered(operator(search.project).GET("/v1/flags", { params: { query } }));
+  return new Map(flags.flatMap(({ name, counts }) => (counts ? [[name, counts] as const] : [])));
 }
 
 /** The one filter of the mockup's "status". Its first choice, the active flags, leaves the
@@ -206,9 +219,17 @@ export function FlagsPage() {
     placeholderData: keepPreviousData,
   });
   const session = useSession(search.project);
+  const readsDevices = may(session.data, "devices.read");
+  const counts = useQuery({
+    queryKey: ["flags", search, "counts"],
+    queryFn: () => readCounts(search),
+    enabled: readsDevices,
+    placeholderData: keepPreviousData,
+    meta: { slow: true },
+  });
   const teams = useTeams(search.project);
   // A person with no role is refused both, in the same words.
-  const failed = page.error ?? teams.error;
+  const failed = page.error ?? teams.error ?? counts.error;
   const [confirming, setConfirming] = useState<{ flag: Flag; change: Switch }>();
   const [creating, setCreating] = useState(false);
   const [rolling, setRolling] = useState<Flag>();
@@ -266,9 +287,8 @@ export function FlagsPage() {
           stale={page.isPlaceholderData}
           columns={columns({
             project: search.project,
-            // The log names devices and groups, so the server refuses a person limited to some.
-            readsLog: mayEverywhere(session.data, "change-log.read"),
-            readsDevices: may(session.data, "devices.read"),
+            readsDevices,
+            counts: counts.data,
             may: (change) => may(session.data, NEEDS[change]),
             flip: (flag, change) => setConfirming({ flag, change }),
             rollOut: setRolling,

@@ -16,12 +16,20 @@ const nonce = document.querySelector<HTMLMetaElement>('meta[name="csp-nonce"]')?
 if (nonce) setNonce(nonce);
 startTheme();
 
+// Several calls can be answered 401 at once, and leaving a second time would drop the
+// sign-in page under way. A page the browser brings back may leave again.
+let leaving = false;
+window.addEventListener("pageshow", () => {
+  leaving = false;
+});
+
 const queries: QueryClient = new QueryClient({
   queryCache: new QueryCache({
     onError(error) {
       const { pathname, search } = window.location;
       // A call answered 401 sends the person to sign in, and back to where they were.
-      if (error instanceof ApiError && error.status === 401 && pathname !== "/sign-in") {
+      if (error instanceof ApiError && error.status === 401 && pathname !== "/sign-in" && !leaving) {
+        leaving = true;
         window.location.assign(signInPage(pathname + search));
       }
     },

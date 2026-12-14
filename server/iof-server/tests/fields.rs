@@ -324,7 +324,7 @@ async fn a_percentage_of_a_field_group_counts_and_takes_in_its_members() {
 
     fleet.set("groups/oslo", "100%").await;
 
-    let flags = fleet.read("/v1/flags").await;
+    let flags = fleet.read("/v1/flags?counts=true").await;
     assert_eq!(
         flags["flags"][0]["rollouts"]["groups"]["oslo"],
         json!({"in": 1, "devices": 1})

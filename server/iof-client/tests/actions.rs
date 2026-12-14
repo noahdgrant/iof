@@ -372,7 +372,12 @@ async fn set_flag_sets_a_percentage_and_flags_counts_the_devices_in() {
         .set_flag("new_ui", Scope::Group("beta"), Setting::Percentage(100))
         .await
         .unwrap();
-    let flag = client.flags().await.unwrap().flags.remove(0);
+    let counted = FlagQuery {
+        counts: true,
+        ..FlagQuery::default()
+    };
+    let mut page = client.find_flags(&counted).await.unwrap();
+    let flag = page.list.flags.remove(0);
     assert_eq!(flag.settings.all_devices.as_deref(), Some("30%"));
     assert_eq!(
         flag.rollouts,
@@ -1023,6 +1028,7 @@ async fn flag_and_flag_status_read_one_flag_and_its_devices() {
                 lost_contact: 0,
             },
             not_yet_reported: 1,
+            turning_off: 0,
         })
     );
     assert!(matches!(
@@ -1165,7 +1171,9 @@ async fn flags_and_groups_list_what_the_server_holds() {
                     groups: [("pumps".to_owned(), "on".to_owned())].into(),
                     devices: Default::default(),
                 },
+                counts: None,
                 rollouts: None,
+                last_change: server.client.change_log().await.unwrap().entries.pop(),
                 owners: vec![Owner {
                     kind: "key".to_owned(),
                     id: 1,
@@ -2077,6 +2085,7 @@ async fn find_flags_sends_its_page_and_filters() {
             kind: PartyKind::Key,
             id: 1,
         }),
+        counts: false,
     };
 
     let page = client.find_flags(&query).await.unwrap();
@@ -2090,6 +2099,33 @@ async fn find_flags_sends_its_page_and_filters() {
     let whole = client.find_flags(&FlagQuery::default()).await.unwrap();
     assert_eq!(whole.total, None);
     assert_eq!(whole.list, client.flags().await.unwrap());
+}
+
+#[tokio::test]
+async fn find_flags_reads_each_flags_counts_when_asked() {
+    let server = Server::start().await;
+    let client = &server.client;
+    client.create_flag("dark-mode", "").await.unwrap();
+    let half = Setting::Percentage(50);
+    client
+        .set_flag("dark-mode", Scope::AllDevices, half)
+        .await
+        .unwrap();
+    server.device("sensor-17").await;
+    let query = FlagQuery {
+        counts: true,
+        ..FlagQuery::default()
+    };
+
+    let listed = client.find_flags(&query).await.unwrap().list;
+
+    let status = client.flag_status("dark-mode").await.unwrap();
+    assert_eq!(listed.flags[0].counts, Some(status));
+    let raw = server
+        .raw(reqwest::Method::GET, "/v1/flags?counts=true", None)
+        .await;
+    assert_eq!(serde_json::to_value(&listed).unwrap(), raw);
+    assert_eq!(client.flags().await.unwrap().flags[0].counts, None);
 }
 
 #[tokio::test]
