@@ -58,6 +58,8 @@ interface Detail {
   action?: string;
   enabled?: boolean;
   require_plugin_signatures?: boolean;
+  /** Whether a project requires a flag template for every new flag. */
+  required?: boolean;
   on_no_answer?: "allow" | "deny";
   flags?: string[];
   changes?: { flag?: string }[];
@@ -131,6 +133,9 @@ export const ACTIONS: Record<Action, Words> = {
   create_flag_template: flags("Flag template created", (given) => say`created the flag template ${named(given)}`),
   set_flag_template: flags("Flag template changed", (given) => say`changed the flag template ${named(given)}`),
   delete_flag_template: flags("Flag template deleted", (given) => say`deleted the flag template ${named(given)}`),
+  set_flag_template_requirement: flags("Flag template requirement changed", (given) =>
+    given.required ? say`required a flag template for every new flag` : say`stopped requiring a flag template for every new flag`,
+  ),
   set_setting: flags("Setting changed", (given) => {
     const { value = "" } = given;
     if (value === "unset") return say`cleared the setting of ${flagOf(given)} for ${target(given)}`;

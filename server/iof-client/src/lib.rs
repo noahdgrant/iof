@@ -870,6 +870,12 @@ pub struct Templates {
     pub templates: Vec<FlagTemplate>,
 }
 
+/// Whether the project requires every new flag to be created from a flag template.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TemplateRequirement {
+    pub required: bool,
+}
+
 /// What a new flag of the project can start from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlagTemplate {
@@ -1760,9 +1766,24 @@ impl Client {
             .await
     }
 
-    /// Deletes a flag template. The flags made from it keep what they were given.
+    /// Deletes a flag template. The flags made from it keep what they were given. The last
+    /// one of a project that requires a template is refused with [`Error::Conflict`].
     pub async fn remove_template(&self, name: &str) -> Result<(), Error> {
         self.done(Method::DELETE, &["flag-templates", name], None)
+            .await
+    }
+
+    /// Whether every new flag of the project must be created from a flag template.
+    pub async fn template_requirement(&self) -> Result<TemplateRequirement, Error> {
+        self.answer(Method::GET, &["flag-template-requirement"], None)
+            .await
+    }
+
+    /// Requires a flag template for every new flag, or stops. It can't be required while the
+    /// project has no template: that is refused with [`Error::Conflict`].
+    pub async fn require_templates(&self, required: bool) -> Result<TemplateRequirement, Error> {
+        let body = json!({"required": required});
+        self.answer(Method::PUT, &["flag-template-requirement"], Some(body))
             .await
     }
 

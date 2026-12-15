@@ -1250,7 +1250,7 @@ async fn execute(location: &Location, sql: &'static str) {
 
 /// A row or two in every table, with nulls, bytes, and IDs that are not next in line.
 const EVERY_TABLE: &str = r#"
-INSERT INTO projects VALUES ('lab', 2);
+INSERT INTO projects (name, created_at, templates_required) VALUES ('lab', 2, 1);
 INSERT INTO flags (name, description, created_at, project) VALUES ('f', 'd', 1, 'lab');
 INSERT INTO flag_limits (id, flag, kind, value, project) VALUES (7, 'f', 'hardware', 'B', 'lab');
 INSERT INTO settings VALUES ('f', 'all', '', '25%', 'lab');
@@ -1541,7 +1541,7 @@ async fn restore_reads_back_what_was_backed_up() {
     server.stop();
     execute(
         &install.database,
-        "DELETE FROM disabled_flags; INSERT INTO projects VALUES ('later', 1)",
+        "DELETE FROM disabled_flags; INSERT INTO projects (name, created_at) VALUES ('later', 1)",
     )
     .await;
 

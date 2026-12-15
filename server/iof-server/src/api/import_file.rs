@@ -62,6 +62,8 @@ pub(super) enum Holds {
 pub(super) struct Flag {
     pub name: Lined<String>,
     pub description: Option<Lined<String>>,
+    /// The flag template a new flag starts from.
+    pub template: Option<Lined<String>>,
     pub state: Option<Lined<Lifecycle>>,
     /// The line that says the flag is disabled.
     pub disabled: Option<usize>,
@@ -432,6 +434,7 @@ impl Reader<'_> {
         let known = [
             "name",
             "description",
+            "template",
             "state",
             "disabled",
             "frozen",
@@ -444,6 +447,7 @@ impl Reader<'_> {
         let mut flag = Flag {
             name,
             description: None,
+            template: None,
             state: None,
             disabled: None,
             frozen: None,
@@ -457,6 +461,13 @@ impl Reader<'_> {
                 "description" => {
                     flag.description = self.keep(at.read()).map(|value| Lined { line, value });
                 }
+                "template" => match self.keep(at.read::<String>()) {
+                    Some(value) if value.trim().is_empty() => {
+                        self.refuse(at, "the \"template\" of a flag cannot be empty");
+                    }
+                    Some(value) => flag.template = Some(Lined { line, value }),
+                    None => {}
+                },
                 "state" => flag.state = self.keep(at.read()).map(|value| Lined { line, value }),
                 "disabled" => match self.keep(at.read()) {
                     Some(true) => flag.disabled = Some(line),

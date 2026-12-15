@@ -915,3 +915,202 @@ async fn a_question_about_many_flags_says_each_one_s_template() {
     assert_eq!(templated.len(), 1, "{templated:?}");
     assert_eq!(templated[0]["data"]["template"], "on");
 }
+
+const REQUIREMENT: &str = "/v1/flag-template-requirement";
+
+/// IOF-360.
+#[tokio::test]
+async fn a_new_project_requires_no_template_and_the_requirement_needs_one_to_be_made_first() {
+    let install = Install::new().await;
+    assert_eq!(
+        install.ok(Method::GET, REQUIREMENT, None).await,
+        json!({"required": false})
+    );
+    let (status, _) = install
+        .send(Method::POST, "/v1/flags", Some(json!({"name": "bare"})))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let (status, answer) = install
+        .send(Method::PUT, REQUIREMENT, Some(json!({"required": true})))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("no flag template")
+    );
+    assert_eq!(
+        install.ok(Method::GET, REQUIREMENT, None).await,
+        json!({"required": false})
+    );
+
+    install.template(json!({"name": "radio"})).await;
+    let on = install
+        .ok(Method::PUT, REQUIREMENT, Some(json!({"required": true})))
+        .await;
+    assert_eq!(on, json!({"required": true}));
+    assert_eq!(
+        install.ok(Method::GET, REQUIREMENT, None).await,
+        json!({"required": true})
+    );
+    // Another project has its own.
+    let (_, other) = install
+        .call(&install.root, "lab", Method::GET, REQUIREMENT, None)
+        .await;
+    assert_eq!(other, json!({"required": false}));
+    let (status, _) = install
+        .send(Method::PUT, REQUIREMENT, Some(json!({"required": 1})))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+/// IOF-360.
+#[tokio::test]
+async fn with_the_requirement_on_a_flag_is_made_from_a_template_or_not_at_all() {
+    let install = Install::new().await;
+    install.template(json!({"name": "radio"})).await;
+    install
+        .ok(Method::PUT, REQUIREMENT, Some(json!({"required": true})))
+        .await;
+
+    for body in [
+        json!({"name": "bare"}),
+        json!({"name": "bare", "description": "x"}),
+    ] {
+        let (status, answer) = install.send(Method::POST, "/v1/flags", Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+        assert_eq!(
+            answer["error"],
+            "the project requires every new flag to be created from a flag template: name one \
+             as \"template\""
+        );
+    }
+    assert_eq!(install.flags().await.len(), 0);
+    let (status, _) = install.create("fine", "radio").await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Another project is not held to it.
+    let (status, _) = install
+        .call(
+            &install.root,
+            "lab",
+            Method::POST,
+            "/v1/flags",
+            Some(json!({"name": "bare"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    install
+        .ok(Method::PUT, REQUIREMENT, Some(json!({"required": false})))
+        .await;
+    let (status, _) = install
+        .send(Method::POST, "/v1/flags", Some(json!({"name": "bare"})))
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+}
+
+/// IOF-360.
+#[tokio::test]
+async fn the_last_template_is_not_deleted_while_the_requirement_is_on() {
+    let install = Install::new().await;
+    install.template(json!({"name": "radio"})).await;
+    install.template(json!({"name": "other"})).await;
+    install
+        .ok(Method::PUT, REQUIREMENT, Some(json!({"required": true})))
+        .await;
+
+    let (status, _) = install
+        .send(Method::DELETE, "/v1/flag-templates/other", None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT, "one is left");
+    let (status, answer) = install
+        .send(Method::DELETE, "/v1/flag-templates/radio", None)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("last flag template")
+    );
+    let (status, _) = install
+        .send(Method::GET, "/v1/flag-templates/radio", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "it is still there");
+    // A missing one is a missing one.
+    let (status, _) = install
+        .send(Method::DELETE, "/v1/flag-templates/nope", None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Replacing it is not deleting it.
+    install
+        .ok(
+            Method::PUT,
+            "/v1/flag-templates/radio",
+            Some(json!({"description": "x"})),
+        )
+        .await;
+    install
+        .ok(Method::PUT, REQUIREMENT, Some(json!({"required": false})))
+        .await;
+    let (status, _) = install
+        .send(Method::DELETE, "/v1/flag-templates/radio", None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+}
+
+/// IOF-359.
+#[tokio::test]
+async fn the_requirement_needs_the_permission_to_manage_templates_and_is_logged() {
+    let install = Install::new().await;
+    install.group("beta").await;
+    install.template(json!({"name": "radio"})).await;
+    let refused = [
+        ("viewer", json!({"role": "viewer"})),
+        ("operator", json!({"role": "operator"})),
+        ("lab admin", json!({"role": "admin", "groups": ["beta"]})),
+        ("own admin", json!({"role": "admin", "own_flags": true})),
+    ];
+    for (name, access) in refused {
+        let token = install.key(name, access).await;
+        let (status, answer) = install
+            .call(
+                &token,
+                "default",
+                Method::PUT,
+                REQUIREMENT,
+                Some(json!({"required": true})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{name}: {answer}");
+        let (status, answer) = install
+            .call(&token, "default", Method::GET, REQUIREMENT, None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{name} reads: {answer}");
+    }
+
+    install
+        .ok(Method::PUT, REQUIREMENT, Some(json!({"required": true})))
+        .await;
+    // Saying it again changes nothing, and logs nothing.
+    install
+        .ok(Method::PUT, REQUIREMENT, Some(json!({"required": true})))
+        .await;
+    install
+        .ok(Method::PUT, REQUIREMENT, Some(json!({"required": false})))
+        .await;
+    let log = install.log().await;
+    let entries: Vec<&Value> = log
+        .iter()
+        .filter(|(action, _)| action == "set_flag_template_requirement")
+        .map(|(_, detail)| detail)
+        .collect();
+    assert_eq!(
+        entries,
+        [&json!({"required": true}), &json!({"required": false})]
+    );
+}

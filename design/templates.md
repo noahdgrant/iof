@@ -13,7 +13,7 @@
 
 ## Summary
 
-A project's admins make **flag templates**, and `POST /v1/flags` creates a flag from one. The flag has the template's description, limits, owners, field values and settings from the transaction that creates it, and then changes as any flag does. Creating from one needs only `flags.create`. A template that turns the flag on for any device goes to the decision hooks first, and a denial makes no flag. Each flag records the template it came from.
+A project's admins make **flag templates**, and `POST /v1/flags` creates a flag from one. The flag has the template's description, limits, owners, field values and settings from the transaction that creates it, and then changes as any flag does. Creating from one needs only `flags.create`. A template that turns the flag on for any device goes to the decision hooks first, and a denial makes no flag. Each flag records the template it came from. A project's admins can require that every new flag comes from one, which the API, `iof`, the MCP server and an [import](import.md) all keep to.
 
 ## Requirements
 
@@ -22,8 +22,10 @@ A project's admins make **flag templates**, and `POST /v1/flags` creates a flag 
 - IOF-356: the flag records its template, and decision hooks are told it.
 - IOF-357: decision hooks are asked before a template turns a flag on.
 - IOF-358, IOF-359: who may use and who may manage a template, and what the change log records.
+- IOF-360: a project requires a template for every new flag.
+- IOF-361: an [import](import.md) names a template for each flag it creates, and an export names each flag's.
 
-Not designed here yet: requiring a template (IOF-360), templates in an [import or export](import.md) (IOF-361), and templates in the web UI (the rest of IOF-362).
+Not designed here yet: templates in the web UI (the rest of IOF-362).
 
 ## Design
 
@@ -54,7 +56,7 @@ A group, field or owner a template names can be removed after the template is wr
 | Action | Needs | Limited to groups | Limited to own flags |
 |---|---|---|---|
 | List and read templates | any role | Sees the settings of its own groups only | — |
-| Make, change and delete templates | `flag-templates.manage` | Refused (IOF-359) | Refused: a template reaches every flag made from it |
+| Make, change and delete templates, and require one | `flag-templates.manage` | Refused (IOF-359) | Refused: a template reaches every flag made from it |
 | Create a flag from one | `flags.create` | Refused a template with an all-devices setting or a group outside its own (IOF-358) | Allowed |
 
 Using a template needs no permission for what it sets, since an admin chose it (IOF-358). Managing one is not covered by that: it needs `flag-templates.manage` (see [Security](#security)).
@@ -77,10 +79,24 @@ A flag keeps the template's name after the template changes or goes. A template 
 |---|---|
 | `flag_templates` | project, name, the template as JSON, when made |
 | `flags.template` | the name of the template the flag was created from, or NULL |
+| `projects.templates_required` | 1 when the project requires every new flag to be created from a template, else 0 |
+
+### Requiring a template
+
+`GET /v1/flag-template-requirement` answers `{"required": false}` to any role, and `PUT` with `{"required": true}` or `false` sets it. A new project does not require one, so a project works as before until its admins turn it on. Setting it takes `flag-templates.manage` and is refused to a caller limited to groups or to owned flags, as managing a template is (IOF-359): it decides what every later flag starts with.
+
+With it on, `POST /v1/flags` with no `template` is refused with 400, which is the one place the API, `iof` and the MCP server create a flag; an [import](import.md#a-flag-in-a-file) keeps to it in its own comparison. Two refusals keep it from meaning nothing:
+
+- It can't be turned on while the project has no template: 409.
+- The project's last template can't be deleted while it is on: 409, and the template stays. Replacing it is allowed.
+
+The two checks read each other's rows, so each takes the project's row first, as an update that changes nothing. Turning it on and deleting the last template at once, in two transactions, then can't both pass: the second reads what the first left.
+
+Saying the setting it already has changes nothing and writes no log entry. A change is logged as `set_flag_template_requirement` with `required`.
 
 ### `iof`, `iof-client` and MCP
 
-`iof template list`, `show`, `new`, `set` and `remove`, and `iof flag new <name> --template <template>`, which `iof flag create` also names. `set` replaces the whole template, so with no part given it asks for `--yes`, as `remove` does. The MCP server's tools come from the OpenAPI document ([MCP server design](mcp.md)).
+`iof template list`, `show`, `new`, `set` and `remove`, `iof template requirement` to show the requirement, `require` and `unrequire` to set it, and `iof flag new <name> --template <template>`, which `iof flag create` also names. `set` replaces the whole template, so with no part given it asks for `--yes`, as `remove` does. The MCP server's tools come from the OpenAPI document ([MCP server design](mcp.md)).
 
 ## Security
 

@@ -32,38 +32,42 @@ pub(super) fn routes() -> Router<Api> {
             "/v1/flag-templates/{name}",
             get(show).put(set).delete(remove),
         )
+        .route(
+            "/v1/flag-template-requirement",
+            get(show_required).put(set_required),
+        )
 }
 
 /// What a new flag starts with. Every part is optional, and it sets nothing for a single
 /// device.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Template {
+pub(super) struct Template {
     #[serde(default)]
-    description: String,
+    pub description: String,
     #[serde(default)]
-    limits: Limits,
+    pub limits: Limits,
     #[serde(default)]
-    owners: Vec<Party>,
+    pub owners: Vec<Party>,
     #[serde(default)]
-    fields: Values,
+    pub fields: Values,
     #[serde(default)]
-    settings: Settings,
+    pub settings: Settings,
 }
 
 /// The settings a template gives, each `on`, `off` or a percentage.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct Settings {
+pub(super) struct Settings {
     #[serde(default)]
-    all_devices: Option<String>,
+    pub all_devices: Option<String>,
     #[serde(default)]
-    groups: BTreeMap<String, String>,
+    pub groups: BTreeMap<String, String>,
 }
 
 impl Settings {
     /// Each setting as the scope, its ID and the value.
-    fn targets(&self) -> impl Iterator<Item = (&'static str, &str, &str)> {
+    pub(super) fn targets(&self) -> impl Iterator<Item = (&'static str, &str, &str)> {
         let all = self.all_devices.iter();
         let all = all.map(|value| ("all", "", value.as_str()));
         let groups = self.groups.iter();
@@ -124,7 +128,7 @@ async fn read(
     Ok((parse(&body)?, created_at))
 }
 
-fn parse(body: &str) -> Result<Template, Error> {
+pub(super) fn parse(body: &str) -> Result<Template, Error> {
     serde_json::from_str(body)
         .map_err(|error| Error::Internal(format!("cannot read a flag template: {error}")))
 }
@@ -300,6 +304,7 @@ async fn remove(
     let Path(name) = name?;
     manages(&caller)?;
     let mut transaction = api.begin().await?;
+    lock(&mut transaction, &caller.project).await?;
     let removed = sqlx::query("DELETE FROM flag_templates WHERE project = $1 AND name = $2")
         .bind(&caller.project)
         .bind(&name)
@@ -308,11 +313,105 @@ async fn remove(
     if removed.rows_affected() == 0 {
         return Err(missing(&name));
     }
+    if required(&mut transaction, &caller.project).await?
+        && count(&mut transaction, &caller.project).await? == 0
+    {
+        return Err(Error::Conflict(format!(
+            "\"{name}\" is the project's last flag template, and the project requires every \
+             new flag to be created from one: stop requiring it first"
+        )));
+    }
     let detail = json!({"name": name});
     api.log(&mut transaction, &caller, "delete_flag_template", detail)
         .await?;
     transaction.commit().await?;
     no_content()
+}
+
+// Requiring a template for every new flag: IOF-360.
+
+/// Whether the project requires every new flag to be created from a template.
+pub(super) async fn required(connection: &mut AnyConnection, project: &str) -> Result<bool, Error> {
+    let required: i64 =
+        sqlx::query_scalar("SELECT templates_required FROM projects WHERE name = $1")
+            .bind(project)
+            .fetch_one(connection)
+            .await?;
+    Ok(required == 1)
+}
+
+async fn count(connection: &mut AnyConnection, project: &str) -> Result<i64, Error> {
+    let templates = sqlx::query_scalar("SELECT count(*) FROM flag_templates WHERE project = $1")
+        .bind(project)
+        .fetch_one(connection)
+        .await?;
+    Ok(templates)
+}
+
+/// Holds the project's row until the transaction ends, so that turning the requirement on
+/// and deleting the last template, in two transactions, don't both pass their checks.
+async fn lock(transaction: &mut Transaction<'static, Any>, project: &str) -> Result<(), Error> {
+    sqlx::query("UPDATE projects SET templates_required = templates_required WHERE name = $1")
+        .bind(project)
+        .execute(&mut **transaction)
+        .await?;
+    Ok(())
+}
+
+/// What a flag created with no template is refused for when the project requires one.
+fn needs_one() -> Error {
+    Error::BadRequest(
+        "the project requires every new flag to be created from a flag template: name one as \
+         \"template\""
+            .to_owned(),
+    )
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Requirement {
+    required: bool,
+}
+
+async fn show_required(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+    allowed(roles::any(&caller))?;
+    let mut connection = api.pool.acquire().await?;
+    let required = required(&mut connection, &caller.project).await?;
+    Ok(Json(json!({"required": required})).into_response())
+}
+
+/// Turns the requirement on or off. It can't be turned on while the project has no template.
+async fn set_required(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    Body(body): Body<Requirement>,
+) -> Answer {
+    manages(&caller)?;
+    let mut transaction = api.begin().await?;
+    lock(&mut transaction, &caller.project).await?;
+    let was = required(&mut transaction, &caller.project).await?;
+    if body.required && !was && count(&mut transaction, &caller.project).await? == 0 {
+        return Err(Error::Conflict(
+            "the project has no flag template to require: make one first".to_owned(),
+        ));
+    }
+    if body.required != was {
+        sqlx::query("UPDATE projects SET templates_required = $1 WHERE name = $2")
+            .bind(i64::from(body.required))
+            .bind(&caller.project)
+            .execute(&mut *transaction)
+            .await?;
+        let detail = json!({"required": body.required});
+        api.log(
+            &mut transaction,
+            &caller,
+            "set_flag_template_requirement",
+            detail,
+        )
+        .await?;
+    }
+    transaction.commit().await?;
+    Ok(Json(json!({"required": body.required})).into_response())
 }
 
 // Creating a flag from a template: IOF-354 to IOF-358.
@@ -398,6 +497,9 @@ pub(super) async fn create_flag(
     let mut transaction = api.begin().await?;
     let mut caller = caller.clone();
     let mut template = Template::default();
+    if from.is_none() && required(&mut transaction, &caller.project).await? {
+        return Err(needs_one());
+    }
     if let Some(from) = from {
         (template, _) = read(&mut transaction, &caller.project, from).await?;
         may_use(&mut transaction, &caller, flag, from, &template).await?;

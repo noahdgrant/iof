@@ -43,7 +43,7 @@ To start from nothing, write what you need of this. `version` is the only part t
       },
       "fields": {"ticket": "FW-12"}
     },
-    {"name": "fast-join", "state": "kept", "settings": {"all_devices": "on"}},
+    {"name": "fast-join", "template": "starter", "state": "kept", "settings": {"all_devices": "on"}},
     {"name": "old-radio", "state": "active", "disabled": true},
     {"name": "new-codec", "state": "active", "frozen": true}
   ],
@@ -54,13 +54,15 @@ To start from nothing, write what you need of this. `version` is the only part t
 }
 ```
 
+`starter` is a [flag template](../design/templates.md) the project has. A file that names a template the project lacks is refused, since the file carries no templates.
+
 ## 2. See what it would change
 
 ```sh
 iof import fleet.json --dry-run
 ```
 
-This changes nothing. It prints how much of the file is new, changed or already so, each change with its line in the file, warnings, and how many devices each flag turns on and off for:
+This changes nothing. It prints how much of the file is new, changed or already so, each change with its line in the file, warnings, and how many devices each flag turns on and off for. A new flag that starts from a template has `"template"` in its `create_flag` change, and what the template gives it as changes of its own, such as a `set_setting` on the same line as the template:
 
 ```json
 {
@@ -130,13 +132,14 @@ A file **creates** what it names and the project lacks, **changes** what exists 
 | `version` | The version of the format, `1` |
 | `fields` | Custom field definitions: `on` is `device` or `flag`. `version` marks a device field whose values are versions, `reported` one that devices report, `connector` one the connector sets, which says `must_be_known` either way, and `must_be_known` one that a device with no value for is kept off what a group of the field turns off for some. A field that exists must be defined the same way |
 | `groups` | Each group's `name` and how it is made up: `devices`, every device in it; `match`, the value each field equals; or `conditions`, written as `iof group match` takes them or as the API gives them, which a device meets all of, or with `"any": true` one of. What the file gives **replaces** what the group had |
-| `flags` | Each flag's `name`, and what to set of its `description`, `state`, `disabled`, `frozen`, `limits`, `settings` and `fields` |
+| `flags` | Each flag's `name`, and what to set of its `description`, `template`, `state`, `disabled`, `frozen`, `limits`, `settings` and `fields` |
 | `devices` | Field values by device `id` |
 
 For a flag:
 
 | Part | Holds |
 |---|---|
+| `template` | The flag template a new flag starts from. The flag has the template's description, limits, owners, field values and settings, and the file's own values then apply over them in the same import: a description, limits and a field value or a setting the file gives take the place of the template's, and what the file leaves out stays the template's. A project that [requires a template](#what-it-needs) refuses a file that creates a flag with none, whole. A flag that exists keeps the template it was made from: the file may name that one, and is refused for another. The export names each flag's template |
 | `state` | `active`, or how it is closed: `kept`, on for every device, or `dropped`, off for every device. A new flag is `active` when it is left out. `active` reopens a closed flag, and one closed as `kept` is reopened before it is closed as `dropped`, or the other way round |
 | `disabled` | Only `true`, which disables the flag. An import never enables a flag |
 | `frozen` | Only `true`, which [freezes](../design/freezing.md) the flag: the devices that have it on keep it, and no other gets it. A new flag is on nowhere until it is unfrozen. Refused for a flag that is closed or disabled. An import never unfreezes a flag, but one that closes it ends the freeze |
@@ -158,7 +161,7 @@ You need a key or sign-in that isn't limited to groups or to its own flags, with
 |---|---|
 | Define a field | The `admin` role |
 | Make or change a group, or set a device's field values | `groups.manage` |
-| Create a flag, or change its description or field values | `flags.create` |
+| Create a flag, from a template or not, or change its description or field values | `flags.create` |
 | Limits | `flags.limits` |
 | A setting for all devices | `flags.set-all` |
 | A setting for a group or a device | `flags.set` |
@@ -170,7 +173,9 @@ A file that says what a group holds, a field value of a device or a setting for 
 
 The built-in `operator` role has all but the first. The dry run needs the same as the import, and its counts `devices.read` too. Exporting needs `devices.read` and no limit to groups.
 
-A change that could turn a flag on is put to the project's [decision hooks](decision-hooks.md), and one denial refuses the whole file. The dry run doesn't ask them.
+A change that could turn a flag on is put to the project's [decision hooks](decision-hooks.md), and one denial refuses the whole file. What a template turns on for a new flag is put to them too, with the template's name. The dry run doesn't ask them.
+
+Whether the project requires a template for every new flag is not in the file: a project's admins set it with `iof template require` and `iof template unrequire`.
 
 ## A large fleet
 
