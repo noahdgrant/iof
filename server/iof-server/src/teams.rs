@@ -143,7 +143,11 @@ fn database(error: sqlx::Error) -> Error {
 
 /// Refuses a party `project` does not have, or a connector key. A key is of its own
 /// project, or of the install; a person belongs to the install, and so to every project.
-async fn exists(connection: &mut AnyConnection, project: &str, party: Party) -> Result<(), Error> {
+pub(crate) async fn exists(
+    connection: &mut AnyConnection,
+    project: &str,
+    party: Party,
+) -> Result<(), Error> {
     let query = match party.kind {
         Kind::Key => {
             "SELECT kind FROM api_keys WHERE id = $1 AND (project = $2 OR install_admin = 1)"

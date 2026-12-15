@@ -86,7 +86,7 @@ const BASE: &str = "
 async fn every_table_has_the_columns_in_the_design() {
     let (_dir, mut connection) = migrated_sqlite().await;
 
-    let expected: [(&str, &[&str]); 20] = [
+    let expected: [(&str, &[&str]); 21] = [
         (
             "flags",
             &[
@@ -97,8 +97,10 @@ async fn every_table_has_the_columns_in_the_design() {
                 "state_since",
                 "state",
                 "declared",
+                "template",
             ],
         ),
+        ("flag_templates", &["project", "name", "body", "created_at"]),
         (
             "flag_limits",
             &[

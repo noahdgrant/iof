@@ -14,6 +14,7 @@ use super::{Location, is_iof_database, migrate_sqlite, open, postgres, reason, v
 /// Every table that holds state, each after those it references.
 const TABLES: &[&str] = &[
     "projects",
+    "flag_templates",
     "flags",
     "deleted_flags",
     "flag_limits",

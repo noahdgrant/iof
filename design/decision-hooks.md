@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`decision_hooks.rs`](../server/iof-server/src/decision_hooks.rs), [`api/hooks.rs`](../server/iof-server/src/api/hooks.rs), [`0009_decision_hooks.sql`](../server/iof-server/migrations/0009_decision_hooks.sql) |
-| Related | [Server design](server.md); [roles design](roles.md); [web UI design](ui.md); [webhooks design](webhooks.md); [projects design](projects.md); [percentage rollout design](percentage.md); [decision hooks guide](../docs/decision-hooks.md); [plugins design](plugins.md) |
+| Related | [Server design](server.md); [roles design](roles.md); [web UI design](ui.md); [webhooks design](webhooks.md); [projects design](projects.md); [percentage rollout design](percentage.md); [decision hooks guide](../docs/decision-hooks.md); [plugins design](plugins.md); [templates design](templates.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08.
 
@@ -63,7 +63,8 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | [Close a flag as kept](lifecycle.md), or reopen one closed as dropped | Always | `flag.state_set` |
 | Unfreeze a [frozen flag](freezing.md) | Always | `flag.unfrozen` |
 | Set `off` or `0%`, lower a percentage, freeze, disable or delete a flag, close it as dropped, reopen one closed as kept | Never (IOF-224) | |
-| Create a flag, which is off everywhere | Never | |
+| Create a flag [from a template](templates.md) | For each setting of the template that turns devices on, as on a flag with none, before the flag exists (IOF-357) | `flag.setting_set` |
+| Create a flag that is off everywhere | Never | |
 | Keys, people, roles, teams, owners, groups and their devices, projects, webhooks, decision hooks | Never (IOF-221) | |
 
 `on` counts as 100%. A percentage takes in the same devices at every target, so shares can be compared. What a target's devices get without its setting is:
@@ -92,7 +93,7 @@ webhook-signature: v1,<base64 HMAC-SHA256>
 {"id":"dec_…","type":"flag.setting_set","created_at":<Unix ms>,"project":"default","data":{"flag":"new-radio","scope":"all","value":"on","by":"alice","by_kind":"key"}}
 ```
 
-The headers and the signature are those of a [webhook delivery](webhooks.md#a-delivery), keyed with the hook's own secret. `data` has the fields of the webhook event of the same type, but for what is known only once the change is made: `settings_cleared` of an enabled flag and `retried` of a retry.
+The headers and the signature are those of a [webhook delivery](webhooks.md#a-delivery), keyed with the hook's own secret. `data` has the fields of the webhook event of the same type, but for what is known only once the change is made: `settings_cleared` of an enabled flag and `retried` of a retry. A question about a flag created from a [template](templates.md) also has `template`, its name (IOF-356).
 
 The answer is a 2xx whose body is `{"allow": true}`, or `{"allow": false, "reason": "…"}`. Other fields are ignored. A reason is cut to 500 characters and its control characters become spaces.
 
@@ -114,7 +115,7 @@ A [plugin](plugins.md) granted as a decision hook is asked beside the registered
 
 ### While the hooks decide
 
-The request reads what it needs, ends its transaction, asks, and starts another. In the new one it loads the caller again and repeats the route's checks, so a key revoked, a session ended, or a permission, group, device or ownership lost while the hooks decided refuses the change (IOF-73, IOF-161). If the flag was set, limited, disabled, enabled, retried, closed, reopened, deleted or created again in between, or the device the change is for was removed, the change is refused with 409 and the caller tries again. So an approved `on` never lands after, and undoes, an `off` made while it waited. A device removal is also refused with 409 when a setting made meanwhile would turn on a flag no hook was asked about. A hook registered, changed or removed meanwhile counts from the next change.
+The request reads what it needs, ends its transaction, asks, and starts another. In the new one it loads the caller again and repeats the route's checks, so a key revoked, a session ended, or a permission, group, device or ownership lost while the hooks decided refuses the change (IOF-73, IOF-161). If the flag was set, limited, disabled, enabled, retried, closed, reopened, deleted or created again in between, or the template it is created from was changed or deleted, or the device the change is for was removed, the change is refused with 409 and the caller tries again. So an approved `on` never lands after, and undoes, an `off` made while it waited. A device removal is also refused with 409 when a setting made meanwhile would turn on a flag no hook was asked about. A hook registered, changed or removed meanwhile counts from the next change.
 
 ### State
 

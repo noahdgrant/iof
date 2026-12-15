@@ -1,0 +1,468 @@
+//! Flag templates, and creating a flag from one (IOF-353 to IOF-359). See
+//! `design/templates.md`.
+
+use std::collections::BTreeMap;
+
+use axum::extract::rejection::PathRejection;
+use axum::extract::{Extension, Path, State};
+use axum::http::StatusCode;
+use axum::response::IntoResponse;
+use axum::routing::get;
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+use sqlx::{Any, AnyConnection, Transaction};
+
+use super::fields::{self, Target, Values};
+use super::hooks::{Needs, Proposed, Reach};
+use super::listing::Page;
+use super::{
+    Answer, Api, Body, Error, Limits, SettingValue, allowed, distinct_identifier, group_exists,
+    listed, named, no_content, unique, unlimited, write_flag, write_limits, write_setting,
+};
+use crate::decision_hooks::{self, Change};
+use crate::keys::Caller;
+use crate::roles::{self, Permission};
+use crate::teams::{self, Party};
+
+pub(super) fn routes() -> Router<Api> {
+    Router::new()
+        .route("/v1/flag-templates", get(list).post(create))
+        .route(
+            "/v1/flag-templates/{name}",
+            get(show).put(set).delete(remove),
+        )
+}
+
+/// What a new flag starts with. Every part is optional, and it sets nothing for a single
+/// device.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Template {
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    limits: Limits,
+    #[serde(default)]
+    owners: Vec<Party>,
+    #[serde(default)]
+    fields: Values,
+    #[serde(default)]
+    settings: Settings,
+}
+
+/// The settings a template gives, each `on`, `off` or a percentage.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct Settings {
+    #[serde(default)]
+    all_devices: Option<String>,
+    #[serde(default)]
+    groups: BTreeMap<String, String>,
+}
+
+impl Settings {
+    /// Each setting as the scope, its ID and the value.
+    fn targets(&self) -> impl Iterator<Item = (&'static str, &str, &str)> {
+        let all = self.all_devices.iter();
+        let all = all.map(|value| ("all", "", value.as_str()));
+        let groups = self.groups.iter();
+        all.chain(groups.map(|(group, value)| ("group", group.as_str(), value.as_str())))
+    }
+
+    /// The settings with each value as a setting is stored, or why one can't be.
+    fn stored(mut self) -> Result<Self, Error> {
+        let values = self.all_devices.iter_mut().chain(self.groups.values_mut());
+        for value in values {
+            *value = SettingValue::try_from(value.clone())
+                .ok()
+                .and_then(SettingValue::stored)
+                .ok_or_else(|| {
+                    Error::BadRequest(format!(
+                        "a template's setting is \"on\", \"off\" or a percentage from \"0%\" to \
+                         \"100%\", not \"{value}\""
+                    ))
+                })?;
+        }
+        Ok(self)
+    }
+}
+
+/// Refuses a template that says something the project can't give a flag now.
+async fn fits(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    template: &Template,
+) -> Result<(), Error> {
+    template.limits.rows()?;
+    for group in template.settings.groups.keys() {
+        group_exists(transaction, project, group).await?;
+    }
+    fields::fitting(transaction, project, Target::Flag, &template.fields).await?;
+    for owner in &template.owners {
+        teams::exists(transaction, project, *owner)
+            .await
+            .map_err(super::ownership::team_error)?;
+    }
+    Ok(())
+}
+
+/// The template and when it was made.
+async fn read(
+    connection: &mut AnyConnection,
+    project: &str,
+    name: &str,
+) -> Result<(Template, i64), Error> {
+    let found: Option<(String, i64)> = sqlx::query_as(
+        "SELECT body, created_at FROM flag_templates WHERE project = $1 AND name = $2",
+    )
+    .bind(project)
+    .bind(name)
+    .fetch_optional(connection)
+    .await?;
+    let (body, created_at) = found.ok_or_else(|| missing(name))?;
+    Ok((parse(&body)?, created_at))
+}
+
+fn parse(body: &str) -> Result<Template, Error> {
+    serde_json::from_str(body)
+        .map_err(|error| Error::Internal(format!("cannot read a flag template: {error}")))
+}
+
+fn missing(name: &str) -> Error {
+    Error::NotFound(format!("no flag template is named \"{name}\""))
+}
+
+/// The template as `caller` sees it: its owners by name, and of its group settings those of
+/// the groups the caller reaches.
+async fn shown(
+    connection: &mut AnyConnection,
+    caller: &Caller,
+    name: &str,
+    mut template: Template,
+    created_at: i64,
+) -> Result<Value, Error> {
+    template
+        .settings
+        .groups
+        .retain(|group, _| roles::group(caller, group).is_ok());
+    let mut owners = Vec::with_capacity(template.owners.len());
+    for Party { kind, id } in &template.owners {
+        // One removed since has no name, and a flag can't be made from the template.
+        let of = match teams::name(
+            connection,
+            Party {
+                kind: *kind,
+                id: *id,
+            },
+        )
+        .await
+        {
+            Ok(name) => name,
+            Err(teams::Error::NotFound(_)) => String::new(),
+            Err(error) => return Err(super::ownership::team_error(error)),
+        };
+        owners.push(json!({"kind": kind, "id": id, "name": of}));
+    }
+    let mut shown = json!(template);
+    // Both lists, as a flag's are listed.
+    shown["limits"] = json!({
+        "firmware": template.limits.firmware,
+        "hardware": template.limits.hardware,
+    });
+    shown["owners"] = json!(owners);
+    shown["name"] = json!(name);
+    shown["created_at"] = json!(created_at);
+    Ok(shown)
+}
+
+/// The change log's detail of a template as it now is.
+fn recorded(name: &str, template: &Template) -> Value {
+    let mut detail = json!(template);
+    detail["name"] = json!(name);
+    detail
+}
+
+/// Refuses a caller that may not manage templates. A template reaches every flag anyone
+/// makes from it, so neither limit manages them.
+fn manages(caller: &Caller) -> Result<(), Error> {
+    unlimited(caller, Permission::FlagTemplatesManage)?;
+    allowed(roles::every_flag(caller))
+}
+
+/// A template from a request's body, with its settings as they are stored.
+fn given(body: Map<String, Value>) -> Result<Template, Error> {
+    let mut template: Template = serde_json::from_value(Value::Object(body))
+        .map_err(|error| Error::BadRequest(error.to_string()))?;
+    template.settings = std::mem::take(&mut template.settings).stored()?;
+    Ok(template)
+}
+
+async fn list(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+    allowed(roles::any(&caller))?;
+    let mut connection = api.pool.acquire().await?;
+    let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT name, body, created_at FROM flag_templates WHERE project = $1 ORDER BY name",
+    )
+    .bind(&caller.project)
+    .fetch_all(&mut *connection)
+    .await?;
+    let mut templates = Vec::with_capacity(rows.len());
+    for (name, body, created_at) in rows {
+        let template = parse(&body)?;
+        templates.push(shown(&mut connection, &caller, &name, template, created_at).await?);
+    }
+    Ok(Json(json!({"templates": templates})).into_response())
+}
+
+async fn show(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+) -> Answer {
+    let Path(name) = name?;
+    allowed(roles::any(&caller))?;
+    let mut connection = api.pool.acquire().await?;
+    let (template, created_at) = read(&mut connection, &caller.project, &name).await?;
+    let shown = shown(&mut connection, &caller, &name, template, created_at).await?;
+    Ok(Json(shown).into_response())
+}
+
+async fn create(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    Body(mut body): Body<Map<String, Value>>,
+) -> Answer {
+    manages(&caller)?;
+    let Some(Value::String(name)) = body.remove("name") else {
+        return Err(Error::BadRequest("a flag template needs a name".to_owned()));
+    };
+    named("flag template", &name)?;
+    let template = given(body)?;
+    let now = (api.clock)();
+    let mut transaction = api.begin().await?;
+    fits(&mut transaction, &caller.project, &template).await?;
+    sqlx::query(
+        "INSERT INTO flag_templates (project, name, body, created_at) VALUES ($1, $2, $3, $4)",
+    )
+    .bind(&caller.project)
+    .bind(&name)
+    .bind(json!(template).to_string())
+    .bind(now)
+    .execute(&mut *transaction)
+    .await
+    .map_err(|error| {
+        unique(
+            error,
+            format!("a flag template named \"{name}\" already exists"),
+        )
+    })?;
+    let detail = recorded(&name, &template);
+    api.log(&mut transaction, &caller, "create_flag_template", detail)
+        .await?;
+    let shown = shown(&mut transaction, &caller, &name, template, now).await?;
+    transaction.commit().await?;
+    Ok((StatusCode::CREATED, Json(shown)).into_response())
+}
+
+/// Replaces the whole template. The flags made from it keep what they were given.
+async fn set(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+    Body(body): Body<Map<String, Value>>,
+) -> Answer {
+    let Path(name) = name?;
+    manages(&caller)?;
+    let template = given(body)?;
+    let mut transaction = api.begin().await?;
+    let (_, created_at) = read(&mut transaction, &caller.project, &name).await?;
+    fits(&mut transaction, &caller.project, &template).await?;
+    sqlx::query("UPDATE flag_templates SET body = $1 WHERE project = $2 AND name = $3")
+        .bind(json!(template).to_string())
+        .bind(&caller.project)
+        .bind(&name)
+        .execute(&mut *transaction)
+        .await?;
+    let detail = recorded(&name, &template);
+    api.log(&mut transaction, &caller, "set_flag_template", detail)
+        .await?;
+    let shown = shown(&mut transaction, &caller, &name, template, created_at).await?;
+    transaction.commit().await?;
+    Ok(Json(shown).into_response())
+}
+
+async fn remove(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+) -> Answer {
+    let Path(name) = name?;
+    manages(&caller)?;
+    let mut transaction = api.begin().await?;
+    let removed = sqlx::query("DELETE FROM flag_templates WHERE project = $1 AND name = $2")
+        .bind(&caller.project)
+        .bind(&name)
+        .execute(&mut *transaction)
+        .await?;
+    if removed.rows_affected() == 0 {
+        return Err(missing(&name));
+    }
+    let detail = json!({"name": name});
+    api.log(&mut transaction, &caller, "delete_flag_template", detail)
+        .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
+// Creating a flag from a template: IOF-354 to IOF-358.
+
+/// Refuses a caller limited to groups a template that sets the flag past them (IOF-358).
+fn reaches(caller: &Caller, template: &Template) -> Result<(), Error> {
+    if template.settings.all_devices.is_some() {
+        allowed(roles::unlimited(caller))?;
+    }
+    for group in template.settings.groups.keys() {
+        allowed(roles::group(caller, group))?;
+    }
+    Ok(())
+}
+
+/// Refuses whatever creating `flag` from `template`, named `from`, would be refused for.
+async fn may_use(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &str,
+    from: &str,
+    template: &Template,
+) -> Result<(), Error> {
+    reaches(caller, template)?;
+    let held: Option<String> =
+        sqlx::query_scalar("SELECT name FROM flags WHERE project = $1 AND name = $2")
+            .bind(&caller.project)
+            .bind(flag)
+            .fetch_optional(&mut **transaction)
+            .await?;
+    if held.is_some() {
+        return Err(Error::Conflict(format!(
+            "a flag named \"{flag}\" already exists"
+        )));
+    }
+    distinct_identifier(transaction, &caller.project, flag).await?;
+    // What the template names can be gone since it was written.
+    fits(transaction, &caller.project, template)
+        .await
+        .map_err(|error| match error {
+            Error::BadRequest(why) | Error::NotFound(why) => {
+                Error::Conflict(format!("the flag template \"{from}\" can't be used: {why}"))
+            }
+            other => other,
+        })
+}
+
+/// The settings of the template as changes to the flag not yet made, so that the hooks are
+/// asked about those that turn a device on (IOF-357).
+fn proposed(flag: &str, from: &str, settings: &Settings) -> Vec<Proposed> {
+    settings
+        .targets()
+        .map(|(scope, group, value)| {
+            let mut detail =
+                json!({"flag": flag, "scope": scope, "value": value, "template": from});
+            if scope == "group" {
+                detail["group"] = json!(group);
+            }
+            let change = Change::Set {
+                current: None,
+                new: decision_hooks::share(value),
+                beneath: 0,
+            };
+            Proposed::new(flag, "set_setting", detail, change)
+        })
+        .collect()
+}
+
+/// Creates `flag`, with what the template `from` gives when there is one, in one transaction,
+/// and answers the flag as it then is. `description` takes the place of the template's.
+pub(super) async fn create_flag(
+    api: &Api,
+    caller: &Caller,
+    flag: &str,
+    description: Option<String>,
+    from: Option<&str>,
+) -> Answer {
+    const NEEDS: Needs<'static> = Needs {
+        permissions: &[Permission::FlagsCreate],
+        reach: Reach::Any,
+        flag: None,
+    };
+    let mut transaction = api.begin().await?;
+    let mut caller = caller.clone();
+    let mut template = Template::default();
+    if let Some(from) = from {
+        (template, _) = read(&mut transaction, &caller.project, from).await?;
+        may_use(&mut transaction, &caller, flag, from, &template).await?;
+        let asking = proposed(flag, from, &template.settings);
+        (transaction, caller) = api.decided(transaction, &caller, NEEDS, asking).await?;
+        // The hooks were asked about the template as it was.
+        match read(&mut transaction, &caller.project, from).await {
+            Ok((now, _)) if now == template => {}
+            Ok(_) | Err(Error::NotFound(_)) => {
+                return Err(Error::Conflict(format!(
+                    "the flag template \"{from}\" changed while the decision hooks were \
+                     deciding; try again"
+                )));
+            }
+            Err(error) => return Err(error),
+        }
+        may_use(&mut transaction, &caller, flag, from, &template).await?;
+    }
+    let caller = &caller;
+
+    let now = (api.clock)();
+    let project = caller.project.clone();
+    let description = description.unwrap_or_else(|| template.description.clone());
+    super::distinct_identifier(&mut transaction, &project, flag).await?;
+    write_flag(&mut transaction, caller, flag, &description, now).await?;
+    if let Some(from) = from {
+        sqlx::query("UPDATE flags SET template = $1 WHERE project = $2 AND name = $3")
+            .bind(from)
+            .bind(&project)
+            .bind(flag)
+            .execute(&mut *transaction)
+            .await?;
+    }
+    write_limits(&mut transaction, &project, flag, &template.limits).await?;
+    for owner in &template.owners {
+        teams::add_owner(&mut transaction, &project, flag, *owner)
+            .await
+            .map_err(super::ownership::team_error)?;
+    }
+    fields::write_flag_values(&mut transaction, &project, flag, &template.fields).await?;
+    for (scope, group, value) in template.settings.targets() {
+        let target = (scope, group);
+        write_setting(&mut transaction, &project, flag, target, Some(value)).await?;
+    }
+    let mut detail = match from {
+        Some(from) => {
+            let mut detail = json!(template);
+            detail["template"] = json!(from);
+            detail
+        }
+        None => json!({}),
+    };
+    detail["name"] = json!(flag);
+    detail["description"] = json!(description);
+    detail["created_at"] = json!(now);
+    api.log(&mut transaction, caller, "create_flag", detail)
+        .await?;
+    let created = match from {
+        Some(_) => json!(
+            listed(&mut transaction, caller, &Page::one(flag))
+                .await?
+                .pop()
+        ),
+        None => json!({"name": flag, "description": description, "created_at": now}),
+    };
+    transaction.commit().await?;
+    Ok((StatusCode::CREATED, Json(created)).into_response())
+}

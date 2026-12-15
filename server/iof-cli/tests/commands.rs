@@ -211,6 +211,86 @@ fn flag_new_prints_the_created_flag() {
     );
 }
 
+#[test]
+fn template_commands_and_a_flag_created_from_a_template() {
+    let server = Server::start();
+    server.ok(&["group", "new", "beta"]);
+    let made = server.ok(&[
+        "template",
+        "new",
+        "radio",
+        "--description",
+        "Behind a ticket",
+        "--firmware-range",
+        "2.0.0..",
+        "--hardware",
+        "B",
+        "--owner",
+        "key:1",
+        "--all-devices",
+        "25%",
+        "--group",
+        "beta=on",
+    ]);
+    let shown = json!({
+        "name": "radio",
+        "created_at": NOW,
+        "description": "Behind a ticket",
+        "limits": {"firmware": [{"min": "2.0.0"}], "hardware": ["B"]},
+        "owners": [{"kind": "key", "id": 1, "name": "alice"}],
+        "fields": {},
+        "settings": {"all_devices": "25%", "groups": {"beta": "on"}},
+    });
+    assert_eq!(made, shown);
+    assert_eq!(server.ok(&["template", "show", "radio"]), shown);
+    assert_eq!(
+        server.ok(&["template", "list"]),
+        json!({"templates": [shown]})
+    );
+
+    let flag = server.ok(&["flag", "create", "dark-mode", "--template", "radio"]);
+    assert_eq!(flag["template"], "radio");
+    assert_eq!(flag["description"], "Behind a ticket");
+    assert_eq!(flag["settings"]["all_devices"], "25%");
+    assert_eq!(flag["limits"]["hardware"], json!(["B"]));
+    let flag = server.ok(&[
+        "flag",
+        "new",
+        "other",
+        "--template",
+        "radio",
+        "--description",
+        "Mine",
+    ]);
+    assert_eq!(flag["description"], "Mine");
+
+    let twice = ["--group", "beta=on", "--group", "beta=off"];
+    let output = server.iof(&[["template", "new", "two"].as_slice(), &twice].concat());
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains(r#"give the group "beta" once"#),
+        "{}",
+        stderr(&output)
+    );
+
+    let output = server.iof(&["template", "set", "radio"]);
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    let output = server.iof(&["template", "remove", "radio"]);
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert_eq!(server.ok(&["template", "show", "radio"]), shown);
+
+    let changed = server.ok(&["template", "set", "radio", "--group", "beta=off"]);
+    assert_eq!(changed["settings"]["groups"], json!({"beta": "off"}));
+    assert_eq!(changed["description"], "");
+    let emptied = server.ok(&["template", "set", "radio", "--yes"]);
+    assert_eq!(emptied["settings"]["groups"], json!({}));
+    assert_eq!(
+        server.ok(&["template", "remove", "radio", "--yes"]),
+        Value::Null
+    );
+    assert_eq!(server.ok(&["template", "list"]), json!({"templates": []}));
+}
+
 /// "costarring" and "liquid" share their 32-bit FNV-1a hash.
 #[test]
 fn flag_new_refuses_a_name_with_a_used_identifier_naming_both() {

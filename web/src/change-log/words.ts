@@ -128,6 +128,9 @@ const install = (says: Words["says"]): Words => ({ section: "Install", label: ""
 export const ACTIONS: Record<Action, Words> = {
   create_flag: flags("Flag created", (given) => say`created ${{ ...flagOf(given), noun: true }}`),
   delete_flag: flags("Flag deleted", (given) => say`deleted ${{ ...flagOf(given), gone: true, noun: true }}`),
+  create_flag_template: flags("Flag template created", (given) => say`created the flag template ${named(given)}`),
+  set_flag_template: flags("Flag template changed", (given) => say`changed the flag template ${named(given)}`),
+  delete_flag_template: flags("Flag template deleted", (given) => say`deleted the flag template ${named(given)}`),
   set_setting: flags("Setting changed", (given) => {
     const { value = "" } = given;
     if (value === "unset") return say`cleared the setting of ${flagOf(given)} for ${target(given)}`;

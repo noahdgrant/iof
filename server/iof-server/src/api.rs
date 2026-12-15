@@ -69,6 +69,7 @@ mod ownership;
 mod plugins;
 mod preview;
 mod status;
+mod templates;
 pub(crate) use status::PageCounts;
 mod webhooks;
 
@@ -260,6 +261,7 @@ fn routes() -> Router<Api> {
         .merge(hooks::routes())
         .merge(plugins::routes())
         .merge(status::routes())
+        .merge(templates::routes())
         .layer(middleware::from_fn(arrived))
 }
 
@@ -679,8 +681,12 @@ fn flags_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listing,
 #[serde(deny_unknown_fields)]
 struct NewFlag {
     name: String,
+    /// Left out, it is the template's, or empty with none.
     #[serde(default)]
-    description: String,
+    description: Option<String>,
+    /// The flag template the flag starts from.
+    #[serde(default)]
+    template: Option<String>,
 }
 
 async fn create_flag(
@@ -690,22 +696,14 @@ async fn create_flag(
 ) -> Answer {
     allowed(roles::permission(&caller, Permission::FlagsCreate))?;
     named("flag", &flag.name)?;
-    let now = (api.clock)();
-    let mut transaction = api.begin().await?;
-    distinct_identifier(&mut transaction, &caller.project, &flag.name).await?;
-    write_flag(
-        &mut transaction,
+    templates::create_flag(
+        &api,
         &caller,
         &flag.name,
-        &flag.description,
-        now,
+        flag.description,
+        flag.template.as_deref(),
     )
-    .await?;
-    let created = json!({"name": flag.name, "description": flag.description, "created_at": now});
-    api.log(&mut transaction, &caller, "create_flag", created.clone())
-        .await?;
-    transaction.commit().await?;
-    Ok((StatusCode::CREATED, Json(created)).into_response())
+    .await
 }
 
 /// Makes a flag, which its creator owns, so a caller limited to its own flags can roll it
@@ -843,8 +841,9 @@ async fn listed(
     caller: &Caller,
     page: &listing::Page,
 ) -> Result<Vec<Value>, Error> {
-    let flags: Vec<(String, String, i64, String, i64)> = sqlx::query_as(
-        "SELECT name, description, created_at, state, coalesce(state_since, created_at)
+    type FlagRow = (String, String, i64, String, i64, Option<String>);
+    let flags: Vec<FlagRow> = sqlx::query_as(
+        "SELECT name, description, created_at, state, coalesce(state_since, created_at), template
          FROM flags WHERE project = $1 ORDER BY name",
     )
     .bind(&caller.project)
@@ -900,7 +899,7 @@ async fn listed(
     let owned = teams::owned(connection, caller).await?;
     Ok(flags
         .into_iter()
-        .map(|(name, description, created_at, state, state_since)| {
+        .map(|(name, description, created_at, state, state_since, template)| {
             let since = |flags: &[(String, String, i64)]| {
                 let found = flags.iter().find(|(flag, ..)| flag == &name);
                 found.map(|(_, by, at)| json!({"by": by, "at": at}))
@@ -964,6 +963,9 @@ async fn listed(
             }
             if let Some(carried) = carried {
                 flag["fields"] = json!(carried);
+            }
+            if let Some(template) = template {
+                flag["template"] = json!(template);
             }
             flag
         })

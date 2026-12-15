@@ -1472,6 +1472,11 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/fields",
             "POST /v1/fields",
             "DELETE /v1/fields/device/new-radio",
+            "GET /v1/flag-templates",
+            "POST /v1/flag-templates",
+            "DELETE /v1/flag-templates/new-radio",
+            "GET /v1/flag-templates/new-radio",
+            "PUT /v1/flag-templates/new-radio",
             "GET /v1/flags",
             "POST /v1/flags",
             "DELETE /v1/flags/new-radio",
@@ -1776,6 +1781,13 @@ async fn roles_fixture() -> (Api, std::collections::HashMap<char, String>, i64) 
         Method::POST,
         "/v1/fields",
         Some(json!({"on": "device", "name": "spare"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::POST,
+        "/v1/flag-templates",
+        Some(json!({"name": "spare"})),
         StatusCode::CREATED,
     )
     .await;
@@ -2428,6 +2440,41 @@ fn role_table() -> Vec<(
             "/v1/groups/lab/match",
             Some(json!({"match": {}})),
             "OA",
+        ),
+        (
+            Method::GET,
+            "/v1/flag-templates",
+            "/v1/flag-templates",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::GET,
+            "/v1/flag-templates/{name}",
+            "/v1/flag-templates/spare",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::POST,
+            "/v1/flag-templates",
+            "/v1/flag-templates",
+            Some(json!({"name": "new"})),
+            "A",
+        ),
+        (
+            Method::PUT,
+            "/v1/flag-templates/{name}",
+            "/v1/flag-templates/spare",
+            Some(json!({})),
+            "A",
+        ),
+        (
+            Method::DELETE,
+            "/v1/flag-templates/{name}",
+            "/v1/flag-templates/spare",
+            None,
+            "A",
         ),
         (Method::GET, "/v1/keys", "/v1/keys", None, "Aa"),
         (
@@ -4318,6 +4365,8 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/devices/{id}/fields" => "groups.manage",
         "/v1/flags/{name}/fields" => "flags.create",
         "/v1/fields" if get => return None,
+        "/v1/flag-templates" | "/v1/flag-templates/{name}" if get => return None,
+        "/v1/flag-templates" | "/v1/flag-templates/{name}" => "flag-templates.manage",
         // No permission reaches these: they are for a project's admins (IOF-237).
         "/v1/fields" | "/v1/fields/{on}/{name}" => "the admin role",
         "/v1/devices" => "devices.read",
@@ -4337,7 +4386,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
 }
 
 /// Every permission, as design/roles.md lists them.
-const PERMISSIONS: [&str; 18] = [
+const PERMISSIONS: [&str; 19] = [
     "devices.read",
     "change-log.read",
     "flags.create",
@@ -4356,6 +4405,7 @@ const PERMISSIONS: [&str; 18] = [
     "people.manage",
     "roles.manage",
     "teams.manage",
+    "flag-templates.manage",
 ];
 
 impl Api {
