@@ -18,9 +18,9 @@ use iof_client::{
     GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange, ImportCounts, ImportReach,
     ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits,
     ListedTemplateSettings, Member, MemberChanges, OnNoAnswer, Owner, Page, Party, PartyKind,
-    People, Person, PluginGrant, PluginHook, Preview, Project, Refusal, Reported, Retried,
-    RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout, Rollouts, Scope,
-    Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, TemplateParts,
+    People, Person, PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal, Reported,
+    Retried, RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout, Rollouts,
+    Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, TemplateParts,
     TemplateRequirement, TemplateSettings, Templates, Webhook,
 };
 use iof_server_test_support::component::component;
@@ -1824,6 +1824,14 @@ async fn an_install_admin_creates_a_project_and_acts_in_it() {
         .map(|project| project.name)
         .collect();
     assert_eq!(names, ["default", "lab"]);
+    assert_eq!(
+        lab.project().await.unwrap(),
+        ProjectDetail {
+            name: "lab".to_owned(),
+            created_at: NOW,
+            signer: None,
+        }
+    );
     assert!(lab.flags().await.unwrap().flags[0].disabled.is_some());
     assert!(
         server.client.flags().await.unwrap().flags[0]

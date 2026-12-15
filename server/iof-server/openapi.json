@@ -5233,6 +5233,60 @@
         }
       }
     },
+    "/v1/project": {
+      "get": {
+        "operationId": "showProject",
+        "summary": "The project of the call",
+        "description": "Its name, when it was created, and its signer as the server's configuration gives it: a key file and its key ID, or a signing service, which names its keys itself. `null` where the configuration gives the project no signer, so its devices get no flag sets. Never the key or the service's address.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The project",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/projects": {
       "get": {
         "operationId": "listProjects",
@@ -11319,6 +11373,51 @@
           }
         },
         "additionalProperties": false
+      },
+      "ProjectDetail": {
+        "type": "object",
+        "required": [
+          "name",
+          "created_at",
+          "signer"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]+$"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Time",
+            "description": "0 for the default project"
+          },
+          "signer": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "file",
+                      "service"
+                    ]
+                  },
+                  "key_id": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "description": "A key file's key ID. A signing service has none here"
+                  }
+                }
+              }
+            ]
+          }
+        }
       }
     },
     "parameters": {

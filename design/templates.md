@@ -99,7 +99,7 @@ Saying the setting it already has changes nothing and writes no log entry. A cha
 
 ### The web UI
 
-`/flag-templates` lists each template and what it gives a new flag, and says whether the project requires one. The rail shows it to a caller with `flag-templates.manage` limited neither to groups nor to owned flags, who makes, changes and deletes templates there and sets the requirement. A template is changed in a form that starts from all it has, since saving replaces it whole. The requirement's form says before it is sent when it can't be turned on for want of a template, and a template's deletion when it is the last one while the requirement is on.
+`/flag-templates` lists each template and what it gives a new flag, and says whether the project requires one. The rail shows it to a caller with `flag-templates.manage` limited neither to groups nor to owned flags, who makes, changes and deletes templates there. The requirement is set on the project settings page, `/project-settings`, to which the templates page links ([decision](ui/decisions/2026-12-15-project-settings-page.md)). A template is changed in a form that starts from all it has, since saving replaces it whole. The requirement's form says before it is sent when it can't be turned on for want of a template, and a template's deletion when it is the last one while the requirement is on.
 
 The new-flag form offers the project's templates, and only them while the project requires one. A template chosen shows what it gives and, once the flag is named, how many devices the flag turns on, from the preview above, and that decision hooks are asked when the template turns any device on. A hook's refusal is shown in the form. A flag's page names the template it came from.
 
@@ -117,4 +117,4 @@ See the [requirements decision](../requirements/iof/decisions/2026-12-14-flag-te
 
 ## Validation
 
-`server/iof-server/tests/flag_templates.rs` drives the API with a test decision hook, on SQLite and, where a server is given, PostgreSQL. `tests/ui/test_web_templates.py` drives each action of the web UI to its change log entry. `iof` and `iof-client` have tests of each command and method.
+`server/iof-server/tests/flag_templates.rs` drives the API with a test decision hook, on SQLite and, where a server is given, PostgreSQL. `tests/ui/test_web_templates.py` and `tests/ui/test_web_project_settings.py` drive each action of the web UI to its change log entry. `iof` and `iof-client` have tests of each command and method.

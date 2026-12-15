@@ -29,6 +29,17 @@ pub(crate) struct Identity {
     pub public: Option<Vec<u8>>,
 }
 
+/// What the operator API says of a project's signer: a key file and its key ID, or a
+/// signing service, which names its keys itself. Never the key or the service's address.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Signing {
+    /// `file` or `service`.
+    pub kind: &'static str,
+    /// A key file's key ID; `None` for a service.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<u64>,
+}
+
 /// A key file or a signing service, chosen in the configuration.
 pub enum Signer {
     File(FileSigner),
@@ -164,6 +175,26 @@ impl Signers {
                     },
                 };
                 (project.clone(), identity)
+            })
+            .collect()
+    }
+
+    /// What the operator API says of each project's signer.
+    pub fn signing(&self) -> BTreeMap<String, Signing> {
+        self.0
+            .iter()
+            .map(|(project, signer)| {
+                let signing = match signer {
+                    Signer::File(signer) => Signing {
+                        kind: "file",
+                        key_id: signer.keys().first().copied(),
+                    },
+                    Signer::Service(_) => Signing {
+                        kind: "service",
+                        key_id: None,
+                    },
+                };
+                (project.clone(), signing)
             })
             .collect()
     }

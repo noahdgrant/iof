@@ -1530,6 +1530,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "PUT /v1/plugins/new-radio/limits",
             "PUT /v1/plugins/new-radio/settings",
             "POST /v1/plugins/new-radio/update",
+            "GET /v1/project",
             "GET /v1/projects",
             "POST /v1/projects",
             "GET /v1/publishers",
@@ -1857,6 +1858,7 @@ fn role_table() -> Vec<(
             Some(json!({"version": 1, "groups": [{"name": "imported"}]})),
             "OA",
         ),
+        (Method::GET, "/v1/project", "/v1/project", None, "VOAvoa"),
         // No caller here is an install admin.
         (Method::GET, "/v1/projects", "/v1/projects", None, "VOAvoa"),
         (
@@ -4371,7 +4373,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
     }
     Some(match route {
         "/v1/openapi.json" => return None,
-        "/v1/projects" if get => return None,
+        "/v1/project" | "/v1/projects" if get => return None,
         // No permission reaches these: they are for install admins (IOF-239).
         "/v1/projects" | "/v1/install/change-log" | "/v1/people/{id}/install-admin" => {
             "install admin"

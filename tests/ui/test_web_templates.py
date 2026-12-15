@@ -1,5 +1,5 @@
 """Flag templates in the web application (design/templates.md, IOF-362): the page that manages
-them and the project's requirement, the new-flag form that offers them, and a flag's page,
+them, the new-flag form that offers them, and a flag's page,
 which names the template it came from."""
 import pytest
 from playwright.sync_api import expect
@@ -86,40 +86,21 @@ def test_a_template_with_every_part_is_made_changed_and_deleted(app, seeded):
     assert detail(app, "delete_flag_template") == {"name": "radio-change"}
 
 
-@pytest.mark.changes("PUT /v1/flag-template-requirement")
-def test_the_requirement_is_set_and_says_why_it_would_be_refused(app, seeded):
+def test_the_last_template_is_kept_while_the_project_requires_one(app, seeded):
+    seeded.api("POST", "/v1/flag-templates", {"name": "bare"})
+    seeded.api("PUT", "/v1/flag-template-requirement", {"required": True})
     sign_in(app)
     dialog = app.dialog()
-    requirement = app.page.get_by_role("region", name="Requirement")
-    expect(requirement).to_contain_text("New flags can be created with or without a template.")
-
-    # It can't be turned on while the project has no template.
-    app.button("Require").click()
-    expect(dialog.get_by_role("alert")).to_contain_text("The project has no template to require. Create one first.")
-    expect(dialog.get_by_role("button", name="Require")).to_be_disabled()
-    app.check("require-with-none")
-    dialog.get_by_role("button", name="Cancel").click()
-
-    seeded.api("POST", "/v1/flag-templates", {"name": "bare"})
-    app.page.reload()
-    app.button("Require").click()
-    expect(dialog).to_contain_text("Every new flag in the project must then be created from one of its templates")
-    app.confirm("Require")
-    expect(requirement).to_contain_text("Every new flag in the project must be created from one of these templates")
-    assert detail(app, "set_flag_template_requirement") == {"required": True}
+    expect(app.page.get_by_role("main")).to_contain_text("Every new flag in the project must be created from one of these templates")
+    # The requirement is set on the project settings page.
+    expect(app.button("Require")).to_have_count(0)
+    expect(app.button("Stop requiring")).to_have_count(0)
     app.check("required")
 
-    # Nor can the last template be deleted while it is on.
     app.change("bare", "Delete")
     expect(dialog.get_by_role("alert")).to_contain_text("It is the project's last template")
     expect(dialog.get_by_role("button", name="Delete")).to_be_disabled()
     app.check("delete-the-last")
-    dialog.get_by_role("button", name="Cancel").click()
-
-    app.button("Stop requiring").click()
-    app.confirm("Stop requiring")
-    expect(requirement).to_contain_text("New flags can be created with or without a template.")
-    assert detail(app, "set_flag_template_requirement") == {"required": False}
 
 
 @pytest.mark.changes("POST /v1/flags")
@@ -226,7 +207,7 @@ def test_only_those_who_manage_templates_are_offered_changes(app, seeded):
             app.limit(VIEWER, access)
         expect(row(app, "bare")).to_have_count(1)
         app.settle()
-        for change in ["Create", "Require", "Change bare"]:
+        for change in ["Create", "Change bare"]:
             expect(app.button(change)).to_have_count(0)
         expect(rail.get_by_text("Flag templates")).to_have_count(0)
     app.check("viewer")

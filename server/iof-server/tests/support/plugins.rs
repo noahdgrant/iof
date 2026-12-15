@@ -66,6 +66,7 @@ pub fn options(request_timeout: Option<Duration>) -> Options {
             iof_key: None,
             ..Default::default()
         },
+        signing: Default::default(),
     }
 }
 

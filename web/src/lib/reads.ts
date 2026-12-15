@@ -28,6 +28,10 @@ export const useFields = (project: Project, { enabled }: Options = {}) =>
 export const useTemplates = (project: Project, { enabled }: Options = {}) =>
   useQuery({ queryKey: ["flag-templates", project], enabled, queryFn: () => answered(operator(project).GET("/v1/flag-templates")) });
 
+/** The project itself: its name, when it was made and its signer. Any role may read it. */
+export const useProjectDetail = (project: Project) =>
+  useQuery({ queryKey: ["project", project], queryFn: () => answered(operator(project).GET("/v1/project")) });
+
 /** Whether the project requires every new flag to come from a template. Any role may read it. */
 export const useTemplateRequirement = (project: Project, { enabled }: Options = {}) =>
   useQuery({
