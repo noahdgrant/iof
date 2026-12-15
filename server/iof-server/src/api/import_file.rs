@@ -8,6 +8,7 @@ use serde_json::{Map, Value, json};
 
 use super::fields::{NewField, Target};
 use super::lifecycle::Lifecycle;
+use super::templates::{self, Template};
 use super::{Error, Limits, SettingValue};
 use crate::conditions::{self, Condition};
 use crate::lined::{At, Refusal, Text};
@@ -26,9 +27,19 @@ pub(super) struct Lined<T> {
 pub(super) struct File {
     pub fields: Vec<Lined<NewField>>,
     pub groups: Vec<Group>,
+    pub templates: Vec<NamedTemplate>,
+    /// The line that says every new flag must start from a template (IOF-360).
+    pub templates_required: Option<usize>,
     pub flags: Vec<Flag>,
     pub devices: Vec<Device>,
     broken: Broken,
+}
+
+/// A flag template, and the line of its name.
+#[derive(Debug)]
+pub(super) struct NamedTemplate {
+    pub name: Lined<String>,
+    pub value: Template,
 }
 
 /// The definitions that are refused, as far as each could be read: `None` is what could
@@ -38,6 +49,8 @@ struct Broken {
     fields: Vec<(Option<Target>, Option<String>)>,
     /// A refused group whose name was read is in the file's groups.
     unnamed_group: bool,
+    /// A flag template is refused, so a flag that names one the file lacks may mean it.
+    template: bool,
 }
 
 #[derive(Debug)]
@@ -45,6 +58,8 @@ pub(super) struct Group {
     pub name: Lined<String>,
     /// `None` when the file only names the group.
     pub holds: Option<Lined<Holds>>,
+    /// The field that made the group of one of its values (IOF-366).
+    pub made_by: Option<Lined<String>>,
 }
 
 /// Which devices a group holds.
@@ -114,6 +129,18 @@ impl File {
         self.broken.unnamed_group
     }
 
+    /// Whether any flag template may be one the file makes, in a part that is refused.
+    pub(super) fn breaks_templates(&self) -> bool {
+        self.broken.template
+    }
+
+    /// The flag template of that name the file makes.
+    pub(super) fn template(&self, name: &str) -> Option<(&str, &Template)> {
+        let mut templates = self.templates.iter();
+        let found = templates.find(|template| template.name.value == name)?;
+        Some((found.name.value.as_str(), &found.value))
+    }
+
     /// The first line that says what a group holds, a value of a device or a device's
     /// setting. What an import of it changes tells what the project held of them.
     pub(super) fn of_devices(&self) -> Option<usize> {
@@ -140,7 +167,15 @@ impl File {
         let Some(root) = reader.keep(text.value()) else {
             return file;
         };
-        let known = ["version", "fields", "groups", "flags", "devices"];
+        let known = [
+            "version",
+            "fields",
+            "groups",
+            "templates",
+            "templates_required",
+            "flags",
+            "devices",
+        ];
         let before = reader.refusals.len();
         let Some(mut members) = reader.object(root, "the file", &known) else {
             return file;
@@ -149,6 +184,7 @@ impl File {
             // A misspelt or repeated part could define anything.
             file.broken.fields.push((None, None));
             file.broken.unnamed_group = true;
+            file.broken.template = true;
         }
         match members.remove("version") {
             Some(version) => {
@@ -191,6 +227,28 @@ impl File {
             }
             None => file.broken.unnamed_group = true,
         }
+        match reader.section(&mut members, "templates") {
+            Some(templates) => {
+                for at in templates {
+                    match reader.template(at) {
+                        Some(template) => file.templates.push(template),
+                        None => file.broken.template = true,
+                    }
+                }
+            }
+            None => file.broken.template = true,
+        }
+        if let Some(at) = members.remove("templates_required") {
+            match reader.keep(at.read::<bool>()) {
+                Some(true) => file.templates_required = Some(at.line()),
+                Some(false) => reader.refuse(
+                    at,
+                    "\"templates_required\" is only true: an import requires no less, so leave \
+                     it out",
+                ),
+                None => {}
+            }
+        }
         let flags = reader.section(&mut members, "flags").unwrap_or_default();
         let devices = reader.section(&mut members, "devices").unwrap_or_default();
         file.flags = flags.into_iter().filter_map(|at| reader.flag(at)).collect();
@@ -209,6 +267,8 @@ impl File {
         };
         let groups = file.groups.iter();
         reader.each_once(groups.filter_map(|group| named("group", &group.name)));
+        let templates = file.templates.iter();
+        reader.each_once(templates.filter_map(|template| named("flag template", &template.name)));
         let flags = file.flags.iter();
         reader.each_once(flags.filter_map(|flag| named("flag", &flag.name)));
         let devices = file.devices.iter();
@@ -324,9 +384,19 @@ impl Reader<'_> {
     }
 
     fn group(&mut self, at: At<'_>) -> Option<Group> {
-        let known = ["name", "devices", "match", "conditions", "any"];
+        let known = ["name", "devices", "match", "conditions", "any", "made_by"];
         let mut members = self.object(at, "a group", &known)?;
         let name = self.name(at, &mut members, "a group", "name");
+        let made_by = members.remove("made_by").and_then(|at| {
+            let line = at.line();
+            match self.keep(at.read::<String>())? {
+                value if value.is_empty() => {
+                    self.refuse(at, "the \"made_by\" of a group cannot be empty");
+                    None
+                }
+                value => Some(Lined { line, value }),
+            }
+        });
         let given: Vec<(&str, At<'_>)> = ["devices", "match", "conditions"]
             .into_iter()
             .filter_map(|key| Some((key, members.remove(key)?)))
@@ -350,7 +420,11 @@ impl Reader<'_> {
             Some(Lined { line, value })
         });
         let Some(any) = any else {
-            return Some(Group { name, holds });
+            return Some(Group {
+                name,
+                holds,
+                made_by,
+            });
         };
         let asked = self.keep(any.read::<bool>()).unwrap_or_default();
         let holds = holds.map(|holds| Lined {
@@ -367,7 +441,54 @@ impl Reader<'_> {
         if !matches!(given.first(), Some(("match" | "conditions", _))) {
             self.refuse(any, "\"any\" goes with a group's match or conditions");
         }
-        Some(Group { name, holds })
+        Some(Group {
+            name,
+            holds,
+            made_by,
+        })
+    }
+
+    /// A flag template, with its settings as they are stored, or `None` when it is refused.
+    fn template(&mut self, at: At<'_>) -> Option<NamedTemplate> {
+        let mut members: Map<String, Value> = Map::new();
+        let mut name = None;
+        for (key, member) in self.members(at)? {
+            if key == "name" {
+                name = Some(member);
+            } else {
+                members.insert(key, self.keep(member.read())?);
+            }
+        }
+        let Some(given) = name else {
+            self.refuse(at, "a flag template needs \"name\"");
+            return None;
+        };
+        let value = self.keep(given.read::<String>())?;
+        if let Err(Error::BadRequest(message)) = super::named("flag template", &value) {
+            self.refuse(given, message);
+            return None;
+        }
+        let template = templates::given(members).and_then(|template| {
+            template.limits.rows()?;
+            Ok(template)
+        });
+        match template {
+            Ok(template) => Some(NamedTemplate {
+                name: Lined {
+                    line: given.line(),
+                    value,
+                },
+                value: template,
+            }),
+            Err(error) => {
+                let message = match error {
+                    Error::BadRequest(message) => message,
+                    other => format!("{other:?}"),
+                };
+                self.refuse(at, message);
+                None
+            }
+        }
     }
 
     fn group_devices(&mut self, at: At<'_>) -> Option<BTreeSet<String>> {

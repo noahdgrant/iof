@@ -1,6 +1,6 @@
 # Import and export a project
 
-IoF reads and writes a project's current state as one JSON file: its flags, groups, settings and custom field values. Use it to set up a fleet from a list you already have, to copy one project into another, or to keep a project's state under version control. The [import design](../design/import.md) says why it works as it does.
+IoF reads and writes a project's current state as one JSON file: its flags, groups, flag templates, settings and custom field values. Use it to set up a fleet from a list you already have, to copy one project into another, or to keep a project's state under version control. The [import design](../design/import.md) says why it works as it does.
 
 In the [web UI](../design/ui.md#import-and-export), the flag list has **Import** and **Export**. Import shows what a file would change, and applies it only as shown, once you confirm. The steps below use `iof`.
 
@@ -21,14 +21,18 @@ To start from nothing, write what you need of this. `version` is the only part t
     {"on": "device", "name": "site"},
     {"on": "device", "name": "modem", "version": true, "must_be_known": true},
     {"on": "device", "name": "battery", "reported": true},
-    {"on": "device", "name": "tier", "connector": true, "must_be_known": false},
+    {"on": "device", "name": "tier", "connector": true, "must_be_known": false, "makes_groups": true, "max_groups": 10},
     {"on": "flag", "name": "ticket"}
   ],
   "groups": [
     {"name": "bench", "devices": ["sensor-1", "sensor-2"]},
     {"name": "oslo", "match": {"site": "oslo"}},
     {"name": "new-modems", "conditions": ["modem>=2.1.0", "site not in lab,store"]},
-    {"name": "any-store", "conditions": ["site=store", "site=depot"], "any": true}
+    {"name": "any-store", "conditions": ["site=store", "site=depot"], "any": true},
+    {"name": "tier=gold", "match": {"tier": "gold"}, "made_by": "tier"}
+  ],
+  "templates": [
+    {"name": "starter", "description": "Joins faster"}
   ],
   "flags": [
     {
@@ -54,7 +58,9 @@ To start from nothing, write what you need of this. `version` is the only part t
 }
 ```
 
-`starter` is a [flag template](../design/templates.md) the project has. A file that names a template the project lacks is refused, since the file carries no templates.
+`starter` is a [flag template](../design/templates.md), which the file makes before the flag that starts from it. A file may also name a template the project has. `tier=gold` is a group the field `tier` [makes](../design/fields.md#groups-a-field-makes) of one of its values, as an export writes it.
+
+A project that requires every new flag to come from a template says so beside its templates, as in `{"version": 1, "templates": [{"name": "starter"}], "templates_required": true}`.
 
 ## 2. See what it would change
 
@@ -68,15 +74,16 @@ This changes nothing. It prints how much of the file is new, changed or already 
 {
   "summary": {
     "fields": {"created": 0, "changed": 0, "unchanged": 5},
-    "groups": {"created": 0, "changed": 0, "unchanged": 4},
+    "groups": {"created": 0, "changed": 0, "unchanged": 5},
+    "templates": {"created": 0, "changed": 0, "unchanged": 1},
     "flags": {"created": 0, "changed": 1, "unchanged": 3},
     "devices": {"created": 0, "changed": 0, "unchanged": 2}
   },
   "changes": [
-    {"line": 23, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
+    {"line": 27, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
   ],
   "warnings": [],
-  "digest": "2ea5b34ba6503589df36896146aec836475930331ff0899ea971244a2a4eb638",
+  "digest": "e84d41f066b2a84b02cd9634e2d4bc156222b160dc7901e808264b015591255b",
   "counts": [
     {
       "flag": "dark-mode",
@@ -116,7 +123,7 @@ iof import fleet.json
 All of the file is applied or none of it. If something in it is wrong, nothing changes and `iof` names the first line at fault:
 
 ```text
-iof: the server refused the request (400): line 24: no group is named "olso", in the project or in the file
+iof: the server refused the request (400): line 28: no group is named "olso", in the project or in the file
 ```
 
 To import only what a dry run showed, and nothing if the project or the file has changed since, give the import the dry run's `digest` [over the API](#over-the-api).
@@ -130,8 +137,10 @@ A file **creates** what it names and the project lacks, **changes** what exists 
 | Part | Holds |
 |---|---|
 | `version` | The version of the format, `1` |
-| `fields` | Custom field definitions: `on` is `device` or `flag`. `version` marks a device field whose values are versions, `reported` one that devices report, `connector` one the connector sets, which says `must_be_known` either way, and `must_be_known` one that a device with no value for is kept off what a group of the field turns off for some. A field that exists must be defined the same way |
-| `groups` | Each group's `name` and how it is made up: `devices`, every device in it; `match`, the value each field equals; or `conditions`, written as `iof group match` takes them or as the API gives them, which a device meets all of, or with `"any": true` one of. What the file gives **replaces** what the group had |
+| `fields` | Custom field definitions: `on` is `device` or `flag`. `version` marks a device field whose values are versions, `reported` one that devices report, `connector` one the connector sets, which says `must_be_known` either way, and `must_be_known` one that a device with no value for is kept off what a group of the field turns off for some. `makes_groups` marks a field the connector sets as one that makes a group of each of its values, with `max_groups` the most it may make, or no limit when left out. A field that exists must be defined the same way, but for `makes_groups`, which the file can add or change and never takes off |
+| `groups` | Each group's `name` and how it is made up: `devices`, every device in it; `match`, the value each field equals; or `conditions`, written as `iof group match` takes them or as the API gives them, which a device meets all of, or with `"any": true` one of. What the file gives **replaces** what the group had. `made_by` names the field that made a group of one of its values: a new one is named `field=value` and matches that value, a group that exists keeps whoever made it, and the condition of one a field made can't change |
+| `templates` | [Flag templates](../design/templates.md), each with its `name` and what it gives a new flag: `description`, `limits`, `owners`, `fields` and `settings`, as `iof template new` takes them. A template is made, or **replaced** whole. Its owners must be the project's |
+| `templates_required` | Only `true`: every new flag must come from a template from now on. The file's own flags are made first, so a flag it creates with none is not refused for it. An import never stops requiring one |
 | `flags` | Each flag's `name`, and what to set of its `description`, `template`, `state`, `disabled`, `frozen`, `limits`, `settings` and `fields` |
 | `devices` | Field values by device `id` |
 
@@ -151,7 +160,7 @@ Devices need not have checked in: their groups, settings and field values wait f
 
 A name that is misspelt, given twice or not part of the format is refused, so a typo never passes for "leave it as it is".
 
-The export holds no keys, people, roles, teams, flag owners, webhooks, decision hooks, plugins or history. Whoever imports a new flag owns it.
+The export holds no keys, people, roles, teams, flag owners, webhooks, decision hooks, plugins or history. Whoever imports a new flag owns it. A template's owners are the one exception, kept as their kind and ID: a file whose templates name owners imports into a project that has them, or once they are taken out.
 
 ## What it needs
 
@@ -159,7 +168,8 @@ You need a key or sign-in that isn't limited to groups or to its own flags, with
 
 | Change | Needs |
 |---|---|
-| Define a field | The `admin` role |
+| Define a field, or mark one as making groups | The `admin` role |
+| Make or replace a flag template, or require one | `flag-templates.manage` |
 | Make or change a group, or set a device's field values | `groups.manage` |
 | Create a flag, from a template or not, or change its description or field values | `flags.create` |
 | Limits | `flags.limits` |
@@ -175,7 +185,7 @@ The built-in `operator` role has all but the first. The dry run needs the same a
 
 A change that could turn a flag on is put to the project's [decision hooks](decision-hooks.md), and one denial refuses the whole file. What a template turns on for a new flag is put to them too, with the template's name. The dry run doesn't ask them.
 
-Whether the project requires a template for every new flag is not in the file: a project's admins set it with `iof template require` and `iof template unrequire`.
+A file can require a template for every new flag and never stop requiring one: a project's admins do that with `iof template unrequire`.
 
 ## A large fleet
 
@@ -197,7 +207,7 @@ Don't split a group's `devices` list: each file replaces the whole list, so only
 `POST /v1/import` and `POST /v1/import/preview` take the file as the request body, and `GET /v1/export` answers with one. The dry run's `digest` names what it would change. Give it to the import, as `POST /v1/import?expected=<digest>`, to do exactly that: if the project or the file has changed so that the import would do something else, or the same change would now turn a flag on or off for other devices, it is refused with 409 and changes nothing. `POST /v1/import/preview/counts` takes the file too, and answers the counts as `flags`. With `?expected=<digest>` it is refused with 409 when the import would no longer do what the dry run showed. A refusal names the line as `line` beside `error`:
 
 ```json
-{"error": "line 24: no group is named \"olso\", in the project or in the file", "line": 24}
+{"error": "line 28: no group is named \"olso\", in the project or in the file", "line": 28}
 ```
 
 Over [MCP](mcp.md) the tools are `importProject`, `previewImport`, `countImport` and `exportProject`. An MCP client sends the file as an argument and not as the text you wrote, so a line in an answer is not a line of your file. Use `iof` for a file you want to correct.

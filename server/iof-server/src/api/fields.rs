@@ -266,6 +266,12 @@ pub(super) struct NewField {
     /// and is how a false one is held, so two definitions that mean the same are equal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) must_be_known: Option<bool>,
+    /// A device field the connector sets makes a group of each of its values (IOF-363).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) makes_groups: bool,
+    /// How many groups it may make, with `makes_groups`: `None` for no cap (IOF-365).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) max_groups: Option<i64>,
 }
 
 impl NewField {
@@ -288,6 +294,8 @@ impl NewField {
         } else if self.connector && self.must_be_known.is_none() {
             // Either answer is wrong for some fields, and one of them is unsafe.
             "a field the connector sets must say whether it must be known"
+        } else if let Err(refused) = GroupMark::asked(&self, self.makes_groups, self.max_groups) {
+            return Err(refused);
         } else {
             if !self.connector && self.must_be_known == Some(false) {
                 self.must_be_known = None;
@@ -302,7 +310,7 @@ impl NewField {
         self.must_be_known == Some(true)
     }
 
-    /// The definition read from the database's marks.
+    /// The definition read from the database's marks, with no group mark.
     pub(super) fn stored(
         on: Target,
         name: String,
@@ -318,7 +326,21 @@ impl NewField {
             reported,
             connector,
             must_be_known: (connector || must_be_known).then_some(must_be_known),
+            makes_groups: false,
+            max_groups: None,
         }
+    }
+
+    /// The definition with a group mark, or none when `makes_groups` is false.
+    pub(super) fn marked(mut self, makes_groups: bool, max_groups: Option<i64>) -> Self {
+        self.makes_groups = makes_groups;
+        self.max_groups = max_groups.filter(|_| makes_groups);
+        self
+    }
+
+    /// The definition without its group mark: the marks that never change.
+    pub(super) fn unmarked(&self) -> Self {
+        self.clone().marked(false, None)
     }
 
     /// Defines the field.
@@ -331,8 +353,9 @@ impl NewField {
         let on = self.on.as_str();
         sqlx::query(
             "INSERT INTO field_definitions \
-             (project, target, name, created_at, version, reported, connector, must_be_known) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+             (project, target, name, created_at, version, reported, connector, must_be_known, \
+              makes_groups, max_groups) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)",
         )
         .bind(project)
         .bind(on)
@@ -342,6 +365,8 @@ impl NewField {
         .bind(i64::from(self.reported))
         .bind(i64::from(self.connector))
         .bind(i64::from(self.must_be_known()))
+        .bind(i64::from(self.makes_groups))
+        .bind(self.max_groups)
         .execute(&mut **transaction)
         .await
         .map_err(|error| {
@@ -354,37 +379,16 @@ impl NewField {
     }
 }
 
-/// A field to define, as `POST /v1/fields` takes it: a definition, and whether it makes
-/// groups, which a file of a project's state leaves out.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct FieldBody {
-    on: Target,
-    name: String,
-    #[serde(default)]
-    version: bool,
-    #[serde(default)]
-    reported: bool,
-    #[serde(default)]
-    connector: bool,
-    #[serde(default)]
-    must_be_known: Option<bool>,
-    #[serde(default)]
-    makes_groups: bool,
-    #[serde(default)]
-    max_groups: Option<i64>,
-}
-
 /// Whether a device field makes a group of each of its values, and how many it may make
 /// (IOF-363, IOF-365).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct GroupMark {
+pub(super) struct GroupMark {
     /// `None` for no cap: IoF sets no default.
     max: Option<i64>,
 }
 
 impl GroupMark {
-    fn new(max: Option<i64>) -> Self {
+    pub(super) fn new(max: Option<i64>) -> Self {
         Self { max }
     }
 
@@ -393,7 +397,7 @@ impl GroupMark {
         field: &NewField,
         makes_groups: bool,
         max: Option<i64>,
-    ) -> Result<Option<Self>, Error> {
+    ) -> Result<Option<Self>, String> {
         let refused = if !makes_groups {
             if max.is_some() {
                 "max_groups is given only with makes_groups"
@@ -408,7 +412,7 @@ impl GroupMark {
         } else {
             return Ok(Some(Self::new(max)));
         };
-        Err(Error::BadRequest(refused.to_owned()))
+        Err(refused.to_owned())
     }
 
     /// The mark as the API shows it.
@@ -420,7 +424,7 @@ impl GroupMark {
     }
 
     /// Stores the mark of `name`, or takes it off with `None`.
-    async fn write(
+    pub(super) async fn write(
         mark: Option<Self>,
         transaction: &mut Transaction<'static, Any>,
         project: &str,
@@ -462,25 +466,15 @@ fn with_mark(mut shown: Value, mark: Option<GroupMark>) -> Value {
 async fn create_field(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
-    Body(body): Body<FieldBody>,
+    Body(body): Body<NewField>,
 ) -> Answer {
     defines(&caller)?;
-    let field = NewField {
-        on: body.on,
-        name: body.name,
-        version: body.version,
-        reported: body.reported,
-        connector: body.connector,
-        must_be_known: body.must_be_known,
-    };
-    let field = field.checked().map_err(Error::BadRequest)?;
-    let mark = GroupMark::asked(&field, body.makes_groups, body.max_groups)?;
+    let field = body.checked().map_err(Error::BadRequest)?;
     let mut transaction = api.begin().await?;
     field
         .write(&mut transaction, &caller.project, (api.clock)())
         .await?;
-    GroupMark::write(mark, &mut transaction, &caller.project, &field.name).await?;
-    let created = with_mark(json!(field), mark);
+    let created = json!(field);
     api.log(&mut transaction, &caller, "create_field", created.clone())
         .await?;
     transaction.commit().await?;
@@ -526,7 +520,8 @@ async fn set_makes_groups(
         connector,
         must_be_known,
     );
-    let mark = GroupMark::asked(&field, new.makes_groups, new.max_groups)?;
+    let mark =
+        GroupMark::asked(&field, new.makes_groups, new.max_groups).map_err(Error::BadRequest)?;
     GroupMark::write(mark, &mut transaction, &caller.project, &name).await?;
     let detail = with_mark(json!({"name": name, "makes_groups": false}), mark);
     api.log(&mut transaction, &caller, "set_field_groups", detail)

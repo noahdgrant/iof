@@ -8466,6 +8466,20 @@
               "$ref": "#/components/schemas/ImportGroup"
             }
           },
+          "templates": {
+            "type": "array",
+            "description": "Flag templates, each made or replaced whole. A flag in the file can start from one",
+            "items": {
+              "$ref": "#/components/schemas/NewFlagTemplate"
+            }
+          },
+          "templates_required": {
+            "type": "boolean",
+            "enum": [
+              true
+            ],
+            "description": "Every new flag must come from a flag template from now on, once the file's own flags are made. An import requires no less"
+          },
           "flags": {
             "type": "array",
             "items": {
@@ -8510,6 +8524,15 @@
           "must_be_known": {
             "type": "boolean",
             "description": "A device with no value for the device field is kept off what a group of it turns off for some"
+          },
+          "makes_groups": {
+            "type": "boolean",
+            "description": "The device field, which the connector sets, makes a group of each of its values. An import takes no mark off"
+          },
+          "max_groups": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "With makes_groups, how many groups it may make. Left out for no limit"
           }
         },
         "additionalProperties": false
@@ -8551,6 +8574,11 @@
           "any": {
             "type": "boolean",
             "description": "A device in the group meets one of the conditions, not all of them"
+          },
+          "made_by": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The device field that made the group of one of its values. A new group is named field=value and matches that value. A group that exists keeps whoever made it"
           }
         },
         "additionalProperties": false
@@ -8679,9 +8707,12 @@
           "action": {
             "enum": [
               "create_field",
+              "set_field_groups",
               "create_group",
               "set_group_match",
               "set_group_devices",
+              "create_flag_template",
+              "set_flag_template",
               "create_flag",
               "set_description",
               "set_flag_fields",
@@ -8690,6 +8721,7 @@
               "freeze_flag",
               "disable_flag",
               "set_state",
+              "set_flag_template_requirement",
               "set_device_fields"
             ]
           },
@@ -8827,6 +8859,26 @@
                 "type": "object"
               }
             ]
+          },
+          "makes_groups": {
+            "type": "boolean"
+          },
+          "max_groups": {
+            "type": "integer"
+          },
+          "made_by": {
+            "type": "string",
+            "description": "The field that made a new group"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/FlagTemplateSettings"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "Of set_flag_template_requirement: true"
           }
         }
       },
@@ -8865,6 +8917,7 @@
             "required": [
               "fields",
               "groups",
+              "templates",
               "flags",
               "devices"
             ],
@@ -8873,6 +8926,9 @@
                 "$ref": "#/components/schemas/ImportCounts"
               },
               "groups": {
+                "$ref": "#/components/schemas/ImportCounts"
+              },
+              "templates": {
                 "$ref": "#/components/schemas/ImportCounts"
               },
               "flags": {

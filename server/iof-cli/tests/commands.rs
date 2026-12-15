@@ -1120,7 +1120,8 @@ fn import_makes_the_file_s_changes_and_its_dry_run_only_prints_them() {
 fn a_dry_run_prints_the_changes_before_the_counts_and_without_them() {
     let nothing = json!({"created": 0, "changed": 0, "unchanged": 0});
     let preview = json!({
-        "summary": {"fields": nothing, "groups": nothing, "flags": nothing, "devices": nothing},
+        "summary": {"fields": nothing, "groups": nothing, "templates": nothing, "flags": nothing,
+                    "devices": nothing},
         "changes": [{"line": 2, "action": "disable_flag", "flag": "dark-mode"}],
         "warnings": [], "digest": "d1",
     });
