@@ -110,3 +110,12 @@ export function sorted(ids: string[], members: string[]): { fresh: string[]; mem
   const held = new Set(members);
   return { fresh: ids.filter((id) => !held.has(id)), members: ids.filter((id) => held.has(id)) };
 }
+
+/** The IDs a search finds, as the server finds them: it lowers only the letters A to Z, so
+ * "Äpfel-1" is not found by "ä". */
+export function matching(ids: string[], q: string | undefined): string[] {
+  if (q === undefined) return ids;
+  const lower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
+  const wanted = lower(q);
+  return ids.filter((id) => lower(id).includes(wanted));
+}

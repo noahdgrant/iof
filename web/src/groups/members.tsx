@@ -17,6 +17,7 @@ import { count } from "../lib/count.ts";
 import { one, PAGE_SIZE, text, type ListSearch } from "../lib/search.ts";
 import type { Group } from "./conditions.ts";
 import { RemoveDevices } from "./dialogs.tsx";
+import { matching } from "./ids.ts";
 
 type Member = components["schemas"]["GroupMember"];
 
@@ -129,10 +130,9 @@ export function GroupMembers(props: { group: Group; removable: boolean; project:
   const pickedOnPage = onPage.filter((id) => picked.includes(id));
   // Every device of the list as searched, which the group's own IDs hold: the server matches
   // ASCII letters in either case.
-  const q = search.q?.toLowerCase();
-  const matching = q === undefined ? group.devices : group.devices.filter((id) => id.toLowerCase().includes(q));
+  const found = matching(group.devices, search.q);
   const pageChosen = onPage.length > 0 && pickedOnPage.length === onPage.length;
-  const more = pageChosen && matching.some((id) => !picked.includes(id));
+  const more = pageChosen && found.some((id) => !picked.includes(id));
   const choose = (ids: string[], on: boolean) => setChosen(on ? [...new Set([...picked, ...ids])] : picked.filter((id) => !ids.includes(id)));
 
   const pick = column.display({
@@ -158,7 +158,7 @@ export function GroupMembers(props: { group: Group; removable: boolean; project:
             <span role="status" className="text-xs text-ink-muted">
               {count(picked.length)} chosen
             </span>
-            {more && <Button onClick={() => choose(matching, true)}>Choose all {count(matching.length)} devices</Button>}
+            {more && <Button onClick={() => choose(found, true)}>Choose all {count(found.length)} devices</Button>}
             <Button onClick={() => setChosen([])}>Clear</Button>
             <ChangeButton offer="Remove the chosen devices" variant="warning" onClick={() => setRemoving(true)}>
               Remove

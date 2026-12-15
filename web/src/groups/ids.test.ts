@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { headingIn, idsOf, sheetOf, sorted } from "./ids.ts";
+import { headingIn, idsOf, matching, sheetOf, sorted } from "./ids.ts";
 
 it("reads a text file one ID a line, each once", () => {
   const sheet = sheetOf("ids.txt", "text/plain", "﻿sensor-1\r\n  sensor-2 \n\nsensor-1\n");
@@ -61,4 +61,12 @@ it("refuses an ID with a control character, and warns of one with a space, which
 
 it("says which IDs are new and which the group has", () => {
   expect(sorted(["a", "b", "c"], ["b", "z"])).toEqual({ fresh: ["a", "c"], members: ["b"] });
+});
+
+it("finds IDs as the server does, lowering only A to Z", () => {
+  const ids = ["Sensor-1", "Äpfel-1", "äpfel-2", "pump"];
+  expect(matching(ids, undefined)).toEqual(ids);
+  expect(matching(ids, "SENSOR")).toEqual(["Sensor-1"]);
+  expect(matching(ids, "ä")).toEqual(["äpfel-2"]);
+  expect(matching(ids, "Ä")).toEqual(["Äpfel-1"]);
 });

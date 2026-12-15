@@ -6021,11 +6021,18 @@ async fn a_caller_limited_to_groups_is_paged_over_only_what_it_reaches() {
     assert_eq!(second.get("next_cursor"), None);
     let refused = get("/v1/devices?health=refused", StatusCode::OK).await;
     assert_eq!(refused["devices"], json!([]));
-    let other = get("/v1/devices?group=beta", StatusCode::FORBIDDEN).await;
-    assert_eq!(
-        other["error"],
-        "this needs the group \"beta\", and the key \"lab admin\" is limited to \"lab\""
-    );
+    for path in [
+        "/v1/devices?group=beta",
+        "/v1/flags?group=beta",
+        "/v1/groups/beta/devices",
+    ] {
+        let other = get(path, StatusCode::FORBIDDEN).await;
+        assert_eq!(
+            other["error"],
+            "this needs the group \"beta\", and the key \"lab admin\" is limited to \"lab\"",
+            "{path}"
+        );
+    }
     let groups = get("/v1/groups?limit=5", StatusCode::OK).await;
     assert_eq!(column(&groups, "groups", "name"), [&json!("lab")]);
     assert_eq!(groups["total"], 1);
