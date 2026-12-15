@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`server/iof-server`](../server/iof-server) |
-| Related | [Percentage rollout design](percentage.md), [projects design](projects.md), [protocol design](protocol.md), [agent design](agent.md), [research](../research/2026-11-18-iot-feature-flags.md), [roles design](roles.md), [web UI design](ui.md), [webhooks design](webhooks.md), [decision hooks design](decision-hooks.md), [MCP server design](mcp.md), [custom fields design](fields.md), [import design](import.md), [plugins design](plugins.md) |
+| Related | [Percentage rollout design](percentage.md), [projects design](projects.md), [protocol design](protocol.md), [agent design](agent.md), [research](../research/2026-11-18-iot-feature-flags.md), [roles design](roles.md), [web UI design](ui.md), [webhooks design](webhooks.md), [decision hooks design](decision-hooks.md), [MCP server design](mcp.md), [custom fields design](fields.md), [import design](import.md), [plugins design](plugins.md), [templates design](templates.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08 and 2026-12-09.
 
@@ -44,6 +44,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 - IOF-227 to IOF-229: an MCP server, as the [MCP server design](mcp.md) has it.
 - IOF-225, IOF-226, IOF-237, IOF-238, IOF-240: custom fields, as the [custom fields design](fields.md) has them.
 - IOF-275 to IOF-278: import and export, as the [import design](import.md) has them.
+- IOF-353 to IOF-359: flag templates, as the [templates design](templates.md) has them.
 
 ### Non-goals
 
@@ -141,7 +142,8 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 
 | Route | Does | Requirement |
 |---|---|---|
-| `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create a flag, or [delete one made by mistake](lifecycle.md#deleting-for-mistakes-only). A name the project uses or has kept taken is refused | IOF-1, IOF-94, IOF-188 |
+| `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create a flag, or [delete one made by mistake](lifecycle.md#deleting-for-mistakes-only). A name the project uses or has kept taken is refused. With `template`, the flag starts with what a [flag template](templates.md) gives | IOF-1, IOF-94, IOF-188, IOF-354 |
+| `GET`, `POST /v1/flag-templates`, `GET`, `PUT`, `DELETE /v1/flag-templates/{name}` | List, make, read, replace and delete [flag templates](templates.md) | IOF-353 |
 | `PUT /v1/flags/{name}/state` | Close a flag as kept or dropped, or reopen it ([lifecycle design](lifecycle.md)) | IOF-264, IOF-266 |
 | `GET /v1/flags/{name}` | One flag, as `GET /v1/flags` has it, with how many devices a percentage takes in and, for a caller with `devices.read`, how many devices each group with a setting of it holds (`group_sizes`), counted without reading their IDs | IOF-319 |
 | `GET /v1/flags/{name}/status` | Count the flag's [state across its devices](#a-flags-state-across-devices) | IOF-319 |
@@ -271,7 +273,8 @@ SQLite tables, created by forward-only migrations:
 
 | Table | Holds |
 |---|---|
-| `flags`, `flag_limits` | Names, descriptions, version and hardware limits |
+| `flags`, `flag_limits` | Names, descriptions, the template each flag came from, version and hardware limits |
+| `flag_templates` | [Flag templates](templates.md) |
 | `settings` | Flag, scope (all, group, device), scope ID, value |
 | `disabled_flags` | Disabled flags, who and when |
 | `frozen_flags`, `frozen_devices`, `loose_freezes`, `loose_devices` | [Frozen flags](freezing.md), who and when, the devices each is kept on, the freezes whose devices are being written or cleared, and the devices whose firmware changed meanwhile |

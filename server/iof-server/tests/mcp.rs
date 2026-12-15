@@ -784,6 +784,24 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         json!({"name": "q", "action": "change", "body": {"flag": "g2"}}),
     )
     .await;
+    let template = json!({"name": "radio", "description": "A radio change"});
+    run("createFlagTemplate", json!({"body": template})).await;
+    run("listFlagTemplates", json!({})).await;
+    run(
+        "setFlagTemplate",
+        json!({"name": "radio", "body": {"description": "Changed"}}),
+    )
+    .await;
+    assert_eq!(
+        run("showFlagTemplate", json!({"name": "radio"})).await["description"],
+        "Changed"
+    );
+    let flag = json!({"name": "new-radio", "template": "radio"});
+    assert_eq!(
+        run("createFlag", json!({"body": flag})).await["template"],
+        "radio"
+    );
+    run("deleteFlagTemplate", json!({"name": "radio"})).await;
     run("createProject", json!({"body": {"name": "sensor"}})).await;
     run("listProjects", json!({})).await;
     run("changeLog", json!({})).await;

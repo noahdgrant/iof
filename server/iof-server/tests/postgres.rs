@@ -1279,6 +1279,8 @@ INSERT INTO teams (id, name, created_at, project) VALUES (8, 'gone', 1, 'lab');
 DELETE FROM teams WHERE id = 8;
 INSERT INTO team_members VALUES (4, 'key', 5, 1, 0);
 INSERT INTO flag_owners VALUES ('f', 'team', 4, 'lab');
+UPDATE flags SET template = 'radio';
+INSERT INTO flag_templates VALUES ('lab', 'radio', '{"description":"d"}', 1);
 INSERT INTO webhooks (id, project, url, events, secret, created_at)
     VALUES (1, 'lab', 'https://e.example', '["flag.disabled"]', zeroblob(32), 1);
 INSERT INTO webhook_deliveries (id, webhook, event_id, type, body, created_at, next_attempt_at)

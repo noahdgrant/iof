@@ -618,6 +618,26 @@ pub enum FirmwareLimit {
     },
 }
 
+/// What a new flag starts with, as a flag template is given. Every part is optional.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct TemplateParts {
+    pub description: String,
+    pub limits: Limits,
+    /// Owners beside whoever creates the flag.
+    pub owners: Vec<Party>,
+    pub fields: Fields,
+    pub settings: TemplateSettings,
+}
+
+/// The settings a flag template gives: for all devices and for groups, never for one
+/// device.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct TemplateSettings {
+    pub all_devices: Option<Setting>,
+    /// By group name.
+    pub groups: BTreeMap<String, Setting>,
+}
+
 // The answers. Each is the route's JSON answer, as the server's OpenAPI document describes
 // it. A value the API takes from a fixed list is a string, so a server that adds a value
 // does not break a client built before it.
@@ -695,6 +715,9 @@ pub struct FlagDetail {
     /// The flag's custom field values.
     #[serde(default, skip_serializing_if = "Fields::is_empty")]
     pub fields: Fields,
+    /// The flag template the flag was made from, which may have changed or gone since.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template: Option<String>,
 }
 
 /// How many devices a flag is on for, and how many report it in each state, counted over
@@ -756,7 +779,7 @@ pub struct RevertsOf {
 /// An owner of a flag.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Owner {
-    /// `key`, `person` or `team`.
+    /// `key`, `person`, `team` or `plugin`.
     pub kind: String,
     pub id: i64,
     pub name: String,
@@ -824,6 +847,34 @@ pub struct Disabled {
 pub struct Frozen {
     pub by: String,
     pub at: i64,
+}
+
+/// Every flag template, ordered by name.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Templates {
+    pub templates: Vec<FlagTemplate>,
+}
+
+/// What a new flag of the project can start from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlagTemplate {
+    pub name: String,
+    /// Unix milliseconds.
+    pub created_at: i64,
+    pub description: String,
+    pub limits: ListedLimits,
+    pub owners: Vec<Owner>,
+    pub fields: Fields,
+    pub settings: ListedTemplateSettings,
+}
+
+/// A flag template's settings, each `on`, `off` or a percentage.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ListedTemplateSettings {
+    #[serde(deserialize_with = "stated")]
+    pub all_devices: Option<String>,
+    /// By group name, for the groups the caller reaches.
+    pub groups: BTreeMap<String, String>,
 }
 
 /// A flag's limits, as the server lists them. Each firmware limit is `{"exact": version}`
@@ -1638,6 +1689,62 @@ impl Client {
     pub async fn create_flag(&self, name: &str, description: &str) -> Result<Flag, Error> {
         let body = json!({"name": name, "description": description});
         self.answer(Method::POST, &["flags"], Some(body)).await
+    }
+
+    /// Creates a flag from the flag template `template`, which gives it everything from the
+    /// start, and answers the flag as [`Client::flag`] has it. `description` takes the
+    /// place of the template's.
+    pub async fn create_flag_from(
+        &self,
+        name: &str,
+        template: &str,
+        description: Option<&str>,
+    ) -> Result<FlagDetail, Error> {
+        let mut body = json!({"name": name, "template": template});
+        if let Some(description) = description {
+            body["description"] = json!(description);
+        }
+        self.answer(Method::POST, &["flags"], Some(body)).await
+    }
+
+    /// Every flag template of the project, ordered by name.
+    pub async fn templates(&self) -> Result<Templates, Error> {
+        self.answer(Method::GET, &["flag-templates"], None).await
+    }
+
+    /// One flag template.
+    pub async fn template(&self, name: &str) -> Result<FlagTemplate, Error> {
+        self.answer(Method::GET, &["flag-templates", name], None)
+            .await
+    }
+
+    /// Makes a flag template. A name already used is refused with [`Error::Conflict`].
+    pub async fn create_template(
+        &self,
+        name: &str,
+        parts: &TemplateParts,
+    ) -> Result<FlagTemplate, Error> {
+        let mut body = json!(parts);
+        body["name"] = json!(name);
+        self.answer(Method::POST, &["flag-templates"], Some(body))
+            .await
+    }
+
+    /// Replaces the whole template. No flag made from it changes.
+    pub async fn set_template(
+        &self,
+        name: &str,
+        parts: &TemplateParts,
+    ) -> Result<FlagTemplate, Error> {
+        let body = json!(parts);
+        self.answer(Method::PUT, &["flag-templates", name], Some(body))
+            .await
+    }
+
+    /// Deletes a flag template. The flags made from it keep what they were given.
+    pub async fn remove_template(&self, name: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["flag-templates", name], None)
+            .await
     }
 
     /// One flag with its limits, settings and whether it is disabled or frozen, as [`Client::flags`]

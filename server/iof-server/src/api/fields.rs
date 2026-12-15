@@ -354,7 +354,7 @@ async fn delete_field(
 
 /// Refuses a value that is empty or holds a control character, and a name with no
 /// definition for `target`.
-async fn fitting(
+pub(super) async fn fitting(
     transaction: &mut Transaction<'static, Any>,
     project: &str,
     target: Target,

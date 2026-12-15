@@ -5,6 +5,7 @@
 //! server's OpenAPI document (`iof api show`). `iof mcp` is the exception: it serves those
 //! routes to an AI agent as MCP tools (`design/mcp.md`).
 
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -12,8 +13,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
     FlagChange, FlagQuery, FlagState, Health, KeyQuery, Limits, OnNoAnswer, Page, Party,
-    PluginGrant, PluginHook, Reported, Scope, Setting, StaleCriteria, TeamLink,
-    publisher_fingerprint,
+    PluginGrant, PluginHook, Reported, Scope, Setting, StaleCriteria, TeamLink, TemplateParts,
+    TemplateSettings, publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -68,6 +69,9 @@ pub enum Noun {
     /// Create, set, freeze, disable and remove flags, and set their owners
     #[command(subcommand)]
     Flag(FlagVerb),
+    /// List, make, change and remove flag templates, which new flags start from
+    #[command(subcommand)]
+    Template(TemplateVerb),
     /// Create groups and set their devices
     #[command(subcommand)]
     Group(GroupVerb),
@@ -172,12 +176,20 @@ pub enum FlagVerb {
     #[command(after_help = "Example:\n  iof flag reverts dark-mode")]
     Reverts { name: String },
     /// Create a flag. A name already used is refused
-    #[command(after_help = "Example:\n  iof flag new dark-mode --description \"A darker screen\"")]
+    #[command(
+        visible_alias = "create",
+        after_help = "Example:\n  iof flag new dark-mode --description \"A darker screen\"\n  \
+                      iof flag create dark-mode --template radio"
+    )]
     New {
         name: String,
-        /// What the flag turns on
-        #[arg(long, default_value = "")]
-        description: String,
+        /// What the flag turns on. With --template, it takes the place of the template's
+        #[arg(long)]
+        description: Option<String>,
+        /// Start the flag from this flag template, which gives it its limits, owners, field
+        /// values and first settings
+        #[arg(long)]
+        template: Option<String>,
     },
     /// Delete a flag made by mistake, with its settings, limits and retries. To finish with
     /// a flag, close it: that keeps its record
@@ -468,6 +480,115 @@ fn setting(text: &str) -> Result<Setting, String> {
         _ => percentage()
             .ok_or_else(|| "give on, off, unset or a percentage from 0% to 100%".to_owned()),
     }
+}
+
+#[derive(Subcommand)]
+pub enum TemplateVerb {
+    /// List every flag template
+    #[command(after_help = "Example:\n  iof template list")]
+    List,
+    /// Show one flag template
+    #[command(after_help = "Example:\n  iof template show radio")]
+    Show { name: String },
+    /// Make a flag template. Every part is optional
+    #[command(
+        after_help = "Example:\n  iof template new radio --hardware B --owner team:2 \
+                      --all-devices off --group beta=on"
+    )]
+    New {
+        name: String,
+        #[command(flatten)]
+        parts: TemplateArgs,
+    },
+    /// Replace the whole flag template: a part left out is gone. No flag made from it
+    /// changes. With no part and --yes, it gives a new flag nothing
+    #[command(after_help = "Example:\n  iof template set radio --group beta=10%")]
+    Set {
+        name: String,
+        #[command(flatten)]
+        parts: TemplateArgs,
+        /// Confirm removing every part
+        #[arg(long)]
+        yes: bool,
+    },
+    /// Remove a flag template. The flags made from it keep what they were given
+    #[command(after_help = "Example:\n  iof template remove radio --yes")]
+    Remove {
+        name: String,
+        /// Confirm the removal
+        #[arg(long)]
+        yes: bool,
+    },
+}
+
+/// The parts of a flag template.
+#[derive(Args)]
+pub struct TemplateArgs {
+    /// What a new flag turns on
+    #[arg(long)]
+    description: Option<String>,
+    /// A firmware version a new flag may run on, exactly
+    #[arg(long = "firmware", value_name = "VERSION")]
+    firmware: Vec<String>,
+    /// A range of major.minor.patch versions a new flag may run on: MIN..MAX, MIN.. or ..MAX
+    #[arg(long = "firmware-range", value_name = "RANGE")]
+    firmware_range: Vec<String>,
+    /// A hardware revision a new flag may run on
+    #[arg(long = "hardware", value_name = "REVISION")]
+    hardware: Vec<String>,
+    /// An owner beside whoever creates the flag, as KIND:ID, such as team:2
+    #[arg(long = "owner", value_name = "KIND:ID", value_parser = owner)]
+    owners: Vec<Party>,
+    /// A value of a flag field
+    #[arg(long = "field", value_name = "NAME=VALUE", value_parser = pair)]
+    fields: Vec<(String, String)>,
+    /// A new flag's setting for all devices: on, off or a percentage such as 25%
+    #[arg(long = "all-devices", value_name = "VALUE", value_parser = setting)]
+    all_devices: Option<Setting>,
+    /// A new flag's setting for a group, such as beta=on
+    #[arg(long = "group", value_name = "GROUP=VALUE", value_parser = group_setting)]
+    groups: Vec<(String, Setting)>,
+}
+
+impl TemplateArgs {
+    fn parts(&self) -> Result<TemplateParts, Error> {
+        let mut groups = BTreeMap::new();
+        for (group, value) in &self.groups {
+            if groups.insert(group.clone(), *value).is_some() {
+                return Err(Error::CannotRun(format!("give the group \"{group}\" once")));
+            }
+        }
+        Ok(TemplateParts {
+            description: self.description.clone().unwrap_or_default(),
+            limits: limits(&self.firmware, &self.firmware_range, &self.hardware)?,
+            owners: self.owners.clone(),
+            fields: values(&self.fields)?,
+            settings: TemplateSettings {
+                all_devices: self.all_devices,
+                groups,
+            },
+        })
+    }
+}
+
+/// `GROUP=VALUE`, split at the last `=`, which no value holds.
+fn group_setting(text: &str) -> Result<(String, Setting), String> {
+    let (group, value) = text
+        .rsplit_once('=')
+        .ok_or_else(|| format!("\"{text}\" is not GROUP=VALUE"))?;
+    Ok((group.to_owned(), setting(value)?))
+}
+
+/// The firmware and hardware limits as given.
+fn limits(firmware: &[String], ranges: &[String], hardware: &[String]) -> Result<Limits, Error> {
+    let mut limits = Limits {
+        firmware: firmware.iter().cloned().map(FirmwareLimit::Exact).collect(),
+        hardware: hardware.to_vec(),
+    };
+    for text in ranges {
+        limits.firmware.push(range(text)?);
+    }
+    Ok(limits)
 }
 
 #[derive(Subcommand)]
@@ -1547,9 +1668,24 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             FlagVerb::Show { name } => printed(client.flag(name).await?),
             FlagVerb::Status { name } => printed(client.flag_status(name).await?),
             FlagVerb::Reverts { name } => printed(client.flag_reverts(name).await?),
-            FlagVerb::New { name, description } => {
-                printed(client.create_flag(name, description).await?)
-            }
+            FlagVerb::New {
+                name,
+                description,
+                template: None,
+            } => printed(
+                client
+                    .create_flag(name, description.as_deref().unwrap_or_default())
+                    .await?,
+            ),
+            FlagVerb::New {
+                name,
+                description,
+                template: Some(template),
+            } => printed(
+                client
+                    .create_flag_from(name, template, description.as_deref())
+                    .await?,
+            ),
             FlagVerb::Delete {
                 name,
                 force,
@@ -1571,13 +1707,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 hardware,
                 dry_run,
             } => {
-                let mut limits = Limits {
-                    firmware: firmware.iter().cloned().map(FirmwareLimit::Exact).collect(),
-                    hardware: hardware.clone(),
-                };
-                for text in firmware_range {
-                    limits.firmware.push(range(text)?);
-                }
+                let limits = limits(firmware, firmware_range, hardware)?;
                 if *dry_run {
                     return preview(client, name, FlagChange::Limits(&limits)).await;
                 }
@@ -1703,6 +1833,26 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     format!("removes every field value of flag \"{name}\""),
                 )?;
                 client.set_flag_fields(name, &values(fields)?).await?;
+                Ok(None)
+            }
+        },
+        Noun::Template(verb) => match verb {
+            TemplateVerb::List => printed(client.templates().await?),
+            TemplateVerb::Show { name } => printed(client.template(name).await?),
+            TemplateVerb::New { name, parts } => {
+                printed(client.create_template(name, &parts.parts()?).await?)
+            }
+            TemplateVerb::Set { name, parts, yes } => {
+                let parts = parts.parts()?;
+                confirmed(
+                    *yes || parts != TemplateParts::default(),
+                    format!("removes every part of the flag template \"{name}\""),
+                )?;
+                printed(client.set_template(name, &parts).await?)
+            }
+            TemplateVerb::Remove { name, yes } => {
+                confirmed(*yes, format!("removes the flag template \"{name}\""))?;
+                client.remove_template(name).await?;
                 Ok(None)
             }
         },

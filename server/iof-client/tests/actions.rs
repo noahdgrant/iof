@@ -14,13 +14,14 @@ use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
-    FlagQuery, FlagReverts, FlagState, FlagStatus, Flags, Group, GroupDetail, GroupDevices,
-    GroupMember, Groups, Health, ImportChange, ImportCounts, ImportReach, ImportSummary, Imported,
-    Kept, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits, Member, MemberChanges, OnNoAnswer,
-    Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook, Preview, Project,
-    Refusal, Reported, Retried, RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles,
-    Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
-    Webhook,
+    FlagQuery, FlagReverts, FlagState, FlagStatus, FlagTemplate, Flags, Group, GroupDetail,
+    GroupDevices, GroupMember, Groups, Health, ImportChange, ImportCounts, ImportReach,
+    ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits,
+    ListedTemplateSettings, Member, MemberChanges, OnNoAnswer, Owner, Page, Party, PartyKind,
+    People, Person, PluginGrant, PluginHook, Preview, Project, Refusal, Reported, Retried,
+    RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout, Rollouts, Scope,
+    Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, TemplateParts,
+    TemplateSettings, Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -188,6 +189,87 @@ async fn create_flag_answers_the_flag() {
             description: "A darker screen".to_owned(),
             created_at: NOW,
         })
+    );
+}
+
+#[tokio::test]
+async fn templates_are_made_read_changed_used_and_removed() {
+    let server = Server::start().await;
+    server.client.create_group("pumps").await.unwrap();
+    let parts = TemplateParts {
+        description: "Behind a ticket".to_owned(),
+        limits: Limits {
+            firmware: vec![],
+            hardware: vec!["B".to_owned()],
+        },
+        owners: vec![Party {
+            kind: PartyKind::Key,
+            id: 1,
+        }],
+        fields: BTreeMap::new(),
+        settings: TemplateSettings {
+            all_devices: Some(Setting::Percentage(25)),
+            groups: BTreeMap::from([("pumps".to_owned(), Setting::On)]),
+        },
+    };
+    let made = server
+        .client
+        .create_template("radio", &parts)
+        .await
+        .unwrap();
+    let expected = FlagTemplate {
+        name: "radio".to_owned(),
+        created_at: NOW,
+        description: "Behind a ticket".to_owned(),
+        limits: ListedLimits {
+            firmware: vec![],
+            hardware: vec!["B".to_owned()],
+        },
+        owners: vec![Owner {
+            kind: "key".to_owned(),
+            id: 1,
+            name: "alice".to_owned(),
+        }],
+        fields: BTreeMap::new(),
+        settings: ListedTemplateSettings {
+            all_devices: Some("25%".to_owned()),
+            groups: BTreeMap::from([("pumps".to_owned(), "on".to_owned())]),
+        },
+    };
+    assert_eq!(made, expected);
+    assert_eq!(server.client.template("radio").await, Ok(expected.clone()));
+    assert_eq!(
+        server.client.templates().await,
+        Ok(Templates {
+            templates: vec![expected]
+        })
+    );
+
+    let flag = server
+        .client
+        .create_flag_from("new-radio", "radio", None)
+        .await
+        .unwrap();
+    assert_eq!(flag.template.as_deref(), Some("radio"));
+    assert_eq!(flag.description, "Behind a ticket");
+    assert_eq!(flag.settings.all_devices.as_deref(), Some("25%"));
+    let other = server
+        .client
+        .create_flag_from("other", "radio", Some("Mine"))
+        .await
+        .unwrap();
+    assert_eq!(other.description, "Mine");
+
+    let changed = server
+        .client
+        .set_template("radio", &TemplateParts::default())
+        .await
+        .unwrap();
+    assert_eq!(changed.settings.all_devices, None);
+    assert_eq!(server.client.remove_template("radio").await, Ok(()));
+    assert_eq!(
+        server.client.templates().await,
+        Ok(Templates { templates: vec![] })
     );
 }
 
@@ -1053,6 +1135,17 @@ async fn every_answer_round_trips_the_servers_json() {
     // A write answers once, so its answer is decoded from the raw call itself.
     let flag = json!({"name": "night-mode", "description": "Dimmer at night"});
     round_trips::<Flag>(&server.raw(Method::POST, "/v1/flags", Some(flag)).await);
+    let template = json!({"name": "radio", "settings": {"all_devices": "on"},
+        "limits": {"hardware": ["C"]}, "owners": [{"kind": "key", "id": 1}]});
+    round_trips::<FlagTemplate>(
+        &server
+            .raw(Method::POST, "/v1/flag-templates", Some(template))
+            .await,
+    );
+    let from = json!({"name": "from-radio", "template": "radio"});
+    round_trips::<FlagDetail>(&server.raw(Method::POST, "/v1/flags", Some(from)).await);
+    let templates = server.raw(Method::GET, "/v1/flag-templates", None).await;
+    round_trips::<Templates>(&templates);
     let retry = json!({"device": "pump-3"});
     round_trips::<Retried>(
         &server
@@ -1299,6 +1392,7 @@ async fn flags_and_groups_list_what_the_server_holds() {
         Ok(Flags {
             flags: vec![FlagDetail {
                 fields: BTreeMap::new(),
+                template: None,
                 name: "dark-mode".to_owned(),
                 description: "Darker".to_owned(),
                 created_at: NOW,

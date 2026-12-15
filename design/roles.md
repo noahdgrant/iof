@@ -57,7 +57,7 @@ Three fixed roles can't express "this developer rolls out their own flags and no
 |---|---|
 | `devices.read` | list and show devices, list groups, and see devices' own settings of a flag |
 | `change-log.read` | read the change log |
-| `flags.create` | create a flag, and set the [custom field](fields.md) values of any flag it may change |
+| `flags.create` | create a flag, also from a [flag template](templates.md), and set the [custom field](fields.md) values of any flag it may change |
 | `flags.close` | close and reopen a flag ([lifecycle](lifecycle.md)); closing as kept and reopening also need `flags.set-all` |
 | `flags.delete` | [delete a flag made by mistake](lifecycle.md#deleting-for-mistakes-only) |
 | `flags.limits` | set a flag's firmware-version and hardware-revision limits |
@@ -73,6 +73,7 @@ Three fixed roles can't express "this developer rolls out their own flags and no
 | `people.manage` | list people and set their access |
 | `roles.manage` | make, edit and delete custom roles |
 | `teams.manage` | make, rename and delete teams and set their members |
+| `flag-templates.manage` | make, change and delete [flag templates](templates.md), which set what a new flag starts with whatever the permissions of whoever creates it |
 
 No permission manages the install: projects, install admins and the install's change log are for install admins alone (IOF-171, IOF-239). A stored role that holds a permission an earlier version had grants nothing by it.
 
@@ -159,7 +160,9 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `GET /v1/fields` | any role | Refused (IOF-240) | — |
 | `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}` | the `admin` role | Refused (IOF-240) | Refused: removing a definition reaches every flag or group |
 | `GET /v1/change-log` | `change-log.read` | Refused: entries name devices and groups it can't see | — |
-| `POST /v1/flags` | `flags.create` | Allowed: a new flag is off everywhere | Allowed |
+| `POST /v1/flags` | `flags.create` | Allowed: a new flag is off everywhere. Refused a [template](templates.md) with an all-devices setting or a group outside its groups (IOF-358) | Allowed |
+| `GET /v1/flag-templates`, `/v1/flag-templates/{name}` | any role | Sees only its groups' settings | — |
+| `POST /v1/flag-templates`, `PUT`, `DELETE /v1/flag-templates/{name}` | `flag-templates.manage` | Refused (IOF-359) | Refused: a template reaches every flag made from it |
 | `DELETE /v1/flags/{name}` | `flags.delete` | Refused (IOF-94) | Owned flags |
 | `PUT /v1/flags/{name}/state` | `flags.close`; also `flags.set-all` to close as kept or reopen | Refused (IOF-264) | Owned flags |
 | `GET /v1/stale-flags` | `devices.read` | Counts only the devices it reaches | — |
@@ -191,7 +194,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 
 A connector key is refused on every route here (IOF-120), and an operator key on the check-in call.
 
-Request and answer bodies are in the OpenAPI document, `server/iof-server/openapi.json`. `own_flags` sits next to `role` and `groups` wherever a key's or person's access is written or read, and `GET /v1/flags` gives each flag its `owners` and whether the caller `owned` it. The change log gains `create_role`, `set_role`, `delete_role`, `add_owner`, `remove_owner`, `create_team`, `update_team`, `delete_team` and `set_team_members`, and the [webhooks design's](webhooks.md) `create_webhook`, `set_webhook` and `delete_webhook`, and the [decision hooks design's](decision-hooks.md) `create_decision_hook`, `set_decision_hook`, `delete_decision_hook`, `deny_change` and `hook_unanswered`. The [custom fields design](fields.md) and the [import design](import.md) name their own. An entry that gives a key, person, team or owner by its ID also gives its `name` at the time ([decision](ui/decisions/2026-12-13-change-log-names.md)).
+Request and answer bodies are in the OpenAPI document, `server/iof-server/openapi.json`. `own_flags` sits next to `role` and `groups` wherever a key's or person's access is written or read, and `GET /v1/flags` gives each flag its `owners` and whether the caller `owned` it. The change log gains `create_role`, `set_role`, `delete_role`, `add_owner`, `remove_owner`, `create_team`, `update_team`, `delete_team` and `set_team_members`, and the [webhooks design's](webhooks.md) `create_webhook`, `set_webhook` and `delete_webhook`, and the [decision hooks design's](decision-hooks.md) `create_decision_hook`, `set_decision_hook`, `delete_decision_hook`, `deny_change` and `hook_unanswered`. The [custom fields design](fields.md), the [import design](import.md) and the [templates design](templates.md) name their own. An entry that gives a key, person, team or owner by its ID also gives its `name` at the time ([decision](ui/decisions/2026-12-13-change-log-names.md)).
 
 A plugin calls these routes in the server's process with the role, groups and `own_flags` of its grant, in each project the grant names. It is never an install admin and never holds a key. A role a plugin is granted is in use, and can't be deleted. See the [plugins design](plugins.md).
 
@@ -260,7 +263,7 @@ The Roles, Teams and Access pages list and change custom roles, teams and the ac
 
 ## Security
 
-A limited caller can't reach a device outside its groups, change a flag it does not own, or make or change a key that reaches further than it does. Nobody gives out a permission they lack. `roles.manage` and `teams.manage` need both limits off, since each can widen what a caller may do. A team's link trusts the identity provider's groups claim, as role mapping already does. A stolen admin key controls everything; a stolen key limited to its own flags changes only those.
+A limited caller can't reach a device outside its groups, change a flag it does not own, or make or change a key that reaches further than it does. Nobody gives out a permission they lack. `roles.manage` and `teams.manage` need both limits off, since each can widen what a caller may do. A team's link trusts the identity provider's groups claim, as role mapping already does. A stolen admin key controls everything; a stolen key limited to its own flags changes only those. `flag-templates.manage` reaches further than its name: what a [template](templates.md#security) sets is applied for whoever creates a flag from it.
 
 ## Validation
 

@@ -1,0 +1,917 @@
+//! Flag templates, and creating a flag from one (IOF-353 to IOF-359). See
+//! `design/templates.md`. The decision hooks listen on a local port.
+
+use iof_server_test_support::database as test_database;
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
+use std::time::Duration;
+
+use axum::Router;
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode};
+use serde_json::{Value, json};
+use tower::ServiceExt;
+use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
+
+use iof_server::decision_hooks::Settings;
+use iof_server::keys;
+use iof_server::{api, database, projects};
+
+/// The clock's first reading in every test, in Unix milliseconds.
+const NOW: i64 = 1_764_633_600_000;
+
+struct Install {
+    _dir: tempfile::TempDir,
+    router: Router,
+    root: String,
+    clock: Arc<AtomicI64>,
+}
+
+impl Install {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let path = test_database::database(dir.path());
+        database::migrate(&path).await.unwrap();
+        let pool = database::pool(&path).await.unwrap();
+        let mut connection = pool.acquire().await.unwrap();
+        let (_, root) = keys::create_install_admin(&mut connection, "root", "test", 1)
+            .await
+            .unwrap();
+        projects::create(&mut connection, "lab", 1).await.unwrap();
+        drop(connection);
+        let clock = Arc::new(AtomicI64::new(NOW));
+        let read = clock.clone();
+        let router = api::router_deciding(
+            pool,
+            false,
+            Arc::new(move || read.load(Ordering::SeqCst)),
+            Vec::new(),
+            Settings {
+                allow_http: true,
+                request_timeout: None,
+                first_wait: Duration::ZERO,
+            },
+        );
+        Self {
+            _dir: dir,
+            router,
+            root,
+            clock,
+        }
+    }
+
+    async fn call(
+        &self,
+        token: &str,
+        project: &str,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("authorization", format!("Bearer {token}"))
+            .header("IoF-Project", project)
+            .header("content-type", "application/json");
+        let body = body.map_or(Body::empty(), |body| Body::from(body.to_string()));
+        let response = self
+            .router
+            .clone()
+            .oneshot(request.body(body).unwrap())
+            .await
+            .unwrap();
+        let status = response.status();
+        let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
+            .await
+            .unwrap();
+        (
+            status,
+            serde_json::from_slice(&bytes).unwrap_or(Value::Null),
+        )
+    }
+
+    async fn send(&self, method: Method, path: &str, body: Option<Value>) -> (StatusCode, Value) {
+        self.call(&self.root, "default", method, path, body).await
+    }
+
+    async fn ok(&self, method: Method, path: &str, body: Option<Value>) -> Value {
+        let (status, answer) = self.send(method.clone(), path, body).await;
+        assert!(status.is_success(), "{method} {path}: {status} {answer}");
+        answer
+    }
+
+    /// The token of a new operator key with `access`, such as `{"role": "viewer"}`.
+    async fn key(&self, name: &str, access: Value) -> String {
+        let mut body = json!({"name": name, "kind": "operator"});
+        body.as_object_mut()
+            .unwrap()
+            .extend(access.as_object().unwrap().clone());
+        let made = self.ok(Method::POST, "/v1/keys", Some(body)).await;
+        made["key"].as_str().unwrap().to_owned()
+    }
+
+    async fn group(&self, name: &str) {
+        self.ok(Method::POST, "/v1/groups", Some(json!({"name": name})))
+            .await;
+    }
+
+    /// The group "beta", the flag field "ticket" and the team "radio", returning its ID.
+    async fn parts(&self) -> i64 {
+        self.group("beta").await;
+        self.ok(
+            Method::POST,
+            "/v1/fields",
+            Some(json!({"on": "flag", "name": "ticket"})),
+        )
+        .await;
+        let team = self
+            .ok(Method::POST, "/v1/teams", Some(json!({"name": "radio"})))
+            .await;
+        team["id"].as_i64().unwrap()
+    }
+
+    async fn template(&self, template: Value) -> Value {
+        self.ok(Method::POST, "/v1/flag-templates", Some(template))
+            .await
+    }
+
+    async fn create(&self, flag: &str, template: &str) -> (StatusCode, Value) {
+        let body = json!({"name": flag, "template": template});
+        self.send(Method::POST, "/v1/flags", Some(body)).await
+    }
+
+    /// The flags of the default project.
+    async fn flags(&self) -> Vec<Value> {
+        self.ok(Method::GET, "/v1/flags", None).await["flags"]
+            .as_array()
+            .unwrap()
+            .clone()
+    }
+
+    /// The change log's entries as action and detail.
+    async fn log(&self) -> Vec<(String, Value)> {
+        self.ok(Method::GET, "/v1/change-log", None).await["entries"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| {
+                (
+                    entry["action"].as_str().unwrap().to_owned(),
+                    entry["detail"].clone(),
+                )
+            })
+            .collect()
+    }
+
+    async fn hook(&self, url: &str) {
+        let body = json!({"url": url, "timeout_ms": 30000, "on_no_answer": "deny"});
+        self.ok(Method::POST, "/v1/decision-hooks", Some(body))
+            .await;
+    }
+}
+
+/// A template with every part, whose owner is the team `team`.
+fn every_part(name: &str, team: i64) -> Value {
+    json!({
+        "name": name,
+        "description": "Behind a ticket",
+        "limits": {"firmware": [{"min": "2.0.0"}], "hardware": ["B"]},
+        "owners": [{"kind": "team", "id": team}],
+        "fields": {"ticket": "UI-12"},
+        "settings": {"all_devices": "25%", "groups": {"beta": "on"}},
+    })
+}
+
+async fn service(body: Value) -> MockServer {
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(body))
+        .mount(&server)
+        .await;
+    server
+}
+
+async fn allowing() -> MockServer {
+    service(json!({"allow": true})).await
+}
+
+async fn denying() -> MockServer {
+    service(json!({"allow": false, "reason": "release freeze"})).await
+}
+
+/// The bodies a service was sent.
+async fn asked(server: &MockServer) -> Vec<Value> {
+    server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|request| serde_json::from_slice(&request.body).unwrap())
+        .collect()
+}
+
+/// IOF-353.
+#[tokio::test]
+async fn a_template_with_every_part_and_one_with_none_is_made_read_changed_and_deleted() {
+    let install = Install::new().await;
+    let team = install.parts().await;
+
+    let full = install.template(every_part("radio", team)).await;
+    let bare = install.template(json!({"name": "bare"})).await;
+
+    let shown = json!({
+        "name": "radio",
+        "created_at": NOW,
+        "description": "Behind a ticket",
+        "limits": {"firmware": [{"min": "2.0.0"}], "hardware": ["B"]},
+        "owners": [{"kind": "team", "id": team, "name": "radio"}],
+        "fields": {"ticket": "UI-12"},
+        "settings": {"all_devices": "25%", "groups": {"beta": "on"}},
+    });
+    let empty = json!({
+        "name": "bare",
+        "created_at": NOW,
+        "description": "",
+        "limits": {"firmware": [], "hardware": []},
+        "owners": [],
+        "fields": {},
+        "settings": {"all_devices": null, "groups": {}},
+    });
+    assert_eq!(full, shown);
+    assert_eq!(bare, empty);
+    assert_eq!(
+        install.ok(Method::GET, "/v1/flag-templates", None).await,
+        json!({"templates": [empty, shown]})
+    );
+    assert_eq!(
+        install
+            .ok(Method::GET, "/v1/flag-templates/radio", None)
+            .await,
+        shown
+    );
+
+    install.clock.store(NOW + 1000, Ordering::SeqCst);
+    let changed = install
+        .ok(
+            Method::PUT,
+            "/v1/flag-templates/radio",
+            Some(json!({"description": "Now with less"})),
+        )
+        .await;
+    assert_eq!(
+        changed,
+        json!({
+            "name": "radio",
+            "created_at": NOW,
+            "description": "Now with less",
+            "limits": {"firmware": [], "hardware": []},
+            "owners": [],
+            "fields": {},
+            "settings": {"all_devices": null, "groups": {}},
+        })
+    );
+    assert_eq!(
+        install
+            .ok(Method::GET, "/v1/flag-templates/radio", None)
+            .await,
+        changed
+    );
+
+    let (status, _) = install
+        .send(Method::DELETE, "/v1/flag-templates/radio", None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    assert_eq!(
+        install.ok(Method::GET, "/v1/flag-templates", None).await,
+        json!({"templates": [empty]})
+    );
+
+    // A name is unique in its project alone, and a template is seen only there.
+    let (status, _) = install
+        .call(
+            &install.root,
+            "lab",
+            Method::POST,
+            "/v1/flag-templates",
+            Some(json!({"name": "bare"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = install
+        .call(
+            &install.root,
+            "lab",
+            Method::GET,
+            "/v1/flag-templates/radio",
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_template_that_names_what_is_not_there_or_does_not_fit_is_refused() {
+    let install = Install::new().await;
+    install.parts().await;
+    install.template(json!({"name": "radio"})).await;
+
+    let refused = [
+        (json!({"name": "radio"}), StatusCode::CONFLICT),
+        (json!({"name": " "}), StatusCode::BAD_REQUEST),
+        (json!({}), StatusCode::BAD_REQUEST),
+        (json!({"name": "a", "colour": 1}), StatusCode::BAD_REQUEST),
+        (
+            json!({"name": "a", "settings": {"devices": {"d1": "on"}}}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"name": "a", "settings": {"all_devices": "unset"}}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"name": "a", "settings": {"groups": {"beta": "101%"}}}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"name": "a", "limits": {"firmware": [{"min": "two"}]}}),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            json!({"name": "a", "settings": {"groups": {"gamma": "on"}}}),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            json!({"name": "a", "fields": {"colour": "red"}}),
+            StatusCode::NOT_FOUND,
+        ),
+        (
+            json!({"name": "a", "owners": [{"kind": "team", "id": 99}]}),
+            StatusCode::NOT_FOUND,
+        ),
+    ];
+    for (template, expected) in refused {
+        let (status, answer) = install
+            .send(Method::POST, "/v1/flag-templates", Some(template.clone()))
+            .await;
+        assert_eq!(status, expected, "{template}: {answer}");
+    }
+    for method in [Method::PUT, Method::DELETE, Method::GET] {
+        let body = (method == Method::PUT).then(|| json!({}));
+        let (status, answer) = install
+            .send(method.clone(), "/v1/flag-templates/gone", body)
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{method}: {answer}");
+        assert_eq!(answer["error"], "no flag template is named \"gone\"");
+    }
+    let listed = install.ok(Method::GET, "/v1/flag-templates", None).await;
+    assert_eq!(listed["templates"].as_array().unwrap().len(), 1);
+}
+
+/// IOF-171, IOF-359.
+#[tokio::test]
+async fn managing_templates_needs_its_permission_and_no_limit() {
+    let install = Install::new().await;
+    install.group("beta").await;
+    install.group("gamma").await;
+    install
+        .template(json!({"name": "radio", "settings": {"groups": {"beta": "on", "gamma": "on"}}}))
+        .await;
+    install
+        .ok(
+            Method::POST,
+            "/v1/roles",
+            Some(json!({"name": "templater", "permissions": ["flag-templates.manage"]})),
+        )
+        .await;
+    let templater = install.key("t", json!({"role": "templater"})).await;
+    let refused = [
+        ("viewer", json!({"role": "viewer"})),
+        ("operator", json!({"role": "operator"})),
+        ("lab admin", json!({"role": "admin", "groups": ["beta"]})),
+        ("own admin", json!({"role": "admin", "own_flags": true})),
+    ];
+    for (name, access) in refused {
+        let token = install.key(name, access).await;
+        let calls = [
+            (
+                Method::POST,
+                "/v1/flag-templates",
+                Some(json!({"name": "x"})),
+            ),
+            (Method::PUT, "/v1/flag-templates/radio", Some(json!({}))),
+            (Method::DELETE, "/v1/flag-templates/radio", None),
+        ];
+        for (method, path, body) in calls {
+            let (status, answer) = install
+                .call(&token, "default", method.clone(), path, body)
+                .await;
+            assert_eq!(status, StatusCode::FORBIDDEN, "{name} {method}: {answer}");
+        }
+        let (status, _) = install
+            .call(&token, "default", Method::GET, "/v1/flag-templates", None)
+            .await;
+        assert_eq!(status, StatusCode::OK, "{name} reads");
+    }
+    let operator = install.key("o2", json!({"role": "operator"})).await;
+    let (_, answer) = install
+        .call(
+            &operator,
+            "default",
+            Method::DELETE,
+            "/v1/flag-templates/radio",
+            None,
+        )
+        .await;
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("the permission flag-templates.manage"),
+        "{answer}"
+    );
+
+    // A caller limited to groups sees the settings of its own groups alone.
+    let limited = install
+        .key("lv", json!({"role": "viewer", "groups": ["beta"]}))
+        .await;
+    for path in ["/v1/flag-templates/radio", "/v1/flag-templates"] {
+        let (_, answer) = install
+            .call(&limited, "default", Method::GET, path, None)
+            .await;
+        let template = answer.get("templates").map_or(&answer, |all| &all[0]);
+        assert_eq!(template["settings"]["groups"], json!({"beta": "on"}));
+    }
+
+    let (status, answer) = install
+        .call(
+            &templater,
+            "default",
+            Method::POST,
+            "/v1/flag-templates",
+            Some(json!({"name": "x"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+}
+
+/// IOF-354.
+#[tokio::test]
+async fn a_flag_made_from_a_template_has_what_it_gives_from_the_start() {
+    let install = Install::new().await;
+    let team = install.parts().await;
+    install.template(every_part("radio", team)).await;
+
+    let (status, created) = install.create("new-radio", "radio").await;
+
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let root = json!({"kind": "key", "id": 1, "name": "root"});
+    let owners = json!([root, {"kind": "team", "id": team, "name": "radio"}]);
+    assert_eq!(created["name"], "new-radio");
+    assert_eq!(created["description"], "Behind a ticket");
+    assert_eq!(created["template"], "radio");
+    assert_eq!(
+        created["limits"],
+        json!({"firmware": [{"min": "2.0.0"}], "hardware": ["B"]})
+    );
+    assert_eq!(created["owners"], owners);
+    assert_eq!(created["fields"], json!({"ticket": "UI-12"}));
+    assert_eq!(
+        created["settings"],
+        json!({"all_devices": "25%", "groups": {"beta": "on"}, "devices": {}})
+    );
+    let listed = install.flags().await.remove(0);
+    for part in [
+        "description",
+        "template",
+        "limits",
+        "owners",
+        "fields",
+        "settings",
+    ] {
+        assert_eq!(listed[part], created[part], "{part}");
+    }
+    let shown = install.ok(Method::GET, "/v1/flags/new-radio", None).await;
+    assert_eq!(shown["template"], "radio");
+
+    // A description of the request's own takes the template's place.
+    let body = json!({"name": "other", "template": "radio", "description": "Mine"});
+    let created = install.ok(Method::POST, "/v1/flags", Some(body)).await;
+    assert_eq!(created["description"], "Mine");
+
+    // A flag made with no template records none.
+    install
+        .ok(Method::POST, "/v1/flags", Some(json!({"name": "plain"})))
+        .await;
+    let plain = install.ok(Method::GET, "/v1/flags/plain", None).await;
+    assert_eq!(plain.get("template"), None);
+}
+
+/// IOF-355, IOF-356.
+#[tokio::test]
+async fn changing_or_deleting_a_template_changes_no_flag_made_from_it() {
+    let install = Install::new().await;
+    let team = install.parts().await;
+    install.template(every_part("radio", team)).await;
+    install.create("new-radio", "radio").await;
+    let before = install.flags().await;
+
+    install
+        .ok(
+            Method::PUT,
+            "/v1/flag-templates/radio",
+            Some(json!({"settings": {"all_devices": "off"}})),
+        )
+        .await;
+    assert_eq!(install.flags().await[0]["settings"], before[0]["settings"]);
+    assert_eq!(install.flags().await[0]["limits"], before[0]["limits"]);
+    install
+        .ok(Method::DELETE, "/v1/flag-templates/radio", None)
+        .await;
+    let after = install.flags().await;
+    assert_eq!(after[0]["template"], "radio");
+    assert_eq!(after[0]["owners"], before[0]["owners"]);
+    assert_eq!(after[0]["fields"], before[0]["fields"]);
+
+    // The flag then changes as any other does.
+    install
+        .ok(Method::PUT, "/v1/flags/new-radio/limits", Some(json!({})))
+        .await;
+    install
+        .ok(
+            Method::PUT,
+            "/v1/flags/new-radio/settings/all",
+            Some(json!({"value": "off"})),
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn a_flag_is_not_made_from_a_template_that_can_not_give_all_it_says() {
+    let install = Install::new().await;
+    let team = install.parts().await;
+    install.template(every_part("radio", team)).await;
+    install
+        .template(json!({"name": "field", "fields": {"ticket": "UI-1"}}))
+        .await;
+
+    let (status, answer) = install.create("a", "gone").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(answer["error"], "no flag template is named \"gone\"");
+
+    install
+        .ok(Method::DELETE, &format!("/v1/teams/{team}"), None)
+        .await;
+    let (status, answer) = install.create("a", "radio").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        answer["error"],
+        format!("the flag template \"radio\" can't be used: no team has the ID {team}")
+    );
+
+    install
+        .ok(Method::DELETE, "/v1/fields/flag/ticket", None)
+        .await;
+    let (status, answer) = install.create("a", "field").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(
+        answer["error"],
+        "the flag template \"field\" can't be used: no flag field is named \"ticket\""
+    );
+    assert!(install.flags().await.is_empty());
+
+    install.template(json!({"name": "bare"})).await;
+    assert_eq!(install.create("a", "bare").await.0, StatusCode::CREATED);
+    let (status, answer) = install.create("a", "bare").await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(answer["error"], "a flag named \"a\" already exists");
+}
+
+/// IOF-358.
+#[tokio::test]
+async fn using_a_template_needs_only_flags_create_but_never_reaches_past_a_group_limit() {
+    let install = Install::new().await;
+    let team = install.parts().await;
+    install.group("gamma").await;
+    install.template(every_part("radio", team)).await;
+    install
+        .template(
+            json!({"name": "mine", "settings": {"groups": {"beta": "on"}},
+            "limits": {"hardware": ["B"]}}),
+        )
+        .await;
+    install
+        .template(json!({"name": "theirs", "settings": {"groups": {"gamma": "off"}}}))
+        .await;
+    install
+        .template(json!({"name": "all", "settings": {"all_devices": "off"}}))
+        .await;
+    install
+        .ok(
+            Method::POST,
+            "/v1/roles",
+            Some(json!({"name": "creator", "permissions": ["flags.create"]})),
+        )
+        .await;
+    let creator = install.key("c", json!({"role": "creator"})).await;
+    let limited = install
+        .key("lc", json!({"role": "creator", "groups": ["beta"]}))
+        .await;
+    let viewer = install.key("v", json!({"role": "viewer"})).await;
+    let create = async |token: &str, flag: &str, template: &str| {
+        let body = json!({"name": flag, "template": template});
+        install
+            .call(token, "default", Method::POST, "/v1/flags", Some(body))
+            .await
+    };
+
+    assert_eq!(create(&creator, "a", "radio").await.0, StatusCode::CREATED);
+    assert_eq!(create(&limited, "b", "mine").await.0, StatusCode::CREATED);
+    for template in ["radio", "all"] {
+        let (status, answer) = create(&limited, "c", template).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{template}");
+        assert!(
+            answer["error"]
+                .as_str()
+                .unwrap()
+                .contains("not limited to groups"),
+            "{answer}"
+        );
+    }
+    let (status, answer) = create(&limited, "c", "theirs").await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("the group \"gamma\""),
+        "{answer}"
+    );
+    assert_eq!(create(&viewer, "c", "mine").await.0, StatusCode::FORBIDDEN);
+    assert_eq!(install.flags().await.len(), 2);
+}
+
+/// IOF-359.
+#[tokio::test]
+async fn the_change_log_records_each_change_to_a_template_and_what_a_new_flag_got() {
+    let install = Install::new().await;
+    let team = install.parts().await;
+    install.template(every_part("radio", team)).await;
+    install.create("new-radio", "radio").await;
+    install
+        .ok(Method::PUT, "/v1/flag-templates/radio", Some(json!({})))
+        .await;
+    install
+        .ok(Method::DELETE, "/v1/flag-templates/radio", None)
+        .await;
+
+    let log = install.log().await;
+    let given = |mut detail: Value| {
+        let whole = json!({
+            "description": "Behind a ticket",
+            "limits": {"firmware": [{"min": "2.0.0"}], "hardware": ["B"]},
+            "owners": [{"kind": "team", "id": team}],
+            "fields": {"ticket": "UI-12"},
+            "settings": {"all_devices": "25%", "groups": {"beta": "on"}},
+        });
+        let detail = detail.as_object_mut().unwrap();
+        detail.extend(whole.as_object().unwrap().clone());
+        Value::Object(detail.clone())
+    };
+    let ends: Vec<_> = log[log.len() - 4..].to_vec();
+    assert_eq!(
+        ends,
+        vec![
+            (
+                "create_flag_template".to_owned(),
+                given(json!({"name": "radio"}))
+            ),
+            (
+                "create_flag".to_owned(),
+                given(json!({"name": "new-radio", "template": "radio", "created_at": NOW}))
+            ),
+            (
+                "set_flag_template".to_owned(),
+                json!({"name": "radio", "description": "", "limits": {}, "owners": [],
+                    "fields": {}, "settings": {"all_devices": null, "groups": {}}})
+            ),
+            ("delete_flag_template".to_owned(), json!({"name": "radio"})),
+        ]
+    );
+    let history = install
+        .ok(Method::GET, "/v1/change-log?flag=new-radio", None)
+        .await;
+    assert_eq!(history["entries"][0]["action"], "create_flag");
+}
+
+/// IOF-357, IOF-356.
+#[tokio::test]
+async fn a_template_that_turns_a_flag_on_is_put_to_the_hooks_before_the_flag_exists() {
+    let install = Install::new().await;
+    install.parts().await;
+    install.group("gamma").await;
+    install
+        .template(json!({"name": "on", "settings":
+            {"all_devices": "25%", "groups": {"beta": "on", "gamma": "off"}}}))
+        .await;
+    let server = denying().await;
+    install.hook(&server.uri()).await;
+
+    let (status, answer) = install.create("new-radio", "on").await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .ends_with("denied the change: release freeze"),
+        "{answer}"
+    );
+    assert!(install.flags().await.is_empty());
+    let mut questions: Vec<Value> = asked(&server)
+        .await
+        .into_iter()
+        .map(|question| {
+            assert_eq!(question["type"], "flag.setting_set");
+            question["data"].clone()
+        })
+        .collect();
+    questions.sort_by_key(|data| data["scope"].as_str().unwrap().to_owned());
+    // A setting that turns no device on is never asked about (IOF-224).
+    assert_eq!(
+        questions,
+        vec![
+            json!({"flag": "new-radio", "scope": "all", "value": "25%", "template": "on",
+                "by": "root", "by_kind": "key"}),
+            json!({"flag": "new-radio", "scope": "group", "group": "beta", "value": "on",
+                "template": "on", "by": "root", "by_kind": "key"}),
+        ]
+    );
+    let actions: Vec<String> = install.log().await.into_iter().map(|(a, _)| a).collect();
+    assert!(actions.contains(&"deny_change".to_owned()));
+    assert!(!actions.contains(&"create_flag".to_owned()));
+}
+
+#[tokio::test]
+async fn a_template_that_turns_no_device_on_is_not_put_to_the_hooks() {
+    let install = Install::new().await;
+    let team = install.parts().await;
+    install
+        .template(json!({"name": "off", "limits": {"hardware": ["B"]},
+            "owners": [{"kind": "team", "id": team}],
+            "settings": {"all_devices": "0%", "groups": {"beta": "off"}}}))
+        .await;
+    let server = denying().await;
+    install.hook(&server.uri()).await;
+
+    let (status, answer) = install.create("new-radio", "off").await;
+
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    assert!(asked(&server).await.is_empty());
+}
+
+/// IOF-356.
+#[tokio::test]
+async fn every_later_question_about_a_flag_says_which_template_it_came_from() {
+    let install = Install::new().await;
+    install.parts().await;
+    install
+        .template(json!({"name": "on", "settings": {"groups": {"beta": "on"}}}))
+        .await;
+    let server = allowing().await;
+    install.hook(&server.uri()).await;
+    assert_eq!(
+        install.create("new-radio", "on").await.0,
+        StatusCode::CREATED
+    );
+    install
+        .ok(Method::DELETE, "/v1/flag-templates/on", None)
+        .await;
+    install
+        .ok(Method::POST, "/v1/flags", Some(json!({"name": "plain"})))
+        .await;
+
+    for flag in ["new-radio", "plain"] {
+        install
+            .ok(
+                Method::PUT,
+                &format!("/v1/flags/{flag}/settings/all"),
+                Some(json!({"value": "on"})),
+            )
+            .await;
+    }
+
+    let templates: Vec<Value> = asked(&server)
+        .await
+        .iter()
+        .map(|question| question["data"]["template"].clone())
+        .collect();
+    assert_eq!(templates, vec![json!("on"), json!("on"), Value::Null]);
+}
+
+#[tokio::test]
+async fn a_template_changed_while_the_hooks_decide_makes_no_flag() {
+    let install = Install::new().await;
+    install.parts().await;
+    install
+        .template(json!({"name": "on", "settings": {"groups": {"beta": "on"}}}))
+        .await;
+    let server = MockServer::start().await;
+    Mock::given(matchers::method("POST"))
+        .respond_with(
+            ResponseTemplate::new(200)
+                .set_delay(Duration::from_secs(1))
+                .set_body_json(json!({"allow": true})),
+        )
+        .mount(&server)
+        .await;
+    install.hook(&server.uri()).await;
+
+    let creating = install.create("new-radio", "on");
+    let changing = async {
+        while asked(&server).await.is_empty() {
+            tokio::task::yield_now().await;
+        }
+        install
+            .ok(Method::PUT, "/v1/flag-templates/on", Some(json!({})))
+            .await;
+    };
+    let ((status, answer), ()) = tokio::join!(creating, changing);
+
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(
+        answer["error"],
+        "the flag template \"on\" changed while the decision hooks were deciding; try again"
+    );
+    assert!(install.flags().await.is_empty());
+}
+
+/// IOF-188, IOF-253: "costarring" and "liquid" share their 32-bit identifier.
+#[tokio::test]
+async fn a_template_flag_with_a_used_identifier_is_refused_naming_both() {
+    let install = Install::new().await;
+    install.parts().await;
+    install
+        .template(json!({"name": "on", "settings": {"groups": {"beta": "on"}}}))
+        .await;
+    install
+        .ok(
+            Method::POST,
+            "/v1/flags",
+            Some(json!({"name": "costarring"})),
+        )
+        .await;
+
+    let (status, answer) = install.create("liquid", "on").await;
+
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(
+        answer["error"],
+        "the flags \"costarring\" and \"liquid\" have one identifier: choose another name"
+    );
+    let names: Vec<String> = install
+        .flags()
+        .await
+        .iter()
+        .map(|flag| flag["name"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(names, ["costarring"]);
+}
+
+/// A change to more flags than one query takes names of asks about each with its own template.
+#[tokio::test]
+async fn a_question_about_many_flags_says_each_one_s_template() {
+    let install = Install::new().await;
+    install.parts().await;
+    install
+        .template(json!({"name": "on", "settings": {"groups": {"beta": "on"}}}))
+        .await;
+    let flags: Vec<Value> = (0..600)
+        .map(|number| json!({"name": format!("f{number:03}"), "settings": {"all_devices": "on"}}))
+        .chain([json!({"name": "z-radio", "settings": {"all_devices": "on"}})])
+        .collect();
+    // "z-radio" sorts last, so it is named in the second chunk of 500.
+    let server = allowing().await;
+    install.hook(&server.uri()).await;
+    assert_eq!(install.create("z-radio", "on").await.0, StatusCode::CREATED);
+    let before = asked(&server).await.len();
+
+    install
+        .ok(
+            Method::POST,
+            "/v1/import",
+            Some(json!({"version": 1, "flags": flags})),
+        )
+        .await;
+
+    let questions = asked(&server).await;
+    let questions = &questions[before..];
+    assert_eq!(questions.len(), 601);
+    let templated: Vec<&Value> = questions
+        .iter()
+        .filter(|question| !question["data"]["template"].is_null())
+        .collect();
+    assert_eq!(templated.len(), 1, "{templated:?}");
+    assert_eq!(templated[0]["data"]["template"], "on");
+}

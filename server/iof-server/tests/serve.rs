@@ -488,6 +488,7 @@ fn serve_applies_the_migrations_first() {
             "flag_fields",
             "flag_limits",
             "flag_owners",
+            "flag_templates",
             "flags",
             "frozen_devices",
             "frozen_flags",

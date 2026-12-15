@@ -56,6 +56,7 @@ permissions! {
     PeopleManage => "people.manage",
     RolesManage => "roles.manage",
     TeamsManage => "teams.manage",
+    FlagTemplatesManage => "flag-templates.manage",
 }
 
 /// A role's name: one of the three built in, or a custom role an admin made.

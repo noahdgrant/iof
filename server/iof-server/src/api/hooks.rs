@@ -2,7 +2,7 @@
 //! route needs the admin role in the project, not limited to groups (IOF-221, IOF-240),
 //! and none of them is ever asked about. See `design/decision-hooks.md`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use axum::extract::rejection::PathRejection;
@@ -415,6 +415,8 @@ struct Deciders<'a> {
     caller: &'a Caller,
     registered: Vec<decision_hooks::Registered>,
     plugins: Vec<plugins::Hook>,
+    /// The flag template each flag was made from, by the flag's name.
+    templates: BTreeMap<String, String>,
 }
 
 impl Deciders<'_> {
@@ -424,13 +426,16 @@ impl Deciders<'_> {
         &self,
         proposed: Proposed,
     ) -> Result<impl Future<Output = Decided> + Send + 'static, Error> {
-        let (event_type, data) = webhooks::of_change(
+        let (event_type, mut data) = webhooks::of_change(
             proposed.action,
             &proposed.detail,
             &self.caller.name,
             self.caller.holder.as_str(),
         )
         .expect("every change that is asked about is an event");
+        if let Some(template) = self.templates.get(&proposed.flag) {
+            data["template"] = json!(template);
+        }
         let mut random = [0u8; 16];
         getrandom::fill(&mut random)
             .map_err(|error| Error::Internal(format!("cannot make an ID: {error}")))?;
@@ -550,16 +555,32 @@ impl Api {
         let last: i64 = sqlx::query_scalar("SELECT coalesce(max(id), 0) FROM change_log")
             .fetch_one(&mut *transaction)
             .await?;
+        let flags: BTreeSet<String> = proposed.iter().map(|one| one.flag.clone()).collect();
+        let named: Vec<&String> = flags.iter().collect();
+        let mut templates: Vec<(String, String)> = Vec::new();
+        for chunk in named.chunks(500) {
+            let marks: Vec<String> = (0..chunk.len()).map(|at| format!("${}", at + 2)).collect();
+            let sql = format!(
+                "SELECT name, template FROM flags WHERE project = $1 AND template IS NOT NULL \
+                 AND name IN ({})",
+                marks.join(", ")
+            );
+            let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(&caller.project);
+            for name in chunk {
+                query = query.bind(name.as_str());
+            }
+            templates.extend(query.fetch_all(&mut *transaction).await?);
+        }
         drop(transaction);
 
         // A file is refused for its first line that is denied.
         proposed.sort_by(|a, b| (a.line, &a.flag).cmp(&(b.line, &b.flag)));
-        let flags: BTreeSet<String> = proposed.iter().map(|one| one.flag.clone()).collect();
         let deciders = Deciders {
             api: self,
             caller,
             registered,
             plugins,
+            templates: templates.into_iter().collect(),
         };
         let decided = deciders.decide(proposed, until).await?;
 

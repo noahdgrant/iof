@@ -7,7 +7,7 @@
       "name": "Apache-2.0",
       "identifier": "Apache-2.0"
     },
-    "description": "Projects, flags, groups, settings, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, import and export, plugins and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
+    "description": "Projects, flags, groups, settings, devices, keys, people, roles, teams, flag owners, webhooks, decision hooks, custom fields, flag templates, import and export, plugins and the change logs. Every request needs a live operator key as a bearer token (the web UI calls the same routes as the person signed in). A call acts in one project, named by the IoF-Project header, and reads and changes nothing of another: see design/projects.md. Each operation needs a permission of the caller's role there, and a caller limited to groups or to the flags it owns is held to those limits: see design/roles.md. Errors are {\"error\": \"<sentence>\"}; a 403 names the permission, group, ownership or project the request needed."
   },
   "security": [
     {
@@ -53,10 +53,375 @@
         }
       }
     },
+    "/v1/flag-templates": {
+      "get": {
+        "operationId": "listFlagTemplates",
+        "summary": "Every flag template of the project",
+        "description": "What a new flag can start from. A caller limited to groups sees the group settings of its own groups.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The templates, ordered by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "templates"
+                  ],
+                  "properties": {
+                    "templates": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/FlagTemplate"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createFlagTemplate",
+        "summary": "Make a flag template",
+        "description": "Needs the permission flag-templates.manage, and is refused to a caller limited to groups or to its own flags.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFlagTemplate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed, or a limit or a setting does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No group, flag field or owner is as the template names it, or an install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A template has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/flag-templates/{name}": {
+      "get": {
+        "operationId": "showFlagTemplate",
+        "summary": "One flag template",
+        "responses": {
+          "200": {
+            "description": "The template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No template has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The template's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
+      },
+      "put": {
+        "operationId": "setFlagTemplate",
+        "summary": "Replace a flag template",
+        "description": "The whole template is replaced: a part left out is gone. No flag made from it changes. Needs the permission flag-templates.manage, and is refused to a caller limited to groups or to its own flags.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagTemplateParts"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The template as it now is",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagTemplate"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed, or a limit or a setting does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No template has that name, or no group, flag field or owner is as the body names it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The template's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
+      },
+      "delete": {
+        "operationId": "deleteFlagTemplate",
+        "summary": "Delete a flag template",
+        "description": "The flags made from it keep what they were given and its name. Needs the permission flag-templates.manage, and is refused to a caller limited to groups or to its own flags.",
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "A path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No template has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The template's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
+      }
+    },
     "/v1/flags": {
       "post": {
         "operationId": "createFlag",
         "summary": "Create a flag",
+        "description": "With a `template`, the flag has what the template gives it from the start, and the answer is the whole flag as `showFlag` gives it. The permission flags.create is enough, whatever the template sets, but a caller limited to groups is refused a template with a setting for all devices or for a group outside them. A template that turns the flag on for any device is put to the decision hooks first.",
         "requestBody": {
           "required": true,
           "content": {
@@ -89,7 +454,7 @@
             }
           },
           "409": {
-            "description": "A flag with that name exists, or a deleted one that devices have declared had it",
+            "description": "A flag with that name exists, or a deleted one that devices have declared had it, or the template names something that is gone, or it or the flag changed while the decision hooks decided",
             "content": {
               "application/json": {
                 "schema": {
@@ -119,7 +484,7 @@
             }
           },
           "404": {
-            "description": "An install admin named a project that does not exist",
+            "description": "No flag template has that name, or an install admin named a project that does not exist",
             "content": {
               "application/json": {
                 "schema": {
@@ -8093,9 +8458,170 @@
           },
           "description": {
             "type": "string"
+          },
+        "template": {
+          "type": "string",
+          "description": "The flag template the flag starts from. It then has that template's description, unless one is given here, its limits, owners beside the caller, field values and settings"
+        }
+        },
+        "additionalProperties": false
+      },
+      "FlagTemplateSettings": {
+        "type": "object",
+        "description": "The settings a new flag starts with. None is for a single device.",
+        "properties": {
+          "all_devices": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TargetSetting"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The setting for all devices, or null for none"
+          },
+          "groups": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TargetSetting"
+            },
+            "description": "Settings by group name"
           }
         },
         "additionalProperties": false
+      },
+      "FlagTemplateParts": {
+        "type": "object",
+        "description": "What a new flag starts with. Every part is optional.",
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "owners": {
+            "type": "array",
+            "description": "Owners beside whoever creates the flag",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "id"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "key",
+                    "person",
+                    "team",
+                    "plugin"
+                  ]
+                },
+                "id": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "fields": {
+            "$ref": "#/components/schemas/Fields"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/FlagTemplateSettings"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewFlagTemplate": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "description": {
+            "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "owners": {
+            "type": "array",
+            "description": "Owners beside whoever creates the flag",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "id"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "key",
+                    "person",
+                    "team",
+                    "plugin"
+                  ]
+                },
+                "id": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "fields": {
+            "$ref": "#/components/schemas/Fields"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/FlagTemplateSettings"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlagTemplate": {
+        "type": "object",
+        "required": [
+          "name",
+          "created_at",
+          "description",
+          "limits",
+          "owners",
+          "fields",
+          "settings"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "$ref": "#/components/schemas/Time"
+          },
+          "description": {
+            "type": "string"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits"
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Owner"
+            }
+          },
+          "fields": {
+            "$ref": "#/components/schemas/Fields"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/FlagTemplateSettings"
+          }
+        }
       },
       "Flag": {
         "type": "object",
@@ -8634,6 +9160,9 @@
               "create_team",
               "update_team",
               "delete_team",
+              "create_flag_template",
+              "set_flag_template",
+              "delete_flag_template",
               "set_team_members",
               "create_webhook",
               "set_webhook",
@@ -8772,6 +9301,10 @@
           "owned"
         ],
         "properties": {
+          "template": {
+            "type": "string",
+            "description": "The flag template the flag was made from, which may have changed or gone since. Left out for a flag made with none"
+          },
           "name": {
             "type": "string"
           },
@@ -9054,7 +9587,8 @@
           "keys.manage",
           "people.manage",
           "roles.manage",
-          "teams.manage"
+          "teams.manage",
+          "flag-templates.manage"
         ]
       },
       "RoleDetail": {

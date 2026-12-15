@@ -14,6 +14,9 @@ WITHOUT_AN_ACTION = {
     "POST /v1/import/preview": "changes nothing: it lists what an import would change",
     "POST /v1/import/preview/counts": "changes nothing: it counts the devices an import would reach",
     "PUT /v1/groups/{group}/devices": "the application adds devices to a group and removes them; replacing them all is for scripts",
+    "POST /v1/flag-templates": "the web application has no page for flag templates yet",
+    "PUT /v1/flag-templates/{name}": "the web application has no page for flag templates yet",
+    "DELETE /v1/flag-templates/{name}": "the web application has no page for flag templates yet",
 }
 
 
