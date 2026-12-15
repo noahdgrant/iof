@@ -5,12 +5,18 @@
 //! that rotates its keys needs nothing from the operator. Those reads change nothing, so a
 //! failure that can pass is retried; the code exchange is made once, because a code can be
 //! used only once.
+//!
+//! The client follows no redirect, and every endpoint discovery names must use https, but
+//! for an `http://` issuer (allowed only on loopback with `insecure_http`), whose own
+//! scheme, host and port its endpoints may share. So nothing, least of all the client
+//! secret or a code, goes in the clear unless the issuer itself is plain HTTP on loopback.
 
 use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL;
-use reqwest::{Client, StatusCode, Url};
+use reqwest::redirect::Policy;
+use reqwest::{Client, Response, StatusCode, Url};
 use ring::signature::{self, RsaPublicKeyComponents, UnparsedPublicKey};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -94,6 +100,7 @@ impl Provider {
         let http = Client::builder()
             .timeout(timeout)
             .connect_timeout(timeout)
+            .redirect(Policy::none())
             .build()
             .map_err(|error| format!("cannot set up calls to the OIDC provider: {error}"))?;
         Ok(Self {
@@ -168,11 +175,11 @@ impl Provider {
                     discovery.token_endpoint
                 )
             })?;
-        let status = response.status();
-        if !status.is_success() {
+        if !response.status().is_success() {
             return Err(format!(
-                "the OIDC provider's token endpoint {} answered {status}",
-                discovery.token_endpoint
+                "the OIDC provider's token endpoint {} {}",
+                discovery.token_endpoint,
+                answered(&response)
             ));
         }
         let tokens: Tokens = response.json().await.map_err(|error| {
@@ -202,6 +209,7 @@ impl Provider {
                 discovery.issuer, self.issuer
             ));
         }
+        check_endpoints(&discovery)?;
         Ok(discovery)
     }
 
@@ -235,7 +243,7 @@ impl Provider {
         let status = response.status();
         if !status.is_success() {
             return Err(Failure {
-                message: format!("the OIDC provider at {url} answered {status}"),
+                message: format!("the OIDC provider at {url} {}", answered(&response)),
                 transient: status.is_server_error() || status == StatusCode::TOO_MANY_REQUESTS,
             });
         }
@@ -244,6 +252,49 @@ impl Provider {
             transient: error.is_timeout(),
         })
     }
+}
+
+/// What a provider's answer that is not a success was, naming a redirect IoF did not follow.
+fn answered(response: &Response) -> String {
+    let status = response.status();
+    if !status.is_redirection() {
+        return format!("answered {status}");
+    }
+    let location = response
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("nowhere");
+    format!("answered {status}, a redirect to {location} that IoF does not follow")
+}
+
+/// Refuses discovery's endpoints unless each uses https or, for a plain HTTP issuer, the
+/// issuer's own scheme, host and port. `discovery.issuer` is the configured issuer.
+fn check_endpoints(discovery: &Discovery) -> Result<(), String> {
+    let origin = |url: &str| Url::parse(url).ok().map(|url| url.origin());
+    let issuer = Url::parse(&discovery.issuer).ok();
+    let plain_issuer = issuer.as_ref().filter(|issuer| issuer.scheme() == "http");
+    for (name, endpoint) in [
+        ("authorization endpoint", &discovery.authorization_endpoint),
+        ("token endpoint", &discovery.token_endpoint),
+        ("keys (jwks_uri)", &discovery.jwks_uri),
+    ] {
+        let https = Url::parse(endpoint).is_ok_and(|url| url.scheme() == "https");
+        let own = plain_issuer.is_some_and(|issuer| origin(endpoint) == Some(issuer.origin()));
+        if !(https || own) {
+            let or = match plain_issuer {
+                Some(_) => format!(
+                    ", or http:// to the issuer {}'s host and port",
+                    discovery.issuer
+                ),
+                None => String::new(),
+            };
+            return Err(format!(
+                "the OIDC provider's {name} {endpoint} is refused: it must use https{or}"
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// The string member `name` of a JWK.
@@ -399,6 +450,74 @@ pub fn verify(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn discovery(issuer: &str, authorization: &str, token: &str, jwks: &str) -> Discovery {
+        Discovery {
+            issuer: issuer.to_owned(),
+            authorization_endpoint: authorization.to_owned(),
+            token_endpoint: token.to_owned(),
+            jwks_uri: jwks.to_owned(),
+        }
+    }
+
+    #[test]
+    fn an_https_issuer_takes_https_endpoints_on_any_host() {
+        let https = discovery(
+            "https://idp.example",
+            "https://login.idp.example/authorize",
+            "https://api.idp.example/token",
+            "https://keys.idp.example/jwks",
+        );
+
+        assert_eq!(check_endpoints(&https), Ok(()));
+    }
+
+    #[test]
+    fn an_https_issuer_refuses_an_endpoint_over_plain_http() {
+        let issuer = "https://idp.example";
+        let https = "https://idp.example/x";
+        let plain = "http://idp.example/x";
+
+        for (refused, case) in [
+            (plain, discovery(issuer, plain, https, https)),
+            (plain, discovery(issuer, https, plain, https)),
+            (plain, discovery(issuer, https, https, plain)),
+        ] {
+            let error = check_endpoints(&case).unwrap_err();
+            assert!(error.contains(refused), "{error}");
+        }
+    }
+
+    #[test]
+    fn a_plain_http_issuer_takes_plain_http_endpoints_only_on_its_own_host_and_port() {
+        let issuer = "http://localhost:5556/dex";
+        let own = discovery(
+            issuer,
+            "http://localhost:5556/dex/auth",
+            "http://localhost:5556/dex/token",
+            "http://localhost:5556/dex/keys",
+        );
+        let other_port = discovery(
+            issuer,
+            "http://localhost:5556/dex/auth",
+            "http://localhost:5557/dex/token",
+            "http://localhost:5556/dex/keys",
+        );
+        let other_host = discovery(
+            issuer,
+            "http://idp.example/auth",
+            "http://localhost:5556/dex/token",
+            "http://localhost:5556/dex/keys",
+        );
+
+        assert_eq!(check_endpoints(&own), Ok(()));
+        assert!(check_endpoints(&other_port).unwrap_err().contains(":5557"));
+        assert!(
+            check_endpoints(&other_host)
+                .unwrap_err()
+                .contains("idp.example")
+        );
+    }
 
     #[test]
     fn the_challenge_is_the_rfc_7636_example() {

@@ -336,3 +336,101 @@ async fn fails_on_a_provider_it_cannot_reach() {
         "{refused}"
     );
 }
+
+/// The provider's discovery document, with `endpoint` set to `url`.
+async fn publish_with(provider: &TestProvider, endpoint: &str, url: &str) {
+    let mut discovery = provider.discovery();
+    discovery[endpoint] = json!(url);
+    Mock::given(method("GET"))
+        .and(path("/.well-known/openid-configuration"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(discovery))
+        .mount(&provider.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/jwks"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(provider.jwks()))
+        .mount(&provider.server)
+        .await;
+}
+
+#[tokio::test]
+async fn start_refuses_an_authorization_endpoint_over_plain_http_on_another_host() {
+    let provider = TestProvider::unpublished().await;
+    publish_with(
+        &provider,
+        "authorization_endpoint",
+        "http://idp.example/authorize",
+    )
+    .await;
+
+    let refused = client(&provider).start().await.unwrap_err();
+
+    assert!(
+        refused.contains("http://idp.example/authorize"),
+        "{refused}"
+    );
+}
+
+#[tokio::test]
+async fn finish_refuses_a_token_endpoint_over_plain_http_and_sends_it_nothing() {
+    let provider = TestProvider::unpublished().await;
+    let elsewhere = wiremock::MockServer::start().await;
+    let token_endpoint = format!("{}/token", elsewhere.uri());
+    publish_with(&provider, "token_endpoint", &token_endpoint).await;
+
+    let refused = client(&provider)
+        .finish("c-1", "verifier", "n-1", NOW, None)
+        .await
+        .unwrap_err();
+
+    assert!(refused.contains(&token_endpoint), "{refused}");
+    assert!(elsewhere.received_requests().await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn does_not_follow_a_redirect_from_the_discovery_document() {
+    let provider = TestProvider::unpublished().await;
+    let elsewhere = TestProvider::start().await;
+    Mock::given(method("GET"))
+        .and(path("/.well-known/openid-configuration"))
+        .respond_with(ResponseTemplate::new(302).insert_header(
+            "location",
+            format!("{}/.well-known/openid-configuration", elsewhere.issuer),
+        ))
+        .mount(&provider.server)
+        .await;
+
+    let refused = client(&provider).start().await.unwrap_err();
+
+    assert!(refused.contains("redirect"), "{refused}");
+    assert!(
+        elsewhere
+            .server
+            .received_requests()
+            .await
+            .unwrap()
+            .is_empty()
+    );
+}
+
+#[tokio::test]
+async fn does_not_follow_a_redirect_from_the_token_endpoint() {
+    let provider = TestProvider::start().await;
+    let elsewhere = wiremock::MockServer::start().await;
+    Mock::given(method("POST"))
+        .and(path("/token"))
+        .respond_with(
+            ResponseTemplate::new(307)
+                .insert_header("location", format!("{}/token", elsewhere.uri())),
+        )
+        .mount(&provider.server)
+        .await;
+
+    let refused = client(&provider)
+        .finish("c-1", "verifier", "n-1", NOW, None)
+        .await
+        .unwrap_err();
+
+    assert!(refused.contains("redirect"), "{refused}");
+    assert!(elsewhere.received_requests().await.unwrap().is_empty());
+}
