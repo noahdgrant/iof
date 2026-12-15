@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The load harness (IOF-248 to IOF-250): the release notes' section of its results and how the
+# release workflow adds it, then two small fleets against iof-server built here, one on SQLite
+# and one on three copies on PostgreSQL in Docker (scripts/test-load.sh).
+set -euo pipefail
+scripts/test-load-table.sh
+(cd server && cargo build --locked --bins)
+scripts/test-load.sh "$PWD/server/target/debug"

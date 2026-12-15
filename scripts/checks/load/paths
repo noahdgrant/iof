@@ -1,0 +1,15 @@
+# The harness, the servers it runs against, the scripts that run it and the release workflow
+# that publishes its results. Nothing here calls the web UI, so a change to its Rust code alone
+# does not run this part: the server, postgres, ui and image parts build and start the server
+# with it.
+!^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/src/ui(\.rs$|/.*\.rs$)
+^\.github/actions/rust-cache/
+^\.github/workflows/check-server\.yml$
+^\.github/workflows/release\.yml$
+^protocol/
+^scripts/(test-)?load\.sh$
+^scripts/(test-)?release-notes-section\.sh$
+^scripts/load-table\.py$
+^scripts/test-load-table\.sh$
+^server/

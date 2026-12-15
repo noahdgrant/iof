@@ -274,10 +274,10 @@ only job-workflow $'ci\nweb\nui' .github/workflows/check-ui.yml
 only shared-job-workflow $'ci\nimage\nquickstart' .github/workflows/check-image.yml
 # The action that caches the Rust builds runs the parts of the jobs that use it, and ci,
 # which checks how it saves.
-only rust-cache-action $'ci\nrust-agent\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nserver\nskills\npostgres\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nnuttx-sample\nbaremetal-sample\nthreadx-sample\nfreertos-sample\nrust-agent-sample\nesp-idf-sample\npoor-link\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
+only rust-cache-action $'ci\nrust-agent\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nserver\nskills\npostgres\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nnuttx-sample\nbaremetal-sample\nthreadx-sample\nfreertos-sample\nrust-agent-sample\nesp-idf-sample\npoor-link\nload\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
   .github/actions/rust-cache/restore/action.yml
 case_ choosing-workflow "$every" .github/workflows/changed-parts.yml
-only release-workflow $'ci\ncore' .github/workflows/release.yml
+only release-workflow $'ci\ncore\nload' .github/workflows/release.yml
 only part-workflow $'ci\nfuzz' .github/workflows/fuzz.yml
 only linked-workflow $'docs\nsite\nci' .github/workflows/site.yml
 only earlier-connectors-workflow $'ci\nearlier-connectors' .github/workflows/earlier-connectors.yml

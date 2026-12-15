@@ -1,0 +1,139 @@
+//! The results file (IOF-249): the scenario, the servers and the machine it ran on, and every
+//! measure. scripts/load-table.py reads it.
+
+use std::time::Duration;
+
+use serde::Serialize;
+
+use crate::scenario::Scenario;
+
+#[derive(Debug, Serialize)]
+pub struct Results {
+    pub scenario: Scenario,
+    pub servers: Servers,
+    pub machine: Machine,
+    pub check_ins: CheckIns,
+    pub disable: Disable,
+    pub server: Server,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Servers {
+    pub copies: usize,
+    /// `sqlite` or `postgres`.
+    pub database: &'static str,
+}
+
+/// The machine the harness and the servers ran on.
+#[derive(Debug, Serialize)]
+pub struct Machine {
+    pub cpus: usize,
+    pub cpu_model: Option<String>,
+    pub memory_bytes: Option<u64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct CheckIns {
+    /// The check-ins answered during the run.
+    pub count: usize,
+    /// The check-ins that got no answer, or one that was not a success.
+    pub failed: usize,
+    /// The check-ins that were due before the device's last one was answered, so they went
+    /// late. Their latency counts the wait.
+    pub late: usize,
+    /// The check-ins answered over the run's length: the load the scenario offers, which a
+    /// server that keeps up meets.
+    pub per_second: f64,
+    pub latency_ms: Latency,
+}
+
+/// From when each check-in was due to its whole answer.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct Latency {
+    pub median: Option<f64>,
+    pub p99: Option<f64>,
+    pub p99_9: Option<f64>,
+}
+
+impl Latency {
+    /// The percentiles of `times`, by nearest rank; none when there are no times.
+    pub fn of(mut times: Vec<Duration>) -> Self {
+        times.sort();
+        // In thousandths, so the rank is exact.
+        let at = |thousandths: usize| {
+            let rank = (thousandths * times.len()).div_ceil(1000);
+            times
+                .get(rank.max(1) - 1)
+                .map(|time| time.as_secs_f64() * 1000.0)
+        };
+        Self {
+            median: at(500),
+            p99: at(990),
+            p99_9: at(999),
+        }
+    }
+}
+
+/// The time from disabling a flag to the last device's set without it.
+#[derive(Debug, Serialize)]
+pub struct Disable {
+    /// None when a device got no such set before the run ended.
+    pub seconds: Option<f64>,
+    /// The devices that got such a set.
+    pub devices: usize,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Server {
+    pub copies: Vec<Copy>,
+    pub database_bytes: u64,
+}
+
+/// One server copy's process during the run.
+#[derive(Debug, Serialize)]
+pub struct Copy {
+    /// The CPU time it used during the run.
+    pub cpu_seconds: f64,
+    /// That time over the run's length: how many CPUs it kept busy.
+    pub cpu_cores: f64,
+    /// The most memory it held at once since it started.
+    pub peak_memory_bytes: u64,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ms(values: impl IntoIterator<Item = u64>) -> Vec<Duration> {
+        values.into_iter().map(Duration::from_millis).collect()
+    }
+
+    #[test]
+    fn takes_each_percentile_by_nearest_rank() {
+        let latency = Latency::of(ms((1..=1000).rev()));
+        assert_eq!(latency.median, Some(500.0));
+        assert_eq!(latency.p99, Some(990.0));
+        assert_eq!(latency.p99_9, Some(999.0));
+    }
+
+    #[test]
+    fn a_few_times_give_the_slowest_for_the_high_percentiles() {
+        let latency = Latency::of(ms([3, 1, 2]));
+        assert_eq!(latency.median, Some(2.0));
+        assert_eq!(latency.p99, Some(3.0));
+        assert_eq!(latency.p99_9, Some(3.0));
+    }
+
+    #[test]
+    fn no_times_give_no_percentiles() {
+        let latency = Latency::of(Vec::new());
+        assert_eq!(
+            latency,
+            Latency {
+                median: None,
+                p99: None,
+                p99_9: None
+            }
+        );
+    }
+}

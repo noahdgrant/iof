@@ -1,0 +1,10 @@
+# A small fleet, which scripts/test-load.sh runs against one copy on SQLite.
+name = "small-sqlite"
+devices = 40
+flags = 3
+interval_seconds = 2
+changing_share = 0.25
+reconnecting_share = 0.1
+gap_seconds = 3
+disable_after_seconds = 2
+duration_seconds = 8
