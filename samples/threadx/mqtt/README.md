@@ -2,7 +2,7 @@
 
 A ThreadX firmware that checks in with IoF over MQTT, and prints `status-led: on` while the flag `status-led` is on, as a device would light an LED (IOF-326). Copy it as the start of your own firmware.
 
-It runs on ThreadX's Linux port, as a program on Linux, so it needs no board. Its MQTT client is [coreMQTT](https://github.com/FreeRTOS/coreMQTT) 2.3.1, which speaks MQTT 3.1.1, over a plain socket. Its [pin](../../../agent/ports/chip/examples/coremqtt/coremqtt.cmake) and the [chip struct](../../../agent/ports/chip/examples/posix/src/chip_posix.c) for a computer are shared with the other MQTT sample. It talks to an MQTT broker, and the [MQTT connector](../../../connectors/mqtt/README.md) takes its check-ins from the broker to `iof-server`. The [ThreadX guide](../../../docs/threadx.md#mqtt) says how to wire the same calls to a client on a device.
+It runs on ThreadX's Linux port, as a program on Linux, so it needs no board. Its MQTT client is [coreMQTT](https://github.com/FreeRTOS/coreMQTT) 2.3.1, which speaks MQTT 3.1.1, over a plain socket. Its [pin](../../../agent/ports/chip/examples/coremqtt/coremqtt.cmake) and the [chip struct](../../../agent/ports/chip/examples/posix/src/chip_posix.c) for a computer are shared with the other MQTT samples. It talks to an MQTT broker, and the [MQTT connector](../../../connectors/mqtt/README.md) takes its check-ins from the broker to `iof-server`. The [ThreadX guide](../../../docs/threadx.md#mqtt) says how to wire the same calls to a client on a device.
 
 The checks build this sample and run it against Mosquitto, the connector and the server. **It has not been run on a board.**
 
