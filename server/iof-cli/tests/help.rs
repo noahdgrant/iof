@@ -25,6 +25,7 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof flag list",
             "iof flag show",
             "iof flag status",
+            "iof flag reverts",
             "iof flag new",
             "iof flag delete",
             "iof flag limit",

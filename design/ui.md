@@ -100,6 +100,7 @@ Each is in the operator API, its OpenAPI document, the Rust client and, where a 
 | `GET /v1/flags/{name}` | One flag, as the list has it | IOF-319 |
 | `counts` on the list of flags | Each flag's counts, as `GET /v1/flags/{name}/status` has them. The list always has each flag's last change | IOF-318, IOF-319 |
 | `GET /v1/flags/{name}/status` | How many devices the flag is on for, on trial, confirmed, reverted by reason, on for and not yet reporting it, and off for and still running it (`turning_off`) | IOF-319 |
+| `GET /v1/flags/{name}/reverts`, and `flag` and `state` on the list of devices | How many devices reverted the flag by reason, firmware version and hardware revision; and those devices, a page at a time | IOF-117, IOF-318, IOF-319 |
 | `POST /v1/flags/{name}/preview` | Takes a change to the flag and answers how many devices it turns on and off at their next check-in, counted as an import's changes are, and for a percentage how many devices it picks of those it decides for. It needs the change's permission, changes nothing, writes no log entry and asks no decision hook. Without `devices.read` it names the reach and gives no count | IOF-320 |
 
 A caller limited to groups is shown counts and pages of the devices it reaches, as the lists do today.
@@ -175,6 +176,8 @@ Confirming sends the same bytes with the dry run's `digest`. On 409 nothing was 
 The page starts with the flag's state across its devices: one bar and a count each for confirmed, on trial, not yet reported and reverted, and why devices reverted it. It says apart how many devices the rules turn the flag on for now and how many last reported it on, since a device the rules turn off goes on running the flag until it checks in. While any do, it says how many.
 
 Below are the rules that decide what a device gets, in the order the [server design](server.md#resolving-a-devices-flags) resolves them: closed as dropped, disabled, unsupported devices, reverted, closed as kept, individual devices, device groups (off wins), all devices, and otherwise off. Each rule holds its own controls, so a person changes a rule where they read it. A rule that does nothing for this flag is shown as not in use.
+
+The reverted rule says what the devices that reverted the flag have in common, so that a cause shared by many stands out however many there are: how many gave each reason, run each firmware version and are each hardware revision, the most first, from [one counting read](server.md#a-flags-reverts). A version or revision leads to those devices. The first few devices follow, each with its retry, and a link to the Devices page filtered to the flag's reverted devices has the rest, a page at a time. The Devices page shows that filter as a chip that clears it ([decision](ui/decisions/2026-12-14-a-flags-reverts-at-any-scale.md)).
 
 ### Changes and confirmation
 

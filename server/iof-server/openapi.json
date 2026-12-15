@@ -530,6 +530,79 @@
         }
       }
     },
+    "/v1/flags/{name}/reverts": {
+      "get": {
+        "operationId": "showFlagReverts",
+        "summary": "What the devices that reverted a flag have in common",
+        "description": "How many of the devices the caller reaches report the flag reverted, by the reason reported, by firmware version and by hardware revision. It reads only those devices: `GET /v1/devices?flag=NAME&state=reverted` lists them. Needs `devices.read`.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The flag's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagReverts"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag has that name or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/flags/{name}/limits": {
       "put": {
         "operationId": "setLimits",
@@ -2486,6 +2559,30 @@
             "description": "Devices that keep this flag while it is frozen.",
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "name": "flag",
+            "in": "query",
+            "required": false,
+            "description": "Devices whose last report has this flag, in the state `state` names when it is given.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "required": false,
+            "description": "Devices whose last report has the flag `flag` names in this state. It needs `flag`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "off",
+                "on_trial",
+                "confirmed",
+                "reverted"
+              ]
             }
           },
           {
@@ -6870,6 +6967,90 @@
           }
         }
       },
+      "FlagReverts": {
+        "type": "object",
+        "description": "What the devices that report a flag reverted have in common",
+        "required": [
+          "devices",
+          "reasons",
+          "firmware",
+          "hardware"
+        ],
+        "properties": {
+          "devices": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Devices that report it reverted"
+          },
+          "reasons": {
+            "type": "object",
+            "description": "How many of them reverted it for each reason. They add up to `devices`",
+            "required": [
+              "reset",
+              "failure",
+              "lost_contact",
+              "not_given"
+            ],
+            "properties": {
+              "reset": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "After a crash or watchdog reset"
+              },
+              "failure": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "After the firmware reported a failure"
+              },
+              "lost_contact": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "After too long without server contact"
+              },
+              "not_given": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Whose report gave no reason"
+              }
+            }
+          },
+          "firmware": {
+            "type": "array",
+            "description": "How many of them run each firmware version, the most first",
+            "items": {
+              "$ref": "#/components/schemas/RevertsOf"
+            }
+          },
+          "hardware": {
+            "type": "array",
+            "description": "How many of them are each hardware revision, the most first",
+            "items": {
+              "$ref": "#/components/schemas/RevertsOf"
+            }
+          }
+        }
+      },
+      "RevertsOf": {
+        "type": "object",
+        "description": "How many of the devices that reverted a flag share one firmware version or hardware revision",
+        "required": [
+          "value",
+          "devices"
+        ],
+        "properties": {
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version or revision, or null for devices that never reported one"
+          },
+          "devices": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "FlagChange": {
         "description": "A change to a flag, with what the route that makes it takes",
         "oneOf": [
@@ -7011,6 +7192,7 @@
             "$ref": "#/components/schemas/Rollout"
           },
           "effect": {
+            "description": "How many devices the change turns the flag on and off for at their next check-in, by what each last reported. For a caller limited to groups, among the devices it reaches, as `devices` and `picked` are. Absent without devices.read",
             "$ref": "#/components/schemas/FlagEffect"
           },
           "keeps": {
@@ -8350,6 +8532,14 @@
           "last_change": {
             "description": "The change log's last entry about the flag, other than one of a change a decision hook refused. Of an import's `detail` it has only the flag, under `flags`. Left out for a caller who may not read the log, which needs the permission change-log.read and no limit to groups",
             "$ref": "#/components/schemas/LogEntry"
+          },
+          "group_sizes": {
+            "type": "object",
+            "description": "How many devices each group with a setting of the flag holds, whether or not they have checked in. Only in `showFlag`, and for a caller with the permission devices.read",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
           },
           "rollouts": {
             "type": "object",

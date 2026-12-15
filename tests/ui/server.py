@@ -24,7 +24,7 @@ REPOSITORY = pathlib.Path(__file__).resolve().parents[2]
 SIGNING_KEY = REPOSITORY / "protocol/vectors/keys/key-1-private.pem"
 # The values a report gives for a flag's state and why it reverted (protocol/iof.cddl).
 OFF, ON_TRIAL, CONFIRMED, REVERTED = 0, 1, 2, 3
-RESET = 1
+RESET, FAILURE, LOST_CONTACT = 1, 2, 3
 # A refusal's reason: the set's signature is by no key the device holds.
 SIGNATURE = 1
 
@@ -181,11 +181,14 @@ keep_seconds = 3600
             content = response.read()
         return json.loads(content) if content else None
 
-    def check_in(self, device, declared, states, fields=None, by_condition=(), firmware="1.4.0", hardware="rev-b", refuses=False):
+    def check_in(
+        self, device, declared, states, fields=None, by_condition=(), firmware="1.4.0", hardware="rev-b", refuses=False, reason=RESET
+    ):
         """Checks `device` in with a full report: the flags it declares, the state of
         each flag in `states`, a name to a state value, and the `fields` it reports.
         The flags in `by_condition` are reported confirmed by their conditions. With
-        `refuses` it refuses the set it was last sent, which no key it holds has signed."""
+        `refuses` it refuses the set it was last sent, which no key it holds has signed. A
+        flag it reverted, it reverted for `reason`."""
         if self._connector_key is None:
             made = self.api("POST", "/v1/keys", {"name": "gateway", "kind": "connector"})
             self._connector_key = made["key"]
@@ -193,7 +196,7 @@ keep_seconds = 3600
         for name, state in states.items():
             entry = {0: name, 1: state}
             if state == REVERTED:
-                entry |= {3: RESET, 4: 1}
+                entry |= {3: reason, 4: 1}
             if name in by_condition:
                 entry[5] = True
             reported.append(entry)

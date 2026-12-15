@@ -1350,9 +1350,13 @@ async fn a_flags_status_counts_only_its_own_projects_devices() {
 
     // One flag is read as its own project's list has it, and another's is not there.
     let listed = install.ok("default", Method::GET, "/v1/flags", None).await;
-    let shown = install
+    let mut shown = install
         .ok("default", Method::GET, "/v1/flags/new_ui", None)
         .await;
+    // Only one flag's read says how many devices each of its groups holds, counted in
+    // its own project.
+    let sizes = shown.as_object_mut().unwrap().remove("group_sizes");
+    assert_eq!(sizes, Some(json!({"beta": 1})));
     assert_eq!(shown, listed["flags"][0]);
     for path in ["/v1/flags/lab_only", "/v1/flags/lab_only/status"] {
         let refused = install
