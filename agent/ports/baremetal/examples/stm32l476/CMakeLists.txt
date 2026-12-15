@@ -1,11 +1,11 @@
 # The agent with no operating system on the STM32L476 Discovery kit (IOF-148;
 # design/platforms.md): an example that runs it from a main loop, which is also the crash test
-# application that scripts/test-board-crashes.sh runs on the board. The chip struct is
-# the FreeRTOS example's, unchanged, with its store, its HAL settings, its linker script
-# and its toolchain file.
+# application that scripts/test-board-crashes.sh runs on the board. The chip struct,
+# its store, its HAL settings, its linker script and its toolchain file are
+# agent/ports/chip/examples/stm32l476.
 #
 #   cmake -GNinja -S agent/ports/baremetal/examples/stm32l476 -B build \
-#     -DCMAKE_TOOLCHAIN_FILE=agent/ports/freertos/examples/stm32l476/toolchain.cmake \
+#     -DCMAKE_TOOLCHAIN_FILE=agent/ports/chip/examples/stm32l476/toolchain.cmake \
 #     [-DIOF_ARM_PREFIX=arm-none-eabi-]
 #
 # ST's HAL, ST's device files and Arm's CMSIS core are downloaded, each pinned.
@@ -15,7 +15,7 @@ project(iof_baremetal_stm32l476 C ASM)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
 set(iof_root ${CMAKE_CURRENT_LIST_DIR}/../../../../..)
-set(chip ${iof_root}/agent/ports/freertos/examples/stm32l476)
+set(chip ${iof_root}/agent/ports/chip/examples/stm32l476)
 
 include(${chip}/vendor.cmake)
 

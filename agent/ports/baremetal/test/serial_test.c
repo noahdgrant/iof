@@ -1,7 +1,7 @@
 /* The serial example's main loop transport (iof/baremetal_serial.h) with the
  * real core and bare metal layer, on Linux (IOF-146, IOF-148). The test is the other end
  * of the link: it reads the frames the transport writes and hands it the connector's,
- * byte by byte. The chip is the Linux port's in-memory store, with a signature check that
+ * byte by byte. The chip is the test platform's in-memory store, with a signature check that
  * accepts every signature. */
 #include <stdbool.h>
 #include <string.h>
@@ -9,7 +9,7 @@
 #include "check.h"
 #include "flag_set_support.h"
 #include "iof/baremetal.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 #include "iof/serial_frame.h"
 #include "iof/baremetal_serial.h"
 
@@ -101,7 +101,7 @@ static void receive(uint8_t type, uint8_t number, const uint8_t *payload, size_t
 
 /* ---- The device ------------------------------------------------------------------ */
 
-static struct iof_linux *linux_port;
+static struct iof_test_platform *test_platform;
 static struct iof_chip chip;
 static struct iof_platform platform;
 static const uint8_t point[65] = {0x04};
@@ -124,9 +124,9 @@ static void start(void)
 {
     const struct iof_platform *p;
 
-    iof_linux_free(linux_port);
-    linux_port = iof_linux_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
-    p = iof_linux_platform(linux_port);
+    iof_test_platform_free(test_platform);
+    test_platform = iof_test_platform_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
+    p = iof_test_platform_interface(test_platform);
     chip = (struct iof_chip){
         .ctx = p->ctx,
         .store_read = p->store_read,
@@ -416,6 +416,6 @@ int main(void)
     test_bytes_wait_for_a_busy_main_loop();
     test_a_failed_take_leaves_the_transport_free();
     test_a_config_with_a_missing_field_is_refused();
-    iof_linux_free(linux_port);
+    iof_test_platform_free(test_platform);
     return failures != 0;
 }

@@ -113,7 +113,7 @@ The samples run on the computer, on the FreeRTOS POSIX port, the ThreadX Linux p
 
 ### MQTT on ESP-IDF
 
-`iof/esp_idf_mqtt.h` behaves as the [Zephyr transport](mqtt.md): the application passes it its client's events, and it subscribes on each connection unless the session is kept and it has seen its subscription granted, collects a flag set that arrives in several events into the receive buffer, and counts delivery on the event that reports the PUBACK. It is built on the shared rules and the FreeRTOS transport. It is off unless `CONFIG_IOF_MQTT` is set, so a firmware without it does not take the client. The component depends on the client ESP-IDF 5 includes, or on `espressif/mqtt` from ESP-IDF 6.
+`iof/esp_idf_mqtt.h` behaves as the [Zephyr transport](mqtt.md): the application passes it its client's events, and it subscribes on each connection unless the session is kept and it has seen its subscription granted, collects a flag set that arrives in several events into the receive buffer, and counts delivery on the event that reports the PUBACK. It is built on the shared rules and the FreeRTOS task. It is off unless `CONFIG_IOF_MQTT` is set, so a firmware without it does not take the client. The component depends on the client ESP-IDF 5 includes, or on `espressif/mqtt` from ESP-IDF 6.
 
 ### MQTT in Rust
 
@@ -125,7 +125,7 @@ The samples run on the computer, on the FreeRTOS POSIX port, the ThreadX Linux p
 
 ### BLE on ESP-IDF
 
-`iof/esp_idf_ble.h` registers the service of the [BLE design](ble.md) with NimBLE. The application owns the NimBLE host and passes the transport its connection events. The calls match the Zephyr transport's: start with the device ID, start and stop advertising with the firmware's parameters, and send a report. A flag set is checked off the NimBLE host task, on a task of the transport's own, so a write during the check is answered with an ATT error as the design says. The task's stack size and the report buffer size are settings with no default. Encryption is required only when the firmware sets it, and then, because NimBLE cannot require it of a subscription, the transport notifies nothing until the link is encrypted ([ADR](transports/decisions/2026-12-14-esp-idf-ble-subscription.md)). The task also calls `iof_core_tick`, every `CONFIG_IOF_TRANSPORT_TICK_S` seconds, so a firmware that uses only BLE starts no FreeRTOS transport. It is off unless `CONFIG_IOF_BLE` is set. Bluedroid is not supported.
+`iof/esp_idf_ble.h` registers the service of the [BLE design](ble.md) with NimBLE. The application owns the NimBLE host and passes the transport its connection events. The calls match the Zephyr transport's: start with the device ID, start and stop advertising with the firmware's parameters, and send a report. A flag set is checked off the NimBLE host task, on a task of the transport's own, so a write during the check is answered with an ATT error as the design says. The task's stack size and the report buffer size are settings with no default. Encryption is required only when the firmware sets it, and then, because NimBLE cannot require it of a subscription, the transport notifies nothing until the link is encrypted ([ADR](transports/decisions/2026-12-14-esp-idf-ble-subscription.md)). The task also calls `iof_core_tick`, every `CONFIG_IOF_TICK_S` seconds, so a firmware that uses only BLE does not start the [FreeRTOS task](platforms.md#freertos-task). It is off unless `CONFIG_IOF_BLE` is set. Bluedroid is not supported.
 
 ### BLE in Rust
 

@@ -1,7 +1,8 @@
 /* The ESP-IDF layer of the agent (design/esp-idf.md; IOF-61): the chip struct of
  * iof/chip.h filled in from ESP-IDF's own storage, reset reason and mbedTLS, and joined
  * with FreeRTOS's lock and the high-resolution timer into the core's platform interface.
- * The transport is the FreeRTOS layer's (iof/freertos.h), built into the same component.
+ * The task the transports use is the one for any FreeRTOS kernel (iof/freertos_task.h),
+ * built into the same component.
  *
  * The firmware developer:
  * - adds the component from the ESP Component Registry,

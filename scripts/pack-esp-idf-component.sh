@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Packs agent/ports/esp-idf/iof for the ESP Component Registry. In the checkout the
-# component builds the core, the chip layer and the FreeRTOS transport from their own
+# component builds the core, the chip layer and the FreeRTOS task from their own
 # folders under agent/; a package can hold nothing outside the component, so they go into
 # its agent/ folder, laid out as in the repository, which the component's CMakeLists.txt
 # looks for first.
@@ -29,8 +29,8 @@ component=agent/ports/esp-idf/iof
 # Only tracked files, so nothing a local build left behind is published.
 git ls-files -z "$component" agent/download.cmake agent/zcbor.cmake agent/core/sources.cmake agent/core/iof_flags.cmake \
   agent/core/include \
-  agent/core/src agent/ports/chip/include agent/ports/chip/src agent/ports/freertos/include/iof/freertos.h \
-  agent/ports/freertos/src/freertos_transport.c |
+  agent/core/src agent/ports/chip/include agent/ports/chip/src agent/ports/freertos-common/include/iof/freertos_task.h \
+  agent/ports/freertos-common/src/freertos_task.c |
   while IFS= read -r -d '' file; do
     case $file in
       "$component"/*) target="$stage/${file#"$component"/}" ;;

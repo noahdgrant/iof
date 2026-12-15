@@ -34,9 +34,9 @@ Set these in `sdkconfig.defaults` or `idf.py menuconfig`. None has a default, so
 | `CONFIG_IOF_CONTACT_SAVE_S` | How often that time is saved. |
 | `CONFIG_IOF_CONFIRM_AFTER_S`, `CONFIG_IOF_CONFIRM_AFTER_BOOTS` | Optional: a condition on which the agent confirms any flag whose file states none. |
 | `CONFIG_IOF_CONFIRM_SAVE_S` | How often the time a condition counts is saved. Needed only when a flag has a condition. |
-| `CONFIG_IOF_TRANSPORT_TASK_STACK` | The stack of the transport's task. Your flag callbacks run on it. |
-| `CONFIG_IOF_TRANSPORT_TICK_S` | The seconds between the task's `iof_core_tick` calls, shorter than the save settings. |
-| `CONFIG_IOF_REPORT_SIZE` | The largest report the transport sends. |
+| `CONFIG_IOF_TASK_STACK` | The stack of the [FreeRTOS task](#serial-link-and-a-link-of-your-own). Your flag callbacks run on it. |
+| `CONFIG_IOF_TICK_S` | The seconds between the task's `iof_core_tick` calls, shorter than the save settings. |
+| `CONFIG_IOF_REPORT_SIZE` | The largest report `iof_freertos_report_send` sends. |
 | `CONFIG_IOF_MQTT` | Optional: builds the [MQTT transport](#mqtt). Off unless set. |
 | `CONFIG_IOF_BLE_TASK_STACK` | With `CONFIG_IOF_BLE`: the stack of the [BLE transport](#ble)'s task, in bytes. Your flag callbacks run on it. |
 | `CONFIG_IOF_BLE_REPORT_SIZE` | With `CONFIG_IOF_BLE`: the largest report the BLE transport sends. |
@@ -92,9 +92,9 @@ static void mqtt_event(void *arg, esp_event_base_t base, int32_t id, void *data)
 
 Call `iof_esp_idf_mqtt_check_in` when your policy says, such as from `iof_app_report_ready` and at intervals to collect a change. A report is delivered when the broker acknowledges it. The topic root and the device ID have no default.
 
-- The transport starts the FreeRTOS transport's task itself, at the priority you give, so don't call `iof_freertos_transport_start`.
+- The transport starts the FreeRTOS task itself, at the priority you give, so don't call `iof_freertos_task_start`.
 - It calls the agent on the client's task, where some calls write flash, so give that task the stack for them.
-- A flag set is collected in a buffer of `CONFIG_IOF_RECEIVE_BUFFER_SIZE` bytes of the transport's own, beside those of the FreeRTOS transport. A larger set is dropped.
+- A flag set is collected in a buffer of `CONFIG_IOF_RECEIVE_BUFFER_SIZE` bytes of the transport's own, beside those of the FreeRTOS task. A larger set is dropped.
 - Keep the client ID stable and set `session.disable_clean_session`, so that a reconnection subscribes to nothing.
 - `CONFIG_IOF_MQTT` also sets `CONFIG_MQTT_REPORT_DELETED_MESSAGES`, so your handler may get `MQTT_EVENT_DELETED` for your own messages too.
 - ESP-IDF 5 includes esp-mqtt. From ESP-IDF 6 the component takes `espressif/mqtt` from the registry. The checks run ESP-IDF 5; the transport has not been built or run on ESP-IDF 6.
@@ -110,7 +110,7 @@ Set `CONFIG_BT_ENABLED=y`, `CONFIG_BT_NIMBLE_ENABLED=y` and `CONFIG_IOF_BLE=y`, 
 3. Passes each event of that callback to `iof_ble_gap_event`.
 4. Calls `iof_ble_report_send` when your policy says, such as from `iof_app_report_ready`.
 
-The transport's task checks each flag set, so your flag callbacks run on it. They, `iof_app_report_ready` among them, can also run on NimBLE's host task as a write to Control is handled, with the transport's lock held: call `iof_ble_report_send` there if you like, but don't wait for anything another task holds while it calls the transport. The transport's task also calls `iof_core_tick`, so you start no FreeRTOS transport. The component still needs `CONFIG_IOF_TRANSPORT_TASK_STACK` and `CONFIG_IOF_REPORT_SIZE` set; the build leaves out what you do not start. NimBLE's host task makes some of the agent's calls, which read and write NVS, so give `CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE` room for them.
+The transport's task checks each flag set, so your flag callbacks run on it. They, `iof_app_report_ready` among them, can also run on NimBLE's host task as a write to Control is handled, with the transport's lock held: call `iof_ble_report_send` there if you like, but don't wait for anything another task holds while it calls the transport. The transport's task also calls `iof_core_tick`, so don't call `iof_freertos_task_start`. The component still needs `CONFIG_IOF_TASK_STACK` and `CONFIG_IOF_REPORT_SIZE` set; the build leaves out what you do not start. NimBLE's host task makes some of the agent's calls, which read and write NVS, so give `CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE` room for them.
 
 The transport serves one gateway at a time and disconnects any other. Set `CONFIG_IOF_BLE_REQUIRE_ENCRYPTION=y` to make a gateway encrypt the link before it can use the service; your application sets NimBLE's security (`ble_hs_cfg`) and stores the bonds. Without it, anyone in radio range can write the service's Control characteristic, which counts as server contact. The flag sets are signed either way.
 
@@ -118,8 +118,8 @@ On the gateway side, the integrator runs the [BLE gateway](../connectors/ble-gat
 
 ### Serial link, and a link of your own
 
-The component holds the [FreeRTOS transport](freertos.md#5-connect-a-transport), which carries the bytes between the core and a link you supply, through [`iof/freertos.h`](../agent/ports/freertos/include/iof/freertos.h).
+The component holds the [FreeRTOS task](freertos.md#5-connect-a-transport), which carries the bytes between the core and a link you supply, through [`iof/freertos_task.h`](../agent/ports/freertos-common/include/iof/freertos_task.h).
 
-The ready link is the serial example transport, [`iof/freertos_serial.h`](../agent/ports/freertos/include/iof/freertos_serial.h), for the [serial connector](../connectors/serial/README.md). The component does not build it: your component adds `freertos_serial.c` and `serial_frame.c`, a small include shim and the sizes `IOF_SERIAL_TASK_STACK_WORDS` and `IOF_SERIAL_RX_QUEUE_BYTES`, as [the sample's `main/CMakeLists.txt`](../samples/esp-idf/serial/main/CMakeLists.txt) does.
+The ready link is the serial example transport, [`iof/freertos_serial.h`](../agent/ports/freertos-common/include/iof/freertos_serial.h), for the [serial connector](../connectors/serial/README.md). The component does not build it: your component adds `freertos_serial.c` and `serial_frame.c`, a small include shim and the sizes `IOF_SERIAL_TASK_STACK_WORDS` and `IOF_SERIAL_RX_QUEUE_BYTES`, as [the sample's `main/CMakeLists.txt`](../samples/esp-idf/serial/main/CMakeLists.txt) does.
 
 For LwM2M or a protocol of your own, such as over Wi-Fi, the link is yours to write: see the [custom protocol guide](custom-protocol.md).

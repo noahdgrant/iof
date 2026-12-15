@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The agent on ThreadX (agent/ports/threadx; IOF-147): its tests on ThreadX's Linux port, its
+# example and its sample built for the STM32L476, and what the agent costs there.
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+scripts/test-agent.sh ports/threadx
+if use_chip_compiler; then
+  scripts/build-chip-firmware.sh threadx_stm32l476 agent/ports/threadx/examples/stm32l476
+  scripts/build-chip-firmware.sh threadx_sample_stm32l476 samples/threadx/serial
+  scripts/test-footprint.sh threadx
+fi

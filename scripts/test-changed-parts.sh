@@ -18,7 +18,7 @@ trap 'rm -rf "$work"' EXIT
 failures=0
 # shellcheck source=scripts/checks/lib.sh
 every="$(. scripts/checks/lib.sh && parts_in scripts/checks)"
-known=" docs protocol core rust-agent nuttx-sample zephyr esp-idf server conformance earlier-connectors tcp mqtt ble-gateway ble-android image lwm2m-leshan end-to-end fuzz web ui postgres "
+known=" docs protocol core rust-agent baremetal freertos threadx nuttx linux zephyr esp-idf esp-idf-host server conformance earlier-connectors tcp mqtt ble-gateway ble-android image lwm2m-leshan end-to-end fuzz web ui postgres "
 
 # only_known <parts>: those of them that are in `known`.
 only_known() {
@@ -94,14 +94,13 @@ edit() {
 }
 
 # declaration <name> <want, every part it runs> <before> <after> [--worktree]: what a change
-# to a sample's check-paths runs, from one content to the other, `-` for no file. The sample
-# has a host-test project. With --worktree the change is not committed.
+# to a sample's check-paths runs, from one content to the other, `-` for no file. With
+# --worktree the change is not committed.
 declaration() {
   local repo="$work/$1" list=samples/new/app/check-paths at
   git clone -q "$work/origin" "$repo"
-  mkdir -p "$repo/samples/new/app/test"
+  mkdir -p "$repo/samples/new/app"
   [ "$3" = - ] || printf '%s' "$3" >"$repo/$list"
-  echo 'project(app)' >"$repo/samples/new/app/test/CMakeLists.txt"
   commit "$repo"
   at="$(git -C "$repo" rev-parse HEAD)"
   if [ "$4" = - ]; then rm "$repo/$list"; else printf '%s' "$4" >"$repo/$list"; fi
@@ -143,24 +142,89 @@ case_ fuzz-target 'fuzz' tests/fuzz/flag_set_fuzz.c
 case_ fuzz-script 'fuzz' scripts/fuzz.sh
 # Jobs of many parts install with it, so a change to it must run in each of them.
 case_ apt-install "$every" scripts/apt-install.sh
-case_ arm-toolchain $'rust-agent\nnuttx-sample' scripts/fetch-arm-toolchain.sh
-# Nor the Zephyr builds nor the end-to-end devices read the Rust bindings.
-case_ rust-agent $'docs\ncore\nrust-agent' agent/rust/iof-agent/src/lib.rs
-case_ agent-core $'docs\ncore\nrust-agent\nnuttx-sample\nzephyr\nesp-idf\nend-to-end\nfuzz' agent/core/src/iof.c
-# The ESP-IDF component builds the chip layer and the FreeRTOS transport as they are, and so
-# do the Zephyr part's examples for other systems; the end-to-end devices read neither.
-case_ esp-idf-layer $'docs\ncore\nesp-idf' agent/ports/esp-idf/iof/src/esp_idf_port.c
-case_ esp-idf-chip $'docs\ncore\nzephyr\nesp-idf' agent/ports/chip/src/chip.c
-# The agent's build configures every port's directory, so a host test that adds agent/ reads
-# each port's CMakeLists.txt; the Zephyr builds and the end-to-end devices read none of them
-# but their own. Docs reads each CMakeLists.txt for its edges (scripts/check-path-edges.py).
-only agent-cmake $'docs\ncore\nfuzz' agent/CMakeLists.txt
-only port-cmake $'docs\ncore\nzephyr\nfuzz' agent/ports/threadx/CMakeLists.txt
+case_ arm-toolchain $'rust-agent\nnuttx' scripts/fetch-arm-toolchain.sh
+# Zephyr's part checks that its release is the one Zephyr names.
+only zephyr-sdk $'ci\nbaremetal\nfreertos\nthreadx\nzephyr' scripts/fetch-zephyr-sdk.sh
+# The core runs every platform, and its edges say no more than each part's own list: what a
+# platform builds of the layers they share, below, is written out for each layer.
+core_parts=$'docs\ncore\nrust-agent\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nzephyr\nesp-idf\nesp-idf-host\nend-to-end\nfuzz'
+case_ agent-core "$core_parts" agent/core/src/iof.c
+only core-tests-folder $'docs\ncore\nbaremetal\nfreertos\nthreadx\nnuttx\nesp-idf-host\nfuzz' agent/CMakeLists.txt
+
+# A layer several platforms build runs the core part, which has its tests, and each platform
+# that builds it. The task on a FreeRTOS kernel is FreeRTOS's and ESP-IDF's.
+only chip-layer $'docs\ncore\nbaremetal\nfreertos\nthreadx\nesp-idf\nesp-idf-host\nthreadx-sample\nfreertos-sample\nesp-idf-sample' \
+  agent/ports/chip/src/chip.c
+only chip-example $'docs\ncore\nbaremetal\nfreertos\nthreadx' \
+  agent/ports/chip/examples/stm32l476/src/chip_stm32l476.c
+only signature-example $'docs\ncore\nbaremetal\nfreertos\nthreadx' \
+  agent/ports/chip/examples/p256m/src/p256m_verify.c
+only freertos-common $'docs\ncore\nfreertos\nesp-idf\nesp-idf-host\nfreertos-sample\nesp-idf-sample' \
+  agent/ports/freertos-common/src/freertos_task.c
+case_ posix-layer $'docs\ncore\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nesp-idf-host' \
+  agent/ports/posix/src/posix_port.c
+case_ test-platform $'core\nbaremetal\nfreertos\nthreadx\nnuttx\nesp-idf\nesp-idf-host' \
+  agent/test-support/platform/src/test_platform.c
+
+# Each platform has checks of its own. A platform is each folder of agent/ports/, samples/ and
+# tests/footprint/ that the core part does not read, and its parts are the one of its name and
+# those whose names start with it and a hyphen. A file of its folders runs at least one of
+# them and no other platform's, nor the core's. So FreeRTOS and ESP-IDF, which share the kernel
+# and that task, run neither the other's. Docs reads the files the documents quote.
+# Three platforms have parts of other names too: the end-to-end part's devices run Zephyr, the
+# poor-link part's is built from the Rust bindings, and the quickstart's is the Linux sample.
+declare -A more_parts=([zephyr]=end-to-end [embassy]='rust-agent poor-link' [linux]=quickstart)
+platform_of() {
+  case "$1" in
+    agent/rust/*) echo embassy ;;
+    # The footprint of what has a chip struct, and the pieces every platform's takes.
+    tests/footprint/chip/* | tests/footprint/common/* | tests/footprint/src/*) ;;
+    tests/footprint/writes/* | tests/footprint/boards/*) ;;
+    agent/ports/*/* | tests/footprint/*/*) cut -d/ -f3 <<<"$1" ;;
+    tests/end-to-end/nuttx-serial-device/*) echo nuttx ;;
+    tests/end-to-end/threadx-serial-device/*) echo threadx ;;
+    samples/quickstart/*) ;;
+    samples/*/*) cut -d/ -f2 <<<"$1" ;;
+  esac
+}
+git ls-files -z --cached --others --exclude-standard -- agent samples tests/footprint tests/end-to-end |
+  while IFS= read -r -d '' file; do
+    case "$file" in *.md | */check-paths) continue ;; esac
+    [ ! -f "$file" ] || printf '%s\0' "$file"
+  done >"$work/files"
+"$script" --readers <"$work/files" | tr '\0' '\n' >"$work/readers"
+declare -A run_by=() platforms=()
+while IFS=$'\t' read -r owner path; do run_by[$path]+=" $owner"; done <"$work/readers"
+while IFS= read -r -d '' file; do
+  platform="$(platform_of "$file")"
+  # A shared layer, which the core part tests.
+  if [[ -z "$platform" || "$file" == agent/ports/* && " ${run_by[$file]:-} " == *" core "* ]]; then
+    continue
+  fi
+  platforms[$platform]=1
+  own="" others=""
+  for part in ${run_by[$file]:-}; do
+    if [[ "$part" == "$platform" || "$part" == "$platform"-* || " ${more_parts[$platform]:-} " == *" $part "* ]]; then
+      own+=" $part"
+    elif [ "$part" != docs ]; then
+      others+=" $part"
+    fi
+  done
+  [[ -n "$own" && -z "$others" ]] ||
+    expect "$file" "parts of $platform alone" "its own:$own; others:$others"
+done <"$work/files"
+expect every-platform "baremetal embassy esp-idf freertos linux nuttx threadx zephyr" \
+  "$(printf '%s\n' "${!platforms[@]}" | LC_ALL=C sort | paste -sd' ')"
+only freertos-alone $'docs\nfreertos\nfreertos-sample' agent/ports/freertos/src/freertos_port.c \
+  samples/freertos/mqtt/src/main.c
+only esp-idf-alone $'docs\nesp-idf\nesp-idf-host\nesp-idf-sample' agent/ports/esp-idf/iof/src/esp_idf_port.c
+only esp-idf-tests-alone 'esp-idf-host' agent/ports/esp-idf/test/esp_idf_port_test.c
+only linux-guide $'docs\nsite\nlinux' docs/linux.md
 # The publish test, in docs, packs the component with the real script.
 case_ pack-esp-idf-component $'docs\nesp-idf' scripts/pack-esp-idf-component.sh
-case_ nuttx-sample $'docs\nnuttx-sample' samples/nuttx/serial/src/main.c
+case_ nuttx-sample $'docs\nnuttx' samples/nuttx/serial/src/main.c
 # The NuttX builds share how they fetch and configure NuttX.
-case_ nuttx-lib $'core\nnuttx-sample' scripts/nuttx-lib.sh
+only nuttx-lib $'nuttx\nnuttx-sample' scripts/nuttx-lib.sh
 case_ doc-links 'docs' scripts/doc-links.py
 # scripts/check-zephyr.sh builds the end-to-end device for the board of the hardware tests.
 case_ end-to-end-device $'zephyr\nend-to-end' tests/end-to-end/device/prj.conf
@@ -169,7 +233,7 @@ case_ end-to-end-serial-device $'zephyr\nend-to-end' tests/end-to-end/serial-dev
 case_ end-to-end-lib $'docs\nend-to-end' scripts/end-to-end-lib.sh
 worktree worktree $'docs\nprotocol\nlwm2m-leshan\nend-to-end' README.md scripts/test-check-schema.sh \
   connectors/lwm2m-leshan/src/main/java/dev/iof/connector/leshan/New.java
-case_ protocol $'protocol\ncore\nrust-agent\nzephyr\nesp-idf\nserver\npostgres\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nend-to-end\nfuzz' \
+case_ protocol $'protocol\ncore\nrust-agent\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nzephyr\nesp-idf\nesp-idf-host\nserver\npostgres\nconformance\nearlier-connectors\nmqtt\nble-gateway\nble-android\nend-to-end\nfuzz' \
   protocol/vectors/flag-set/new.cbor
 # The suite's own tests run in its part and among the connector workspaces' tests; the
 # connectors build the suite but run none of its tests.
@@ -197,7 +261,7 @@ only job-workflow $'ci\nweb\nui' .github/workflows/check-ui.yml
 only shared-job-workflow $'ci\nimage\nquickstart' .github/workflows/check-image.yml
 # The action that caches the Rust builds runs the parts of the jobs that use it, and ci,
 # which checks how it saves.
-only rust-cache-action $'ci\nrust-agent\nserver\nskills\npostgres\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nesp-idf-sample\npoor-link\nmqtt\nfreertos-sample\nble-gateway\nble-android\nlwm2m-leshan' \
+only rust-cache-action $'ci\nrust-agent\nfreertos\nthreadx\nnuttx\nlinux\nserver\nskills\npostgres\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nnuttx-sample\nthreadx-sample\nfreertos-sample\nesp-idf-sample\npoor-link\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
   .github/actions/rust-cache/restore/action.yml
 case_ choosing-workflow "$every" .github/workflows/changed-parts.yml
 only release-workflow $'ci\ncore' .github/workflows/release.yml
@@ -209,22 +273,43 @@ only earlier-connectors-workflow $'ci\nearlier-connectors' .github/workflows/ear
 case_ server-test $'server\npostgres' server/iof-server/tests/postgres.rs \
   server/iof-server-test-support/src/database.rs server/iof-protocol/examples/vectors.rs
 # A sample's own check-paths names the parts that read it.
-case_ sample-source $'core\nzephyr' samples/threadx/serial/src/verify.h
-case_ sample-linked-file $'docs\ncore\nzephyr' samples/freertos/serial/src/verify_p256.c
-case_ sample-of-another-part '' samples/linux/serial/src/operator_key.inc
-case_ sample-of-no-test $'docs\nzephyr' samples/zephyr/lwm2m/west.yml
+only sample-source 'freertos' samples/freertos/serial/src/uart_link.h
+only sample-linked-file $'docs\nfreertos' samples/freertos/serial/src/main.c
+only sample-of-two-parts $'threadx\nthreadx-sample' samples/threadx/serial/src/operator_key.inc
+# A new sample joins the checks by its own files, with no edit under scripts/checks/: in a copy
+# of the lists, its check-paths chooses its parts, for its own folder alone.
+mkdir -p "$work/joins/scripts" "$work/joins/samples/new/app/src"
+cp -r scripts/checks scripts/changed-parts.sh scripts/retry.sh "$work/joins/scripts/"
+git -C "$work/joins" init -q
+printf '# What reads this sample.\nthreadx .\ndocs ^src/main\\.c$\n' >"$work/joins/samples/new/app/check-paths"
+# joins <case> <want, one part per line> <file>
+joins() {
+  expect "$1" "$2" "$(cd "$work/joins" && printf '%s\0' "$3" | scripts/changed-parts.sh --readers |
+    tr '\0' '\n' | cut -f1 | LC_ALL=C sort)"
+}
+joins "any file of a new sample" threadx samples/new/app/src/other.c
+joins "a file one of its patterns names" $'docs\nthreadx' samples/new/app/src/main.c
+joins "its patterns stop at its folder" "" samples/new/other/src/main.c
+# bad_list <case> <the check-paths line, with no newline> <text of the refusal>
+bad_list() {
+  local got status=0
+  printf '%s' "$2" >"$work/joins/samples/new/app/check-paths"
+  got="$(cd "$work/joins" && scripts/changed-parts.sh "" 2>&1)" || status=$?
+  expect "$1" "2 samples/new/app/check-paths: $3" "$status $got"
+}
+bad_list "a sample that names no such part" 'croe .' "no part 'croe'"
+bad_list "a sample with no pattern" zephyr "'zephyr' has no pattern"
 # A list of patterns runs the part or the parts it concerns, and docs, which checks the lists.
 edit docs-list 'docs' scripts/checks/docs/paths
 edit part-list $'docs\nfuzz' scripts/checks/fuzz/paths
-edit sample-list 'docs' samples/zephyr/lwm2m/check-paths
-edit post-with-lists $'docs\nsite' site/blog/zephyr-feature-flags.md \
+edit sample-list $'docs\nzephyr' samples/zephyr/lwm2m/check-paths
+edit post-with-lists $'docs\nsite\nzephyr' site/blog/zephyr-feature-flags.md \
   samples/zephyr/lwm2m/check-paths scripts/checks/docs/paths
 # A sample's check-paths runs the parts it names, both before and after the change.
 declaration list-renames-a-part $'docs\ncore\nzephyr' 'core .' 'zephyr .'
 declaration list-added $'docs\nzephyr' - $'# What reads it.\nzephyr .'
 declaration list-uncommitted $'docs\ncore\nzephyr' 'core .' 'zephyr .' --worktree
-# The core part refuses a host-test project with no check-paths.
-declaration list-removed $'docs\ncore\nzephyr' 'zephyr .' -
+declaration list-removed $'docs\nzephyr' 'zephyr .' -
 # A Markdown file runs only the parts with a pattern that names it, not those that read the
 # rest of its directory.
 only post $'docs\nsite' site/blog/new.md
@@ -269,7 +354,6 @@ case_ none-with-part 'protocol' .claude/hooks/x.sh scripts/test-check-schema.sh
 # A name git would quote chooses its file's parts as any other: one with a character that is not
 # ASCII, with a quote, a backslash, a tab or a newline, or that is not valid UTF-8. A part of a
 # name after a newline is no file of its own.
-core_parts=$'docs\ncore\nrust-agent\nnuttx-sample\nzephyr\nesp-idf\nend-to-end\nfuzz'
 odd=0
 for name in é.c 'a"b.c' 'a\b.c' $'a\tb.c' $'a\nb.c' $'a\xe9.c' $'a\nsite/blog/b.c'; do
   odd=$((odd + 1))
@@ -390,9 +474,9 @@ mkdir -p "$work/outputs/agent/core/src" && echo code >"$work/outputs/agent/core/
 commit "$work/outputs"
 merged outputs
 got="$(outputs_of outputs)"
-has outputs-agent-core jobs "$got" docs agent-core rust-agent nuttx-sample zephyr esp-idf end-to-end fuzz site
+has outputs-agent-core jobs "$got" docs agent-core rust-agent baremetal freertos threadx nuttx linux zephyr esp-idf esp-idf-host end-to-end fuzz site
 all_outputs="$(cd "$work/origin" && "$script" --outputs "")"
-expect outputs-push-jobs "agent-core connectors docs end-to-end esp-idf esp-idf-sample fuzz image java-connectors linux-sample nuttx-sample postgres rust-agent server site ui zephyr" \
+expect outputs-push-jobs "agent-core baremetal connectors docs end-to-end esp-idf esp-idf-host esp-idf-sample freertos fuzz image java-connectors linux nuttx postgres rust-agent server site threadx ui zephyr" \
   "$(output jobs "$all_outputs" | LC_ALL=C sort | paste -sd' ')"
 has outputs-push parts "$all_outputs" docs server zephyr quickstart
 git clone -q "$work/origin" "$work/outputs-none"

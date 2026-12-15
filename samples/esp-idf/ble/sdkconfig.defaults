@@ -8,10 +8,10 @@ CONFIG_IOF_SET_SLOT_SIZE=1024
 CONFIG_IOF_SET_PIECE_SIZE=256
 CONFIG_IOF_CONTACT_LIMIT_S=3600
 CONFIG_IOF_CONTACT_SAVE_S=600
-CONFIG_IOF_TRANSPORT_TICK_S=1
-# The FreeRTOS transport's, which the component needs set. This firmware does not start
+CONFIG_IOF_TICK_S=1
+# The FreeRTOS task's, which the component needs set. This firmware does not start
 # it, so the build leaves its buffers out.
-CONFIG_IOF_TRANSPORT_TASK_STACK=8192
+CONFIG_IOF_TASK_STACK=8192
 CONFIG_IOF_REPORT_SIZE=512
 
 # The BLE transport.

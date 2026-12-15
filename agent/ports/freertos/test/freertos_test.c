@@ -1,7 +1,7 @@
-/* The FreeRTOS layer and transport on FreeRTOS's POSIX port (design/platforms.md;
- * IOF-60). The chip is the Linux port's in-memory store with a signature check that
+/* The FreeRTOS layer and task on FreeRTOS's POSIX port (design/platforms.md;
+ * IOF-60). The chip is the test platform's in-memory store with a signature check that
  * accepts every signature, so a test can send any set. The tests run in one task on the
- * scheduler, in order: the transport is started once and runs until the process exits,
+ * scheduler, in order: the FreeRTOS task is started once and runs until the process exits,
  * and the last test ends it. */
 #include <stdlib.h>
 #include <string.h>
@@ -13,7 +13,8 @@
 #include "check.h"
 #include "flag_set_support.h"
 #include "iof/freertos.h"
-#include "iof/linux_port.h"
+#include "iof/freertos_task.h"
+#include "iof/test_platform.h"
 #include "ticks.h"
 
 /* Events the test waits on, so it never sleeps to see something happen. */
@@ -44,7 +45,7 @@ static bool happened(SemaphoreHandle_t event)
     return xSemaphoreTake(event, 10 * configTICK_RATE_HZ) == pdTRUE;
 }
 
-static struct iof_linux *linux_port;
+static struct iof_test_platform *test_platform;
 static unsigned watchdog_calls;
 static bool interrupts_were_off;
 
@@ -73,7 +74,7 @@ static struct iof_chip chip;
 
 static void make_chip(void)
 {
-    const struct iof_platform *p = iof_linux_platform(linux_port);
+    const struct iof_platform *p = iof_test_platform_interface(test_platform);
     chip = (struct iof_chip){
         .ctx = p->ctx,
         .store_read = p->store_read,
@@ -164,20 +165,20 @@ static int send_report(void *ctx, const uint8_t *report, size_t len)
 
 static const struct iof_freertos_link link_to_server = {NULL, send_report};
 
-/* Before the transport starts, and starting it with no link, do nothing. */
-static void test_the_transport_needs_a_link_and_a_start(void)
+/* Before the task starts, and starting it with no link, do nothing. */
+static void test_the_task_needs_a_link_and_a_start(void)
 {
     static const uint8_t any[] = {1};
     static const struct iof_freertos_link no_send = {NULL, NULL};
 
     CHECK(iof_freertos_deliver(any, 1) == IOF_ERR_CONFIG);
     CHECK(iof_freertos_report_send() == IOF_ERR_CONFIG);
-    CHECK(iof_freertos_transport_start(1, NULL) == IOF_ERR_CONFIG);
-    CHECK(iof_freertos_transport_start(1, &no_send) == IOF_ERR_CONFIG);
+    CHECK(iof_freertos_task_start(1, NULL) == IOF_ERR_CONFIG);
+    CHECK(iof_freertos_task_start(1, &no_send) == IOF_ERR_CONFIG);
 }
 
-/* A set delivered by the link reaches the core on the transport's task (IOF-83). */
-static void test_a_set_is_applied_on_the_transport_task(void)
+/* A set delivered by the link reaches the core on the FreeRTOS task (IOF-83). */
+static void test_a_set_is_applied_on_the_freertos_task(void)
 {
     /* Set 10 for device "d", listing new-filter. */
     static const uint8_t payload[] = {0xa5, 0x00, 0x82, 0x01, 0x00, 0x01, 0x61, 0x64,
@@ -198,7 +199,7 @@ static void test_a_set_is_applied_on_the_transport_task(void)
 }
 
 /* A set is refused to the link when it is too large for the receive buffer, and while
- * the one before it waits; the test outranks the transport's task, so it waits. */
+ * the one before it waits; the test outranks the FreeRTOS task, so it waits. */
 static void test_a_set_is_refused_to_the_link_when_it_cannot_wait(void)
 {
     static uint8_t junk[IOF_RECEIVE_BUFFER_SIZE + 1];
@@ -218,7 +219,7 @@ static void test_a_report_stays_pending_until_the_link_takes_it(void)
 {
     uint8_t first[IOF_FREERTOS_REPORT_SIZE];
 
-    CHECK(iof_freertos_transport_start(1, &link_to_server) == IOF_ERR_CONFIG); /* started */
+    CHECK(iof_freertos_task_start(1, &link_to_server) == IOF_ERR_CONFIG); /* started */
     send_result = -1;
     CHECK(iof_freertos_report_send() == IOF_ERR_SEND);
     CHECK(sent_len > 0);
@@ -253,8 +254,8 @@ static void test_task(void *arg)
     test_handle = xTaskGetCurrentTaskHandle();
     changed = xSemaphoreCreateBinary();
     ready = xSemaphoreCreateBinary();
-    linux_port = iof_linux_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
-    CHECK(linux_port != NULL);
+    test_platform = iof_test_platform_new(256, IOF_RETAINED_BYTES(IOF_FLAG_COUNT));
+    CHECK(test_platform != NULL);
     make_chip();
 
     test_an_incomplete_chip_is_refused(&platform);
@@ -262,13 +263,13 @@ static void test_task(void *arg)
     CHECK(iof_platform_valid(&platform));
     test_the_lock_is_recursive_and_excludes_tasks(&platform);
     test_uptime_counts_seconds_across_tick_wraps(&platform);
-    test_the_transport_needs_a_link_and_a_start();
+    test_the_task_needs_a_link_and_a_start();
 
     CHECK(iof_init(&config) == 0);
     (void)xSemaphoreTake(ready, 0); /* the first report, due at first start */
-    CHECK(iof_freertos_transport_start(uxTaskPriorityGet(NULL) - 1, &link_to_server) == 0);
-    test_a_set_is_applied_on_the_transport_task();
-    /* From here the test outranks the transport's task until it waits on an event. */
+    CHECK(iof_freertos_task_start(uxTaskPriorityGet(NULL) - 1, &link_to_server) == 0);
+    test_a_set_is_applied_on_the_freertos_task();
+    /* From here the test outranks the FreeRTOS task until it waits on an event. */
     vTaskPrioritySet(NULL, uxTaskPriorityGet(NULL) + 2);
     test_a_set_is_refused_to_the_link_when_it_cannot_wait();
     test_a_report_stays_pending_until_the_link_takes_it();

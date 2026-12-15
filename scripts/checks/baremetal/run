@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# The agent with no operating system (agent/ports/baremetal; IOF-148): its tests on Linux, its
+# example and its sample built for the STM32L476, and what the agent costs there.
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+scripts/test-agent.sh ports/baremetal
+if use_chip_compiler; then
+  scripts/build-chip-firmware.sh baremetal_stm32l476 agent/ports/baremetal/examples/stm32l476
+  scripts/build-chip-firmware.sh sample_baremetal_serial samples/baremetal/serial
+  scripts/test-footprint.sh baremetal
+fi

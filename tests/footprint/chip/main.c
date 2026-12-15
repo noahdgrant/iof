@@ -12,7 +12,7 @@
 #ifdef IOF_AGENT
 #include "agent.h"
 #include "chip_stm32l476.h"
-#include "verify.h"
+#include "p256m_verify.h"
 #ifdef IOF_OS_FREERTOS
 #include "iof/freertos.h"
 #elif defined(IOF_OS_THREADX)
@@ -27,7 +27,7 @@ static void run_agent(void)
 
     stm32l476_chip_early();
     chip = *stm32l476_chip();
-    chip.verify_p256 = sample_verify_p256;
+    chip.verify_p256 = p256m_verify;
     if (stm32l476_store_open() != 0)
         return;
     stm32l476_watchdog_start(10000);

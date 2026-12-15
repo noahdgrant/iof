@@ -3,7 +3,7 @@
  * files is refused at the build instead (flags_files.cmake). */
 #include "check.h"
 #include "iof/iof.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 
 void iof_app_report_ready(void)
 {
@@ -19,11 +19,11 @@ int main(void)
 {
     static const uint8_t point[65] = {0x04};
     static const struct iof_key key = {1, point};
-    struct iof_linux *port = iof_linux_new(128, 64);
-    struct iof_config config = {iof_linux_platform(port), "d", "1.0", "r1", &key, 1};
+    struct iof_test_platform *port = iof_test_platform_new(128, 64);
+    struct iof_config config = {iof_test_platform_interface(port), "d", "1.0", "r1", &key, 1};
 
     CHECK(iof_init(&config) == IOF_ERR_CONFIG);
 
-    iof_linux_free(port);
+    iof_test_platform_free(port);
     return failures != 0;
 }

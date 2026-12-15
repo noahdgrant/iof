@@ -214,7 +214,7 @@ chip_cmake() {
   local name=$1
   shift
   logged "$name" cmake -GNinja -S "$app/chip" -B "$out/$name" \
-    -DCMAKE_TOOLCHAIN_FILE="$repo/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
+    -DCMAKE_TOOLCHAIN_FILE="$repo/agent/ports/chip/examples/stm32l476/toolchain.cmake" \
     -DIOF_ARM_PREFIX="$IOF_ARM_PREFIX" "$@"
   logged "$name" cmake --build "$out/$name"
 }

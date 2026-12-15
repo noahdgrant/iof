@@ -11,7 +11,7 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
   idf_component_get_property(iof_dir iof COMPONENT_DIR)
   set(agent ${iof_dir}/../../..)
   target_sources(${COMPONENT_LIB} PRIVATE
-    ${agent}/ports/freertos/src/freertos_serial.c ${agent}/core/src/serial_frame.c)
+    ${agent}/ports/freertos-common/src/freertos_serial.c ${agent}/core/src/serial_frame.c)
   # shim/ gives the transport's "queue.h" the name ESP-IDF has it under; the component's
   # own shim gives it the other FreeRTOS headers.
   target_include_directories(${COMPONENT_LIB} PRIVATE ${CMAKE_CURRENT_LIST_DIR}/shim)

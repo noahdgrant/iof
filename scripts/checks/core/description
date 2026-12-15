@@ -1,1 +1,1 @@
-The C agent core has no Zephyr, its calls match the protocol design, and it builds and tests on Linux and NuttX's simulator
+What no platform owns: the C agent core, with no Zephyr and its calls as the protocol design lists them, the layers several platforms build, and what measures the footprint, tested on Linux

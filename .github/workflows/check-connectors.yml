@@ -2,8 +2,7 @@ name: Connectors (Rust and Python)
 
 # The connectors written in Rust and Python, and the conformance suite they pass against
 # iof-server (the conformance, earlier-connectors, tcp, mqtt and ble-gateway parts). The
-# freertos-sample part runs here too, which builds the same server and MQTT connector and
-# needs their Docker. The Earlier connectors job runs each release's connector tests, which
+# Earlier connectors job runs each release's connector tests, which
 # need the tags; this one runs that part's own tests.
 #
 # check.yml calls it when a part it runs has changed, with the changed parts.
@@ -36,6 +35,7 @@ jobs:
         run: grep -E '^[A-Z_]+=' scripts/network-retries.env >>"$GITHUB_ENV"
       # The connectors' tests build iof-server, and the conformance suite, into those
       # workspaces' own target folders.
+      # The FreeRTOS job restores this job's cache too, with the same paths.
       - uses: ./.github/actions/rust-cache/restore
         with:
           name: connectors

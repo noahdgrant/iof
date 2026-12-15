@@ -68,7 +68,7 @@ The last command prints the connector's key, once. Keep it for step 4.
 
 ```sh
 cmake -GNinja -S samples/freertos/serial -B "$demo/firmware" \
-  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
+  -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/chip/examples/stm32l476/toolchain.cmake" \
   -DIOF_OPERATOR_KEY="$demo/operator-key.bin"
 cmake --build "$demo/firmware"
 openocd -f board/stm32l4discovery.cfg -c "program $demo/firmware/sample.elf verify reset exit"
@@ -114,8 +114,8 @@ Stop the connector and the server with `kill %2 %1`.
 | [`flags/`](flags) | Your flags, one file each |
 | [`src/main.c`](src/main.c) | The behaviour behind each flag, and when it is confirmed; the device ID, firmware version, hardware revision and key ID; the check-in period, ACK timeout, watchdog period and report retry |
 | `iof_settings` in [`CMakeLists.txt`](CMakeLists.txt) | The agent's sizes, the stacks and the limit on time without server contact. IoF has no default for them |
-| [`src/verify_p256.c`](src/verify_p256.c) | The signature check, in software here. A chip with an accelerator uses it |
-| [`chip_stm32l476.c`](../../../agent/ports/freertos/examples/stm32l476/src/chip_stm32l476.c) | The [chip struct](../../../agent/ports/chip/include/iof/chip.h): storage, retained memory, reset cause and watchdog, for your chip |
-| [`iof/freertos_serial.h`](../../../agent/ports/freertos/include/iof/freertos_serial.h) | The transport over the serial link. For another link, write one on [`iof/freertos.h`](../../../agent/ports/freertos/include/iof/freertos.h) ([custom protocol guide](../../../docs/custom-protocol.md)) |
+| [`p256m_verify.c`](../../../agent/ports/chip/examples/p256m/src/p256m_verify.c) | The signature check, in software here. A chip with an accelerator uses it |
+| [`chip_stm32l476.c`](../../../agent/ports/chip/examples/stm32l476/src/chip_stm32l476.c) | The [chip struct](../../../agent/ports/chip/include/iof/chip.h): storage, retained memory, reset cause and watchdog, for your chip |
+| [`iof/freertos_serial.h`](../../../agent/ports/freertos-common/include/iof/freertos_serial.h) | The transport over the serial link. For another link, write one on [`iof/freertos_task.h`](../../../agent/ports/freertos-common/include/iof/freertos_task.h) ([custom protocol guide](../../../docs/custom-protocol.md)) |
 
 The checks build this sample on every change, and `scripts/test-board-freertos.sh` runs it on the board of the [hardware tests](../../../docs/hardware-tests.md).

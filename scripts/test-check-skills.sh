@@ -44,7 +44,7 @@ repo() {
   put agent/ports/zephyr/Kconfig 'menuconfig IOF\n\tbool "IoF"\n\nif IOF\n\nconfig IOF_SIZE\n\tint "Size"\n\thelp\n\t  There is no default.\n\nconfig IOF_LATER\n\tint "Later"\n\tdefault 4\n\nendif\n'
   put agent/ports/esp-idf/iof/Kconfig 'config IOF_ESP_SIZE\n\tint "Size"\n'
   put agent/ports/freertos/include/iof/freertos.h 'void iof_freertos_record_fatal(void);\n'
-  put agent/ports/freertos/src/freertos_transport.c '#ifndef IOF_FREERTOS_TICK_S\n#error "Define IOF_FREERTOS_TICK_S, the seconds between ticks"\n#endif\n'
+  put agent/ports/freertos-common/src/freertos_task.c '#ifndef IOF_FREERTOS_TICK_S\n#error "Define IOF_FREERTOS_TICK_S, the seconds between ticks"\n#endif\n'
   put docs/install.md '# Install\n\n## 1. Make a key, and keep it\n'
   put docs/firmware.md '# Every firmware\n\nSet `IOF_SLOT_SIZE`.\n'
   for name in iof-operator iof-integrator; do

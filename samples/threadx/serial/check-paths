@@ -1,4 +1,4 @@
 # The parts of the checks that read this sample (scripts/checks/lib.sh).
-core .
-docs ^src/(main|verify)\.c$
-linux-sample ^(flags/|src/operator_key\.inc$)
+docs ^src/main\.c$
+threadx .
+threadx-sample ^(flags/|src/operator_key\.inc$)

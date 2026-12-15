@@ -1,5 +1,5 @@
 /* The BLE framing and contact rules (design/ble.md; IOF-83, IOF-127), against the real
- * agent core on the Linux port: the chunks of a flag set and of a report, the control
+ * agent core on the test platform: the chunks of a flag set and of a report, the control
  * opcodes, and server contact. Takes the path of protocol/vectors. */
 #include <stdbool.h>
 #include <string.h>
@@ -7,7 +7,7 @@
 #include "check.h"
 #include "iof/ble_link.h"
 #include "iof/core.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 
 /* The shared vector protocol/vectors/signed-flag-set/ok-large: 406 bytes for device dev-1,
  * signed with key 1, that turns on thirty flags. */
@@ -54,7 +54,7 @@ void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
     (void)reason;
 }
 
-static struct iof_linux *port;
+static struct iof_test_platform *port;
 static struct iof_platform platform;
 static uint8_t set_buffer[512];
 static uint8_t report_buffer[256];
@@ -62,7 +62,7 @@ static struct iof_ble_link link;
 
 static void set_uptime(uint32_t seconds)
 {
-    iof_linux_set_uptime_s(port, seconds);
+    iof_test_platform_set_uptime_s(port, seconds);
 }
 
 /* The agent on an empty store, with a full report pending, as on a device's first
@@ -71,9 +71,9 @@ static void new_device(void)
 {
     struct iof_config config = {&platform, "dev-1", "1.0.0", "r1", &key_1, 1};
 
-    iof_linux_free(port);
-    port = iof_linux_new(512, 64);
-    platform = *iof_linux_platform(port);
+    iof_test_platform_free(port);
+    port = iof_test_platform_new(512, 64);
+    platform = *iof_test_platform_interface(port);
     CHECK(iof_init(&config) == 0);
     ready_calls = 0;
     iof_ble_link_init(&link, set_buffer, sizeof(set_buffer), report_buffer, sizeof(report_buffer));
@@ -516,6 +516,6 @@ int main(int argc, char **argv)
     refused_is_not_server_contact();
     a_flag_set_is_server_contact();
     a_flag_set_the_core_refuses_is_not_server_contact();
-    iof_linux_free(port);
+    iof_test_platform_free(port);
     return failures != 0;
 }

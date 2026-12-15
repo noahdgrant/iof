@@ -1,6 +1,6 @@
 /* An ESP-IDF firmware for the ESP32 that checks in with IoF over a serial link, and lights
  * an LED and prints a line while the flag status-led is on. README.md runs it. It uses the
- * ESP-IDF component and the serial example's FreeRTOS transport
+ * ESP-IDF component and the serial example's transport on FreeRTOS
  * (iof/freertos_serial.h) on the UART the build names.
  *
  * It sends each report when the agent says one is ready, and again every few seconds until

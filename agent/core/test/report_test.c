@@ -1,4 +1,4 @@
-/* Reports through iof_core_report_take and iof_core_report_delivered, on the Linux port
+/* Reports through iof_core_report_take and iof_core_report_delivered, on the test platform
  * (Report in design/protocol/decisions/2026-12-09-flag-identifiers.md; design/agent.md).
  * The test firmware has a live flag,
  * new-filter, and a restart flag, new-modem; the device is "d" on hardware "r1" and
@@ -10,7 +10,7 @@
 #include "check.h"
 #include "flag_set_support.h"
 #include "iof/core.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 #include "store.h"
 
 void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
@@ -47,7 +47,7 @@ static bool not_ready(void)
     return ok;
 }
 
-static struct iof_linux *port;
+static struct iof_test_platform *port;
 static struct iof_platform platform;
 static bool signatures_valid;
 
@@ -71,8 +71,8 @@ static int start(const char *version)
 
 static void new_device(void)
 {
-    port = iof_linux_new(128, 64);
-    platform = *iof_linux_platform(port);
+    port = iof_test_platform_new(128, 64);
+    platform = *iof_test_platform_interface(port);
     platform.verify_p256 = accept_signature;
     signatures_valid = true;
     CHECK(start("1.0") == 0);
@@ -80,7 +80,7 @@ static void new_device(void)
 
 static void restart(const char *version)
 {
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     CHECK(start(version) == 0);
 }
 
@@ -268,7 +268,7 @@ static void test_full_report_on_first_start(void)
     restart("1.0");
     CHECK(not_ready());
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* After a firmware version change, a full report from the new version, due again after
@@ -296,7 +296,7 @@ static void test_full_report_after_a_firmware_version_change(void)
     restart("1.1");
     CHECK(not_ready());
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A set that asks for a full report gets one, with the held set number, even when it
@@ -327,7 +327,7 @@ static void test_full_report_when_a_set_asks(void)
     state("new-modem", 0);
     w("07 81 01");
     CHECK(took(2));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A set that changes a flag and asks for a full report gets one after a restart too,
@@ -350,7 +350,7 @@ static void test_full_report_asked_for_survives_a_restart(void)
     iof_core_report_delivered(1);
     restart("1.0");
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A set that changes a flag and asks for a full report, with the power cut at each
@@ -363,13 +363,13 @@ static void test_full_report_asked_for_survives_a_power_cut(void)
         for (int completes = 0; completes < 2; completes++) {
             new_device();
             deliver_first_report();
-            iof_linux_cut_power_at_write(port, n, completes);
+            iof_test_platform_cut_power_at_write(port, n, completes);
             (void)receive_set(7, filter, 1, true);
-            if (!iof_linux_power_is_cut(port)) {
-                iof_linux_free(port);
+            if (!iof_test_platform_power_is_cut(port)) {
+                iof_test_platform_free(port);
                 return;
             }
-            iof_linux_power_on(port);
+            iof_test_platform_power_on(port);
             CHECK(start("1.0") == 0);
             uint8_t got[512];
             size_t len = 0;
@@ -392,7 +392,7 @@ static void test_full_report_asked_for_survives_a_power_cut(void)
                            n, completes);
                 CHECK(full);
             }
-            iof_linux_free(port);
+            iof_test_platform_free(port);
         }
     }
 }
@@ -411,11 +411,11 @@ static void test_a_full_report_request_that_cannot_be_saved(void)
     CHECK(took(1));
     iof_core_report_delivered(1);
     ready_calls = 0;
-    iof_linux_cut_power_at_write(port, 1, false);
+    iof_test_platform_cut_power_at_write(port, 1, false);
     CHECK(receive_set(7, filter, 1, true) == IOF_ERR_STORE);
     CHECK(not_ready());
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Changes accumulate in one report, with one sequence number, until it is delivered,
@@ -449,7 +449,7 @@ static void test_changes_accumulate_until_delivered(void)
     restart("1.0");
     CHECK(not_ready());
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A change made after the report was taken is not delivered with it: it is pending
@@ -483,7 +483,7 @@ static void test_a_change_after_the_take_stays_pending(void)
         iof_core_report_delivered(2);
         CHECK(nothing_to_take());
         CHECK(not_ready());
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 }
 
@@ -514,7 +514,7 @@ static void test_an_item_added_on_a_retake_stays_pending(void)
     CHECK(took(2));
     iof_core_report_delivered(2);
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A delivery whose change can't be saved leaves the change pending, reported again
@@ -528,7 +528,7 @@ static void test_a_delivery_that_cannot_be_saved(void)
     w("03 07 05 81");
     state("new-filter", 1);
     CHECK(took(1));
-    iof_linux_cut_power_at_write(port, 1, false);
+    iof_test_platform_cut_power_at_write(port, 1, false);
     iof_core_report_delivered(1);
     report_head(5, 2);
     w("03 07 05 81");
@@ -539,7 +539,7 @@ static void test_a_delivery_that_cannot_be_saved(void)
     w("03 07 05 81");
     state("new-filter", 1);
     CHECK(took(1));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* The set already held, received again, produces a report of the held number, though
@@ -561,7 +561,7 @@ static void test_the_set_already_held_produces_a_report(void)
     report_head(4, 2);
     w("03 07");
     CHECK(took(2));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A restart flag's change waits for a restart, and the report says so (IOF-88). */
@@ -580,7 +580,7 @@ static void test_restart_flag_waiting(void)
     w("03 07 05 81");
     state("new-modem", 1);
     CHECK(took(1));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A restart flag shown as waiting is shown running once the device restarts, even
@@ -611,7 +611,7 @@ static void test_restart_flag_running_after_the_restart(void)
     restart("1.0");
     CHECK(not_ready());
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A restart flag waiting to turn off is likewise shown off after the restart. */
@@ -643,7 +643,7 @@ static void test_restart_flag_off_after_the_restart(void)
     iof_core_report_delivered(3);
     restart("1.0");
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A crash revert is reported with reason reset (IOF-22). */
@@ -653,14 +653,14 @@ static void test_crash_revert_reported(void)
     deliver_first_report();
     CHECK(receive_set(7, filter, 1, false) == 0);
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-    iof_linux_crash(port);
+    iof_test_platform_crash(port);
     CHECK(start("1.0") == 0);
     CHECK(ready_once());
     report_head(5, 1);
     w("03 07 05 81");
     reverted("new-filter", 1, 1);
     CHECK(took(1));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Restarts the device with the record of flag "old-flag" in its store, reverted for a
@@ -674,7 +674,7 @@ static void restart_with_an_undeclared_revert(void)
     struct iof_flag_record record = {IOF_STATE_REVERTED, 2, 4, true, true, 0, false, 0, 0, false, false};
     struct iof_flag_record loaded;
     struct iof_held held;
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     CHECK(iof_store_start(&store, &loaded, &held) == IOF_STORE_OK);
     CHECK(iof_store_flag_write(0, &record) == IOF_STORE_OK);
     restart("1.0");
@@ -706,13 +706,13 @@ static void test_an_undeclared_revert_is_reported_before_it_is_dropped(void)
     CHECK(nothing_to_take());
     restart("1.0");
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     new_device();
     deliver_first_report();
     restart_with_an_undeclared_revert();
     CHECK(ready_once());
-    iof_linux_cut_power_at_write(port, 1, false);
+    iof_test_platform_cut_power_at_write(port, 1, false);
     CHECK(receive_set(7, NULL, 0, false) == IOF_ERR_STORE);
     uint8_t got[512];
     size_t len;
@@ -729,7 +729,7 @@ static void test_an_undeclared_revert_is_reported_before_it_is_dropped(void)
     CHECK(nothing_to_take());
     restart("1.0");
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Reads the hex vector protocol/vectors/report/<name>.hex into `want`. */
@@ -816,7 +816,7 @@ static void test_refusals_match_the_shared_vectors(const char *dir)
         CHECK(load_vector(dir, names[reason - 1]));
         if (!took(1))
             printf("for %s\n", names[reason - 1]);
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 }
 
@@ -832,7 +832,7 @@ static void test_refusal_of_an_unreadable_message(void)
     report_head(4, 1);
     w("06 82 00 06");
     CHECK(took(1));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A set accepted after a refusal, before the refusal is delivered, takes its place:
@@ -851,7 +851,7 @@ static void test_an_acceptance_replaces_a_refusal(void)
     report_head(4, 1);
     w("03 07");
     CHECK(took(1));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A buffer too small for the report changes nothing; before a start there is no report. */
@@ -870,7 +870,7 @@ static void test_take_fails_without_changing_anything(void)
     state("new-modem", 0);
     w("07 81 01");
     CHECK(took(0));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Nothing new, nothing to report: a tick, contact and a confirm that is ignored do not
@@ -885,7 +885,7 @@ static void test_no_report_without_a_change(void)
     iof_flag_fail(IOF_FLAG_NEW_FILTER);
     CHECK(not_ready());
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* The hardware revision is required: a full report can't be made without it. A start
@@ -893,7 +893,7 @@ static void test_no_report_without_a_change(void)
 static void test_init_needs_the_hardware_revision(void)
 {
     new_device();
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     ready_calls = 0;
     struct iof_config config = {&platform, "d", "1.0", NULL, &key_1, 1};
     CHECK(iof_init(&config) == IOF_ERR_CONFIG);
@@ -903,7 +903,7 @@ static void test_init_needs_the_hardware_revision(void)
     uint32_t seq;
     CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == IOF_ERR_CONFIG);
     iof_core_report_delivered(0);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* The field values the firmware sets are reported by name when they change, and in every
@@ -939,7 +939,7 @@ static void test_field_values_are_reported_when_they_change(const char *dir)
     CHECK(took(2));
     iof_core_report_delivered(2);
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 static void test_a_full_report_carries_the_field_values(void)
@@ -962,7 +962,7 @@ static void test_a_full_report_carries_the_field_values(void)
     CHECK(took(1));
     iof_core_report_delivered(1);
     CHECK(nothing_to_take());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A full report taken before the firmware set its values says it has none, so they
@@ -989,7 +989,7 @@ static void test_values_a_full_report_left_out_are_sent_again(void)
     wt("site");
     wt("oslo");
     CHECK(took(3));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A value changed after the report was taken stays pending, even one changed back to
@@ -1026,7 +1026,7 @@ static void test_a_value_changed_after_the_take_stays_pending(void)
     wt("site");
     wt("b");
     CHECK(took(4));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A delivery whose values can't be saved as reported sends them again. */
@@ -1040,10 +1040,10 @@ static void test_field_values_that_cannot_be_saved_are_sent_again(void)
     deliver_first_report();
     CHECK(iof_set_fields(site, 1) == 0);
     CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
-    iof_linux_cut_power_at_write(port, 1, false);
+    iof_test_platform_cut_power_at_write(port, 1, false);
     iof_core_report_delivered(1);
     CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A report taken without the values, then taken again with them before the delivery,
@@ -1066,7 +1066,7 @@ static void test_values_a_retake_added_are_sent_again(void)
     wt("site");
     wt("b");
     CHECK(took(2));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* IoF may have taken values sent before a restart that no delivery acknowledged, so the
@@ -1093,7 +1093,7 @@ static void test_values_sent_before_a_restart_are_not_taken_as_undelivered(void)
     wt("site");
     wt("a");
     CHECK(took(2));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A report whose values can't first be saved as unacknowledged is not given out. */
@@ -1106,7 +1106,7 @@ static void test_values_are_not_sent_unless_that_is_saved(void)
     new_device();
     deliver_first_report();
     CHECK(iof_set_fields(site, 1) == 0);
-    iof_linux_cut_power_at_write(port, 1, false);
+    iof_test_platform_cut_power_at_write(port, 1, false);
     CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == IOF_ERR_STORE);
     iof_core_report_delivered(1); /* nothing was taken */
     restart("1.0");
@@ -1116,7 +1116,7 @@ static void test_values_are_not_sent_unless_that_is_saved(void)
     wt("site");
     wt("a");
     CHECK(took(1));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* The writes and deletes of the store since the count was cleared. */
@@ -1162,7 +1162,7 @@ static void test_the_writes_of_a_report_with_field_values(void)
     iof_core_report_delivered(seq);
     /* The field values' mark, the sequence number, the version and the flag record. */
     CHECK(writes == 4);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A take that says something else than the one before it has a higher number, so IoF can
@@ -1213,7 +1213,7 @@ static void test_a_take_that_says_something_new_has_a_higher_number(void)
     w("07 81 01");
     CHECK(took(0));
     CHECK(take_number == 0x20001);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A take whose boot number can't be saved fails, as a later boot could then take under a
@@ -1224,7 +1224,7 @@ static void test_a_take_number_that_cannot_be_saved(void)
     size_t len;
     uint32_t seq;
     new_device();
-    iof_linux_cut_power_at_write(port, 1, false);
+    iof_test_platform_cut_power_at_write(port, 1, false);
     CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == IOF_ERR_STORE);
     restart("1.0");
     report_head(6, 0);
@@ -1235,7 +1235,7 @@ static void test_a_take_number_that_cannot_be_saved(void)
     w("07 81 01");
     CHECK(took(0));
     CHECK(take_number == 0x10001);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* When the saved boot number can't be read, which boot this is can't be told: its
@@ -1263,7 +1263,7 @@ static void test_a_damaged_take_number(void)
     restart("1.0");
     CHECK(iof_core_report_take(got, sizeof got, &len, &seq) == 0);
     CHECK(got[0] == want[0] + 1);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 static void test_set_fields_refuses_what_it_cannot_report(void)
@@ -1279,11 +1279,11 @@ static void test_set_fields_refuses_what_it_cannot_report(void)
     CHECK(iof_set_fields(NULL, 1) == IOF_ERR_CONFIG);
     CHECK(not_ready());
     CHECK(nothing_to_take());
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     struct iof_config config = {&platform, "d", "1.0", NULL, &key_1, 1};
     CHECK(iof_init(&config) == IOF_ERR_CONFIG);
     CHECK(iof_set_fields(NULL, 0) == IOF_ERR_CONFIG);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 int main(int argc, char **argv)

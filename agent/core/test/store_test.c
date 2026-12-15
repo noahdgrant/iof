@@ -1,4 +1,4 @@
-/* The agent's storage on the Linux port, whose store can cut the power at any write
+/* The agent's storage on the test platform, whose store can cut the power at any write
  * (IOF-16, IOF-17, IOF-18, IOF-51, IOF-52). The build sets a 256-byte slot, 64-byte
  * pieces and a 512-byte receive buffer; store_build.h has two builds with other sizes.
  * Signatures are checked by a stand-in that the test sets, so that a set can be built
@@ -9,7 +9,7 @@
 
 #include "check.h"
 #include "flag_set_support.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 #include "store.h"
 #include "store_build.h"
 
@@ -30,16 +30,16 @@ static int verify_p256(void *ctx, const uint8_t *key, const struct iof_part *par
     return signature_valid ? 0 : -1;
 }
 
-/* A device: the Linux port's store, with the test's signature check. */
+/* A device: the test platform's store, with the test's signature check. */
 struct device {
-    struct iof_linux *port;
+    struct iof_test_platform *port;
     struct iof_platform platform;
 };
 
 static void device_new(struct device *d, size_t record_max)
 {
-    d->port = iof_linux_new(record_max, 64);
-    d->platform = *iof_linux_platform(d->port);
+    d->port = iof_test_platform_new(record_max, 64);
+    d->platform = *iof_test_platform_interface(d->port);
     d->platform.verify_p256 = verify_p256;
     signature_valid = true;
 }
@@ -67,7 +67,7 @@ static enum iof_store_result start(struct device *d, const char *version,
 /* A power cut and a start with no flags declared, for a test that looks only at the set. */
 static enum iof_store_result restart_for_set(struct device *d, struct iof_held *held)
 {
-    iof_linux_power_on(d->port);
+    iof_test_platform_power_on(d->port);
     return start(d, "1.0.0", NULL, 0, NULL, held);
 }
 
@@ -162,7 +162,7 @@ static void test_first_start_holds_nothing(void)
     CHECK(held.full_report);
     for (size_t i = 0; i < 3; i++)
         CHECK(records_equal(&records[i], &off));
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* A set of several pieces is held across power cycles, and each save takes the slot
@@ -184,7 +184,7 @@ static void test_holds_a_set_across_power_cycles(void)
     CHECK(save(8, 256) == IOF_STORE_OK);
     CHECK(restart_for_set(&d, &held) == IOF_STORE_OK);
     CHECK(holds(&held, 8, 256));
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* A power cut at every write of a save, landing or lost, leaves the old set or the new
@@ -202,12 +202,12 @@ static void test_power_cut_at_every_write_of_a_save(void)
             CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
             CHECK(save(4, 230) == IOF_STORE_OK);
             CHECK(save(5, 180) == IOF_STORE_OK);
-            iof_linux_cut_power_at_write(d.port, n, lands);
+            iof_test_platform_cut_power_at_write(d.port, n, lands);
             enum iof_store_result saved = save(6, 200);
-            if (!iof_linux_power_is_cut(d.port)) {
+            if (!iof_test_platform_power_is_cut(d.port)) {
                 CHECK(saved == IOF_STORE_OK);
                 done = true;
-                iof_linux_free(d.port);
+                iof_test_platform_free(d.port);
                 break;
             }
             CHECK(saved == IOF_STORE_ERR_IO);
@@ -215,7 +215,7 @@ static void test_power_cut_at_every_write_of_a_save(void)
             /* 200 bytes are four 64-byte pieces, so the fifth write is the commit. */
             bool new_set = n == 5 && lands;
             CHECK(new_set ? holds(&held, 6, 200) : holds(&held, 5, 180));
-            iof_linux_free(d.port);
+            iof_test_platform_free(d.port);
         }
         if (done) {
             writes = n - 1;
@@ -237,7 +237,7 @@ static void test_refuses_a_set_larger_than_a_slot(void)
     CHECK(iof_store_save_set((const uint8_t *)"", 0, 6) == IOF_STORE_ERR_TOO_LARGE);
     CHECK(restart_for_set(&d, &held) == IOF_STORE_OK);
     CHECK(holds(&held, 5, 100));
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* Each flag state, read mark and report mark survives a power cycle, and records are
@@ -254,7 +254,7 @@ static void test_flag_records_survive_a_reordered_list(void)
     CHECK(iof_store_flag_write(1, &reverted_awaiting) == IOF_STORE_OK);
     CHECK(iof_store_flag_write(2, &trial_read) == IOF_STORE_OK);
 
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     static const char *const reordered[] = {"new-radio", "new-modem", "new-light", "new-filter"};
     struct iof_flag_record got[4];
     CHECK(start(&d, "1.0.0", reordered, 4, got, &held) == IOF_STORE_OK);
@@ -267,12 +267,12 @@ static void test_flag_records_survive_a_reordered_list(void)
     CHECK(iof_store_flag_write(0, &reverted) == IOF_STORE_OK);
     CHECK(iof_store_flag_write(3, &off) == IOF_STORE_OK);
     CHECK(iof_store_flag_write(2, &off) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", declared, 3, records, &held) == IOF_STORE_OK);
     CHECK(records_equal(&records[0], &off));
     CHECK(records_equal(&records[1], &reverted_awaiting));
     CHECK(records_equal(&records[2], &reverted));
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* Writes each record under firmware 1.0.0 for the flag of the same index in `names`. */
@@ -281,7 +281,7 @@ static void write_records(struct device *d, const char *const *names, size_t cou
 {
     struct iof_flag_record got[8];
     struct iof_held held;
-    iof_linux_power_on(d->port);
+    iof_test_platform_power_on(d->port);
     CHECK(start(d, "1.0.0", names, count, got, &held) == IOF_STORE_OK);
     for (size_t i = 0; i < count; i++)
         CHECK(iof_store_flag_write(i, records[i]) == IOF_STORE_OK);
@@ -292,7 +292,7 @@ static void write_records(struct device *d, const char *const *names, size_t cou
 static void look(struct device *d, const char *const *names, size_t count,
                  struct iof_flag_record *records, struct iof_held *held)
 {
-    iof_linux_power_on(d->port);
+    iof_test_platform_power_on(d->port);
     CHECK(start(d, "2.0.0", names, count, records, held) == IOF_STORE_OK);
     CHECK(iof_store_new_version(records, updated) == IOF_STORE_OK);
 }
@@ -322,7 +322,7 @@ static void test_reconcile_rules(void)
     write_records(&d, mix_names, 7, mix_records);
     /* The start alone keeps a confirmed flag of another version confirmed, so a crash
      * revert, which comes between, finds it as the boot before ran it. */
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "2.0.0", mix_declared, 3, records, &held) == IOF_STORE_OK);
     CHECK(records_equal(&records[0], &confirmed));
     CHECK(iof_store_new_version(records, updated) == IOF_STORE_OK);
@@ -336,7 +336,7 @@ static void test_reconcile_rules(void)
             printf("%s: state %d\n", mix_names[i], (int)records[i].state);
         CHECK(records_equal(&records[i], mix_after[i]));
     }
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* With conditions, a declared flag on trial or confirmed that another version wrote is
@@ -352,7 +352,7 @@ static void test_a_new_version_stamps_records_under_conditions(void)
     write_records(&d, names, 3, written);
     struct iof_store_config config = {&d.platform, &rules, "2.0.0", names, 3, true};
     for (int start_number = 0; start_number < 2; start_number++) {
-        iof_linux_power_on(d.port);
+        iof_test_platform_power_on(d.port);
         memset(updated, 0, sizeof updated);
         CHECK(iof_store_start(&config, records, &held) == IOF_STORE_OK);
         CHECK(iof_store_new_version(records, updated) == IOF_STORE_OK);
@@ -361,7 +361,7 @@ static void test_a_new_version_stamps_records_under_conditions(void)
         CHECK(records[0].state == IOF_STATE_TRIAL && records[1].state == IOF_STATE_TRIAL);
         CHECK(records[2].state == IOF_STATE_REVERTED);
     }
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* A flag record with a condition keeps eight more bytes, which must fit in a piece: 11
@@ -377,7 +377,7 @@ static void test_a_condition_needs_room_in_its_record(void)
     CHECK(iof_store_start(&config, records, &held) == IOF_STORE_ERR_CONFIG);
     config.conditions = false;
     CHECK(iof_store_start(&config, records, &held) == IOF_STORE_OK);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* Reconcile and the return to trial give the same result however often they run: a
@@ -396,21 +396,21 @@ static void test_reconcile_is_idempotent_across_power_cuts(void)
             device_new(&d, 128);
             write_records(&d, mix_names, 7, mix_records);
             CHECK(save(9, 200) == IOF_STORE_OK);
-            iof_linux_power_on(d.port);
-            iof_linux_cut_power_at_write(d.port, n, lands);
+            iof_test_platform_power_on(d.port);
+            iof_test_platform_cut_power_at_write(d.port, n, lands);
             enum iof_store_result result = start(&d, "2.0.0", mix_declared, 3, records, &held);
             bool loaded = result == IOF_STORE_OK;
             if (loaded)
                 result = iof_store_new_version(records, updated);
-            if (!iof_linux_power_is_cut(d.port)) {
+            if (!iof_test_platform_power_is_cut(d.port)) {
                 CHECK(result == IOF_STORE_OK);
                 /* Again, with any write cutting the power: there is none. */
-                iof_linux_cut_power_at_write(d.port, 1, false);
+                iof_test_platform_cut_power_at_write(d.port, 1, false);
                 CHECK(start(&d, "2.0.0", mix_declared, 3, records, &held) == IOF_STORE_OK);
                 CHECK(iof_store_new_version(records, updated) == IOF_STORE_OK);
-                CHECK(!iof_linux_power_is_cut(d.port));
+                CHECK(!iof_test_platform_power_is_cut(d.port));
                 done = true;
-                iof_linux_free(d.port);
+                iof_test_platform_free(d.port);
                 break;
             }
             CHECK(result == IOF_STORE_ERR_IO);
@@ -432,7 +432,7 @@ static void test_reconcile_is_idempotent_across_power_cuts(void)
             look(&d, mix_names, 7, records, &held);
             for (size_t i = 0; i < 7; i++)
                 CHECK(records_equal(&records[i], &off));
-            iof_linux_free(d.port);
+            iof_test_platform_free(d.port);
         }
         if (done) {
             writes = n - 1;
@@ -456,7 +456,7 @@ static void test_undeclared_records_until_reported(void)
         &confirmed_awaiting, &reverted_awaiting, &trial_awaiting};
     device_new(&d, 128);
     write_records(&d, names, 3, written);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     struct iof_held held;
     CHECK(start(&d, "1.0.0", names, 3, records, &held) == IOF_STORE_OK);
     CHECK(!held.undeclared);
@@ -465,7 +465,7 @@ static void test_undeclared_records_until_reported(void)
     bool found = true;
     CHECK(iof_store_undeclared_next(&k, &u, &found) == IOF_STORE_OK && !found);
 
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", names + 2, 1, records, &held) == IOF_STORE_OK);
     CHECK(held.undeclared);
     CHECK(iof_store_report_delivered(1, true) == IOF_STORE_OK);
@@ -479,7 +479,7 @@ static void test_undeclared_records_until_reported(void)
     CHECK(iof_store_undeclared_next(&k, &u, &found) == IOF_STORE_OK && !found);
 
     CHECK(iof_store_undeclared_reported() == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", names, 3, records, &held) == IOF_STORE_OK);
     struct iof_flag_record reverted_delivered = reverted_awaiting;
     reverted_delivered.awaiting_report = false;
@@ -489,16 +489,16 @@ static void test_undeclared_records_until_reported(void)
     CHECK(records_equal(&records[2], &trial_awaiting));
 
     /* A read or write that fails is reported. */
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     write_records(&d, names, 1, written);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", names + 2, 1, records, &held) == IOF_STORE_OK);
-    iof_linux_cut_power_at_write(d.port, 1, false);
+    iof_test_platform_cut_power_at_write(d.port, 1, false);
     CHECK(iof_store_undeclared_reported() == IOF_STORE_ERR_IO);
     k = 0;
     CHECK(iof_store_undeclared_next(&k, &u, &found) == IOF_STORE_ERR_IO && !found);
     CHECK(iof_store_undeclared_reported() == IOF_STORE_ERR_IO);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* A device with set 9 (four pieces) and three flag records, restarted. */
@@ -508,7 +508,7 @@ static void damaged_device(struct device *d)
     device_new(d, 128);
     write_records(d, declared, 3, written);
     CHECK(save(9, 200) == IOF_STORE_OK);
-    iof_linux_power_on(d->port);
+    iof_test_platform_power_on(d->port);
 }
 
 /* After damage, this start and every later one find every flag off, no set and a full
@@ -581,7 +581,7 @@ static void test_a_damaged_record_leaves_every_flag_off(void)
     uint32_t ids[64];
     damaged_device(&d);
     size_t count = stored_ids(&d, ids);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
     CHECK(count == 8); /* the commit, four pieces and three flag records */
 
     for (size_t i = 0; i < count; i++) {
@@ -589,9 +589,9 @@ static void test_a_damaged_record_leaves_every_flag_off(void)
             damaged_device(&d);
             damage(&d, ids[i], ids[(i + 1) % count], (enum damage)how);
             check_cleared(&d, IOF_STORE_DAMAGED);
-            iof_linux_power_on(d.port);
+            iof_test_platform_power_on(d.port);
             check_cleared(&d, IOF_STORE_OK);
-            iof_linux_free(d.port);
+            iof_test_platform_free(d.port);
         }
     }
 }
@@ -604,9 +604,9 @@ static void test_a_stored_set_that_fails_its_signature(void)
     signature_valid = false;
     check_cleared(&d, IOF_STORE_DAMAGED);
     signature_valid = true;
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     check_cleared(&d, IOF_STORE_OK);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* A start whose every read fails, as while the power is still cut, ends with an error
@@ -619,21 +619,21 @@ static void test_a_start_that_can_read_nothing(void)
     struct iof_held held;
     damaged_device(&d);
     CHECK(start(&d, "1.0.0", declared, 3, records, &held) == IOF_STORE_OK);
-    iof_linux_cut_power_at_write(d.port, 1, false);
+    iof_test_platform_cut_power_at_write(d.port, 1, false);
     CHECK(save(10, 100) == IOF_STORE_ERR_IO);
-    CHECK(iof_linux_power_is_cut(d.port));
+    CHECK(iof_test_platform_power_is_cut(d.port));
     CHECK(start(&d, "1.0.0", declared, 3, records, &held) == IOF_STORE_ERR_IO);
     CHECK(!held.holds_set);
     CHECK(held.full_report);
     for (size_t i = 0; i < 3; i++)
         CHECK(records_equal(&records[i], &off));
     CHECK(save(10, 100) == IOF_STORE_ERR_CONFIG);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", declared, 3, records, &held) == IOF_STORE_OK);
     CHECK(holds(&held, 9, 200));
     for (size_t i = 0; i < 3; i++)
         CHECK(records_equal(&records[i], want[i]));
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* A store read that fails for every record, with no record missing. */
@@ -666,7 +666,7 @@ static void test_a_start_whose_reads_fail_while_writes_work(void)
     CHECK(holds(&held, 9, 200));
     for (size_t i = 0; i < 3; i++)
         CHECK(records_equal(&records[i], want[i]));
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* A power cut at any write of clearing the store still leaves every flag off. */
@@ -681,20 +681,20 @@ static void test_power_cut_while_clearing(void)
             damaged_device(&d);
             stored_ids(&d, ids);
             damage(&d, ids[0], 0, FLIP_BYTE);
-            iof_linux_cut_power_at_write(d.port, n, lands);
+            iof_test_platform_cut_power_at_write(d.port, n, lands);
             struct iof_flag_record records[3];
             struct iof_held held;
             enum iof_store_result result = start(&d, "1.0.0", declared, 3, records, &held);
-            if (!iof_linux_power_is_cut(d.port)) {
+            if (!iof_test_platform_power_is_cut(d.port)) {
                 CHECK(result == IOF_STORE_DAMAGED);
                 done = true;
-                iof_linux_free(d.port);
+                iof_test_platform_free(d.port);
                 break;
             }
             CHECK(result == IOF_STORE_ERR_IO);
             CHECK(!held.holds_set);
             CHECK(held.full_report);
-            iof_linux_power_on(d.port);
+            iof_test_platform_power_on(d.port);
             struct iof_flag_record after[3];
             enum iof_store_result next = start(&d, "1.0.0", declared, 3, after, &held);
             CHECK(next == IOF_STORE_OK || next == IOF_STORE_DAMAGED);
@@ -702,7 +702,7 @@ static void test_power_cut_while_clearing(void)
             CHECK(held.full_report);
             for (size_t i = 0; i < 3; i++)
                 CHECK(records_equal(&after[i], &off));
-            iof_linux_free(d.port);
+            iof_test_platform_free(d.port);
         }
         if (done) {
             writes = n - 1;
@@ -764,11 +764,11 @@ static void test_a_record_with_a_valid_crc_and_a_bad_field(void)
         set_field(&d, &bad_fields[i]);
         int before = failures;
         check_cleared(&d, IOF_STORE_DAMAGED);
-        iof_linux_power_on(d.port);
+        iof_test_platform_power_on(d.port);
         check_cleared(&d, IOF_STORE_OK);
         if (failures != before)
             printf("bad field: %s\n", bad_fields[i].what);
-        iof_linux_free(d.port);
+        iof_test_platform_free(d.port);
     }
 }
 
@@ -786,11 +786,11 @@ static void test_a_record_too_large_for_this_build(void)
     CHECK(start_on(&large_pieces, &d, "1.0.0", names, 2, records, &held) == IOF_STORE_OK);
     CHECK(large_pieces.flag_write(0, &confirmed) == IOF_STORE_OK);
     CHECK(large_pieces.flag_write(1, &reverted) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     check_cleared(&d, IOF_STORE_DAMAGED);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     check_cleared(&d, IOF_STORE_OK);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* A firmware update that changes the sizes (IOF-51, IOF-52): a set must fit the receive
@@ -805,38 +805,38 @@ static void test_a_firmware_update_that_changes_the_sizes(void)
     CHECK(start_on(&small_buffer, &d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(save_on(&small_buffer, 6, 200) == IOF_STORE_ERR_TOO_LARGE);
     CHECK(save_on(&small_buffer, 6, 128) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start_on(&small_buffer, &d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(holds(&held, 6, 128));
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 
     device_new(&d, 128);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(save(6, 200) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start_on(&small_buffer, &d, "2.0.0", NULL, 0, NULL, &held) == IOF_STORE_DAMAGED);
     CHECK(!held.holds_set);
     CHECK(held.full_report);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start_on(&small_buffer, &d, "2.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(!held.holds_set);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 
     device_new(&d, 128);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(save(6, 200) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start_on(&large_pieces, &d, "2.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(holds(&held, 6, 200));
     CHECK(save_on(&large_pieces, 7, 200) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start_on(&large_pieces, &d, "2.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(holds(&held, 7, 200));
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "3.0.0", NULL, 0, NULL, &held) == IOF_STORE_DAMAGED);
     CHECK(!held.holds_set);
     CHECK(held.full_report);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* A record of a flag no longer declared that a new version returns to trial, or that
@@ -854,25 +854,25 @@ static void test_rewriting_an_undeclared_record_under_a_longer_version(void)
     device_new(&d, 77);
     write_records(&d, names, 2, written);
     for (int i = 0; i < 2; i++) {
-        iof_linux_power_on(d.port);
+        iof_test_platform_power_on(d.port);
         CHECK(start(&d, "2.0.0-rc1", NULL, 0, NULL, &held) == IOF_STORE_OK);
         CHECK(iof_store_new_version(NULL, NULL) == IOF_STORE_OK);
     }
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", names, 2, records, &held) == IOF_STORE_OK);
     CHECK(records_equal(&records[0], &trial_awaiting));
     CHECK(records_equal(&records[1], &reverted_awaiting));
 
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "2.0.0-rc1", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(iof_store_undeclared_reported() == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", names, 2, records, &held) == IOF_STORE_OK);
     struct iof_flag_record reverted_delivered = reverted_awaiting;
     reverted_delivered.awaiting_report = false;
     CHECK(records_equal(&records[0], &off));
     CHECK(records_equal(&records[1], &reverted_delivered));
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* What the store can't take is refused before it writes anything. */
@@ -903,15 +903,15 @@ static void test_refuses_what_it_cannot_store(void)
     config.rules = &rules;
     config.firmware_version = NULL;
     CHECK(iof_store_start(&config, records, &held) == IOF_STORE_ERR_CONFIG);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 
     /* A store whose records can't hold a 64-byte piece. */
     device_new(&d, 76);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_ERR_CONFIG);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
     device_new(&d, 77);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 
     /* A flag whose name and firmware version don't fit in a 64-byte record body. */
     device_new(&d, 128);
@@ -933,9 +933,9 @@ static void test_refuses_what_it_cannot_store(void)
     CHECK(iof_store_flag_write(0, &confirmed) == IOF_STORE_OK);
 
     /* A write that fails reports it. */
-    iof_linux_cut_power_at_write(d.port, 1, false);
+    iof_test_platform_cut_power_at_write(d.port, 1, false);
     CHECK(iof_store_flag_write(0, &confirmed) == IOF_STORE_ERR_IO);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* The largest set is the smaller of a slot and the receive buffer (IOF-51, IOF-52). */
@@ -956,37 +956,37 @@ static void test_revert_numbers(void)
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 1);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 2);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 3);
 
     /* A number whose save fails is still given, and not again before a restart. */
-    iof_linux_cut_power_at_write(d.port, 1, false);
+    iof_test_platform_cut_power_at_write(d.port, 1, false);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_ERR_IO && n == 4);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_ERR_IO && n == 5);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 4);
 
     /* Damage elsewhere clears the store but keeps the counter. */
     CHECK(save(9, 200) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     damage(&d, 0x0001, 0x0001, FLIP_BYTE); /* the commit record */
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_DAMAGED);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 5);
 
     /* A damaged counter is damage: the store is cleared and numbers start again. */
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     damage(&d, 0x0002, 0x0002, FLIP_BYTE);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_DAMAGED);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_OK && n == 1);
 
     /* A store that has not started gives none. */
-    iof_linux_cut_power_at_write(d.port, 1, false);
+    iof_test_platform_cut_power_at_write(d.port, 1, false);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_ERR_IO);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_ERR_IO);
     CHECK(iof_store_next_revert(&n) == IOF_STORE_ERR_CONFIG);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* The mark of the field values delivered is given at the next start: 0 when none was
@@ -1000,16 +1000,16 @@ static void test_fields_mark(void)
     CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
     CHECK(held.fields == 0);
     CHECK(iof_store_fields_delivered(4000000000u) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
     CHECK(held.fields == 4000000000u);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     damage(&d, 0x0007, 0x0007, FLIP_BYTE);
     CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
     CHECK(held.fields == 1);
-    iof_linux_cut_power_at_write(d.port, 1, false);
+    iof_test_platform_cut_power_at_write(d.port, 1, false);
     CHECK(iof_store_fields_delivered(7) == IOF_STORE_ERR_IO);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* A delivered report saves the next sequence number, and a full one the firmware
@@ -1024,54 +1024,54 @@ static void test_report_sequence_and_version(void)
     static const struct iof_flag_record *const written[] = {&trial};
     device_new(&d, 128);
     write_records(&d, declared, 1, written);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
     CHECK(held.full_report && held.sequence == 0);
     CHECK(iof_store_report_delivered(1, false) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
     CHECK(held.full_report && held.sequence == 1);
     CHECK(iof_store_report_delivered(4000000000u, true) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
     CHECK(!held.full_report && held.sequence == 4000000000u);
     /* A full report asked for is due at each start until one is delivered. */
     CHECK(iof_store_full_report_due() == IOF_STORE_OK);
     for (int i = 0; i < 2; i++) {
-        iof_linux_power_on(d.port);
+        iof_test_platform_power_on(d.port);
         CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
         CHECK(held.full_report && held.sequence == 4000000000u);
     }
     CHECK(iof_store_report_delivered(4000000000u, true) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
     CHECK(!held.full_report);
-    iof_linux_cut_power_at_write(d.port, 1, false);
+    iof_test_platform_cut_power_at_write(d.port, 1, false);
     CHECK(iof_store_full_report_due() == IOF_STORE_ERR_IO);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.1", declared, 1, records, &held) == IOF_STORE_OK);
     CHECK(held.full_report);
 
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     damage(&d, 0x0004, 0x0004, FLIP_BYTE);
     CHECK(start(&d, "1.0.0", declared, 1, records, &held) == IOF_STORE_OK);
     CHECK(held.full_report && held.sequence == 0);
     CHECK(records_equal(&records[0], &trial));
 
     CHECK(iof_store_report_delivered(1, true) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     damage(&d, 0x8000, 0x8000, FLIP_BYTE); /* the flag record */
     check_cleared(&d, IOF_STORE_DAMAGED);
     check_cleared(&d, IOF_STORE_OK);
 
     /* A failed save is reported. */
-    iof_linux_cut_power_at_write(d.port, 1, false);
+    iof_test_platform_cut_power_at_write(d.port, 1, false);
     CHECK(iof_store_report_delivered(2, false) == IOF_STORE_ERR_IO);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
-    iof_linux_cut_power_at_write(d.port, 2, false);
+    iof_test_platform_cut_power_at_write(d.port, 2, false);
     CHECK(iof_store_report_delivered(2, true) == IOF_STORE_ERR_IO);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 
     /* A version longer than a piece can't be saved as reported. */
     static const char long_version[80] =
@@ -1079,7 +1079,7 @@ static void test_report_sequence_and_version(void)
     device_new(&d, 128);
     CHECK(start(&d, long_version, NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(iof_store_report_delivered(1, true) == IOF_STORE_ERR_CONFIG);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* The powered-on seconds without contact survive a restart, and survive a clearing
@@ -1093,31 +1093,31 @@ static void test_contact_seconds(void)
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(held.contact_s == 0);
     CHECK(iof_store_contact_save(4000000000u) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(held.contact_s == 4000000000u);
 
     CHECK(save(9, 200) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     damage(&d, 0x0001, 0x0001, FLIP_BYTE); /* the commit record */
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_DAMAGED);
     CHECK(held.contact_s == 4000000000u);
 
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     damage(&d, 0x0003, 0x0003, TRUNCATE);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_DAMAGED);
     CHECK(held.contact_s == 0);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_OK);
     CHECK(held.contact_s == 0);
 
     /* A failed save is reported, and a store that has not started saves nothing. */
-    iof_linux_cut_power_at_write(d.port, 1, false);
+    iof_test_platform_cut_power_at_write(d.port, 1, false);
     CHECK(iof_store_contact_save(5) == IOF_STORE_ERR_IO);
     CHECK(start(&d, "1.0.0", NULL, 0, NULL, &held) == IOF_STORE_ERR_IO);
     CHECK(held.contact_s == 0);
     CHECK(iof_store_contact_save(5) == IOF_STORE_ERR_CONFIG);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* The boot record of read marks in flash (design/agent.md, Crash detection and read
@@ -1136,7 +1136,7 @@ static void test_boot_record(void)
     CHECK(iof_store_boot_save(&(struct iof_boot){4000000000u, 3999999999u, false}) == IOF_STORE_OK);
 
     CHECK(save(9, 200) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     damage(&d, 0x0001, 0x0001, FLIP_BYTE); /* the commit record */
     CHECK(start(&d, "1.0.0", declared, 2, records, &held) == IOF_STORE_DAMAGED);
     CHECK(iof_store_boot(&boot) == IOF_STORE_OK);
@@ -1145,18 +1145,18 @@ static void test_boot_record(void)
     CHECK(iof_store_boot(&boot) == IOF_STORE_OK);
     CHECK(boot.number == 7 && boot.first == 7 && boot.done);
 
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     damage(&d, 0x0006, 0x0006, FLIP_BYTE);
     CHECK(start(&d, "1.0.0", declared, 2, records, &held) == IOF_STORE_OK);
     CHECK(iof_store_boot(&boot) == IOF_STORE_DAMAGED && boot.number == 0);
 
-    iof_linux_cut_power_at_write(d.port, 1, false);
+    iof_test_platform_cut_power_at_write(d.port, 1, false);
     CHECK(iof_store_boot_save(&(struct iof_boot){1, 1, true}) == IOF_STORE_ERR_IO);
     /* A store that has not started has none. */
     CHECK(start(&d, "1.0.0", declared, 2, records, &held) == IOF_STORE_ERR_IO);
     CHECK(iof_store_boot(&boot) == IOF_STORE_ERR_CONFIG);
     CHECK(iof_store_boot_save(&boot) == IOF_STORE_ERR_CONFIG);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 /* With read marks in flash, each flag's read mark is kept in its own record, so a start
@@ -1177,17 +1177,17 @@ static void test_read_marks_in_flag_records(void)
     CHECK(start_on(&marks_in_flash, &d, "1.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
     struct iof_flag_record marked = {IOF_STATE_TRIAL, 0, 0, false, true, 4000000000u, false, 0, 0, false, false};
     CHECK(marks_in_flash.flag_write(4096, &marked) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start_on(&marks_in_flash, &d, "1.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
     CHECK(records_equal(&records[4096], &marked));
     CHECK(records_equal(&records[4095], &off));
 
     /* The main build reads the mark and writes none. */
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "1.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
     CHECK(records[4096].read_boot == 4000000000u);
     CHECK(iof_store_flag_write(4096, &records[4096]) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start_on(&marks_in_flash, &d, "1.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
     marked.read_boot = 0;
     CHECK(records_equal(&records[4096], &marked));
@@ -1195,12 +1195,12 @@ static void test_read_marks_in_flag_records(void)
     /* A confirmed flag returned to trial by a new firmware version loses its mark. */
     struct iof_flag_record confirmed_marked = {IOF_STATE_CONFIRMED, 0, 0, false, false, 5, false, 0, 0, false, false};
     CHECK(marks_in_flash.flag_write(0, &confirmed_marked) == IOF_STORE_OK);
-    iof_linux_power_on(d.port);
+    iof_test_platform_power_on(d.port);
     CHECK(start(&d, "2.0.0", flags, 4097, records, &held) == IOF_STORE_OK);
     CHECK(records[0].read_boot == 5);
     CHECK(iof_store_new_version(records, updated) == IOF_STORE_OK);
     CHECK(records[0].state == IOF_STATE_TRIAL && records[0].read_boot == 0);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 
     /* 11 bytes, a 5-byte version and a 48-byte name fill a 64-byte piece: a mark
      * does not fit. */
@@ -1209,7 +1209,7 @@ static void test_read_marks_in_flag_records(void)
     CHECK(start_on(&marks_in_flash, &d, "1.0.0", long_name, 1, records, &held) ==
           IOF_STORE_ERR_CONFIG);
     CHECK(start_on(&small_buffer, &d, "1.0.0", long_name, 1, records, &held) == IOF_STORE_OK);
-    iof_linux_free(d.port);
+    iof_test_platform_free(d.port);
 }
 
 int main(void)

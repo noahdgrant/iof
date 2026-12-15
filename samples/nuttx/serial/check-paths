@@ -1,4 +1,4 @@
 # The parts of the checks that read this sample (scripts/checks/lib.sh).
 docs ^src/main\.c$
-linux-sample ^(flags/|src/operator_key\.inc$)
-nuttx-sample .
+nuttx .
+nuttx-sample ^(flags/|src/operator_key\.inc$)

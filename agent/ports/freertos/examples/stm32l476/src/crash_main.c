@@ -4,7 +4,7 @@
  * (scripts/test-board-crashes.sh) through the console. It speaks the same lines: see the
  * comment of tests/board-crash/src/main.c for the start line and the commands.
  *
- * Here the flag set reaches the agent through the FreeRTOS transport, and a fatal error
+ * Here the flag set reaches the agent through the FreeRTOS task, and a fatal error
  * ends in iof_freertos_record_fatal, which has the watchdog reset the device. What is
  * not FreeRTOS's is shared with ThreadX's in tests/board-crash/src/crash_stm32l476.h. */
 #include "FreeRTOS.h"
@@ -14,6 +14,7 @@
 
 #include "crash_stm32l476.h"
 #include "iof/freertos.h"
+#include "iof/freertos_task.h"
 
 static StaticQueue_t chars_storage;
 static uint8_t chars_items[64];
@@ -73,12 +74,12 @@ static void app_task(void *arg)
     make_start_line(stm32l476_reset_causes());
     say("%s", start_line);
 
-    if (iof_freertos_transport_start(tskIDLE_PRIORITY + 2, &link) != 0 ||
+    if (iof_freertos_task_start(tskIDLE_PRIORITY + 2, &link) != 0 ||
         iof_freertos_deliver(flag_set, sizeof flag_set) != 0) {
         say("crash: the agent did not take the flag set");
         vTaskSuspend(NULL);
     }
-    /* The transport's task applies the set, and the agent then has a report ready. */
+    /* The FreeRTOS task applies the set, and the agent then has a report ready. */
     (void)xSemaphoreTake(set_applied, pdMS_TO_TICKS(SET_WAIT_MS));
     say("crash: flag-a=%s", iof_flag_is_on(IOF_FLAG_FLAG_A) ? "on" : "off");
     stm32l476_watchdog_start(WATCHDOG_MS);

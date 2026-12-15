@@ -17,7 +17,7 @@ A platform layer for the agent core on any POSIX system, shared by the Linux age
 
 ## Problem
 
-`agent/ports/linux` is a test platform: its store lives in the process and its crashes are simulated. A Linux device or gateway needs a platform that survives a restart of the process and of the board. On Linux the three ways a run ends that the requirements treat differently look alike to a program: a process that dies abnormally, a kernel panic or watchdog reset, and a power cut all leave no trace in the process's own memory. A clean shutdown must revert nothing (IOF-154), and a power cut on its own must revert nothing (IOF-26).
+`agent/test-support/platform` is a test platform: its store lives in the process and its crashes are simulated. A Linux device or gateway needs a platform that survives a restart of the process and of the board. On Linux the three ways a run ends that the requirements treat differently look alike to a program: a process that dies abnormally, a kernel panic or watchdog reset, and a power cut all leave no trace in the process's own memory. A clean shutdown must revert nothing (IOF-154), and a power cut on its own must revert nothing (IOF-26).
 
 ## Requirements
 
@@ -79,7 +79,7 @@ A boot ID that can't be read counts as another boot. NuttX has no boot ID, so th
 
 ### The rest of the interface
 
-`verify_p256` is OpenSSL 3 libcrypto's ECDSA P-256 over SHA-256, the check the test port already used, or mbedTLS 3's when the build defines `IOF_POSIX_MBEDTLS` (NuttX carries mbedTLS 3; mbedTLS 4 is not tried). Both answer the same signed vector. `lock` and `unlock` are a recursive mutex, since the core may take its lock inside a callback. `uptime_s` is the seconds since the port opened, on the clock that counts suspend. `in_interrupt` is always false: a process has no interrupts, and a signal handler must not read a flag in a build with read marks in flash.
+`verify_p256` is OpenSSL 3 libcrypto's ECDSA P-256 over SHA-256, the check the test platform already used, or mbedTLS 3's when the build defines `IOF_POSIX_MBEDTLS` (NuttX carries mbedTLS 3; mbedTLS 4 is not tried). Both answer the same signed vector. `lock` and `unlock` are a recursive mutex, since the core may take its lock inside a callback. `uptime_s` is the seconds since the port opened, on the clock that counts suspend. `in_interrupt` is always false: a process has no interrupts, and a signal handler must not read a flag in a build with read marks in flash.
 
 ### NuttX
 
@@ -163,9 +163,9 @@ New entry points are the files in the state directory and the retained file. Not
 - **How a run ends, with no fork:** the same cases as below with a task's death a port freed with no shutdown, a restart of the board a removed boot marker and power-up garbage in the firmware's memory, with the core on the port. It runs on Linux in `ctest` and on NuttX's simulator.
 - **NuttX's reset cause:** each cause boardctl names, mapped, on Linux against a copy of NuttX's header, since the simulator has no board that answers.
 - **The signature check:** a signature made with the `openssl` tool, accepted whole and in parts, and refused when the message, the signature or the key is altered, with OpenSSL and with mbedTLS on Linux and on NuttX's simulator.
-- **NuttX's simulator in CI:** `scripts/test-nuttx.sh` builds NuttX 13.1.1 with the agent and runs the restart, signature and MQTT programs, as part of the core's checks.
+- **NuttX's simulator in CI:** `scripts/test-nuttx.sh` builds NuttX 13.1.1 with the agent and runs the restart, signature and MQTT programs, in NuttX's own checks.
 - **How a run ends:** a child process that aborts, a clean shutdown, and a restart with each cause the board can name and each choice for an unknown one, with the agent core on the port in each case (a flag on trial that was read reverts after a process death, is kept after a clean shutdown and after a power cut, and reverts with the rest after a panic).
-- **The agent's tests on Linux:** the core's own tests run on the test port in CI; the port's signature check is the same code, which the shared signed vectors check with real signatures.
+- **The agent's tests on Linux:** the core's own tests run on the test platform in CI; the port's signature check is the same code, which the shared signed vectors check with real signatures.
 - **Real board, Linux:** crash and power-cut tests on a Linux board, the Raspberry Pi of the hardware rig being one (the board unit's guide), with a watchdog reset, a kernel panic, a process killed, a clean reboot and a cut of power, each with a flag on trial read.
 - **Real board, NuttX:** `scripts/test-board-nuttx.sh` on the STM32L476 Discovery kit: the agent's task deleted with no shutdown, an assertion, a watchdog reset, a clean restart and a cut of the board's power by the Pi, each with a flag on trial read, then the next start's cause and whether the flag is on (hardware tests guide).
 

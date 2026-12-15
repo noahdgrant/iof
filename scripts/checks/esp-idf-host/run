@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The ESP-IDF layer and its BLE and MQTT transports (agent/ports/esp-idf; IOF-61) on Linux,
+# against stand-ins for ESP-IDF's own code. The esp-idf part runs them on a real ESP-IDF, in
+# an image without OpenSSL's headers, which these tests need.
+set -euo pipefail
+scripts/test-agent.sh ports/esp-idf/test

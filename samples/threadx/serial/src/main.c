@@ -14,7 +14,7 @@
 #include "iof/iof.h"
 #include "iof/threadx_serial.h"
 #include "stm32l4xx_hal.h"
-#include "verify.h"
+#include "p256m_verify.h"
 
 /* A smaller number is a higher priority. */
 #define LINK_PRIORITY 8
@@ -167,10 +167,10 @@ static void start_iof(void)
     (void)snprintf(device_id, sizeof device_id, "%08lx%08lx%08lx",
                    (unsigned long)HAL_GetUIDw0(), (unsigned long)HAL_GetUIDw1(),
                    (unsigned long)HAL_GetUIDw2());
-    /* The chip struct is the one of the FreeRTOS example, whose signature check refuses
+    /* The chip struct is the STM32L476 example, whose signature check refuses
      * everything, with a real check in its place. */
     chip = *stm32l476_chip();
-    chip.verify_p256 = sample_verify_p256;
+    chip.verify_p256 = p256m_verify;
     if (stm32l476_store_open() != 0 || iof_threadx_platform(&chip, &platform) != 0 ||
         iof_init(&config) != 0 ||
         iof_serial_start(&link, LINK_PRIORITY, AGENT_PRIORITY) != 0)

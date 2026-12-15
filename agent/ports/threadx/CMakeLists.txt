@@ -1,11 +1,7 @@
 # The ThreadX layer and transport (design/platforms.md), tested on ThreadX's Linux
 # port, which runs the kernel's threads as threads on Linux. ThreadX is pinned in
 # kernel.cmake, and is downloaded as zcbor is.
-# The fuzz build links only the core's parsers, and an operating system's threads gain
-# nothing from a sanitizer.
-if(IOF_FUZZ)
-  return()
-endif()
+iof_builds_on(chip)
 
 include(${CMAKE_CURRENT_LIST_DIR}/kernel.cmake)
 FetchContent_MakeAvailable(threadx)
@@ -31,7 +27,7 @@ target_link_libraries(iof_threadx PUBLIC iof_chip threadx_linux iof_core)
 add_executable(threadx_test test/threadx_test.c)
 target_include_directories(threadx_test PRIVATE ../../core/src)
 target_compile_options(threadx_test PRIVATE -Wno-unused-function)
-target_link_libraries(threadx_test PRIVATE iof_threadx iof_linux iof_test_support)
+target_link_libraries(threadx_test PRIVATE iof_threadx iof_test_platform iof_test_support)
 add_test(NAME threadx COMMAND threadx_test)
 # A test that stops waiting for the watchdog would hang.
 set_tests_properties(threadx PROPERTIES TIMEOUT 120)
@@ -65,7 +61,7 @@ add_executable(threadx_link_test test/serial_test.c src/threadx_serial.c)
 target_include_directories(threadx_link_test PRIVATE ../../core/src)
 target_compile_definitions(threadx_link_test PRIVATE ${iof_serial_settings})
 target_compile_options(threadx_link_test PRIVATE -Wno-unused-function)
-target_link_libraries(threadx_link_test PRIVATE iof_threadx iof_serial_frame iof_linux
+target_link_libraries(threadx_link_test PRIVATE iof_threadx iof_serial_frame iof_test_platform
   iof_test_support -Wl,--wrap=iof_core_contact)
 add_test(NAME threadx_serial_link COMMAND threadx_link_test)
 set_tests_properties(threadx_serial_link PROPERTIES TIMEOUT 120)

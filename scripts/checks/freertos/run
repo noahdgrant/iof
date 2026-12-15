@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# The agent on FreeRTOS (agent/ports/freertos; IOF-60): its tests on FreeRTOS's POSIX port, its
+# example and its serial sample built for the STM32L476, and what the agent costs there.
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+scripts/test-agent.sh ports/freertos
+if use_chip_compiler; then
+  scripts/build-chip-firmware.sh freertos_stm32l476 agent/ports/freertos/examples/stm32l476
+  # The sample takes the public half of IoF's test key. It has no default key: a build without
+  # one, or with a file that is not an uncompressed point, fails.
+  keys="$(mktemp -d)"
+  trap 'rm -rf "$keys"' EXIT
+  python3 -I -c 'import sys
+lines = [line for line in open(sys.argv[1]) if not line.startswith("#")]
+open(sys.argv[2], "wb").write(bytes.fromhex("".join("".join(lines).split())))' \
+    protocol/vectors/keys/key-1-public.hex "$keys/operator-key.bin"
+  head -c 64 "$keys/operator-key.bin" >"$keys/short-key.bin"
+  scripts/build-chip-firmware.sh sample_freertos_serial samples/freertos/serial \
+    -DIOF_OPERATOR_KEY="$keys/operator-key.bin"
+  scripts/build-chip-firmware.sh --refuses "Set IOF_OPERATOR_KEY" \
+    sample_freertos_no_key samples/freertos/serial -DIOF_OPERATOR_KEY=
+  scripts/build-chip-firmware.sh --refuses "is not an uncompressed P-256 point" \
+    sample_freertos_short_key samples/freertos/serial -DIOF_OPERATOR_KEY="$keys/short-key.bin"
+  scripts/test-footprint.sh freertos
+fi

@@ -42,7 +42,7 @@ Fill in a `struct iof_posix_config` from [`iof/posix_port.h`](../agent/ports/pos
 - **`retained_path` or `retained_memory`**: where the read marks live: a file on the RAM file system, or memory your firmware keeps through a reset.
 - **`record_max` and `retained_len`**: the largest record the store takes, and `IOF_RETAINED_BYTES(IOF_FLAG_COUNT)` or more.
 - **`unknown_reboot`**: what a restart counts as when nothing names its cause, a power cut or a crash. There is no default.
-- **`reset_cause`**: why the board restarted. `iof_nuttx_reset_cause` from [`iof/nuttx.h`](../agent/ports/posix/include/iof/nuttx.h) asks NuttX, and needs `CONFIG_BOARDCTL_RESET_CAUSE` and a board that answers. Otherwise give a function of your own, as [the STM32L476 board glue](../agent/ports/nuttx/stm32l476vg-disco) does.
+- **`reset_cause`**: why the board restarted. `iof_nuttx_reset_cause` from [`iof/nuttx.h`](../agent/ports/nuttx/include/iof/nuttx.h) asks NuttX, and needs `CONFIG_BOARDCTL_RESET_CAUSE` and a board that answers. Otherwise give a function of your own, as [the STM32L476 board glue](../agent/ports/nuttx/stm32l476vg-disco) does.
 
 ## 4. Record a crash
 

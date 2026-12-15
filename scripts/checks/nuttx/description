@@ -1,0 +1,1 @@
+The agent's tests on NuttX's simulator, the NuttX sample's firmware for the STM32L476 and the agent's footprint on NuttX; needs git, cmake, ninja, OpenSSL 3, arm-none-eabi-gcc and the network

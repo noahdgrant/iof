@@ -28,7 +28,7 @@
 ^agent/(core|ports/[^/]+(/iof)?)/(include|src)/
 ^agent/.*\.cmake$
 ^agent/ports/(esp-idf/iof|zephyr)/Kconfig$
-^agent/ports/freertos/examples/stm32l476/src/chip_stm32l476\.c$
+^agent/ports/chip/examples/(p256m/src/p256m_verify\.[ch]|stm32l476/src/chip_stm32l476\.c)$
 ^agent/rust/.*\.rs$
 ^docs/assets/quickstart\.gif$
 ^release-please-config\.json$
@@ -36,6 +36,7 @@
 ^scripts/(check|test-check)-docs\.(py|sh)$
 ^scripts/(check|test-check)-old-words\.sh$
 ^scripts/(check|test-check)-path-edges\.(py|sh)$
+^scripts/(check|test-check)-platform-folders\.(py|sh)$
 ^scripts/(check|test-check)-release-version\.(py|sh)$
 ^scripts/(check|test-check)-skills\.(py|sh)$
 ^scripts/(doc-links\.py|test-doc-links\.sh)$

@@ -1,6 +1,6 @@
 /* The MQTT transport on the application's esp-mqtt client (iof/esp_idf_mqtt.h;
  * design/transports.md, "MQTT on ESP-IDF"): the shared rules of iof/mqtt_link.h, the
- * FreeRTOS transport's task to check each flag set, and what esp-mqtt's events need.
+ * FreeRTOS task to check each flag set, and what esp-mqtt's events need.
  *
  * esp-mqtt calls the event handler with its API lock held, and publish takes that lock.
  * So this file never holds its own mutex across a call into the client. */
@@ -15,10 +15,10 @@
 #include "iof/mqtt_link.h"
 
 #ifndef IOF_FREERTOS_REPORT_SIZE
-#error "Define IOF_FREERTOS_REPORT_SIZE, the largest report in bytes (see iof/freertos.h)"
+#error "Define IOF_FREERTOS_REPORT_SIZE, the largest report in bytes (see iof/freertos_task.h)"
 #endif
 #ifndef IOF_RECEIVE_BUFFER_SIZE
-#error "Define IOF_RECEIVE_BUFFER_SIZE, the largest flag set in bytes (see iof/freertos.h)"
+#error "Define IOF_RECEIVE_BUFFER_SIZE, the largest flag set in bytes (see iof/freertos_task.h)"
 #endif
 
 /* A SUBACK return code, or MQTT 5 reason code, of this or more is a failure, and so is
@@ -121,7 +121,7 @@ static int deliver(void *ctx, const uint8_t *message, size_t len)
     return iof_freertos_deliver(message, len);
 }
 
-/* The FreeRTOS transport's link: a report is delivered only by the broker's PUBACK,
+/* The FreeRTOS task's link: a report is delivered only by the broker's PUBACK,
  * so iof_freertos_report_send delivers none. */
 static int send_nothing(void *ctx, const uint8_t *bytes, size_t len)
 {
@@ -156,7 +156,7 @@ int iof_esp_idf_mqtt_start(const struct iof_esp_idf_mqtt_config *config, UBaseTy
     };
     int rc = iof_mqtt_link_init(&link, &rules) != 0
                  ? IOF_ERR_CONFIG
-                 : iof_freertos_transport_start(priority, &no_link);
+                 : iof_freertos_task_start(priority, &no_link);
     if (rc != 0) {
         free(topics);
         return rc;

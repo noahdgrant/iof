@@ -1,9 +1,5 @@
 #!/usr/bin/env bash
 # The Linux sample (samples/linux/serial; IOF-146, IOF-151): it builds and runs end to end
-# with iof-server and the serial example connector, with no hardware. So does the POSIX
-# port's serial transport on NuttX's simulator (IOF-331), and the ThreadX port's on
-# ThreadX's Linux port (IOF-332).
+# with iof-server and the serial example connector, with no hardware.
 set -euo pipefail
 scripts/test-linux-sample.sh
-scripts/test-nuttx-serial.sh
-scripts/test-threadx-serial.sh

@@ -280,10 +280,6 @@ while IFS= read -r -d '' file; do
       [[ -z "$owner" || " ${parts[*]} " != *" $owner "* ]] || run[$owner]=1
     done <<<"$named"
     run[docs]=1
-    # The core part refuses a host-test project that has lost its check-paths.
-    if [ ! -f "$top/$file" ] && [ -f "$top/${file%check-paths}test/CMakeLists.txt" ]; then
-      run[core]=1
-    fi
     continue
   fi
   choose "$file" || unmatched=true

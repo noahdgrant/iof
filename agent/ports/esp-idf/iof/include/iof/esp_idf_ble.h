@@ -25,8 +25,8 @@
  * transport holds its lock: iof_ble_report_send may be called, but a callback must not wait
  * for anything another task holds while that task calls the transport.
  *
- * The task also calls iof_core_tick, each CONFIG_IOF_TRANSPORT_TICK_S seconds, so a
- * firmware that reaches IoF only over BLE starts no FreeRTOS transport. The calls the
+ * The task also calls iof_core_tick, each CONFIG_IOF_TICK_S seconds, so a firmware
+ * that reaches IoF only over BLE does not start the one of iof/freertos_task.h. The calls the
  * NimBLE host task makes into the agent write to NVS, so its stack
  * (CONFIG_BT_NIMBLE_HOST_TASK_STACK_SIZE) carries them.
  *
@@ -39,7 +39,7 @@
 
 #include "host/ble_gap.h"
 
-#include "iof/freertos.h"
+#include "iof/freertos_task.h"
 
 /* Registers the service with NimBLE, starts the transport's task at `priority`, with a
  * stack of CONFIG_IOF_BLE_TASK_STACK, and keeps `device_id`, which must outlive the

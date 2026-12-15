@@ -1,5 +1,5 @@
 /* The ESP-IDF BLE transport (design/ble.md, design/transports.md; IOF-329), on the host
- * against stand-ins for NimBLE and FreeRTOS and the real agent core on the Linux port:
+ * against stand-ins for NimBLE and FreeRTOS and the real agent core on the test platform:
  * a gateway's contact as NimBLE passes it on. Built a second time with
  * IOF_BLE_REQUIRE_ENCRYPTION. Takes the path of protocol/vectors.
  *
@@ -13,7 +13,7 @@
 #include "check.h"
 #include "iof/ble_link.h"
 #include "iof/esp_idf_ble.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 #include "nimble_stub.h"
 
 #define GATEWAY 1
@@ -84,7 +84,7 @@ void iof_app_flag_changed(enum iof_flag flag, enum iof_reason reason)
     }
 }
 
-static struct iof_linux *port;
+static struct iof_test_platform *port;
 static struct iof_platform platform;
 
 static const struct ble_gatt_chr_def *characteristic(size_t i)
@@ -193,7 +193,7 @@ static size_t message(uint8_t *out)
 
 static void set_uptime(uint32_t seconds)
 {
-    iof_linux_set_uptime_s(port, seconds);
+    iof_test_platform_set_uptime_s(port, seconds);
 }
 
 /* The pending report, as the core would give it. Returns its length, or 0 for none. */
@@ -214,8 +214,8 @@ static void new_agent(void)
     struct iof_config config = {&platform, "dev-1", "1.0.0", "r1", &key_1, 1};
 
     stub_reset();
-    port = iof_linux_new(512, 64);
-    platform = *iof_linux_platform(port);
+    port = iof_test_platform_new(512, 64);
+    platform = *iof_test_platform_interface(port);
     CHECK(iof_init(&config) == 0);
     ready_calls = 0;
 }
@@ -574,7 +574,8 @@ static void contact_opcode_is_server_contact(void)
     CHECK(iof_flag_is_on(IOF_FLAG_F00));
 }
 
-/* The task counts the time without server contact, with no FreeRTOS transport. */
+/* The transport's own task counts the time without server contact, with the FreeRTOS task
+ * (iof/freertos_task.h) not started. */
 static void the_task_ticks_the_core(void)
 {
     contact();

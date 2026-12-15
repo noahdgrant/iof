@@ -1,9 +1,9 @@
 # A FreeRTOS firmware for the STM32L476 Discovery kit that checks in with IoF and lights an
 # LED while a flag is on (README.md). It builds on the FreeRTOS port, the chip struct of
-# agent/ports/freertos/examples/stm32l476 and the serial example's transport.
+# agent/ports/chip/examples/stm32l476 and the serial example's transport.
 #
 #   cmake -GNinja -S samples/freertos/serial -B build-freertos \
-#     -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/freertos/examples/stm32l476/toolchain.cmake" \
+#     -DCMAKE_TOOLCHAIN_FILE="$PWD/agent/ports/chip/examples/stm32l476/toolchain.cmake" \
 #     -DIOF_OPERATOR_KEY="$PWD/operator-key.bin" [-DIOF_ARM_PREFIX=arm-none-eabi-]
 #
 # The kernel, ST's HAL and device files, Arm's CMSIS core, zcbor and Mbed TLS are
@@ -14,7 +14,7 @@ project(iof_sample_freertos_serial C ASM)
 set(CMAKE_C_STANDARD 99)
 set(CMAKE_C_EXTENSIONS ON)
 set(iof_root ${CMAKE_CURRENT_LIST_DIR}/../../..)
-set(chip ${iof_root}/agent/ports/freertos/examples/stm32l476)
+set(chip ${iof_root}/agent/ports/chip/examples/stm32l476)
 
 # The operator's public key, the 65 bytes of an uncompressed P-256 point, becomes a C
 # initialiser. It has no default: a key anyone knows lets anyone sign flag sets.
@@ -32,9 +32,10 @@ endif()
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/operator_key.inc "${bytes}\n")
 
-include(${iof_root}/agent/ports/freertos/kernel.cmake)
+include(${iof_root}/agent/ports/freertos-common/kernel.cmake)
 include(${chip}/vendor.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/mbedtls.cmake)
+include(${iof_root}/agent/ports/chip/examples/p256m/p256m.cmake)
+target_compile_options(p256m_verify PRIVATE -Os)
 include(${iof_root}/agent/zcbor.cmake)
 include(${iof_root}/agent/core/sources.cmake)
 include(${iof_root}/agent/core/iof_flags.cmake)
@@ -52,27 +53,28 @@ set(iof_settings
 # Code that is not IoF's builds without -Werror and its warnings.
 add_library(vendor STATIC
   ${kernel}/tasks.c ${kernel}/queue.c ${kernel}/list.c ${kernel}/stream_buffer.c
-  ${kernel}/portable/GCC/ARM_CM4F/port.c ${stm32_sources} ${iof_p256_sources})
+  ${kernel}/portable/GCC/ARM_CM4F/port.c ${stm32_sources})
 target_include_directories(vendor PUBLIC
-  ${chip}/src ${kernel}/include ${kernel}/portable/GCC/ARM_CM4F ${stm32_includes}
-  ${iof_p256_includes})
-target_compile_definitions(vendor PUBLIC STM32L476xx USE_HAL_DRIVER ${iof_p256_config})
+  ${chip}/src ${iof_root}/agent/ports/freertos/examples/stm32l476/src
+  ${kernel}/include ${kernel}/portable/GCC/ARM_CM4F ${stm32_includes})
+target_compile_definitions(vendor PUBLIC STM32L476xx USE_HAL_DRIVER)
 target_compile_options(vendor PRIVATE -w -Os -ffunction-sections -fdata-sections)
 
 add_executable(sample
-  src/main.c src/verify_p256.c
+  src/main.c
   ${IOF_CORE_SOURCES}
   ${iof_root}/agent/ports/chip/src/chip.c
   ${iof_root}/agent/ports/freertos/src/freertos_port.c
-  ${iof_root}/agent/ports/freertos/src/freertos_transport.c
-  ${iof_root}/agent/ports/freertos/src/freertos_serial.c
+  ${iof_root}/agent/ports/freertos-common/src/freertos_task.c
+  ${iof_root}/agent/ports/freertos-common/src/freertos_serial.c
   ${iof_root}/agent/core/src/serial_frame.c
   ${chip}/src/chip_stm32l476.c ${chip}/src/store_log.c
   ${stm32_startup})
 target_include_directories(sample PRIVATE
   src ${CMAKE_CURRENT_BINARY_DIR}/generated
   ${iof_root}/agent/core/include ${iof_root}/agent/ports/chip/include
-  ${iof_root}/agent/ports/chip/src ${iof_root}/agent/ports/freertos/include)
+  ${iof_root}/agent/ports/chip/src ${iof_root}/agent/ports/freertos/include
+  ${iof_root}/agent/ports/freertos-common/include)
 target_compile_definitions(sample PRIVATE ${iof_settings})
 # The flags are the files of flags/.
 iof_declare_flags(sample ${CMAKE_CURRENT_LIST_DIR}/flags)
@@ -80,7 +82,7 @@ target_compile_options(sample PRIVATE -Wall -Wextra -Werror -Os -g -ffunction-se
   -fdata-sections)
 # The linker script keeps the image to the first flash bank: the agent's store is in the
 # second.
-target_link_libraries(sample PRIVATE vendor zcbor
+target_link_libraries(sample PRIVATE p256m_verify vendor zcbor
   -T${chip}/STM32L476XG.ld -specs=nano.specs -specs=nosys.specs
   -Wl,--gc-sections -Wl,-Map=sample.map)
 set_target_properties(sample PROPERTIES SUFFIX .elf)

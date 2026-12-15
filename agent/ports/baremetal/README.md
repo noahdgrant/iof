@@ -8,4 +8,4 @@ The agent for a firmware with no operating system, polled from its main loop, on
 
 It behaves as the [agent design](../../../design/agent.md#serial-example-transport) says, from `iof_serial_poll()` in place of threads, and gives each SET to `iof_baremetal_deliver()`. `iof_baremetal_poll()` calls `iof_core_tick()`.
 
-The firmware builds `src/baremetal_serial.c` and the core's `src/serial_frame.c` beside this layer. [`samples/baremetal/serial`](../../../samples/baremetal/serial/README.md) is a whole firmware on it, which lights an LED from a flag. `test/serial_test.c` tests it on Linux, in the core's checks.
+The firmware builds `src/baremetal_serial.c` and the core's `src/serial_frame.c` beside this layer. [`samples/baremetal/serial`](../../../samples/baremetal/serial/README.md) is a whole firmware on it, which lights an LED from a flag. `test/serial_test.c` tests it on Linux, in the `baremetal` part of the checks.

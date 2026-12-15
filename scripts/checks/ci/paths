@@ -6,7 +6,7 @@
 ^\.nightshift/check$
 ^scripts/(test-)?check-ci-installs\.(py|sh)$
 ^scripts/(test-)?check-new-base\.sh$
-^scripts/(test-)?fetch-arm-toolchain\.sh$
+^scripts/(test-)?fetch-(arm-toolchain|zephyr-sdk)\.sh$
 ^scripts/fetch-pinned\.py$
 ^scripts/test-apt-install\.sh$
 ^scripts/test-ci-passes\.sh$

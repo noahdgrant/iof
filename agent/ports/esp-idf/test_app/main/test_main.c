@@ -1,6 +1,6 @@
 /* The agent on a real ESP-IDF (design/esp-idf.md; IOF-61), run on QEMU by
  * scripts/check-esp-idf.sh and on a board the same way. Flag sets signed with the shared
- * test key 1 (protocol/vectors/keys) reach the agent through the FreeRTOS transport, on
+ * test key 1 (protocol/vectors/keys) reach the agent through the FreeRTOS task, on
  * NVS, mbedTLS and RTC memory. One run is six boots, each ended the way the next stage
  * needs; a stage number in NVS says which boot this is, since it must outlive a power cut:
  *   0  the layer's store, signature check and platform; set 10 turns three flags on trial,
@@ -28,7 +28,7 @@
 #include "nvs_flash.h"
 
 #include "iof/esp_idf.h"
-#include "iof/freertos.h"
+#include "iof/freertos_task.h"
 #include "iof/iof.h"
 
 #define STAGES 6
@@ -241,7 +241,7 @@ static void start_agent(void)
     };
 
     CHECK(iof_init(&config) == 0);
-    CHECK(iof_freertos_transport_start(tskIDLE_PRIORITY + 2, &link_to_server) == 0);
+    CHECK(iof_freertos_task_start(tskIDLE_PRIORITY + 2, &link_to_server) == 0);
 }
 
 /* Delivers a set through the transport and waits until its task has applied it; the

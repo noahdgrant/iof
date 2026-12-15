@@ -1,18 +1,16 @@
-# The agent core and what it is tested against. A sample names this part in its own
-# check-paths file (scripts/checks/lib.sh).
+# The agent core, the layers several platforms build, and what they are tested against: their
+# examples that two platforms take, the table of the agent's costs and its rows for flash
+# writes. No platform's own folder is here: each has a part of its own (scripts/checks/lib.sh).
 ^\.github/workflows/check-agent-core\.yml$
 ^\.github/workflows/release\.yml$
-^agent/
+^agent/(CMakeLists\.txt|core/|(download|zcbor)\.cmake|test-support/)
+^agent/ports/(chip|freertos-common|posix)/
 ^design/protocol\.md$
-^docs/linux\.md$
 ^protocol/
-^samples/linux/serial/flags/
 ^scripts/(footprint-table\.py|test-footprint-table\.sh)$
 ^scripts/(footprint|test-footprint)\.sh$
 ^scripts/(test-)?check-core-(no-zephyr|calls)\.sh$
 ^scripts/(test-)?check-sorted-lists\.sh$
-^scripts/(test-nuttx|nuttx-lib)\.sh$
-^scripts/test-check-samples\.sh$
+^scripts/test-agent\.sh$
 ^scripts/test-download-cmake\.sh$
-^scripts/test-linux-guide\.sh$
-^tests/footprint/(common|linux|src|writes)/
+^tests/footprint/(common|src|writes)/

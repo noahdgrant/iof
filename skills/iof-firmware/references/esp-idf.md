@@ -16,8 +16,8 @@ Ask for each Kconfig setting:
 - `CONFIG_IOF_CONTACT_SAVE_S`
 - `CONFIG_IOF_CONFIRM_AFTER_S` and `CONFIG_IOF_CONFIRM_AFTER_BOOTS`, only for a condition on every flag
 - `CONFIG_IOF_CONFIRM_SAVE_S`, when a flag has a condition
-- `CONFIG_IOF_TRANSPORT_TASK_STACK`
-- `CONFIG_IOF_TRANSPORT_TICK_S`
+- `CONFIG_IOF_TASK_STACK`
+- `CONFIG_IOF_TICK_S`
 - `CONFIG_IOF_REPORT_SIZE`
 - `CONFIG_IOF_BLE_TASK_STACK` and `CONFIG_IOF_BLE_REPORT_SIZE`, for BLE
 - `IOF_SERIAL_TASK_STACK_WORDS` and `IOF_SERIAL_RX_QUEUE_BYTES`, for the serial link
@@ -32,7 +32,7 @@ Ask for each Kconfig setting:
 
 BLE is ready too, on NimBLE: set `CONFIG_IOF_BLE`, call `iof_ble_init` before the NimBLE host runs, advertise with `iof_ble_advertise`, pass each GAP event to `iof_ble_gap_event`, and send with `iof_ble_report_send`. `CONFIG_IOF_BLE_REQUIRE_ENCRYPTION` makes a gateway encrypt the link first. Bluedroid is not supported, and no board run is recorded.
 
-The [serial link](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/freertos/include/iof/freertos_serial.h) is ready too. The FreeRTOS transport carries any other link (`iof_freertos_transport_start`, `iof_freertos_deliver`). For LwM2M the link is code to write.
+The [serial link](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/freertos-common/include/iof/freertos_serial.h) is ready too. The FreeRTOS task carries any other link (`iof_freertos_task_start`, `iof_freertos_deliver`). For LwM2M the link is code to write.
 
 **Signatures:** the component checks them with mbedTLS.
 

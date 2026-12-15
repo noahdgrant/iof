@@ -1,5 +1,5 @@
 /* The flag state machine through the firmware interface and iof_core_receive, on the
- * Linux port (design/protocol.md, Flag states; design/agent.md). One test per row of the
+ * test platform (design/protocol.md, Flag states; design/agent.md). One test per row of the
  * state table, then version limits, retries, restart flags and crash reverts. The test
  * firmware has a live flag, new-filter, and a restart flag, new-modem. Signatures are
  * checked by a stand-in that accepts every one unless a test says otherwise, so a test
@@ -10,7 +10,7 @@
 #include "check.h"
 #include "flag_set_support.h"
 #include "iof/core.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 
 /* Every call the agent makes to the firmware, in order. */
 struct call {
@@ -22,7 +22,7 @@ struct call {
 static struct call calls[16];
 static size_t call_count;
 
-static struct iof_linux *port;
+static struct iof_test_platform *port;
 
 /* When set, iof_app_flag_changed calls iof_flag_fail on the flag, as firmware may. */
 static bool fail_from_callback;
@@ -30,7 +30,7 @@ static bool fail_from_callback;
 static void record(enum iof_flag flag, enum iof_reason reason, bool restart)
 {
     if (call_count < sizeof calls / sizeof calls[0])
-        calls[call_count] = (struct call){flag, reason, restart, iof_linux_lock_depth(port)};
+        calls[call_count] = (struct call){flag, reason, restart, iof_test_platform_lock_depth(port)};
     call_count++;
 }
 
@@ -100,7 +100,7 @@ static int count_write(void *ctx, uint32_t id, const void *data, size_t len)
         failing_writes--;
         return -5;
     }
-    return iof_linux_platform(port)->store_write(ctx, id, data, len);
+    return iof_test_platform_interface(port)->store_write(ctx, id, data, len);
 }
 
 static struct iof_platform platform;
@@ -117,8 +117,8 @@ static int start(const char *version)
 /* A new device with nothing stored, started on firmware `version`. */
 static void new_device(const char *version)
 {
-    port = iof_linux_new(128, 64);
-    platform = *iof_linux_platform(port);
+    port = iof_test_platform_new(128, 64);
+    platform = *iof_test_platform_interface(port);
     platform.verify_p256 = accept_signature;
     platform.store_write = count_write;
     failing_writes = 0;
@@ -131,7 +131,7 @@ static void new_device(const char *version)
 /* A power cycle, after which the device runs firmware `version`. */
 static void restart(const char *version)
 {
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     CHECK(start(version) == 0);
 }
 
@@ -269,12 +269,12 @@ static void test_off_to_trial(void)
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
 
-    iof_linux_set_uptime_s(port, 4000000000u);
+    iof_test_platform_set_uptime_s(port, 4000000000u);
     restart("1.0.0");
     restart("1.0.0");
     CHECK(no_calls()); /* a start calls no firmware function */
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Row: on trial to confirmed, when the firmware confirms it. A confirmed flag stays on
@@ -289,7 +289,7 @@ static void test_trial_to_confirmed(void)
     CHECK(filter_is_confirmed());
     restart("1.0.0");
     CHECK(filter_is_confirmed());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Row: on trial to reverted, by a reported failure. The flag stays off through new
@@ -311,7 +311,7 @@ static void test_trial_to_reverted(void)
     CHECK(send_filter(13, 0) == 0);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(no_calls());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Row: confirmed to on trial, when the firmware version changes (IOF-29). A restart on
@@ -326,7 +326,7 @@ static void test_confirmed_to_trial_on_firmware_change(void)
     CHECK(filter_is_confirmed());
     restart("1.0.1");
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Row: on trial or confirmed to off, when the set no longer lists the flag (reason
@@ -361,7 +361,7 @@ static void test_trial_or_confirmed_to_off(void)
         CHECK(send_filter(15, 0) == 0);
         call_count = 0;
         CHECK(filter_was_on_trial()); /* a new trial, though it was confirmed before */
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 }
 
@@ -386,7 +386,7 @@ static void test_version_leaving_limits_offline(void)
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
         restart("1.2.0");
         CHECK(filter_was_on_trial());
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 
     /* A set whose limits exclude the running version leaves the flag off. */
@@ -394,7 +394,7 @@ static void test_version_leaving_limits_offline(void)
     CHECK(receive_set(10, &limited, 1, NULL, 0) == 0);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(no_calls());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Whether new-filter turns on under `limits` on firmware `version`. */
@@ -404,7 +404,7 @@ static bool on_under(const struct limit *limits, size_t count, const char *versi
     new_device(version);
     CHECK(receive_set(10, &f, 1, NULL, 0) == 0);
     bool on = iof_flag_is_on(IOF_FLAG_NEW_FILTER);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
     return on;
 }
 
@@ -480,7 +480,7 @@ static void test_retry_clears_only_the_revert_it_names(void)
     CHECK(filter_was_on_trial()); /* revert 3, numbered after a restart */
     CHECK(send_filter(15, 3) == 0);
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A retry clears the revert but the flag turns on only if the set lists it within its
@@ -499,7 +499,7 @@ static void test_retry_outside_limits(void)
     CHECK(receive_set(12, &limited, 1, NULL, 0) == 0);
     restart("1.2.0");
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A restart flag changes state at once and its value at the next start; the restart
@@ -532,7 +532,7 @@ static void test_restart_flag(void)
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     CHECK(receive_set(13, &modem, 1, NULL, 0) == 0);
     CHECK(no_calls());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     /* Unlisted: off from the next start. */
     new_device("1.0.0");
@@ -545,7 +545,7 @@ static void test_restart_flag(void)
     CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_CHANGE, true));
     restart("1.0.0");
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Confirm is ignored while a restart flag waits to turn on: its new behaviour has not
@@ -560,7 +560,7 @@ static void test_restart_flag_waiting_is_not_confirmed(void)
     CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_REVERT, true));
     restart("1.0.0");
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* One set changes both kinds of flag: each gets its own call, in flag order. */
@@ -572,7 +572,7 @@ static void test_one_set_changes_both_kinds(void)
     CHECK(calls[0].flag == IOF_FLAG_NEW_FILTER && !calls[0].restart);
     CHECK(calls[1].flag == IOF_FLAG_NEW_MODEM && calls[1].restart);
     CHECK(calls[1].reason == IOF_REASON_CHANGE && calls[1].lock_depth == 0);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Firmware may call the agent from a callback: a flag failed as it turns on reverts. */
@@ -584,7 +584,7 @@ static void test_callback_calls_the_agent(void)
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(call_count == 2);
     CHECK(calls[1].reason == IOF_REASON_REVERT && calls[1].lock_depth == 0);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* What a set does when it is refused, repeated, or can't be stored. */
@@ -607,7 +607,7 @@ static void test_receive_outcomes(void)
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
 
     /* A set that can't be stored changes nothing, and the old one stays held. */
-    iof_linux_cut_power_at_write(port, 1, false);
+    iof_test_platform_cut_power_at_write(port, 1, false);
     CHECK(receive_set(11, NULL, 0, NULL, 0) == IOF_ERR_STORE);
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(no_calls());
@@ -615,7 +615,7 @@ static void test_receive_outcomes(void)
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(receive_set(11, NULL, 0, NULL, 0) == 0);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Set 11 for device "d", listing nothing, with key 6 holding zero bytes enough that
@@ -665,7 +665,7 @@ static void test_receive_refusals(void)
 
     /* One byte less fits. */
     CHECK(receive_padded(256) == 0);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A power cut after the set is stored, before a flag's record is: the next start
@@ -674,7 +674,7 @@ static void test_power_cut_after_the_commit(void)
 {
     new_device("1.0.0");
     /* Writes: the set's two pieces and the commit record, then the flag record. */
-    iof_linux_cut_power_at_write(port, 4, false);
+    iof_test_platform_cut_power_at_write(port, 4, false);
     CHECK(send_filter(10, 0) == 0);
 #ifdef IOF_READ_MARKS_IN_FLASH
     /* With the power cut, the read can't write its mark, so it returns off. */
@@ -684,7 +684,7 @@ static void test_power_cut_after_the_commit(void)
 #endif
     restart("1.0.0");
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Storage failing under confirm or fail: off is the safe state. A failure that can't
@@ -697,7 +697,7 @@ static void test_confirm_and_fail_without_storage(void)
     call_count = 0;
     /* Read first: with marks in flash, a first read with no storage returns off. */
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-    iof_linux_cut_power_at_write(port, 1, false);
+    iof_test_platform_cut_power_at_write(port, 1, false);
     iof_flag_confirm(IOF_FLAG_NEW_FILTER);
     CHECK(filter_was_on_trial());
     restart("1.0.0");
@@ -707,12 +707,12 @@ static void test_confirm_and_fail_without_storage(void)
     CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
 
     /* The counter is saved, the flag's record is not. */
-    iof_linux_cut_power_at_write(port, 2, false);
+    iof_test_platform_cut_power_at_write(port, 2, false);
     CHECK(filter_was_on_trial());
-    CHECK(iof_linux_power_is_cut(port));
+    CHECK(iof_test_platform_power_is_cut(port));
     restart("1.0.0");
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Each config field is required; a start that fails leaves every flag off. */
@@ -720,7 +720,7 @@ static void test_init_needs_every_field(void)
 {
     new_device("1.0.0");
     CHECK(send_filter(10, 0) == 0);
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     struct iof_config full = {&platform, "d", "1.0.0", "r1", &key_1, 1}, c;
     c = full, c.device_id = NULL;
     CHECK(iof_init(&c) == IOF_ERR_CONFIG);
@@ -753,13 +753,13 @@ static void test_init_needs_every_field(void)
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
 
     /* A store that can't be read. */
-    iof_linux_cut_power_at_write(port, 1, false);
+    iof_test_platform_cut_power_at_write(port, 1, false);
     CHECK(platform.store_delete(platform.ctx, 0xffff) != 0);
     CHECK(iof_init(&full) == IOF_ERR_STORE);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     restart("1.0.0");
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A flag outside the declared list reads off and is ignored. */
@@ -773,13 +773,13 @@ static void test_undeclared_flag_number(void)
     iof_flag_confirm(IOF_FLAG_COUNT);
     iof_flag_fail(IOF_FLAG_COUNT);
     CHECK(no_calls());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* The uptime moves to `seconds` and the platform's tick runs. */
 static void tick_at(uint32_t seconds)
 {
-    iof_linux_set_uptime_s(port, seconds);
+    iof_test_platform_set_uptime_s(port, seconds);
     iof_core_tick();
 }
 
@@ -787,7 +787,7 @@ static void tick_at(uint32_t seconds)
 static void test_tick_and_contact_before_a_start(void)
 {
     new_device("1.0.0");
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     struct iof_config incomplete = {&platform, NULL, "1.0.0", "r1", &key_1, 1};
     CHECK(iof_init(&incomplete) == IOF_ERR_CONFIG);
     writes = 0;
@@ -795,7 +795,7 @@ static void test_tick_and_contact_before_a_start(void)
     iof_core_contact();
     CHECK(writes == 0);
     CHECK(no_calls());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 #ifdef IOF_CONTACT_LIMIT_NEVER
@@ -816,7 +816,7 @@ static void test_never_reverts_for_lost_contact(void)
     CHECK(writes == 0);
     CHECK(no_calls());
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 #else
@@ -875,7 +875,7 @@ static void test_lost_contact_reverts_read_trial_flags(void)
     /* The first revert was number 1. */
     CHECK(send_filter(11, 1) == 0);
     CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_CHANGE, false));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A confirmed flag does not revert for lost contact, and a flag that turns on trial
@@ -897,7 +897,7 @@ static void test_lost_contact_leaves_confirmed_and_new_trials(void)
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     tick_at(63);
     CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A read is saved at the next tick, so a flag read in an earlier boot and not since
@@ -911,7 +911,7 @@ static void test_a_read_counts_across_restarts(void)
     tick_at(61);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Powered-on time adds up across restarts, to the last save: each boot runs exactly
@@ -928,7 +928,7 @@ static void test_time_adds_up_across_restarts(void)
     }
     tick_at(IOF_CONTACT_SAVE_S);
     CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     /* Boots shorter than the save interval save nothing, so the limit never passes. */
     new_device("1.0.0");
@@ -940,7 +940,7 @@ static void test_time_adds_up_across_restarts(void)
     tick_at(60);
     CHECK(no_calls());
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Only powered-on time counts: the uptime starts again at each start, and the count
@@ -957,19 +957,19 @@ static void test_powered_off_time_does_not_count(void)
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     tick_at(61 - IOF_CONTACT_SAVE_S);
     CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     /* Time before the start does not count either. */
     new_device("1.0.0");
     read_filter_on_trial();
     tick_at(1); /* saves the read */
-    iof_linux_power_on(port);
-    iof_linux_set_uptime_s(port, 1000);
+    iof_test_platform_power_on(port);
+    iof_test_platform_set_uptime_s(port, 1000);
     CHECK(start("1.0.0") == 0);
     tick_at(1060);
     CHECK(no_calls());
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* The count is written to flash at the developer's interval: a build with a shorter
@@ -981,7 +981,7 @@ static void test_saved_at_the_interval(void)
     for (uint32_t s = 1; s <= 60; s++)
         tick_at(s);
     CHECK(writes == SAVES_IN_60_S);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* Contact starts the count again, writing flash only when the saved count is not
@@ -1007,7 +1007,7 @@ static void test_contact_resets_the_count(void)
     CHECK(no_calls());
     tick_at(2 * IOF_CONTACT_SAVE_S + 61);
     CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     /* The write of zero fails, and is made at the next tick: after a restart the count
      * starts from zero. */
@@ -1024,7 +1024,7 @@ static void test_contact_resets_the_count(void)
     tick_at(60);
     CHECK(no_calls());
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A save that fails, of a read or of the count, is made again at the next tick. */
@@ -1046,7 +1046,7 @@ static void test_a_failed_save_is_tried_again(void)
     CHECK(no_calls());
     tick_at(60 - IOF_CONTACT_SAVE_S);
     CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A read whose save fails in the tick that passes the limit still reverts the flag:
@@ -1060,7 +1060,7 @@ static void test_unsaved_read_still_reverts_for_lost_contact(void)
     CHECK(failing_writes == 0);
     CHECK(called_once(IOF_FLAG_NEW_FILTER, IOF_REASON_REVERT, false));
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 #endif
@@ -1085,7 +1085,7 @@ static void developer_handled(void *ctx)
 /* A crash or watchdog reset, after which the device runs firmware `version`. */
 static void crash(const char *version)
 {
-    iof_linux_crash(port);
+    iof_test_platform_crash(port);
     CHECK(start(version) == 0);
 }
 
@@ -1117,7 +1117,7 @@ static void test_crash_reverts_trial_flags_read_as_on(void)
     struct flag retry_modem = {"new-modem", NULL, 0, 1};
     CHECK(receive_set(11, &retry_modem, 1, NULL, 0) == 0);
     CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_CHANGE, true));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     filter_on_trial_modem_confirmed();
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
@@ -1129,7 +1129,7 @@ static void test_crash_reverts_trial_flags_read_as_on(void)
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM)); /* still confirmed after a second crash */
     restart("1.0.0");
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A read counts only in the boot it was made in, and only while the flag is on the
@@ -1145,7 +1145,7 @@ static void test_crash_counts_only_reads_of_this_trial(void)
     crash("1.0.0");
     call_count = 0;
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     /* Read in the boot before, which ended in a restart that was no crash, and not in
      * the boot that crashed. The restart keeps retained memory. */
@@ -1160,7 +1160,7 @@ static void test_crash_counts_only_reads_of_this_trial(void)
     crash("1.0.0");
     call_count = 0;
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A power loss on its own reverts nothing, with the record of reads lost (IOF-26). */
@@ -1171,7 +1171,7 @@ static void test_power_loss_reverts_nothing(void)
     restart("1.0.0");
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* After a crash, a record of reads that can't be read reverts every flag on trial,
@@ -1181,7 +1181,7 @@ static void test_unreadable_marks_after_a_crash_revert_every_trial_flag(void)
     static const uint8_t fills[] = {0x00, 0xff, 0x55};
     for (size_t i = 0; i < sizeof fills; i++) {
         filter_on_trial_modem_confirmed();
-        iof_linux_crash(port);
+        iof_test_platform_crash(port);
         memset(platform.retained, fills[i], platform.retained_len);
         CHECK(start("1.0.0") == 0);
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
@@ -1189,7 +1189,7 @@ static void test_unreadable_marks_after_a_crash_revert_every_trial_flag(void)
         restart("1.0.0");
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
         CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 }
 
@@ -1201,7 +1201,7 @@ static void test_one_unreadable_mark_after_a_crash_reverts_every_trial_flag(void
         new_device("1.0.0");
         CHECK(receive_set(10, both, 2, NULL, 0) == 0);
         restart("1.0.0");
-        iof_linux_crash(port);
+        iof_test_platform_crash(port);
         ((uint8_t *)platform.retained)[IOF_RETAINED_BYTES(damaged)] ^= 0x01;
         CHECK(start("1.0.0") == 0);
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
@@ -1209,7 +1209,7 @@ static void test_one_unreadable_mark_after_a_crash_reverts_every_trial_flag(void
         restart("1.0.0");
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 }
 
@@ -1218,7 +1218,7 @@ static void test_one_unreadable_mark_after_a_crash_reverts_every_trial_flag(void
 static void test_damaged_mark_of_a_confirmed_flag_reverts_every_trial_flag(void)
 {
     filter_on_trial_modem_confirmed();
-    iof_linux_crash(port);
+    iof_test_platform_crash(port);
     ((uint8_t *)platform.retained)[IOF_RETAINED_BYTES(IOF_FLAG_NEW_MODEM)] ^= 0x01;
     CHECK(start("1.0.0") == 0);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
@@ -1226,7 +1226,7 @@ static void test_damaged_mark_of_a_confirmed_flag_reverts_every_trial_flag(void)
     restart("1.0.0");
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* After a crash, damage to any one bit of retained memory never saves a flag on trial
@@ -1237,13 +1237,13 @@ static void test_damage_to_any_bit_still_reverts_a_read_trial_flag(void)
     for (size_t byte = 0; byte < 64; byte++) {
         filter_on_trial_modem_confirmed();
         CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-        iof_linux_crash(port);
+        iof_test_platform_crash(port);
         ((uint8_t *)platform.retained)[byte] ^= 0x01;
         CHECK(start("1.0.0") == 0);
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
         restart("1.0.0");
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 }
 
@@ -1259,27 +1259,27 @@ static void test_crash_with_firmware_update_keeps_a_confirmed_flag(void)
     CHECK(filter_was_on_trial()); /* on trial, not read */
     iof_flag_fail(IOF_FLAG_NEW_MODEM);
     CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_REVERT, true)); /* now on trial */
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
 #ifndef IOF_READ_MARKS_IN_FLASH
     /* With the record of reads lost too, only the flag on trial before reverts. */
     filter_on_trial_modem_confirmed();
-    iof_linux_crash(port);
+    iof_test_platform_crash(port);
     memset(platform.retained, 0, platform.retained_len);
     CHECK(start("2.0.0") == 0);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     iof_flag_fail(IOF_FLAG_NEW_MODEM);
     CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_REVERT, true)); /* now on trial */
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 #endif
 }
 
 /* A start that fails after it began: the store can't be read. */
 static void fail_start(void)
 {
-    iof_linux_crash(port);
-    iof_linux_cut_power_at_write(port, 1, false);
+    iof_test_platform_crash(port);
+    iof_test_platform_cut_power_at_write(port, 1, false);
     CHECK(platform.store_delete(platform.ctx, 0xffff) != 0);
     CHECK(start("1.0.0") == IOF_ERR_STORE);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
@@ -1300,7 +1300,7 @@ static void test_crash_during_startup_publishes_every_flag_off(void)
     crash("1.0.0");
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     /* A power loss after a failed start is no crash: the flags are published. */
     filter_on_trial_modem_confirmed();
@@ -1308,7 +1308,7 @@ static void test_crash_during_startup_publishes_every_flag_off(void)
     restart("1.0.0");
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A crash at a store write of a start, as a fault would: the write lands, then the
@@ -1318,7 +1318,7 @@ static unsigned writes_until_crash;
 
 static int write_or_crash(void *ctx, uint32_t id, const void *data, size_t len)
 {
-    int rc = iof_linux_platform(port)->store_write(ctx, id, data, len);
+    int rc = iof_test_platform_interface(port)->store_write(ctx, id, data, len);
     if (writes_until_crash > 0 && --writes_until_crash == 0)
         longjmp(crash_point, 1);
     return rc;
@@ -1333,7 +1333,7 @@ static void crash_at_write(const char *version, unsigned n)
         (void)start(version);
         CHECK(!"the start crashed");
     }
-    platform.store_write = iof_linux_platform(port)->store_write;
+    platform.store_write = iof_test_platform_interface(port)->store_write;
 }
 
 /* Reads made in a boot that ended in no crash never count, even when the start after
@@ -1354,11 +1354,11 @@ static void test_crash_after_an_unfinished_start_ignores_reads_from_a_clean_boot
             /* A restart that is no crash, then a start that does not finish: it fails
              * to read the store, or crashes as the update returns new-modem to trial. */
             developer_says_crash = false;
-            iof_linux_crash(port);
+            iof_test_platform_crash(port);
             if (crashes) {
                 crash_at_write(version, 1);
             } else {
-                iof_linux_cut_power_at_write(port, 1, false);
+                iof_test_platform_cut_power_at_write(port, 1, false);
                 CHECK(platform.store_delete(platform.ctx, 0xffff) != 0);
                 CHECK(start(version) == IOF_ERR_STORE);
             }
@@ -1374,12 +1374,12 @@ static void test_crash_after_an_unfinished_start_ignores_reads_from_a_clean_boot
              * so the clean boot's reads count for the crash, which reverts new-filter. */
             if (!crashes) {
                 CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-                iof_linux_free(port);
+                iof_test_platform_free(port);
                 continue;
             }
 #endif
             CHECK(filter_was_on_trial());
-            iof_linux_free(port);
+            iof_test_platform_free(port);
         }
     }
 }
@@ -1392,7 +1392,7 @@ static void test_crash_during_a_start_that_handled_a_crash(void)
     filter_on_trial_modem_confirmed();
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-    iof_linux_crash(port);
+    iof_test_platform_crash(port);
     /* After the boot record, if any, two writes save new-filter's revert and the next
      * returns new-modem to trial. */
     crash_at_write("2.0.0", BOOT_WRITES + 3);
@@ -1403,7 +1403,7 @@ static void test_crash_during_a_start_that_handled_a_crash(void)
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     iof_flag_fail(IOF_FLAG_NEW_MODEM);
     CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_REVERT, true)); /* now on trial */
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A restart flag's value holds for the whole boot, so a new trial in the boot it was
@@ -1425,7 +1425,7 @@ static void test_restart_flag_given_a_new_trial_keeps_its_read(void)
     struct flag retry_modem = {"new-modem", NULL, 0, 1};
     CHECK(receive_set(13, &retry_modem, 1, NULL, 0) == 0);
     CHECK(called_once(IOF_FLAG_NEW_MODEM, IOF_REASON_CHANGE, true));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A crash revert that can't be saved fails the start with every flag off, and keeps
@@ -1437,8 +1437,8 @@ static void test_crash_revert_that_cannot_be_saved(void)
     for (int then_crash = 0; then_crash < 2; then_crash++) {
         filter_on_trial_modem_confirmed();
         CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-        iof_linux_crash(port);
-        iof_linux_cut_power_at_write(port, 1, false);
+        iof_test_platform_crash(port);
+        iof_test_platform_cut_power_at_write(port, 1, false);
         CHECK(start("1.0.0") == IOF_ERR_STORE);
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
@@ -1452,7 +1452,7 @@ static void test_crash_revert_that_cannot_be_saved(void)
             CHECK(filter_was_on_trial());
         }
         CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 }
 
@@ -1481,7 +1481,7 @@ static void test_crash_test_can_be_replaced(void)
     restart("1.0.0");
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(developer_handled_calls == 1);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* The read marks need IOF_RETAINED_BYTES of retained memory in 4-byte words: for two
@@ -1491,18 +1491,18 @@ static void test_retained_memory_too_small_or_unaligned(void)
     CHECK(IOF_RETAINED_BYTES(IOF_FLAG_COUNT) == 20);
     new_device("1.0.0");
     CHECK(send_filter(10, 0) == 0);
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     platform.retained_len = 19;
     CHECK(start("1.0.0") == IOF_ERR_CONFIG);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     platform.retained_len = 20;
-    platform.retained = (uint8_t *)iof_linux_platform(port)->retained + 1;
+    platform.retained = (uint8_t *)iof_test_platform_interface(port)->retained + 1;
     CHECK(start("1.0.0") == IOF_ERR_CONFIG);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-    platform.retained = iof_linux_platform(port)->retained;
+    platform.retained = iof_test_platform_interface(port)->retained;
     CHECK(start("1.0.0") == 0);
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 #ifdef IOF_READ_MARKS_IN_FLASH
@@ -1512,7 +1512,7 @@ static void test_retained_memory_too_small_or_unaligned(void)
 /* A crash that clears retained memory, after which the device runs firmware 1.0.0. */
 static void crash_clearing_memory(void)
 {
-    iof_linux_crash(port);
+    iof_test_platform_crash(port);
     memset(platform.retained, 0, platform.retained_len);
     CHECK(start("1.0.0") == 0);
 }
@@ -1536,13 +1536,13 @@ static void test_flash_writes_of_a_boot(void)
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(writes == 6);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     new_device("1.0.0");
     writes = 0;
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(writes == 0);
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A crash during a start, once it has saved its boot record, makes the next start
@@ -1555,11 +1555,11 @@ static void test_crash_during_startup_clearing_memory_publishes_every_flag_off(v
         filter_on_trial_modem_confirmed();
         if (read)
             CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-        iof_linux_crash(port);
+        iof_test_platform_crash(port);
         memset(platform.retained, 0, platform.retained_len);
         for (int starts = 0; starts < 2; starts++) {
             crash_at_write("1.0.0", 1); /* the boot record, saved as starting */
-            iof_linux_crash(port);
+            iof_test_platform_crash(port);
             memset(platform.retained, 0, platform.retained_len);
         }
         CHECK(start("1.0.0") == 0);
@@ -1571,7 +1571,7 @@ static void test_crash_during_startup_clearing_memory_publishes_every_flag_off(v
             CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
         else
             CHECK(filter_was_on_trial());
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 }
 
@@ -1580,7 +1580,7 @@ static void test_crash_during_startup_clearing_memory_publishes_every_flag_off(v
 static void test_a_start_not_saved_as_done(void)
 {
     filter_on_trial_modem_confirmed();
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     landing_writes = 1; /* the boot record as starting */
     failing_writes = 1; /* as done */
     CHECK(start("1.0.0") == 0);
@@ -1591,7 +1591,7 @@ static void test_a_start_not_saved_as_done(void)
     restart("1.0.0");
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A crash that clears memory reverts the flags on trial read as on in the boot that
@@ -1609,7 +1609,7 @@ static void test_crash_clearing_memory_reverts_flags_read_in_that_boot(void)
     restart("1.0.0");
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     new_device("1.0.0");
     CHECK(receive_set(10, both, 2, NULL, 0) == 0);
@@ -1618,7 +1618,7 @@ static void test_crash_clearing_memory_reverts_flags_read_in_that_boot(void)
     crash_clearing_memory();
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 
     new_device("1.0.0");
     CHECK(send_filter(10, 0) == 0);
@@ -1626,7 +1626,7 @@ static void test_crash_clearing_memory_reverts_flags_read_in_that_boot(void)
     restart("1.0.0");
     crash_clearing_memory();
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* A firmware thread that reads new-filter during the store write `read_at` writes
@@ -1644,18 +1644,18 @@ static void read_filter(void)
 static int write_with_a_read(void *ctx, uint32_t id, const void *data, size_t len)
 {
     if (read_at > 0 && --read_at == 0) {
-        if (iof_linux_lock_depth(port) > 0)
+        if (iof_test_platform_lock_depth(port) > 0)
             read_waiting = true;
         else
             read_filter();
     }
-    return iof_linux_platform(port)->store_write(ctx, id, data, len);
+    return iof_test_platform_interface(port)->store_write(ctx, id, data, len);
 }
 
 static void unlock_then_read(void *ctx)
 {
-    iof_linux_platform(port)->unlock(ctx);
-    if (read_waiting && iof_linux_lock_depth(port) == 0) {
+    iof_test_platform_interface(port)->unlock(ctx);
+    if (read_waiting && iof_test_platform_lock_depth(port) == 0) {
         read_waiting = false;
         read_filter();
     }
@@ -1667,7 +1667,7 @@ static void unlock_then_read(void *ctx)
 static void test_a_read_during_the_last_write_of_a_start(void)
 {
     filter_on_trial_modem_confirmed();
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     platform.store_write = write_with_a_read;
     platform.unlock = unlock_then_read;
     read_at = 2; /* the boot record, saved as done */
@@ -1675,14 +1675,14 @@ static void test_a_read_during_the_last_write_of_a_start(void)
     CHECK(start("1.0.0") == 0);
     CHECK(read_result == 1);
     platform.store_write = count_write;
-    platform.unlock = iof_linux_platform(port)->unlock;
+    platform.unlock = iof_test_platform_interface(port)->unlock;
     crash_clearing_memory();
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     restart("1.0.0");
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 static bool in_an_interrupt(void *ctx)
@@ -1708,7 +1708,7 @@ static void test_a_read_whose_mark_cannot_be_written_returns_off(void)
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
         CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
         CHECK(writes == (unsigned)fails); /* a write that failed */
-        platform.in_interrupt = iof_linux_platform(port)->in_interrupt;
+        platform.in_interrupt = iof_test_platform_interface(port)->in_interrupt;
         crash_clearing_memory();
         CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
 
@@ -1718,16 +1718,16 @@ static void test_a_read_whose_mark_cannot_be_written_returns_off(void)
         else
             platform.in_interrupt = in_an_interrupt;
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-        platform.in_interrupt = iof_linux_platform(port)->in_interrupt;
+        platform.in_interrupt = iof_test_platform_interface(port)->in_interrupt;
         CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
         CHECK(writes == (unsigned)fails + 1);
         platform.in_interrupt = in_an_interrupt;
         CHECK(iof_flag_is_on(IOF_FLAG_NEW_FILTER));
-        platform.in_interrupt = iof_linux_platform(port)->in_interrupt;
+        platform.in_interrupt = iof_test_platform_interface(port)->in_interrupt;
         crash_clearing_memory();
         CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
         CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 }
 
@@ -1749,7 +1749,7 @@ static void test_a_new_trial_in_the_boot_clears_the_mark(void)
             CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
         else
             CHECK(filter_was_on_trial());
-        iof_linux_free(port);
+        iof_test_platform_free(port);
     }
 }
 
@@ -1758,7 +1758,7 @@ static void test_a_new_trial_in_the_boot_clears_the_mark(void)
 static void test_a_boot_number_that_cannot_be_saved(void)
 {
     filter_on_trial_modem_confirmed();
-    iof_linux_power_on(port);
+    iof_test_platform_power_on(port);
     failing_writes = 1;
     CHECK(start("1.0.0") == IOF_ERR_STORE);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
@@ -1766,7 +1766,7 @@ static void test_a_boot_number_that_cannot_be_saved(void)
     restart("1.0.0");
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     CHECK(filter_was_on_trial());
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 /* After a crash, when the boot that ended can't be told, as when the boot record is
@@ -1779,14 +1779,14 @@ static void test_unknown_boot_after_a_crash_reverts_every_trial_flag(void)
     CHECK(receive_set(10, both, 2, NULL, 0) == 0);
     restart("1.0.0");
     iof_flag_confirm(IOF_FLAG_NEW_MODEM);
-    iof_linux_crash(port);
+    iof_test_platform_crash(port);
     CHECK(platform.store_delete(platform.ctx, 0x0006) == 0); /* the boot record */
     CHECK(start("1.0.0") == 0);
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_MODEM));
     restart("1.0.0");
     CHECK(!iof_flag_is_on(IOF_FLAG_NEW_FILTER));
     CHECK(iof_flag_is_on(IOF_FLAG_NEW_MODEM));
-    iof_linux_free(port);
+    iof_test_platform_free(port);
 }
 
 #endif

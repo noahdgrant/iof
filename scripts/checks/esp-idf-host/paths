@@ -1,0 +1,12 @@
+# The component and what its tests on Linux build: the core, the chip layer, the FreeRTOS
+# task with the kernel's POSIX port, and the platform the tests run on, which checks
+# signatures with the POSIX layer. They deliver the shared vectors.
+^\.github/workflows/check-esp-idf-host\.yml$
+^agent/(CMakeLists\.txt$|core/|(download|zcbor)\.cmake$)
+^agent/ports/chip/(CMakeLists\.txt|include/|src/)
+^agent/ports/esp-idf/(iof|test)/
+^agent/ports/freertos-common/(CMakeLists\.txt|include/|kernel\.cmake|linux/|src/freertos_task\.c)
+^agent/ports/posix/(CMakeLists\.txt|include/|sources\.cmake|src/)
+^agent/test-support/([^/]+$|platform/(CMakeLists\.txt$|include/|src/))
+^protocol/
+^scripts/test-agent\.sh$

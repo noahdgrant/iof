@@ -50,10 +50,10 @@ class Platform:
 # The one list of platforms: a reference of the skill and a guide for each.
 PLATFORMS = {
     'bare-metal': Platform('docs/bare-metal.md', ('chip', 'baremetal')),
-    'esp-idf': Platform('docs/esp-idf.md', ('chip', 'freertos', 'esp-idf/iof'),
+    'esp-idf': Platform('docs/esp-idf.md', ('chip', 'freertos-common', 'esp-idf/iof'),
                         kconfig='agent/ports/esp-idf/iof/Kconfig',
-                        sources=['agent/ports/freertos/src/freertos_serial.c']),
-    'freertos': Platform('docs/freertos.md', ('chip', 'freertos')),
+                        sources=['agent/ports/freertos-common/src/freertos_serial.c']),
+    'freertos': Platform('docs/freertos.md', ('chip', 'freertos-common', 'freertos')),
     'linux': Platform('docs/linux.md', ('posix',)),
     'nuttx': Platform('docs/nuttx.md', ('posix', 'nuttx')),
     'rust': Platform('agent/rust/README.md', code=('agent/rust',)),

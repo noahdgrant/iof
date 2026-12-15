@@ -42,7 +42,7 @@ target_link_libraries(core_read_before_init_test PRIVATE iof_core iof_test_suppo
 add_test(NAME core_read_before_init COMMAND core_read_before_init_test)
 
 add_executable(core_firmware_interface_test test/firmware_interface_test.c)
-target_link_libraries(core_firmware_interface_test PRIVATE iof_core iof_linux iof_test_support)
+target_link_libraries(core_firmware_interface_test PRIVATE iof_core iof_test_platform iof_test_support)
 add_test(NAME core_firmware_interface COMMAND core_firmware_interface_test)
 
 # The flag state machine, through the firmware interface and iof_core_receive. It
@@ -50,27 +50,27 @@ add_test(NAME core_firmware_interface COMMAND core_firmware_interface_test)
 add_executable(core_state_test test/state_test.c)
 target_include_directories(core_state_test PRIVATE src)
 # It signs with cose_wrap and checks signatures with its own stand-in, which accepts
-# every one unless a test says otherwise. The stand-in runs on the Linux port's platform
+# every one unless a test says otherwise. The stand-in runs on the test platform's
 # context, so flag_set_support.h's fake signature check, which needs its own, is unused.
 target_compile_options(core_state_test PRIVATE -Wno-unused-function)
-target_link_libraries(core_state_test PRIVATE iof_core iof_linux iof_test_support)
+target_link_libraries(core_state_test PRIVATE iof_core iof_test_platform iof_test_support)
 add_test(NAME core_state COMMAND core_state_test)
 
 # The same test under the firmware developer's other settings: a shorter save interval,
 # which writes flash more often (IOF-129), "never" (IOF-31), and read marks kept in
 # flash, for a chip that clears memory on a watchdog reset (IOF-25, IOF-133). Each build
-# compiles the core and the Linux port (and the POSIX port's signature check) again, as the settings differ from those that
-# iof_core and iof_test_support carry.
+# compiles the core and the test platform (and the POSIX port's signature check) again, as
+# the settings differ from those that iof_core and iof_test_support carry.
 find_package(OpenSSL 3 REQUIRED COMPONENTS Crypto)
 find_package(Threads REQUIRED)
 foreach(build "save_10;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=10" "never;IOF_CONTACT_LIMIT_NEVER"
     "marks_in_flash;IOF_CONTACT_LIMIT_S=60;IOF_CONTACT_SAVE_S=59;IOF_READ_MARKS_IN_FLASH")
   list(POP_FRONT build name)
   add_executable(core_state_${name}_test test/state_test.c ${IOF_CORE_SOURCES}
-    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../test-support/platform/src/test_platform.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
   target_include_directories(core_state_${name}_test PRIVATE include src test ../test-support
-    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../test-support/platform/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
   target_compile_definitions(core_state_${name}_test PRIVATE
     ${IOF_TEST_FLAGS_HEADER} ${IOF_TEST_STORAGE} ${build})
@@ -81,11 +81,11 @@ endforeach()
 
 # A header that lists two flags with one identifier (IOF-253).
 add_executable(core_flag_collision_test test/flag_collision_test.c ${IOF_CORE_SOURCES}
-  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../test-support/platform/src/test_platform.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
 target_include_directories(core_flag_collision_test PRIVATE include src test test/firmware
   ../test-support
-  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
+  ${CMAKE_CURRENT_SOURCE_DIR}/../test-support/platform/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
 target_compile_definitions(core_flag_collision_test PRIVATE
   "IOF_FLAGS_HEADER=\"colliding_flags.h\"" ${IOF_TEST_CONTACT} ${IOF_TEST_STORAGE})
@@ -95,10 +95,10 @@ add_test(NAME core_flag_collision COMMAND core_flag_collision_test)
 # The BLE link's rules on the core, built again under flags that the shared vector
 # signed-flag-set/ok-large lists, and storage sizes that hold it.
 add_executable(core_ble_link_test test/ble_link_test.c src/ble_link.c ${IOF_CORE_SOURCES}
-  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
+  ${CMAKE_CURRENT_SOURCE_DIR}/../test-support/platform/src/test_platform.c
   ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
 target_include_directories(core_ble_link_test PRIVATE include test/firmware ../test-support
-  ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
+  ${CMAKE_CURRENT_SOURCE_DIR}/../test-support/platform/include
   ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
 target_compile_definitions(core_ble_link_test PRIVATE
   "IOF_FLAGS_HEADER=\"large_flags.h\"" IOF_CONTACT_LIMIT_S=3600 IOF_CONTACT_SAVE_S=600
@@ -117,10 +117,10 @@ foreach(build "alone;IOF_CONTACT_LIMIT_NEVER"
   list(POP_FRONT build name)
   set(test core_confirm_${name}_test)
   add_executable(${test} test/confirm_test.c ${IOF_CORE_SOURCES}
-    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/src/linux_port.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/../test-support/platform/src/test_platform.c
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/src/posix_port.c)
   target_include_directories(${test} PRIVATE include src test ../test-support
-    ${CMAKE_CURRENT_SOURCE_DIR}/../ports/linux/include
+    ${CMAKE_CURRENT_SOURCE_DIR}/../test-support/platform/include
     ${CMAKE_CURRENT_SOURCE_DIR}/../ports/posix/include)
   iof_declare_flags(${test} ${CMAKE_CURRENT_SOURCE_DIR}/test/firmware/confirm-files)
   target_compile_definitions(${test} PRIVATE
@@ -135,7 +135,7 @@ endforeach()
 add_executable(core_report_test test/report_test.c)
 target_include_directories(core_report_test PRIVATE src)
 target_compile_options(core_report_test PRIVATE -Wno-unused-function)
-target_link_libraries(core_report_test PRIVATE iof_core iof_linux iof_test_support)
+target_link_libraries(core_report_test PRIVATE iof_core iof_test_platform iof_test_support)
 add_test(NAME core_report COMMAND core_report_test
   ${CMAKE_CURRENT_SOURCE_DIR}/../../protocol/vectors/report)
 
@@ -147,7 +147,7 @@ target_include_directories(core_flag_set_test PRIVATE src)
 target_link_libraries(core_flag_set_test PRIVATE iof_core iof_test_support)
 add_test(NAME core_flag_set COMMAND core_flag_set_test ${iof_protocol}/iof.cddl)
 
-# Storage, on the Linux port's store, which can cut the power at any write. The test
+# Storage, on the test platform's store, which can cut the power at any write. The test
 # also links store.c built under other sizes, as after a firmware update that changes them,
 # and built with read marks in flash, which bounds the declared flags.
 add_executable(core_store_test test/store_test.c)
@@ -162,7 +162,7 @@ foreach(build "small_buffer;256;64;128" "large_pieces;256;96;512"
   target_sources(core_store_test PRIVATE $<TARGET_OBJECTS:store_${name}>)
 endforeach()
 target_include_directories(core_store_test PRIVATE src test)
-target_link_libraries(core_store_test PRIVATE iof_core iof_linux iof_test_support)
+target_link_libraries(core_store_test PRIVATE iof_core iof_test_platform iof_test_support)
 add_test(NAME core_store COMMAND core_store_test)
 
 # The receive buffer is the firmware developer's RAM setting: two settings, two sizes (IOF-52).
@@ -179,7 +179,7 @@ add_test(NAME build_receive_buffer_sets_ram COMMAND ${CMAKE_COMMAND}
 # Each shared vector is its own test, so a failure names the vector.
 add_executable(core_flag_set_vector_test test/flag_set_vector_test.c)
 target_include_directories(core_flag_set_vector_test PRIVATE src)
-target_link_libraries(core_flag_set_vector_test PRIVATE iof_core iof_linux iof_test_support)
+target_link_libraries(core_flag_set_vector_test PRIVATE iof_core iof_test_platform iof_test_support)
 file(GLOB iof_signed_vectors ${iof_vectors}/signed-flag-set/*.hex)
 file(GLOB iof_payload_vectors ${iof_vectors}/flag-set/*.hex)
 foreach(vector ${iof_signed_vectors})

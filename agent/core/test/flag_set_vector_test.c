@@ -1,7 +1,7 @@
 /* Runs one shared test vector from protocol/vectors through the flag set check.
  *
  *   flag_set_vector_test <signed-flag-set vector> <keys directory>
- *     Delivers the vector to the device its header describes, with the Linux port's
+ *     Delivers the vector to the device its header describes, with the test platform's
  *     signature check, and expects the outcome its header names.
  *   flag_set_vector_test <flag-set vector>
  *     Wraps the payload in a COSE_Sign1 envelope that the platform accepts and
@@ -10,7 +10,7 @@
 
 #include "check.h"
 #include "flag_set_support.h"
-#include "iof/linux_port.h"
+#include "iof/test_platform.h"
 
 /* A file of hex bytes, as in protocol/vectors. A line starting with `#` is a comment;
  * `# name: value` lines are kept as the header. */
@@ -93,11 +93,11 @@ static int signed_vector(const struct hex_file *vector, const char *keys_dir)
 
     struct iof_set_rules rules = {device, held_keys, key_count, true,
                                   strtoull(held, NULL, 10), strtoul(storage, NULL, 10)};
-    struct iof_linux *port = iof_linux_new(256, 64);
+    struct iof_test_platform *port = iof_test_platform_new(256, 64);
     struct iof_set set;
     enum iof_set_outcome got =
-        iof_set_check(iof_linux_platform(port), &rules, vector->data, vector->len, &set);
-    iof_linux_free(port);
+        iof_set_check(iof_test_platform_interface(port), &rules, vector->data, vector->len, &set);
+    iof_test_platform_free(port);
 
     int want = strcmp(expect, "accept") == 0 ? IOF_SET_ACCEPTED
                : strncmp(expect, "refuse ", 7) == 0 ? atoi(expect + 7) : -1;

@@ -30,7 +30,7 @@ endif()
 string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/operator_key.inc "${bytes}\n")
 
-include(${agent}/ports/freertos/kernel.cmake)
+include(${agent}/ports/freertos-common/kernel.cmake)
 include(${CMAKE_CURRENT_LIST_DIR}/coremqtt.cmake)
 include(${agent}/zcbor.cmake)
 include(${agent}/core/sources.cmake)
@@ -67,13 +67,14 @@ add_executable(iof-freertos-mqtt-sample
   ${agent}/core/src/mqtt_link.c
   ${agent}/ports/chip/src/chip.c
   ${agent}/ports/freertos/src/freertos_port.c
-  ${agent}/ports/freertos/src/freertos_transport.c
+  ${agent}/ports/freertos-common/src/freertos_task.c
   ${agent}/ports/freertos/src/freertos_mqtt.c
   ${agent}/ports/posix/src/posix_port.c)
 target_include_directories(iof-freertos-mqtt-sample PRIVATE
   src ${CMAKE_CURRENT_BINARY_DIR}/generated
   ${agent}/core/include ${agent}/ports/chip/include ${agent}/ports/chip/src
-  ${agent}/ports/freertos/include ${agent}/ports/posix/include)
+  ${agent}/ports/freertos/include ${agent}/ports/freertos-common/include
+  ${agent}/ports/posix/include)
 target_compile_definitions(iof-freertos-mqtt-sample PRIVATE ${iof_settings})
 # The flags are the files of flags/.
 iof_declare_flags(iof-freertos-mqtt-sample ${CMAKE_CURRENT_LIST_DIR}/flags)

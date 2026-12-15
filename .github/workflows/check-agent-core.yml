@@ -1,7 +1,8 @@
 name: Protocol and agent core
 
-# The protocol's vectors against protocol/iof.cddl, and the C agent core built and tested
-# on Linux and NuttX's simulator (the protocol and core parts).
+# The protocol's vectors against protocol/iof.cddl, and the C agent core and the layers no
+# platform owns, built and tested on Linux (the protocol and core parts). Each platform has a
+# job of its own.
 #
 # check.yml calls it when a part it runs has changed, with the changed parts.
 

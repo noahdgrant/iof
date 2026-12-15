@@ -6,6 +6,7 @@ set -euo pipefail
 scripts/test-apt-install.sh
 scripts/test-check-ci-installs.sh
 scripts/test-fetch-arm-toolchain.sh
+scripts/test-fetch-zephyr-sdk.sh
 # What tries a download again when it fails in a way that passes (scripts/retry.sh).
 scripts/test-retry.sh
 # What fails a change request whose base branch changed until its checks run again.
