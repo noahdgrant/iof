@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# The bare metal MQTT sample (samples/baremetal/mqtt; IOF-327, IOF-334), a main loop on
+# Linux, end to end with iof-server, the MQTT connector and Mosquitto, with no hardware. It
+# needs mosquitto on PATH or Docker running; in CI, where the job has Docker, neither fails.
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+if command -v mosquitto >/dev/null || docker info >/dev/null 2>&1; then
+  scripts/test-mqtt-sample.sh baremetal
+elif [ -n "${CI:-}" ]; then
+  echo "Neither mosquitto nor Docker is there, so CI would not run the bare metal MQTT sample (see scripts/checks/baremetal-sample/run)" >&2
+  exit 1
+else
+  pass_not_kept "bare metal MQTT sample not run: neither mosquitto nor Docker is there"
+fi

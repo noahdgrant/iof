@@ -116,18 +116,21 @@ static void test_an_incomplete_chip_is_refused(void)
     CHECK(iof_baremetal_deliver(any, 1) == IOF_ERR_CONFIG);
 }
 
-/* uptime_s is what the main loop last passed to poll, in whole seconds, widened across
- * the wraps of the 32-bit millisecond count (IOF-92, IOF-93). */
-static void test_uptime_counts_the_polled_milliseconds_across_wraps(void)
+/* uptime_s is the milliseconds since the first poll, in whole seconds, widened across the
+ * wraps of the 32-bit count (IOF-92, IOF-93). A count that did not start at 0, such as a
+ * computer's uptime, adds no time. */
+static void test_uptime_counts_from_the_first_poll_across_wraps(void)
 {
     CHECK(iof_baremetal_platform(&chip, &platform) == 0);
     CHECK(iof_platform_valid(&platform));
     CHECK(platform.uptime_s(platform.ctx) == 0);
-    iof_baremetal_poll(1999);
+    iof_baremetal_poll(4000000000u);
+    CHECK(platform.uptime_s(platform.ctx) == 0);
+    iof_baremetal_poll(4000001999u);
     CHECK(platform.uptime_s(platform.ctx) == 1);
-    iof_baremetal_poll(4294967000u);
-    CHECK(platform.uptime_s(platform.ctx) == 4294967);
-    iof_baremetal_poll(704); /* 2^32 + 704 ms */
+    iof_baremetal_poll(3999999000u); /* 2^32 - 1000 ms after the first */
+    CHECK(platform.uptime_s(platform.ctx) == 4294966);
+    iof_baremetal_poll(4000000704u); /* 2^32 + 704 ms after the first */
     CHECK(platform.uptime_s(platform.ctx) == 4294968);
 }
 
@@ -284,7 +287,7 @@ int main(void)
     make_chip();
 
     test_an_incomplete_chip_is_refused();
-    test_uptime_counts_the_polled_milliseconds_across_wraps();
+    test_uptime_counts_from_the_first_poll_across_wraps();
     CHECK(iof_baremetal_platform(&chip, &platform) == 0); /* the clock starts again */
     CHECK(iof_init(&config) == 0);
     test_a_delivered_set_is_applied_by_the_next_poll();

@@ -1,0 +1,1 @@
+The bare metal MQTT sample runs end to end on Linux with iof-server, the MQTT connector and Mosquitto, when mosquitto or Docker is there; needs cargo, cmake, OpenSSL 3, python3 and the network

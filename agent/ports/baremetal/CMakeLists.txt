@@ -15,6 +15,15 @@ add_test(NAME baremetal COMMAND baremetal_test)
 # A fatal error call that never reached the watchdog would hang.
 set_tests_properties(baremetal PROPERTIES TIMEOUT 120)
 
+# The MQTT transport (src/baremetal_mqtt.c), with a fake client. The wrap counts its server
+# contacts. It reaches into the core's src only for flag_set_support.h.
+add_executable(baremetal_mqtt_test test/mqtt_test.c src/baremetal_mqtt.c)
+target_include_directories(baremetal_mqtt_test PRIVATE ../../core/src)
+target_compile_options(baremetal_mqtt_test PRIVATE -Wno-unused-function)
+target_link_libraries(baremetal_mqtt_test PRIVATE iof_baremetal iof_mqtt_link iof_test_platform
+  iof_test_support -Wl,--wrap=iof_core_contact)
+add_test(NAME baremetal_mqtt COMMAND baremetal_mqtt_test)
+
 # The serial example's main loop transport (src/baremetal_serial.c), with the test as the
 # other end of the link.
 add_executable(serial_baremetal_test test/serial_test.c src/baremetal_serial.c)

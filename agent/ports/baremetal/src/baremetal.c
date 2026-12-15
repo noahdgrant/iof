@@ -11,9 +11,10 @@
 #error "Define IOF_RECEIVE_BUFFER_SIZE, the largest flag set in bytes (see iof/baremetal.h)"
 #endif
 
-static bool bound, polling;
+static bool bound, polling, started;
 static struct iof_ticks ticks;
 static uint32_t seconds, ticked_s;
+static uint32_t first_ms; /* the count the first poll passed, once started */
 
 /* The set an interrupt hands to the main loop. Both are volatile so that the compiler
  * keeps the order the handover needs: the bytes before the length that says they are
@@ -43,6 +44,7 @@ int iof_baremetal_platform(const struct iof_chip *chip, struct iof_platform *pla
     ticks = (struct iof_ticks){0, 0};
     seconds = ticked_s = 0;
     waiting = 0;
+    started = false;
     bound = true;
     return 0;
 }
@@ -52,7 +54,11 @@ void iof_baremetal_poll(uint32_t now_ms)
     if (!bound || polling)
         return;
     polling = true;
-    seconds = (uint32_t)(iof_ticks_extend(&ticks, now_ms, 32) / 1000);
+    if (!started) {
+        started = true;
+        first_ms = now_ms;
+    }
+    seconds = (uint32_t)(iof_ticks_extend(&ticks, (uint32_t)(now_ms - first_ms), 32) / 1000);
     if (waiting != 0) {
         (void)iof_core_receive((const uint8_t *)received, waiting);
         waiting = 0;

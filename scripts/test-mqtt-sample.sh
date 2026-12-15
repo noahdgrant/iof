@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Builds and tests the MQTT sample of one kernel (samples/<kernel>/mqtt): the program, with
-# coreMQTT and that port's MQTT transport, on the kernel's port that runs on Linux (FreeRTOS's
-# POSIX port, IOF-325; ThreadX's Linux port, IOF-326), against Mosquitto, the MQTT connector
-# and iof-server, with no board.
+# Builds and tests the MQTT sample of one platform (samples/<platform>/mqtt): the program, with
+# coreMQTT and that port's MQTT transport, on Linux (FreeRTOS's POSIX port, IOF-325;
+# ThreadX's Linux port, IOF-326; a main loop with no operating system, IOF-327), against
+# Mosquitto, the MQTT connector and iof-server, with no board.
 #
 # An operator turns the flag status-led on and then off: the program shows it each time,
 # and IoF shows the flag confirmed, then off, with nothing pending. The broker then goes
@@ -11,18 +11,19 @@
 #
 # The broker is the mosquitto on PATH, or else Mosquitto in Docker. Needs cargo, cmake, a C
 # compiler, OpenSSL 3's headers, the openssl command and python3. The first build downloads
-# the kernel, coreMQTT and zcbor. Usage: scripts/test-mqtt-sample.sh freertos|threadx
+# coreMQTT, zcbor and the kernel there is one. Usage:
+# scripts/test-mqtt-sample.sh baremetal|freertos|threadx
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
 case "${1:-}" in
-freertos | threadx) kernel=$1 ;;
+baremetal | freertos | threadx) platform=$1 ;;
 *)
-  echo "usage: scripts/test-mqtt-sample.sh freertos|threadx" >&2
+  echo "usage: scripts/test-mqtt-sample.sh baremetal|freertos|threadx" >&2
   exit 2
   ;;
 esac
-device="$kernel-1"
+device="$platform-1"
 # How long one step may take to pass, in seconds.
 step_limit=60
 out="$(mktemp -d)"
@@ -37,7 +38,7 @@ stop_all() {
 }
 trap 'stop_all; rm -rf "$out"' EXIT
 fail() {
-  echo "test-mqtt-sample $kernel: $1" >&2
+  echo "test-mqtt-sample $platform: $1" >&2
   for log in "$out"/*.log "$out"/run/*.log; do
     [ -f "$log" ] || continue
     echo "--- ${log##*/}" >&2
@@ -50,7 +51,7 @@ fail() {
 find_broker
 
 # The build stops without the operator's key, which has no default (IOF-323).
-if cmake -S "samples/$kernel/mqtt" -B "$out/no-key" >"$out/no-key.log" 2>&1; then
+if cmake -S "samples/$platform/mqtt" -B "$out/no-key" >"$out/no-key.log" 2>&1; then
   fail "the sample configured with no operator key"
 fi
 grep -q "Set IOF_OPERATOR_KEY" "$out/no-key.log" ||
@@ -60,10 +61,10 @@ echo "PASS settings: the build stops without the operator's key"
 # The public half of the key start_server signs with.
 openssl ec -in protocol/vectors/keys/key-1-private.pem -pubout -outform DER 2>/dev/null |
   tail -c 65 >"$out/operator-key.bin"
-cmake -S "samples/$kernel/mqtt" -B "$out/build" -DIOF_OPERATOR_KEY="$out/operator-key.bin" \
+cmake -S "samples/$platform/mqtt" -B "$out/build" -DIOF_OPERATOR_KEY="$out/operator-key.bin" \
   >"$out/build.log" 2>&1 &&
   cmake --build "$out/build" >>"$out/build.log" 2>&1 || fail "the sample did not build"
-sample="$out/build/iof-$kernel-mqtt-sample"
+sample="$out/build/iof-$platform-mqtt-sample"
 code=0
 "$sample" >"$out/usage.log" 2>&1 || code=$?
 [ "$code" = 2 ] && grep -q '^usage:' "$out/usage.log" ||

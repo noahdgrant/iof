@@ -1,6 +1,8 @@
 # The layer and what its tests, its firmware and its footprint build: the core, the chip layer
 # and its STM32L476 examples, and the platform the tests run on, which checks signatures with the
-# POSIX layer. The sample names this part in its own check-paths file.
+# POSIX layer. The serial sample names this part in its own check-paths file.
+# Its job restores a cache of Rust builds for the baremetal-sample part.
+^\.github/actions/rust-cache/
 ^\.github/workflows/check-baremetal\.yml$
 ^agent/(CMakeLists\.txt$|core/|(download|zcbor)\.cmake$)
 ^agent/ports/baremetal/

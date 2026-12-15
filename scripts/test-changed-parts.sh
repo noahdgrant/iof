@@ -153,7 +153,7 @@ only core-tests-folder $'docs\ncore\nbaremetal\nfreertos\nthreadx\nnuttx\nesp-id
 
 # A layer several platforms build runs the core part, which has its tests, and each platform
 # that builds it. The task on a FreeRTOS kernel is FreeRTOS's and ESP-IDF's.
-only chip-layer $'docs\ncore\nbaremetal\nfreertos\nthreadx\nesp-idf\nesp-idf-host\nthreadx-sample\nfreertos-sample\nesp-idf-sample' \
+only chip-layer $'docs\ncore\nbaremetal\nfreertos\nthreadx\nesp-idf\nesp-idf-host\nbaremetal-sample\nthreadx-sample\nfreertos-sample\nesp-idf-sample' \
   agent/ports/chip/src/chip.c
 only chip-example $'docs\ncore\nbaremetal\nfreertos\nthreadx' \
   agent/ports/chip/examples/stm32l476/src/chip_stm32l476.c
@@ -161,9 +161,9 @@ only signature-example $'docs\ncore\nbaremetal\nfreertos\nthreadx' \
   agent/ports/chip/examples/p256m/src/p256m_verify.c
 # What the MQTT samples of the computer share: the core part, which has the layer, and each
 # sample.
-only computer-example $'docs\ncore\nthreadx-sample\nfreertos-sample' \
+only computer-example $'docs\ncore\nbaremetal-sample\nthreadx-sample\nfreertos-sample' \
   agent/ports/chip/examples/coremqtt/coremqtt.cmake
-only computer-chip $'docs\ncore\nthreadx-sample\nfreertos-sample' \
+only computer-chip $'docs\ncore\nbaremetal-sample\nthreadx-sample\nfreertos-sample' \
   agent/ports/chip/examples/posix/src/chip_posix.c
 only freertos-common $'docs\ncore\nfreertos\nesp-idf\nesp-idf-host\nfreertos-sample\nesp-idf-sample' \
   agent/ports/freertos-common/src/freertos_task.c
@@ -223,6 +223,10 @@ expect every-platform "baremetal embassy esp-idf freertos linux nuttx threadx ze
   "$(printf '%s\n' "${!platforms[@]}" | LC_ALL=C sort | paste -sd' ')"
 only freertos-alone $'docs\nfreertos\nfreertos-sample' agent/ports/freertos/src/freertos_port.c \
   samples/freertos/mqtt/src/main.c
+# The bare metal MQTT transport and its sample run bare metal's parts and no other
+# platform's.
+only baremetal-mqtt-transport $'docs\nbaremetal\nbaremetal-sample' agent/ports/baremetal/src/baremetal_mqtt.c
+only baremetal-mqtt-sample $'docs\nbaremetal-sample' samples/baremetal/mqtt/src/main.c
 # The ThreadX MQTT transport and its sample run ThreadX's parts and no other platform's.
 only threadx-mqtt-transport $'docs\nthreadx\nthreadx-sample' agent/ports/threadx/src/threadx_mqtt.c
 only threadx-mqtt-sample $'docs\nthreadx-sample' samples/threadx/mqtt/src/main.c
@@ -270,7 +274,7 @@ only job-workflow $'ci\nweb\nui' .github/workflows/check-ui.yml
 only shared-job-workflow $'ci\nimage\nquickstart' .github/workflows/check-image.yml
 # The action that caches the Rust builds runs the parts of the jobs that use it, and ci,
 # which checks how it saves.
-only rust-cache-action $'ci\nrust-agent\nfreertos\nthreadx\nnuttx\nlinux\nserver\nskills\npostgres\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nnuttx-sample\nthreadx-sample\nfreertos-sample\nesp-idf-sample\npoor-link\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
+only rust-cache-action $'ci\nrust-agent\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nserver\nskills\npostgres\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nnuttx-sample\nbaremetal-sample\nthreadx-sample\nfreertos-sample\nesp-idf-sample\npoor-link\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
   .github/actions/rust-cache/restore/action.yml
 case_ choosing-workflow "$every" .github/workflows/changed-parts.yml
 only release-workflow $'ci\ncore' .github/workflows/release.yml
