@@ -3356,7 +3356,27 @@ async fn one_flag_says_how_many_devices_each_of_its_groups_holds() {
         )
         .await;
     }
-    for group in ["lab", "empty"] {
+    // A group defined by a field holds the devices whose value meets it.
+    sqlx::query(
+        "INSERT INTO devices (id, first_check_in, last_check_in)
+         VALUES ('d1', 1, 1), ('d2', 1, 1), ('d3', 1, 1)",
+    )
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    let file = json!({
+        "version": 1,
+        "fields": [{"on": "device", "name": "site"}],
+        "groups": [{"name": "oslo", "match": {"site": "oslo"}}],
+        "devices": [
+            {"id": "d1", "fields": {"site": "oslo"}},
+            {"id": "d2", "fields": {"site": "oslo"}},
+            {"id": "d3", "fields": {"site": "bergen"}},
+        ],
+    });
+    api.expect(Method::POST, "/v1/import", Some(file), StatusCode::OK)
+        .await;
+    for group in ["lab", "empty", "oslo"] {
         api.set(
             &format!("/v1/flags/new-radio/settings/groups/{group}"),
             "on",
@@ -3366,7 +3386,7 @@ async fn one_flag_says_how_many_devices_each_of_its_groups_holds() {
 
     let one = api.get("/v1/flags/new-radio").await;
     // Members count whether or not they have checked in, and no ID is read out.
-    assert_eq!(one["group_sizes"], json!({"empty": 0, "lab": 3}));
+    assert_eq!(one["group_sizes"], json!({"empty": 0, "lab": 3, "oslo": 2}));
 
     let key = async |body: Value| {
         api.expect(Method::POST, "/v1/keys", Some(body), StatusCode::CREATED)
