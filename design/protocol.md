@@ -234,9 +234,11 @@ The set that carries the request must be one the device accepts, and its firmwar
 POST /connector/v1/devices/{device_id}/check-ins
 Authorization: Bearer <connector key>
 
-{"report": "<base64>"}        or  {}
+{"report": "<base64>", "fields": {"<name>": "<value>"}}   each member optional
 200 {"flag_set": "<base64>"}  or  200 {}
 ```
+
+`fields` carries the values of the device's fields defined as set by the connector, which the device server knows and the device does not (IOF-348). It is JSON beside the device's messages, which do not change. The [fields design](fields.md#fields-the-connector-sets) says what IoF takes from it; nothing in it makes IoF answer 400.
 
 | Answer | Connector does |
 |---|---|

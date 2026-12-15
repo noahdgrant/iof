@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`api/fields.rs`](../server/iof-server/src/api/fields.rs), [`conditions.rs`](../server/iof-server/src/conditions.rs), [`0010_fields.sql`](../server/iof-server/migrations/0010_fields.sql), [`0013_field_conditions.sql`](../server/iof-server/migrations/0013_field_conditions.sql), [`0015_reported_fields.sql`](../server/iof-server/migrations/0015_reported_fields.sql), [`web/src/fields`](../web/src/fields) |
+| Code | [`api/fields.rs`](../server/iof-server/src/api/fields.rs), [`conditions.rs`](../server/iof-server/src/conditions.rs), [`0010_fields.sql`](../server/iof-server/migrations/0010_fields.sql), [`0013_field_conditions.sql`](../server/iof-server/migrations/0013_field_conditions.sql), [`0015_reported_fields.sql`](../server/iof-server/migrations/0015_reported_fields.sql), [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs), [`0029_connector_fields.sql`](../server/iof-server/migrations/0029_connector_fields.sql), [`web/src/fields`](../web/src/fields) |
 | Related | [Server design](server.md); [projects design](projects.md); [roles design](roles.md); [percentage rollout design](percentage.md); [web UI design](ui.md); [decision hooks design](decision-hooks.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08 to 2026-12-10.
@@ -32,6 +32,7 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 - IOF-259: a device with no value for a field meets no condition on it.
 - IOF-343: a field marked as one that must be known, and a device with no value for it.
 - IOF-260 to IOF-262: a report carries the values of reported fields, which only a connector delivers and no operator sets, and they match like any other.
+- IOF-348, IOF-349: a connector's check-in carries the values of fields defined as set by the connector, which nothing else sets.
 - IOF-301: a connector's key changes those values and nothing else.
 - IOF-295: each of these through the API, `iof`, the web UI and the MCP server.
 - IOF-237, IOF-240: a project's admins manage its field definitions, and nobody limited to groups does.
@@ -42,7 +43,7 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 ### Non-goals
 
 - **Signed reports** (IOF-115): a reported value is as true as the connector and device that send it.
-- **A field both set.** Each device field is set by operators or reported by devices, never both.
+- **A field with two sources.** Each device field is set by operators, reported by devices or set by the connector, and by nothing else.
 - **Patterns, and conditions nested in conditions.** A group is one list, all of which hold or any.
 - **Typed values.** A value is text, which a version comparison reads as a version.
 - **Groups of flags**, or searching by a flag's fields.
@@ -62,7 +63,7 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 
 A **definition** is a name for devices' values or for flags' values; the two are separate lists. A name is one or more ASCII letters, digits, `-` and `_`, so it reads the same in a URL, a shell and a form. A **value** is text that is not empty and has no control character. A device or a flag has at most one value of each defined field.
 
-Setting a device's or a flag's fields **replaces all of them**, as setting limits or a group's devices does: leaving one out removes it. A device field can be **marked as a version** when it is defined, and not later: its values are still any text. A name with no definition is refused. It can also be **marked as reported by devices**, when it is defined and not later, so the mark says where each of its values came from. A device field can also be [marked as one that must be known](#a-field-that-must-be-known). These routes refuse a device that has not checked in; an [import](import.md) may bring values before the device, as groups and settings take its ID before it.
+Setting a device's or a flag's fields **replaces all of them**, as setting limits or a group's devices does: leaving one out removes it. A device field can be **marked as a version** when it is defined, and not later: its values are still any text. A name with no definition is refused. It can also be **marked as reported by devices**, or **as set by the connector**, when it is defined and not later, so the mark says where each of its values came from. A device field can also be [marked as one that must be known](#a-field-that-must-be-known). These routes refuse a device that has not checked in; an [import](import.md) may bring values before the device, as groups and settings take its ID before it.
 
 Removing a definition removes its values from every device or flag that has one. A device field that a group's condition uses can't be removed: with one condition fewer the group would hold devices nobody chose.
 
@@ -101,7 +102,7 @@ A [decision hook](decision-hooks.md) is never asked about a device's values or a
 
 ### A field that must be known
 
-A device with no value for a field is in no group that uses it, so a flag on for all devices and off for `tier=vip` would be on for a VIP whose tier IoF does not yet have. A device field can be marked with `must_be_known`, when it is defined and not later (IOF-343). It is false when left out. Then step 6a of [resolution](server.md#resolving-a-devices-flags) applies: a device with no value for it gets off a flag that a group using the field sets off, or to a percentage under 100%. With `tier` marked, and that flag:
+A device with no value for a field is in no group that uses it, so a flag on for all devices and off for `tier=vip` would be on for a VIP whose tier IoF does not yet have. A device field can be marked with `must_be_known`, when it is defined and not later (IOF-343). It is false when left out, but for a field [the connector sets](#fields-the-connector-sets), which must say either way: either answer is wrong for some fields, and one of them is unsafe. Then step 6a of [resolution](server.md#resolving-a-devices-flags) applies: a device with no value for it gets off a flag that a group using the field sets off, or to a percentage under 100%. With `tier` marked, and that flag:
 
 | Device | Gets |
 |---|---|
@@ -125,6 +126,25 @@ A device's replacement of its values is not an operator's change, so, like its f
 
 Each value has a time, that of the check-in or the operator's change that gave the device that value; the same value again keeps it. A value set before this version has none.
 
+### Fields the connector sets
+
+A device commonly knows little of itself, and the gateway or device server that calls IoF often knows more, such as a customer's tier. A device field defined with `"connector": true` takes its values from the connector's check-in alone (IOF-348, IOF-349), as `fields` beside the report:
+
+```
+POST /connector/v1/devices/SN-004211/check-ins
+
+{"report": "<base64>", "fields": {"channel": "stable", "tier": "standard"}}
+```
+
+- `fields` replaces every value the connector set for the device before. A field it leaves out has no value, so `{}` clears them all.
+- With no `fields`, the values stay. A connector that can't find them out leaves `fields` out.
+- A name that is not a field the connector sets in the device's project is ignored, so one connector can serve projects that use different fields.
+- A `fields` that is not an object, or a value of such a field that is not text a field holds, takes none of them: the device keeps its values, the server logs why, and the check-in succeeds. A 400 would make the connector drop the report.
+- The values apply in the check-in's transaction, after its report and whether or not the report is applied as new, so a repeated report still carries them, and before the set is decided, so that check-in's set follows them.
+- A value the connector gives again keeps its time.
+
+An operator's value for such a field is refused, as is one from a file or a device's report, and an export leaves them out. A connector's values are not in the change log, and no decision hook is asked about them, as for reported ones. The [connector guide](../docs/connector.md) says when to send what. The [lookup design](lookup.md) has why, and the field plugin that will be the other source a device does not know.
+
 ### Who may do what
 
 What each route needs, and what each limit does there, is in "Each route" of the [roles design](roles.md). The reasons:
@@ -140,13 +160,13 @@ No role gains or loses a permission. Values are shown wherever the device or fla
 
 | Route | Does |
 |---|---|
-| `GET /v1/fields` | `{"device": [name], "flag": [name]}`, each sorted, and `versions`, `reported` and `must_be_known` with the device fields so marked, when there are any |
-| `POST /v1/fields` `{"on", "name", "version", "reported", "must_be_known"}` | Define a field on `device` or `flag`; `version`, `reported` and `must_be_known`, false when left out, mark a device field. 409 when it is defined |
+| `GET /v1/fields` | `{"device": [name], "flag": [name]}`, each sorted, and `versions`, `reported`, `connector` and `must_be_known` with the device fields so marked, when there are any |
+| `POST /v1/fields` `{"on", "name", "version", "reported", "connector", "must_be_known"}` | Define a field on `device` or `flag`; `version`, `reported`, `connector` and `must_be_known`, false when left out, mark a device field. At most one of `reported` and `connector`, and `must_be_known` is required with `connector`. 409 when it is defined. The answer gives `must_be_known` for a field the connector sets, and otherwise only when true |
 | `DELETE /v1/fields/{on}/{name}` | Remove it and its values. 409 while a group's condition uses it |
-| `PUT /v1/devices/{id}/fields`, `PUT /v1/flags/{name}/fields` `{"fields": {name: value}}` | Replace the values; of a device, those operators set. 404 for a name with no definition, 409 for one devices report |
+| `PUT /v1/devices/{id}/fields`, `PUT /v1/flags/{name}/fields` `{"fields": {name: value}}` | Replace the values; of a device, those operators set. 404 for a name with no definition, 409 for one devices report or the connector sets |
 | `PUT /v1/groups/{group}/match` `{"match": {name: value}}` or `{"conditions": [line or object], "any"}` | Replace the conditions; `match` is one `equals` for each value, and either one empty removes them. 400 for a condition that does not fit, 404 for a field with no definition |
 
-A device and a flag carry `fields`, left out when empty, and a device carries `field_sources`, each value's `source`, `operator` or `device`, and `at`. A group carries `match` when its conditions are that different fields each equal a value and all must hold, so such a group reads as before, and otherwise `conditions`, as objects, with `any` when one is enough. The change log records them the same way. A group's `devices` lists its members whichever way it is defined. The change log gains `create_field`, `delete_field` (with how many values went), `set_device_fields`, `set_flag_fields` and `set_group_match`.
+A device and a flag carry `fields`, left out when empty, and a device carries `field_sources`, each value's `source`, `operator`, `device` or `connector`, and `at`. A group carries `match` when its conditions are that different fields each equal a value and all must hold, so such a group reads as before, and otherwise `conditions`, as objects, with `any` when one is enough. The change log records them the same way. A group's `devices` lists its members whichever way it is defined. The change log gains `create_field`, `delete_field` (with how many values went), `set_device_fields`, `set_flag_fields` and `set_group_match`.
 
 ### In `iof-client`, `iof` and the web UI
 
@@ -154,7 +174,7 @@ A device and a flag carry `fields`, left out when empty, and a device carries `f
 
 | Command | Does |
 |---|---|
-| `iof field list`, `iof field new <device\|flag> <name> [--as-version] [--reported] [--must-be-known]`, `iof field remove <device\|flag> <name> --yes` | Definitions |
+| `iof field list`, `iof field new <device\|flag> <name> [--as-version] [--reported \| --connector] [--must-be-known \| --may-be-unknown]`, where `--connector` takes one of the last two, `iof field remove <device\|flag> <name> --yes` | Definitions |
 | `iof device fields <id> [name=value]...`, `iof flag fields <name> [name=value]...` | Replace the values; with none and `--yes`, remove them all |
 | `iof group match <group> [--any] [condition]...` | Replace the conditions, each a line as above; with none and `--yes`, remove them |
 
@@ -162,7 +182,7 @@ The web UI has `/fields` for the definitions, shows values on the Flags, Devices
 
 ### Storage
 
-Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and the view `group_members`. Migration `0013` replaces its `group_matches` with `group_conditions`, each former term becoming an `equals`, adds the mark to a definition and `match_any` to a group, and adds the view `device_values`. Migration `0015` adds the `reported` mark to a definition and the time to a device's value. Migration `0020` lets a value wait for a device that has not checked in. Migration `0028` adds the `must_be_known` mark to a definition. Each begins its keys with the project. A flag's value references its definition and its flag, and goes with either. A device's value references its definition, and removing the device removes it. A condition's row references its definition, when it names a field, without cascading, so the database too refuses to widen a group.
+Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and the view `group_members`. Migration `0013` replaces its `group_matches` with `group_conditions`, each former term becoming an `equals`, adds the mark to a definition and `match_any` to a group, and adds the view `device_values`. Migration `0015` adds the `reported` mark to a definition and the time to a device's value. Migration `0020` lets a value wait for a device that has not checked in. Migration `0028` adds the `must_be_known` mark to a definition, and `0029` the `connector` mark. Each begins its keys with the project. A flag's value references its definition and its flag, and goes with either. A device's value references its definition, and removing the device removes it. A condition's row references its definition, when it names a field, without cascading, so the database too refuses to widen a group.
 
 ## Alternatives considered
 
@@ -199,7 +219,7 @@ Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and th
 
 ## Security
 
-The new inputs are names, values and conditions, checked by the API; a condition's operands are stored as data and bound to the view, never as SQL; names are also checked before they reach a path, and every page escapes what it shows. A device sets only the values of fields marked as reported, through an authenticated connector, so it can move itself into and out of the groups that match those, and no others. A caller limited to groups changes no value, condition or definition, and can't read the definitions, so it can't widen what it reaches. Values are in the change log and shown to every reader of a device or flag, so they are no place for secrets or personal data.
+The new inputs are names, values and conditions, checked by the API; a condition's operands are stored as data and bound to the view, never as SQL; names are also checked before they reach a path, and every page escapes what it shows. A device sets only the values of fields marked as reported, through an authenticated connector, so it can move itself into and out of the groups that match those, and no others. A connector's key also sets those of fields marked as set by the connector, so whoever takes it over can move devices between the groups that match those, and so turn on a flag set on for such a group; it can still create no flag, change no setting and set no operator's value (IOF-301). A caller limited to groups changes no value, condition or definition, and can't read the definitions, so it can't widen what it reaches. Values are in the change log and shown to every reader of a device or flag, so they are no place for secrets or personal data.
 
 ## Validation
 

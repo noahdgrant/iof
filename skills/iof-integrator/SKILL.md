@@ -23,6 +23,8 @@ description: Write an IoF connector that carries flag sets and reports through a
 iof key new my-connector connector
 ```
 
+<!-- x-release-please-start-version -->- What the device server knows of a device that the device does not, such as a customer's tier, and whether the operator wants to target by it. The connector sends it as `fields` with the check-in, for fields an operator defines with `--connector`: every value each time, and no `fields` at all when it can't find them out, never `{}`. The guide's [step 2](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#2-make-the-check-in-call) has the rules.<!-- x-release-please-end -->
+
 ## 3. Keep the guide's rules
 
 <!-- x-release-please-start-version -->A first connector most often breaks the guide's rules on the messages, in [how it works](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#how-it-works); on the key, in [step 1](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#1-get-a-connector-key); and on retries and order, in [step 3](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#3-act-on-the-answer). Check the connector's code against each rule there before running the suite, and tell the person which rule a choice of theirs would break.<!-- x-release-please-end -->

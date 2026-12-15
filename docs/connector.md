@@ -39,11 +39,18 @@ POST /connector/v1/devices/{device_id}/check-ins
 Authorization: Bearer <connector key>
 Content-Type: application/json
 
-{"report": "<base64>"}  or  {}
+{"report": "<base64>", "fields": {"tier": "standard"}}
 ```
 
 - `{device_id}` is the device ID the firmware gives the IoF agent, percent-encoded. Your device server knows the device by its own name for it, such as the LwM2M endpoint name; mapping that name to the device ID is the connector's job. When the two differ, IoF answers 400, because the report names another device. Serve no device whose ID is empty, `.` or `..`: a proxy would read that path as another route.
-- The body carries the report the device sent, in base64 with padding (RFC 4648, section 4). When the device made contact with no report, the body is `{}`.
+- `report` carries the report the device sent, in base64 with padding (RFC 4648, section 4). When the device made contact with no report, leave it out.
+- `fields` carries what your device server knows about the device and the device does not, such as a customer's tier, for the project's device fields defined as set by the connector (`iof field new device tier --connector --must-be-known`). That check-in's flag set follows them. Leave it out with no other member, and the body is `{}`.
+
+  - Send every value you know each time: they replace every value the connector set for the device before, so a field you leave out has no value, and `{}` clears them all.
+  - When you can't find them out, such as when your own database is down, leave `fields` out. The device keeps the values it has. Never send `{}` for "I don't know".
+  - A name that is not such a field of the project is ignored, so one connector can serve projects that use different fields.
+  - A value is text that is not empty and has no control character. When one value isn't, or `fields` is not an object, IoF takes none of them, keeps the device's values, writes why in its log, and still answers the check-in: a 400 would make you drop the report.
+  - Send them when you call for a report too: they are applied even when IoF has seen the report before.
 
 With `curl`, a check-in from a device with no report:
 

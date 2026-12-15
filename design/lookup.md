@@ -8,10 +8,10 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | None yet |
+| Code | [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs) |
 | Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [roles design](roles.md) |
 
-Approved by Noah Grant's decisions of 2026-12-14. Only the [mark of a field that must be known](fields.md#a-field-that-must-be-known) is built, for `operator` and `device` fields. It replaces the lookup service that was part of the server, approved the same day and never built.
+Approved by Noah Grant's decisions of 2026-12-14. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), and [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live. It replaces the lookup service that was part of the server, approved the same day and never built.
 
 ## Summary
 
@@ -104,11 +104,7 @@ POST /connector/v1/devices/SN-004211/check-ins
 {"report": "<base64>", "fields": {"channel": "stable", "tier": "standard"}}
 ```
 
-- `fields` replaces every value the connector set for the device before. A field it leaves out has no value, so `{}` clears them all.
-- With no `fields`, the values stay. A connector that can't find them out leaves `fields` out.
-- A name that is not a `connector` field of the project is ignored, so one connector can serve projects that use different fields.
-- A `fields` that is not an object, or a value of a `connector` field that is not text a field holds, takes none of them: the device keeps its values, the server logs why, and the check-in succeeds. A 400 would make the connector drop the report.
-- The values apply with the report and before the flag set is built, and whether or not the report is applied as new.
+What IoF takes from `fields`, and when, is in [fields the connector sets](fields.md#fields-the-connector-sets): it replaces what the connector set before, its absence keeps it, a name that is not such a field is ignored, and one that does not fit takes none of them without refusing the check-in.
 
 A server without this ignores `fields`, so a connector may send them before the server is upgraded.
 

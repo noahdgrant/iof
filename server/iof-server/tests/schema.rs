@@ -729,6 +729,26 @@ async fn only_a_device_field_is_marked_as_one_that_must_be_known() {
     run(&mut connection, on_a_device).await.unwrap();
 }
 
+/// Only a device field is set by the connector, and never one devices report
+/// (design/fields.md).
+#[tokio::test]
+async fn only_a_device_field_that_devices_do_not_report_is_set_by_the_connector() {
+    let (_dir, mut connection) = migrated().await;
+    for refused in [
+        "INSERT INTO field_definitions (project, target, name, created_at, reported, connector) \
+         VALUES ('default', 'flag', 'owner', 1, 0, 1)",
+        "INSERT INTO field_definitions (project, target, name, created_at, reported, connector) \
+         VALUES ('default', 'device', 'tier', 1, 1, 1)",
+    ] {
+        let failed = run(&mut connection, refused).await.unwrap_err();
+        let refusal = "CHECK constraint failed";
+        assert!(refused_for(&connection, &failed, refusal), "{failed}");
+    }
+    let taken = "INSERT INTO field_definitions (project, target, name, created_at, reported, \
+                 connector) VALUES ('default', 'device', 'tier', 1, 0, 1)";
+    run(&mut connection, taken).await.unwrap();
+}
+
 /// A count of the fleet asks for the groups of a few thousand devices at a time, and a check-in
 /// for one's. Only SQLite says its plan so.
 #[tokio::test]

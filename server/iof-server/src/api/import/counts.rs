@@ -122,7 +122,7 @@ impl Plan {
                 Write::DeviceValues(values) => {
                     regrouped.values.insert(subject.to_owned(), values.clone());
                 }
-                Write::Field(field) if field.must_be_known => {
+                Write::Field(field) if field.must_be_known() => {
                     regrouped.must_be_known.push(field.name.clone());
                 }
                 Write::Field(_)

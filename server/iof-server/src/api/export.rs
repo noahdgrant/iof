@@ -30,7 +30,8 @@ pub(super) struct State {
     pub fields: BTreeMap<(Target, String), NewField>,
     pub groups: BTreeMap<String, Group>,
     pub flags: BTreeMap<String, Flag>,
-    /// The values operators set, by device. A field devices report is theirs to say.
+    /// The values operators set, by device. A field devices report or the connector sets
+    /// is theirs to say.
     pub devices: BTreeMap<String, Values>,
     /// The names of deleted flags that stay taken, which the file leaves out.
     pub taken: BTreeSet<String>,
@@ -77,26 +78,30 @@ impl State {
     pub(super) async fn read(connection: &mut AnyConnection, project: &str) -> Result<Self, Error> {
         let mut state = Self::default();
 
-        let defined: Vec<(String, String, Bit, Bit, Bit)> = sqlx::query_as(
-            "SELECT target, name, version, reported, must_be_known FROM field_definitions \
+        let defined: Vec<(String, String, Bit, Bit, Bit, Bit)> = sqlx::query_as(
+            "SELECT target, name, version, reported, connector, must_be_known \
+             FROM field_definitions \
              WHERE project = $1",
         )
         .bind(project)
         .fetch_all(&mut *connection)
         .await?;
-        for (target, name, Bit(version), Bit(reported), Bit(must_be_known)) in defined {
+        for (target, name, Bit(version), Bit(reported), Bit(connector), Bit(must_be_known)) in
+            defined
+        {
             let on = if target == "flag" {
                 Target::Flag
             } else {
                 Target::Device
             };
-            let field = NewField {
+            let field = NewField::stored(
                 on,
-                name: name.clone(),
+                name.clone(),
                 version,
                 reported,
+                connector,
                 must_be_known,
-            };
+            );
             state.fields.insert((on, name), field);
         }
 
@@ -129,7 +134,7 @@ impl State {
             "SELECT f.device_id, f.name, f.value FROM device_fields f
              JOIN field_definitions d
                  ON d.project = f.project AND d.target = f.target AND d.name = f.name
-             WHERE f.project = $1 AND d.reported = 0",
+             WHERE f.project = $1 AND d.reported = 0 AND d.connector = 0",
         )
         .bind(project)
         .fetch_all(&mut *connection)

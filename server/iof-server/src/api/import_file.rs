@@ -309,10 +309,14 @@ impl Reader<'_> {
                 member("name").and_then(|(_, at)| at.read().ok()),
             ));
         };
-        if let Err(message) = value.check() {
-            self.refuse(at, message);
-            return Err((Some(value.on), Some(value.name)));
-        }
+        let (on, name) = (value.on, value.name.clone());
+        let value = match value.checked() {
+            Ok(value) => value,
+            Err(message) => {
+                self.refuse(at, message);
+                return Err((Some(on), Some(name)));
+            }
+        };
         let line = at.line();
         Ok(Lined { line, value })
     }

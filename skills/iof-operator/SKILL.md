@@ -119,6 +119,7 @@ iof field new device site
 iof field new flag ticket
 iof field new device channel --reported
 iof field new device tier --must-be-known
+iof field new device region --connector --may-be-unknown
 iof device fields sensor-17 site=oslo
 iof flag fields dark-mode ticket=UI-12
 iof group new oslo
@@ -133,6 +134,8 @@ A condition is `name=value`, `name!=value`, `name in a,b`, `name not in a,b`, `n
 A field made with `--must-be-known` is one no device may lack: a device with no value for it gets off any flag that a group using the field sets off, or to a percentage under 100%, unless its own setting or a closed or frozen flag decides first. `iof device show` names such fields under `missing_fields`, and the flag's `level` reads `missing_field`. Give every device a value, an ordinary one too, before you rely on such a flag being on. Leave unmarked a field where no value means "none of these". The mark is chosen when the field is made.
 
 A field made with `--reported` is set by the devices themselves, through their connector, and `iof device fields` refuses it. `iof device show` gives each value's source and time under `field_sources`. A device reports a value for a field defined after its last report only when its firmware changes the value or IoF asks for a full report (`iof device report <id>`).
+
+A field made with `--connector` is set by the connector with each check-in, from what the device server knows, and `iof device fields` and an import refuse it. It takes `--must-be-known` or `--may-be-unknown`, as no answer is right for every field. Its values show the source `connector`.
 
 `iof device fields`, `iof flag fields` and `iof group match` replace every value; read what is there first (`fields` on a device or flag; `match`, or `conditions` and `any`, on a group) and give the ones that stay. With none they remove all, and need `--yes`. Changing a device's values, or a match, moves devices in and out of groups, which can turn a flag on or off, so say which before you do it. Only a project's admin runs `iof field new` and `iof field remove`.
 

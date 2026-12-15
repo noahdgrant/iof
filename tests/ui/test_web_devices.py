@@ -284,16 +284,22 @@ def test_a_change_is_made_once_while_the_page_is_read_again(app, seeded):
 
 @pytest.mark.changes("PUT /v1/devices/{id}/fields")
 def test_the_fields_of_a_device_are_set_changed_and_cleared(app, seeded):
-    for field in [{"name": "site"}, {"name": "owner"}, {"name": "channel", "reported": True}]:
+    for field in [
+        {"name": "site"},
+        {"name": "owner"},
+        {"name": "channel", "reported": True},
+        {"name": "tier", "connector": True, "must_be_known": False},
+    ]:
         seeded.api("POST", "/v1/fields", {"on": "device", **field})
     seeded.api("PUT", "/v1/devices/sensor-1/fields", {"fields": {"owner": "lab team"}})
-    seeded.check_in("sensor-1", ["new-ui", "fast-boot"], {}, fields={"channel": "beta"})
+    seeded.check_in("sensor-1", ["new-ui", "fast-boot"], {}, fields={"channel": "beta"}, connector_fields={"tier": "vip"})
     sign_in(app)
     open_device(app, "sensor-1")
     expect(app.row("channel")).to_contain_text("The device")
+    expect(app.row("tier")).to_contain_text("vipThe connector")
 
     app.button("Edit").click()
-    # What the device reports is not the operator's to change.
+    # What the device reports or the connector gives is not the operator's to change.
     expect(app.dialog().get_by_role("textbox")).to_have_count(2)
     expect(app.dialog().get_by_label("owner")).to_have_value("lab team")
     app.dialog().get_by_label("site").fill("oslo")

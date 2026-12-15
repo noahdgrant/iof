@@ -78,8 +78,8 @@ describe("a flag on a device", () => {
 
 it("gives an operator only the values operators set", () => {
   const given = device({
-    fields: { site: "oslo", channel: "beta", old: "1" },
-    field_sources: { site: { source: "operator" }, channel: { source: "device" } },
+    fields: { site: "oslo", channel: "beta", tier: "vip", old: "1" },
+    field_sources: { site: { source: "operator" }, channel: { source: "device" }, tier: { source: "connector" } },
   });
   expect(setByOperators(given)).toEqual({ site: "oslo", old: "1" });
 });

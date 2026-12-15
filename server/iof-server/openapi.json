@@ -5460,10 +5460,15 @@
                     "default": false,
                     "description": "Devices report the device field's values, and no operator sets them"
                   },
+                  "connector": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "The connector's check-in sets the device field's values, and nothing else does; not with reported, and must_be_known must then be given"
+                  },
                   "must_be_known": {
                     "type": "boolean",
                     "default": false,
-                    "description": "A device with no value for the device field gets off a flag that a group using the field sets off, or to a percentage under 100%"
+                    "description": "A device with no value for the device field gets off a flag that a group using the field sets off, or to a percentage under 100%. Required for a field the connector sets"
                   }
                 },
                 "additionalProperties": false
@@ -8055,6 +8060,10 @@
             "type": "boolean",
             "description": "Devices report the device field's values, so the file gives none"
           },
+          "connector": {
+            "type": "boolean",
+            "description": "The connector sets the device field's values, so the file gives none, and must_be_known is given"
+          },
           "must_be_known": {
             "type": "boolean",
             "description": "A device with no value for the device field is kept off what a group of it turns off for some"
@@ -8255,6 +8264,9 @@
             "type": "boolean"
           },
           "reported": {
+            "type": "boolean"
+          },
+          "connector": {
             "type": "boolean"
           },
           "must_be_known": {
@@ -9812,7 +9824,8 @@
           "source": {
             "enum": [
               "operator",
-              "device"
+              "device",
+              "connector"
             ]
           },
           "at": {
@@ -9922,6 +9935,13 @@
             },
             "description": "The device fields devices report; left out when there are none"
           },
+          "connector": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldName"
+            },
+            "description": "The device fields the connector sets; left out when there are none"
+          },
           "must_be_known": {
             "type": "array",
             "items": {
@@ -9952,9 +9972,13 @@
             "type": "boolean",
             "description": "True for a device field devices report; left out otherwise"
           },
+          "connector": {
+            "type": "boolean",
+            "description": "True for a device field the connector sets; left out otherwise"
+          },
           "must_be_known": {
             "type": "boolean",
-            "description": "True for a device field that must be known; left out otherwise"
+            "description": "Whether a device field must be known: always given for a field the connector sets, and otherwise only when true"
           }
         }
       },

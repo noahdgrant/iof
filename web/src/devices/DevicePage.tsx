@@ -68,7 +68,7 @@ function Fields({ device }: { device: Device }) {
                   </TableCell>
                   <TableCell className="break-words">{value}</TableCell>
                   <TableCell>
-                    {source?.source === "device" ? "The device" : "An operator"} {source?.at !== undefined && <Ago at={source.at} />}
+                    {source?.source === "device" ? "The device" : source?.source === "connector" ? "The connector" : "An operator"} {source?.at !== undefined && <Ago at={source.at} />}
                   </TableCell>
                 </tr>
               );

@@ -46,7 +46,8 @@ export function Checked(props: {
 /** One of a few choices, all shown. */
 export function Choice<Value extends string>(props: {
   label: string;
-  value: Value;
+  /** The option picked; none is until one is. */
+  value: Value | undefined;
   options: Record<Value, string>;
   onPick: (value: Value) => void;
 }) {

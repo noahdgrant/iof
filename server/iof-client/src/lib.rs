@@ -538,6 +538,10 @@ pub struct FieldDefinitions {
     /// The device fields devices report, which no operator sets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reported: Vec<String>,
+    /// The device fields the connector sets with a device's check-in, which no operator
+    /// sets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub connector: Vec<String>,
     /// The device fields that must be known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub must_be_known: Vec<String>,
@@ -555,16 +559,20 @@ pub struct Field {
     /// Devices report its values, and no operator sets them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reported: bool,
-    /// A device with no value for it gets off a flag that a group using it sets off, or to
-    /// a percentage under 100%.
+    /// The connector sets its values with a device's check-in, and no operator does.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub must_be_known: bool,
+    pub connector: bool,
+    /// Whether a device with no value for it gets off a flag that a group using it sets
+    /// off, or to a percentage under 100%. Always given for a field the connector sets,
+    /// and otherwise only when it does.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub must_be_known: Option<bool>,
 }
 
 /// Where a device's value of a field came from, and when.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FieldSource {
-    /// `operator` or `device`.
+    /// `operator`, `device` or `connector`.
     pub source: String,
     /// Unix milliseconds. None for a value set before IoF kept the time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2018,6 +2026,20 @@ impl Client {
     ) -> Result<Field, Error> {
         let body = json!({"on": FieldTarget::Device, "name": name, "version": version,
                           "reported": reported, "must_be_known": true});
+        self.answer(Method::POST, &["fields"], Some(body)).await
+    }
+
+    /// Defines a device field that the connector sets with a device's check-in, and no
+    /// operator does, as a project's admin. With `version`, conditions may compare it.
+    /// `must_be_known` has no default: either answer is wrong for some fields.
+    pub async fn create_connector_field(
+        &self,
+        name: &str,
+        version: bool,
+        must_be_known: bool,
+    ) -> Result<Field, Error> {
+        let body = json!({"on": FieldTarget::Device, "name": name, "version": version,
+                          "connector": true, "must_be_known": must_be_known});
         self.answer(Method::POST, &["fields"], Some(body)).await
     }
 

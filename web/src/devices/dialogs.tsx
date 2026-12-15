@@ -79,7 +79,7 @@ export function SetDeviceFields({ device, project, csrf, onClose }: Context & { 
   const { id, box } = useDeviceId(device);
   const [given, setGiven] = useState<Record<string, string>>(device ? setByOperators(device) : {});
   const defined = useFields(project);
-  const names = defined.data?.device.filter((name) => !defined.data.reported?.includes(name));
+  const names = defined.data?.device.filter((name) => !defined.data.reported?.includes(name) && !defined.data.connector?.includes(name));
   const fields = Object.fromEntries((names ?? []).flatMap((name) => (given[name] ? [[name, given[name]]] : [])));
   return (
     <ChangeDialog

@@ -9,21 +9,34 @@ export function CreateField({ project, csrf, onClose }: Context) {
   const [typed, setTyped] = useState("");
   const [on, setOn] = useState<Field["on"]>("device");
   const [holds, setHolds] = useState<"text" | "version">("text");
-  const [setBy, setSetBy] = useState<"operators" | "device">("operators");
-  const [known, setKnown] = useState<"optional" | "required">("optional");
+  const [setBy, setSetBy] = useState<"operators" | "device" | "connector">("operators");
+  // A field the connector sets has no default: either answer is wrong for some fields.
+  const [known, setKnown] = useState<"optional" | "required" | undefined>("optional");
   const name = typed.trim();
   const device = on === "device";
+  const connector = device && setBy === "connector";
+  const pickSetBy = (picked: typeof setBy) => {
+    setSetBy(picked);
+    setKnown(picked === "connector" ? undefined : (known ?? "optional"));
+  };
   return (
     <ChangeDialog
       title="Create field"
       project={project}
       onClose={onClose}
       label="Create"
-      ready={name !== ""}
+      ready={name !== "" && (!connector || known !== undefined)}
       change={() =>
         operator(project).POST("/v1/fields", {
           headers: { "X-IoF-CSRF": csrf },
-          body: { on, name, version: device && holds === "version", reported: device && setBy === "device", must_be_known: device && known === "required" },
+          body: {
+            on,
+            name,
+            version: device && holds === "version",
+            reported: device && setBy === "device",
+            connector,
+            must_be_known: device && known === "required",
+          },
         })
       }
     >
@@ -34,7 +47,7 @@ export function CreateField({ project, csrf, onClose }: Context) {
       {device && (
         <>
           <Choice label="Holds" value={holds} onPick={setHolds} options={{ text: "Text", version: "A version, which groups can compare" }} />
-          <Choice label="Set by" value={setBy} onPick={setSetBy} options={{ operators: "Operators", device: "The device" }} />
+          <Choice label="Set by" value={setBy} onPick={pickSetBy} options={{ operators: "Operators", device: "The device", connector: "The connector, at each check-in" }} />
           <Choice label="A device with no value" value={known} onPick={setKnown} options={{ optional: "Is left out of the field's groups", required: "Also gets off what those groups turn off: the field must be known" }} />
         </>
       )}

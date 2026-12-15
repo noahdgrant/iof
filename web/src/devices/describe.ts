@@ -98,4 +98,4 @@ export function pending(flag: DeviceFlag): string | undefined {
 
 /** The fields' values an operator set, which are those an operator changes. */
 export const setByOperators = ({ fields = {}, field_sources = {} }: Device): Record<string, string> =>
-  Object.fromEntries(Object.entries(fields).filter(([name]) => field_sources[name]?.source !== "device"));
+  Object.fromEntries(Object.entries(fields).filter(([name]) => (field_sources[name]?.source ?? "operator") === "operator"));
