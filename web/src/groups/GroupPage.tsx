@@ -14,7 +14,7 @@ import { may, mayEverywhere, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { save } from "../lib/save.ts";
 import { conditionsOf, conditionWords, type Group } from "./conditions.ts";
-import { AddDevices, SetConditions } from "./dialogs.tsx";
+import { AddDevices, DeleteGroup, SetConditions } from "./dialogs.tsx";
 import { GroupMembers } from "./members.tsx";
 
 /** Saves every device ID of the group, one a line, as a file. */
@@ -48,6 +48,11 @@ function Holds({ group }: { group: Group }) {
       ) : (
         size === 0 && <p className="mt-1 text-ink-muted">It lists no devices and has no conditions.</p>
       )}
+      {group.made_by && (
+        <p className="mt-1 text-ink-muted">
+          IoF made it from the field <b className="font-semibold text-ink">{group.made_by}</b>, so its condition can't change.
+        </p>
+      )}
     </section>
   );
 }
@@ -57,7 +62,7 @@ export function GroupPage() {
   const { name = "" } = useParams({ strict: false });
   const { data: session } = useSession(project);
   const reads = may(session, "devices.read");
-  const [asked, setAsked] = useState<"devices" | "conditions">();
+  const [asked, setAsked] = useState<"devices" | "conditions" | "delete">();
   const { data: groups, error } = useQuery({
     queryKey: ["group", project, name],
     enabled: reads,
@@ -95,9 +100,14 @@ export function GroupPage() {
               Add devices
             </ChangeButton>
           )}
-          {manages && (matches || group.devices.length === 0) && (
+          {manages && !group.made_by && (matches || group.devices.length === 0) && (
             <ChangeButton offer="Set conditions" onClick={() => setAsked("conditions")}>
               Set conditions
+            </ChangeButton>
+          )}
+          {manages && (
+            <ChangeButton offer="Delete" of={group.name} variant="warning" onClick={() => setAsked("delete")}>
+              Delete
             </ChangeButton>
           )}
         </div>
@@ -116,6 +126,7 @@ export function GroupPage() {
       )}
       {asked === "devices" && <AddDevices {...context} />}
       {asked === "conditions" && <SetConditions {...context} />}
+      {asked === "delete" && <DeleteGroup {...context} />}
     </>
   );
 }

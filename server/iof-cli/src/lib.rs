@@ -445,6 +445,28 @@ pub enum FieldVerb {
         /// nothing more: the answer --connector needs when the field need not be known
         #[arg(long, conflicts_with = "must_be_known")]
         may_be_unknown: bool,
+        /// A check-in that brings a value of the device field with no group makes the group
+        /// NAME=VALUE, defined by the field equal to it. Only with --connector
+        #[arg(long, requires = "connector")]
+        makes_groups: bool,
+        /// How many groups the field may make; with none, no limit
+        #[arg(long, requires = "makes_groups", value_parser = clap::value_parser!(u64).range(1..))]
+        max_groups: Option<u64>,
+    },
+    /// Mark a device field the connector sets as one that makes a group of each of its
+    /// values at check-ins, as a project's admin, or take the mark off with --stop, which
+    /// leaves its groups as ordinary groups defined by fields
+    #[command(
+        after_help = "Example:\n  iof field make-groups site --max-groups 50\n  iof field make-groups site --stop"
+    )]
+    MakeGroups {
+        name: String,
+        /// How many groups the field may make; with none, no limit
+        #[arg(long, value_parser = clap::value_parser!(u64).range(1..))]
+        max_groups: Option<u64>,
+        /// Make no more groups
+        #[arg(long, conflicts_with = "max_groups")]
+        stop: bool,
     },
     /// Remove a field and its values, as a project's admin. One a group's match uses stays
     #[command(after_help = "Example:\n  iof field remove device site --yes")]
@@ -637,6 +659,16 @@ pub enum GroupVerb {
         name: String,
         #[arg(required = true)]
         devices: Vec<String>,
+    },
+    /// Delete the group, with its devices or conditions. Refused while a flag has a setting
+    /// for it, or a key or person is limited to it. A group a field made is made again at
+    /// the next check-in that brings its value
+    #[command(after_help = "Example:\n  iof group delete beta --yes")]
+    Delete {
+        name: String,
+        /// Confirm the deletion
+        #[arg(long)]
+        yes: bool,
     },
     /// List the group's devices, with what each reported; one that has not checked in
     /// has a null device
@@ -1893,6 +1925,14 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             GroupVerb::Remove { name, devices } => {
                 printed(client.remove_group_devices(name, devices).await?)
             }
+            GroupVerb::Delete { name, yes } => {
+                confirmed(
+                    *yes,
+                    format!("deletes the group \"{name}\" with its devices or conditions"),
+                )?;
+                client.remove_group(name).await?;
+                Ok(None)
+            }
             GroupVerb::Devices { name, paging } => {
                 printed(client.group_devices(name, &paging.into()).await?)
             }
@@ -1958,8 +1998,20 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 connector: true,
                 must_be_known,
                 may_be_unknown,
+                makes_groups,
+                max_groups,
                 ..
             } => match on {
+                FieldOn::Device if (*must_be_known || *may_be_unknown) && *makes_groups => printed(
+                    client
+                        .create_connector_field_making_groups(
+                            name,
+                            *as_version,
+                            *must_be_known,
+                            *max_groups,
+                        )
+                        .await?,
+                ),
                 FieldOn::Device if *must_be_known || *may_be_unknown => printed(
                     client
                         .create_connector_field(name, *as_version, *must_be_known)
@@ -2015,6 +2067,18 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 )),
                 (_, false) => printed(client.create_field((*on).into(), name).await?),
             },
+            FieldVerb::MakeGroups {
+                name,
+                max_groups,
+                stop,
+            } => {
+                if *stop {
+                    client.stop_making_groups_from(name).await?;
+                } else {
+                    client.make_groups_from(name, *max_groups).await?;
+                }
+                Ok(None)
+            }
             FieldVerb::Remove { on, name, yes } => {
                 let target = FieldTarget::from(*on);
                 let what = match on {

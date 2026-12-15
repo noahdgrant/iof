@@ -5590,6 +5590,16 @@
                     "type": "boolean",
                     "default": false,
                     "description": "A device with no value for the device field gets off a flag that a group using the field sets off, or to a percentage under 100%. Required for a field the connector sets"
+                  },
+                  "makes_groups": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "A check-in that brings a value of the field with no group makes the group field=value, defined by the field equal to it. Only for a field the connector sets"
+                  },
+                  "max_groups": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many groups the field may make; left out for no limit. Only with makes_groups"
                   }
                 },
                 "additionalProperties": false
@@ -6006,7 +6016,7 @@
             }
           },
           "409": {
-            "description": "The group lists devices",
+            "description": "The group lists devices, or a field made it",
             "content": {
               "application/json": {
                 "schema": {
@@ -7769,6 +7779,182 @@
           }
         }
       }
+    },
+    "/v1/fields/{on}/{name}/makes-groups": {
+      "put": {
+        "operationId": "setFieldMakesGroups",
+        "summary": "Mark a field the connector sets as one that makes a group of each of its values, with a limit or none, or take the mark off, as a project's admin",
+        "description": "Groups are made at check-ins, not by this call. Taking the mark off leaves the field's groups as ordinary groups defined by fields. A lower limit removes no group.",
+        "parameters": [
+          {
+            "name": "on",
+            "in": "path",
+            "required": true,
+            "description": "What carries the field",
+            "schema": {
+              "$ref": "#/components/schemas/FieldTarget"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The field's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "makes_groups"
+                ],
+                "properties": {
+                  "makes_groups": {
+                    "type": "boolean",
+                    "description": "Whether the field makes groups"
+                  },
+                  "max_groups": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "How many groups the field may make; left out for no limit. Only with makes_groups"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed, or the field is not one the connector sets",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such field is defined",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/groups/{group}": {
+      "delete": {
+        "operationId": "removeGroup",
+        "summary": "Remove a group, with its devices or conditions",
+        "description": "Refused while a flag has a setting or percentage for the group, or a key or person is limited to it. A group a field made is made again at the next check-in that brings its value.",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "description": "The group's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No group has the name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A flag's setting, or a key's or person's limit, names the group",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8774,10 +8960,10 @@
           "description": {
             "type": "string"
           },
-        "template": {
-          "type": "string",
-          "description": "The flag template the flag starts from. It then has that template's description, unless one is given here, its limits, owners beside the caller, field values and settings"
-        }
+          "template": {
+            "type": "string",
+            "description": "The flag template the flag starts from. It then has that template's description, unless one is given here, its limits, owners beside the caller, field values and settings"
+          }
         },
         "additionalProperties": false
       },
@@ -9469,6 +9655,8 @@
               "set_group_devices",
               "add_group_devices",
               "remove_group_devices",
+              "remove_group",
+              "make_group",
               "remove_device",
               "request_full_report",
               "create_key",
@@ -9496,6 +9684,7 @@
               "delete_decision_hook",
               "create_field",
               "delete_field",
+              "set_field_groups",
               "set_device_fields",
               "set_flag_fields",
               "set_group_match",
@@ -9824,6 +10013,10 @@
           "any": {
             "type": "boolean",
             "description": "True when one condition is enough; left out when all must hold"
+          },
+          "made_by": {
+            "$ref": "#/components/schemas/FieldName",
+            "description": "The field whose value IoF made the group for, while the field makes groups. Its condition can't be changed. Left out for any other group"
           }
         }
       },
@@ -10240,6 +10433,20 @@
               "$ref": "#/components/schemas/FieldName"
             },
             "description": "The device fields that must be known; left out when there are none"
+          },
+          "makes_groups": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "max_groups": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "description": "How many groups the field may make; left out for no limit"
+                }
+              }
+            },
+            "description": "The device fields that make groups, by name; left out when there are none"
           }
         }
       },
@@ -10271,6 +10478,14 @@
           "must_be_known": {
             "type": "boolean",
             "description": "Whether a device field must be known: always given for a field the connector sets, and otherwise only when true"
+          },
+          "makes_groups": {
+            "type": "boolean",
+            "description": "True for a device field that makes groups; left out otherwise"
+          },
+          "max_groups": {
+            "type": "integer",
+            "description": "How many groups the field may make; left out for no limit"
           }
         }
       },

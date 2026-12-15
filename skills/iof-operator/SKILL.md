@@ -137,6 +137,8 @@ A field made with `--reported` is set by the devices themselves, through their c
 
 A field made with `--connector` is set by the connector with each check-in, from what the device server knows, and `iof device fields` and an import refuse it. It takes `--must-be-known` or `--may-be-unknown`, as no answer is right for every field. Its values show the source `connector`.
 
+Such a field made with `--makes-groups`, or marked later with `iof field make-groups <name>`, makes the group `name=value` at the check-in that brings a value no group is named for, defined by the field equal to it. `--max-groups N` limits how many it makes. A made group shows `made_by` and takes settings like any other; its condition can't change, and it keeps its settings when no device has its value. `iof field make-groups <name> --stop` leaves its groups as ordinary ones. `iof group delete <group> --yes` deletes a group nothing names; a made one comes back at the next check-in with its value.
+
 `iof device fields`, `iof flag fields` and `iof group match` replace every value; read what is there first (`fields` on a device or flag; `match`, or `conditions` and `any`, on a group) and give the ones that stay. With none they remove all, and need `--yes`. Changing a device's values, or a match, moves devices in and out of groups, which can turn a flag on or off, so say which before you do it. Only a project's admin runs `iof field new` and `iof field remove`.
 
 ## Import and export

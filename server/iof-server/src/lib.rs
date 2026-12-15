@@ -12,6 +12,7 @@ mod freezes;
 pub mod install;
 pub mod keys;
 mod lined;
+pub mod made_groups;
 mod mcp;
 mod must_know;
 pub mod oidc;

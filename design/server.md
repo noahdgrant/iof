@@ -117,7 +117,7 @@ The same function answers API reads. "Pending" (IOF-21) is the desired content c
 ### What happens at a check-in
 
 1. The connector's key is checked (IOF-40), and its project is the device's. A device ID not yet known in the project is created (IOF-12).
-2. A report in the body is applied (below). Then the values of fields the connector sets, when the body has `fields`, replace those the connector set for the device before, whether or not the report was applied as new (IOF-348, [fields design](fields.md#fields-the-connector-sets)).
+2. A report in the body is applied (below). Then the values of fields the connector sets, when the body has `fields`, replace those the connector set for the device before, whether or not the report was applied as new (IOF-348, [fields design](fields.md#fields-the-connector-sets)). Each value of a field that makes groups and that has no group makes one, in the same transaction (IOF-364, [groups a field makes](fields.md#groups-a-field-makes)).
 3. IoF resolves the device and compares the desired content with the content of the last set it built for the device. The content hash covers the set's payload numbered 0, full-report request included, so IoF compares it with the desired content both with and without the request.
 4. IoF builds a new set if the content differs, or if a full report is requested (IOF-126) and the stored set cannot deliver it: it does not ask for one, or the device already reported holding it. A refused set that asks for one is not rebuilt with the same content, which the device would refuse again; the request goes with the next set the content needs. With no request standing, a stored set that asks for one is not rebuilt. IoF also builds a new set when the device reported its key IDs and they leave out the key the stored set is signed with (IOF-135), unless that set was refused for its content, which it would be again whatever the key. A refusal on signature does not count as refused here: it names set 0, which anyone who can write to the device link can cause. IoF numbers the set, then asks the signer without holding the database, then stores the new set unless the device's stored set has a higher number, and returns it. Sets are numbered one at a time, so the higher number is the later decision. If another check-in decided later and stored its set first, that set is returned.
 5. If it hasn't changed, IoF returns the stored set unless the device reported holding it, refused it for a reason other than its signature, or reported key IDs that leave out the key it is signed with. When the signer holds none of the device's keys, the device gets no set, not even one that disables a flag, until the signer holds one of them.
@@ -173,8 +173,10 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `GET /v1/change-log` | Read the log | IOF-42 |
 | `GET /v1/flags` | Every flag with its description, lifecycle state and since when, whether it is disabled, whether it is frozen, limits and settings at each level, and its last entry in the change log, refused changes aside, for a caller who may read that. With `counts=true`, also its [state across devices](#a-flags-state-across-devices), and for a percentage how many devices are in. A caller limited to groups sees group settings for its own groups and device settings for the devices it reaches | IOF-1, IOF-59 |
 | `GET /v1/groups` | Every group and its devices. A caller limited to groups sees only its own | IOF-6, IOF-59 |
+| `DELETE /v1/groups/{group}` | Remove a group nothing names | IOF-367 |
 | `GET /v1/people`, `PUT /v1/people/{id}/access` | List the people who have signed in; set a person's role and groups in IoF. Needs `people.manage` | IOF-233, IOF-164 |
 | `GET`, `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}` | List, define and remove custom fields | IOF-225, IOF-237 |
+| `PUT /v1/fields/{on}/{name}/makes-groups` | Mark a field as one that [makes groups](fields.md#groups-a-field-makes), or take the mark off | IOF-363, IOF-365 |
 | `PUT /v1/devices/{id}/fields`, `PUT /v1/flags/{name}/fields` | Replace a device's or a flag's values | IOF-225, IOF-238 |
 | `PUT /v1/groups/{group}/match` | Define a group by fields | IOF-226 |
 | `POST /v1/import`, `POST /v1/import/preview` | Make the project match a [file](import.md), whole or not at all, or say what that would change | IOF-276, IOF-277 |
@@ -292,7 +294,7 @@ SQLite tables, created by forward-only migrations:
 | `disabled_flags` | Disabled flags, who and when |
 | `frozen_flags`, `frozen_devices`, `loose_freezes`, `loose_devices` | [Frozen flags](freezing.md), who and when, the devices each is kept on, the freezes whose devices are being written or cleared, and the devices whose firmware changed meanwhile |
 | `deleted_flags` | The names of [deleted flags](lifecycle.md#deleting-for-mistakes-only) that a device had declared, which stay taken |
-| `groups`, `group_devices` | Group names and listed members |
+| `groups`, `group_devices` | Group names, the field that made a group, and listed members |
 | `field_definitions`, `device_fields`, `flag_fields`, `group_matches` | Custom fields, their values, and the groups they define |
 | `group_members` (a view) | Who is in each group, listed or matched |
 | `devices` | ID, first and last check-in, firmware and hardware versions, protocol version, key IDs, report sequence, take number and a digest of the last report, held set number, declared flags |

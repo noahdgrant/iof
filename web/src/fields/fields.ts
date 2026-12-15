@@ -11,10 +11,22 @@ export interface Field {
   connector: boolean;
   /** Whether a device with no value for it is kept off what a group of it turns off for some. */
   mustBeKnown: boolean;
+  /** Whether a check-in that brings a value of it with no group makes the group `name=value`. */
+  makesGroups: boolean;
+  /** How many groups it may make, when it is held to some. */
+  maxGroups?: number;
 }
 
 /** The project's fields, those of devices first. */
-export const definitions = ({ device, flag, versions = [], reported = [], connector = [], must_be_known = [] }: components["schemas"]["FieldDefinitions"]): Field[] => [
+export const definitions = ({
+  device,
+  flag,
+  versions = [],
+  reported = [],
+  connector = [],
+  must_be_known = [],
+  makes_groups = {},
+}: components["schemas"]["FieldDefinitions"]): Field[] => [
   ...device.map(
     (name): Field => ({
       on: "device",
@@ -23,7 +35,13 @@ export const definitions = ({ device, flag, versions = [], reported = [], connec
       reported: reported.includes(name),
       connector: connector.includes(name),
       mustBeKnown: must_be_known.includes(name),
+      makesGroups: name in makes_groups,
+      maxGroups: makes_groups[name]?.max_groups,
     }),
   ),
-  ...flag.map((name): Field => ({ on: "flag", name, version: false, reported: false, connector: false, mustBeKnown: false })),
+  ...flag.map((name): Field => ({ on: "flag", name, version: false, reported: false, connector: false, mustBeKnown: false, makesGroups: false })),
 ];
+
+/** What groups the field makes, in words. */
+export const groupsMade = ({ makesGroups, maxGroups }: Field): string =>
+  !makesGroups ? "No" : maxGroups === undefined ? "One for each value" : `One for each value, up to ${maxGroups}`;

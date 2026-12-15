@@ -2879,6 +2879,64 @@ fn a_field_the_connector_sets_is_defined_saying_whether_it_must_be_known() {
     );
 }
 
+#[test]
+fn a_field_is_marked_as_one_that_makes_groups_and_a_group_is_deleted() {
+    let server = Server::start();
+
+    assert_eq!(
+        server.ok(&[
+            "field",
+            "new",
+            "device",
+            "site",
+            "--connector",
+            "--may-be-unknown",
+            "--makes-groups",
+            "--max-groups",
+            "20",
+        ]),
+        json!({"on": "device", "name": "site", "connector": true, "must_be_known": false,
+               "makes_groups": true, "max_groups": 20})
+    );
+    server.ok(&[
+        "field",
+        "new",
+        "device",
+        "tier",
+        "--connector",
+        "--may-be-unknown",
+    ]);
+    assert_eq!(server.ok(&["field", "make-groups", "tier"]), Value::Null);
+    assert_eq!(
+        server.ok(&["field", "list"])["makes_groups"],
+        json!({"site": {"max_groups": 20}, "tier": {}})
+    );
+    assert_eq!(
+        server.ok(&["field", "make-groups", "tier", "--stop"]),
+        Value::Null
+    );
+    assert_eq!(
+        server.ok(&["field", "list"])["makes_groups"],
+        json!({"site": {"max_groups": 20}})
+    );
+    let output = server.iof(&["field", "new", "device", "zone", "--makes-groups"]);
+    assert_eq!(output.status.code(), Some(2));
+
+    server.ok(&["group", "new", "beta"]);
+    let output = server.iof(&["group", "delete", "beta"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: this deletes the group \"beta\" with its devices or conditions; run it again \
+         with --yes to do it\n"
+    );
+    assert_eq!(
+        server.ok(&["group", "delete", "beta", "--yes"]),
+        Value::Null
+    );
+    assert_eq!(server.ok(&["group", "list"]), json!({"groups": []}));
+}
+
 /// The `key` of each item of `list` in what `iof` printed.
 fn printed_column(answer: &Value, list: &str, key: &str) -> Vec<Value> {
     let items = answer[list]
