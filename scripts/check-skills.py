@@ -13,7 +13,7 @@ guide of each platform in PLATFORMS, below:
   platform's Kconfig with no default, or else the macros its sources and the core's stop
   the build without;
 - each platform has a reference that SKILL.md links, and a guide;
-- the skill's links work once its folder is copied: each stays in the folder or is a URL
+- every skill's links work once its folder is copied: each stays in the folder or is a URL
   of this repository pinned to the release, to a file and heading that exist, which
   release-please moves to the next release.
 
@@ -191,7 +191,8 @@ def check_links():
         return
     version = json.loads(manifest.read_text())['.']
     bumped = {extra['path'] for extra in json.loads(config.read_text())['packages']['.']['extra-files']}
-    for path in sorted(SKILL.rglob('*.md')):
+    for path in sorted(pathlib.Path('skills').glob('*/**/*.md')):
+        folder = pathlib.Path(*path.parts[:2])
         text = path.read_text()
         marked = ''.join(MARKED.findall(text))
         for found in VERSION.findall(marked):
@@ -217,7 +218,7 @@ def check_links():
                     problems.append(f'{path}: {target}: {linked} has no heading #{anchor}')
             elif not re.match(r'[a-z]+:', target):
                 linked = pathlib.Path(os.path.normpath(path.parent / target.split('#')[0]))
-                if not linked.is_relative_to(SKILL):
+                if not linked.is_relative_to(folder):
                     problems.append(f"{path}: {target} leaves the skill's folder, so it breaks in a copy")
                 elif not linked.exists():
                     problems.append(f'{path}: {target} does not exist')
