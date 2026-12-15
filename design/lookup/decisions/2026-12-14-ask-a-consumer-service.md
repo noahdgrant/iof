@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [field values from the connector or a plugin](2026-12-14-connector-fields-and-a-field-plugin.md) |
 | Date | 2026-12-14 |
 | Author | Noah Grant |
 | Design | [lookup design](../../lookup.md) |
