@@ -269,8 +269,27 @@ it("says each section in short", () => {
   expect(sections({ changes, warnings: [] } as unknown as Imported, NONE).map(({ brief }) => brief)).toEqual(["1 set for fewer", "2 set for more", "1 new field"]);
 });
 
+it("says what a file does to fields, groups and templates beside flags", () => {
+  const changes = [
+    { action: "create_field", line: 2, on: "device", name: "region", connector: true, makes_groups: true, max_groups: 5 },
+    { action: "create_group", line: 3, group: "region=north", made_by: "region" },
+    { action: "create_flag_template", line: 4, name: "radio", description: "Behind a ticket" },
+    { action: "set_flag_template", line: 5, name: "starter" },
+    { action: "set_flag_template_requirement", line: 6, required: true },
+  ];
+  const shown = sections({ changes, warnings: [] } as unknown as Imported, NONE);
+  const of = (kind: string) => shown.find((section) => section.kind === kind)!.rows.map(({ name, says }) => [name, ...says]);
+  expect(of("fields")).toEqual([["region", "Of devices, set by the connector, makes a group of each value, at most 5"]]);
+  expect(of("groups")).toEqual([["region=north", "New, made by the field region"]]);
+  expect(of("templates")).toEqual([
+    ["radio", "New: Behind a ticket"],
+    ["starter", "Replaced whole: flags made from it keep what they were given"],
+    ["Every new flag", "Must come from a template"],
+  ]);
+});
+
 it("says what is so already", () => {
   const counts = (unchanged: number) => ({ created: 0, changed: 0, unchanged });
-  expect(unchanged({ flags: counts(1), groups: counts(4), devices: counts(0), fields: counts(2) })).toBe("1 flag, 4 groups and 2 fields");
-  expect(unchanged({ flags: counts(0), groups: counts(0), devices: counts(0), fields: counts(0) })).toBe("");
+  expect(unchanged({ flags: counts(1), groups: counts(4), devices: counts(0), fields: counts(2), templates: counts(1) })).toBe("1 flag, 4 groups, 2 fields and 1 template");
+  expect(unchanged({ flags: counts(0), groups: counts(0), devices: counts(0), fields: counts(0), templates: counts(0) })).toBe("");
 });

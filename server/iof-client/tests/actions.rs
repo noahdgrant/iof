@@ -784,6 +784,7 @@ async fn import_and_export_a_project() {
         summary: ImportSummary {
             fields: nothing.clone(),
             groups: nothing.clone(),
+            templates: nothing.clone(),
             flags: ImportCounts {
                 created: 1,
                 changed: 0,
@@ -823,7 +824,7 @@ async fn import_and_export_a_project() {
             .import("{\"version\": 1,\n\"flag\": []}")
             .await,
         Err(Error::BadRequest(
-            "line 2: the file has no \"flag\": it has version, fields, groups, flags, devices"
+            "line 2: the file has no \"flag\": it has version, fields, groups, templates, templates_required, flags, devices"
                 .to_owned()
         ))
     );

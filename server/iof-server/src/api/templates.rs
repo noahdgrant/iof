@@ -184,10 +184,51 @@ async fn shown(
 }
 
 /// The change log's detail of a template as it now is.
-fn recorded(name: &str, template: &Template) -> Value {
+pub(super) fn recorded(name: &str, template: &Template) -> Value {
     let mut detail = json!(template);
     detail["name"] = json!(name);
     detail
+}
+
+/// Makes `template` as `name`, or replaces the project's of that name when it is `there`,
+/// as an import does once it has checked the groups and fields it names. The owners are
+/// checked here, as they are when a flag is made.
+pub(super) async fn write(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    name: &str,
+    template: &Template,
+    there: bool,
+    now: i64,
+) -> Result<(), Error> {
+    for owner in &template.owners {
+        teams::exists(transaction, project, *owner)
+            .await
+            .map_err(|error| match error {
+                missing @ teams::Error::NotFound(_) => Error::Conflict(format!(
+                    "the flag template \"{name}\" names an owner the project lacks: {missing}"
+                )),
+                error => super::ownership::team_error(error),
+            })?;
+    }
+    let body = json!(template).to_string();
+    let query = if there {
+        sqlx::query("UPDATE flag_templates SET body = $1 WHERE project = $2 AND name = $3")
+            .bind(body)
+            .bind(project)
+            .bind(name)
+    } else {
+        sqlx::query(
+            "INSERT INTO flag_templates (project, name, body, created_at) \
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(project)
+        .bind(name)
+        .bind(body)
+        .bind(now)
+    };
+    query.execute(&mut **transaction).await?;
+    Ok(())
 }
 
 /// Refuses a caller that may not manage templates. A template reaches every flag anyone
@@ -198,7 +239,7 @@ fn manages(caller: &Caller) -> Result<(), Error> {
 }
 
 /// A template from a request's body, with its settings as they are stored.
-fn given(body: Map<String, Value>) -> Result<Template, Error> {
+pub(super) fn given(body: Map<String, Value>) -> Result<Template, Error> {
     let mut template: Template = serde_json::from_value(Value::Object(body))
         .map_err(|error| Error::BadRequest(error.to_string()))?;
     template.settings = std::mem::take(&mut template.settings).stored()?;

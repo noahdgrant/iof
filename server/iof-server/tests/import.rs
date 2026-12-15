@@ -63,17 +63,6 @@ impl Install {
             .await
             .unwrap();
         projects::create(&mut connection, "lab", 1).await.unwrap();
-        // The template the guide's sample starts a flag from, which gives it nothing.
-        for project in ["default", "lab"] {
-            sqlx::query(
-                "INSERT INTO flag_templates (project, name, body, created_at)
-                 VALUES ($1, 'starter', '{}', 1)",
-            )
-            .bind(project)
-            .execute(&mut *connection)
-            .await
-            .unwrap();
-        }
         drop(connection);
         let settings = Settings {
             allow_http: true,
@@ -315,7 +304,9 @@ async fn the_sample_in_the_guide_is_imported() {
     let answer = install.import(&sample()).await;
 
     let count = |created| json!({"created": created, "changed": 0, "unchanged": 0});
-    let mut summary = json!({"fields": count(5), "groups": count(4), "flags": count(4)});
+    let mut summary = json!({
+        "fields": count(5), "groups": count(5), "templates": count(1), "flags": count(4),
+    });
     // A device is made by checking in, so one the file names is changed.
     summary["devices"] = json!({"created": 0, "changed": 2, "unchanged": 0});
     assert_eq!(answer["summary"], summary);
@@ -335,7 +326,8 @@ async fn the_sample_in_the_guide_is_imported() {
                 {"on": "device", "name": "battery", "reported": true},
                 {"on": "device", "name": "modem", "version": true, "must_be_known": true},
                 {"on": "device", "name": "site"},
-                {"on": "device", "name": "tier", "connector": true, "must_be_known": false},
+                {"on": "device", "name": "tier", "connector": true, "must_be_known": false,
+                 "makes_groups": true, "max_groups": 10},
                 {"on": "flag", "name": "ticket"},
             ],
             "groups": [
@@ -349,7 +341,9 @@ async fn the_sample_in_the_guide_is_imported() {
                     {"field": "site", "op": "not_in", "values": ["lab", "store"]},
                 ]},
                 {"name": "oslo", "match": {"site": "oslo"}},
+                {"name": "tier=gold", "match": {"tier": "gold"}, "made_by": "tier"},
             ],
+            "templates": [{"name": "starter", "description": "Joins faster"}],
             "flags": [
                 {
                     "name": "dark-mode",
@@ -363,7 +357,8 @@ async fn the_sample_in_the_guide_is_imported() {
                     },
                     "fields": {"ticket": "FW-12"},
                 },
-                {"name": "fast-join", "template": "starter", "state": "kept",
+                {"name": "fast-join", "description": "Joins faster", "template": "starter",
+                 "state": "kept",
                  "settings": {"all_devices": "on"}},
                 {"name": "new-codec", "state": "active", "frozen": true},
                 {"name": "old-radio", "state": "active", "disabled": true},
@@ -519,6 +514,7 @@ async fn an_import_changes_what_the_file_names_and_removes_nothing() {
         json!({
             "fields": {"created": 0, "changed": 0, "unchanged": 0},
             "groups": {"created": 0, "changed": 2, "unchanged": 0},
+            "templates": {"created": 0, "changed": 0, "unchanged": 0},
             "flags": {"created": 0, "changed": 1, "unchanged": 0},
             "devices": {"created": 0, "changed": 1, "unchanged": 0},
         })
@@ -749,11 +745,13 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
     for (definitions, reason) in [
         (
             r#""fields": [{"on": "device", "name": "modem", "verson": true}]"#,
-            "unknown field `verson`, expected one of `on`, `name`, `version`, `reported`, `connector`, `must_be_known`",
+            "unknown field `verson`, expected one of `on`, `name`, `version`, `reported`, `connector`, `must_be_known`, \
+             `makes_groups`, `max_groups`",
         ),
         (
             r#""fields": [{"on": "device", "nam": "modem"}]"#,
-            "unknown field `nam`, expected one of `on`, `name`, `version`, `reported`, `connector`, `must_be_known`",
+            "unknown field `nam`, expected one of `on`, `name`, `version`, `reported`, `connector`, `must_be_known`, \
+             `makes_groups`, `max_groups`",
         ),
         (
             r#""fields": [{"on": "device", "name": "modem", "version": "yes"}]"#,
@@ -762,7 +760,8 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
         (r#""fields": {}"#, "invalid type: map, expected a sequence"),
         (
             r#""feilds": [{"on": "device", "name": "modem"}]"#,
-            "the file has no \"feilds\": it has version, fields, groups, flags, devices",
+            "the file has no \"feilds\": it has version, fields, groups, templates, \
+             templates_required, flags, devices",
         ),
     ] {
         let text = file(&[uses[0], uses[1], definitions]);
@@ -796,7 +795,7 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
         ),
         (
             r#""groups": [{"name": "bench", "device": []}]"#,
-            "a group has no \"device\": it has name, devices, match, conditions, any",
+            "a group has no \"device\": it has name, devices, match, conditions, any, made_by",
         ),
     ] {
         install.refuses(&file(&[flag, groups]), 3, reason).await;
@@ -1856,6 +1855,11 @@ fn the_sample_shows_each_part_of_the_format() {
     ] {
         let schema = &document["components"]["schemas"][part];
         for name in schema["properties"].as_object().unwrap().keys() {
+            // The guide shows it apart: in the sample, it would bind every later file.
+            if name == "templates_required" {
+                assert!(guide().contains("\"templates_required\": true"));
+                continue;
+            }
             let shown = sample.contains(&format!("\"{name}\":"));
             assert!(shown, "{part}'s \"{name}\" is not in the sample");
         }
@@ -2094,37 +2098,183 @@ async fn an_export_names_each_flags_template_and_a_round_trip_keeps_it() {
     let exported = install.export_of("default").await;
     assert_eq!(flag_of(&install, "plain").await["template"], "radio");
 
-    // Into a project that has the template, the flags start from it and end the same.
+    // Into a project with another template of the name, the file's takes its place, and
+    // the flags start from it and end the same.
     let put = |path: &'static str, body: String| {
         install.call(&install.root, "lab", Method::POST, path, body)
     };
-    let (status, answer) = put("/v1/import", install.export_of("default").await).await;
-    assert_eq!(
-        status,
-        StatusCode::BAD_REQUEST,
-        "no template there: {answer}"
-    );
     let groups =
         file(&[r#""fields": [{"on": "flag", "name": "ticket"}], "groups": [{"name": "bench"}]"#]);
     assert_eq!(put("/v1/import", groups).await.0, StatusCode::OK);
+    let other = json!({"name": "radio", "description": "Another"});
     assert_eq!(
-        put("/v1/flag-templates", radio().to_string()).await.0,
+        put("/v1/flag-templates", other.to_string()).await.0,
         StatusCode::CREATED
     );
     let (status, answer) = put("/v1/import", exported.clone()).await;
     assert_eq!(status, StatusCode::OK, "{answer}");
-    // Its groups and fields are the sample's, which the file brings along.
-    let lab = install.export_of("lab").await;
-    let lab: Value = serde_json::from_str(&lab).unwrap();
-    let original: Value = serde_json::from_str(&exported).unwrap();
-    assert_eq!(lab["flags"], original["flags"]);
+    let answer: Value = serde_json::from_str(&answer).unwrap();
+    let replaced = answer["changes"].as_array().unwrap().iter();
+    let replaced: Vec<&Value> = replaced
+        .filter(|change| change["action"] == "set_flag_template")
+        .collect();
+    assert_eq!(replaced.len(), 1, "{answer}");
+    assert_eq!(
+        replaced[0]["from"],
+        json!({"name": "radio", "description": "Another",
+        "limits": {}, "owners": [], "fields": {},
+        "settings": {"all_devices": null, "groups": {}}})
+    );
+    assert_eq!(install.export_of("lab").await, exported);
 
-    // The template goes away; the flag still names it, and the file still imports.
+    // The template goes away; the flag still names it, and its export still imports.
     install
         .ok(Method::DELETE, "/v1/flag-templates/radio", Value::Null)
         .await;
-    assert_eq!(install.export_of("default").await, exported);
+    let without = install.export_of("default").await;
+    assert!(!without.contains(r#""name": "radio""#), "{without}");
+    assert_eq!(install.import(&without).await["changes"], json!([]));
+}
+
+/// A connector gives `device` the value `value` of the field `field` at a check-in.
+async fn connector_gives(install: &Install, device: &str, field: &str, value: &str) {
+    let fields = json!({field: value});
+    iof_server::sets::check_in_with_fields(
+        &install.pool,
+        None,
+        "default",
+        device,
+        None,
+        Some(&fields),
+        iof_server::made_groups::Through::UNNAMED,
+        NOW,
+    )
+    .await
+    .unwrap();
+}
+
+/// IOF-278, IOF-361, IOF-363 to IOF-366: a project's templates, its requirement and the
+/// groups a connector's field made go with its export, so it imports into a new project.
+#[tokio::test]
+async fn templates_the_requirement_and_made_groups_hold_a_round_trip_into_a_new_project() {
+    let install = with_radio().await;
+    let region = json!({"on": "device", "name": "region", "connector": true,
+                        "must_be_known": false, "makes_groups": true, "max_groups": 5});
+    install
+        .import(&json!({"version": 1, "fields": [region]}).to_string())
+        .await;
+    connector_gives(&install, "sensor-1", "region", "north").await;
+    install
+        .import(&file(&[
+            r#""flags": [{"name": "plain", "template": "radio"}]"#,
+        ]))
+        .await;
+    let required = json!({"required": true});
+    install
+        .ok(Method::PUT, "/v1/flag-template-requirement", required)
+        .await;
+
+    let exported = install.export_of("default").await;
+    let state: Value = serde_json::from_str(&exported).unwrap();
+    assert!(
+        state["fields"].as_array().unwrap().contains(&region),
+        "{state}"
+    );
+    let made = json!({"name": "region=north", "match": {"region": "north"}, "made_by": "region"});
+    assert!(
+        state["groups"].as_array().unwrap().contains(&made),
+        "{state}"
+    );
+    assert_eq!(
+        state["templates"],
+        json!([radio(), {"name": "starter", "description": "Joins faster"}])
+    );
+    assert_eq!(state["templates_required"], true);
+
+    let (status, answer) = install
+        .call(
+            &install.root,
+            "lab",
+            Method::POST,
+            "/v1/import",
+            exported.clone(),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    assert_eq!(install.export_of("lab").await, exported);
+    let (_, groups) = install
+        .call(
+            &install.root,
+            "lab",
+            Method::GET,
+            "/v1/groups",
+            String::new(),
+        )
+        .await;
+    assert!(groups.contains(r#""made_by":"region""#), "{groups}");
+    let (_, required) = install
+        .call(
+            &install.root,
+            "lab",
+            Method::GET,
+            "/v1/flag-template-requirement",
+            String::new(),
+        )
+        .await;
+    assert_eq!(required, r#"{"required":true}"#);
+    // And it changes nothing of the project it came from.
     assert_eq!(install.import(&exported).await["changes"], json!([]));
+}
+
+/// What a file says of templates, the requirement and made groups that can't be.
+#[tokio::test]
+async fn templates_the_requirement_and_made_groups_are_refused_at_their_line() {
+    let install = Install::new().await;
+    let reason = "\"templates_required\" is only true: an import requires no less, so leave it out";
+    install
+        .refuses(&file(&[r#""templates_required": false"#]), 2, reason)
+        .await;
+    let reason = "the project has no flag template to require: give one in \"templates\"";
+    install
+        .refuses(&file(&[r#""templates_required": true"#]), 2, reason)
+        .await;
+    let away = r#""templates": [{"name": "t", "settings": {"groups": {"nowhere": "on"}}}]"#;
+    let reason =
+        "the flag template \"t\" names no group \"nowhere\", in the project or in the file";
+    install.refuses(&file(&[away]), 2, reason).await;
+    let wrong = r#""templates": [{"name": "t", "colour": "red"}]"#;
+    let reason = "unknown field `colour`, expected one of `description`, `limits`, `owners`, \
+                  `fields`, `settings`";
+    install.refuses(&file(&[wrong]), 2, reason).await;
+
+    let fields = r#""fields": [
+{"on": "device", "name": "site"},
+{"on": "device", "name": "region", "connector": true, "must_be_known": false, "makes_groups": true}
+]"#;
+    let unmarked = r#""groups": [{"name": "site=a", "match": {"site": "a"}, "made_by": "site"}]"#;
+    let reason = "the device field \"site\" makes no groups, so it made no group \"site=a\"";
+    install.refuses(&file(&[fields, unmarked]), 6, reason).await;
+    let named =
+        r#""groups": [{"name": "north", "match": {"region": "north"}, "made_by": "region"}]"#;
+    let reason = "a group the field \"region\" makes is named \"region=value\" and matches \
+                  that value";
+    install.refuses(&file(&[fields, named]), 6, reason).await;
+    let marked = r#""fields": [{"on": "device", "name": "site", "makes_groups": true}]"#;
+    let reason = "only a field the connector sets makes groups";
+    install.refuses(&file(&[marked]), 2, reason).await;
+
+    let made = r#""groups": [{"name": "region=north", "match": {"region": "north"}, "made_by": "region"}]"#;
+    install.import(&file(&[fields, made])).await;
+    let changed = r#""groups": [{"name": "region=north", "match": {"region": "south"}}]"#;
+    let reason =
+        "the field \"region\" made the group \"region=north\", so its condition can't change";
+    install.refuses(&file(&[changed]), 2, reason).await;
+    let ordinary = r#""groups": [{"name": "site=a", "made_by": "site"}]"#;
+    install
+        .import(&file(&[r#""groups": [{"name": "site=a"}]"#]))
+        .await;
+    let reason = "the group \"site=a\" exists, and no field made it";
+    install.refuses(&file(&[ordinary]), 2, reason).await;
 }
 
 /// IOF-357, IOF-221: a hook is asked what a template turns on, and told its template.

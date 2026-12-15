@@ -1098,6 +1098,8 @@ pub struct Imported {
 pub struct ImportSummary {
     pub fields: ImportCounts,
     pub groups: ImportCounts,
+    /// The flag templates the file gives.
+    pub templates: ImportCounts,
     pub flags: ImportCounts,
     /// The devices the file gives field values for.
     pub devices: ImportCounts,

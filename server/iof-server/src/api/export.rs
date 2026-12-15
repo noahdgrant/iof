@@ -20,6 +20,7 @@ use crate::conditions::{self, Condition};
 use crate::database::Bit;
 use crate::keys::Caller;
 use crate::roles::Permission;
+use crate::teams::Party;
 
 pub(super) fn routes() -> Router<Api> {
     Router::new().route("/v1/export", get(export))
@@ -47,6 +48,8 @@ pub(super) struct Group {
     pub devices: BTreeSet<String>,
     pub conditions: Vec<Condition>,
     pub any: bool,
+    /// The field that made the group of one of its values (IOF-366).
+    pub made_by: Option<String>,
 }
 
 impl Group {
@@ -85,16 +88,26 @@ impl State {
     pub(super) async fn read(connection: &mut AnyConnection, project: &str) -> Result<Self, Error> {
         let mut state = Self::default();
 
-        let defined: Vec<(String, String, Bit, Bit, Bit, Bit)> = sqlx::query_as(
-            "SELECT target, name, version, reported, connector, must_be_known \
+        type Defined = (String, String, Bit, Bit, Bit, Bit, Bit, Option<i64>);
+        let defined: Vec<Defined> = sqlx::query_as(
+            "SELECT target, name, version, reported, connector, must_be_known, makes_groups, \
+                    max_groups \
              FROM field_definitions \
              WHERE project = $1",
         )
         .bind(project)
         .fetch_all(&mut *connection)
         .await?;
-        for (target, name, Bit(version), Bit(reported), Bit(connector), Bit(must_be_known)) in
-            defined
+        for (
+            target,
+            name,
+            Bit(version),
+            Bit(reported),
+            Bit(connector),
+            Bit(must_be_known),
+            Bit(makes_groups),
+            max_groups,
+        ) in defined
         {
             let on = if target == "flag" {
                 Target::Flag
@@ -108,20 +121,22 @@ impl State {
                 reported,
                 connector,
                 must_be_known,
-            );
+            )
+            .marked(makes_groups, max_groups);
             state.fields.insert((on, name), field);
         }
 
-        let groups: Vec<(String, Bit)> =
-            sqlx::query_as("SELECT name, match_any FROM groups WHERE project = $1")
+        let groups: Vec<(String, Bit, Option<String>)> =
+            sqlx::query_as("SELECT name, match_any, made_by FROM groups WHERE project = $1")
                 .bind(project)
                 .fetch_all(&mut *connection)
                 .await?;
         let mut conditions = fields::group_conditions(connection, project).await?;
-        for (name, Bit(any)) in groups {
+        for (name, Bit(any), made_by) in groups {
             let group = Group {
                 conditions: conditions.remove(&name).unwrap_or_default(),
                 any,
+                made_by,
                 ..Group::default()
             };
             state.groups.insert(name, group);
@@ -244,8 +259,30 @@ struct Written<'a> {
     version: u64,
     fields: Vec<&'a NewField>,
     groups: Vec<WrittenGroup<'a>>,
+    /// After the groups and fields a template names, before the flags that name one. Left
+    /// out when there is none, as in a file of a project from before templates.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    templates: Vec<WrittenTemplate<'a>>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    templates_required: bool,
     flags: Vec<WrittenFlag<'a>>,
     devices: Vec<WrittenDevice<'a>>,
+}
+
+/// A flag template, each part left out when it gives nothing.
+#[derive(Serialize)]
+struct WrittenTemplate<'a> {
+    name: &'a str,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    description: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    limits: Option<&'a Limits>,
+    #[serde(skip_serializing_if = "<[_]>::is_empty")]
+    owners: &'a [Party],
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    fields: &'a Values,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    settings: Option<WrittenSettings<'a>>,
 }
 
 #[derive(Serialize)]
@@ -256,6 +293,8 @@ struct WrittenGroup<'a> {
     /// `match`, or `conditions` with `any`.
     #[serde(flatten)]
     conditions: Map<String, Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    made_by: Option<&'a str>,
 }
 
 #[derive(Serialize)]
@@ -313,9 +352,35 @@ impl State {
                         } else {
                             conditions::shown(&group.conditions, group.any)
                         },
+                        made_by: group.made_by.as_deref(),
                     }
                 })
                 .collect(),
+            templates: self
+                .templates
+                .iter()
+                .map(|(name, template)| {
+                    let settings = &template.settings;
+                    let given = settings.all_devices.is_some() || !settings.groups.is_empty();
+                    WrittenTemplate {
+                        name,
+                        description: &template.description,
+                        limits: (template.limits != Limits::default()).then_some(&template.limits),
+                        owners: &template.owners,
+                        fields: &template.fields,
+                        settings: given.then(|| WrittenSettings {
+                            all_devices: settings.all_devices.as_deref(),
+                            groups: settings
+                                .groups
+                                .iter()
+                                .map(|(group, value)| (group.as_str(), value.as_str()))
+                                .collect(),
+                            devices: BTreeMap::new(),
+                        }),
+                    }
+                })
+                .collect(),
+            templates_required: self.templates_required,
             flags: self
                 .flags
                 .iter()

@@ -25,15 +25,15 @@ use super::export::{self, State};
 use super::fields::{self, NewField, Target, Values};
 use super::freeze::takes_freeze;
 use super::hooks::{self, Needs, Proposed, Reach};
-use super::import_file::{FieldValue, File, Flag, Group, Holds, Lined, undefined};
+use super::import_file::{FieldValue, File, Flag, Group, Holds, Lined, NamedTemplate, undefined};
 use super::lifecycle::{self, Lifecycle, Moved, Takes};
 use super::moves;
-use super::templates::Template;
+use super::templates::{self, Template};
 use super::{
     Answer, Api, Arrived, Error, Limits, allowed, write_disabled, write_flag, write_group,
     write_group_devices, write_limits, write_settings,
 };
-use crate::conditions::{self, Condition, FIRMWARE_VERSION};
+use crate::conditions::{self, Condition, FIRMWARE_VERSION, Test};
 use crate::keys::Caller;
 use crate::lined::{Refusal, Text};
 use crate::must_know::Marked;
@@ -316,7 +316,14 @@ enum Needed {
 #[derive(Debug, Clone, PartialEq)]
 enum Write {
     Field(NewField),
-    Group,
+    /// A device field comes to make groups, with a cap or none.
+    FieldGroups(Option<i64>),
+    /// A group, and the field that made it.
+    Group(Option<String>),
+    /// A flag template, and whether the project has one of its name.
+    Template(Template, bool),
+    /// Every new flag must start from a template from now on.
+    RequireTemplates,
     GroupDevices(Vec<String>),
     GroupMatch(Vec<Condition>, bool),
     Flag {
@@ -398,7 +405,9 @@ impl Plan {
         };
         planner.fields();
         planner.groups();
+        planner.templates();
         planner.flags();
+        planner.require_templates();
         planner.device_values();
         let Planner {
             refusals, mut plan, ..
@@ -488,15 +497,18 @@ impl Plan {
     /// Counts what the file names: what is created, what is changed and what is as it says.
     fn summarise(&mut self, file: &File) {
         type Section = fn(&Write) -> bool;
-        let sections: [(&str, usize, Section); 4] = [
+        let sections: [(&str, usize, Section); 5] = [
             ("fields", file.fields.len(), |write| {
-                matches!(write, Write::Field(_))
+                matches!(write, Write::Field(_) | Write::FieldGroups(_))
             }),
             ("groups", file.groups.len(), |write| {
                 matches!(
                     write,
-                    Write::Group | Write::GroupDevices(_) | Write::GroupMatch(..)
+                    Write::Group(_) | Write::GroupDevices(_) | Write::GroupMatch(..)
                 )
+            }),
+            ("templates", file.templates.len(), |write| {
+                matches!(write, Write::Template(..))
             }),
             ("flags", file.flags.len(), Write::is_to_a_flag),
             ("devices", file.devices.len(), |write| {
@@ -515,7 +527,10 @@ impl Plan {
                 .filter(|change| {
                     matches!(
                         change.write,
-                        Write::Field(_) | Write::Group | Write::Flag { .. }
+                        Write::Field(_)
+                            | Write::Group(_)
+                            | Write::Template(_, false)
+                            | Write::Flag { .. }
                     )
                 })
                 .count();
@@ -745,7 +760,33 @@ impl Change {
         let subject = self.subject.as_str();
         match &self.write {
             Write::Field(field) => field.write(transaction, project, now).await,
-            Write::Group => write_group(transaction, project, subject, now).await,
+            Write::FieldGroups(max) => {
+                let name = subject.strip_prefix("device ").unwrap_or(subject);
+                let mark = Some(fields::GroupMark::new(*max));
+                fields::GroupMark::write(mark, transaction, project, name).await
+            }
+            Write::Group(made_by) => {
+                write_group(transaction, project, subject, now).await?;
+                if let Some(field) = made_by {
+                    sqlx::query("UPDATE groups SET made_by = $1 WHERE project = $2 AND name = $3")
+                        .bind(field)
+                        .bind(project)
+                        .bind(subject)
+                        .execute(&mut **transaction)
+                        .await?;
+                }
+                Ok(())
+            }
+            Write::Template(template, there) => {
+                templates::write(transaction, project, subject, template, *there, now).await
+            }
+            Write::RequireTemplates => {
+                sqlx::query("UPDATE projects SET templates_required = 1 WHERE name = $1")
+                    .bind(project)
+                    .execute(&mut **transaction)
+                    .await?;
+                Ok(())
+            }
             Write::GroupDevices(devices) => {
                 write_group_devices(transaction, project, subject, devices).await
             }
@@ -866,7 +907,7 @@ impl<'a> Planner<'a> {
                     let write = Write::Field(field.clone());
                     self.change(*line, &subject, Needed::Admin, does, write);
                 }
-                Some(defined) if defined != field => {
+                Some(defined) if defined.unmarked() != field.unmarked() => {
                     let message = format!(
                         "the {} field \"{}\" is defined already, and its marks never \
                          change",
@@ -876,20 +917,120 @@ impl<'a> Planner<'a> {
                     self.refuse(*line, message);
                     self.contradicted.insert(key);
                 }
-                Some(_) => {}
+                Some(defined) => {
+                    // The file takes no mark off: what it leaves out stays.
+                    let marked = (field.makes_groups, field.max_groups);
+                    if field.makes_groups && marked != (defined.makes_groups, defined.max_groups) {
+                        let subject = format!("device {}", field.name);
+                        let mark = |makes: bool, max: Option<i64>| {
+                            let mut mark = json!({"makes_groups": makes});
+                            if let Some(max) = max {
+                                mark["max_groups"] = json!(max);
+                            }
+                            mark
+                        };
+                        let mut detail = mark(true, field.max_groups);
+                        detail["name"] = json!(field.name);
+                        let from = mark(defined.makes_groups, defined.max_groups);
+                        let does = ("set_field_groups", detail, Some(from));
+                        let write = Write::FieldGroups(field.max_groups);
+                        self.change(*line, &subject, Needed::Admin, does, write);
+                    }
+                }
             }
         }
+    }
+
+    /// Whether the device field makes groups, in the file or in the project.
+    fn makes_groups(&self, name: &str) -> bool {
+        let key = (Target::Device, name.to_owned());
+        let in_file = self.file.fields.iter().map(|field| &field.value);
+        let in_file = in_file
+            .filter(|field| field.on == Target::Device && field.name == name)
+            .any(|field| field.makes_groups);
+        in_file
+            || self
+                .state
+                .fields
+                .get(&key)
+                .is_some_and(|field| field.makes_groups)
+    }
+
+    /// Refuses what a file says of the field that made a group that can't be so: a group
+    /// that exists keeps whoever made it, and a new one is named and defined by its value.
+    fn made_by(&mut self, group: &Group, stored: Option<&export::Group>) -> bool {
+        let name = group.name.value.as_str();
+        if let Some(stored) = stored {
+            let Some(Lined { line, value }) = &group.made_by else {
+                return true;
+            };
+            if stored.made_by.as_ref() == Some(value) {
+                return true;
+            }
+            let message = match &stored.made_by {
+                None => format!("the group \"{name}\" exists, and no field made it"),
+                Some(other) => format!("the field \"{other}\" made the group \"{name}\""),
+            };
+            self.refuse(*line, message);
+            return false;
+        }
+        let Some(Lined { line, value: field }) = &group.made_by else {
+            return true;
+        };
+        if self.is_broken(Target::Device, field) {
+            return false;
+        }
+        if !self.makes_groups(field) {
+            let message = match self.defined(Target::Device, field) {
+                None => undefined(Target::Device, field),
+                Some(_) => format!(
+                    "the device field \"{field}\" makes no groups, so it made no group \"{name}\""
+                ),
+            };
+            self.refuse(*line, message);
+            return false;
+        }
+        let one = match group.holds.as_ref().map(|holds| &holds.value) {
+            Some(Holds::Match { conditions, any }) if conditions.len() == 1 && !any => {
+                let condition = &conditions[0].value;
+                match &condition.test {
+                    Test::Equals(value) => (condition.field == *field
+                        && name == format!("{field}={value}"))
+                    .then_some(()),
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if one.is_none() {
+            let message = format!(
+                "a group the field \"{field}\" makes is named \"{field}=value\" and matches that \
+                 value"
+            );
+            self.refuse(*line, message);
+            return false;
+        }
+        true
     }
 
     fn groups(&mut self) {
         const NEEDS: Needed = Needed::Permissions(&[Permission::GroupsManage]);
         let nothing = super::export::Group::default();
-        for Group { name, holds } in &self.file.groups {
+        for given in &self.file.groups {
+            let Group { name, holds, .. } = given;
             let stored = self.state.groups.get(&name.value);
+            if !self.made_by(given, stored) {
+                continue;
+            }
             let group = name.value.as_str();
             if stored.is_none() {
-                let does = ("create_group", json!({"group": group}), None);
-                self.change(name.line, group, NEEDS, does, Write::Group);
+                let made_by = given.made_by.as_ref().map(|field| field.value.clone());
+                let mut detail = json!({"group": group});
+                if let Some(field) = &made_by {
+                    detail["made_by"] = json!(field);
+                }
+                let does = ("create_group", detail, None);
+                self.change(name.line, group, NEEDS, does, Write::Group(made_by));
             }
             let stored = stored.unwrap_or(&nothing);
             let Some(Lined { line, value }) = holds else {
@@ -911,6 +1052,16 @@ impl<'a> Planner<'a> {
             let same = conditions.len() == stored.conditions.len()
                 && conditions.iter().all(|c| stored.conditions.contains(c))
                 && stored.conditions.iter().all(|c| conditions.contains(c));
+            if let Some(field) = &stored.made_by
+                && (!same || any != stored.any || *devices != stored.devices)
+            {
+                let message = format!(
+                    "the field \"{field}\" made the group \"{group}\", so its condition can't \
+                     change"
+                );
+                self.refuse(*line, message);
+                continue;
+            }
             if !same || any != stored.any {
                 let mut detail = conditions::shown(&conditions, any);
                 detail.insert("group".to_owned(), json!(group));
@@ -950,6 +1101,83 @@ impl<'a> Planner<'a> {
             Some(_) => return,
         };
         self.refuse(*line, message);
+    }
+
+    /// The flag templates the file makes or changes, after the groups and flag fields they
+    /// name and before the flags that start from them.
+    fn templates(&mut self) {
+        const NEEDS: Needed = Needed::Permissions(&[Permission::FlagTemplatesManage]);
+        let file: &'a File = self.file;
+        for NamedTemplate { name, value } in &file.templates {
+            let template = name.value.as_str();
+            let mut fits = true;
+            for group in value.settings.groups.keys() {
+                let known = self.state.groups.contains_key(group)
+                    || file.groups.iter().any(|given| given.name.value == *group);
+                if !known && !file.breaks_groups() {
+                    let message = format!(
+                        "the flag template \"{template}\" names no group \"{group}\", in the \
+                         project or in the file"
+                    );
+                    self.refuse(name.line, message);
+                    fits = false;
+                }
+            }
+            for field in value.fields.keys() {
+                if self.defined(Target::Flag, field).is_none()
+                    && !self.is_broken(Target::Flag, field)
+                {
+                    let message = format!(
+                        "the flag template \"{template}\" gives a value of a field that is not \
+                         there: {}",
+                        undefined(Target::Flag, field)
+                    );
+                    self.refuse(name.line, message);
+                    fits = false;
+                }
+            }
+            let stored = self.state.templates.get(template);
+            if !fits || stored == Some(value) {
+                continue;
+            }
+            let detail = templates::recorded(template, value);
+            let (action, from) = match stored {
+                None => ("create_flag_template", None),
+                Some(was) => (
+                    "set_flag_template",
+                    Some(templates::recorded(template, was)),
+                ),
+            };
+            let write = Write::Template(value.clone(), stored.is_some());
+            self.change(name.line, template, NEEDS, (action, detail, from), write);
+        }
+    }
+
+    /// Requires a template for every new flag, after the flags of the file: those it creates
+    /// with none came from a project that did not require one then, as an export has them.
+    fn require_templates(&mut self) {
+        let Some(line) = self.file.templates_required else {
+            return;
+        };
+        if self.state.templates_required {
+            return;
+        }
+        if self.state.templates.is_empty() && self.file.templates.is_empty() {
+            if !self.file.breaks_templates() {
+                self.refuse(
+                    line,
+                    "the project has no flag template to require: give one in \"templates\"",
+                );
+            }
+            return;
+        }
+        let needs = Needed::Permissions(&[Permission::FlagTemplatesManage]);
+        let does = (
+            "set_flag_template_requirement",
+            json!({"required": true}),
+            None,
+        );
+        self.change(line, "", needs, does, Write::RequireTemplates);
     }
 
     fn flags(&mut self) {
@@ -1194,8 +1422,16 @@ impl<'a> Planner<'a> {
                 None
             }
             (None, Some(Lined { line, value })) => {
-                let Some((from, template)) = known.templates.get_key_value(value) else {
-                    self.refuse(*line, format!("no flag template is named \"{value}\""));
+                // One the file makes takes the place of the project's of the same name.
+                let file: &'a File = self.file;
+                let found = file.template(value).or_else(|| {
+                    let (from, template) = known.templates.get_key_value(value)?;
+                    Some((from.as_str(), template))
+                });
+                let Some((from, template)) = found else {
+                    if !file.breaks_templates() {
+                        self.refuse(*line, format!("no flag template is named \"{value}\""));
+                    }
                     return None;
                 };
                 // What the template names can be gone, or be in this file only.
@@ -1219,7 +1455,7 @@ impl<'a> Planner<'a> {
                         self.refuse(*line, message);
                     }
                 }
-                Some((from.as_str(), template))
+                Some((from, template))
             }
             (Some(stored), Some(Lined { line, value })) => {
                 if stored.template.as_deref() != Some(value.as_str()) {

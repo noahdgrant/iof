@@ -157,6 +157,7 @@ A group for each value a connector reports, such as one for each `site`, would o
 - **A made group** (IOF-366) shows `made_by`, the field. It takes flag settings, percentages and limits of callers as any group does. Its condition can't be changed, and devices can't be listed in it. When no device has its value any more, it stays with its settings, so a device that comes back gets them again, and it counts toward the limit until someone removes it. A removed one is made again at the next check-in with its value.
 - **Taking the mark off** leaves the field's groups as ordinary groups defined by fields, whose conditions an operator can change, and which no longer count toward any limit.
 - The change log records each group made as `make_group`, naming the group, field, value and the device whose check-in made it, by the connector's key. Marking and unmarking is `set_field_groups`.
+- An export carries the mark, its limit and each group's `made_by`, and an import restores them, as the [import design](import.md#groups-a-field-makes) says.
 
 Groups made at check-ins are not put to [decision hooks](decision-hooks.md): a new group has no settings, so it turns nothing on.
 

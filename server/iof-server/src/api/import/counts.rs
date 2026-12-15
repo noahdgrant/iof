@@ -104,7 +104,7 @@ impl Plan {
         for change in &self.changes {
             let subject = change.subject.as_str();
             match &change.write {
-                Write::Group | Write::GroupDevices(_) | Write::GroupMatch(..) => {
+                Write::Group(_) | Write::GroupDevices(_) | Write::GroupMatch(..) => {
                     let stored = || state.groups.get(subject).cloned().unwrap_or_default();
                     let groups = regrouped.groups.entry(subject.to_owned());
                     change.write.to_group(groups.or_insert_with(stored));
@@ -125,7 +125,12 @@ impl Plan {
                 Write::Field(field) if field.must_be_known() => {
                     regrouped.must_be_known.push(field.name.clone());
                 }
+                // A field's group mark acts at check-ins, and a template or the requirement at
+                // the flags made from them, which are changes of their own.
                 Write::Field(_)
+                | Write::FieldGroups(_)
+                | Write::Template(..)
+                | Write::RequireTemplates
                 | Write::Flag { .. }
                 | Write::Description(_)
                 | Write::FlagValues(_) => {}

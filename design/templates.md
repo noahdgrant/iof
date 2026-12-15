@@ -23,7 +23,7 @@ A project's admins make **flag templates**, and `POST /v1/flags` creates a flag 
 - IOF-357: decision hooks are asked before a template turns a flag on.
 - IOF-358, IOF-359: who may use and who may manage a template, and what the change log records.
 - IOF-360: a project requires a template for every new flag.
-- IOF-361: an [import](import.md) names a template for each flag it creates, and an export names each flag's.
+- IOF-361: an [import](import.md) names a template for each flag it creates, and an export names each flag's and carries the templates and the requirement ([import design](import.md#templates-and-the-requirement)).
 - IOF-362: templates, creating a flag from one and the requirement through the API, `iof`, the web UI and the MCP server.
 
 ## Design

@@ -38,7 +38,7 @@ export interface Row {
 }
 
 export interface Section {
-  kind: "on" | "off" | "shifts" | "stays" | "frozen" | "created" | "others" | "groups" | "values" | "fields" | "through";
+  kind: "on" | "off" | "shifts" | "stays" | "frozen" | "created" | "others" | "groups" | "values" | "fields" | "templates" | "through";
   /** How many the section is about, which `title` follows. */
   number: number;
   title: string;
@@ -269,7 +269,7 @@ function groupSection(changes: Change[]): Section {
     const { action, group, line, added = [], removed = [] } = change;
     if (action === "create_group") {
       created.add(group!);
-      rows.say(group!, line, "New");
+      rows.say(group!, line, change.made_by ? `New, made by the field ${change.made_by}` : "New");
     } else if (action === "set_group_devices") {
       for (const [verb, names] of [["Adds", added], ["Removes", removed]] as const) {
         if (names.length > 0) rows.say(group!, line, { before: `${verb} ${count(names.length)} ${devicesWord(names.length)}: `, names, after: "" });
@@ -329,21 +329,43 @@ function valueSection(changes: Change[]): Section {
   };
 }
 
+/** Whether a field makes groups of its values, and how many it may make. */
+const makesGroups = ({ makes_groups, max_groups }: Change) =>
+  makes_groups ? `makes a group of each value${max_groups === undefined ? "" : `, at most ${count(max_groups)}`}` : "";
+
 function fieldSection(changes: Change[]): Section {
   const rows = changes
-    .filter(({ action }) => action === "create_field")
-    .map(({ name, line, on, version, reported, connector, must_be_known }): Row => ({
-      name: name!,
-      line,
-      says: [`Of ${on === "flag" ? "flags" : "devices"}${version ? ", holds a version" : ""}${reported ? ", reported by devices" : ""}${connector ? ", set by the connector" : ""}${must_be_known ? ", must be known" : ""}`],
-    }));
-  const title = word(rows.length, "new field", "new fields");
-  return { kind: "fields", number: rows.length, title, brief: `${count(rows.length)} ${title}`, rows };
+    .filter(({ action }) => action === "create_field" || action === "set_field_groups")
+    .map((change): Row => {
+      const { action, name, line, on, version, reported, connector, must_be_known } = change;
+      const groups = makesGroups(change);
+      if (action === "set_field_groups") return { name: name!, line, says: [capital(groups)] };
+      return {
+        name: name!,
+        line,
+        says: [`Of ${on === "flag" ? "flags" : "devices"}${version ? ", holds a version" : ""}${reported ? ", reported by devices" : ""}${connector ? ", set by the connector" : ""}${must_be_known ? ", must be known" : ""}${groups ? `, ${groups}` : ""}`],
+      };
+    });
+  const created = rows.length === changes.filter(({ action }) => action === "create_field").length;
+  const title = created ? word(rows.length, "new field", "new fields") : word(rows.length, "field is new or makes groups", "fields are new or make groups");
+  return { kind: "fields", number: rows.length, title, brief: `${count(rows.length)} ${created ? title : word(rows.length, "field", "fields")}`, rows };
+}
+
+/** The flag templates the file makes or replaces, and whether it comes to require one. */
+function templateSection(changes: Change[]): Section {
+  const rows = changes.flatMap(({ action, name, line, description }): Row[] => {
+    if (action === "create_flag_template") return [{ name: name!, line, says: [description ? `New: ${description}` : "New"] }];
+    if (action === "set_flag_template") return [{ name: name!, line, says: ["Replaced whole: flags made from it keep what they were given"] }];
+    if (action === "set_flag_template_requirement") return [{ name: "Every new flag", line, says: ["Must come from a template"] }];
+    return [];
+  });
+  const title = word(rows.length, "template change", "template changes");
+  return { kind: "templates", number: rows.length, title, brief: `${count(rows.length)} ${title}`, rows };
 }
 
 /** What the import changes, what matters most first. A section with nothing in it is left out. */
 export function sections({ changes, warnings }: Pick<Imported, "changes" | "warnings">, held: Held): Section[] {
-  return [...flagSections(changes, warnings, held), groupSection(changes), valueSection(changes), fieldSection(changes)].filter(({ number }) => number > 0);
+  return [...flagSections(changes, warnings, held), groupSection(changes), valueSection(changes), fieldSection(changes), templateSection(changes)].filter(({ number }) => number > 0);
 }
 
 /** The sections of flags, in the order a flag's count looks for its row. */
@@ -413,12 +435,13 @@ export function reached(shown: Section[], reach: Reach): string {
 }
 
 /** What the file names that is as it says already: "2 flags and 4 groups". */
-export function unchanged({ flags, groups, devices, fields }: Imported["summary"]): string {
+export function unchanged({ flags, groups, devices, fields, templates }: Imported["summary"]): string {
   const parts = [
     [flags.unchanged, "flag", "flags"] as const,
     [groups.unchanged, "group", "groups"] as const,
     [devices.unchanged, "device", "devices"] as const,
     [fields.unchanged, "field", "fields"] as const,
+    [templates?.unchanged ?? 0, "template", "templates"] as const,
   ].flatMap(([number, one, many]) => (number > 0 ? [`${count(number)} ${word(number, one, many)}`] : []));
   return parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1)}` : (parts[0] ?? "");
 }
