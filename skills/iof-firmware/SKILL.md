@@ -21,7 +21,7 @@ Read the project to find the platform, and ask when it is not clear. Then read i
 | Bare metal, with no operating system | [bare-metal](references/bare-metal.md) | MQTT; serial as an example |
 | NuttX | [nuttx](references/nuttx.md) | MQTT, serial |
 | Linux | [linux](references/linux.md) | MQTT, serial |
-| Rust, such as on Embassy | [rust](references/rust.md) | MQTT; serial as an example |
+| Rust, such as on Embassy | [rust](references/rust.md) | MQTT, BLE; serial as an example |
 
 A platform not listed has no port. The agent core is C99 and needs [the platform interface](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/core/include/iof/platform.h): tell the person that writing it is theirs, with the [agent design](https://github.com/noahdgrant/iof/blob/v0.2.0/design/agent.md) for what the core expects.
 
