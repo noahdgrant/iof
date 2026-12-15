@@ -14,7 +14,7 @@ LATER = "About 10% of devices that check in later get it."
 def does(on, off):
     """What a confirmation says a change does, as the page words it."""
     if on == 0 and off == 0:
-        return "Changes no device: none turns the flag on or off."
+        return "No device changes at its next check-in."
     word = lambda count: f"{count} device" if count == 1 else f"{count} devices"
     when = "at its next check-in" if on + off == 1 else "at their next check-in"
     if off == 0:
@@ -167,6 +167,9 @@ def test_the_suggestions_are_a_list_of_iofs_own_under_their_field(app, fleet):
     # Typing filters them.
     box.fill("c")
     expect(options).to_have_text(["site-c"])
+    # With off chosen the dialog takes something away, and Enter in a field leads to
+    # Cancel: not the Enter that picks a choice.
+    dialog.get_by_label("off", exact=True).check()
     box.fill("si")
     expect(options).to_have_count(3)
 

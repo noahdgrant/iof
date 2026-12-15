@@ -13,7 +13,7 @@ const effect = (turns_on: number, turns_off: number) => ({
 });
 
 it("says how many devices a change turns on and off, not how many it is about", () => {
-  expect(does({ reach: "group", devices: 43, effect: effect(0, 0) })).toBe("Changes no device: none turns the flag on or off.");
+  expect(does({ reach: "group", devices: 43, effect: effect(0, 0) })).toBe("No device changes at its next check-in.");
   expect(does({ reach: "all_devices", devices: 80, effect: effect(12480, 0) })).toBe("Turns it on for 12,480 devices and off for none at their next check-in.");
   expect(does({ reach: "group", devices: 17, effect: effect(0, 1) })).toBe("Turns it off for 1 device and on for none at its next check-in.");
   expect(does({ reach: "all_devices", devices: 80, effect: effect(3, 2) })).toBe("Turns it on for 3 devices and off for 2 devices at their next check-in.");

@@ -198,16 +198,20 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
   );
 }
 
-/** How many devices each group holds: the total of a list of one of them,
- * since a group read whole holds the ID of every device. That is one call a group, so they
- * are not made again on a timer. */
+/** How many devices each group holds, those that have not checked in included, as the
+ * group's page reads it: the API has no route for one group, so it is found among those whose
+ * name holds its own. That is one call a group, so they are not made again on a timer. */
 function useGroupSizes(groups: string[], project: string | undefined, enabled: boolean) {
   const read = useQueries({
     queries: groups.map((group) => ({
-      queryKey: ["devices", project, "of group", group],
+      queryKey: ["group", project, group, "size"],
       enabled,
       refetchInterval: false as const,
-      queryFn: async () => (await answered(operator(project).GET("/v1/devices", { params: { query: { group, limit: 1 } } }))).total,
+      queryFn: async () => {
+        // As few as any search of groups asks for; where more hold the name, none is shown.
+        const found = (await answered(operator(project).GET("/v1/groups", { params: { query: { q: group, limit: 20 } } }))).groups;
+        return found.find((each) => each.name === group)?.devices.length ?? null;
+      },
     })),
   });
   return new Map(groups.map((group, at) => [group, read[at]?.data]));
@@ -453,7 +457,7 @@ export function Rules(props: {
               value={value}
               // The group's size, which is not how many it turns on: a device's own setting
               // or another group's off decides for some of them.
-              about={partial ? "the rest of the group off" : size === undefined ? undefined : `${count(size)} ${devicesWord(size)} in the group`}
+              about={partial ? "the rest of the group off" : size === undefined || size === null ? undefined : `${count(size)} ${devicesWord(size)} in the group`}
               note={rollout && percent !== undefined ? picks(rollout, percent, true) : undefined}
               may={may.setGroup(group)}
               unused={closed}

@@ -5412,6 +5412,36 @@ async fn a_caller_counts_only_the_devices_it_reads() {
     assert_eq!(blind.get("rollouts"), None);
 }
 
+/// A preview tells a caller limited to groups only of the devices it reaches (IOF-320).
+#[tokio::test]
+async fn a_preview_counts_only_the_devices_a_limited_caller_reaches() {
+    let api = fleet().await;
+    let key = json!({"name": "lab-operator", "kind": "operator", "role": "operator",
+        "groups": ["lab"]});
+    let created = api
+        .expect(Method::POST, "/v1/keys", Some(key), StatusCode::CREATED)
+        .await;
+    let token = created["key"].as_str().unwrap();
+
+    let change = json!({"change": "set", "value": "on", "group": "lab"});
+    let (status, previewed) = api
+        .call_as(
+            Some(token),
+            Method::POST,
+            "/v1/flags/new_ui/preview",
+            Some(change),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{previewed}");
+    // Of the ten devices that declare it, the key reaches lab's d1, d6 and d10.
+    assert_eq!(
+        previewed["effect"],
+        json!({"turns_on": 3, "turns_off": 0, "reverted": 0, "on_trial": 0,
+            "not_yet_reported": 0, "declaring": 3,
+            "versions": [{"firmware_version": "1.0.0", "devices": 3}]})
+    );
+}
+
 /// A percentage is for all devices or a group (IOF-57).
 #[tokio::test]
 async fn a_percentage_for_one_device_is_refused() {
@@ -6506,7 +6536,11 @@ async fn a_preview_counts_the_devices_a_change_turns_on_and_off() {
         let previewed = api.expect(Method::POST, path, Some(change), StatusCode::OK);
         let previewed = previewed.await;
         let effect = &previewed["effect"];
-        (previewed["devices"].clone(), effect["turns_on"].clone(), effect["turns_off"].clone())
+        (
+            previewed["devices"].clone(),
+            effect["turns_on"].clone(),
+            effect["turns_off"].clone(),
+        )
     };
     api.set(ALL, "0%").await;
 
@@ -6523,7 +6557,9 @@ async fn a_preview_counts_the_devices_a_change_turns_on_and_off() {
     // 10% picks among the 60 devices no group decides for.
     let path = "/v1/flags/new_ui/preview";
     let ten = json!({"change": "set", "value": "10%"});
-    let previewed = api.expect(Method::POST, path, Some(ten), StatusCode::OK).await;
+    let previewed = api
+        .expect(Method::POST, path, Some(ten), StatusCode::OK)
+        .await;
     api.set(ALL, "10%").await;
     let picked = on_devices(&api).await.len() as u64 - 3;
     assert_eq!(

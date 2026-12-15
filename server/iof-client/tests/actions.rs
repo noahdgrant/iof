@@ -736,10 +736,7 @@ async fn preview_each_change_to_a_flag() {
         Ok(Preview {
             reach: reach.to_owned(),
             devices: Some(devices),
-            picked: taken.map(|taken| Rollout {
-                taken,
-                devices: 1,
-            }),
+            picked: taken.map(|taken| Rollout { taken, devices: 1 }),
             effect,
             keeps: None,
             name_stays_taken: None,
@@ -775,10 +772,7 @@ async fn preview_each_change_to_a_flag() {
         ),
         (FlagChange::Disable, preview("all_devices", 1, None)),
         (FlagChange::Limits(&limits), preview("all_devices", 1, None)),
-        (
-            FlagChange::Retry { device: None },
-            retry("reverted", 0),
-        ),
+        (FlagChange::Retry { device: None }, retry("reverted", 0)),
         (
             FlagChange::Retry {
                 device: Some("sensor-17"),

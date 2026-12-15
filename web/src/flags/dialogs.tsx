@@ -336,7 +336,9 @@ export function Rollout(props: Context & { flag: Flag; group?: string }) {
   const [typed, setTyped] = useState(String(now));
   const percent = shareTyped(typed);
   const value = percent === undefined ? undefined : valueOf(percent);
-  const reach = useReach(flag.name, value === undefined ? undefined : settingChange(target, value), props);
+  // Each preview reads the whole fleet, so it is asked for once typing rests.
+  const settled = useSettled(typed) === typed;
+  const reach = useReach(flag.name, value === undefined || !settled ? undefined : settingChange(target, value), props);
   return (
     <ChangeDialog
       title={`Roll out ${flag.name}`}

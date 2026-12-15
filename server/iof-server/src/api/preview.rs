@@ -80,7 +80,9 @@ enum Becomes {
     Set(&'static str, String, Option<String>),
     Disabled,
     /// Enabled, keeping its settings and its freeze or clearing them.
-    Enabled { keeps: bool },
+    Enabled {
+        keeps: bool,
+    },
     Limited(Limits),
 }
 
@@ -272,6 +274,10 @@ async fn reached(
             let after = becoming(&before, to);
             let flags = [(flag, Some(&before), after.as_ref())];
             let mut moves = Moves::of(project, &flags, Regrouped::default());
+            // A caller limited to groups is told only of the devices it reaches.
+            if caller.groups.is_some() {
+                moves = moves.only(reached_devices(transaction, caller).await?);
+            }
             while moves.slice(transaction).await? {}
             let (_, effect, kept) = moves.found().next().expect("one flag is counted");
             (Some(effect), keeps.then_some(kept))

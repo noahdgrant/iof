@@ -112,7 +112,7 @@ def test_a_flag_is_disabled_and_enabled(app, seeded):
     app.check("disabled")
 
     app.button("Enable").click()
-    app.confirms("clears every setting of the flag, so it stays off until you choose who gets it", "Changes no device: none turns the flag on or off.", off=True)
+    app.confirms("clears every setting of the flag, so it stays off until you choose who gets it", "No device changes at its next check-in.", off=True)
     app.check("enable")
     app.confirm("Enable")
     app.made("enable_flag", {"flag": "new-ui"}, says="enabled the flag, which cleared its settings")
@@ -145,7 +145,7 @@ def test_a_flag_is_set_for_all_devices(app, seeded):
     expect(app.dialog().get_by_role("button", name="Set", exact=True)).to_be_disabled()
     app.dialog().get_by_role("button", name="50%", exact=True).click()
     expect(share).to_have_value("50")
-    app.confirms("Picks 0 of the 2 remaining devices IoF knows now. About 50% of devices that check in later get it.", "Changes no device: none turns the flag on or off.")
+    app.confirms("Picks 0 of the 2 remaining devices IoF knows now. About 50% of devices that check in later get it.", "No device changes at its next check-in.")
     # The flag's name and a device's decide its place: sensor-1 is under 60%, sensor-2 is not.
     share.fill("60")
     app.confirms("Picks 1 of the 2 remaining devices IoF knows now. About 60% of devices that check in later get it.", "Turns it on for 1 device and off for none at its next check-in.")
@@ -180,7 +180,7 @@ def test_a_flag_is_set_for_a_group(app, seeded):
     dialog.get_by_role("option", name="field").click()
     expect(group).to_have_value("field")
     expect(dialog.get_by_role("option")).to_have_count(0)
-    expect(dialog).to_contain_text("Changes no device: none turns the flag on or off.")
+    expect(dialog).to_contain_text("No device changes at its next check-in.")
     dialog.get_by_label("A percentage").check()
     dialog.get_by_label("Share of the group, in percent").fill("50")
     app.confirms("Picks 1 of the 2 devices in the group IoF knows now. About 50% of devices that check in later get it.", "The rest of the group gets it off.")
@@ -203,16 +203,16 @@ def test_a_flag_is_set_for_a_group(app, seeded):
 
     switch = rule.get_by_role("switch", name="group field on", exact=True)
     switch.click()
-    app.confirms("Off wins over another group's on.", "Changes no device: none turns the flag on or off.", off=True)
+    app.confirms("Off wins over another group's on.", "No device changes at its next check-in.", off=True)
     app.confirm("Turn off")
     app.made("set_setting", {"scope": "group", "group": "field", "value": "off"}, says="turned the flag off for the group field")
     switch.click()
-    app.confirms("Changes no device: none turns the flag on or off.")
+    app.confirms("No device changes at its next check-in.")
     app.confirm("Turn on")
     app.made("set_setting", {"scope": "group", "group": "field", "value": "on"}, says="turned the flag on for the group field")
 
     app.button("Clear the setting of group field").click()
-    app.confirms("Changes no device: none turns the flag on or off.", off=True)
+    app.confirms("No device changes at its next check-in.", off=True)
     app.confirm("Clear setting")
     app.made("set_setting", {"scope": "group", "group": "field", "value": "unset"}, says="cleared the setting of the flag for the group field")
     expect(rule).to_contain_text("Not in use")
@@ -230,7 +230,7 @@ def test_a_flag_is_set_for_a_device(app, seeded):
     expect(dialog.get_by_label("Device ID")).to_have_value("sensor-2")
     dialog.get_by_label("off", exact=True).check()
     # sensor-2 has it off already.
-    app.confirms("Changes no device: none turns the flag on or off.")
+    app.confirms("No device changes at its next check-in.")
     app.check("add-device")
     app.confirm("Add device")
     device = {"scope": "device", "device": "sensor-2"}
@@ -287,7 +287,7 @@ def test_a_flags_limits_are_set(app, seeded):
     expect(dialog.get_by_role("alert")).to_contain_text("newest")
     firmware.nth(1).get_by_label("Lowest").fill("1.4.0")
     dialog.get_by_label("Hardware revisions").fill("rev-b\nrev-c")
-    app.confirms("The flag is off on every device these leave out", "Changes no device: none turns the flag on or off.")
+    app.confirms("The flag is off on every device these leave out", "No device changes at its next check-in.")
     app.check("limits")
     app.confirm("Save")
     limits = {"firmware": [{"exact": "1.3.0"}, {"min": "1.4.0"}], "hardware": ["rev-b", "rev-c"]}
@@ -305,7 +305,7 @@ def test_a_flags_limits_are_set(app, seeded):
     app.button("Edit limits").click()
     app.button("Remove firmware 1").click()
     dialog.get_by_label("Hardware revisions").fill("")
-    app.confirms("With no limits, the flag works on every firmware version", "Changes no device: none turns the flag on or off.")
+    app.confirms("With no limits, the flag works on every firmware version", "No device changes at its next check-in.")
     app.confirm("Save")
     app.made("set_limits", {"firmware": [], "hardware": []}, says="removed the limits of the flag")
     expect(rule).to_contain_text("Not in use")
@@ -398,7 +398,7 @@ def test_a_change_that_was_made_is_not_then_called_refused(app, seeded):
     app.open_flag("fast-boot")
     app.button("Add group").click()
     app.dialog().get_by_label("Group", exact=True).fill("lab")
-    app.confirms("Changes no device: none turns the flag on or off.")
+    app.confirms("No device changes at its next check-in.")
     # The counts come back long after the flag itself.
     held = []
     app.page.route("**/api/v1/flags/fast-boot/status", lambda route: held.append(route))
@@ -610,7 +610,7 @@ def test_a_disabled_flag_closed_as_kept_is_on_once_it_is_enabled(app, seeded):
 
     app.button("Close").click()
     app.dialog().get_by_label("Keep the behaviour").check()
-    app.confirms("No device is turned on or off.", "asks for the flag, and gets it off.", "It is disabled, so it stays off until it is enabled.")
+    app.confirms("No device changes at its next check-in.", "asks for the flag, and gets it off.", "It is disabled, so it stays off until it is enabled.")
     app.check("close-disabled")
     app.confirm("Close as kept")
     expect(app.region("Closed: kept")).to_contain_text("Older firmware gets it off until the flag is enabled.")
@@ -738,7 +738,7 @@ def test_a_confirmation_outside_the_default_project_names_the_project(app, serve
     app.heading("meter-only")
 
     app.button("Disable").click()
-    app.confirms("In the project meters", "Changes no device: none turns the flag on or off.")
+    app.confirms("In the project meters", "No device changes at its next check-in.")
     app.confirm("Disable")
 
     expect(app.rule("Disabled")).to_contain_text("Disabled by Ada Admin")
@@ -779,7 +779,7 @@ def test_a_person_limited_to_a_group_changes_the_flag_for_it_alone(app, seeded):
     app.dialog().get_by_label("Group", exact=True).click()
     expect(app.dialog().get_by_role("option")).to_have_text(["lab"])
     app.dialog().get_by_label("Group", exact=True).fill("lab")
-    app.confirms("Changes no device: none turns the flag on or off.")
+    app.confirms("No device changes at its next check-in.")
     app.check("limited-add-group")
     app.confirm("Add group")
     assert app.logged("set_setting")[0] == "Vic Viewer"
@@ -921,7 +921,7 @@ def test_adding_a_group_searches_the_server_and_never_reads_every_group(app, ser
     expect(options).to_have_count(10)
     options.filter(has_text="site-29").click()
     expect(app.dialog().get_by_label("Group", exact=True)).to_have_value("site-29")
-    expect(app.dialog()).to_contain_text("Changes no device: none turns the flag on or off.")
+    expect(app.dialog()).to_contain_text("No device changes at its next check-in.")
     app.confirm("Add group")
 
     groups = [urllib.parse.parse_qs(url.query) for url in map(urllib.parse.urlsplit, asked) if url.path == "/api/v1/groups"]
@@ -1052,7 +1052,7 @@ def test_what_is_slow_to_count_is_read_once(quick):
     while count("/api/v1/flags/new-ui/status") < 3:
         app.page.wait_for_timeout(50)
     assert count("/api/v1/stale-flags") == 0
-    assert count("/api/v1/devices", "group=") == 0
+    assert count("/api/v1/groups") == 0
 
     # Every number of a dialog is of the moment it opened.
     app.server.api("PUT", "/v1/flags/new-ui/state", {"state": "active"})
@@ -1070,7 +1070,7 @@ def test_a_page_stays_as_it_is_while_the_server_cannot_be_reached(quick):
     app.button("Add device").click()
     app.dialog().get_by_label("Device ID").fill("sensor-9")
     # sensor-9 has not checked in, so no device IoF knows changes.
-    expect(app.dialog()).to_contain_text("Changes no device: none turns the flag on or off.")
+    expect(app.dialog()).to_contain_text("No device changes at its next check-in.")
     session = f"{app.server.url}/api/session"
     app.watch.expect_refusal(session, 500)
     failed = []

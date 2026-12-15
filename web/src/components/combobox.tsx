@@ -78,8 +78,9 @@ export function Combobox(
     if (event.key === "ArrowDown") move(1);
     else if (event.key === "ArrowUp") move(-1);
     else if (event.key === "Enter" && expanded && at >= 0) {
-      // The choice is what Enter takes, not the form.
+      // The choice is what Enter takes, not the form, which may send it on to Cancel.
       event.preventDefault();
+      event.stopPropagation();
       pick(shown[at]!);
       return;
     } else if (event.key === "Escape" && expanded) {

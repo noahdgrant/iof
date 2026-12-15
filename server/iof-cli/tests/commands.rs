@@ -400,7 +400,7 @@ fn flag_delete_says_to_close_it_and_needs_yes_and_force_for_a_declared_flag() {
     assert_eq!(
         stderr(&unconfirmed),
         format!(
-            "iof: this {says}\n  turns it on or off for no device\n  no device has \
+            "iof: this {says}\n  no device changes at its next check-in\n  no device has \
              declared it, so its name is free again\nrun it again with --yes to do it\n"
         )
     );
@@ -417,7 +417,7 @@ fn flag_delete_says_to_close_it_and_needs_yes_and_force_for_a_declared_flag() {
     assert_eq!(
         said,
         format!(
-            "iof: this {says}\n  turns it on or off for no device\n  declared by 1 \
+            "iof: this {says}\n  no device changes at its next check-in\n  declared by 1 \
              device, on firmware 1.0.0 (1)\n  devices have declared it, so the name \"dark-mode\" \
              is never used again\n"
         )

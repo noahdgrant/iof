@@ -20,7 +20,7 @@ const devices = (number: number) => `${count(number)} ${devicesWord(number)}`;
 export function does({ reach, effect }: Preview): string {
   if (effect === undefined) return `Reaches ${WHO[reach]} at its next check-in. How many it turns on and off is shown to those who may read devices.`;
   const { turns_on: on, turns_off: off } = effect;
-  if (on === 0 && off === 0) return "Changes no device: none turns the flag on or off.";
+  if (on === 0 && off === 0) return "No device changes at its next check-in.";
   const when = on + off === 1 ? "at its next check-in" : "at their next check-in";
   if (off === 0) return `Turns it on for ${devices(on)} and off for none ${when}.`;
   if (on === 0) return `Turns it off for ${devices(off)} and on for none ${when}.`;
@@ -47,6 +47,16 @@ export function picks({ in: taken, devices: of }: Picked, percent: number, group
         ? "No device that checks in later gets it."
         : `About ${percent}% of devices that check in later get it.`;
   return `Picks ${count(taken)} of the ${count(of)} ${among} IoF knows now. ${later}`;
+}
+
+/** A share as it is: about the share for those to come, but 0% and 100%, which are exact. */
+export const shareWords = (percent: number) => (percent > 0 && percent < 100 ? `about ${percent}%` : `${percent}%`);
+
+/** What a percentage picks, short enough for a table's cell: "about 25%, picks 1 of 4
+ * remaining IoF knows now". */
+export function picksShort(picked: Picked | undefined, percent: number, group: boolean): string {
+  if (picked === undefined) return shareWords(percent);
+  return `${shareWords(percent)}, picks ${count(picked.in)} of ${count(picked.devices)} ${group ? "in the group" : "remaining"} IoF knows now`;
 }
 
 /** The share typed, a whole number from 0 to 100, or nothing while it is none. */

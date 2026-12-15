@@ -136,7 +136,7 @@ def test_a_flag_is_created_and_switched_from_the_list(app, seeded):
     app.made("freeze_flag", {"flag": "new-ui", "devices": 1})
     expect(app.button("Unfreeze new-ui")).to_be_focused()
     app.ask("unfreeze", "Unfreeze new-ui")
-    app.make("Unfreeze", says="No device is turned on or off.")
+    app.make("Unfreeze", says="No device changes at its next check-in.")
     app.made("unfreeze_flag", {"flag": "new-ui"})
 
     app.ask("disable new", "Disable new-ui")
@@ -185,7 +185,7 @@ def test_a_flag_is_set_for_a_group_and_for_a_device(app, seeded):
 
     app.ask("add group", "Add group")
     app.type("lab")
-    app.make("Add group", says="Changes no device: none turns the flag on or off.")
+    app.make("Add group", says="No device changes at its next check-in.")
     group = {"flag": "fast-boot", "scope": "group", "group": "lab"}
     app.made("set_setting", {**group, "value": "on"})
     app.ask("percentage", "Percentage for group lab")
@@ -193,7 +193,7 @@ def test_a_flag_is_set_for_a_group_and_for_a_device(app, seeded):
     app.make("Set to 50%")
     app.made("set_setting", {**group, "value": "50%"})
     app.ask("off lab", "Turn off for group lab")
-    app.make("Turn off", says="Changes no device: none turns the flag on or off.")
+    app.make("Turn off", says="No device changes at its next check-in.")
     app.made("set_setting", {**group, "value": "off"})
     app.ask("on for lab", "Turn on for group lab")
     app.make("Turn on")
@@ -206,7 +206,7 @@ def test_a_flag_is_set_for_a_group_and_for_a_device(app, seeded):
     app.type("sensor-2")
     app.tab_to(app.dialog().get_by_role("radio", name="on", exact=True))
     app.press("ArrowRight")
-    app.make("Add device", says="Changes no device: none turns the flag on or off.")
+    app.make("Add device", says="No device changes at its next check-in.")
     device = {"flag": "fast-boot", "scope": "device", "device": "sensor-2"}
     app.made("set_setting", {**device, "value": "off"})
     app.ask("on sensor", "Turn on for device sensor-2")
@@ -246,7 +246,7 @@ def test_a_flags_limits_fields_and_owners_are_set(app, seeded):
     app.ask("limits", "Edit limits")
     app.tab_to(app.dialog().get_by_label("Hardware revisions"))
     app.type("rev-b")
-    app.make("Save", says="Changes no device: none turns the flag on or off.")
+    app.make("Save", says="No device changes at its next check-in.")
     app.made("set_limits", {"flag": "new-ui", "firmware": [], "hardware": ["rev-b"]})
 
     app.ask("fields", "Edit fields")
