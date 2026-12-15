@@ -1,7 +1,7 @@
 <!-- x-release-please-start-version -->
 # ThreadX
 
-Follow the [ThreadX guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/threadx.md), and copy from the [sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/threadx/serial).
+Follow the [ThreadX guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/threadx.md), and copy from the [MQTT sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/threadx/mqtt) or the [serial sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/threadx/serial).
 
 Ask for, beside the shared settings:
 
@@ -14,7 +14,7 @@ Ask for, beside the shared settings:
 
 **Crash:** call `iof_threadx_record_fatal` from the failed assert, fault and stack error handlers, and run a watchdog.
 
-**Transports:** the [serial link](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/threadx/include/iof/threadx_serial.h), an example, is ready. `iof_threadx_transport_start` takes any other link the firmware supplies. For MQTT, BLE or LwM2M the link is code to write.
+**Transports:** [MQTT](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/threadx/include/iof/threadx_mqtt.h) is ready on the application's own MQTT client, whatever library it is. Call `iof_threadx_mqtt_start` after `iof_init`, subscribe to `iof_threadx_mqtt_flag_set_topic` and `iof_threadx_mqtt_refusal_topic` on every connection, pass what arrives to `iof_threadx_mqtt_receive`, call `iof_threadx_mqtt_published` on the PUBACK of the transport's latest publish and `iof_threadx_mqtt_gave_up` when the client gives it up, and call `iof_threadx_mqtt_check_in` when the product's policy says, from threads only. Ask for the topic root and the sizes of the report and topic buffers; they and the device ID have no default. It has not been run on a board. The [serial link](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/ports/threadx/include/iof/threadx_serial.h), an example, is ready too. `iof_threadx_transport_start` takes any other link the firmware supplies. For BLE or LwM2M the link is code to write.
 
 **Signatures:** the chip struct's `verify_p256` is the firmware's: a hardware accelerator, or a software library as the sample uses.
 

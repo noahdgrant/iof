@@ -13,6 +13,7 @@ set(CMAKE_C_STANDARD_REQUIRED ON)
 set(CMAKE_C_EXTENSIONS OFF)
 set(iof_root ${CMAKE_CURRENT_LIST_DIR}/../../..)
 set(agent ${iof_root}/agent)
+set(examples ${agent}/ports/chip/examples)
 
 # The operator's public key, the 65 bytes of an uncompressed P-256 point, becomes a C
 # initialiser. It has no default: a key anyone knows lets anyone sign flag sets.
@@ -31,7 +32,7 @@ string(REGEX REPLACE "([0-9a-f][0-9a-f])" "0x\\1," bytes "${hex}")
 file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/generated/operator_key.inc "${bytes}\n")
 
 include(${agent}/ports/freertos-common/kernel.cmake)
-include(${CMAKE_CURRENT_LIST_DIR}/coremqtt.cmake)
+include(${examples}/coremqtt/coremqtt.cmake)
 include(${agent}/zcbor.cmake)
 include(${agent}/core/sources.cmake)
 include(${agent}/core/iof_flags.cmake)
@@ -62,7 +63,7 @@ target_compile_options(vendor PRIVATE -w)
 target_link_libraries(vendor PUBLIC Threads::Threads)
 
 add_executable(iof-freertos-mqtt-sample
-  src/main.c src/chip_posix.c
+  src/main.c ${examples}/posix/src/chip_posix.c
   ${IOF_CORE_SOURCES}
   ${agent}/core/src/mqtt_link.c
   ${agent}/ports/chip/src/chip.c
@@ -71,7 +72,7 @@ add_executable(iof-freertos-mqtt-sample
   ${agent}/ports/freertos/src/freertos_mqtt.c
   ${agent}/ports/posix/src/posix_port.c)
 target_include_directories(iof-freertos-mqtt-sample PRIVATE
-  src ${CMAKE_CURRENT_BINARY_DIR}/generated
+  ${examples}/posix/src ${CMAKE_CURRENT_BINARY_DIR}/generated
   ${agent}/core/include ${agent}/ports/chip/include ${agent}/ports/chip/src
   ${agent}/ports/freertos/include ${agent}/ports/freertos-common/include
   ${agent}/ports/posix/include)

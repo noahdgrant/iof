@@ -117,7 +117,7 @@ Stop the program, the connector, the broker and the server with `kill %4 %3 %2 %
 | [`flags/`](flags) | Your flags, one file each |
 | [`src/main.c`](src/main.c) | The behaviour behind each flag, and when it is confirmed; the firmware version, hardware revision and key ID; the check-in period; the MQTT client, its network, TLS and credentials |
 | `iof_settings` in [`CMakeLists.txt`](CMakeLists.txt) | The agent's sizes, the stack and the limit on time without server contact. IoF has no default for them |
-| [`src/chip_posix.c`](src/chip_posix.c) | The [chip struct](../../../agent/ports/chip/include/iof/chip.h), here for a computer: storage, retained memory, reset cause, watchdog and signature check, for your chip |
+| [`chip_posix.c`](../../../agent/ports/chip/examples/posix/src/chip_posix.c) | The [chip struct](../../../agent/ports/chip/include/iof/chip.h), here for a computer: storage, retained memory, reset cause, watchdog and signature check, for your chip |
 | [`iof/freertos_mqtt.h`](../../../agent/ports/freertos/include/iof/freertos_mqtt.h) | The transport on your client: the calls your firmware makes |
 
-`scripts/test-freertos-mqtt-sample.sh` runs the sample against Mosquitto, the server and the connector.
+`scripts/test-mqtt-sample.sh freertos` runs the sample against Mosquitto, the server and the connector.

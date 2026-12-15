@@ -78,7 +78,7 @@ Each folder of `agent/ports` is either one platform's or shared by several:
 
 | Shared folder | What it holds | Platforms that build it |
 |---|---|---|
-| `agent/ports/chip` | The chip struct and, in `examples`, the STM32L476's and a signature check in software | FreeRTOS, ThreadX, bare metal and ESP-IDF |
+| `agent/ports/chip` | The chip struct and, in `examples`, the STM32L476's, a computer's, a signature check in software and the MQTT client the computer samples use | FreeRTOS, ThreadX, bare metal and ESP-IDF |
 | `agent/ports/freertos-common` | The agent's task on a FreeRTOS kernel, and the serial example's transport on it | FreeRTOS and ESP-IDF |
 | `agent/ports/posix` | The platform on POSIX calls and its transports ([POSIX design](posix.md)) | Linux and NuttX |
 

@@ -9,8 +9,9 @@
 ^\.github/workflows/check-freertos\.yml$
 ^agent/(core/|(download|zcbor)\.cmake$)
 ^agent/ports/(chip|freertos|posix)/(include|src)/
+^agent/ports/chip/examples/(coremqtt|posix)/
 ^agent/ports/freertos-common/(include/|kernel\.cmake$|src/)
 ^connectors/mqtt/
 ^protocol/
-^scripts/(end-to-end-lib|test-freertos-mqtt-sample)\.sh$
+^scripts/(end-to-end-lib|test-mqtt-sample)\.sh$
 ^server/

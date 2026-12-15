@@ -2,7 +2,7 @@
 
 This guide is for the firmware developer who adds the IoF agent to a firmware on Eclipse ThreadX. It says how to build the agent in and what your chip gives it. [What every firmware does](firmware.md) says the rest: declaring flags, reading and confirming them, and the settings every build sets. The [platforms design](../design/platforms.md) says why the layer is shaped this way.
 
-[`samples/threadx/serial`](../samples/threadx/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on.
+[`samples/threadx/serial`](../samples/threadx/serial/README.md) is a firmware to copy: on the STM32L476 Discovery kit it checks in with IoF over a serial link and lights an LED while a flag is on. [`samples/threadx/mqtt`](../samples/threadx/mqtt/README.md) checks in over MQTT on ThreadX's Linux port, so it needs no board.
 
 ## 1. Add IoF to your build
 
@@ -67,10 +67,50 @@ static void stack_overflowed(TX_THREAD *thread)
 
 The ThreadX transport carries the bytes between the core and a link you supply. Start it with `iof_threadx_transport_start`, giving it a `struct iof_threadx_link` whose `send` returns 0 only once the server has the report. Hand each whole flag set to `iof_threadx_deliver`, call `iof_core_contact` at each server contact, and call `iof_threadx_report_send` when your policy says to send a report.
 
-One link is ready, as an example: a serial link. For LwM2M, BLE, MQTT or a protocol of your own, the link is yours to write: see the [custom protocol guide](custom-protocol.md).
+Two links are ready: MQTT, and a serial link as an example.
+
+### MQTT
+
+[`iof/threadx_mqtt.h`](../agent/ports/threadx/include/iof/threadx_mqtt.h) is the transport for the [MQTT connector](../connectors/mqtt/README.md). It rides on your application's own MQTT client, whatever library it is, which you connect, secure and keep connected. Add `ports/threadx/src/threadx_mqtt.c` and `core/src/mqtt_link.c` to the build of step 1. It starts the ThreadX transport itself, so don't call `iof_threadx_transport_start`. After `iof_init`:
+
+```c
+static uint8_t report[512];
+static char topics[128]; /* at least IOF_MQTT_LINK_TOPICS_SIZE of your root and device ID */
+
+const struct iof_threadx_mqtt_config transport = {
+    .publish = publish,     /* yours: a QoS 1 publish, not retained; 0 once the client has it */
+    .root = "iof",          /* the connector's --topic-root */
+    .device_id = device_id, /* the one in struct iof_config */
+    .report_buf = report,
+    .report_cap = sizeof report,
+    .topic_buf = topics,
+    .topic_cap = sizeof topics,
+};
+iof_threadx_mqtt_start(&transport, priority);
+```
+
+The topic root, the device ID and the two buffers have no default. Then, from the thread that runs your client:
+
+| When | Call |
+|---|---|
+| On every connection, before a check-in | Subscribe at QoS 1 to `iof_threadx_mqtt_flag_set_topic()` and `iof_threadx_mqtt_refusal_topic()` |
+| A message arrives on either topic | `iof_threadx_mqtt_receive`, with the whole message |
+| The broker acknowledges (PUBACK) the latest message `publish` handed the client | `iof_threadx_mqtt_published` |
+| The connection is lost, or the client gives that message up | `iof_threadx_mqtt_gave_up` |
+| Your policy says, such as after `iof_app_report_ready` and at intervals to collect a change | `iof_threadx_mqtt_check_in` |
+
+- Call the transport from threads only, never from an interrupt or an application timer.
+- A report is delivered only when the broker acknowledges it. Don't call `iof_threadx_report_send`, which with this transport delivers nothing.
+- Pass `iof_threadx_mqtt_published` only the PUBACKs of the transport's messages, by their packet ID, never those of your own publishes.
+- `publish` runs on the thread that calls `iof_threadx_mqtt_check_in`, so call that from the thread that owns the client. `iof_app_report_ready` may run on the agent's thread: tell your thread from it.
+- Give the client a receive buffer that holds a flag set of `IOF_RECEIVE_BUFFER_SIZE` bytes and its topic. The connector's `--max-packet-bytes` must cover your report buffer.
+
+[The sample](../samples/threadx/mqtt/src/main.c) wires these calls to coreMQTT on a socket of the computer. On a device, coreMQTT's network functions are your network stack's and your TLS's, and the calls above stay as they are.
 
 ### Serial
 
 The serial example transport, [`iof/threadx_serial.h`](../agent/ports/threadx/include/iof/threadx_serial.h), is for the [serial connector](../connectors/serial/README.md). Add `ports/threadx/src/threadx_serial.c` and `core/src/serial_frame.c` to the build, define `IOF_SERIAL_THREAD_STACK_BYTES` (the link thread's stack, in bytes) and `IOF_SERIAL_RX_QUEUE_BYTES` (the received bytes that can wait), and use `iof_serial_start` and `iof_serial_report_send` instead of the calls above.
 
 Give `iof_serial_start` a function that writes to your UART, and hand it what arrives: each byte from the receive interrupt with `iof_serial_received_from_isr`, or what a thread read from a driver with `iof_serial_received`. Call `iof_serial_report_send` from `iof_app_report_ready`, and again now and then, as a report the connector did not acknowledge waits for the next call. [The sample](../samples/threadx/serial/src/main.c) does all of this.
+
+For LwM2M, BLE or a protocol of your own, the link is yours to write: see the [custom protocol guide](custom-protocol.md).
