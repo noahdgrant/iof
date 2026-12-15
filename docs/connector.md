@@ -24,7 +24,7 @@ Both messages are opaque bytes to a connector. It never reads, changes, stores o
 
 ## 1. Get a connector key
 
-An operator creates one connector key for each connector, as in step 9 of the [install guide](install.md). The key is printed once, as the `key` of the answer:
+An operator creates one connector key for each connector, as in step 8 of the [install guide](install.md). The key is printed once, as the `key` of the answer:
 
 ```sh
 IOF_CONNECTOR_KEY="$(iof key new my-connector connector | sed -n 's/.*"key": "\([^"]*\)".*/\1/p')"

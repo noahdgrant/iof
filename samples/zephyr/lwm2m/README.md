@@ -42,7 +42,7 @@ West fetches IoF at the tag `west.yml` pins, not your checkout. The checks build
 
 ## Run it
 
-Before you run it, give it your operator's public key: replace `src/operator_key.inc` in `app` with the 65 bytes the [install guide](../../../docs/install.md#3-make-the-signing-key) prints, and build again. The file in the repository holds the public half of IoF's test key, whose private half is published, so a device that keeps it accepts flag sets anyone can sign. Set the key ID in `src/main.c` to the one in the server's `[signer]`.
+Before you run it, give it your operator's public key: replace `src/operator_key.inc` in `app` with the 65 bytes the [install guide](../../../docs/install.md#3-write-the-configuration-and-the-signing-key) prints, and build again. The file in the repository holds the public half of IoF's test key, whose private half is published, so a device that keeps it accepts flag sets anyone can sign. Set the key ID in `src/main.c` to the one in the server's `[signer]`.
 
 Start the IoF server and the Leshan server with the connector, with the Leshan server listening for CoAP on port 5683 of your computer. Then run the application:
 

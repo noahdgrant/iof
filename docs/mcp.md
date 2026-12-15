@@ -22,7 +22,7 @@ The command prints the key once.
 
 Pick one. How you register a server differs between MCP clients; many take JSON of this shape.
 
-**Over stdio**, the client starts [`iof`](install.md#8-check-it-with-iof) on the agent's machine:
+**Over stdio**, the client starts [`iof`](install.md#7-check-it-with-iof) on the agent's machine:
 
 ```json
 {

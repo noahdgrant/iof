@@ -57,24 +57,47 @@ sudo install -d -o iof -g iof -m 700 /var/lib/iof
 sudo install -d -o root -g iof -m 750 /etc/iof
 ```
 
-## 3. Make the signing key
+## 3. Write the configuration and the signing key
 
-IoF signs every flag set with a P-256 private key, and devices check the signature with its public half. The server refuses to start if anyone but the key file's owner can read it, so the key is made unreadable to others from the start:
+`iof-server configure` writes the configuration file and a new signing key, and nothing else. IoF signs every flag set with that P-256 private key, and devices check the signature with its public half. Every value is a flag, and the values below are an example: each depends on your fleet, so IoF has no default for any of them, and without one the command names the flag it needs and writes nothing. The table after the command says how to choose.
 
+<!-- guide-test: again -->
 ```sh
-(umask 077 && sudo openssl ecparam -name prime256v1 -genkey -noout -out /etc/iof/signing-key.pem)
+sudo iof-server configure /etc/iof/iof.toml \
+  --listen 0.0.0.0:8443 \
+  --database /var/lib/iof/iof.db \
+  --tls-cert /etc/iof/tls-cert.pem --tls-key /etc/iof/tls-key.pem \
+  --max-body-bytes 65536 --request-timeout-seconds 30 \
+  --rate-limit-requests 600 --rate-limit-window-seconds 60 \
+  --key-id 1
 sudo chown iof:iof /etc/iof/signing-key.pem
+sudo chgrp iof /etc/iof/iof.toml
 ```
 
-Keep a copy somewhere safe and offline. Anyone who holds it can sign flag sets your devices accept, and if it is lost, no device accepts a new set until it runs firmware that holds a new public key.
+It writes the key to `/etc/iof/signing-key.pem`, beside the configuration (`--signing-key` puts it elsewhere), readable only by its owner: the server refuses to start if anyone else can read it. It overwrites nothing: run again with the same flags, it changes nothing and says so, and it refuses a file already there that it did not write that way.
 
-The firmware developer builds the public key into the firmware, with a key ID: a number you choose, which this guide sets to 1. This prints the public key as the 65 bytes of an uncompressed P-256 point, the bytes the `point` of a `struct iof_key` in [`agent/core/include/iof/key.h`](../agent/core/include/iof/key.h) points to. The key ID goes in its `id`:
+Keep a copy of the key somewhere safe and offline. Anyone who holds it can sign flag sets your devices accept, and if it is lost, no device accepts a new set until it runs firmware that holds a new public key.
 
-```sh
-sudo openssl ec -in /etc/iof/signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 65 | od -An -tx1
-```
+The firmware developer builds the public key into the firmware, with the key ID: a number you choose, which this guide sets to 1. The command prints both on stdout as C source, a `struct iof_key` of [`agent/core/include/iof/key.h`](../agent/core/include/iof/key.h) whose `point` is the 65 bytes of the uncompressed P-256 point and whose `id` is the key ID. Run it again to print them again.
 
-To keep the key in a signing service instead of a file, see `[signer]` in step 5.
+| Flag | Key | How to choose it |
+|---|---|---|
+| `--listen` | `listen` | The address and port the server listens on. |
+| `--database` | `database` | The SQLite file. Put it in `/var/lib/iof`, which only `iof` can read: it holds every device's state and the change log. For PostgreSQL, give `--postgres-url-file` instead, as in [PostgreSQL](#postgresql-and-several-copies). |
+| `--tls-cert`, `--tls-key` | `tls_cert`, `tls_key` | The certificate chain and private key, in PEM, which step 4 installs. Without them, give `--insecure-http`, and the server serves plain HTTP. Keys travel in every request, so serve plain HTTP only behind a proxy that adds TLS, on a network nobody else can read. |
+| `--max-body-bytes` | `max_body_bytes` | The largest request the server accepts; larger ones get 413. A check-in carries one report in base64, a third larger than the report, so set it above that for the largest report your firmware sends. The firmware developer knows how large that can be. |
+| `--request-timeout-seconds` | `request_timeout_seconds` | How long the server waits for a request, from the TLS handshake to its answer; slower ones get 408. Allow for the slowest network between a connector and the server, and for the signer. |
+| `--rate-limit-requests`, `--rate-limit-window-seconds` | `rate_limit_requests`, `rate_limit_window_seconds` | Each peer address (an IPv6 /64 counts as one) may make this many requests in each window; the rest get 429. A connector is one peer for all its devices, so allow the most check-ins one connector makes in a window, with room to spare. A connector tries a refused check-in again later. |
+| `--key-id` | `[signer]` `key_id` | The ID the firmware knows the signing key by. |
+
+The keys below are not flags. Add them to `/etc/iof/iof.toml` by hand:
+
+| Key | How to choose it |
+|---|---|
+| `[signer]` | `configure` writes `kind = "file"` with the key's `path` and its `key_id`. To keep the key in a signing service you run instead, replace them with `kind = "service"`, `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, and delete the key file; the [server design](../design/server.md) gives the service's two calls. |
+| `restore_on_enable` | Optional. When a disabled flag is enabled, IoF deletes the flag's settings, so it stays off until an operator chooses who gets it. `true` keeps them instead. |
+| `[oidc]` | Optional. Sign-in to the web UI through your OIDC identity provider; without it, sign-in is off and keys still work. Register IoF with the provider as a confidential client whose redirect URL is this server's `/callback`, then set `issuer` (https), `client_id`, `client_secret_file` (a file only its owner can read, holding the client secret), `redirect_url` and `session_seconds`, how long a sign-in lasts. To give people their role from the provider's groups, set `groups_claim` to the ID token claim that lists them and add `[[oidc.map]]` entries with `provider_group`, `role` (a built-in or custom role) and, to limit it, `groups` or `own_flags = true`, and `project` for a [project](#projects) other than `default`; in each project, the first entry that matches wins. Otherwise an admin sets each person's role with `iof person set`. The [web UI design](../design/ui.md) has the details. |
+| `[ui]` | Optional. `refresh_seconds` is how often a page open in a visible tab of the web UI asks the server again, 10 when left out and never 0. Raise it if those reads slow a large fleet's server. |
 
 ## 4. Install the TLS certificate
 
@@ -85,44 +108,7 @@ sudo install -o iof -g iof -m 600 privkey.pem /etc/iof/tls-key.pem
 
 `iof` and connectors check the certificate against the trust store of the machine they run on. If your certificate comes from your own CA, add the CA to the trust store of each of those machines.
 
-## 5. Write the configuration
-
-The values below are an example. Each one depends on your fleet, so IoF has no default for any of them and refuses to start without them; the table after the file says how to choose.
-
-```sh
-sudo tee /etc/iof/iof.toml >/dev/null <<'EOF'
-listen = "0.0.0.0:8443"
-database = "/var/lib/iof/iof.db"
-tls_cert = "/etc/iof/tls-cert.pem"
-tls_key = "/etc/iof/tls-key.pem"
-max_body_bytes = 65536
-request_timeout_seconds = 30
-rate_limit_requests = 600
-rate_limit_window_seconds = 60
-
-[signer]
-kind = "file"
-path = "/etc/iof/signing-key.pem"
-key_id = 1
-EOF
-sudo chown root:iof /etc/iof/iof.toml
-sudo chmod 640 /etc/iof/iof.toml
-```
-
-| Key | How to choose it |
-|---|---|
-| `listen` | The address and port the server listens on. |
-| `database` | The SQLite file. Put it in `/var/lib/iof`, which only `iof` can read: it holds every device's state and the change log. For PostgreSQL, leave it out and set [`[postgres]`](#postgresql-and-several-copies). |
-| `tls_cert`, `tls_key` | The certificate chain and private key, in PEM. Without them, the server needs `insecure_http = true` and serves plain HTTP. Keys travel in every request, so serve plain HTTP only behind a proxy that adds TLS, on a network nobody else can read. |
-| `max_body_bytes` | The largest request the server accepts; larger ones get 413. A check-in carries one report in base64, a third larger than the report, so set it above that for the largest report your firmware sends. The firmware developer knows how large that can be. |
-| `request_timeout_seconds` | How long the server waits for a request, from the TLS handshake to its answer; slower ones get 408. Allow for the slowest network between a connector and the server, and for the signer. |
-| `rate_limit_requests`, `rate_limit_window_seconds` | Each peer address (an IPv6 /64 counts as one) may make this many requests in each window; the rest get 429. A connector is one peer for all its devices, so allow the most check-ins one connector makes in a window, with room to spare. A connector tries a refused check-in again later. |
-| `[signer]` | `kind = "file"` with the key's `path` and its `key_id`, as above. Or `kind = "service"` with `url` (https), `credential_file` (a file only its owner can read, holding the bearer credential) and `timeout_ms`, for a signing service you run; the [server design](../design/server.md) gives the service's two calls. |
-| `restore_on_enable` | Optional. When a disabled flag is enabled, IoF deletes the flag's settings, so it stays off until an operator chooses who gets it. `true` keeps them instead. |
-| `[oidc]` | Optional. Sign-in to the web UI through your OIDC identity provider; without it, sign-in is off and keys still work. Register IoF with the provider as a confidential client whose redirect URL is this server's `/callback`, then set `issuer` (https), `client_id`, `client_secret_file` (a file only its owner can read, holding the client secret), `redirect_url` and `session_seconds`, how long a sign-in lasts. To give people their role from the provider's groups, set `groups_claim` to the ID token claim that lists them and add `[[oidc.map]]` entries with `provider_group`, `role` (a built-in or custom role) and, to limit it, `groups` or `own_flags = true`, and `project` for a [project](#projects) other than `default`; in each project, the first entry that matches wins. Otherwise an admin sets each person's role with `iof person set`. The [web UI design](../design/ui.md) has the details. |
-| `[ui]` | Optional. `refresh_seconds` is how often a page open in a visible tab of the web UI asks the server again, 10 when left out and never 0. Raise it if those reads slow a large fleet's server. |
-
-## 6. Create the first operator key
+## 5. Create the first operator key
 
 `iof-server init` creates the database and the first operator key, an install admin: it has the admin role for every device in every [project](#projects), and creates projects. `init` prints the key once. IoF keeps only its fingerprint, so store the key in your password manager now. The name, here `alice`, is yours: the change log names you by it.
 
@@ -134,7 +120,7 @@ echo "$IOF_KEY"
 
 `init` refuses to make a second admin key while one for every device is live. Make more, one per person, with `iof key new <name> <role>`: `viewer` reads, `operator` changes flags and their settings, `admin` has every permission, and `iof role new` makes others. Add `--group <group>` to limit a key to that group's devices, and `--own-flags` to limit it to changing the flags it owns. The [roles design](../design/roles.md) says what each permission and limit allows.
 
-## 7. Start the server
+## 6. Start the server
 
 Install a systemd unit and start it:
 
@@ -169,7 +155,7 @@ sudo -u iof iof-server serve /etc/iof/iof.toml
 
 The server applies any database migrations, then logs `iof-server: serving https://0.0.0.0:8443` on stderr, and one line per request after it. If it stops instead, the line before names what to fix in the configuration or the files. A second copy on the same SQLite file refuses to start.
 
-## 8. Check it with `iof`
+## 7. Check it with `iof`
 
 `iof` reads the server's URL and your operator key from the environment:
 
@@ -180,7 +166,7 @@ iof device list
 
 It prints `{"devices": []}`: no device has checked in yet. `iof --help` lists every command.
 
-## 9. Create a connector key
+## 8. Create a connector key
 
 Each connector calls the server with a connector key of its own, which works only for the check-in call:
 
@@ -201,7 +187,16 @@ iof --project sensor flag list
 
 `--project`, or `IOF_PROJECT`, says which project `iof` works in; without it, `iof` works in the project of your key. A connector key belongs to the project it was made in, and that decides the project of each device it checks in, so make one for each project's connector with `iof --project sensor key new <name> connector`.
 
-A new project builds no flag sets until the configuration names its signing key, which must not be the key of another project. Make a key as in step 3, build its public half into that product's firmware, add this to the configuration and restart the server:
+A new project builds no flag sets until the configuration names its signing key, which must not be the key of another project. Make a key that only `iof` can read, and print its public half as the 65 bytes a `struct iof_key`'s `point` takes:
+
+<!-- guide-test: skip, scripts/test-linux-sample.sh runs a project with a key of its own -->
+```sh
+(umask 077 && sudo openssl ecparam -name prime256v1 -genkey -noout -out /etc/iof/sensor-signing-key.pem)
+sudo chown iof:iof /etc/iof/sensor-signing-key.pem
+sudo openssl ec -in /etc/iof/sensor-signing-key.pem -pubout -outform DER 2>/dev/null | tail -c 65 | od -An -tx1
+```
+
+Keep an offline copy of it as of the install's key, build its public half into that product's firmware with a key ID, add this to the configuration and restart the server:
 
 <!-- guide-test: skip, scripts/test-linux-sample.sh runs a project with a key of its own -->
 ```toml
@@ -247,14 +242,14 @@ Make a database and a user for IoF on your PostgreSQL server, then give the serv
 sudo chown iof:iof /etc/iof/postgres-url
 ```
 
-In `/etc/iof/iof.toml`, replace the `database` line with:
+For a new install, give `iof-server configure` in step 3 `--postgres-url-file /etc/iof/postgres-url` in place of `--database`. To change a configuration already written, replace its `database` line in `/etc/iof/iof.toml` with:
 
 <!-- guide-test: skip, scripts/check.sh postgres runs the server against PostgreSQL -->
 ```toml
 postgres.url_file = "/etc/iof/postgres-url"
 ```
 
-Then carry on from step 6 as for SQLite. The connection must reach PostgreSQL itself, or a pooler in session mode: a pooler in transaction mode breaks the locks the copies rely on.
+Then carry on as for SQLite. The connection must reach PostgreSQL itself, or a pooler in session mode: a pooler in transaction mode breaks the locks the copies rely on.
 
 ### Move an install from SQLite
 
@@ -321,17 +316,26 @@ To upgrade, back up, stop every copy of the server, install the new binaries as 
 
 ## Run it in a container
 
-The server image holds `iof-server` alone and runs it as user 65532, with the database in the volume at `/var/lib/iof`. Make the files in `/etc/iof` as in steps 3 to 5, set `database = "/var/lib/iof/iof.db"`, and give user 65532 the files the user `iof` owned above:
+The server image holds `iof-server` alone and runs it as user 65532, with the database in the volume at `/var/lib/iof`. In place of steps 2 to 5, give user 65532 the directory `/etc/iof` and the certificate, write the configuration and signing key with the image, as in step 3, and create the first operator key:
 
 <!-- guide-test: skip, scripts/check-image.sh runs the image this way -->
 ```sh
-sudo chown 65532:65532 /etc/iof/signing-key.pem /etc/iof/tls-cert.pem /etc/iof/tls-key.pem
-sudo chmod 644 /etc/iof/iof.toml
-sudo chmod 755 /etc/iof
 IMAGE=ghcr.io/noahdgrant/iof:0.1.0   # the release you want
+sudo install -d -o 65532 -g 65532 -m 755 /etc/iof
+sudo install -o 65532 -g 65532 -m 600 fullchain.pem /etc/iof/tls-cert.pem
+sudo install -o 65532 -g 65532 -m 600 privkey.pem /etc/iof/tls-key.pem
+sudo docker run --rm -v /etc/iof:/etc/iof "$IMAGE" configure /etc/iof/iof.toml \
+  --listen 0.0.0.0:8443 \
+  --database /var/lib/iof/iof.db \
+  --tls-cert /etc/iof/tls-cert.pem --tls-key /etc/iof/tls-key.pem \
+  --max-body-bytes 65536 --request-timeout-seconds 30 \
+  --rate-limit-requests 600 --rate-limit-window-seconds 60 \
+  --key-id 1
 sudo docker run --rm -v /etc/iof:/etc/iof:ro -v iof-data:/var/lib/iof "$IMAGE" init /etc/iof/iof.toml alice
 sudo docker run -d --name iof-server --restart unless-stopped \
   -v /etc/iof:/etc/iof:ro -v iof-data:/var/lib/iof -p 8443:8443 "$IMAGE"
 ```
+
+Keep an offline copy of `/etc/iof/signing-key.pem`, and give the public key `configure` printed to the firmware developer, as step 3 says. The database must be in `/var/lib/iof`, the volume.
 
 The other `iof-server` commands run the same way, for example `backup` with a second volume to write to. Install `iof` from the release archive, as in step 1.

@@ -261,6 +261,12 @@ The signer returns the raw 64-byte ECDSA P-256 signature over the bytes (IOF-36)
 | `oidc` | Optional. Sign-in to the web UI: `issuer` (https), `client_id`, `client_secret_file` (readable only by its owner), `redirect_url` (https, or http on a server with `insecure_http`), `session_seconds` (above 0, no default), `groups_claim`, and `[[oidc.map]]` entries. Without it, sign-in is off and only keys work. Each entry may name a `project`, `default` when left out. See "Sign-in" in the [web UI design](ui.md) |
 | `ui` | Optional. `refresh_seconds` (above 0, default 10): how often a visible page of the web UI reads what it shows again. See "Keeping pages current" in the [web UI design](ui.md) |
 
+### A new install
+
+`iof-server configure <config>` writes a new install's configuration file and a new P-256 signing key for the file signer, and nothing else (IOF-39, IOF-56). Every value is a flag and there are no prompts: `listen`, the database (`database` or `[postgres]`'s `url_file`), `tls_cert` and `tls_key` or `insecure_http`, `max_body_bytes`, `request_timeout_seconds`, the rate limit and `[signer]`'s `key_id`. None has a default, since each depends on the fleet; a missing one stops the command, which names the flag and writes nothing. The key file is created readable only by its owner, beside the configuration unless `--signing-key` names another path, and every path the file names is written absolute. The command prints the key's public half on stdout as C source, the 65 bytes of the uncompressed point and the `key_id` in a `struct iof_key`, and says on stderr to keep an offline copy of the private key.
+
+It overwrites nothing. Run again with the same values, it finds the configuration as it would write it and the key beside it, changes nothing, says so, and prints the public half again. Any other file at either path stops it with nothing written. The server never makes a key as it starts: a key made without the operator knowing could be lost with a volume, and then no device accepts a new set until it runs firmware that trusts another key. `iof-server init` then reads the configuration and creates the database and the first operator key. A signing service, `[oidc]` and the other optional keys are added to the file by hand.
+
 ### The edge
 
 Every request passes these before any route, outermost first (IOF-56):
