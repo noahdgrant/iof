@@ -1,0 +1,1 @@
+The Rust MQTT transport and the Embassy sample's session run end to end with iof-server, the MQTT connector and Mosquitto, when mosquitto or Docker is there; needs cargo, a C compiler and the network

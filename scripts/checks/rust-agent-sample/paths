@@ -1,0 +1,14 @@
+# The transport, what it is built from, and what it runs against. The Embassy MQTT sample,
+# whose session it runs, names this part in its own check-paths file (scripts/checks/lib.sh).
+# Nothing here calls the web UI, so a change to its Rust code alone does not run this part:
+# the server, postgres, ui and image parts build and start the server with it.
+!^connectors/mqtt/tests/
+!^server/([^/]+/(examples|tests)|iof-server-test-support/src)/
+!^server/iof-server/src/ui(\.rs$|/.*\.rs$)
+^\.github/actions/rust-cache/
+^\.github/workflows/check-rust-agent\.yml$
+^agent/(core/|rust/|zcbor\.cmake$)
+^connectors/mqtt/
+^protocol/
+^scripts/(end-to-end-lib|test-rust-mqtt)\.sh$
+^server/

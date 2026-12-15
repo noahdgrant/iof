@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# The MQTT transport of Rust firmware (IOF-328, IOF-334): on the real core, with the
+# Embassy sample's session, it runs on this computer against Mosquitto, the MQTT connector
+# and iof-server, with no board. It needs mosquitto on PATH or Docker running; in CI,
+# where the Rust agent job has Docker, neither fails.
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+if command -v mosquitto >/dev/null || docker info >/dev/null 2>&1; then
+  scripts/test-rust-mqtt.sh
+elif [ -n "${CI:-}" ]; then
+  echo "Neither mosquitto nor Docker is there, so CI would not run the Rust MQTT transport end to end (see scripts/checks/rust-agent-sample/run)" >&2
+  exit 1
+else
+  pass_not_kept "Rust MQTT transport not run end to end: neither mosquitto nor Docker is there"
+fi

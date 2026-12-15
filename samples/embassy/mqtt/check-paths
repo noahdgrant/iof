@@ -1,0 +1,5 @@
+# The parts of the checks that read this sample (scripts/checks/lib.sh). The computer's
+# end-to-end device (agent/rust/mqtt-link/examples) builds its src/session.rs.
+docs ^(\.cargo/config\.toml|src/(main|session)\.rs)$
+rust-agent .
+rust-agent-sample ^(\.cargo/config\.toml|src/session\.rs)$

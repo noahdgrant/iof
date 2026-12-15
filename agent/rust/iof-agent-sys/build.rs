@@ -66,6 +66,9 @@ fn main() {
         ),
     };
     fs::write(out.join("iof_rust_flags.h"), c_header(&flags)).unwrap();
+    // A crate that compiles more of the core, such as a transport's shared rules, gets the
+    // header's folder as DEP_IOF_AGENT_FLAGS_DIR.
+    println!("cargo:flags_dir={}", out.display());
     fs::write(out.join("flags.rs"), rust_flags(&flags)).unwrap();
 
     let mut build = cc::Build::new();
