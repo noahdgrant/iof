@@ -1,1 +1,1 @@
-A device on ThreadX's Linux port runs end to end with iof-server and the serial connector; needs cargo, cmake, OpenSSL 3, python3 and the network
+A device on ThreadX's Linux port runs end to end with iof-server and the serial connector, and the ThreadX MQTT sample with the MQTT connector and Mosquitto, when mosquitto or Docker is there; needs cargo, cmake, OpenSSL 3, python3 and the network

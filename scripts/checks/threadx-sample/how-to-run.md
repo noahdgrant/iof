@@ -6,5 +6,6 @@ Run it alone: `scripts/check.sh threadx-sample`. [What holds for every part](../
 
 - Rust, through rustup.
 - CMake, `make`, a C compiler and OpenSSL 3's headers (`libssl-dev` on Debian and Ubuntu).
-- `python3`.
-- The network, for the ThreadX kernel and zcbor.
+- `python3`, and the `openssl` command for the MQTT sample.
+- For the MQTT sample, `mosquitto` on `PATH`, or Docker running. Without either it is not run; in CI that fails.
+- The network, for the ThreadX kernel, coreMQTT and zcbor.

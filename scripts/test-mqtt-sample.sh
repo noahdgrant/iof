@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Builds and tests the FreeRTOS MQTT sample (samples/freertos/mqtt; IOF-325): the program,
-# with coreMQTT and the FreeRTOS port's MQTT transport, on FreeRTOS's POSIX port, against
-# Mosquitto, the MQTT connector and iof-server, with no board.
+# Builds and tests the MQTT sample of one kernel (samples/<kernel>/mqtt): the program, with
+# coreMQTT and that port's MQTT transport, on the kernel's port that runs on Linux (FreeRTOS's
+# POSIX port, IOF-325; ThreadX's Linux port, IOF-326), against Mosquitto, the MQTT connector
+# and iof-server, with no board.
 #
 # An operator turns the flag status-led on and then off: the program shows it each time,
 # and IoF shows the flag confirmed, then off, with nothing pending. The broker then goes
@@ -10,10 +11,18 @@
 #
 # The broker is the mosquitto on PATH, or else Mosquitto in Docker. Needs cargo, cmake, a C
 # compiler, OpenSSL 3's headers, the openssl command and python3. The first build downloads
-# the kernel, coreMQTT and zcbor. Usage: scripts/test-freertos-mqtt-sample.sh
+# the kernel, coreMQTT and zcbor. Usage: scripts/test-mqtt-sample.sh freertos|threadx
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 export PATH="${CARGO_HOME:-$HOME/.cargo}/bin:$PATH"
+case "${1:-}" in
+freertos | threadx) kernel=$1 ;;
+*)
+  echo "usage: scripts/test-mqtt-sample.sh freertos|threadx" >&2
+  exit 2
+  ;;
+esac
+device="$kernel-1"
 # How long one step may take to pass, in seconds.
 step_limit=60
 out="$(mktemp -d)"
@@ -28,7 +37,7 @@ stop_all() {
 }
 trap 'stop_all; rm -rf "$out"' EXIT
 fail() {
-  echo "test-freertos-mqtt-sample: $1" >&2
+  echo "test-mqtt-sample $kernel: $1" >&2
   for log in "$out"/*.log "$out"/run/*.log; do
     [ -f "$log" ] || continue
     echo "--- ${log##*/}" >&2
@@ -41,7 +50,7 @@ fail() {
 find_broker
 
 # The build stops without the operator's key, which has no default (IOF-323).
-if cmake -S samples/freertos/mqtt -B "$out/no-key" >"$out/no-key.log" 2>&1; then
+if cmake -S "samples/$kernel/mqtt" -B "$out/no-key" >"$out/no-key.log" 2>&1; then
   fail "the sample configured with no operator key"
 fi
 grep -q "Set IOF_OPERATOR_KEY" "$out/no-key.log" ||
@@ -51,10 +60,10 @@ echo "PASS settings: the build stops without the operator's key"
 # The public half of the key start_server signs with.
 openssl ec -in protocol/vectors/keys/key-1-private.pem -pubout -outform DER 2>/dev/null |
   tail -c 65 >"$out/operator-key.bin"
-cmake -S samples/freertos/mqtt -B "$out/build" -DIOF_OPERATOR_KEY="$out/operator-key.bin" \
+cmake -S "samples/$kernel/mqtt" -B "$out/build" -DIOF_OPERATOR_KEY="$out/operator-key.bin" \
   >"$out/build.log" 2>&1 &&
   cmake --build "$out/build" >>"$out/build.log" 2>&1 || fail "the sample did not build"
-sample="$out/build/iof-freertos-mqtt-sample"
+sample="$out/build/iof-$kernel-mqtt-sample"
 code=0
 "$sample" >"$out/usage.log" 2>&1 || code=$?
 [ "$code" = 2 ] && grep -q '^usage:' "$out/usage.log" ||
@@ -71,7 +80,7 @@ shows() { [ "$(grep '^status-led: ' "$run/sample.log" 2>/dev/null | tail -n 1)" 
 # iof_shows <off|confirmed>: whether IoF holds a report of the device that runs the flag
 # in that state, with no set refused and nothing pending.
 iof_shows() {
-  "$iof" device show freertos-1 2>/dev/null | report_holds status-led "$1"
+  "$iof" device show "$device" 2>/dev/null | report_holds status-led "$1"
 }
 step() { # step <what> <command...>
   local what=$1
@@ -94,7 +103,7 @@ IOF_CONNECTOR_KEY="$connector_key" "$connector" --broker "127.0.0.1:$port" \
 pids+=($!)
 # The broker drops a check-in no one subscribes to.
 wait_for "$run/mosquitto.log" "Sending SUBACK to iof-connector" "$!"
-"$sample" 127.0.0.1 "$port" iof freertos-1 "$run/state" "$run/retained" >"$run/sample.log" 2>&1 &
+"$sample" 127.0.0.1 "$port" iof "$device" "$run/state" "$run/retained" >"$run/sample.log" 2>&1 &
 pids+=($!)
 
 step "IoF did not show the device's first report" iof_shows off
@@ -106,7 +115,7 @@ step "IoF did not show the flag confirmed" iof_shows confirmed
 step "the program did not show the flag off" shows "status-led: off"
 step "IoF did not show the flag off" iof_shows off
 # Mosquitto names the protocol level a client connected with: p2 is MQTT 3.1.1.
-grep -q "as freertos-1 (p2," "$run/mosquitto.log" || fail "the program did not connect on MQTT 3.1.1"
+grep -q "as $device (p2," "$run/mosquitto.log" || fail "the program did not connect on MQTT 3.1.1"
 echo "PASS end to end: the flag change reaches the sample, and IoF shows its report"
 
 kill "$broker_pid"

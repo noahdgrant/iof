@@ -54,6 +54,17 @@ foreach(setting IOF_THREADX_THREAD_STACK_BYTES IOF_THREADX_TICK_S IOF_THREADX_RE
     PASS_REGULAR_EXPRESSION "#error \"Define ${setting},")
 endforeach()
 
+# The MQTT transport (src/threadx_mqtt.c), with a fake client. The wrap counts its server
+# contacts. It reaches into the core's src only for flag_set_support.h.
+add_executable(threadx_mqtt_test test/mqtt_test.c src/threadx_mqtt.c)
+target_include_directories(threadx_mqtt_test PRIVATE ../../core/src)
+target_compile_options(threadx_mqtt_test PRIVATE -Wno-unused-function)
+target_link_libraries(threadx_mqtt_test PRIVATE iof_threadx iof_mqtt_link iof_test_platform
+  iof_test_support -Wl,--wrap=iof_core_contact)
+add_test(NAME threadx_mqtt COMMAND threadx_mqtt_test)
+add_test(NAME threadx_mqtt_transport_taken COMMAND threadx_mqtt_test taken)
+set_tests_properties(threadx_mqtt threadx_mqtt_transport_taken PROPERTIES TIMEOUT 120)
+
 # The serial example's ThreadX transport (src/threadx_serial.c), with the test as the other
 # end of the link. The wrap counts its server contacts.
 set(iof_serial_settings IOF_SERIAL_THREAD_STACK_BYTES=16384 IOF_SERIAL_RX_QUEUE_BYTES=2048)

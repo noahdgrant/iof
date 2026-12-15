@@ -1,8 +1,8 @@
 name: ThreadX
 
 # The agent on ThreadX: its tests, its firmware and its footprint (the threadx part), and its
-# serial transport run end to end with iof-server and the serial connector (the
-# threadx-sample part).
+# serial transport and its MQTT sample run end to end with iof-server, the serial and MQTT
+# connectors and Mosquitto, in Docker (the threadx-sample part).
 #
 # check.yml calls it when a part it runs has changed, with the changed parts.
 
@@ -39,12 +39,16 @@ jobs:
         run: |
           scripts/fetch-zephyr-sdk.sh "$RUNNER_TEMP/zephyr-sdk"
           echo "ZEPHYR_SDK_INSTALL_DIR=$RUNNER_TEMP/zephyr-sdk" >>"$GITHUB_ENV"
-      # The Linux job saves this cache, with the same path.
+      # The Connectors (Rust and Python) job saves this cache, with the same paths.
       - if: contains(format(' {0} ', inputs.parts), ' threadx-sample ')
         uses: ./.github/actions/rust-cache/restore
         with:
-          name: linux-sample
-          paths: server/target
+          name: connectors
+          paths: |
+            server/target
+            tests/conformance/target
+            connectors/mqtt/target
+            connectors/ble-gateway/target
       - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: '3.12'

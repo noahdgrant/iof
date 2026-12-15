@@ -8,4 +8,6 @@ The [FreeRTOS](../freertos/README.md), ThreadX and [bare metal](../baremetal/REA
 
 `src/ticks.h` widens a tick count that wraps, for a layer's uptime. `test/chip_test.c` tests the layer on Linux. [`p256m_verify.c`](examples/p256m/src/p256m_verify.h) is the struct's signature check in software, for a chip with no driver for it, with SHA-256 and p256-m from Mbed TLS. The samples build it and the published footprint counts it.
 
+The MQTT samples that run on a computer share [`chip_posix.c`](examples/posix/src/chip_posix.h), the chip struct filled in over the [POSIX port](../posix), and the pin of their MQTT client, [coreMQTT](examples/coremqtt/coremqtt.cmake).
+
 The layer and its examples belong to no platform, so their tests are in the `core` part of the checks.

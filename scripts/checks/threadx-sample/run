@@ -1,5 +1,18 @@
 #!/usr/bin/env bash
-# The ThreadX port's serial transport on ThreadX's Linux port (IOF-332), end to end with
-# iof-server and the serial example connector, with no hardware.
+# The ThreadX transports on ThreadX's Linux port, end to end with iof-server, with no
+# hardware: the serial one with the serial example connector (IOF-332), and the MQTT sample
+# (samples/threadx/mqtt; IOF-326, IOF-334) with Mosquitto and the MQTT connector. The
+# sample needs mosquitto on PATH or Docker running; in CI, where the ThreadX job has
+# Docker, neither fails.
 set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
 scripts/test-threadx-serial.sh
+if command -v mosquitto >/dev/null || docker info >/dev/null 2>&1; then
+  scripts/test-mqtt-sample.sh threadx
+elif [ -n "${CI:-}" ]; then
+  echo "Neither mosquitto nor Docker is there, so CI would not run the ThreadX MQTT sample (see scripts/checks/threadx-sample/run)" >&2
+  exit 1
+else
+  pass_not_kept "ThreadX MQTT sample not run: neither mosquitto nor Docker is there"
+fi

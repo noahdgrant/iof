@@ -28,7 +28,7 @@
 ^agent/(core|ports/[^/]+(/iof)?)/(include|src)/
 ^agent/.*\.cmake$
 ^agent/ports/(esp-idf/iof|zephyr)/Kconfig$
-^agent/ports/chip/examples/(p256m/src/p256m_verify\.[ch]|stm32l476/src/chip_stm32l476\.c)$
+^agent/ports/chip/examples/(p256m/src/p256m_verify\.[ch]|posix/src/chip_posix\.[ch]|stm32l476/src/chip_stm32l476\.c)$
 ^agent/rust/.*\.rs$
 ^docs/assets/quickstart\.gif$
 ^release-please-config\.json$
