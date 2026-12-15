@@ -153,7 +153,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `PUT /v1/flags/{name}/disable`, `DELETE` the same | Disable, enable | IOF-34, IOF-70 |
 | `PUT /v1/flags/{name}/freeze`, `DELETE` the same | [Freeze](freezing.md), unfreeze | IOF-269, IOF-271 |
 | `POST /v1/flags/{name}/retries` | Retry on one device, or on all that reverted it | IOF-116, IOF-117 |
-| `POST /v1/flags/{name}/preview` | How many devices a change to the flag reaches, and for a percentage how many are in, without making it: nothing is changed or logged and no decision hook is asked. It refuses what the change would, but for a hook's denial. `iof` asks it with `--dry-run` | IOF-320 |
+| `POST /v1/flags/{name}/preview` | How many devices a change to the flag turns it on and off for at their next check-in, counted as an import's changes are, and for a percentage how many devices it picks of those it decides for, without making it: nothing is changed or logged and no decision hook is asked. It refuses what the change would, but for a hook's denial. `iof` asks it with `--dry-run` | IOF-320 |
 | `POST /v1/groups`, `PUT /v1/groups/{group}/devices` | Create a group, replace its devices | IOF-6 |
 | `PATCH /v1/groups/{group}/devices` | Add devices to a group and remove others; only those that join or leave are logged | IOF-6 |
 | `GET /v1/groups/{group}/devices` | A group's devices a page at a time, each with what it reported, or none for one that has not checked in | IOF-6, IOF-318 |

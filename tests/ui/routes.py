@@ -10,7 +10,7 @@ from server import REPOSITORY
 
 # The routes no action of the web application calls, and why.
 WITHOUT_AN_ACTION = {
-    "POST /v1/flags/{name}/preview": "changes nothing: it counts the devices a change would reach",
+    "POST /v1/flags/{name}/preview": "changes nothing: it counts the devices a change would turn on and off",
     "POST /v1/import/preview": "changes nothing: it lists what an import would change",
     "POST /v1/import/preview/counts": "changes nothing: it counts the devices an import would reach",
     "PUT /v1/groups/{group}/devices": "the application adds devices to a group and removes them; replacing them all is for scripts",

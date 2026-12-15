@@ -787,8 +787,9 @@ pub struct Rollouts {
 pub struct Rollout {
     #[serde(rename = "in")]
     pub taken: u64,
-    /// For all devices, those that have checked in and that the caller reaches; for a
-    /// group, its members.
+    /// The devices the percentage decides for: for all devices, those that have checked in,
+    /// that the caller reaches and that no group or device setting of the flag decides for;
+    /// for a group, its members.
     pub devices: u64,
 }
 
@@ -891,11 +892,12 @@ pub struct Preview {
     /// How many devices that is, or `None` for a caller that may not read devices.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub devices: Option<u64>,
-    /// How many of them a percentage takes in.
-    #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
-    pub taken_in: Option<u64>,
-    /// What closing, reopening, deleting, freezing or unfreezing the flag does, or `None`
-    /// for another change and for a caller that may not read devices.
+    /// For a percentage, how many devices it decides for and how many of them it picks: a
+    /// group's members, or for all devices those no group or device setting decides for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub picked: Option<Rollout>,
+    /// How many devices the change turns the flag on and off for, or `None` for a retry and
+    /// for a caller that may not read devices.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effect: Option<FlagEffect>,
     /// For a freeze or its end, how many devices keep the flag while it is frozen. `None`
@@ -908,7 +910,7 @@ pub struct Preview {
     pub name_stays_taken: Option<bool>,
 }
 
-/// What closing, reopening, deleting, freezing or unfreezing a flag does, by what each device last reported.
+/// What a change to a flag does, by what each device last reported.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FlagEffect {
     /// Devices that come to run the flag on.

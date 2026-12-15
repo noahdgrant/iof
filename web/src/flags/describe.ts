@@ -3,6 +3,7 @@ import { hashKey } from "@tanstack/react-query";
 
 import type { components } from "../api/schema";
 import { olderGets } from "./lifecycle.ts";
+import { picksShort } from "./reach.ts";
 
 export type Flag = components["schemas"]["FlagDetail"];
 
@@ -23,17 +24,17 @@ function targets({ state, disabled, frozen, settings, rollouts }: Flag) {
   if (state === "kept") return { on: ["All devices"], except };
   if (frozen) return { on: [KEPT], except };
   /** A target's name, with its percentage and, where the person may count, how many of
-   * its devices are in. */
-  const add = (name: string, value: string, rollout?: Rollout) => {
+   * the devices IoF knows now it picks. */
+  const add = (name: string, value: string, rollout: Rollout, group: boolean) => {
     if (off(value)) except.push(name);
     else if (value === "on") on.push(name);
-    else on.push(`${name}: ${value}${rollout ? ` (${rollout.in} of ${rollout.devices} in)` : ""}`);
+    else on.push(`${name}: ${picksShort(rollout ?? undefined, Number(value.slice(0, -1)), group)}`);
   };
-  if (settings.all_devices !== null) add("All devices", settings.all_devices, rollouts?.all_devices);
+  if (settings.all_devices !== null) add("All devices", settings.all_devices, rollouts?.all_devices, false);
   for (const [group, value] of Object.entries(settings.groups)) {
-    add(`Group ${group}`, value, rollouts?.groups[group]);
+    add(`Group ${group}`, value, rollouts?.groups[group], true);
   }
-  for (const [device, value] of Object.entries(settings.devices)) add(`Device ${device}`, value);
+  for (const [device, value] of Object.entries(settings.devices)) add(`Device ${device}`, value, undefined, false);
   return { on, except };
 }
 

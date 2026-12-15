@@ -593,7 +593,11 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         json!({"name": "f", "body": {"change": "disable"}}),
     )
     .await;
-    assert_eq!(previewed, json!({"reach": "all_devices", "devices": 1}));
+    assert_eq!(
+        (&previewed["reach"], &previewed["devices"]),
+        (&json!("all_devices"), &json!(1))
+    );
+    assert!(previewed["effect"]["turns_off"].is_u64(), "{previewed}");
     run("freezeFlag", json!({"name": "f"})).await;
     run("unfreezeFlag", json!({"name": "f"})).await;
     run("disableFlag", json!({"name": "f"})).await;

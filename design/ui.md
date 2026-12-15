@@ -100,7 +100,7 @@ Each is in the operator API, its OpenAPI document, the Rust client and, where a 
 | `GET /v1/flags/{name}` | One flag, as the list has it | IOF-319 |
 | `counts` on the list of flags | Each flag's counts, as `GET /v1/flags/{name}/status` has them. The list always has each flag's last change | IOF-318, IOF-319 |
 | `GET /v1/flags/{name}/status` | How many devices the flag is on for, on trial, confirmed, reverted by reason, on for and not yet reporting it, and off for and still running it (`turning_off`) | IOF-319 |
-| `POST /v1/flags/{name}/preview` | Takes a change to the flag and answers how many devices it reaches and, for a percentage, how many are in. It needs the change's permission, changes nothing, writes no log entry and asks no decision hook. Without `devices.read` it names the reach and gives no count | IOF-320 |
+| `POST /v1/flags/{name}/preview` | Takes a change to the flag and answers how many devices it turns on and off at their next check-in, counted as an import's changes are, and for a percentage how many devices it picks of those it decides for. It needs the change's permission, changes nothing, writes no log entry and asks no decision hook. Without `devices.read` it names the reach and gives no count | IOF-320 |
 
 A caller limited to groups is shown counts and pages of the devices it reaches, as the lists do today.
 
@@ -178,7 +178,7 @@ Below are the rules that decide what a device gets, in the order the [server des
 
 ### Changes and confirmation
 
-Choosing a change opens a confirmation that says what it does and, for a flag, how many devices it reaches, from the preview route. Only confirming calls the API. A confirmation outside the default project names the project. In a confirmation that turns something off or removes it, the focus starts on Cancel. A refusal, a decision hook's included, is shown in the confirmation with the API's message. Each change is made on its own.
+Choosing a change opens a confirmation that says what it does and, for a change to a flag, how many devices it turns on and how many it turns off at their next check-in, or that it changes no device, from the preview route ([decision](ui/decisions/2026-12-14-what-a-change-does-to-devices.md)). It never gives the size of the change's target as what it changes. A percentage, wherever it is chosen or shown, gives the number of devices it picks of those IoF knows now, and only the share of devices that check in later, since each device's place comes from a hash of its ID: "Picks 4 of the 60 remaining devices IoF knows now. About 10% of devices that check in later get it." For all devices those are the remaining devices, which no group or device setting decides for; a group's row gives its size as the devices in the group. Only confirming calls the API. A confirmation outside the default project names the project. In a confirmation that turns something off or removes it, the focus starts on Cancel. A refusal, a decision hook's included, is shown in the confirmation with the API's message. Each change is made on its own.
 
 A control that replaces a list or a set of values (limits, a group's conditions, a role's permissions, a team's members, access) starts with what is there, so changing one part keeps the rest. A flag's limits and fields are read again as their dialog opens.
 
@@ -200,7 +200,7 @@ A page the person goes to takes the focus on its heading, where the link that le
 
 ### The look
 
-The application follows the LaunchDarkly-style mockup, `research/spikes/web-ui-mockups/launchdarkly-style.html` ([decision](ui/decisions/2026-12-13-launchdarkly-look.md)): its colours, type, rail, page header, filters, tables and controls. A dark rail on the left, in both themes, holds the project switcher, the pages under headings, showing only those that exist, and for an install admin an Install section, with who is signed in at its foot; the content is beside it. Lists are dense tables in a card, a row one line, with the pages of the list at its foot. The mark in the rail is the logo's, and `docs/assets` stays its one source. There is a light and a dark theme: the browser's preference until the person chooses, and the choice is kept in the browser.
+The application follows the LaunchDarkly-style mockup, `research/spikes/web-ui-mockups/launchdarkly-style.html` ([decision](ui/decisions/2026-12-13-launchdarkly-look.md)): its colours, type, rail, page header, filters, tables and controls. A dark rail on the left, in both themes, holds the project switcher, the pages under headings, showing only those that exist, and for an install admin an Install section, with who is signed in at its foot, an install admin named as one beside their role in the project; the content is beside it. Lists are dense tables in a card, a row one line, with the pages of the list at its foot. A box that suggests what to type, such as a group, a device or a flag, is a combobox of the application's own in the look of the other controls, never the browser's `<datalist>`: what is typed filters the suggestions, the list opens under its box, and it follows the ARIA combobox pattern, so the arrow keys move through it, Enter picks and Escape closes it. The mark in the rail is the logo's, and `docs/assets` stays its one source. There is a light and a dark theme: the browser's preference until the person chooses, and the choice is kept in the browser.
 
 Colours are tokens defined once, the mockup's, with good, warn and crit for states, and the type is IBM Plex. A state is always written in words as well as coloured. A test holds each text token to 4.5:1 on each background it sits on, and the edge of a field and the current page's mark to 3:1.
 
@@ -230,7 +230,7 @@ The [decision](ui/decisions/2026-12-12-react-app.md) says why each of these lost
 | The server was built without the application | There is no web UI | `/` says so; release builds fail without it |
 | A tab left open across an upgrade asks for a file that is gone | A page does not load | The application reloads itself once |
 | Someone else changes a list while a person edits it | The confirmed change replaces theirs | For a flag's limits and fields, the dialog holds the change once the page has read theirs. The change log records both |
-| The count shown is stale by the time of confirming | The change reaches more or fewer devices | The preview is read when the confirmation opens; a device that checks in later is counted next time |
+| The count shown is stale by the time of confirming | The change turns more or fewer devices on or off | The preview is read when the confirmation opens; a device that checks in later is counted next time |
 | Counting what has not yet reported is slow on a large fleet | A flag's page is slow | The count is made on each read, [beside check-ins](server.md#reads-beside-check-ins), which do not wait for it; an operator can raise `refresh_seconds` |
 
 ## Security

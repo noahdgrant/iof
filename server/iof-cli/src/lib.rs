@@ -185,7 +185,7 @@ pub enum FlagVerb {
         /// Confirm the deletion
         #[arg(long)]
         yes: bool,
-        /// Say what the change reaches, without making it
+        /// Say how many devices the change turns it on and off for, without making it
         #[arg(long)]
         dry_run: bool,
     },
@@ -204,7 +204,7 @@ pub enum FlagVerb {
         /// A hardware revision the flag may run on
         #[arg(long = "hardware", value_name = "REVISION")]
         hardware: Vec<String>,
-        /// Say what the change reaches, without making it
+        /// Say how many devices the change turns it on and off for, without making it
         #[arg(long)]
         dry_run: bool,
     },
@@ -223,7 +223,7 @@ pub enum FlagVerb {
         /// Set it for this device instead of all devices
         #[arg(long)]
         device: Option<String>,
-        /// Say what the change reaches, without making it
+        /// Say how many devices the change turns it on and off for, without making it
         #[arg(long)]
         dry_run: bool,
     },
@@ -231,7 +231,7 @@ pub enum FlagVerb {
     #[command(after_help = "Example:\n  iof flag disable dark-mode")]
     Disable {
         name: String,
-        /// Say what the change reaches, without making it
+        /// Say how many devices the change turns it on and off for, without making it
         #[arg(long)]
         dry_run: bool,
     },
@@ -251,7 +251,7 @@ pub enum FlagVerb {
         /// Confirm unfreezing it
         #[arg(long)]
         yes: bool,
-        /// Say what the change reaches, without making it
+        /// Say how many devices the change turns it on and off for, without making it
         #[arg(long)]
         dry_run: bool,
     },
@@ -265,7 +265,7 @@ pub enum FlagVerb {
         /// Confirm enabling it
         #[arg(long)]
         yes: bool,
-        /// Say what the change reaches, without making it
+        /// Say how many devices the change turns it on and off for, without making it
         #[arg(long)]
         dry_run: bool,
     },
@@ -276,7 +276,7 @@ pub enum FlagVerb {
         /// Retry on this device only
         #[arg(long)]
         device: Option<String>,
-        /// Say what the change reaches, without making it
+        /// Say how many devices the retry reaches, without making it
         #[arg(long)]
         dry_run: bool,
     },
@@ -297,7 +297,7 @@ pub enum FlagVerb {
         /// Confirm closing it
         #[arg(long)]
         yes: bool,
-        /// Say what the change reaches, without making it
+        /// Say how many devices the change turns it on and off for, without making it
         #[arg(long)]
         dry_run: bool,
     },
@@ -308,7 +308,7 @@ pub enum FlagVerb {
         /// Confirm reopening it
         #[arg(long)]
         yes: bool,
-        /// Say what the change reaches, without making it
+        /// Say how many devices the change turns it on and off for, without making it
         #[arg(long)]
         dry_run: bool,
     },
@@ -1400,7 +1400,7 @@ fn printed(answer: impl Serialize) -> Result<Option<Value>, Error> {
         .map_err(|error| Error::CannotRun(format!("cannot print the answer: {error}")))
 }
 
-/// What `--dry-run` prints: what the change reaches.
+/// What `--dry-run` prints: what the change reaches and does.
 async fn preview(
     client: &Client,
     name: &str,

@@ -164,7 +164,7 @@ async fn a_preview_is_retried_after_a_502() {
         Ok(Preview {
             reach: "all_devices".to_owned(),
             devices: None,
-            taken_in: None,
+            picked: None,
             effect: None,
             keeps: None,
             name_stays_taken: None,
