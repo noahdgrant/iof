@@ -4,8 +4,8 @@
  *
  * It needs, from the firmware developer:
  * - a struct iof_chip for the chip (iof/chip.h), kept for as long as the agent runs;
- * - a count of milliseconds since the start, wrapping at 32 bits, which the main loop
- *   passes to iof_baremetal_poll;
+ * - a count of milliseconds, from any starting point and wrapping at 32 bits, which the
+ *   main loop passes to iof_baremetal_poll;
  * - the build settings IOF_BAREMETAL_TICK_S (seconds between the iof_core_tick calls
  *   iof_baremetal_poll makes, shorter than IOF_CONTACT_SAVE_S, and than
  *   IOF_CONFIRM_SAVE_S when a flag has a condition). IoF has no default for it, nor for IOF_RECEIVE_BUFFER_SIZE, which also bounds a flag set here;
@@ -27,14 +27,15 @@
 
 /* Fills `platform` from `chip`: lock and unlock do nothing, uptime_s is the time of the
  * last iof_baremetal_poll, and the rest is the chip's. Call it before iof_init, and
- * before any interrupt that delivers is enabled. It starts the clock at 0 and drops a
- * set still waiting. Returns 0, or IOF_ERR_CONFIG with `platform` zeroed when a
+ * before any interrupt that delivers is enabled. It sets the clock back to 0, which the
+ * next iof_baremetal_poll starts, and drops a set still waiting. Returns 0, or IOF_ERR_CONFIG with `platform` zeroed when a
  * required member of `chip` is missing. */
 int iof_baremetal_platform(const struct iof_chip *chip, struct iof_platform *platform);
 
-/* Call from the main loop, never from an interrupt, on every pass. `now_ms` is the
- * milliseconds since the start, wrapping at 32 bits; it must keep counting while the
- * device sleeps, and be passed at least once each wrap. A set waiting from
+/* Call from the main loop, never from an interrupt, on every pass. `now_ms` is a count of
+ * milliseconds, wrapping at 32 bits; the clock counts from the value the first call
+ * passes, so it need not start at 0. It must keep counting while the device sleeps, and
+ * be passed at least once each wrap. A set waiting from
  * iof_baremetal_deliver is checked and applied here, so the firmware's callbacks run
  * here; acceptance or refusal comes in the report. Then, once each
  * IOF_BAREMETAL_TICK_S seconds, it calls iof_core_tick. A call made from one of those

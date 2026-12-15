@@ -1486,6 +1486,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "PUT /v1/flags/new-radio/owners/key/1",
             "POST /v1/flags/new-radio/preview",
             "POST /v1/flags/new-radio/retries",
+            "GET /v1/flags/new-radio/reverts",
             "PUT /v1/flags/new-radio/settings/all",
             "PUT /v1/flags/new-radio/settings/devices/d1",
             "PUT /v1/flags/new-radio/settings/groups/lab",
@@ -2006,6 +2007,13 @@ fn role_table() -> Vec<(
             Method::GET,
             "/v1/flags/{name}/status",
             "/v1/flags/new-radio/status",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::GET,
+            "/v1/flags/{name}/reverts",
+            "/v1/flags/new-radio/reverts",
             None,
             "VOAvoa",
         ),
@@ -3475,7 +3483,99 @@ async fn one_flag_is_read_as_the_list_has_it() {
     assert_eq!(one["name"], "new-radio");
     assert_eq!(one["settings"]["all_devices"], "on");
     assert_eq!(one["limits"]["hardware"], json!(["A"]));
+    // The single read alone says how large the flag's groups are: it has none.
+    let mut one = one;
+    assert_eq!(
+        one.as_object_mut().unwrap().remove("group_sizes"),
+        Some(json!({}))
+    );
     assert_eq!(one, listed["flags"][0]);
+}
+
+#[tokio::test]
+async fn one_flag_says_how_many_devices_each_of_its_groups_holds() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    for (group, devices) in [
+        ("lab", json!(["d1", "d2", "never-seen"])),
+        ("empty", json!([])),
+        ("unset", json!(["d1"])),
+    ] {
+        api.expect(
+            Method::POST,
+            "/v1/groups",
+            Some(json!({"name": group})),
+            StatusCode::CREATED,
+        )
+        .await;
+        api.expect(
+            Method::PUT,
+            &format!("/v1/groups/{group}/devices"),
+            Some(json!({"devices": devices})),
+            StatusCode::NO_CONTENT,
+        )
+        .await;
+    }
+    // A group defined by a field holds the devices whose value meets it.
+    sqlx::query(
+        "INSERT INTO devices (id, first_check_in, last_check_in)
+         VALUES ('d1', 1, 1), ('d2', 1, 1), ('d3', 1, 1)",
+    )
+    .execute(&api.pool)
+    .await
+    .unwrap();
+    let file = json!({
+        "version": 1,
+        "fields": [{"on": "device", "name": "site"}],
+        "groups": [{"name": "oslo", "match": {"site": "oslo"}}],
+        "devices": [
+            {"id": "d1", "fields": {"site": "oslo"}},
+            {"id": "d2", "fields": {"site": "oslo"}},
+            {"id": "d3", "fields": {"site": "bergen"}},
+        ],
+    });
+    api.expect(Method::POST, "/v1/import", Some(file), StatusCode::OK)
+        .await;
+    for group in ["lab", "empty", "oslo"] {
+        api.set(
+            &format!("/v1/flags/new-radio/settings/groups/{group}"),
+            "on",
+        )
+        .await;
+    }
+
+    let one = api.get("/v1/flags/new-radio").await;
+    // Members count whether or not they have checked in, and no ID is read out.
+    assert_eq!(one["group_sizes"], json!({"empty": 0, "lab": 3, "oslo": 2}));
+
+    let key = async |body: Value| {
+        api.expect(Method::POST, "/v1/keys", Some(body), StatusCode::CREATED)
+            .await["key"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let limited = key(
+        json!({"name": "lab admin", "kind": "operator", "role": "admin",
+                             "groups": ["lab"]}),
+    )
+    .await;
+    let (_, answer) = api
+        .call_as(Some(&limited), Method::GET, "/v1/flags/new-radio", None)
+        .await;
+    assert_eq!(answer["group_sizes"], json!({"lab": 3}));
+    api.expect(
+        Method::POST,
+        "/v1/roles",
+        Some(json!({"name": "blind", "permissions": ["flags.set"]})),
+        StatusCode::CREATED,
+    )
+    .await;
+    let blind = key(json!({"name": "blind", "kind": "operator", "role": "blind"})).await;
+    let (_, answer) = api
+        .call_as(Some(&blind), Method::GET, "/v1/flags/new-radio", None)
+        .await;
+    assert_eq!(answer.get("group_sizes"), None, "{answer}");
 }
 
 #[tokio::test]
@@ -4199,7 +4299,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/flags" if get => return None,
         "/v1/flags" => "flags.create",
         "/v1/flags/{name}" if get => return None,
-        "/v1/flags/{name}/status" => "devices.read",
+        "/v1/flags/{name}/status" | "/v1/flags/{name}/reverts" => "devices.read",
         "/v1/flags/{name}" => "flags.delete",
         "/v1/flags/{name}/state" => "flags.close",
         "/v1/stale-flags" => "devices.read",
@@ -5919,6 +6019,183 @@ async fn devices_are_searched_and_filtered() {
             .collect();
         assert_eq!(found, expected, "{query}");
     }
+}
+
+/// Devices that revert two flags (IOF-318): r1, r2 and r4 reverted `a`, r3 and r4 `b`, and
+/// c5 confirmed `a`. r1 and r3 are in "lab".
+async fn reverted_fleet() -> Api {
+    let api = Api::new().await;
+    api.create_flag("a").await;
+    api.create_flag("b").await;
+    let why = |name: &str, reason: Option<RevertReason>| State {
+        revert_reason: reason,
+        ..reverted(name, 1)
+    };
+    let devices = [
+        (
+            "r1",
+            "1.0.0",
+            "A",
+            vec![
+                why("a", Some(RevertReason::Failure)),
+                state("b", FlagState::Confirmed),
+            ],
+        ),
+        (
+            "r2",
+            "1.0.0",
+            "B",
+            vec![why("a", Some(RevertReason::Reset))],
+        ),
+        (
+            "r3",
+            "2.0.0",
+            "A",
+            vec![why("b", Some(RevertReason::Failure))],
+        ),
+        (
+            "r4",
+            "1.0.0",
+            "A",
+            vec![why("a", None), why("b", Some(RevertReason::LostContact))],
+        ),
+        ("c5", "3.0.0", "C", vec![state("a", FlagState::Confirmed)]),
+    ];
+    for (id, firmware, hardware, states) in devices {
+        api.device(id, firmware, hardware, &["a", "b"], states)
+            .await;
+    }
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "lab"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/groups/lab/devices",
+        Some(json!({"devices": ["r1", "r3"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api
+}
+
+#[tokio::test]
+async fn one_flags_reverted_devices_are_listed_without_another_flags() {
+    let api = reverted_fleet().await;
+
+    let cases: &[(&str, &[&str])] = &[
+        ("flag=a&state=reverted", &["r1", "r2", "r4"]),
+        ("flag=b&state=reverted", &["r3", "r4"]),
+        ("flag=a&state=confirmed", &["c5"]),
+        ("flag=a", &["c5", "r1", "r2", "r4"]),
+        ("flag=a&state=reverted&hardware=A", &["r1", "r4"]),
+        ("flag=a&state=reverted&q=r2", &["r2"]),
+        ("flag=nothing&state=reverted", &[]),
+    ];
+    for (query, expected) in cases {
+        let answer = api.get(&format!("/v1/devices?{query}")).await;
+        let expected: Vec<Value> = expected.iter().map(|id| json!(id)).collect();
+        let found: Vec<Value> = column(&answer, "devices", "id")
+            .into_iter()
+            .cloned()
+            .collect();
+        assert_eq!(found, expected, "{query}");
+    }
+    let pages = api
+        .pages(
+            "/v1/devices?flag=a&state=reverted&limit=2",
+            "devices",
+            "id",
+            3,
+        )
+        .await;
+    assert_eq!(pages, [vec![json!("r1"), json!("r2")], vec![json!("r4")]]);
+
+    for (query, sentence) in [
+        (
+            "flag=a&state=sick",
+            "state is off, on_trial, confirmed or reverted",
+        ),
+        ("state=reverted", "state needs a flag"),
+    ] {
+        let answer = api
+            .expect(
+                Method::GET,
+                &format!("/v1/devices?{query}"),
+                None,
+                StatusCode::BAD_REQUEST,
+            )
+            .await;
+        assert_eq!(answer["error"], sentence, "{query}");
+    }
+}
+
+#[tokio::test]
+async fn a_flags_reverts_are_counted_by_reason_firmware_and_hardware() {
+    let api = reverted_fleet().await;
+
+    assert_eq!(
+        api.get("/v1/flags/a/reverts").await,
+        json!({
+            "devices": 3,
+            "reasons": {"reset": 1, "failure": 1, "lost_contact": 0, "not_given": 1},
+            "firmware": [{"value": "1.0.0", "devices": 3}],
+            "hardware": [{"value": "A", "devices": 2}, {"value": "B", "devices": 1}],
+        })
+    );
+    assert_eq!(
+        api.get("/v1/flags/b/reverts").await,
+        json!({
+            "devices": 2,
+            "reasons": {"reset": 0, "failure": 1, "lost_contact": 1, "not_given": 0},
+            "firmware": [{"value": "1.0.0", "devices": 1}, {"value": "2.0.0", "devices": 1}],
+            "hardware": [{"value": "A", "devices": 2}],
+        })
+    );
+    // The counts agree with the flag's state across devices.
+    let status = api.get("/v1/flags/a/status").await;
+    assert_eq!(status["reverted"]["devices"], 3);
+    api.expect(
+        Method::GET,
+        "/v1/flags/nothing/reverts",
+        None,
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+
+    // A caller limited to "lab" counts and lists only r1 and r3.
+    let limited = api
+        .expect(
+            Method::POST,
+            "/v1/keys",
+            Some(
+                json!({"name": "lab admin", "kind": "operator", "role": "admin",
+                        "groups": ["lab"]}),
+            ),
+            StatusCode::CREATED,
+        )
+        .await["key"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let get = async |path: &str| {
+        let (got, answer) = api.call_as(Some(&limited), Method::GET, path, None).await;
+        assert_eq!(got, StatusCode::OK, "{path}: {answer}");
+        answer
+    };
+    let reverts = get("/v1/flags/a/reverts").await;
+    assert_eq!(reverts["devices"], 1);
+    assert_eq!(reverts["reasons"]["failure"], 1);
+    assert_eq!(
+        reverts["firmware"],
+        json!([{"value": "1.0.0", "devices": 1}])
+    );
+    let listed = get("/v1/devices?flag=a&state=reverted&limit=5").await;
+    assert_eq!(column(&listed, "devices", "id"), [&json!("r1")]);
+    assert_eq!(listed["total"], 1);
 }
 
 #[tokio::test]

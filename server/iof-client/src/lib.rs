@@ -270,6 +270,30 @@ pub struct DeviceQuery {
     pub field: Option<(String, String)>,
     /// Devices that keep this flag while it is frozen.
     pub keeps: Option<String>,
+    /// Devices whose last report has this flag, in `state` when it is given.
+    pub flag: Option<String>,
+    /// Devices whose last report has `flag` in this state. It needs `flag`.
+    pub state: Option<Reported>,
+}
+
+/// A state a device reports a flag in, as [`Client::find_devices`] filters by it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reported {
+    Off,
+    OnTrial,
+    Confirmed,
+    Reverted,
+}
+
+impl Reported {
+    fn as_str(self) -> &'static str {
+        match self {
+            Reported::Off => "off",
+            Reported::OnTrial => "on_trial",
+            Reported::Confirmed => "confirmed",
+            Reported::Reverted => "reverted",
+        }
+    }
 }
 
 /// Which entries [`Client::find_change_log`] answers.
@@ -657,6 +681,10 @@ pub struct FlagDetail {
     /// not asked for counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollouts: Option<Rollouts>,
+    /// How many devices each group with a setting of the flag holds. Only in
+    /// [`Client::flag`], and for a caller that may read devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_sizes: Option<BTreeMap<String, u64>>,
     /// The change log's last entry about the flag, other than one of a refused change. Of an
     /// import's detail it has only the flag. `None` for a caller who may not read the log.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -693,6 +721,36 @@ pub struct RevertedCounts {
     pub reset: u64,
     pub failure: u64,
     pub lost_contact: u64,
+}
+
+/// What the devices that report a flag reverted have in common, counted over the devices
+/// the caller reaches.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlagReverts {
+    pub devices: u64,
+    pub reasons: RevertReasons,
+    /// How many run each firmware version, the most first.
+    pub firmware: Vec<RevertsOf>,
+    /// How many are each hardware revision, the most first.
+    pub hardware: Vec<RevertsOf>,
+}
+
+/// How many devices reverted a flag for each reason. They add up to all of them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevertReasons {
+    pub reset: u64,
+    pub failure: u64,
+    pub lost_contact: u64,
+    /// Whose report gave no reason.
+    pub not_given: u64,
+}
+
+/// How many of the devices that reverted a flag share a firmware version or hardware
+/// revision. `None` is for those that never reported one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevertsOf {
+    pub value: Option<String>,
+    pub devices: u64,
 }
 
 /// An owner of a flag.
@@ -1594,6 +1652,13 @@ impl Client {
             .await
     }
 
+    /// How many devices report the flag reverted, by the reason reported, by firmware
+    /// version and by hardware revision. [`DeviceQuery::flag`] lists them.
+    pub async fn flag_reverts(&self, name: &str) -> Result<FlagReverts, Error> {
+        self.answer(Method::GET, &["flags", name, "reverts"], None)
+            .await
+    }
+
     /// Deletes a flag made by mistake, with its settings, limits and retries; closing one
     /// with [`Client::set_flag_state`] keeps its record. Refused with [`Error::Conflict`]
     /// while any device still declares the flag, unless `force` is set. Once a device has
@@ -1861,6 +1926,8 @@ impl Client {
         let field = field.map(|(name, value)| format!("{name}={value}"));
         add(&mut parameters, "field", field);
         add(&mut parameters, "keeps", query.keeps.as_deref());
+        add(&mut parameters, "flag", query.flag.as_deref());
+        add(&mut parameters, "state", query.state.map(Reported::as_str));
         self.list(&["devices"], &parameters).await
     }
 

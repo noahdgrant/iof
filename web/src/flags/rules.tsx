@@ -1,13 +1,13 @@
 /** The rules that decide what a device gets, as a numbered flow in the order the server
  * resolves them, each holding its own controls (design/ui.md, "A flag's page"). */
-import { useInfiniteQuery, useQueries } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
 import { answered, operator } from "../api/client.ts";
+import type { components } from "../api/schema";
 import { ChangeButton } from "../components/change-button.tsx";
 import { Badge } from "../components/ui/badge.tsx";
-import { Button } from "../components/ui/button.tsx";
 import { ago } from "../lib/ago.ts";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
@@ -122,30 +122,120 @@ function Setting(props: {
   );
 }
 
-/** The devices that report the flag reverted, with why, and a retry for each. */
+/** The devices the flag's page lists before it leads to the Devices page for the rest. */
+const FIRST_DEVICES = 5;
+/** The values of each part of the breakdown shown before the rest are summed up. */
+const SHOWN_VALUES = 4;
+
+const WHY = { reset: "Reset", failure: "Failed its check", lost_contact: "Lost contact", not_given: "No reason given" } as const;
+
+type Reverts = components["schemas"]["FlagReverts"];
+type Of = components["schemas"]["RevertsOf"];
+
+/** One part of the breakdown: each value with how many devices it holds, as a number and
+ * as a bar of the whole, the most first. A value leads to the Devices page cut down to it. */
+function Breakdown(props: {
+  title: string;
+  total: number;
+  rows: { key: string; words: string; devices: number; mono?: boolean; to?: Record<string, string> }[];
+  rest: string;
+  link: (also: Record<string, string>) => ReactNode;
+}) {
+  const { title, total, rows, rest, link } = props;
+  const shown = rows.slice(0, SHOWN_VALUES);
+  const others = rows.slice(SHOWN_VALUES);
+  const left = others.reduce((sum, row) => sum + row.devices, 0);
+  return (
+    <section aria-label={title} className="min-w-0">
+      <h4 className="text-xs font-semibold text-ink-muted">{title}</h4>
+      <ul className="mt-1 grid gap-1">
+        {shown.map((row) => (
+          <li key={row.key} className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 text-xs">
+            <span className={cn("truncate", row.mono && "font-mono")} title={row.words}>
+              {row.to ? link(row.to) : row.words}
+            </span>
+            <span className="text-right tabular-nums">{count(row.devices)}</span>
+            <span aria-hidden="true" className="col-span-2 h-1 overflow-hidden rounded-full bg-surface-muted">
+              <span className="block h-full rounded-full bg-state-reverted" style={{ width: `${(row.devices / Math.max(total, 1)) * 100}%` }} />
+            </span>
+          </li>
+        ))}
+        {others.length > 0 && (
+          <li className="text-xs text-ink-muted">
+            {count(others.length)} other {rest}, {count(left)} {devicesWord(left)}
+          </li>
+        )}
+      </ul>
+    </section>
+  );
+}
+
+/** Each version or revision as a row of the breakdown. One no device reported can't be
+ * filtered by. */
+const valueRows = (many: Of[], filter: "firmware" | "hardware") =>
+  many.map((each) => ({
+    key: each.value ?? "",
+    words: each.value ?? "None reported",
+    devices: each.devices,
+    mono: each.value !== null,
+    to: each.value === null ? undefined : { [filter]: each.value },
+  }));
+
+/** What the devices that report the flag reverted have in common, the first few of them
+ * with a retry for each, and a link to them all on the Devices page. Both reads are cheap
+ * on a large fleet: one counts, and the other reads a few devices. */
 function Reverted(props: { flag: Flag; project: string | undefined; may: boolean; ask: (ask: Ask) => void }) {
   const { flag, project, may, ask } = props;
-  // The server has no list of one flag's reverted devices: these are every reverted
-  // device, a page at a time, less those of other flags.
-  const pages = useInfiniteQuery({
-    queryKey: ["devices", project, "reverted"],
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      answered(operator(project).GET("/v1/devices", { params: { query: { health: "reverted", limit: 100, cursor: pageParam } } })),
-    getNextPageParam: (page) => page.next_cursor,
+  const name = flag.name;
+  const reverts = useQuery({
+    queryKey: ["reverts", project, name],
+    queryFn: () => answered(operator(project).GET("/v1/flags/{name}/reverts", { params: { path: { name } } })),
   });
-  const devices = (pages.data?.pages ?? []).flatMap((page) =>
-    page.devices.flatMap((device) => {
-      const held = device.flags.find((each) => each.name === flag.name && each.state === "reverted");
-      return held ? [{ device, held }] : [];
-    }),
-  );
-  const WHY = { reset: "Reset", failure: "Failed its check", lost_contact: "Lost contact" } as const;
-  if (pages.isError) return <Note>{pages.error.message}</Note>;
+  const first = useQuery({
+    queryKey: ["devices", project, "reverted", name],
+    queryFn: () =>
+      answered(
+        operator(project).GET("/v1/devices", {
+          params: { query: { flag: name, state: "reverted", limit: FIRST_DEVICES } },
+        }),
+      ),
+  });
+  const failed = reverts.error ?? first.error;
+  if (failed) return <Note>{failed.message}</Note>;
+  if (!reverts.data || !first.data) return <Note>Loading…</Note>;
+  const counted: Reverts = reverts.data;
+  const total = counted.devices;
+  const devices = first.data.devices.flatMap((device) => {
+    const held = device.flags.find((each) => each.name === name);
+    return held ? [{ device, held }] : [];
+  });
+  const filtered = { project, flag: name, state: "reverted" };
+  const link = (also: Record<string, string>) => {
+    const words = Object.values(also)[0];
+    return (
+      <Link to="/devices" search={{ ...filtered, ...also }} className="no-underline hover:underline" title={`Show the devices with ${words}`}>
+        {words}
+      </Link>
+    );
+  };
+  const reasons = (Object.keys(WHY) as (keyof typeof WHY)[])
+    .map((reason) => ({ key: reason, words: WHY[reason], devices: counted.reasons[reason] }))
+    .filter((row) => row.devices > 0)
+    .sort((a, b) => b.devices - a.devices);
+  const more = (first.data.total ?? devices.length) > devices.length;
+
   return (
     <>
-      <div className="mt-2 max-h-64 overflow-y-auto border-t border-line">
-        <table className="w-full border-collapse text-left">
+      {total > 0 && (
+        <div className="mt-2 grid gap-4 sm:grid-cols-3">
+          <Breakdown title="Why" total={total} rows={reasons} rest="reasons" link={link} />
+          <Breakdown title="Firmware" total={total} rows={valueRows(counted.firmware, "firmware")} rest="versions" link={link} />
+          <Breakdown title="Hardware" total={total} rows={valueRows(counted.hardware, "hardware")} rest="revisions" link={link} />
+        </div>
+      )}
+      {devices.length > 0 && (
+        <table className="mt-3 w-full border-collapse border-t border-line text-left">
+          <caption className="sr-only">{more ? `The first ${count(devices.length)} devices` : "The devices"}</caption>
           <thead className="sr-only">
             <tr>
               <th>Device</th>
@@ -162,7 +252,7 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
                     {device.id}
                   </Link>
                 </td>
-                <td className="py-1.5 pr-3 text-xs">{held.revert_reason ? WHY[held.revert_reason] : "No reason given"}</td>
+                <td className="py-1.5 pr-3 text-xs">{WHY[held.revert_reason ?? "not_given"]}</td>
                 <td className="py-1.5 pr-3 text-xs text-ink-muted" title={utc(device.last_check_in)}>
                   checked in {ago(device.last_check_in)}
                 </td>
@@ -187,34 +277,14 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
             ))}
           </tbody>
         </table>
-      </div>
-      {pages.isPending && <Note>Loading…</Note>}
-      {pages.hasNextPage && (
-        <Button className={cn(small, "mt-2")} disabled={pages.isFetchingNextPage} onClick={() => void pages.fetchNextPage()}>
-          Show more devices
-        </Button>
+      )}
+      {more && (
+        <Link to="/devices" search={filtered} className="mt-2 inline-block text-xs">
+          All {count(first.data.total ?? total)} on the Devices page
+        </Link>
       )}
     </>
   );
-}
-
-/** How many devices each group holds, those that have not checked in included, as the
- * group's page reads it: the API has no route for one group, so it is found among those whose
- * name holds its own. That is one call a group, so they are not made again on a timer. */
-function useGroupSizes(groups: string[], project: string | undefined, enabled: boolean) {
-  const read = useQueries({
-    queries: groups.map((group) => ({
-      queryKey: ["group", project, group, "size"],
-      enabled,
-      refetchInterval: false as const,
-      queryFn: async () => {
-        // As few as any search of groups asks for; where more hold the name, none is shown.
-        const found = (await answered(operator(project).GET("/v1/groups", { params: { query: { q: group, limit: 20 } } }))).groups;
-        return found.find((each) => each.name === group)?.devices.length ?? null;
-      },
-    })),
-  });
-  return new Map(groups.map((group, at) => [group, read[at]?.data]));
 }
 
 export function Rules(props: {
@@ -240,7 +310,6 @@ export function Rules(props: {
   const reverted = counts?.reverted.devices ?? 0;
   const devices = Object.entries(flag.settings.devices);
   const grouped = Object.entries(flag.settings.groups);
-  const sizes = useGroupSizes(Object.keys(flag.settings.groups), project, readsDevices);
   const all = flag.settings.all_devices;
   const share = percentOf(all);
 
@@ -436,7 +505,8 @@ export function Rules(props: {
           </div>
         )}
         {grouped.map(([group, value]) => {
-          const size = sizes.get(group);
+          // The flag's own answer says, without reading the group's members.
+          const size = flag.group_sizes?.[group];
           const percent = value.endsWith("%") ? percentOf(value) : undefined;
           const partial = percent !== undefined && percent > 0 && percent < 100;
           const rollout = percent !== undefined ? flag.rollouts?.groups[group] : undefined;
@@ -457,7 +527,7 @@ export function Rules(props: {
               value={value}
               // The group's size, which is not how many it turns on: a device's own setting
               // or another group's off decides for some of them.
-              about={partial ? "the rest of the group off" : size === undefined || size === null ? undefined : `${count(size)} ${devicesWord(size)} in the group`}
+              about={partial ? "the rest of the group off" : size === undefined ? undefined : `${count(size)} ${devicesWord(size)} in the group`}
               note={rollout && percent !== undefined ? picks(rollout, percent, true) : undefined}
               may={may.setGroup(group)}
               unused={closed}

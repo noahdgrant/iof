@@ -14,7 +14,7 @@ import { Button } from "../components/ui/button.tsx";
 import { useSession } from "../lib/person.ts";
 import { useFields, useGroupSearch } from "../lib/reads.ts";
 import { health, healthDetail, type Device } from "./describe.ts";
-import { devicesQuery, devicesSearch, filtered, HEALTH, type DevicesSearch } from "./search.ts";
+import { devicesQuery, devicesSearch, filtered, HEALTH, REPORTED, type DevicesSearch } from "./search.ts";
 
 async function readPage(search: DevicesSearch) {
   const read = await answered(operator(search.project).GET("/v1/devices", { params: { query: devicesQuery(search) } }));
@@ -148,6 +148,32 @@ function FieldFilter(props: { names: string[]; value: string | undefined; onPick
   );
 }
 
+/** The filter by a flag's reported state, which the flag's page sets and the list has no box
+ * for: a chip that names it, and a press that clears it. */
+function FlagChip({ flag, state, onClear }: { flag: string; state: DevicesSearch["state"]; onClear: () => void }) {
+  const words = state ? `${REPORTED[state]} ${flag}` : `Reported ${flag}`;
+  return (
+    <span className="inline-flex min-h-8 max-w-72 items-center gap-1 rounded-full border border-outline bg-surface-muted pr-1 pl-3 text-xs">
+      <span className="truncate" title={words}>
+        {state ? `${REPORTED[state]}:` : "Reported:"} <span className="font-mono">{flag}</span>
+      </span>
+      <button
+        type="button"
+        aria-label={`Clear the filter ${words}`}
+        title="Clear the filter"
+        onClick={(event) => {
+          // The chip goes, so the focus goes to the search box beside it.
+          event.currentTarget.closest("form")?.querySelector("input")?.focus();
+          onClear();
+        }}
+        className="grid size-6 shrink-0 cursor-pointer place-items-center rounded-full text-ink-muted hover:bg-surface hover:text-ink"
+      >
+        <span aria-hidden="true">×</span>
+      </button>
+    </span>
+  );
+}
+
 /** `group` holds the list to one group's devices, and leaves out the filter by group. */
 export function DeviceList({ group }: { group?: string }) {
   const list = useList(devicesSearch);
@@ -171,6 +197,9 @@ export function DeviceList({ group }: { group?: string }) {
   return (
     <>
       <ListFilters list={list} find="Find devices">
+        {search.flag !== undefined && (
+          <FlagChip flag={search.flag} state={search.state} onClear={() => ask({ flag: undefined, state: undefined })} />
+        )}
         <select
           aria-label="Health"
           className={inline}
@@ -233,7 +262,16 @@ export function DeviceList({ group }: { group?: string }) {
                 No devices match.
                 <Button
                   onClick={() =>
-                    ask({ q: undefined, health: undefined, firmware: undefined, hardware: undefined, group: undefined, field: undefined })
+                    ask({
+                      q: undefined,
+                      health: undefined,
+                      firmware: undefined,
+                      hardware: undefined,
+                      group: undefined,
+                      field: undefined,
+                      flag: undefined,
+                      state: undefined,
+                    })
                   }
                 >
                   Clear the filters

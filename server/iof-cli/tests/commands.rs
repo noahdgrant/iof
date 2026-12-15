@@ -2903,6 +2903,37 @@ fn each_device_filter_narrows_the_list() {
             "{option} {value}"
         );
     }
+    let answer = server.ok(&[
+        "device",
+        "list",
+        "--flag",
+        "dark-mode",
+        "--state",
+        "reverted",
+    ]);
+    assert_eq!(
+        printed_column(&answer, "devices", "id"),
+        [json!("d-reverted")]
+    );
+    let answer = server.ok(&[
+        "device",
+        "list",
+        "--flag",
+        "dark-mode",
+        "--state",
+        "on-trial",
+    ]);
+    assert_eq!(answer["devices"], json!([]));
+    server.ok(&["flag", "new", "dark-mode"]);
+    assert_eq!(
+        server.ok(&["flag", "reverts", "dark-mode"]),
+        json!({
+            "devices": 1,
+            "reasons": {"reset": 1, "failure": 0, "lost_contact": 0, "not_given": 0},
+            "firmware": [{"value": null, "devices": 1}],
+            "hardware": [{"value": "B", "devices": 1}],
+        })
+    );
 }
 
 #[test]

@@ -133,7 +133,7 @@ One file joins the chip to a main loop. The struct and the core do not change. T
 
 - **No lock:** `lock` and `unlock` do nothing, since only the main loop changes the agent's state. An interrupt may call only `iof_flag_is_on`, `iof_baremetal_deliver` and `iof_baremetal_record_fatal`.
 - **Poll:** the main loop calls `iof_baremetal_poll(now_ms)` on every pass. It applies a waiting flag set, then calls `iof_core_tick` once each `IOF_BAREMETAL_TICK_S` seconds, so the firmware's callbacks run on the main loop. A poll made from one of them does nothing.
-- **Clock:** `uptime_s` is the milliseconds of the last poll, widened across the wraps of their 32 bits. The firmware supplies the count, which must run while the device sleeps, so the layer needs no timer.
+- **Clock:** `uptime_s` is the milliseconds from the first poll to the last, widened across the wraps of their 32 bits, so a count that does not start at 0 adds no time. The firmware supplies the count, which must run while the device sleeps, so the layer needs no timer.
 - **Delivery:** `iof_baremetal_deliver` copies a whole set into one buffer of `IOF_RECEIVE_BUFFER_SIZE` bytes, from the link's interrupt or from the main loop, one caller at a time. The next poll hands it to the core. A set that arrives before that is refused with `IOF_ERR_BUSY`. The buffer and its length are `volatile`, which is enough on one core.
 - **Reports:** the layer adds nothing. The main loop calls `iof_core_report_take`, sends, and calls `iof_core_report_delivered`.
 - **Fatal error:** no way of stopping interrupts is the same on every chip, so the firmware turns them off before it calls `iof_baremetal_record_fatal`, which calls `watchdog_reset` and waits.
