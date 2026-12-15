@@ -96,7 +96,7 @@ Each is in the operator API, its OpenAPI document, the Rust client and, where a 
 | Addition | What it does | Requirement |
 |---|---|---|
 | `limit` and `cursor` on the lists of flags, devices, groups, people, keys and the change log, with `q`, `sort` and filters | A page of a list, with `next_cursor` and the total. Without `limit` the whole list, as before. IoF sets no largest page | IOF-318 |
-| Filters | Flags: lifecycle state, disabled, owner. Devices: health, firmware, hardware, group, custom field. Keys: revoked. Change log: flag, who, action | IOF-318 |
+| Filters | Flags: lifecycle state, disabled, owner, a group they have a setting for. Devices: health, firmware, hardware, group, custom field. Keys: revoked. Change log: flag, who, action | IOF-318 |
 | `GET /v1/flags/{name}` | One flag, as the list has it | IOF-319 |
 | `counts` on the list of flags | Each flag's counts, as `GET /v1/flags/{name}/status` has them. The list always has each flag's last change | IOF-318, IOF-319 |
 | `GET /v1/flags/{name}/status` | How many devices the flag is on for, on trial, confirmed, reverted by reason, on for and not yet reporting it, and off for and still running it (`turning_off`) | IOF-319 |
@@ -126,9 +126,9 @@ A sign-in that fails leads back to the sign-in page as `/sign-in?failed=<code>`,
 |---|---|---|
 | `/flags` | A dense list, two lines a flag: name and description; a switch for on, with a freeze control beside a flag that is on or frozen; who it is on for, with a tag where it is closed, disabled, frozen, rolling out or [rolled out](#the-flag-list); the state of its devices as one bar; owner; and last change. Searched, filtered and sorted | Create a flag; turn it on, disable or enable it; [freeze or unfreeze](freezing.md) it; change its rollout; [import and export](#import-and-export) the project |
 | `/flags/{name}` | The flag's [state across its devices](#a-flags-page), the rules that decide it, its limits, lifecycle state, fields, owners and changes | Set it for all devices, a group or a device, or to a [percentage](percentage.md); disable it and enable it; [freeze and unfreeze](freezing.md) it; retry it on one device or on every device that reverted it; set its limits and fields; add and remove owners; [close and reopen](lifecycle.md) it, and delete one made by mistake |
-| `/stale` | Each flag measured against what the person types in as [stale](lifecycle.md#stale-report) | |
+| `/stale` | The flags that meet any of the criteria the person gives for [stale](lifecycle.md#stale-report), or every flag with its measurements; nothing before a criterion is given. The last criteria are [kept in the browser](ui/decisions/2026-12-14-group-members-and-stale-list.md) for each project | |
 | `/groups` | Each group, its device count, and its devices or its match. Searched and sorted | Make a group |
-| `/groups/{name}` | One [group](ui/decisions/2026-12-13-group-page.md): its devices or its match, and those of its devices that have checked in, listed as on `/devices` | Set its devices or its match |
+| `/groups/{name}` | One [group](ui/decisions/2026-12-14-group-members-and-stale-list.md): its match, and one list of all its devices, those that have not checked in among them | Add devices, typed or from a file; remove chosen ones; set its match; export its IDs |
 | `/devices` | Devices, searched and filtered: health, firmware, hardware, last check-in | Remove a device by its ID |
 | `/devices/{id}` | One device: also its first check-in, protocol version, key IDs, held set, refusal, fields, whether a full report is asked for, the flags it declares that IoF lacks, and how each flag resolves for it and why | Set its fields; ask for a full report; remove it |
 | `/change-log` | Every change, newest first, [in words](ui/decisions/2026-12-13-change-log-names.md), with who made it and the detail on request. Searched, and filtered by flag, person and action. A flag's page leads to its part of it | |
@@ -183,7 +183,7 @@ The reverted rule says what the devices that reverted the flag have in common, s
 
 Choosing a change opens a confirmation that says what it does and, for a change to a flag, how many devices it turns on and how many it turns off at their next check-in, or that it changes no device, from the preview route ([decision](ui/decisions/2026-12-14-what-a-change-does-to-devices.md)). It never gives the size of the change's target as what it changes. A percentage, wherever it is chosen or shown, gives the number of devices it picks of those IoF knows now, and only the share of devices that check in later, since each device's place comes from a hash of its ID: "Picks 4 of the 60 remaining devices IoF knows now. About 10% of devices that check in later get it." For all devices those are the remaining devices, which no group or device setting decides for; a group's row gives its size as the devices in the group. Only confirming calls the API. A confirmation outside the default project names the project. In a confirmation that turns something off or removes it, the focus starts on Cancel. A refusal, a decision hook's included, is shown in the confirmation with the API's message. Each change is made on its own.
 
-A control that replaces a list or a set of values (limits, a group's devices, a role's permissions, a team's members, access) starts with what is there, so changing one part keeps the rest. A flag's limits and fields are read again as their dialog opens.
+A control that replaces a list or a set of values (limits, a group's conditions, a role's permissions, a team's members, access) starts with what is there, so changing one part keeps the rest. A flag's limits and fields are read again as their dialog opens.
 
 A new key or secret is shown in the answer to its creation and nowhere else: it is held in memory only, and leaving the page loses it. A retry shows how many devices it was made on, since that may be none.
 

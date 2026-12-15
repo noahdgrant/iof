@@ -220,6 +220,8 @@ pub struct FlagQuery {
     pub frozen: Option<bool>,
     /// Flags this key, person, team or plugin is listed as an owner of.
     pub owner: Option<Party>,
+    /// Flags with a setting for this group.
+    pub group: Option<String>,
     /// Whether each flag has its `counts` and `rollouts`. They take the longer the larger
     /// the fleet.
     pub counts: bool,
@@ -1062,6 +1064,27 @@ pub struct Retried {
     pub retried: u64,
 }
 
+/// A group's devices, those that have not checked in yet among them, ordered by ID.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupDevices {
+    pub devices: Vec<GroupMember>,
+}
+
+/// A device of a group, and what it reported: `None` for one that has not checked in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupMember {
+    pub id: String,
+    #[serde(deserialize_with = "stated")]
+    pub device: Option<Device>,
+}
+
+/// How many devices joined a group's list and how many left it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MemberChanges {
+    pub added: u64,
+    pub removed: u64,
+}
+
 /// Every device that has checked in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Devices {
@@ -1760,6 +1783,7 @@ impl Client {
             .owner
             .map(|owner| format!("{}:{}", owner.kind.as_str(), owner.id));
         add(&mut parameters, "owner", owner);
+        add(&mut parameters, "group", query.group.as_deref());
         add(&mut parameters, "counts", query.counts.then_some(true));
         self.list(&["flags"], &parameters).await
     }
@@ -1785,6 +1809,38 @@ impl Client {
         let body = json!({"devices": devices});
         self.done(Method::PUT, &["groups", name, "devices"], Some(body))
             .await
+    }
+
+    /// Adds `devices` to the group's list. A device need not have checked in, and one the
+    /// group lists already is left as it is.
+    pub async fn add_group_devices(
+        &self,
+        name: &str,
+        devices: &[String],
+    ) -> Result<MemberChanges, Error> {
+        let body = json!({"add": devices});
+        self.answer(Method::PATCH, &["groups", name, "devices"], Some(body))
+            .await
+    }
+
+    /// Removes `devices` from the group's list. One it does not list is left as it is.
+    pub async fn remove_group_devices(
+        &self,
+        name: &str,
+        devices: &[String],
+    ) -> Result<MemberChanges, Error> {
+        let body = json!({"remove": devices});
+        self.answer(Method::PATCH, &["groups", name, "devices"], Some(body))
+            .await
+    }
+
+    /// Lists the group's devices `page` asks for, those that have not checked in among them.
+    pub async fn group_devices(
+        &self,
+        name: &str,
+        page: &Page,
+    ) -> Result<Paged<GroupDevices>, Error> {
+        self.list(&["groups", name, "devices"], &page.query()).await
     }
 
     /// Replaces the match that defines the group: it holds the devices that have every

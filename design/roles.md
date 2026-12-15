@@ -172,7 +172,8 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `POST /v1/flags/{name}/preview` | what the previewed change needs | As the change | As the change |
 | `POST /v1/flags/{name}/retries` | `flags.retry` | A device it reaches; with none named, only the devices it reaches (IOF-117) | Owned flags |
 | `PUT`, `DELETE /v1/flags/{name}/owners/{kind}/{id}` | `flags.owners` | Refused: ownership reaches every device | Owned flags |
-| `POST /v1/groups`, `PUT /v1/groups/{group}/devices`, `PUT /v1/groups/{group}/match` | `groups.manage` | Refused (IOF-6) | — |
+| `POST /v1/groups`, `PUT`, `PATCH /v1/groups/{group}/devices`, `PUT /v1/groups/{group}/match` | `groups.manage` | Refused (IOF-6) | — |
+| `GET /v1/groups/{group}/devices` | `devices.read` | Only its own groups | — |
 | `PUT /v1/devices/{id}/fields` | `groups.manage` | Refused (IOF-238) | — |
 | `DELETE /v1/devices/{id}` | `devices.remove` | Only a device it reaches (IOF-95) | — |
 | `POST /v1/import`, `POST /v1/import/preview` | what each change the [file](import.md) makes needs, and at least one of those; `devices.read` too for a file that says what a group holds, a value of a device or a device's setting | Refused (IOF-277) | Refused (IOF-277) |

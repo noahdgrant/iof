@@ -1,18 +1,21 @@
-/** The changes to a group. Setting what it holds takes its name typed in where the page
+/** The changes to a group. A change to what it holds takes its name typed in where the page
  * names none: a person may change a group they may not read. */
+import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { X } from "lucide-react";
+import { FileText, X } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
-import { operator } from "../api/client.ts";
-import { ChangeDialog, type Context } from "../components/dialog.tsx";
+import { answered, operator } from "../api/client.ts";
+import { ChangeDialog, Failure, PREVIEW, type Context } from "../components/dialog.tsx";
+import { FileDrop } from "../components/file-drop.tsx";
 import { field, inline, Labelled } from "../components/form.tsx";
+import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
-import { changed } from "../lib/changed.ts";
 import { cn } from "../lib/cn.ts";
 import { count, devicesWord } from "../lib/count.ts";
 import { useFields } from "../lib/reads.ts";
-import { conditionOf, conditionsOf, draftOf, FIRMWARE, idsIn, OPS, opsOf, type Draft, type Group, type Op } from "./conditions.ts";
+import { conditionOf, conditionsOf, draftOf, FIRMWARE, OPS, opsOf, type Draft, type Group, type Op } from "./conditions.ts";
+import { headingIn, idsOf, sheetOf, sorted, type Sheet } from "./ids.ts";
 
 /** Makes a group with no devices, then shows it where the person may read it. */
 export function CreateGroup({ reads, project, csrf, onClose }: Context & { reads: boolean }) {
@@ -52,40 +55,223 @@ function useGroupName(group: Group | undefined): { name: string; box: ReactNode 
 
 const REACHES = "Flags set for the group change on these devices at their next check-in.";
 
-/** Sets the devices a group lists, starting with those it has. */
-export function SetDevices({ group, project, csrf, onClose }: Context & { group?: Group }) {
+/** The text files and tables a list of IDs is read from. */
+const LISTS = ".txt,.csv,.tsv,text/plain,text/csv,text/tab-separated-values";
+
+/** Device IDs typed one a line, or read from a file with the column of a table picked. */
+function IdsInput(props: { typed: string; onType: (typed: string) => void; sheet: Sheet | undefined; onSheet: (sheet: Sheet | undefined) => void; files: boolean }) {
+  const { typed, onType, sheet, onSheet, files } = props;
+  const [failed, setFailed] = useState<string>();
+  const read = async (file: File) => {
+    setFailed(undefined);
+    try {
+      onSheet(sheetOf(file.name, file.type, await file.text()));
+    } catch {
+      setFailed(`${file.name} could not be read.`);
+    }
+  };
+  return (
+    <>
+      <Labelled label="Device IDs, one a line">
+        <textarea data-start rows={6} spellCheck={false} className={cn(field, "block resize-y font-mono")} value={typed} onChange={(event) => onType(event.target.value)} />
+      </Labelled>
+      {files && !sheet && (
+        <FileDrop small accept={LISTS} onPick={(file) => void read(file)}>
+          : text with one ID a line, or CSV
+        </FileDrop>
+      )}
+      {sheet && (
+        <div role="group" aria-label="File" className="rounded-md border border-line px-3 py-2">
+          <p className="flex items-center gap-2">
+            <FileText aria-hidden="true" className="size-4 shrink-0 text-ink-muted" />
+            <span className="mr-auto truncate font-medium" title={sheet.file}>
+              {sheet.file}
+            </span>
+            <Button onClick={() => onSheet(undefined)}>Remove</Button>
+          </p>
+          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+            {sheet.columns > 1 && (
+              <label className="flex items-center gap-2">
+                IDs in
+                <select
+                  aria-label="Column"
+                  className={inline}
+                  value={sheet.column}
+                  // Whether its first row is a heading is the new column's to say.
+                  onChange={(event) => {
+                    const column = Number(event.target.value);
+                    onSheet({ ...sheet, column, heading: headingIn(sheet.rows, column) });
+                  }}
+                >
+                  {sheet.names.map((name, at) => (
+                    <option key={at} value={at}>
+                      {sheet.heading && name ? name : `Column ${at + 1}${name ? ` (${name})` : ""}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label className="flex items-center gap-2">
+              <input type="checkbox" className="accent-primary" checked={sheet.heading} onChange={(event) => onSheet({ ...sheet, heading: event.target.checked })} />
+              {sheet.columns > 1 ? "The first row names the columns" : "The first line is a heading"}
+              {sheet.names[sheet.column] && <span className="font-mono text-xs text-ink-muted">{sheet.names[sheet.column]}</span>}
+            </label>
+          </div>
+        </div>
+      )}
+      <Failure message={failed} />
+    </>
+  );
+}
+
+/** What was read, and what of it the group has already. */
+function ReadWords({ ids, refused, spaced, members }: { ids: string[]; refused: string[]; spaced: string[]; members?: string[] }) {
+  const parts = members ? [`${count(members.length)} already in the group`] : [];
+  if (refused.length > 0) parts.push(`${count(refused.length)} refused`);
+  const read = `${count(ids.length + refused.length)} ${ids.length + refused.length === 1 ? "ID" : "IDs"}`;
+  return (
+    <div aria-live="polite" className="mt-3 min-h-5">
+      {ids.length + refused.length > 0 && (
+        <p>
+          Read {read}
+          {parts.length > 0 && `: ${parts.join(", ")}`}.
+        </p>
+      )}
+      {refused.length > 0 && (
+        <p className="mt-1 break-words text-warn">
+          A device ID has no control character, so these are refused: {refused.map((id) => JSON.stringify(id)).join(", ")}
+        </p>
+      )}
+      {spaced.length > 0 && (
+        <p className="mt-1 break-words text-warn">
+          {spaced.length === 1 ? "This ID has a space" : "These IDs have a space"}, as a line of a table read whole would. Check{" "}
+          {spaced.length === 1 ? "it" : "them"} before adding:{" "}
+          {spaced.map((id) => JSON.stringify(id)).join(", ")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Adds devices to the group's list. A device need not have checked in. */
+export function AddDevices({ group, project, csrf, onClose }: Context & { group?: Group }) {
   const { name, box } = useGroupName(group);
-  const [typed, setTyped] = useState(group?.devices.join("\n") ?? "");
-  const devices = idsIn(typed);
-  const { removed, words: changes } = changed(group?.devices ?? [], devices);
+  const [typed, setTyped] = useState("");
+  const [sheet, setSheet] = useState<Sheet>();
+  const { ids, refused, spaced } = idsOf(typed, sheet);
+  const { fresh, members } = sorted(ids, group?.devices ?? []);
   return (
     <ChangeDialog
-      title={group ? `Set the devices of ${group.name}` : "Set a group's devices"}
+      title={group ? `Add devices to the ${group.name} group` : "Add devices to a group"}
       project={project}
       onClose={onClose}
-      label="Save"
-      danger={removed > 0}
-      ready={name !== "" && (!group || changes !== "")}
+      className="w-[min(560px,94%)]"
+      label="Add"
+      ready={name !== "" && fresh.length > 0}
       change={() =>
-        operator(project).PUT("/v1/groups/{group}/devices", {
+        operator(project).PATCH("/v1/groups/{group}/devices", {
           params: { path: { group: name } },
           headers: { "X-IoF-CSRF": csrf },
-          body: { devices },
+          body: { add: fresh },
         })
       }
     >
-      <p className="mb-3 text-ink-muted">
-        {group ? "A device need not have checked in." : "These replace every device the group lists."} {REACHES}
-      </p>
       {box}
-      <Labelled label="Device IDs, one a line">
-        <textarea data-start rows={10} spellCheck={false} className={cn(field, "block resize-y font-mono")} value={typed} onChange={(event) => setTyped(event.target.value)} />
-      </Labelled>
-      <p className="min-h-5 font-medium" aria-live="polite">
-        {group
-          ? changes && `This ${changes}, which leaves ${count(devices.length)} ${devicesWord(devices.length)}.`
-          : `${count(devices.length)} ${devicesWord(devices.length)}`}
-      </p>
+      <IdsInput typed={typed} onType={setTyped} sheet={sheet} onSheet={setSheet} files />
+      <ReadWords ids={ids} refused={refused} spaced={spaced} members={group ? members : undefined} />
+      {fresh.length > 0 && (
+        <p className="mt-1 font-medium">
+          {group ? `This adds ${count(fresh.length)} ${devicesWord(fresh.length)}. ` : ""}
+          {REACHES}
+        </p>
+      )}
+    </ChangeDialog>
+  );
+}
+
+/** The most devices a removal names one by one. */
+const NAMED = 200;
+
+/** Removes the devices `chosen` from the group's list, naming them; or those typed in, for a
+ * person who may change the group but not read it. */
+export function RemoveDevices({ group, chosen, project, csrf, onClose, onDone }: Context & { group?: Group; chosen?: string[]; onDone?: () => void }) {
+  const { name, box } = useGroupName(group);
+  const [typed, setTyped] = useState("");
+  const { ids, refused, spaced } = idsOf(typed);
+  const devices = chosen ?? ids;
+  // Read once, as the dialog opens: the flags whose setting for the group the devices lose.
+  const flags = useQuery({
+    queryKey: [PREVIEW, "group-flags", project, group?.name],
+    enabled: group !== undefined,
+    queryFn: async () => (await answered(operator(project).GET("/v1/flags", { params: { query: { group: group?.name } } }))).flags,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+  });
+  const lost = (flags.data ?? []).map(({ name: flag, settings }) => `${flag} ${settings.groups[group?.name ?? ""] ?? ""}`.trim());
+  const one = devices.length === 1 ? devices[0] : undefined;
+  return (
+    <ChangeDialog
+      title={group ? `Remove ${one ?? `${count(devices.length)} devices`} from ${group.name}` : "Remove devices from a group"}
+      project={project}
+      onClose={onClose}
+      onDone={onDone}
+      className="w-[min(520px,94%)]"
+      label="Remove"
+      danger
+      ready={name !== "" && devices.length > 0}
+      change={() =>
+        operator(project).PATCH("/v1/groups/{group}/devices", {
+          params: { path: { group: name } },
+          headers: { "X-IoF-CSRF": csrf },
+          body: { remove: devices },
+        })
+      }
+    >
+      {box}
+      {chosen ? (
+        <ul aria-label="Devices to remove" className="mb-3 max-h-40 overflow-y-auto rounded-md border border-line px-3 py-1.5 font-mono text-xs">
+          {/* A fleet's worth would be slow to draw, and too many to read. */}
+          {chosen.slice(0, NAMED).map((id) => (
+            <li key={id} className="truncate py-0.5" title={id}>
+              {id}
+            </li>
+          ))}
+          {chosen.length > NAMED && <li className="py-0.5 font-sans text-ink-muted">and {count(chosen.length - NAMED)} more</li>}
+        </ul>
+      ) : (
+        <>
+          <IdsInput typed={typed} onType={setTyped} sheet={undefined} onSheet={() => undefined} files={false} />
+          <ReadWords ids={ids} refused={refused} spaced={spaced} />
+        </>
+      )}
+      {devices.length > 0 && (
+        <div aria-live="polite" className="mt-1">
+          {group && flags.isSuccess && lost.length === 0 && (
+            <p>No flag has a setting for {group.name}, so leaving it changes no flag on {one ? "it" : "them"}.</p>
+          )}
+          {group && lost.length > 0 && (
+            <>
+              <p>
+                {one ? "It loses" : "They lose"} the group&apos;s {lost.length === 1 ? "setting" : "settings"} at {one ? "its" : "their"} next check-in:
+              </p>
+              <ul aria-label="Settings lost" className="my-1 flex flex-wrap gap-1.5">
+                {lost.map((setting) => (
+                  <li key={setting}>
+                    <Badge className="px-2 py-0.5 font-mono text-ink">{setting}</Badge>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+          {(!group || lost.length > 0 || flags.isError) && (
+            <p>
+              {one ? "Its" : "Their"} other groups, {one ? "its" : "their"} own settings and the setting for all devices then decide{" "}
+              {group ? "those flags" : "each flag the group set"}.
+            </p>
+          )}
+          <Failure message={flags.error?.message} />
+        </div>
+      )}
     </ChangeDialog>
   );
 }

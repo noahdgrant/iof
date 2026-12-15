@@ -60,6 +60,7 @@ An operator's own tools and services, such as a deploy pipeline that turns a fla
 | `flag`, `flag_status` | `GET /v1/flags/{name}`, `GET /v1/flags/{name}/status` |
 | `preview_flag` with a `FlagChange` | `POST /v1/flags/{name}/preview` |
 | `create_group`, `set_group_devices` | `POST /v1/groups`, `PUT /v1/groups/{group}/devices` |
+| `add_group_devices`, `remove_group_devices`, `group_devices` | `PATCH`, `GET /v1/groups/{group}/devices` |
 | `devices`, `device`, `remove_device` | `GET /v1/devices`, `GET`, `DELETE /v1/devices/{id}` |
 | `request_report` | `POST /v1/devices/{id}/report-requests` |
 | `create_key`, `revoke_key` | `POST /v1/keys`, `DELETE /v1/keys/{id}` |

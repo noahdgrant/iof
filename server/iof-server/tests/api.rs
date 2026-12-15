@@ -1494,6 +1494,8 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/flags/new-radio/status",
             "GET /v1/groups",
             "POST /v1/groups",
+            "GET /v1/groups/lab/devices",
+            "PATCH /v1/groups/lab/devices",
             "PUT /v1/groups/lab/devices",
             "PUT /v1/groups/lab/match",
             "POST /v1/import",
@@ -2245,6 +2247,27 @@ fn role_table() -> Vec<(
             "/v1/groups/lab/devices",
             Some(json!({"devices": ["d1"]})),
             "OA",
+        ),
+        (
+            Method::PATCH,
+            "/v1/groups/{group}/devices",
+            "/v1/groups/lab/devices",
+            Some(json!({"add": ["d1"]})),
+            "OA",
+        ),
+        (
+            Method::GET,
+            "/v1/groups/{group}/devices",
+            "/v1/groups/lab/devices",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::GET,
+            "/v1/groups/{group}/devices",
+            "/v1/groups/beta/devices",
+            None,
+            "VOA",
         ),
         (Method::GET, "/v1/roles", "/v1/roles", None, "VOAvoa"),
         (
@@ -3011,6 +3034,143 @@ async fn the_group_list_shows_each_groups_devices() {
             {"name": "lab", "created_at": START, "devices": ["d1", "d2"]},
         ]})
     );
+}
+
+#[tokio::test]
+async fn devices_are_added_to_and_removed_from_a_group_and_listed_whether_or_not_they_checked_in() {
+    let api = Api::new().await;
+    api.device("d1", "1.0.0", "A", &["new-radio"], vec![]).await;
+    let new = Some(json!({"name": "lab"}));
+    api.expect(Method::POST, "/v1/groups", new, StatusCode::CREATED)
+        .await;
+    let members = "/v1/groups/lab/devices";
+    api.expect(
+        Method::PUT,
+        members,
+        Some(json!({"devices": ["d1"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let body = json!({"add": ["unseen", "d1", "unseen", "d0"]});
+    let answer = api
+        .expect(Method::PATCH, members, Some(body), StatusCode::OK)
+        .await;
+    assert_eq!(answer, json!({"added": 2, "removed": 0}));
+    let logged = api.last_logged().await;
+    assert_eq!(logged["action"], "add_group_devices");
+    // Only the devices that joined, each once, in the order given.
+    assert_eq!(
+        logged["detail"],
+        json!({"group": "lab", "devices": ["unseen", "d0"]})
+    );
+
+    let listed = api.get(&format!("{members}?limit=2")).await;
+    assert_eq!(listed["total"], 3);
+    let devices = listed["devices"].as_array().unwrap();
+    assert_eq!(devices[0], json!({"id": "d0", "device": null}));
+    assert_eq!(devices[1]["id"], "d1");
+    assert_eq!(devices[1]["device"]["firmware_version"], "1.0.0");
+    let pages = api
+        .pages(
+            &format!("{members}?limit=1&q=SEE&sort=-id"),
+            "devices",
+            "id",
+            1,
+        )
+        .await;
+    assert_eq!(pages, [[json!("unseen")]]);
+
+    let body = json!({"remove": ["d0", "unseen", "never-there"], "add": []});
+    let answer = api
+        .expect(Method::PATCH, members, Some(body), StatusCode::OK)
+        .await;
+    assert_eq!(answer, json!({"added": 0, "removed": 2}));
+    let logged = api.last_logged().await;
+    assert_eq!(logged["action"], "remove_group_devices");
+    assert_eq!(
+        logged["detail"],
+        json!({"group": "lab", "devices": ["d0", "unseen"]})
+    );
+    let groups = api.get("/v1/groups").await;
+    assert_eq!(groups["groups"][0]["devices"], json!(["d1"]));
+
+    // What changes nothing logs nothing.
+    let before = api.get("/v1/change-log").await["entries"]
+        .as_array()
+        .unwrap()
+        .len();
+    let body = json!({"add": ["d1"], "remove": ["d9"]});
+    let answer = api
+        .expect(Method::PATCH, members, Some(body), StatusCode::OK)
+        .await;
+    assert_eq!(answer, json!({"added": 0, "removed": 0}));
+    let after = api.get("/v1/change-log").await["entries"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(after, before);
+
+    for (body, status, error) in [
+        (
+            json!({"add": ["d2"], "remove": ["d2"]}),
+            StatusCode::BAD_REQUEST,
+            "the device \"d2\" cannot be both added and removed",
+        ),
+        (
+            json!({"add": [""]}),
+            StatusCode::BAD_REQUEST,
+            "a device ID cannot be empty",
+        ),
+    ] {
+        let answer = api.expect(Method::PATCH, members, Some(body), status).await;
+        assert_eq!(answer["error"], error);
+    }
+    let body = Some(json!({"add": ["d2"]}));
+    let answer = api
+        .expect(
+            Method::PATCH,
+            "/v1/groups/none/devices",
+            body,
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    assert_eq!(answer["error"], "no group is named \"none\"");
+    let answer = api
+        .expect(
+            Method::GET,
+            "/v1/groups/none/devices",
+            None,
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    assert_eq!(answer["error"], "no group is named \"none\"");
+
+    // A group its conditions define lists no devices of its own.
+    api.expect(
+        Method::PUT,
+        members,
+        Some(json!({"devices": []})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api.expect(
+        Method::POST,
+        "/v1/fields",
+        Some(json!({"on": "device", "name": "site"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/groups/lab/match",
+        Some(json!({"conditions": ["site=oslo"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let body = Some(json!({"add": ["d2"]}));
+    api.expect(Method::PATCH, members, body, StatusCode::CONFLICT)
+        .await;
 }
 
 #[tokio::test]
@@ -4153,6 +4313,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/flags/{name}/retries" => "flags.retry",
         "/v1/flags/{name}/owners/{kind}/{id}" => "flags.owners",
         "/v1/groups" if get => "devices.read",
+        "/v1/groups/{group}/devices" if get => "devices.read",
         "/v1/groups" | "/v1/groups/{group}/devices" | "/v1/groups/{group}/match" => "groups.manage",
         "/v1/devices/{id}/fields" => "groups.manage",
         "/v1/flags/{name}/fields" => "flags.create",
@@ -6137,11 +6298,18 @@ async fn a_caller_limited_to_groups_is_paged_over_only_what_it_reaches() {
     assert_eq!(second.get("next_cursor"), None);
     let refused = get("/v1/devices?health=refused", StatusCode::OK).await;
     assert_eq!(refused["devices"], json!([]));
-    let other = get("/v1/devices?group=beta", StatusCode::FORBIDDEN).await;
-    assert_eq!(
-        other["error"],
-        "this needs the group \"beta\", and the key \"lab admin\" is limited to \"lab\""
-    );
+    for path in [
+        "/v1/devices?group=beta",
+        "/v1/flags?group=beta",
+        "/v1/groups/beta/devices",
+    ] {
+        let other = get(path, StatusCode::FORBIDDEN).await;
+        assert_eq!(
+            other["error"],
+            "this needs the group \"beta\", and the key \"lab admin\" is limited to \"lab\"",
+            "{path}"
+        );
+    }
     let groups = get("/v1/groups?limit=5", StatusCode::OK).await;
     assert_eq!(column(&groups, "groups", "name"), [&json!("lab")]);
     assert_eq!(groups["total"], 1);
@@ -6201,6 +6369,15 @@ async fn flags_are_searched_filtered_sorted_and_paged() {
     )
     .await;
 
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "lab"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.set("/v1/flags/alpha/settings/groups/lab", "off").await;
+
     let pages = api.pages("/v1/flags?limit=2", "flags", "name", 3).await;
     assert_eq!(
         pages,
@@ -6229,6 +6406,8 @@ async fn flags_are_searched_filtered_sorted_and_paged() {
         ("disabled=false", vec!["alpha", "beta_ui"]),
         (team_owned.as_str(), vec!["alpha"]),
         ("owner=key:1", vec!["alpha", "beta_ui", "gamma"]),
+        ("group=lab", vec!["alpha"]),
+        ("group=other", vec![]),
     ] {
         let answer = api.get(&format!("/v1/flags?{query}")).await;
         let expected: Vec<Value> = expected.into_iter().map(|name| json!(name)).collect();

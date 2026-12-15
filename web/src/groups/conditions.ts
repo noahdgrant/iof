@@ -67,6 +67,3 @@ export function conditionOf({ field, op, value, max }: Draft): Condition | undef
   if (op === "range") return value && max ? { field, op, min: value, max } : undefined;
   return value ? { field, op, value } : undefined;
 }
-
-/** The device IDs of a box that takes one a line, each once. */
-export const idsIn = (typed: string) => [...new Set(typed.split("\n").map((line) => line.trim()).filter(Boolean))];

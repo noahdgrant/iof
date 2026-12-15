@@ -59,6 +59,14 @@ export const Health = ({ data, failed }: { data: DeviceCounts | undefined; faile
   </>
 );
 
+/** How the mockup's switch looks, which `aria-checked` turns on. */
+export const SWITCH =
+  "relative block h-5 w-[34px] shrink-0 cursor-pointer rounded-full bg-state-waiting aria-checked:bg-state-confirmed disabled:cursor-default disabled:opacity-40";
+
+export const Knob = ({ on }: { on: boolean }) => (
+  <span className={cn("absolute top-[3px] size-3.5 rounded-full bg-white transition-[left]", on ? "left-[17px]" : "left-[3px]")} />
+);
+
 /** The switch of the mockup: a press asks for the other side, which is then confirmed. The
  * palette calls that `offer`, of what the switch is for. */
 export function Toggle(props: { on: boolean; label: string; offer: string; of: string; disabled?: boolean; onClick: () => void }) {
@@ -73,9 +81,9 @@ export function Toggle(props: { on: boolean; label: string; offer: string; of: s
       aria-label={label}
       disabled={disabled}
       onClick={onClick}
-      className="relative block h-5 w-[34px] shrink-0 cursor-pointer rounded-full bg-state-waiting aria-checked:bg-state-confirmed disabled:cursor-default disabled:opacity-40"
+      className={SWITCH}
     >
-      <span className={cn("absolute top-[3px] size-3.5 rounded-full bg-white transition-[left]", on ? "left-[17px]" : "left-[3px]")} />
+      <Knob on={on} />
     </ChangeButton>
   );
 }

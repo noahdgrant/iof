@@ -14,7 +14,7 @@ import { count } from "../lib/count.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { conditionsOf, conditionWords, type Group } from "./conditions.ts";
-import { CreateGroup, SetConditions, SetDevices } from "./dialogs.tsx";
+import { AddDevices, CreateGroup, RemoveDevices, SetConditions } from "./dialogs.tsx";
 import { groupsQuery, groupsSearch, type GroupsSearch } from "./search.ts";
 
 /** The IDs a row names before it is cut off to fit. */
@@ -109,7 +109,7 @@ function GroupList() {
 export function GroupsPage() {
   const project = useProject();
   const { data: session } = useSession(project);
-  const [asked, setAsked] = useState<"create" | "devices" | "conditions">();
+  const [asked, setAsked] = useState<"create" | "add" | "remove" | "conditions">();
   if (!session) return <PageHeader title="Groups" />;
   const reads = may(session, "devices.read");
   const manages = mayEverywhere(session, "groups.manage");
@@ -120,8 +120,11 @@ export function GroupsPage() {
         {/* With no list to open a group from, its changes are made here by its name. */}
         {manages && !reads && (
           <>
-            <ChangeButton offer="Set the devices of a group" onClick={() => setAsked("devices")}>
-              Set devices
+            <ChangeButton offer="Add devices to a group" onClick={() => setAsked("add")}>
+              Add devices
+            </ChangeButton>
+            <ChangeButton offer="Remove devices from a group" onClick={() => setAsked("remove")}>
+              Remove devices
             </ChangeButton>
             <ChangeButton offer="Set the conditions of a group" onClick={() => setAsked("conditions")}>
               Set conditions
@@ -136,7 +139,8 @@ export function GroupsPage() {
       </PageHeader>
       {reads ? <GroupList /> : <p>You can't see groups.</p>}
       {asked === "create" && <CreateGroup {...context} reads={reads} />}
-      {asked === "devices" && <SetDevices {...context} />}
+      {asked === "add" && <AddDevices {...context} />}
+      {asked === "remove" && <RemoveDevices {...context} />}
       {asked === "conditions" && <SetConditions {...context} />}
     </>
   );

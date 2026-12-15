@@ -1,4 +1,4 @@
-/** One group: what decides its devices, and those of them that have checked in. */
+/** One group: what decides its devices, and each of them, whether it has checked in or not. */
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "@tanstack/react-router";
 import { useState } from "react";
@@ -6,16 +6,19 @@ import { useState } from "react";
 import { answered, operator } from "../api/client.ts";
 import { Ago } from "../components/ago.tsx";
 import { ChangeButton } from "../components/change-button.tsx";
-import { field } from "../components/form.tsx";
 import { Breadcrumb, PageHeading, SectionHeading } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
-import { cn } from "../lib/cn.ts";
+import { Button } from "../components/ui/button.tsx";
 import { count, devicesWord } from "../lib/count.ts";
 import { may, mayEverywhere, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
-import { DeviceList } from "../devices/DeviceList.tsx";
+import { save } from "../lib/save.ts";
 import { conditionsOf, conditionWords, type Group } from "./conditions.ts";
-import { SetConditions, SetDevices } from "./dialogs.tsx";
+import { AddDevices, SetConditions } from "./dialogs.tsx";
+import { GroupMembers } from "./members.tsx";
+
+/** Saves every device ID of the group, one a line, as a file. */
+const exportIds = (group: Group) => save(new Blob(group.devices.map((id) => `${id}\n`), { type: "text/plain" }), `${group.name}-devices.txt`);
 
 /** The devices the group holds by its conditions, or by its list. */
 function Holds({ group }: { group: Group }) {
@@ -44,13 +47,6 @@ function Holds({ group }: { group: Group }) {
         </>
       ) : (
         size === 0 && <p className="mt-1 text-ink-muted">It lists no devices and has no conditions.</p>
-      )}
-      {size > 0 && (
-        <details className="mt-2">
-          <summary className="cursor-pointer text-xs text-ink-muted">Device IDs</summary>
-          {/* A box, so that a long list stays quick to show and can be copied whole. */}
-          <textarea readOnly aria-label="Device IDs" rows={Math.min(size, 10)} className={cn(field, "font-mono text-xs")} value={group.devices.join("\n")} />
-        </details>
       )}
     </section>
   );
@@ -93,9 +89,10 @@ export function GroupPage() {
         <div className="flex flex-wrap items-center gap-2.5">
           <PageHeading title={group.name} />
           <span className="mr-auto" />
+          {group.devices.length > 0 && <Button onClick={() => exportIds(group)}>Export IDs</Button>}
           {manages && !matches && (
-            <ChangeButton offer="Set devices" onClick={() => setAsked("devices")}>
-              Set devices
+            <ChangeButton offer="Add devices" variant="primary" onClick={() => setAsked("devices")}>
+              Add devices
             </ChangeButton>
           )}
           {manages && (matches || group.devices.length === 0) && (
@@ -113,11 +110,11 @@ export function GroupPage() {
       <Holds group={group} />
       {group.devices.length > 0 && (
         <>
-          <SectionHeading>Devices that have checked in</SectionHeading>
-          <DeviceList group={group.name} />
+          <SectionHeading>Devices</SectionHeading>
+          <GroupMembers group={group} removable={manages && !matches} project={project} csrf={session.csrf} />
         </>
       )}
-      {asked === "devices" && <SetDevices {...context} />}
+      {asked === "devices" && <AddDevices {...context} />}
       {asked === "conditions" && <SetConditions {...context} />}
     </>
   );
