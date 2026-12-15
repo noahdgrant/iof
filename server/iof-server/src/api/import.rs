@@ -28,6 +28,7 @@ use super::hooks::{self, Needs, Proposed, Reach};
 use super::import_file::{FieldValue, File, Flag, Group, Holds, Lined, undefined};
 use super::lifecycle::{self, Lifecycle, Moved, Takes};
 use super::moves;
+use super::templates::Template;
 use super::{
     Answer, Api, Arrived, Error, Limits, allowed, write_disabled, write_flag, write_group,
     write_group_devices, write_limits, write_settings,
@@ -38,6 +39,7 @@ use crate::lined::{Refusal, Text};
 use crate::must_know::Marked;
 use crate::resolve::{self, Outcome};
 use crate::roles::{self, Permission};
+use crate::teams::{self, Party};
 use crate::{decision_hooks, freezes, webhooks};
 use iof_protocol::flag_set::flag_id;
 
@@ -317,7 +319,12 @@ enum Write {
     Group,
     GroupDevices(Vec<String>),
     GroupMatch(Vec<Condition>, bool),
-    Flag { description: String },
+    Flag {
+        description: String,
+        /// The flag template it starts from, and the owners that gives it.
+        template: Option<String>,
+        owners: Vec<Party>,
+    },
     Description(String),
     FlagValues(Values),
     Limits(Limits),
@@ -745,8 +752,26 @@ impl Change {
             Write::GroupMatch(conditions, any) => {
                 fields::write_match(transaction, project, subject, conditions, *any).await
             }
-            Write::Flag { description } => {
-                write_flag(transaction, caller, subject, description, now).await
+            Write::Flag {
+                description,
+                template,
+                owners,
+            } => {
+                write_flag(transaction, caller, subject, description, now).await?;
+                if let Some(template) = template {
+                    sqlx::query("UPDATE flags SET template = $1 WHERE project = $2 AND name = $3")
+                        .bind(template)
+                        .bind(project)
+                        .bind(subject)
+                        .execute(&mut **transaction)
+                        .await?;
+                }
+                for owner in owners {
+                    teams::add_owner(transaction, project, subject, *owner)
+                        .await
+                        .map_err(super::ownership::team_error)?;
+                }
+                Ok(())
             }
             Write::Description(description) => {
                 sqlx::query("UPDATE flags SET description = $1 WHERE project = $2 AND name = $3")
@@ -787,7 +812,7 @@ struct Planner<'a> {
     plan: Plan,
 }
 
-impl Planner<'_> {
+impl<'a> Planner<'a> {
     fn refuse(&mut self, line: usize, message: impl Into<String>) {
         self.refusals.push(Refusal::new(line, message));
     }
@@ -971,19 +996,50 @@ impl Planner<'_> {
         let name = flag.name.value.as_str();
         let first = self.plan.changes.len();
         let description = flag.description.as_ref();
-        let new = super::export::Flag {
-            description: description.map_or(String::new(), |given| given.value.clone()),
+        let known = self.state;
+        let stored = known.flags.get(name);
+        let template = self.template(flag, stored, groups);
+        let given = template.map(|(_, template)| template);
+        let mut new = super::export::Flag {
+            description: description.map_or_else(
+                || given.map_or(String::new(), |template| template.description.clone()),
+                |given| given.value.clone(),
+            ),
             state: Lifecycle::Active.as_str().to_owned(),
             ..Default::default()
         };
-        let stored = self.state.flags.get(name);
+        if let Some(template) = given {
+            // What the file says is compared with what the template gave the flag.
+            new.limits = template.limits.clone();
+            new.fields = template.fields.clone();
+            new.settings = template
+                .settings
+                .targets()
+                .map(|(scope, id, value)| ((scope.to_owned(), id.to_owned()), value.to_owned()))
+                .collect();
+        }
         if stored.is_none() {
             let description = new.description.clone();
-            let detail = json!({"flag": name, "name": name, "description": description});
-            let write = Write::Flag { description };
+            let mut detail = json!({"flag": name, "name": name, "description": description});
+            let mut owners = Vec::new();
+            if let Some((from, template)) = template {
+                detail["template"] = json!(from);
+                if !template.owners.is_empty() {
+                    detail["owners"] = json!(template.owners);
+                }
+                owners.clone_from(&template.owners);
+            }
+            let write = Write::Flag {
+                description,
+                template: template.map(|(from, _)| from.to_owned()),
+                owners,
+            };
             let does = ("create_flag", detail, None);
             let line = flag.name.line;
             self.change(line, name, CREATE, does, write);
+            if let (Some((_, template)), Some(at)) = (template, &flag.template) {
+                self.give_template(name, at.line, template, flag);
+            }
         }
         let stored = stored.unwrap_or(&new);
 
@@ -1107,6 +1163,116 @@ impl Planner<'_> {
             for change in &mut self.plan.changes[first..] {
                 change.stays_off = true;
             }
+        }
+        if let Some((from, _)) = template {
+            // A hook is told which template a flag came from in each question about it.
+            for change in &mut self.plan.changes[first..] {
+                change.detail["template"] = json!(from);
+            }
+        }
+    }
+
+    /// The flag template a flag starts from, when the file creates it from one, or why it
+    /// can't.
+    fn template(
+        &mut self,
+        flag: &Flag,
+        stored: Option<&export::Flag>,
+        groups: &BTreeSet<&str>,
+    ) -> Option<(&'a str, &'a Template)> {
+        let name = flag.name.value.as_str();
+        let known: &'a State = self.state;
+        match (stored, &flag.template) {
+            (None, None) => {
+                if known.templates_required {
+                    self.refuse(
+                        flag.name.line,
+                        "the project requires every new flag to be created from a flag template: \
+                         give the flag a \"template\"",
+                    );
+                }
+                None
+            }
+            (None, Some(Lined { line, value })) => {
+                let Some((from, template)) = known.templates.get_key_value(value) else {
+                    self.refuse(*line, format!("no flag template is named \"{value}\""));
+                    return None;
+                };
+                // What the template names can be gone, or be in this file only.
+                for group in template.settings.groups.keys() {
+                    if !groups.contains(group.as_str()) && !self.file.breaks_groups() {
+                        let message = format!(
+                            "the flag template \"{from}\" can't be used: no group is named \
+                             \"{group}\", in the project or in the file"
+                        );
+                        self.refuse(*line, message);
+                    }
+                }
+                for field in template.fields.keys() {
+                    if self.defined(Target::Flag, field).is_none()
+                        && !self.is_broken(Target::Flag, field)
+                    {
+                        let message = format!(
+                            "the flag template \"{from}\" can't be used: {}",
+                            undefined(Target::Flag, field)
+                        );
+                        self.refuse(*line, message);
+                    }
+                }
+                Some((from.as_str(), template))
+            }
+            (Some(stored), Some(Lined { line, value })) => {
+                if stored.template.as_deref() != Some(value.as_str()) {
+                    let was = stored.template.as_ref().map_or_else(
+                        || "from no template".to_owned(),
+                        |was| format!("from the flag template \"{was}\""),
+                    );
+                    let message = format!(
+                        "the flag \"{name}\" exists, created {was}: a template is for a new flag"
+                    );
+                    self.refuse(*line, message);
+                }
+                None
+            }
+            (Some(_), None) => None,
+        }
+    }
+
+    /// The changes that give a new flag what its template gives it, except for what the
+    /// file says of the same: that is compared with what the template gave.
+    fn give_template(&mut self, name: &str, line: usize, template: &Template, flag: &Flag) {
+        const CREATE: Needed = Needed::Permissions(&[Permission::FlagsCreate]);
+        if template.limits != Limits::default() {
+            let limits = &template.limits;
+            let detail = json!({
+                "flag": name, "firmware": limits.firmware, "hardware": limits.hardware,
+            });
+            let does = ("set_limits", detail, None);
+            self.change(line, name, CREATE, does, Write::Limits(limits.clone()));
+        }
+        if !template.fields.is_empty() {
+            let detail = json!({"flag": name, "fields": template.fields});
+            let does = ("set_flag_fields", detail, None);
+            let write = Write::FlagValues(template.fields.clone());
+            self.change(line, name, CREATE, does, write);
+        }
+        for (scope, id, value) in template.settings.targets() {
+            // The file's own setting is then written, not this one.
+            let overridden = flag.settings.iter().any(|given| {
+                given.value.scope == scope
+                    && given.value.scope_id == id
+                    && given.value.value != value
+            });
+            if overridden {
+                continue;
+            }
+            let mut detail = json!({"flag": name, "scope": scope, "value": value});
+            if scope == "group" {
+                detail["group"] = json!(id);
+            }
+            let does = ("set_setting", detail, Some(json!("unset")));
+            let write = Write::Setting(scope, id.to_owned(), value.to_owned());
+            self.change(line, name, CREATE, does, write);
         }
     }
 

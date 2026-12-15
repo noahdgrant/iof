@@ -523,6 +523,15 @@ pub enum TemplateVerb {
         #[arg(long)]
         yes: bool,
     },
+    /// Show whether every new flag must be created from a flag template
+    #[command(after_help = "Example:\n  iof template requirement")]
+    Requirement,
+    /// Require every new flag to be created from a flag template. The project needs one
+    #[command(after_help = "Example:\n  iof template require")]
+    Require,
+    /// Stop requiring a flag template for every new flag
+    #[command(after_help = "Example:\n  iof template unrequire")]
+    Unrequire,
 }
 
 /// The parts of a flag template.
@@ -1859,6 +1868,9 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 client.remove_template(name).await?;
                 Ok(None)
             }
+            TemplateVerb::Requirement => printed(client.template_requirement().await?),
+            TemplateVerb::Require => printed(client.require_templates(true).await?),
+            TemplateVerb::Unrequire => printed(client.require_templates(false).await?),
         },
         Noun::Group(verb) => match verb {
             GroupVerb::List(paging) => printed(client.find_groups(&paging.into()).await?),

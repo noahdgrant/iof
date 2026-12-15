@@ -21,7 +21,7 @@ use iof_client::{
     People, Person, PluginGrant, PluginHook, Preview, Project, Refusal, Reported, Retried,
     RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout, Rollouts, Scope,
     Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, TemplateParts,
-    TemplateSettings, Templates, Webhook,
+    TemplateRequirement, TemplateSettings, Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -270,6 +270,49 @@ async fn templates_are_made_read_changed_used_and_removed() {
     assert_eq!(
         server.client.templates().await,
         Ok(Templates { templates: vec![] })
+    );
+}
+
+#[tokio::test]
+async fn requiring_a_template_is_asked_set_and_refused_for_a_project_with_none() {
+    let server = Server::start().await;
+    assert_eq!(
+        server.client.template_requirement().await,
+        Ok(TemplateRequirement { required: false })
+    );
+    assert!(matches!(
+        server.client.require_templates(true).await,
+        Err(Error::Conflict(_))
+    ));
+    server
+        .client
+        .create_template("radio", &TemplateParts::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        server.client.require_templates(true).await,
+        Ok(TemplateRequirement { required: true })
+    );
+    assert_eq!(
+        server.client.template_requirement().await,
+        Ok(TemplateRequirement { required: true })
+    );
+    assert!(matches!(
+        server.client.create_flag("bare", "").await,
+        Err(Error::BadRequest(_))
+    ));
+    assert!(matches!(
+        server.client.remove_template("radio").await,
+        Err(Error::Conflict(_))
+    ));
+    server
+        .client
+        .create_flag_from("fine", "radio", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        server.client.require_templates(false).await,
+        Ok(TemplateRequirement { required: false })
     );
 }
 
@@ -1148,6 +1191,10 @@ async fn every_answer_round_trips_the_servers_json() {
     round_trips::<FlagDetail>(&server.raw(Method::POST, "/v1/flags", Some(from)).await);
     let templates = server.raw(Method::GET, "/v1/flag-templates", None).await;
     round_trips::<Templates>(&templates);
+    let requirement = server
+        .raw(Method::GET, "/v1/flag-template-requirement", None)
+        .await;
+    round_trips::<TemplateRequirement>(&requirement);
     let retry = json!({"device": "pump-3"});
     round_trips::<Retried>(
         &server

@@ -1472,6 +1472,8 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/fields",
             "POST /v1/fields",
             "DELETE /v1/fields/device/new-radio",
+            "GET /v1/flag-template-requirement",
+            "PUT /v1/flag-template-requirement",
             "GET /v1/flag-templates",
             "POST /v1/flag-templates",
             "DELETE /v1/flag-templates/new-radio",
@@ -2440,6 +2442,20 @@ fn role_table() -> Vec<(
             "/v1/groups/lab/match",
             Some(json!({"match": {}})),
             "OA",
+        ),
+        (
+            Method::GET,
+            "/v1/flag-template-requirement",
+            "/v1/flag-template-requirement",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::PUT,
+            "/v1/flag-template-requirement",
+            "/v1/flag-template-requirement",
+            Some(json!({"required": false})),
+            "A",
         ),
         (
             Method::GET,
@@ -4365,8 +4381,14 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/devices/{id}/fields" => "groups.manage",
         "/v1/flags/{name}/fields" => "flags.create",
         "/v1/fields" if get => return None,
-        "/v1/flag-templates" | "/v1/flag-templates/{name}" if get => return None,
-        "/v1/flag-templates" | "/v1/flag-templates/{name}" => "flag-templates.manage",
+        "/v1/flag-templates" | "/v1/flag-templates/{name}" | "/v1/flag-template-requirement"
+            if get =>
+        {
+            return None;
+        }
+        "/v1/flag-templates" | "/v1/flag-templates/{name}" | "/v1/flag-template-requirement" => {
+            "flag-templates.manage"
+        }
         // No permission reaches these: they are for a project's admins (IOF-237).
         "/v1/fields" | "/v1/fields/{on}/{name}" => "the admin role",
         "/v1/devices" => "devices.read",

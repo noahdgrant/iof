@@ -32,6 +32,8 @@ it("says what was done to a flag, and for whom", () => {
   expect(words("set_state", { flag, state: "active", from: "dropped" })).toBe("reopened new-ui");
   expect(words("set_flag_fields", { flag, fields: { area: "power" } })).toBe("set the fields of new-ui to area = power");
   expect(words("set_flag_fields", { flag, fields: {} })).toBe("cleared the fields of new-ui");
+  expect(words("set_flag_template_requirement", { required: true })).toBe("required a flag template for every new flag");
+  expect(words("set_flag_template_requirement", { required: false })).toBe("stopped requiring a flag template for every new flag");
 });
 
 it("says of an entry from before flags were closed what was done then", () => {

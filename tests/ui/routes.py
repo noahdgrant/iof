@@ -17,6 +17,7 @@ WITHOUT_AN_ACTION = {
     "POST /v1/flag-templates": "the web application has no page for flag templates yet",
     "PUT /v1/flag-templates/{name}": "the web application has no page for flag templates yet",
     "DELETE /v1/flag-templates/{name}": "the web application has no page for flag templates yet",
+    "PUT /v1/flag-template-requirement": "the web application has no page for flag templates yet",
 }
 
 

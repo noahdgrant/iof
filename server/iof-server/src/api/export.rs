@@ -14,6 +14,7 @@ use sqlx::AnyConnection;
 
 use super::fields::{self, NewField, Target, Values};
 use super::import_file::VERSION;
+use super::templates::{self, Template};
 use super::{Answer, Api, Error, Limits, StoredLimit, lifecycle, unlimited};
 use crate::conditions::{self, Condition};
 use crate::database::Bit;
@@ -34,6 +35,10 @@ pub(super) struct State {
     pub devices: BTreeMap<String, Values>,
     /// The names of deleted flags that stay taken, which the file leaves out.
     pub taken: BTreeSet<String>,
+    /// The flag templates a flag in a file can start from.
+    pub templates: BTreeMap<String, Template>,
+    /// Whether every new flag must start from one (IOF-360).
+    pub templates_required: bool,
 }
 
 #[derive(Clone, Default)]
@@ -71,6 +76,8 @@ pub(super) struct Flag {
     /// Settings by scope and its ID, which is empty for all devices.
     pub settings: BTreeMap<(String, String), String>,
     pub fields: Values,
+    /// The flag template it was created from, which stays after the template changes or goes.
+    pub template: Option<String>,
 }
 
 impl State {
@@ -138,6 +145,16 @@ impl State {
             state.devices.entry(device).or_default().insert(name, value);
         }
 
+        let found: Vec<(String, String)> =
+            sqlx::query_as("SELECT name, body FROM flag_templates WHERE project = $1")
+                .bind(project)
+                .fetch_all(&mut *connection)
+                .await?;
+        for (name, body) in found {
+            state.templates.insert(name, templates::parse(&body)?);
+        }
+        state.templates_required = templates::required(connection, project).await?;
+
         state.read_flags(connection, project).await?;
         state.taken = lifecycle::taken(connection, project)
             .await?
@@ -151,15 +168,16 @@ impl State {
         connection: &mut AnyConnection,
         project: &str,
     ) -> Result<(), Error> {
-        let flags: Vec<(String, String, String, Bit)> = sqlx::query_as(
-            "SELECT name, description, state, declared FROM flags WHERE project = $1",
+        let flags: Vec<(String, String, String, Bit, Option<String>)> = sqlx::query_as(
+            "SELECT name, description, state, declared, template FROM flags WHERE project = $1",
         )
         .bind(project)
         .fetch_all(&mut *connection)
         .await?;
         let mut values = fields::values(connection, project, fields::FLAG_VALUES).await?;
-        for (name, description, state, Bit(declared)) in flags {
+        for (name, description, state, Bit(declared), template) in flags {
             let flag = Flag {
+                template,
                 description,
                 state,
                 declared,
@@ -240,6 +258,8 @@ struct WrittenFlag<'a> {
     name: &'a str,
     #[serde(skip_serializing_if = "str::is_empty")]
     description: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    template: Option<&'a str>,
     state: &'a str,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     disabled: bool,
@@ -305,6 +325,7 @@ impl State {
                     WrittenFlag {
                         name,
                         description: &flag.description,
+                        template: flag.template.as_deref(),
                         state: &flag.state,
                         disabled: flag.disabled,
                         frozen: flag.frozen,

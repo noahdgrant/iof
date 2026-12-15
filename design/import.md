@@ -9,7 +9,7 @@
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | [`api/import.rs`](../server/iof-server/src/api/import.rs), [`api/import/counts.rs`](../server/iof-server/src/api/import/counts.rs), [`api/import_file.rs`](../server/iof-server/src/api/import_file.rs), [`api/export.rs`](../server/iof-server/src/api/export.rs), [`lined.rs`](../server/iof-server/src/lined.rs) |
-| Related | [Server design](server.md); [roles design](roles.md); [custom fields design](fields.md); [flag lifecycle design](lifecycle.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [MCP server design](mcp.md); [Rust design](rust-client.md); [import guide](../docs/import.md) |
+| Related | [Server design](server.md); [roles design](roles.md); [templates design](templates.md); [custom fields design](fields.md); [flag lifecycle design](lifecycle.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [MCP server design](mcp.md); [Rust design](rust-client.md); [import guide](../docs/import.md) |
 
 ## Summary
 
@@ -27,6 +27,7 @@ A team that moves to IoF has its flags and device lists elsewhere, and a large f
 - IOF-276: an import in one transaction, a dry run, and a refusal that names the line.
 - IOF-277: who may import, decision hooks, and one change log entry.
 - IOF-278: an export that round-trips.
+- IOF-361: a new flag in a file starts from a [flag template](templates.md), and a project that requires one refuses a file without.
 - IOF-295: through the API, `iof` and the MCP server.
 - IOF-320: how many devices each flag turns on and off for, before anyone confirms.
 
@@ -49,6 +50,20 @@ The [guide](../docs/import.md#what-the-file-says) describes each part and holds 
 - **A typo is refused.** A member the format lacks, a member given twice and a thing named twice are errors.
 - **A lifecycle state is a word** of the list `FlagState` has, so a state the [lifecycle design](lifecycle.md) adds is added there and nowhere else in the format.
 - `version` is 1. A change that an older server would read wrongly raises it.
+
+### A flag in a file
+
+A flag in a file may name a `template`. The file carries no templates, only the name of one the project has.
+
+- **A new flag starts from it.** The flag has the template's description, limits, owners, field values and settings, and then the file's own values, as one import (IOF-361). The comparison does it by making the template's parts changes of their own, in order, before the file's: `create_flag` with the template's name and owners, then `set_limits`, `set_flag_fields` and a `set_setting` for each setting the template gives, all on the line that names the template. What the file says of the same thing is compared with what the template gave, so a value the file gives takes its place and a value it leaves out stays the template's. A setting the file gives for the same target is written once, not twice, since the settings are written in one statement.
+- **Why changes, and not a copy inside the creation.** The dry run shows what the template does, the counts of [how many devices a flag turns on](#the-counts) include it, the decision hooks are asked by the same code that asks about a file's own settings, and the change log's entry holds all of it. Each of them already reads a file as a list of changes.
+- **Who may.** The permission to create a flag and no other (IOF-358): the template's parts are written with `flags.create`, and a file's own parts need what they need. The import is refused to a caller limited to groups or owned flags in any case.
+- **Hooks.** What a template turns on goes to the [decision hooks](decision-hooks.md) as the file's own settings do, and each question about the flag has the template's name, as one about a flag made from a template has (IOF-356). A template that turns nothing on asks nothing (IOF-224).
+- **What the template names can be gone.** A group or a flag field the template names that the project and the file lack refuses the file at the line that names the template, as using it would be refused with 409. The owners are checked as the flag is made.
+- **A flag that exists.** A flag keeps the template it was made from. A file may name that one, which is how an export imports into the project it came from, and is refused for another, or for one when the flag was made from none, at the line of `template`. Nothing is changed by it.
+- **Required.** In a project that requires a template, a file that creates a flag with none is refused whole, at the line of the flag's name (IOF-360). The setting is not in the file, since a file that turned it off could undo a decision of the project's admins.
+
+The export names each flag's template as the flag records it, which stays after the template changes or goes (IOF-356). A file made by an export imports into another project only when that project has the templates its new flags name, since a template is the project's own rule. This is the limit of a round trip (IOF-278): an export is of flags, groups, settings and values, and templates are none of them.
 
 Devices are never created: they appear by checking in (IOF-12). A file may hold values for a device that has not, as a group may list one and a setting name one, so a fleet can be described before it is switched on. Values devices report are theirs to give (IOF-261), so the export leaves them out and an import refuses them.
 
@@ -130,6 +145,7 @@ A device's values no longer reference its row: a migration drops that, and remov
 | A file makes more changes than the hooks can decide in one request | Nothing is changed | 408 says how many were decided; split the file or raise the timeout |
 | The devices can't be counted, or not in time | The person does not know how many a flag reaches | The changes are shown all the same, and it is said that they are not counted |
 | A file is imported into the wrong project | Flags and groups are made there | The dry run; the log entry holds what each change replaced |
+| A file names a template the project lacks, or has since changed | The file is refused naming the line, or what the template gave is what it is when the file is imported, which the digest of a dry run tells | The project's admins make the template first |
 | A device's ID is mistyped | Its values and settings wait for a device that never comes | Remove it by its ID, as for a setting (IOF-95) |
 | An older server reads a newer file | It would miss what it does not know | It refuses the version, or the member |
 

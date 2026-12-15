@@ -399,6 +399,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "It is the project's last template and the project requires one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -421,7 +431,7 @@
       "post": {
         "operationId": "createFlag",
         "summary": "Create a flag",
-        "description": "With a `template`, the flag has what the template gives it from the start, and the answer is the whole flag as `showFlag` gives it. The permission flags.create is enough, whatever the template sets, but a caller limited to groups is refused a template with a setting for all devices or for a group outside them. A template that turns the flag on for any device is put to the decision hooks first.",
+        "description": "With a `template`, the flag has what the template gives it from the start, and the answer is the whole flag as `showFlag` gives it. The permission flags.create is enough, whatever the template sets, but a caller limited to groups is refused a template with a setting for all devices or for a group outside them. A template that turns the flag on for any device is put to the decision hooks first. A project that requires a flag template (`showFlagTemplateRequirement`) refuses a flag with none with 400.",
         "requestBody": {
           "required": true,
           "content": {
@@ -444,7 +454,7 @@
             }
           },
           "400": {
-            "description": "The body or a path parameter is malformed",
+            "description": "The body or a path parameter is malformed, or the project requires a template and none is named",
             "content": {
               "application/json": {
                 "schema": {
@@ -7507,6 +7517,142 @@
           }
         }
       }
+    },
+    "/v1/flag-template-requirement": {
+      "get": {
+        "operationId": "showFlagTemplateRequirement",
+        "summary": "Whether every new flag must be created from a template",
+        "description": "A new project does not require one.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Whether the project requires it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagTemplateRequirement"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "setFlagTemplateRequirement",
+        "summary": "Require a template for every new flag, or stop",
+        "description": "With it on, creating a flag with no template is refused, through the API, the `iof` tool, the MCP server and an import alike. It can't be turned on while the project has no template, and the project's last template can't be deleted while it is on. Needs the permission flag-templates.manage, and is refused to a caller limited to groups or to its own flags. The change log records a change.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlagTemplateRequirement"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the project requires it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagTemplateRequirement"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "An install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The project has no flag template to require",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -8117,6 +8263,11 @@
           "description": {
             "type": "string"
           },
+          "template": {
+            "type": "string",
+            "minLength": 1,
+            "description": "The flag template a new flag starts from. The flag has what the template gives it, and then what this file says of it. A project that requires templates refuses a new flag with none. A flag that exists was made from the one it names, or the file leaves it out"
+          },
           "state": {
             "$ref": "#/components/schemas/FlagState"
           },
@@ -8262,6 +8413,35 @@
           },
           "description": {
             "type": "string"
+          },
+          "template": {
+            "type": "string",
+            "description": "On the changes of a new flag that starts from a flag template: its name"
+          },
+          "owners": {
+            "type": "array",
+            "description": "Owners beside whoever creates the flag",
+            "items": {
+              "type": "object",
+              "required": [
+                "kind",
+                "id"
+              ],
+              "properties": {
+                "kind": {
+                  "enum": [
+                    "key",
+                    "person",
+                    "team",
+                    "plugin"
+                  ]
+                },
+                "id": {
+                  "type": "integer"
+                }
+              },
+              "additionalProperties": false
+            }
           },
           "scope": {
             "enum": [
@@ -9183,6 +9363,7 @@
               "create_flag_template",
               "set_flag_template",
               "delete_flag_template",
+              "set_flag_template_requirement",
               "set_team_members",
               "create_webhook",
               "set_webhook",
@@ -10716,6 +10897,19 @@
                 "type": "null"
               }
             ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlagTemplateRequirement": {
+        "type": "object",
+        "required": [
+          "required"
+        ],
+        "properties": {
+          "required": {
+            "type": "boolean",
+            "description": "Whether every new flag must be created from a flag template"
           }
         },
         "additionalProperties": false

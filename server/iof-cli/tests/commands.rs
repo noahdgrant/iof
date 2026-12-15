@@ -291,6 +291,43 @@ fn template_commands_and_a_flag_created_from_a_template() {
     assert_eq!(server.ok(&["template", "list"]), json!({"templates": []}));
 }
 
+#[test]
+fn templates_can_be_required_for_every_new_flag() {
+    let server = Server::start();
+    assert_eq!(
+        server.ok(&["template", "requirement"]),
+        json!({"required": false})
+    );
+    let output = server.iof(&["template", "require"]);
+    assert_ne!(output.status.code(), Some(0));
+    assert!(
+        stderr(&output).contains("no flag template"),
+        "{}",
+        stderr(&output)
+    );
+
+    server.ok(&["template", "new", "radio"]);
+    assert_eq!(
+        server.ok(&["template", "require"]),
+        json!({"required": true})
+    );
+    let output = server.iof(&["flag", "create", "bare"]);
+    assert_ne!(output.status.code(), Some(0));
+    assert!(
+        stderr(&output).contains("requires every new flag"),
+        "{}",
+        stderr(&output)
+    );
+    let flag = server.ok(&["flag", "create", "fine", "--template", "radio"]);
+    assert_eq!(flag["template"], "radio");
+
+    assert_eq!(
+        server.ok(&["template", "unrequire"]),
+        json!({"required": false})
+    );
+    server.ok(&["flag", "create", "bare"]);
+}
+
 /// "costarring" and "liquid" share their 32-bit FNV-1a hash.
 #[test]
 fn flag_new_refuses_a_name_with_a_used_identifier_naming_both() {

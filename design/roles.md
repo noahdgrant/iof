@@ -73,7 +73,7 @@ Three fixed roles can't express "this developer rolls out their own flags and no
 | `people.manage` | list people and set their access |
 | `roles.manage` | make, edit and delete custom roles |
 | `teams.manage` | make, rename and delete teams and set their members |
-| `flag-templates.manage` | make, change and delete [flag templates](templates.md), which set what a new flag starts with whatever the permissions of whoever creates it |
+| `flag-templates.manage` | make, change and delete [flag templates](templates.md) and require one for every new flag, which set what a new flag starts with whatever the permissions of whoever creates it |
 
 No permission manages the install: projects, install admins and the install's change log are for install admins alone (IOF-171, IOF-239). A stored role that holds a permission an earlier version had grants nothing by it.
 
@@ -163,6 +163,8 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `POST /v1/flags` | `flags.create` | Allowed: a new flag is off everywhere. Refused a [template](templates.md) with an all-devices setting or a group outside its groups (IOF-358) | Allowed |
 | `GET /v1/flag-templates`, `/v1/flag-templates/{name}` | any role | Sees only its groups' settings | — |
 | `POST /v1/flag-templates`, `PUT`, `DELETE /v1/flag-templates/{name}` | `flag-templates.manage` | Refused (IOF-359) | Refused: a template reaches every flag made from it |
+| `GET /v1/flag-template-requirement` | any role | — | — |
+| `PUT /v1/flag-template-requirement` | `flag-templates.manage` | Refused (IOF-359) | Refused: it decides what every new flag starts with |
 | `DELETE /v1/flags/{name}` | `flags.delete` | Refused (IOF-94) | Owned flags |
 | `PUT /v1/flags/{name}/state` | `flags.close`; also `flags.set-all` to close as kept or reopen | Refused (IOF-264) | Owned flags |
 | `GET /v1/stale-flags` | `devices.read` | Counts only the devices it reaches | — |

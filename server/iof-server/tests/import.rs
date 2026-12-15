@@ -63,6 +63,17 @@ impl Install {
             .await
             .unwrap();
         projects::create(&mut connection, "lab", 1).await.unwrap();
+        // The template the guide's sample starts a flag from, which gives it nothing.
+        for project in ["default", "lab"] {
+            sqlx::query(
+                "INSERT INTO flag_templates (project, name, body, created_at)
+                 VALUES ($1, 'starter', '{}', 1)",
+            )
+            .bind(project)
+            .execute(&mut *connection)
+            .await
+            .unwrap();
+        }
         drop(connection);
         let settings = Settings {
             allow_http: true,
@@ -351,7 +362,8 @@ async fn the_sample_in_the_guide_is_imported() {
                     },
                     "fields": {"ticket": "FW-12"},
                 },
-                {"name": "fast-join", "state": "kept", "settings": {"all_devices": "on"}},
+                {"name": "fast-join", "template": "starter", "state": "kept",
+                 "settings": {"all_devices": "on"}},
                 {"name": "new-codec", "state": "active", "frozen": true},
                 {"name": "old-radio", "state": "active", "disabled": true},
             ],
@@ -591,7 +603,7 @@ async fn each_error_is_refused_at_its_line() {
         ),
         (
             r#""flags": [{"name": "a", "colour": "red"}]"#,
-            "a flag has no \"colour\": it has name, description, state, disabled, frozen, limits, \
+            "a flag has no \"colour\": it has name, description, template, state, disabled, frozen, limits, \
              settings, fields",
         ),
         (
@@ -1059,7 +1071,18 @@ async fn a_disabled_flag_stays_disabled_with_a_warning() {
 async fn each_change_needs_its_permission() {
     let install = Install::new().await;
     install.import(&sample()).await;
+    // What a template gives a new flag needs no permission but the one to create it (IOF-358).
+    let radio = json!({
+        "name": "radio",
+        "limits": {"hardware": ["B"]},
+        "settings": {"all_devices": "on", "groups": {"bench": "off"}},
+    });
+    install.ok(Method::POST, "/v1/flag-templates", radio).await;
     let cases = [
+        (
+            "flags.create",
+            r#""flags": [{"name": "from-radio", "template": "radio"}]"#,
+        ),
         ("groups.manage", r#""groups": [{"name": "new"}]"#),
         (
             "groups.manage",
@@ -1813,4 +1836,319 @@ fn the_sample_shows_each_part_of_the_format() {
             assert!(shown, "{part}'s \"{name}\" is not in the sample");
         }
     }
+}
+
+/// A template that gives a flag every part but an owner, which the guide's sample can take.
+fn radio() -> Value {
+    json!({
+        "name": "radio",
+        "description": "Behind a ticket",
+        "limits": {"firmware": [{"min": "2.0.0"}], "hardware": ["B"]},
+        "fields": {"ticket": "UI-12"},
+        "settings": {"all_devices": "25%", "groups": {"bench": "on"}},
+    })
+}
+
+async fn with_radio() -> Install {
+    let install = Install::new().await;
+    install.import(&sample()).await;
+    install
+        .ok(Method::POST, "/v1/flag-templates", radio())
+        .await;
+    install
+}
+
+async fn flag_of(install: &Install, name: &str) -> Value {
+    let flags = install.state().await["flags"].clone();
+    let flags = flags.as_array().unwrap().clone();
+    flags.into_iter().find(|flag| flag["name"] == name).unwrap()
+}
+
+/// IOF-361.
+#[tokio::test]
+async fn a_new_flag_starts_from_its_template_and_the_files_own_values_apply_after_it() {
+    let install = with_radio().await;
+    let team = install
+        .ok(Method::POST, "/v1/teams", json!({"name": "radio"}))
+        .await["id"]
+        .as_i64()
+        .unwrap();
+    let mut with_owner = radio();
+    with_owner["name"] = json!("owned");
+    with_owner["owners"] = json!([{"kind": "team", "id": team}]);
+    install
+        .ok(Method::POST, "/v1/flag-templates", with_owner)
+        .await;
+    let text = file(&[r#""flags": [
+  {"name": "plain", "template": "radio"},
+  {"name": "own", "template": "radio", "description": "Mine",
+   "limits": {"hardware": ["C"]},
+   "settings": {"all_devices": "50%", "groups": {"bench": "on", "oslo": "off"}},
+   "fields": {"ticket": "FW-1"}},
+  {"name": "teamed", "template": "owned"},
+  {"name": "bare"}
+]"#]);
+
+    let dry = install.preview(&text).await;
+    let created: Vec<&Value> = dry["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|change| change["action"] == "create_flag")
+        .collect();
+    let named: Vec<(&Value, Option<&Value>)> = created
+        .iter()
+        .map(|change| (&change["flag"], change.get("template")))
+        .collect();
+    assert_eq!(
+        named,
+        [
+            (&json!("plain"), Some(&json!("radio"))),
+            (&json!("own"), Some(&json!("radio"))),
+            (&json!("teamed"), Some(&json!("owned"))),
+            (&json!("bare"), None),
+        ]
+    );
+    assert_eq!(
+        install.state().await["flags"].as_array().unwrap().len(),
+        4,
+        "a dry run changes nothing"
+    );
+
+    install.import(&text).await;
+
+    let plain = flag_of(&install, "plain").await;
+    assert_eq!(
+        plain,
+        json!({
+            "name": "plain",
+            "description": "Behind a ticket",
+            "template": "radio",
+            "state": "active",
+            "limits": {"firmware": [{"min": "2.0.0"}], "hardware": ["B"]},
+            "settings": {"all_devices": "25%", "groups": {"bench": "on"}},
+            "fields": {"ticket": "UI-12"},
+        })
+    );
+    // Where the file says the same thing, it wins, and what it leaves out is the template's.
+    let own = flag_of(&install, "own").await;
+    assert_eq!(own["template"], "radio");
+    assert_eq!(own["description"], "Mine");
+    assert_eq!(own["limits"], json!({"hardware": ["C"]}));
+    assert_eq!(
+        own["settings"],
+        json!({"all_devices": "50%", "groups": {"bench": "on", "oslo": "off"}})
+    );
+    assert_eq!(own["fields"], json!({"ticket": "FW-1"}));
+    assert!(flag_of(&install, "bare").await.get("template").is_none());
+
+    // The flag has its template's owner and the importer, and the flags list says the
+    // template.
+    let listed = install.ok(Method::GET, "/v1/flags", Value::Null).await;
+    let teamed = listed["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|flag| flag["name"] == "teamed")
+        .unwrap();
+    assert_eq!(teamed["template"], "owned");
+    let owners: Vec<&Value> = teamed["owners"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|owner| &owner["kind"])
+        .collect();
+    assert_eq!(owners.len(), 2, "{teamed}");
+
+    // One log entry holds it all, and the flag's own entry names its template.
+    let log = install.log("").await;
+    assert_eq!(
+        log.iter().filter(|(action, _)| action == "import").count(),
+        2
+    );
+    let entry = &install.log("?flag=plain").await[0].1;
+    let create = entry["changes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|change| change["action"] == "create_flag")
+        .unwrap();
+    assert_eq!(create["template"], "radio");
+
+    // And importing the same file again changes nothing.
+    assert_eq!(install.import(&text).await["changes"], json!([]));
+}
+
+/// IOF-361.
+#[tokio::test]
+async fn a_template_that_is_not_there_or_a_flag_that_exists_is_refused_at_its_line() {
+    let install = with_radio().await;
+    install
+        .refuses(
+            &file(&[r#""flags": [{"name": "x", "template": "nope"}]"#]),
+            2,
+            "no flag template is named \"nope\"",
+        )
+        .await;
+    install
+        .refuses(
+            &file(&[r#""flags": [{"name": "x", "template": " "}]"#]),
+            2,
+            "the \"template\" of a flag cannot be empty",
+        )
+        .await;
+    install
+        .refuses(
+            &file(&[r#""flags": [{"name": "dark-mode", "template": "radio"}]"#]),
+            2,
+            "the flag \"dark-mode\" exists, created from no template: a template is for a new \
+             flag",
+        )
+        .await;
+}
+
+/// IOF-360, IOF-361.
+#[tokio::test]
+async fn a_project_that_requires_templates_refuses_a_file_that_creates_a_flag_without_one() {
+    let install = with_radio().await;
+    install
+        .ok(
+            Method::PUT,
+            "/v1/flag-template-requirement",
+            json!({"required": true}),
+        )
+        .await;
+    let before = install.everything().await;
+    let text = file(&[r#""flags": [
+  {"name": "fine", "template": "radio"},
+  {"name": "bare"}
+]"#]);
+
+    install
+        .refuses(
+            &text,
+            4,
+            "the project requires every new flag to be created from a flag template: give the \
+             flag a \"template\"",
+        )
+        .await;
+    assert_eq!(install.everything().await, before, "whole, not in part");
+
+    // A flag that exists is not new, so a file that only changes it needs no template.
+    let change = file(&[r#""flags": [{"name": "dark-mode", "description": "x"}]"#]);
+    install.import(&change).await;
+    // And with a template, the file is imported.
+    install
+        .import(&file(&[
+            r#""flags": [{"name": "fine", "template": "radio"}]"#,
+        ]))
+        .await;
+    assert_eq!(flag_of(&install, "fine").await["template"], "radio");
+
+    // Turned off again, a flag with none is made.
+    install
+        .ok(
+            Method::PUT,
+            "/v1/flag-template-requirement",
+            json!({"required": false}),
+        )
+        .await;
+    install
+        .import(&file(&[r#""flags": [{"name": "bare"}]"#]))
+        .await;
+}
+
+/// IOF-278, IOF-361.
+#[tokio::test]
+async fn an_export_names_each_flags_template_and_a_round_trip_keeps_it() {
+    let install = with_radio().await;
+    let text = file(&[r#""flags": [
+  {"name": "plain", "template": "radio"},
+  {"name": "own", "template": "radio", "settings": {"all_devices": "off"}}
+]"#]);
+    install.import(&text).await;
+    let exported = install.export_of("default").await;
+    assert_eq!(flag_of(&install, "plain").await["template"], "radio");
+
+    // Into a project that has the template, the flags start from it and end the same.
+    let put = |path: &'static str, body: String| {
+        install.call(&install.root, "lab", Method::POST, path, body)
+    };
+    let (status, answer) = put("/v1/import", install.export_of("default").await).await;
+    assert_eq!(
+        status,
+        StatusCode::BAD_REQUEST,
+        "no template there: {answer}"
+    );
+    let groups =
+        file(&[r#""fields": [{"on": "flag", "name": "ticket"}], "groups": [{"name": "bench"}]"#]);
+    assert_eq!(put("/v1/import", groups).await.0, StatusCode::OK);
+    assert_eq!(
+        put("/v1/flag-templates", radio().to_string()).await.0,
+        StatusCode::CREATED
+    );
+    let (status, answer) = put("/v1/import", exported.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    // Its groups and fields are the sample's, which the file brings along.
+    let lab = install.export_of("lab").await;
+    let lab: Value = serde_json::from_str(&lab).unwrap();
+    let original: Value = serde_json::from_str(&exported).unwrap();
+    assert_eq!(lab["flags"], original["flags"]);
+
+    // The template goes away; the flag still names it, and the file still imports.
+    install
+        .ok(Method::DELETE, "/v1/flag-templates/radio", Value::Null)
+        .await;
+    assert_eq!(install.export_of("default").await, exported);
+    assert_eq!(install.import(&exported).await["changes"], json!([]));
+}
+
+/// IOF-357, IOF-221: a hook is asked what a template turns on, and told its template.
+#[tokio::test]
+async fn a_hook_is_asked_about_what_a_template_turns_on_in_a_file_and_told_the_template() {
+    let install = with_radio().await;
+    let service = install.hook(false).await;
+    let before = install.export_of("default").await;
+    let text = file(&[r#""flags": [{"name": "plain", "template": "radio"}]"#]);
+
+    let (status, answer) = install.post(&install.root, "/v1/import", &text).await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert_eq!(
+        install.export_of("default").await,
+        before,
+        "no flag is made"
+    );
+    let asked = service.received_requests().await.unwrap();
+    assert!(!asked.is_empty());
+    for request in asked {
+        let question: Value = serde_json::from_slice(&request.body).unwrap();
+        assert_eq!(question["type"], "flag.setting_set");
+        assert_eq!(question["data"]["flag"], "plain");
+        assert_eq!(question["data"]["template"], "radio");
+    }
+}
+
+/// IOF-357: a template that turns nothing on asks nothing.
+#[tokio::test]
+async fn a_template_that_turns_no_device_on_is_not_put_to_the_hooks_by_a_file() {
+    let install = Install::new().await;
+    install
+        .ok(
+            Method::POST,
+            "/v1/flag-templates",
+            json!({"name": "quiet", "limits": {"hardware": ["B"]},
+                   "settings": {"all_devices": "off"}}),
+        )
+        .await;
+    let service = install.hook(false).await;
+
+    install
+        .import(&file(&[
+            r#""flags": [{"name": "plain", "template": "quiet"}]"#,
+        ]))
+        .await;
+
+    assert_eq!(service.received_requests().await.unwrap().len(), 0);
+    assert_eq!(flag_of(&install, "plain").await["template"], "quiet");
 }
