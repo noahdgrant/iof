@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Proposed |
+| Status | Accepted |
 | Date | 2026-12-15 |
 | Author | Noah Grant |
 | Design | [import design](../../../design/import.md#templates-and-the-requirement) |
