@@ -83,7 +83,7 @@ fn told(flag: &FlagDetail, change: &FlagChange<'_>, preview: &Preview) -> Vec<St
 
 fn counted(effect: &FlagEffect) -> Vec<String> {
     let mut lines = vec![match (effect.turns_on, effect.turns_off) {
-        (0, 0) => "turns it on or off for no device".to_owned(),
+        (0, 0) => "no device changes at its next check-in".to_owned(),
         (on, 0) => format!("turns it on for {}", devices(on)),
         (0, off) => format!("turns it off for {}", devices(off)),
         (on, off) => format!(

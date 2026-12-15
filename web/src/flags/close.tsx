@@ -83,7 +83,7 @@ function Effects(props: { flag: Flag; to: Lifecycle; preview: ReturnType<typeof 
   const risk = to === "kept";
   return (
     <>
-      {turns_on === 0 && turns_off === 0 && <p className="border-t border-line py-2.5 font-medium">No device is turned on or off.</p>}
+      {turns_on === 0 && turns_off === 0 && <p className="border-t border-line py-2.5 font-medium">No device changes at its next check-in.</p>}
       <ul>
         {turns_off > 0 && (
           <Fact number={turns_off} words={`${devicesWord(turns_off)} turned off`} tone="warn">

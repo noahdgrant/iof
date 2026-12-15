@@ -12,7 +12,7 @@ import type { Flag } from "./describe.ts";
 import { ReachLine, useReach } from "./dialogs.tsx";
 import { Editing, type Held } from "./editing.tsx";
 import { BLANK, draftOf, limited, limitsOf, sameLimits, type Draft, type Limits } from "./limits.ts";
-import { reaches } from "./reach.ts";
+import { does } from "./reach.ts";
 
 /** One row: a version, or a range of them. */
 function FirmwareRow(props: { draft: Draft; number: number; onChange: (draft: Draft) => void; onRemove: () => void }) {
@@ -128,7 +128,7 @@ function LimitsForm(props: Context & { name: string; title: string; before: Limi
           onChange={(event) => setHardware(event.target.value)}
         />
       </Labelled>
-      <ReachLine>{asked && reach.data && reaches(reach.data)}</ReachLine>
+      <ReachLine>{asked && reach.data && does(reach.data)}</ReachLine>
     </ChangeDialog>
   );
 }

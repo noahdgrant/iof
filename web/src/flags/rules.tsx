@@ -17,6 +17,7 @@ import type { Flag } from "./describe.ts";
 import { keptWords } from "./freeze.tsx";
 import { percentOf, type Switch, type Target } from "./dialogs.tsx";
 import { limited, limitWords } from "./limits.ts";
+import { picks } from "./reach.ts";
 import type { Owner } from "./owners.tsx";
 
 /** What a press on the page asks for, each confirmed before it is made. */
@@ -84,6 +85,8 @@ function Setting(props: {
   words: string;
   value: string;
   about?: string;
+  /** A line under the row. */
+  note?: string;
   may: boolean;
   /** A closed flag's settings are shown, not used, and have no control. */
   unused: boolean;
@@ -91,28 +94,31 @@ function Setting(props: {
   onClear: () => void;
   onPercent?: () => void;
 }) {
-  const { name, words, value, about, may, unused, onFlip, onClear, onPercent } = props;
+  const { name, words, value, about, note, may, unused, onFlip, onClear, onPercent } = props;
   const on = value !== "off" && value !== "0%";
   return (
-    <Row>
-      <span className={cn("mr-auto min-w-24 break-all", unused && "text-ink-muted")}>{name}</span>
-      {about && <span className="text-xs text-ink-muted">{about}</span>}
-      <span className="text-xs text-ink-muted">serve</span>
-      {!unused && <Toggle on={on} label={`${words} on`} offer={on ? "Turn off for" : "Turn on for"} of={words} disabled={!may} onClick={() => onFlip(on ? "off" : "on")} />}
-      <b className={cn("w-9 font-semibold", unused && "font-normal text-ink-muted")}>{value}</b>
-      {may && (
-        <span className="flex gap-1">
-          {onPercent && (
-            <ChangeButton offer="Percentage for" of={words} className={small} aria-label={`Percentage for ${words}`} onClick={onPercent}>
-              Percentage
+    <>
+      <Row>
+        <span className={cn("mr-auto min-w-24 break-all", unused && "text-ink-muted")}>{name}</span>
+        {about && <span className="text-xs text-ink-muted">{about}</span>}
+        <span className="text-xs text-ink-muted">serve</span>
+        {!unused && <Toggle on={on} label={`${words} on`} offer={on ? "Turn off for" : "Turn on for"} of={words} disabled={!may} onClick={() => onFlip(on ? "off" : "on")} />}
+        <b className={cn("w-9 font-semibold", unused && "font-normal text-ink-muted")}>{value}</b>
+        {may && (
+          <span className="flex gap-1">
+            {onPercent && (
+              <ChangeButton offer="Percentage for" of={words} className={small} aria-label={`Percentage for ${words}`} onClick={onPercent}>
+                Percentage
+              </ChangeButton>
+            )}
+            <ChangeButton offer="Clear the setting of" of={words} className={small} aria-label={`Clear the setting of ${words}`} onClick={onClear}>
+              Clear
             </ChangeButton>
-          )}
-          <ChangeButton offer="Clear the setting of" of={words} className={small} aria-label={`Clear the setting of ${words}`} onClick={onClear}>
-            Clear
-          </ChangeButton>
-        </span>
-      )}
-    </Row>
+          </span>
+        )}
+      </Row>
+      {note && <p className="pb-2 text-xs text-ink-muted">{note}</p>}
+    </>
   );
 }
 
@@ -192,16 +198,20 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
   );
 }
 
-/** How many of each group's devices have checked in: the total of a list of one of them,
- * since a group read whole holds the ID of every device. That is one call a group, so they
- * are not made again on a timer. */
+/** How many devices each group holds, those that have not checked in included, as the
+ * group's page reads it: the API has no route for one group, so it is found among those whose
+ * name holds its own. That is one call a group, so they are not made again on a timer. */
 function useGroupSizes(groups: string[], project: string | undefined, enabled: boolean) {
   const read = useQueries({
     queries: groups.map((group) => ({
-      queryKey: ["devices", project, "of group", group],
+      queryKey: ["group", project, group, "size"],
       enabled,
       refetchInterval: false as const,
-      queryFn: async () => (await answered(operator(project).GET("/v1/devices", { params: { query: { group, limit: 1 } } }))).total,
+      queryFn: async () => {
+        // As few as any search of groups asks for; where more hold the name, none is shown.
+        const found = (await answered(operator(project).GET("/v1/groups", { params: { query: { q: group, limit: 20 } } }))).groups;
+        return found.find((each) => each.name === group)?.devices.length ?? null;
+      },
     })),
   });
   return new Map(groups.map((group, at) => [group, read[at]?.data]));
@@ -427,8 +437,9 @@ export function Rules(props: {
         )}
         {grouped.map(([group, value]) => {
           const size = sizes.get(group);
-          const partial = value.endsWith("%") && value !== "0%" && value !== "100%";
-          const rollout = value.endsWith("%") ? flag.rollouts?.groups[group] : undefined;
+          const percent = value.endsWith("%") ? percentOf(value) : undefined;
+          const partial = percent !== undefined && percent > 0 && percent < 100;
+          const rollout = percent !== undefined ? flag.rollouts?.groups[group] : undefined;
           return (
             <Setting
               key={group}
@@ -444,15 +455,10 @@ export function Rules(props: {
               }
               words={`group ${group}`}
               value={value}
-              about={
-                rollout
-                  ? `${count(rollout.in)} of ${count(rollout.devices)} devices in${partial ? ", the rest off" : ""}`
-                  : partial
-                  ? "the rest of the group off"
-                  : size === undefined
-                    ? undefined
-                    : `${count(size)} ${devicesWord(size)} checked in`
-              }
+              // The group's size, which is not how many it turns on: a device's own setting
+              // or another group's off decides for some of them.
+              about={partial ? "the rest of the group off" : size === undefined || size === null ? undefined : `${count(size)} ${devicesWord(size)} in the group`}
+              note={rollout && percent !== undefined ? picks(rollout, percent, true) : undefined}
               may={may.setGroup(group)}
               unused={closed}
               onFlip={(value) => ask({ kind: "set", target: { group }, value })}
@@ -478,15 +484,7 @@ export function Rules(props: {
           ) : (
             <b className="font-semibold">{share}%</b>
           )}
-          <span className="mr-auto">
-            of the remaining devices
-            {share > 0 && share < 100 && flag.rollouts?.all_devices && (
-              <span className="text-ink-muted">
-                {" "}
-                ({count(flag.rollouts.all_devices.in)} of {count(flag.rollouts.all_devices.devices)} picked)
-              </span>
-            )}
-          </span>
+          <span className="mr-auto">of the remaining devices</span>
           {may.setAll && (
             <span className="flex gap-1">
               {all !== "on" && (
@@ -508,6 +506,7 @@ export function Rules(props: {
           )}
         </div>
         {all === null && <Note>No setting for all devices.</Note>}
+        {share > 0 && share < 100 && flag.rollouts?.all_devices && <Note>{picks(flag.rollouts.all_devices, share, false)}</Note>}
       </Step>
 
       <Step number={number()} title="Otherwise off" muted={over} aside={over ? <Unused /> : <Badge>Off</Badge>}>
