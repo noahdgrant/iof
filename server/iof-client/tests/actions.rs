@@ -383,12 +383,13 @@ async fn set_flag_sets_a_percentage_and_flags_counts_the_devices_in() {
     let mut page = client.find_flags(&counted).await.unwrap();
     let flag = page.list.flags.remove(0);
     assert_eq!(flag.settings.all_devices.as_deref(), Some("30%"));
+    // Beta decides for d6, so the share for all devices picks among d1 alone.
     assert_eq!(
         flag.rollouts,
         Some(Rollouts {
             all_devices: Some(Rollout {
                 taken: 1,
-                devices: 2
+                devices: 1
             }),
             groups: [(
                 "beta".to_owned(),
@@ -721,31 +722,34 @@ async fn preview_each_change_to_a_flag() {
         }],
         hardware: vec!["A".to_owned()],
     };
-    let preview = |reach: &str, devices, taken_in| {
+    // The one device that has checked in declares nothing, so no change turns it on.
+    let none = FlagEffect {
+        turns_on: 0,
+        turns_off: 0,
+        reverted: 0,
+        on_trial: 0,
+        not_yet_reported: 0,
+        declaring: 0,
+        versions: vec![],
+    };
+    let counted = |reach: &str, devices, taken: Option<u64>, effect: Option<FlagEffect>| {
         Ok(Preview {
             reach: reach.to_owned(),
             devices: Some(devices),
-            taken_in,
-            effect: None,
+            picked: taken.map(|taken| Rollout { taken, devices: 1 }),
+            effect,
             keeps: None,
             name_stays_taken: None,
         })
     };
-    // The one device that has checked in declares nothing.
+    let preview = |reach: &str, devices, taken| counted(reach, devices, taken, Some(none.clone()));
+    let retry = |reach: &str, devices| counted(reach, devices, None, None);
     let ending = |name_stays_taken| {
         Ok(Preview {
             reach: "all_devices".to_owned(),
             devices: Some(1),
-            taken_in: None,
-            effect: Some(FlagEffect {
-                turns_on: 0,
-                turns_off: 0,
-                reverted: 0,
-                on_trial: 0,
-                not_yet_reported: 0,
-                declaring: 0,
-                versions: vec![],
-            }),
+            picked: None,
+            effect: Some(none.clone()),
             keeps: None,
             name_stays_taken,
         })
@@ -768,15 +772,12 @@ async fn preview_each_change_to_a_flag() {
         ),
         (FlagChange::Disable, preview("all_devices", 1, None)),
         (FlagChange::Limits(&limits), preview("all_devices", 1, None)),
-        (
-            FlagChange::Retry { device: None },
-            preview("reverted", 0, None),
-        ),
+        (FlagChange::Retry { device: None }, retry("reverted", 0)),
         (
             FlagChange::Retry {
                 device: Some("sensor-17"),
             },
-            preview("device", 0, None),
+            retry("device", 0),
         ),
         (FlagChange::State(FlagState::Kept), ending(None)),
         (FlagChange::State(FlagState::Dropped), ending(None)),

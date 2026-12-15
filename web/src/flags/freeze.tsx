@@ -102,7 +102,7 @@ export function Unfreeze(props: Props) {
       }
       facts={({ on, off }) => (
         <>
-          {on === 0 && off === 0 && <li className="border-t border-line py-2.5 font-medium">No device is turned on or off.</li>}
+          {on === 0 && off === 0 && <li className="border-t border-line py-2.5 font-medium">No device changes at its next check-in.</li>}
           {off > 0 && (
             <Fact number={off} words={`${devicesWord(off)} turned off`} tone="warn">
               At {off === 1 ? "its" : "their"} next check-in.

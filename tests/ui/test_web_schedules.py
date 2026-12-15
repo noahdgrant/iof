@@ -49,7 +49,11 @@ def test_a_schedule_is_started_paused_resumed_and_stopped(app, schedules_on, qui
     dialog.get_by_label("Flag").fill("new-ui")
     fill_step(app, 1, 100, 2, "seconds")
     expect(dialog).to_contain_text("It has no setting for all devices now.")
-    expect(dialog).to_contain_text("Sets 100% for all devices now: 2 of 2 devices get it at their next check-in.")
+    # Lab's on decides for sensor-1, so the share picks among sensor-2 alone, which it turns on.
+    expect(dialog).to_contain_text(
+        "Sets 100% for all devices now. Picks 1 of the 1 remaining device IoF knows now. Every device that checks in later gets it. "
+        "Turns it on for 1 device and off for none at its next check-in."
+    )
     fill_step(app, 2, 100, 1, "days")
     dialog.get_by_role("button", name="Add step").click()
     expect(start).to_be_disabled()
@@ -272,6 +276,6 @@ def test_groups_are_searched_for_only_while_a_schedule_is_started(app, schedules
     app.button("Start").click()
     dialog = app.dialog()
     dialog.get_by_role("combobox", name="For", exact=True).fill("la")
-    expect(dialog.locator("option[value=lab]")).to_have_count(1)
+    expect(dialog.get_by_role("option", name="lab", exact=True)).to_have_count(1)
     app.settle()
     assert asked and all("limit=20" in url for url in asked), asked

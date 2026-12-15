@@ -1,6 +1,7 @@
-//! What a change to a flag reaches, without making it (IOF-320). A preview refuses what
-//! the change itself would refuse before a decision hook is asked, and it writes nothing,
-//! logs nothing and asks no hook.
+//! What a change to a flag reaches and does to devices, without making it (IOF-320). A
+//! preview refuses what the change itself would refuse before a decision hook is asked, and
+//! it writes nothing, logs nothing and asks no hook. What it does is counted as an import's
+//! changes are, by [`Moves`].
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
@@ -70,11 +71,27 @@ enum Reach<'a> {
     Reverted(Option<&'a str>),
 }
 
-/// What a flag becomes by a move whose effect is counted over the fleet.
+/// What a flag becomes by a change, whose effect is counted over the fleet.
 enum Becomes {
     InState(Lifecycle),
     Frozen(bool),
     Deleted,
+    /// Its setting for a scope and its ID, or none.
+    Set(&'static str, String, Option<String>),
+    Disabled,
+    /// Enabled, keeping its settings and its freeze or clearing them.
+    Enabled {
+        keeps: bool,
+    },
+    Limited(Limits),
+}
+
+/// How many of the devices a percentage decides for it picks.
+#[derive(Serialize)]
+struct Picked {
+    #[serde(rename = "in")]
+    taken_in: usize,
+    devices: usize,
 }
 
 #[derive(Serialize)]
@@ -83,10 +100,12 @@ struct Preview {
     /// How many devices that is, for a caller that may read devices.
     #[serde(skip_serializing_if = "Option::is_none")]
     devices: Option<usize>,
-    /// How many of them a percentage takes in.
-    #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
-    taken_in: Option<usize>,
-    /// What closing, reopening, deleting, freezing or unfreezing the flag does to them.
+    /// For a percentage, how many devices it decides for and how many of them it picks: a
+    /// group's members, or for all devices those no group or device setting decides for.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    picked: Option<Picked>,
+    /// What the change does to the devices of the project: how many it turns the flag on
+    /// and off for. None for a retry.
     #[serde(skip_serializing_if = "Option::is_none")]
     effect: Option<Effect>,
     /// For a freeze or its end, how many devices the freeze keeps the flag on.
@@ -104,26 +123,28 @@ async fn preview(
     Body(change): Body<Previewed>,
 ) -> Answer {
     let Path(flag) = name?;
+    let restores = api.restore_on_enable;
     let preview = api
         .plugins
         .snapshots()
-        .read(async move |transaction| reached(transaction, &caller, &flag, &change).await)
+        .read(async move |transaction| {
+            reached(transaction, &caller, &flag, &change, restores).await
+        })
         .await?;
     Ok(Json(preview).into_response())
 }
 
-/// Checks that the caller may make the change, and counts what it reaches.
+/// Checks that the caller may make the change, and counts what it reaches and does.
 async fn reached(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
     flag: &str,
     change: &Previewed,
+    restores: bool,
 ) -> Result<Preview, Error> {
     let mut share = None;
-    // For a move, what the flag becomes.
-    let mut becomes: Option<Becomes> = None;
     let mut name_stays_taken = None;
-    let reach = match change {
+    let (reach, becomes) = match change {
         Previewed::Set {
             value,
             group,
@@ -146,24 +167,30 @@ async fn reached(
             if let SettingValue::Percentage(percentage) = value {
                 share = Some(*percentage);
             }
-            reach
+            let set = Becomes::Set(scope, scope_id.to_owned(), value.stored());
+            (reach, Some(set))
         }
         Previewed::Disable {} => {
             may_disable(transaction, caller, flag).await?;
-            Reach::AllDevices
+            (Reach::AllDevices, Some(Becomes::Disabled))
         }
         Previewed::Enable {} => {
             may_enable(transaction, caller, flag).await?;
-            Reach::AllDevices
+            // As enabling does: a closed flag keeps its settings, and so does any where the
+            // server restores them.
+            let state = lifecycle::state_of(transaction, &caller.project, flag).await?;
+            let closed = state.as_deref().and_then(resolve::closed).is_some();
+            let keeps = restores || closed;
+            (Reach::AllDevices, Some(Becomes::Enabled { keeps }))
         }
         Previewed::Limits(limits) => {
             may_limit(transaction, caller, flag, limits).await?;
-            Reach::AllDevices
+            (Reach::AllDevices, Some(Becomes::Limited(limits.clone())))
         }
         Previewed::Retry(retry) => {
             let device = retry.device.as_deref();
             may_retry(transaction, caller, flag, device).await?;
-            Reach::Reverted(device)
+            (Reach::Reverted(device), None)
         }
         Previewed::Close { .. } | Previewed::Reopen {} => {
             let to = match change {
@@ -176,40 +203,42 @@ async fn reached(
                 _ => Lifecycle::Active,
             };
             lifecycle::may_move(transaction, caller, flag, to).await?;
-            becomes = Some(Becomes::InState(to));
-            Reach::AllDevices
+            (Reach::AllDevices, Some(Becomes::InState(to)))
         }
         Previewed::Freeze {} => {
             may_freeze(transaction, caller, flag).await?;
-            becomes = Some(Becomes::Frozen(true));
-            Reach::AllDevices
+            (Reach::AllDevices, Some(Becomes::Frozen(true)))
         }
         Previewed::Unfreeze {} => {
             may_unfreeze(transaction, caller, flag).await?;
-            becomes = Some(Becomes::Frozen(false));
-            Reach::AllDevices
+            (Reach::AllDevices, Some(Becomes::Frozen(false)))
         }
         Previewed::Delete { force } => {
             let declared = lifecycle::may_delete(transaction, caller, flag, *force).await?;
             let was = lifecycle::was_declared(transaction, &caller.project, flag).await?;
             name_stays_taken = Some(was || !declared.is_empty());
-            becomes = Some(Becomes::Deleted);
-            Reach::AllDevices
+            (Reach::AllDevices, Some(Becomes::Deleted))
         }
     };
 
     let counts = roles::has(caller, Permission::DevicesRead);
-    let taken = |ids: &[String]| {
-        share.map(|share| {
-            ids.iter()
+    let picked = |ids: &[String]| {
+        share.map(|share| Picked {
+            taken_in: ids
+                .iter()
                 .filter(|id| resolve::takes_in(flag, id, share))
-                .count()
+                .count(),
+            devices: ids.len(),
         })
     };
-    let (reach, devices, taken_in) = match reach {
+    let (reach, devices, picked) = match reach {
         Reach::AllDevices if counts => {
             let ids = reached_devices(transaction, caller).await?;
-            ("all_devices", Some(ids.len()), taken(&ids))
+            let picked = match share {
+                Some(_) => picked(&remaining(transaction, caller, flag, &ids).await?),
+                None => None,
+            };
+            ("all_devices", Some(ids.len()), picked)
         }
         Reach::AllDevices => ("all_devices", None, None),
         Reach::Group(group) if counts => {
@@ -220,7 +249,7 @@ async fn reached(
             .bind(group)
             .fetch_all(&mut **transaction)
             .await?;
-            ("group", Some(ids.len()), taken(&ids))
+            ("group", Some(ids.len()), picked(&ids))
         }
         Reach::Group(_) => ("group", None, None),
         Reach::Device => ("device", counts.then_some(1), None),
@@ -241,33 +270,85 @@ async fn reached(
         Some(to) if counts => {
             let project = &caller.project;
             let before = moves::stored(transaction, project, flag).await?;
-            let after = match to {
-                Becomes::Deleted => None,
-                Becomes::Frozen(frozen) => Some(moves::Flag {
-                    frozen,
-                    ..before.clone()
-                }),
-                Becomes::InState(state) => Some(moves::Flag {
-                    state: state.as_str().to_owned(),
-                    frozen: false,
-                    ..before.clone()
-                }),
-            };
+            let keeps = matches!(to, Becomes::Frozen(_));
+            let after = becoming(&before, to);
             let flags = [(flag, Some(&before), after.as_ref())];
             let mut moves = Moves::of(project, &flags, Regrouped::default());
+            // A caller limited to groups is told only of the devices it reaches.
+            if caller.groups.is_some() {
+                moves = moves.only(reached_devices(transaction, caller).await?);
+            }
             while moves.slice(transaction).await? {}
-            let (_, effect, keeps) = moves.found().next().expect("one flag is counted");
-            let keeps = matches!(to, Becomes::Frozen(_)).then_some(keeps);
-            (Some(effect), keeps)
+            let (_, effect, kept) = moves.found().next().expect("one flag is counted");
+            (Some(effect), keeps.then_some(kept))
         }
         _ => (None, None),
     };
     Ok(Preview {
         reach,
         devices,
-        taken_in,
+        picked,
         effect,
         keeps,
         name_stays_taken,
     })
+}
+
+/// The flag `before` as the change makes it, or `None` once it is deleted.
+fn becoming(before: &moves::Flag, to: Becomes) -> Option<moves::Flag> {
+    let mut after = before.clone();
+    match to {
+        Becomes::Deleted => return None,
+        Becomes::Frozen(frozen) => after.frozen = frozen,
+        Becomes::InState(state) => {
+            after.state = state.as_str().to_owned();
+            after.frozen = false;
+        }
+        Becomes::Set(scope, id, value) => {
+            let key = (scope.to_owned(), id);
+            match value {
+                Some(value) => drop(after.settings.insert(key, value)),
+                None => drop(after.settings.remove(&key)),
+            }
+        }
+        Becomes::Disabled => after.disabled = true,
+        Becomes::Enabled { keeps } => {
+            after.disabled = false;
+            if !keeps {
+                after.settings.clear();
+                after.frozen = false;
+            }
+        }
+        Becomes::Limited(limits) => after.limits = limits,
+    }
+    Some(after)
+}
+
+/// Of the devices `ids`, those that no setting of the flag for a group or a device decides
+/// for, and so the setting for all devices does.
+async fn remaining(
+    transaction: &mut Transaction<'static, Any>,
+    caller: &Caller,
+    flag: &str,
+    ids: &[String],
+) -> Result<Vec<String>, Error> {
+    let decided: Vec<String> = sqlx::query_scalar(
+        "SELECT scope_id FROM settings
+         WHERE project = $1 AND flag = $2 AND scope = 'device'
+         UNION
+         SELECT m.device_id FROM group_members m
+         JOIN settings s ON s.project = m.project AND s.scope = 'group'
+             AND s.scope_id = m.group_name
+         WHERE m.project = $1 AND s.flag = $2",
+    )
+    .bind(&caller.project)
+    .bind(flag)
+    .fetch_all(&mut **transaction)
+    .await?;
+    let decided: std::collections::HashSet<String> = decided.into_iter().collect();
+    Ok(ids
+        .iter()
+        .filter(|id| !decided.contains(*id))
+        .cloned()
+        .collect())
 }

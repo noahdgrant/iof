@@ -3,13 +3,14 @@
  * `list.search`, and draws `ListFilters` and `ListTable`. */
 import { useNavigate, useRouterState, useSearch } from "@tanstack/react-router";
 import { tableFeatures, useTable, type ColumnDef, type ColumnDefTemplate } from "@tanstack/react-table";
-import { Fragment, useId, useState, type ReactNode } from "react";
+import { Fragment, useState, type ReactNode } from "react";
 
 import { count } from "../lib/count.ts";
 import { cn } from "../lib/cn.ts";
 import { BELOW_ROW, SEARCHES } from "../lib/moving.ts";
 import { asking, direction, own, sortedBy, type ListSearch } from "../lib/search.ts";
 import { useTyped } from "../lib/typed.ts";
+import { Combobox } from "./combobox.tsx";
 import { inline } from "./form.tsx";
 import { Button } from "./ui/button.tsx";
 import { Table, TableCell, TableHead } from "./ui/table.tsx";
@@ -97,31 +98,23 @@ export function FilterBox(props: {
   const pick = (picked: string) => {
     if (picked.trim() !== value) onPick(picked.trim() || undefined);
   };
-  const id = useId();
   return (
-    <>
-      <input
-        aria-label={label}
-        placeholder={placeholder}
-        autoComplete="off"
-        list={id}
-        className={cn(inline, "w-36", className)}
-        value={typed}
-        onChange={(event) => {
-          setTyped(event.target.value);
-          onType?.(event.target.value.trim());
-          // A suggestion picked, or the box cleared, is all there is to type.
-          if (event.target.value === "" || suggestions.includes(event.target.value)) pick(event.target.value);
-        }}
-        onBlur={() => pick(typed)}
-        onKeyDown={(event) => event.key === "Enter" && pick(typed)}
-      />
-      <datalist id={id}>
-        {suggestions.map((suggestion) => (
-          <option key={suggestion} value={suggestion} />
-        ))}
-      </datalist>
-    </>
+    <Combobox
+      aria-label={label}
+      placeholder={placeholder}
+      className={cn(inline, "w-36", className)}
+      value={typed}
+      choices={suggestions}
+      onChange={(text) => {
+        setTyped(text);
+        onType?.(text.trim());
+        // A suggestion typed whole, or the box cleared, is all there is to type.
+        if (text === "" || suggestions.includes(text)) pick(text);
+      }}
+      onPick={pick}
+      onBlur={() => pick(typed)}
+      onKeyDown={(event) => event.key === "Enter" && pick(typed)}
+    />
   );
 }
 

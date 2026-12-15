@@ -1523,8 +1523,8 @@
       "post": {
         "operationId": "previewFlagChange",
         "x-iof-read-only": true,
-        "summary": "Say how many devices a change to the flag reaches, without making it",
-        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs what the change needs, and refuses what the change would refuse, but for a decision hook's denial. Without devices.read it names the reach and gives no count.",
+        "summary": "Say how many devices a change to the flag turns it on and off for, without making it",
+        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs what the change needs, and refuses what the change would refuse, but for a decision hook's denial. It counts the devices whose flag the change turns on and off at their next check-in, the same way an import's counts do, and for a percentage how many devices it picks of those it decides for. Without devices.read it names the reach and gives no count.",
         "parameters": [
           {
             "name": "name",
@@ -7188,10 +7188,8 @@
             "minimum": 0,
             "description": "How many devices that is, among those the caller reaches. Absent without devices.read"
           },
-          "in": {
-            "type": "integer",
-            "minimum": 0,
-            "description": "For a percentage, how many of those devices it takes in"
+          "picked": {
+            "$ref": "#/components/schemas/Rollout"
           },
           "effect": {
             "$ref": "#/components/schemas/FlagEffect"
@@ -7210,7 +7208,7 @@
       },
       "FlagEffect": {
         "type": "object",
-        "description": "What closing, reopening, deleting, freezing or unfreezing a flag does, or all that an import does to it, by what each device last reported. Absent without devices.read",
+        "description": "What a change to a flag does, or all that an import does to it, by what each device last reported: how many devices it turns the flag on and off for at their next check-in. A preview of a retry has none. Absent without devices.read",
         "required": [
           "turns_on",
           "turns_off",
@@ -8880,7 +8878,7 @@
           },
           "devices": {
             "type": "integer",
-            "description": "How many devices the target has: for all devices, those that have checked in and that the caller reaches; for a group, its members"
+            "description": "How many devices the percentage decides for: for all devices, those that have checked in, that the caller reaches and that no group or device setting of the flag decides for; for a group, its members"
           }
         },
         "additionalProperties": false

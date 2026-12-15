@@ -125,10 +125,6 @@ export function shareOf(typed: string): number | undefined {
 /** A number of devices: none where the box is empty, and nothing where it holds no number. */
 export const limitOf = (typed: string): number | null | undefined => (typed.trim() === "" ? null : whole(typed));
 
-/** What a step reaches once it is made. */
-export const reachWords = (within: number | undefined | null, devices: number, percent: number) =>
-  `${count(within ?? (percent >= 100 ? devices : 0))} of ${count(devices)} ${devicesWord(devices)}`;
-
 type Set = Pick<Flag, "settings">;
 
 /** Where a schedule sets a flag: the setting there now, in words. */

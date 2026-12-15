@@ -364,7 +364,8 @@ async fn a_percentage_counts_only_its_own_projects_devices() {
         }
     }
 
-    for (project, all, staging) in [("default", 2, 1), ("lab", 5, 3)] {
+    // The group's setting decides for its members, so the one for all devices for the rest.
+    for (project, all, staging) in [("default", 1, 1), ("lab", 2, 3)] {
         let counted = "/v1/flags?counts=true";
         let flags = install.ok(project, Method::GET, counted, None).await;
         assert_eq!(

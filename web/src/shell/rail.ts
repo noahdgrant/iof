@@ -53,3 +53,11 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
 /** The pages the person is shown, of those whose area is built: `built` holds their paths. */
 export const pagesFor = (session: Session, built: object) =>
   RAIL.flatMap(({ pages }) => pages).filter((page) => page.to in built && (page.shown?.(session) ?? true));
+
+/** Who the person is here: an install admin as one, then their role and limits in the
+ * project. */
+export function standing({ install_admin, role, groups, own_flags }: Session): string {
+  const limited = groups === null ? "" : `, limited to ${groups.join(", ")}`;
+  const here = `${role ?? "no role"}${limited}${own_flags ? ", own flags only" : ""}`;
+  return install_admin ? `install admin; ${here} in this project` : here;
+}

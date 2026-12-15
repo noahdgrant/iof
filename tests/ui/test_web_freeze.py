@@ -166,7 +166,7 @@ def test_disabling_closing_and_enabling_say_what_becomes_of_a_freeze(app, fleet)
     expect(app.badge()).to_be_visible()
     app.button("Unfreeze").click()
     expect(app.dialog()).to_contain_text("It is disabled, so it stays off until it is enabled.")
-    expect(app.dialog()).to_contain_text("No device is turned on or off.")
+    expect(app.dialog()).to_contain_text("No device changes at its next check-in.")
     app.settle()
     app.dialog().get_by_role("button", name="Cancel").click()
 

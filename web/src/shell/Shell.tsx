@@ -5,7 +5,7 @@ import { Link, Navigate, Outlet, useRouter, useRouterState } from "@tanstack/rea
 import { useState } from "react";
 
 import logoDark from "../../../docs/assets/logo-dark.svg";
-import { ApiError, type Session } from "../api/client.ts";
+import { ApiError } from "../api/client.ts";
 import { PageHeading } from "../components/page-heading.tsx";
 import {
   DropdownMenu,
@@ -15,18 +15,12 @@ import {
 } from "../components/ui/dropdown-menu.tsx";
 import { useSession } from "../lib/person.ts";
 import { Keyboard, paletteKeys, type Open } from "./Keyboard.tsx";
-import { RAIL } from "./rail.ts";
+import { RAIL, standing } from "./rail.ts";
 import { SettingsMenu } from "./SettingsMenu.tsx";
 
 const DEFAULT_PROJECT = "default";
 
 const ITEM = "block rounded-md px-2 py-1.5 no-underline";
-
-/** The person's role and limits. */
-function standing({ role, groups, own_flags }: Session): string {
-  const limited = groups === null ? "" : `, limited to ${groups.join(", ")}`;
-  return `${role ?? "no role"}${limited}${own_flags ? ", own flags only" : ""}`;
-}
 
 export function Shell() {
   const project = useRouterState({ select: (state) => (state.location.search as { project?: string }).project });
