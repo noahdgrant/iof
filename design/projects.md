@@ -126,6 +126,7 @@ Migration `0006` moves everything into `default`, keeping IDs, keys, sessions an
 | Route | Does | Who |
 |---|---|---|
 | `GET /v1/projects` | The projects the caller can act in: all, for an install admin; a key's own; those a person has a role in | any role |
+| `GET /v1/project` | The project of the call: its name, when it was created, and its signer as the configuration gives it, `{"kind": "file", "key_id": 1}`, `{"kind": "service"}` or `null` where it has none. Never the key or the service's address, and nothing can set it | any role |
 | `POST /v1/projects` `{"name"}` | Create a project; 409 when it exists | install admin |
 | `GET /v1/install/change-log` | Read the install's change log | install admin |
 | `PUT /v1/people/{id}/install-admin` `{"install_admin"}` | Make a person an install admin, or not | install admin |
@@ -135,7 +136,7 @@ A key or a person that is an install admin carries `"install_admin": true` where
 
 ### In `iof-client` and `iof`
 
-`iof-client` takes the project with `in_project`, and has `projects`, `create_project`, `install_change_log`, `set_install_admin` and `create_install_key`.
+`iof-client` takes the project with `in_project`, and has `projects`, `project`, `create_project`, `install_change_log`, `set_install_admin` and `create_install_key`.
 
 | Command | Does |
 |---|---|

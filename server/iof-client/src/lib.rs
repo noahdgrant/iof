@@ -1581,6 +1581,27 @@ pub struct Project {
     pub created_at: i64,
 }
 
+/// The project of a call, and its signer as the server's configuration gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectDetail {
+    pub name: String,
+    /// Unix milliseconds; 0 for the default project.
+    pub created_at: i64,
+    /// `None` where the configuration gives the project no signer.
+    pub signer: Option<ProjectSigner>,
+}
+
+/// A project's signer: a key file and its key ID, or a signing service, which names its
+/// keys itself.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectSigner {
+    /// `file` or `service`.
+    pub kind: String,
+    /// A key file's key ID; `None` for a signing service.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key_id: Option<u64>,
+}
+
 /// Every change, oldest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChangeLog {
@@ -2606,6 +2627,11 @@ impl Client {
     /// Lists the projects the caller can act in.
     pub async fn projects(&self) -> Result<Projects, Error> {
         self.answer(Method::GET, &["projects"], None).await
+    }
+
+    /// The project the client acts in: its name, when it was created and its signer.
+    pub async fn project(&self) -> Result<ProjectDetail, Error> {
+        self.answer(Method::GET, &["project"], None).await
     }
 
     /// Creates a project, as an install admin.

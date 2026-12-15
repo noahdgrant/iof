@@ -1,6 +1,6 @@
 //! The routes that act on the install and not on one project: the projects, the install's
-//! change log and who manages the install (IOF-186, IOF-232, IOF-239). See
-//! `design/projects.md`.
+//! change log and who manages the install (IOF-186, IOF-232, IOF-239); and what the install
+//! knows of the project of the call. See `design/projects.md`.
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
@@ -20,6 +20,7 @@ use crate::{people, roles};
 pub(super) fn routes() -> Router<Api> {
     Router::new()
         .route("/v1/projects", get(list_projects).post(create_project))
+        .route("/v1/project", get(show_project))
         .route("/v1/install/change-log", get(install_log))
         .route("/v1/people/{id}/install-admin", put(set_install_admin))
 }
@@ -44,6 +45,25 @@ async fn list_projects(State(api): State<Api>, Extension(caller): Extension<Call
         allowed(roles::any(&caller))?;
     }
     Ok(Json(json!({"projects": listed})).into_response())
+}
+
+/// The project of the call: its name, when it was created, and its signer as the server's
+/// configuration gives it, or `null` where it gives none (IOF-190).
+async fn show_project(State(api): State<Api>, Extension(caller): Extension<Caller>) -> Answer {
+    allowed(roles::any(&caller))?;
+    let mut connection = api.pool.acquire().await?;
+    let created_at: Option<i64> =
+        sqlx::query_scalar("SELECT created_at FROM projects WHERE name = $1")
+            .bind(&caller.project)
+            .fetch_optional(&mut *connection)
+            .await?;
+    let created_at = created_at
+        .ok_or_else(|| Error::NotFound(format!("there is no project \"{}\"", caller.project)))?;
+    let signer = api.plugins.options().signing.get(&caller.project);
+    Ok(
+        Json(json!({"name": caller.project, "created_at": created_at, "signer": signer}))
+            .into_response(),
+    )
 }
 
 #[derive(Deserialize)]

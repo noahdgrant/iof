@@ -40,6 +40,7 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
       { to: "/roles", label: "Roles" },
       { to: "/webhooks", label: "Webhooks", shown: admin },
       { to: "/decision-hooks", label: "Decision hooks", shown: admin },
+      { to: "/project-settings", label: "Project settings", shown: (session) => admin(session) || mayUnlimited(session, "flag-templates.manage") },
     ],
   },
   {

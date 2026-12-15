@@ -844,6 +844,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     run("deleteFlagTemplate", json!({"name": "radio"})).await;
     run("createProject", json!({"body": {"name": "sensor"}})).await;
     run("listProjects", json!({})).await;
+    assert_eq!(run("showProject", json!({})).await["name"], "default");
     run("changeLog", json!({})).await;
     run("installChangeLog", json!({})).await;
 

@@ -21,7 +21,7 @@
 //! A change to a flag also queues its webhook event in the change's own transaction, and
 //! nothing here sends it (IOF-216). See `design/webhooks.md`.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
@@ -48,6 +48,7 @@ use crate::plugins::{Options, Plugins};
 use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text};
 use crate::resolve::{self, Level, Resolution, Version};
 use crate::roles::{self, Access, Permission, Role};
+use crate::signer::Signing;
 use crate::teams;
 use crate::webhooks::Registration;
 use iof_protocol::flag_set::flag_id;
@@ -125,6 +126,7 @@ pub fn router(
         mapped_roles,
         webhooks,
         hooks,
+        Default::default(),
     )
 }
 
@@ -144,10 +146,12 @@ pub fn router_deciding(
         mapped_roles,
         webhooks,
         hooks,
+        Default::default(),
     )
 }
 
-/// As [`router`], with what may be registered as a webhook and as a decision hook.
+/// As [`router`], with what may be registered as a webhook and as a decision hook, and
+/// what `GET /v1/project` says of each project's signer.
 pub(crate) fn router_with(
     pool: AnyPool,
     restore_on_enable: bool,
@@ -155,6 +159,7 @@ pub(crate) fn router_with(
     mapped_roles: Vec<(String, Role)>,
     webhooks: Option<Registration>,
     decision_hooks: decision_hooks::Settings,
+    signing: BTreeMap<String, Signing>,
 ) -> Router {
     let options = Options {
         restore_on_enable,
@@ -162,6 +167,7 @@ pub(crate) fn router_with(
         webhooks,
         decision_hooks,
         sources: Default::default(),
+        signing,
     };
     router_hosting(&Plugins::new(pool, clock, options))
 }

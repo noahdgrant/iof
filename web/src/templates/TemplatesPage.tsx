@@ -1,5 +1,6 @@
-/** The project's flag templates, what each gives a new flag, and whether the project requires
- * one for every new flag (design/templates.md). */
+/** The project's flag templates and what each gives a new flag (design/templates.md). Whether
+ * the project requires one is set on its settings page. */
+import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import { Ago } from "../components/ago.tsx";
@@ -10,26 +11,25 @@ import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { mayUnlimited, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { useTemplateRequirement, useTemplates } from "../lib/reads.ts";
-import { DeleteTemplate, EditTemplate, SetRequirement } from "./dialogs.tsx";
+import { DeleteTemplate, EditTemplate } from "./dialogs.tsx";
 import { gives, type Template } from "./template.ts";
 
-type Ask = { kind: "create" } | { kind: "edit" | "delete"; template: Template } | { kind: "require"; required: boolean };
+type Ask = { kind: "create" } | { kind: "edit" | "delete"; template: Template };
 
-function Requirement({ required, manages, onSet }: { required: boolean | undefined; manages: boolean; onSet: (required: boolean) => void }) {
+/** Whether the project requires a template, which is set on the project's settings page. */
+function Requirement({ required, project }: { required: boolean | undefined; project: string | undefined }) {
   if (required === undefined) return null;
   return (
-    <section aria-label="Requirement" className="flex flex-wrap items-center gap-2.5 rounded-lg border border-line bg-surface px-4 py-2.5">
-      <p className="mr-auto">
-        {required
-          ? "Every new flag in the project must be created from one of these templates, an import's too."
-          : "New flags can be created with or without a template."}
-      </p>
-      {manages && (
-        <ChangeButton offer={required ? "Stop requiring a template" : "Require a template"} onClick={() => onSet(!required)}>
-          {required ? "Stop requiring" : "Require"}
-        </ChangeButton>
-      )}
-    </section>
+    <p className="rounded-lg border border-line bg-surface px-4 py-2.5">
+      {required
+        ? "Every new flag in the project must be created from one of these templates, an import's too."
+        : "New flags can be created with or without a template."}{" "}
+      Whether one is required is set in the{" "}
+      <Link to="/project-settings" search={{ project }}>
+        project settings
+      </Link>
+      .
+    </p>
   );
 }
 
@@ -74,7 +74,7 @@ export function TemplatesPage() {
         what it sets.
       </p>
       {(error ?? requirement.error) && <p role="alert">{(error ?? requirement.error)?.message}</p>}
-      <Requirement required={required} manages={manages} onSet={(to) => setAsked({ kind: "require", required: to })} />
+      <Requirement required={required} project={project} />
       {!templates && !error && <p>Loading…</p>}
       {templates && (
         <div className="rounded-lg border border-line bg-surface">
@@ -133,7 +133,6 @@ export function TemplatesPage() {
       {asked?.kind === "create" && <EditTemplate {...context} session={session} />}
       {asked?.kind === "edit" && <EditTemplate {...context} session={session} template={asked.template} last={current} />}
       {asked?.kind === "delete" && <DeleteTemplate {...context} template={asked.template} last={required === true && templates?.length === 1} />}
-      {asked?.kind === "require" && <SetRequirement {...context} required={asked.required} templates={templates?.length ?? 0} />}
     </>
   );
 }

@@ -25,6 +25,8 @@ export * from "./roles/routes.ts";
 // Webhooks and decision hooks
 export * from "./hooks/routes.ts";
 export * from "./webhooks/routes.ts";
+// Project settings
+export * from "./project-settings/routes.ts";
 // Plugins
 export * from "./plugins/routes.ts";
 // Projects

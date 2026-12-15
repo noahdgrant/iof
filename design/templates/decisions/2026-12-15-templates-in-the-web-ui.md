@@ -10,7 +10,7 @@
 
 ## Decision
 
-The templates and the project's requirement are on one page, `/flag-templates`, under Release in the rail beside Flags. The rail shows it to a caller who may manage templates, limited neither to groups nor to owned flags. Anyone with a role who opens it reads the templates.
+The templates are on one page, `/flag-templates`, under Release in the rail beside Flags. The project's requirement is set on the project settings page, to which this page links ([decision](../../ui/decisions/2026-12-15-project-settings-page.md)). The rail shows the templates page to a caller who may manage templates, limited neither to groups nor to owned flags. Anyone with a role who opens it reads the templates.
 
 A template is made and changed in one form, which starts from what the template has, since saving replaces it whole.
 
@@ -25,7 +25,5 @@ The web UI says what a change does to devices before it is made ([decision](../.
 **Count with an import's dry run of a file that creates the flag.** It needs the permissions of an import, and a whole file for one flag.
 
 **Count in the browser from the groups' sizes.** It can't apply limits, a percentage's hash, devices that have not declared the flag or a setting that turns the flag off for a group, and would give a different number from every other count.
-
-**Put it in the project's settings, as #510 asked.** IoF has no settings page of a project: each thing a project's admins set has a page of its own in the rail, as fields, roles and decision hooks do. A settings page for this one would be the only one.
 
 **Put the page in the Govern section.** Templates decide what a flag starts with, which belongs with flags.

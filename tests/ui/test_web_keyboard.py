@@ -931,7 +931,7 @@ def test_the_shortcuts_are_listed_and_do_nothing_under_a_dialog(app, seeded):
 
 def test_the_single_keys_are_turned_off_in_settings_and_stay_off(app, seeded):
     app.sign_in()
-    settings = app.page.get_by_role("button", name="Settings")
+    settings = app.page.get_by_role("button", name="Preferences")
     item = app.page.get_by_role("menuitemcheckbox", name="Single-key shortcuts")
 
     def pick(item):
@@ -987,4 +987,4 @@ def test_the_single_keys_are_turned_off_in_settings_and_stay_off(app, seeded):
 
     toggle()
     app.press("?")
-    expect(app.dialog()).to_contain_text("can be turned off in Settings")
+    expect(app.dialog()).to_contain_text("can be turned off in Preferences")

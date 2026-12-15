@@ -94,7 +94,7 @@ class App:
 
     def settings(self):
         """Opens the settings menu."""
-        self.page.get_by_role("button", name="Settings").click()
+        self.page.get_by_role("button", name="Preferences").click()
         expect(self.page.get_by_role("menu")).to_be_visible()
 
     def shown(self, name=None):

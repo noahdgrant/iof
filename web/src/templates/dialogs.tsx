@@ -1,5 +1,5 @@
-/** Making, changing and deleting a flag template, and requiring one for every new flag
- * (design/templates.md). */
+/** Making, changing and deleting a flag template, and requiring one for every new flag, which
+ * the project settings page asks (design/templates.md). */
 import { X } from "lucide-react";
 import { useState } from "react";
 

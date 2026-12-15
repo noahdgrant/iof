@@ -148,7 +148,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 
 | Route | Permission | Groups | Own flags |
 |---|---|---|---|
-| `GET /v1/projects` | any role | — | — |
+| `GET /v1/projects`, `GET /v1/project` | any role | — | — |
 | `POST /v1/projects`, `GET /v1/install/change-log`, `PUT /v1/people/{id}/install-admin` | install admin | — | — |
 | `GET`, `POST /v1/plugins`, `GET`, `DELETE /v1/plugins/{name}`, `PUT /v1/plugins/{name}/enabled`, `PUT /v1/plugins/{name}/grant`, `PUT /v1/plugins/{name}/limits`, `PUT /v1/plugins/{name}/settings`, `POST /v1/plugins/{name}/update` | install admin (IOF-239) | — | — |
 | `GET`, `POST /v1/publishers`, `DELETE /v1/publishers/{name}` | install admin (IOF-311) | — | — |

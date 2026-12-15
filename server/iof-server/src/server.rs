@@ -123,6 +123,7 @@ pub fn routes(app: Arc<App>, restore_on_enable: bool) -> Router {
             app.mapped_roles.clone(),
             app.webhooks,
             app.decision_hooks,
+            app.signers.signing(),
         ),
     };
     Router::new()
@@ -418,6 +419,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
                 request_timeout: Some(config.request_timeout),
                 ..sources::Settings::default()
             },
+            signing: signers.signing(),
         },
     );
     // Before the plugins: each applies to the installs that follow. A copy that does not

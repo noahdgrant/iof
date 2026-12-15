@@ -744,6 +744,26 @@ async fn only_an_install_admin_manages_the_install() {
 }
 
 #[tokio::test]
+async fn a_project_says_its_signing_key_id_and_never_another_projects() {
+    let install = Install::new().await;
+    install.project("bare").await;
+
+    let default = install
+        .ok("default", Method::GET, "/v1/project", None)
+        .await;
+    assert_eq!(
+        default,
+        json!({"name": "default", "created_at": 0, "signer": {"kind": "file", "key_id": 1}})
+    );
+    let lab = install.ok("lab", Method::GET, "/v1/project", None).await;
+    assert_eq!(lab["signer"], json!({"kind": "file", "key_id": 2}));
+    assert!(lab["created_at"].as_i64().unwrap() > 0, "{lab}");
+    // A project the configuration gives no signer says so, and borrows no other's.
+    let bare = install.ok("bare", Method::GET, "/v1/project", None).await;
+    assert_eq!(bare["signer"], Value::Null, "{bare}");
+}
+
+#[tokio::test]
 async fn a_project_needs_a_new_name_of_letters_digits_hyphens_and_underscores() {
     let install = Install::new().await;
 

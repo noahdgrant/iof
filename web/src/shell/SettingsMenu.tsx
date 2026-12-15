@@ -32,7 +32,7 @@ export function SettingsMenu({ csrf, onShortcuts }: { csrf: string; onShortcuts:
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button ref={button} variant="rail">Settings</Button>
+          <Button ref={button} variant="rail">Preferences</Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent
           align="start"

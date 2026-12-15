@@ -25,6 +25,7 @@ use crate::decision_hooks::{self, Rule, Verdict};
 use crate::keys::{self, Caller, Holder, Kind};
 use crate::projects;
 use crate::roles::{self, Role};
+use crate::signer::Signing;
 use crate::webhooks::{self, Registration};
 
 pub mod forge;
@@ -1421,6 +1422,8 @@ pub struct Options {
     pub decision_hooks: decision_hooks::Settings,
     /// How a component is downloaded and whom IoF itself trusts.
     pub sources: source::Settings,
+    /// What `GET /v1/project` says of each project's signer.
+    pub signing: BTreeMap<String, Signing>,
 }
 
 impl Default for Options {
@@ -1431,6 +1434,7 @@ impl Default for Options {
             webhooks: Some(Registration { allow_http: false }),
             decision_hooks: decision_hooks::Settings::default(),
             sources: source::Settings::default(),
+            signing: BTreeMap::new(),
         }
     }
 }
