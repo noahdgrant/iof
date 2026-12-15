@@ -402,6 +402,23 @@ async fn a_call_acts_in_the_project_it_or_the_connection_names() {
     );
 }
 
+/// A project that requires templates refuses a flag made without one through a tool.
+#[tokio::test]
+async fn a_tool_cannot_create_a_flag_without_a_template_where_one_is_required() {
+    let server = Server::start().await;
+    let client = server.connect(&server.admin, None).await;
+    let template = json!({"name": "radio", "description": "A radio change"});
+    done(&client, "createFlagTemplate", json!({"body": template})).await;
+    let on = json!({"body": {"required": true}});
+    done(&client, "setFlagTemplateRequirement", on).await;
+    let bare = json!({"body": {"name": "bare"}});
+    let refusal = refused(&client, "createFlag", bare).await;
+    assert_eq!(refusal["status"], 400);
+    let flag = json!({"body": {"name": "new-radio", "template": "radio"}});
+    let made = done(&client, "createFlag", flag).await;
+    assert_eq!(made["template"], "radio");
+}
+
 /// A change made through a tool is put to the project's decision hooks, as any other is.
 #[tokio::test]
 async fn a_decision_hook_can_refuse_a_tool_call() {
@@ -801,6 +818,13 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         run("createFlag", json!({"body": flag})).await["template"],
         "radio"
     );
+    assert_eq!(
+        run("showFlagTemplateRequirement", json!({})).await["required"],
+        false
+    );
+    let required = |required| json!({"body": {"required": required}});
+    run("setFlagTemplateRequirement", required(true)).await;
+    run("setFlagTemplateRequirement", required(false)).await;
     run("deleteFlagTemplate", json!({"name": "radio"})).await;
     run("createProject", json!({"body": {"name": "sensor"}})).await;
     run("listProjects", json!({})).await;
