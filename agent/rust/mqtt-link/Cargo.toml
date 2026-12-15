@@ -1,0 +1,28 @@
+[package]
+name = "iof-mqtt-link"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+description = "The agent's MQTT transport for Rust firmware, on any MQTT client"
+publish = false
+
+[dependencies]
+iof-agent = { path = "../iof-agent", version = "0.2.0" }
+# Its build script names the folder of the firmware's flags header, which the C link includes.
+iof-agent-sys = { path = "../iof-agent-sys", version = "0.2.0" }
+
+[build-dependencies]
+cc = "1.13.0"
+
+[dev-dependencies]
+bindgen = { version = "0.73.2", default-features = false, features = ["runtime"] }
+# The agent's test platform, shared with iof-agent's tests.
+iof-agent-test-support = { path = "../iof-agent-test-support" }
+# The end-to-end device (examples/), which builds the Embassy sample's session on a
+# computer.
+embassy-futures = "0.1.2"
+embassy-time = { version = "0.5.1", features = ["generic-queue-8", "std"] }
+embedded-io-adapters = { version = "0.7.0", features = ["tokio-1"] }
+embedded-io-async = "0.7.0"
+rust-mqtt = { version = "0.6.0", default-features = false, features = ["bump", "v5"] }
+tokio = { version = "1.53.1", features = ["macros", "net", "rt", "time"] }

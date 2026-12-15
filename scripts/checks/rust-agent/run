@@ -4,8 +4,9 @@
 # headers and run the agent on a platform written in Rust (design/rust-bindings.md). The
 # published crates would pass `cargo publish --dry-run`, and a firmware builds from what
 # they would upload (scripts/test-rust-agent-package.sh). Then the
-# Embassy sample and its crash test firmware, built for their board with
-# arm-none-eabi-gcc, as a firmware builds the core. CI checks them in its own job, the
+# Embassy samples and the crash test firmware, built for their board with
+# arm-none-eabi-gcc, as a firmware builds the core. The rust-agent-sample part runs the
+# MQTT transport against iof-server. CI checks them in its own job, the
 # Rust agent job in .github/workflows/check-rust-agent.yml. Anywhere else in CI, no
 # arm-none-eabi-gcc fails.
 set -euo pipefail
@@ -29,8 +30,10 @@ lines = [line for line in open(sys.argv[1]) if not line.startswith("#")]
 open(sys.argv[2], "wb").write(bytes.fromhex("".join("".join(lines).split())))' \
     protocol/vectors/keys/key-1-public.hex agent/rust/target/operator-key.bin
   export IOF_OPERATOR_KEY="$PWD/agent/rust/target/operator-key.bin"
-  # The sample, and the crash test firmware of the hardware tests.
-  for firmware in samples/embassy/serial tests/board-crash-embassy; do
+  # The MQTT sample's settings with no default: any broker and topic root do for a build.
+  export IOF_BROKER=10.42.0.1:1883 IOF_TOPIC_ROOT=iof
+  # The samples, and the crash test firmware of the hardware tests.
+  for firmware in samples/embassy/mqtt samples/embassy/serial tests/board-crash-embassy; do
     (
       cd "$firmware"
       rustup target add thumbv7em-none-eabihf
@@ -40,24 +43,32 @@ open(sys.argv[2], "wb").write(bytes.fromhex("".join("".join(lines).split())))' \
       cargo deny --locked --config "$OLDPWD/server/deny.toml" check licenses
     )
   done
-  # The sample's build stops with no key, with a file of the wrong length, and with 65
-  # bytes that do not start as an uncompressed point does.
+  # A sample's build stops with no key, with a file of the wrong length, and with 65
+  # bytes that do not start as an uncompressed point does; the MQTT one also with a
+  # broker or a topic root unset, or a broker that is no address.
   head -c 65 /dev/zero >agent/rust/target/not-a-point.bin
   not_a_point="$PWD/agent/rust/target/not-a-point.bin"
-  (
-    cd samples/embassy/serial
-    for key in "" "$PWD/memory.x" "$not_a_point"; do
-      if output="$(IOF_OPERATOR_KEY="$key" cargo build --release --locked 2>&1)" ||
-        ! grep -q IOF_OPERATOR_KEY <<<"$output"; then
-        echo "the Embassy sample's build did not refuse IOF_OPERATOR_KEY='$key':" >&2
-        echo "$output" >&2
-        exit 1
-      fi
+  # refuses <sample> <variable> <value>: its build fails with that value, naming it.
+  refuses() {
+    local output
+    if output="$(cd "$1" && env "$2=$3" cargo build --release --locked 2>&1)" ||
+      ! grep -q "$2" <<<"$output"; then
+      echo "the build of $1 did not refuse $2='$3':" >&2
+      echo "$output" >&2
+      exit 1
+    fi
+  }
+  for sample in samples/embassy/mqtt samples/embassy/serial; do
+    for key in "" "$PWD/samples/embassy/serial/memory.x" "$not_a_point"; do
+      refuses "$sample" IOF_OPERATOR_KEY "$key"
     done
-  )
+  done
+  refuses samples/embassy/mqtt IOF_BROKER ""
+  refuses samples/embassy/mqtt IOF_BROKER broker.example:1883
+  refuses samples/embassy/mqtt IOF_TOPIC_ROOT ""
 elif [ -n "${CI:-}" ]; then
-  echo "arm-none-eabi-gcc is not installed, so CI would not build the Rust agent's Embassy sample (see scripts/checks/rust-agent/run)" >&2
+  echo "arm-none-eabi-gcc is not installed, so CI would not build the Rust agent's Embassy samples (see scripts/checks/rust-agent/run)" >&2
   exit 1
 else
-  pass_not_kept "Rust agent's Embassy sample not built: arm-none-eabi-gcc is not installed"
+  pass_not_kept "Rust agent's Embassy samples not built: arm-none-eabi-gcc is not installed"
 fi

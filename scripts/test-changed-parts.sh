@@ -179,7 +179,7 @@ case_ test-platform $'core\nbaremetal\nfreertos\nthreadx\nnuttx\nesp-idf\nesp-id
 # and that task, run neither the other's. Docs reads the files the documents quote.
 # Three platforms have parts of other names too: the end-to-end part's devices run Zephyr, the
 # poor-link part's is built from the Rust bindings, and the quickstart's is the Linux sample.
-declare -A more_parts=([zephyr]=end-to-end [embassy]='rust-agent poor-link' [linux]=quickstart)
+declare -A more_parts=([zephyr]=end-to-end [embassy]='rust-agent rust-agent-sample poor-link' [linux]=quickstart)
 platform_of() {
   case "$1" in
     agent/rust/*) echo embassy ;;
@@ -274,7 +274,7 @@ only job-workflow $'ci\nweb\nui' .github/workflows/check-ui.yml
 only shared-job-workflow $'ci\nimage\nquickstart' .github/workflows/check-image.yml
 # The action that caches the Rust builds runs the parts of the jobs that use it, and ci,
 # which checks how it saves.
-only rust-cache-action $'ci\nrust-agent\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nserver\nskills\npostgres\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nnuttx-sample\nbaremetal-sample\nthreadx-sample\nfreertos-sample\nesp-idf-sample\npoor-link\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
+only rust-cache-action $'ci\nrust-agent\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nserver\nskills\npostgres\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nnuttx-sample\nbaremetal-sample\nthreadx-sample\nfreertos-sample\nrust-agent-sample\nesp-idf-sample\npoor-link\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
   .github/actions/rust-cache/restore/action.yml
 case_ choosing-workflow "$every" .github/workflows/changed-parts.yml
 only release-workflow $'ci\ncore' .github/workflows/release.yml

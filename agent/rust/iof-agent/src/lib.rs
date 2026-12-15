@@ -116,24 +116,32 @@ pub enum Error {
     Other(i32),
 }
 
-fn error(code: c_int) -> Error {
-    match code {
-        sys::IOF_ERR_CONFIG => Error::Config,
-        sys::IOF_ERR_STORE => Error::Store,
-        sys::IOF_ERR_NO_REPORT => Error::NoReport,
-        sys::IOF_ERR_TOO_SMALL => Error::TooSmall,
-        1 => Error::Refused(Refusal::Signature),
-        2 => Error::Refused(Refusal::Device),
-        3 => Error::Refused(Refusal::Older),
-        4 => Error::Refused(Refusal::TooLarge),
-        5 => Error::Refused(Refusal::Version),
-        6 => Error::Refused(Refusal::Malformed),
-        other => Error::Other(other),
+impl Error {
+    /// The error a core call's code other than 0 stands for, for a transport that calls
+    /// the core through C, as the MQTT one does.
+    pub fn from_code(code: c_int) -> Error {
+        match code {
+            sys::IOF_ERR_CONFIG => Error::Config,
+            sys::IOF_ERR_STORE => Error::Store,
+            sys::IOF_ERR_NO_REPORT => Error::NoReport,
+            sys::IOF_ERR_TOO_SMALL => Error::TooSmall,
+            1 => Error::Refused(Refusal::Signature),
+            2 => Error::Refused(Refusal::Device),
+            3 => Error::Refused(Refusal::Older),
+            4 => Error::Refused(Refusal::TooLarge),
+            5 => Error::Refused(Refusal::Version),
+            6 => Error::Refused(Refusal::Malformed),
+            other => Error::Other(other),
+        }
     }
 }
 
 fn result(code: c_int) -> Result<(), Error> {
-    if code == 0 { Ok(()) } else { Err(error(code)) }
+    if code == 0 {
+        Ok(())
+    } else {
+        Err(Error::from_code(code))
+    }
 }
 
 /// Whether the flag is on. Off until the agent starts and a valid flag set turns it on.

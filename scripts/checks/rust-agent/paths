@@ -1,5 +1,5 @@
 # The Rust bindings build the core, and their tests deliver the shared vectors.
-# The serial transport in agent/rust builds the example's C framing, in the core.
+# The transports in agent/rust build the C they share with the other ports, in the core.
 ^\.github/actions/rust-cache/
 ^\.github/workflows/check-rust-agent\.yml$
 ^agent/core/

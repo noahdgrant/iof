@@ -19,12 +19,24 @@ static bool valid_root(const char *root)
     return true;
 }
 
+/* Of string.h, this file uses only memcmp, memcpy and strlen, which Rust firmware on bare
+ * metal has without a C library (agent/rust/mqtt-link). */
 static bool valid_device_id(const char *id)
 {
-    if (id == NULL || id[0] == '\0' || strcmp(id, ".") == 0 || strcmp(id, "..") == 0) {
+    if (id == NULL || id[0] == '\0') {
         return false;
     }
-    return strpbrk(id, "/+#") == NULL;
+    size_t len = strlen(id);
+
+    if (len <= 2 && memcmp(id, "..", len) == 0) {
+        return false;
+    }
+    for (size_t i = 0; i < len; i++) {
+        if (id[i] == '/' || id[i] == '+' || id[i] == '#') {
+            return false;
+        }
+    }
+    return true;
 }
 
 static bool valid_config(const struct iof_mqtt_link_config *c)
@@ -35,17 +47,24 @@ static bool valid_config(const struct iof_mqtt_link_config *c)
            c->topic_cap >= IOF_MQTT_LINK_TOPICS_SIZE(strlen(c->root), strlen(c->device_id));
 }
 
+/* Writes `text` and then `end` at `*next`, and moves `*next` past them. */
+static void put(char **next, const char *text, char end)
+{
+    size_t len = strlen(text);
+
+    memcpy(*next, text, len);
+    (*next)[len] = end;
+    *next += len + 1;
+}
+
 /* Writes "root/id/level" at `*next`, moves `*next` past it and returns it. */
 static const char *put_topic(char **next, const char *root, const char *id, const char *level)
 {
     char *topic = *next;
 
-    strcpy(topic, root);
-    strcat(topic, "/");
-    strcat(topic, id);
-    strcat(topic, "/");
-    strcat(topic, level);
-    *next = topic + strlen(topic) + 1;
+    put(next, root, '/');
+    put(next, id, '/');
+    put(next, level, '\0');
     return topic;
 }
 

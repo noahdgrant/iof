@@ -117,7 +117,7 @@ The samples run on the computer, on the FreeRTOS POSIX port, the ThreadX Linux p
 
 ### MQTT in Rust
 
-`agent/rust/mqtt-link` wraps the shared rules, built by the target's C compiler as [`serial-link`](../agent/rust/serial-link/src/lib.rs) builds the framing. It knows no client and no executor: the firmware publishes what it hands over and passes it what arrives. The sample, `samples/embassy/mqtt`, runs on the STM32L476 Discovery kit over Ethernet on its USB port.
+`agent/rust/mqtt-link` wraps the shared rules, built by the target's C compiler as [`serial-link`](../agent/rust/serial-link/src/lib.rs) builds the framing. It knows no client and no executor: the firmware publishes what it hands over and passes it what arrives, each PUBACK and a publish given up on. It is not published to crates.io, as `serial-link` is not. The sample, `samples/embassy/mqtt`, runs on the STM32L476 Discovery kit over Ethernet on its USB port, with rust-mqtt on MQTT 5, the address the computer's DHCP gives it, and the platform of the serial sample. Its build takes the broker's address and the topic root, neither with a default. Its MQTT session, `src/session.rs`, also builds into a program on a computer (`agent/rust/mqtt-link/examples`), which the checks run against Mosquitto, the MQTT connector and `iof-server`.
 
 ### Shared BLE framing
 

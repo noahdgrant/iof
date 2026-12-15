@@ -1,11 +1,11 @@
-# The Rust bindings to the C agent core (design/rust-bindings.md) and the serial example's
-# transport on them: its own Cargo workspace, on the toolchain server/rust-toolchain.toml
+# The Rust bindings to the C agent core (design/rust-bindings.md), and the MQTT transport
+# (design/transports.md) and the serial example's transport on them: its own Cargo workspace, on the toolchain server/rust-toolchain.toml
 # pins. .cargo/config.toml sets the test firmware's flags and settings for the tests here.
-# The Embassy sample, samples/embassy/serial, is a workspace of its own, built for the
+# Each Embassy sample, under samples/embassy/, is a workspace of its own, built for the
 # board's target.
 [workspace]
 resolver = "3"
-members = ["iof-agent-sys", "iof-agent", "iof-agent-test-support", "serial-link"]
+members = ["iof-agent-sys", "iof-agent", "iof-agent-test-support", "mqtt-link", "serial-link"]
 
 [workspace.package]
 edition = "2024"
