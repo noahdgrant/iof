@@ -545,6 +545,17 @@ pub struct FieldDefinitions {
     /// The device fields that must be known.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub must_be_known: Vec<String>,
+    /// The device fields that make a group of each of their values, by name.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub makes_groups: BTreeMap<String, GroupLimit>,
+}
+
+/// How many groups a field that makes groups may make.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupLimit {
+    /// None for no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_groups: Option<u64>,
 }
 
 /// A field, as defined.
@@ -567,6 +578,12 @@ pub struct Field {
     /// and otherwise only when it does.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub must_be_known: Option<bool>,
+    /// A check-in that brings a value of it with no group makes the group `name=value`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub makes_groups: bool,
+    /// How many groups it may make; None for no limit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_groups: Option<u64>,
 }
 
 /// Where a device's value of a field came from, and when.
@@ -959,6 +976,10 @@ pub struct GroupDetail {
     /// One of the conditions is enough to be in the group; otherwise all must hold.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub any: bool,
+    /// The field IoF made the group from, while it makes groups. Its condition can't
+    /// change.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub made_by: Option<String>,
 }
 
 /// A condition of a group defined by fields, on a field or on `firmware.version`.
@@ -1953,6 +1974,12 @@ impl Client {
         self.answer(Method::POST, &["groups"], Some(body)).await
     }
 
+    /// Removes a group. Refused while a flag has a setting for it, or a key or person is
+    /// limited to it.
+    pub async fn remove_group(&self, name: &str) -> Result<(), Error> {
+        self.done(Method::DELETE, &["groups", name], None).await
+    }
+
     /// Replaces the group's devices. With none, the group is emptied.
     pub async fn set_group_devices(&self, name: &str, devices: &[String]) -> Result<(), Error> {
         let body = json!({"devices": devices});
@@ -2064,6 +2091,44 @@ impl Client {
         let body = json!({"on": FieldTarget::Device, "name": name, "version": version,
                           "connector": true, "must_be_known": must_be_known});
         self.answer(Method::POST, &["fields"], Some(body)).await
+    }
+
+    /// Defines a device field that the connector sets and that makes a group of each of its
+    /// values, at most `max_groups` of them, as a project's admin.
+    pub async fn create_connector_field_making_groups(
+        &self,
+        name: &str,
+        version: bool,
+        must_be_known: bool,
+        max_groups: Option<u64>,
+    ) -> Result<Field, Error> {
+        let mut body = json!({"on": FieldTarget::Device, "name": name, "version": version,
+                              "connector": true, "must_be_known": must_be_known,
+                              "makes_groups": true});
+        if let Some(max) = max_groups {
+            body["max_groups"] = json!(max);
+        }
+        self.answer(Method::POST, &["fields"], Some(body)).await
+    }
+
+    /// Marks a device field the connector sets as one that makes a group of each of its
+    /// values, at most `max_groups` of them, as a project's admin. Groups are made at
+    /// check-ins.
+    pub async fn make_groups_from(&self, name: &str, max_groups: Option<u64>) -> Result<(), Error> {
+        let mut body = json!({"makes_groups": true});
+        if let Some(max) = max_groups {
+            body["max_groups"] = json!(max);
+        }
+        let path = ["fields", FieldTarget::Device.as_str(), name, "makes-groups"];
+        self.done(Method::PUT, &path, Some(body)).await
+    }
+
+    /// Takes the mark off a device field that makes groups, as a project's admin. Its
+    /// groups stay, as ordinary groups defined by fields.
+    pub async fn stop_making_groups_from(&self, name: &str) -> Result<(), Error> {
+        let body = json!({"makes_groups": false});
+        let path = ["fields", FieldTarget::Device.as_str(), name, "makes-groups"];
+        self.done(Method::PUT, &path, Some(body)).await
     }
 
     /// Removes a custom field and its values, as a project's admin.

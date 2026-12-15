@@ -33,6 +33,7 @@ pub(super) fn routes() -> Router<Api> {
             "/v1/fields/{on}/{name}",
             axum::routing::delete(delete_field),
         )
+        .route("/v1/fields/{on}/{name}/makes-groups", put(set_makes_groups))
         .route("/v1/devices/{id}/fields", put(set_device_fields))
         .route("/v1/flags/{name}/fields", put(set_flag_fields))
         .route("/v1/groups/{group}/match", put(set_group_match))
@@ -202,6 +203,20 @@ async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller
     if !known.is_empty() {
         listed.insert("must_be_known".to_owned(), json!(known));
     }
+    let making: Vec<(String, Option<i64>)> = sqlx::query_as(
+        "SELECT name, max_groups FROM field_definitions WHERE project = $1 AND makes_groups = 1 \
+         ORDER BY name",
+    )
+    .bind(&caller.project)
+    .fetch_all(&mut *connection)
+    .await?;
+    if !making.is_empty() {
+        let making: serde_json::Map<String, Value> = making
+            .into_iter()
+            .map(|(name, max)| (name, GroupMark::new(max).shown()))
+            .collect();
+        listed.insert("makes_groups".to_owned(), Value::Object(making));
+    }
     Ok(Json(listed).into_response())
 }
 
@@ -339,22 +354,185 @@ impl NewField {
     }
 }
 
+/// A field to define, as `POST /v1/fields` takes it: a definition, and whether it makes
+/// groups, which a file of a project's state leaves out.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FieldBody {
+    on: Target,
+    name: String,
+    #[serde(default)]
+    version: bool,
+    #[serde(default)]
+    reported: bool,
+    #[serde(default)]
+    connector: bool,
+    #[serde(default)]
+    must_be_known: Option<bool>,
+    #[serde(default)]
+    makes_groups: bool,
+    #[serde(default)]
+    max_groups: Option<i64>,
+}
+
+/// Whether a device field makes a group of each of its values, and how many it may make
+/// (IOF-363, IOF-365).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct GroupMark {
+    /// `None` for no cap: IoF sets no default.
+    max: Option<i64>,
+}
+
+impl GroupMark {
+    fn new(max: Option<i64>) -> Self {
+        Self { max }
+    }
+
+    /// The mark of `field`, as asked, or why it can't carry it.
+    fn asked(
+        field: &NewField,
+        makes_groups: bool,
+        max: Option<i64>,
+    ) -> Result<Option<Self>, Error> {
+        let refused = if !makes_groups {
+            if max.is_some() {
+                "max_groups is given only with makes_groups"
+            } else {
+                return Ok(None);
+            }
+        } else if field.on != Target::Device || !field.connector {
+            // A device makes no group by reporting values, and an operator makes their own.
+            "only a field the connector sets makes groups"
+        } else if max.is_some_and(|max| max < 1) {
+            "max_groups is 1 or more, or left out for no cap"
+        } else {
+            return Ok(Some(Self::new(max)));
+        };
+        Err(Error::BadRequest(refused.to_owned()))
+    }
+
+    /// The mark as the API shows it.
+    fn shown(self) -> Value {
+        match self.max {
+            Some(max) => json!({"max_groups": max}),
+            None => json!({}),
+        }
+    }
+
+    /// Stores the mark of `name`, or takes it off with `None`.
+    async fn write(
+        mark: Option<Self>,
+        transaction: &mut Transaction<'static, Any>,
+        project: &str,
+        name: &str,
+    ) -> Result<(), Error> {
+        sqlx::query(
+            "UPDATE field_definitions SET makes_groups = $1, max_groups = $2 \
+             WHERE project = $3 AND target = 'device' AND name = $4",
+        )
+        .bind(i64::from(mark.is_some()))
+        .bind(mark.and_then(|mark| mark.max))
+        .bind(project)
+        .bind(name)
+        .execute(&mut **transaction)
+        .await?;
+        if mark.is_none() {
+            // Its groups stay, as ordinary groups defined by fields.
+            sqlx::query("UPDATE groups SET made_by = NULL WHERE project = $1 AND made_by = $2")
+                .bind(project)
+                .bind(name)
+                .execute(&mut **transaction)
+                .await?;
+        }
+        Ok(())
+    }
+}
+
+/// Adds `mark` to `shown`, a field or the change log's entry of one.
+fn with_mark(mut shown: Value, mark: Option<GroupMark>) -> Value {
+    if let Some(mark) = mark {
+        shown["makes_groups"] = json!(true);
+        if let Some(max) = mark.max {
+            shown["max_groups"] = json!(max);
+        }
+    }
+    shown
+}
+
 async fn create_field(
     State(api): State<Api>,
     Extension(caller): Extension<Caller>,
-    Body(field): Body<NewField>,
+    Body(body): Body<FieldBody>,
 ) -> Answer {
     defines(&caller)?;
+    let field = NewField {
+        on: body.on,
+        name: body.name,
+        version: body.version,
+        reported: body.reported,
+        connector: body.connector,
+        must_be_known: body.must_be_known,
+    };
     let field = field.checked().map_err(Error::BadRequest)?;
+    let mark = GroupMark::asked(&field, body.makes_groups, body.max_groups)?;
     let mut transaction = api.begin().await?;
     field
         .write(&mut transaction, &caller.project, (api.clock)())
         .await?;
-    let created = json!(field);
+    GroupMark::write(mark, &mut transaction, &caller.project, &field.name).await?;
+    let created = with_mark(json!(field), mark);
     api.log(&mut transaction, &caller, "create_field", created.clone())
         .await?;
     transaction.commit().await?;
     Ok((StatusCode::CREATED, Json(created)).into_response())
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewGroupMark {
+    makes_groups: bool,
+    #[serde(default)]
+    max_groups: Option<i64>,
+}
+
+/// Marks a field as one that makes groups, with a cap or none, or takes the mark off, as a
+/// project's admin (IOF-363, IOF-365, IOF-366). Groups are made at check-ins, not here.
+/// Taking the mark off leaves the field's groups as ordinary groups defined by fields. A
+/// lower cap removes no group.
+async fn set_makes_groups(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(Target, String)>, PathRejection>,
+    Body(new): Body<NewGroupMark>,
+) -> Answer {
+    let Path((target, name)) = path?;
+    defines(&caller)?;
+    let mut transaction = api.begin().await?;
+    defined(&mut transaction, &caller.project, target, &name).await?;
+    let (Bit(version), Bit(reported), Bit(connector), Bit(must_be_known)) = sqlx::query_as(
+        "SELECT version, reported, connector, must_be_known FROM field_definitions \
+         WHERE project = $1 AND target = $2 AND name = $3",
+    )
+    .bind(&caller.project)
+    .bind(target.as_str())
+    .bind(&name)
+    .fetch_one(&mut *transaction)
+    .await?;
+    let field = NewField::stored(
+        target,
+        name.clone(),
+        version,
+        reported,
+        connector,
+        must_be_known,
+    );
+    let mark = GroupMark::asked(&field, new.makes_groups, new.max_groups)?;
+    GroupMark::write(mark, &mut transaction, &caller.project, &name).await?;
+    let detail = with_mark(json!({"name": name, "makes_groups": false}), mark);
+    api.log(&mut transaction, &caller, "set_field_groups", detail)
+        .await?;
+    transaction.commit().await?;
+    no_content()
 }
 
 /// Refuses a name with no definition for `target`.
@@ -724,6 +902,7 @@ async fn set_group_match(
     let (conditions, any) = new.conditions()?;
     let mut transaction = api.begin().await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
+    made_by_a_field(&mut transaction, &caller.project, &group).await?;
     let listed: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM group_devices WHERE project = $1 AND group_name = $2",
     )
@@ -751,6 +930,26 @@ async fn set_group_match(
     .await?;
     transaction.commit().await?;
     no_content()
+}
+
+/// Refuses to change the condition of a group a field made (IOF-366): its name says it.
+async fn made_by_a_field(
+    transaction: &mut Transaction<'static, Any>,
+    project: &str,
+    group: &str,
+) -> Result<(), Error> {
+    let made_by: Option<String> =
+        sqlx::query_scalar("SELECT made_by FROM groups WHERE project = $1 AND name = $2")
+            .bind(project)
+            .bind(group)
+            .fetch_one(&mut **transaction)
+            .await?;
+    match made_by {
+        Some(field) => Err(Error::Conflict(format!(
+            "the field \"{field}\" made the group \"{group}\", so its condition can't change"
+        ))),
+        None => Ok(()),
+    }
 }
 
 /// Refuses to list devices in a group a match defines.

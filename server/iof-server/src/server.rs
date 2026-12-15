@@ -35,6 +35,7 @@ use crate::config::{Config, RateLimit, Transport};
 use crate::database::Location;
 use crate::decision_hooks;
 use crate::keys::{self, Caller, Kind};
+use crate::made_groups::Through;
 use crate::plugins::{Options, Plugins, source as sources};
 use crate::roles::Role;
 use crate::sets::{self, CheckInError};
@@ -194,10 +195,11 @@ async fn check_in(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
-    let project = match authenticate(&app, &headers, Kind::Connector).await {
-        Ok(caller) => caller.project,
+    let caller = match authenticate(&app, &headers, Kind::Connector).await {
+        Ok(caller) => caller,
         Err(response) => return response,
     };
+    let project = caller.project.clone();
     let bad = |message: String| error(StatusCode::BAD_REQUEST, &message);
     let body: CheckIn = match serde_json::from_slice(&body) {
         Ok(body) => body,
@@ -222,6 +224,10 @@ async fn check_in(
         &device_id,
         report.as_ref(),
         body.fields.as_ref(),
+        Through {
+            name: &caller.name,
+            id: Some(caller.id),
+        },
         now,
     )
     .await;

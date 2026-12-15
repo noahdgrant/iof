@@ -72,6 +72,18 @@ it("says what a group holds", () => {
   expect(words("set_group_match", { group: "north", conditions: [] })).toBe("removed the conditions of the group north");
 });
 
+it("says which field made a group, and which marked a field to make them", () => {
+  expect(words("make_group", { group: "site=oslo", field: "site", value: "oslo", device: "d1" })).toBe(
+    "made the group site=oslo from the field site when the device d1 checked in",
+  );
+  expect(words("remove_group", { group: "site=oslo" })).toBe("deleted the group site=oslo");
+  expect(words("set_field_groups", { name: "site", makes_groups: true, max_groups: 20 })).toBe(
+    "set the field site to make a group of each value, up to 20",
+  );
+  expect(words("set_field_groups", { name: "site", makes_groups: true })).toBe("set the field site to make a group of each value");
+  expect(words("set_field_groups", { name: "site", makes_groups: false })).toBe("stopped the field site making groups");
+});
+
 it("says who was given what access, by name", () => {
   expect(words("create_key", { id: 3, name: "ci", kind: "operator", role: "operator", groups: ["lab", "beta"], own_flags: true })).toBe(
     "created the key ci with the role operator, limited to lab, beta, on its own flags only",

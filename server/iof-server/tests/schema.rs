@@ -131,7 +131,10 @@ async fn every_table_has_the_columns_in_the_design() {
         ),
         ("loose_freezes", &["number", "project", "flag", "ended"]),
         ("loose_devices", &["number", "project", "device_id"]),
-        ("groups", &["name", "created_at", "project", "match_any"]),
+        (
+            "groups",
+            &["name", "created_at", "project", "match_any", "made_by"],
+        ),
         ("group_devices", &["group_name", "device_id", "project"]),
         (
             "devices",
@@ -747,6 +750,28 @@ async fn only_a_device_field_that_devices_do_not_report_is_set_by_the_connector(
     let taken = "INSERT INTO field_definitions (project, target, name, created_at, reported, \
                  connector) VALUES ('default', 'device', 'tier', 1, 0, 1)";
     run(&mut connection, taken).await.unwrap();
+}
+
+/// Only a field the connector sets makes groups, and only such a field has a cap, of 1 or
+/// more (design/fields.md).
+#[tokio::test]
+async fn only_a_field_the_connector_sets_makes_groups_and_has_a_cap() {
+    let (_dir, mut connection) = migrated().await;
+    for refused in [
+        "INSERT INTO field_definitions (project, target, name, created_at, makes_groups) \
+         VALUES ('default', 'device', 'site', 1, 1)",
+        "INSERT INTO field_definitions (project, target, name, created_at, connector, \
+         max_groups) VALUES ('default', 'device', 'site', 1, 1, 3)",
+        "INSERT INTO field_definitions (project, target, name, created_at, connector, \
+         makes_groups, max_groups) VALUES ('default', 'device', 'site', 1, 1, 1, 0)",
+    ] {
+        let failed = run(&mut connection, refused).await.unwrap_err();
+        let refusal = "CHECK constraint failed";
+        assert!(refused_for(&connection, &failed, refusal), "{failed}");
+    }
+    let marked = "INSERT INTO field_definitions (project, target, name, created_at, connector, \
+                  makes_groups, max_groups) VALUES ('default', 'device', 'site', 1, 1, 1, 3)";
+    run(&mut connection, marked).await.unwrap();
 }
 
 /// A count of the fleet asks for the groups of a few thousand devices at a time, and a check-in

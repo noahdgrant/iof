@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`api/fields.rs`](../server/iof-server/src/api/fields.rs), [`conditions.rs`](../server/iof-server/src/conditions.rs), [`0010_fields.sql`](../server/iof-server/migrations/0010_fields.sql), [`0013_field_conditions.sql`](../server/iof-server/migrations/0013_field_conditions.sql), [`0015_reported_fields.sql`](../server/iof-server/migrations/0015_reported_fields.sql), [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs), [`0029_connector_fields.sql`](../server/iof-server/migrations/0029_connector_fields.sql), [`web/src/fields`](../web/src/fields) |
+| Code | [`api/fields.rs`](../server/iof-server/src/api/fields.rs), [`conditions.rs`](../server/iof-server/src/conditions.rs), [`0010_fields.sql`](../server/iof-server/migrations/0010_fields.sql), [`0013_field_conditions.sql`](../server/iof-server/migrations/0013_field_conditions.sql), [`0015_reported_fields.sql`](../server/iof-server/migrations/0015_reported_fields.sql), [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs), [`0029_connector_fields.sql`](../server/iof-server/migrations/0029_connector_fields.sql), [`made_groups.rs`](../server/iof-server/src/made_groups.rs), [`0031_groups_from_fields.sql`](../server/iof-server/migrations/0031_groups_from_fields.sql), [`web/src/fields`](../web/src/fields) |
 | Related | [Server design](server.md); [projects design](projects.md); [roles design](roles.md); [percentage rollout design](percentage.md); [web UI design](ui.md); [decision hooks design](decision-hooks.md) |
 
 Approved by Noah Grant's decisions of 2026-12-08 to 2026-12-10.
@@ -34,6 +34,8 @@ A group lists device IDs, so an operator who wants "every device in Oslo" keeps 
 - IOF-260 to IOF-262: a report carries the values of reported fields, which only a connector delivers and no operator sets, and they match like any other.
 - IOF-348, IOF-349: a connector's check-in carries the values of fields defined as set by the connector, which nothing else sets.
 - IOF-301: a connector's key changes those values and nothing else.
+- IOF-363 to IOF-366: a field that makes a group of each of its values, with a limit or none, and what an operator may do to such a group.
+- IOF-367: removing a group.
 - IOF-295: each of these through the API, `iof`, the web UI and the MCP server.
 - IOF-237, IOF-240: a project's admins manage its field definitions, and nobody limited to groups does.
 - IOF-238: a caller limited to groups can't set a device's values.
@@ -145,6 +147,21 @@ POST /connector/v1/devices/SN-004211/check-ins
 
 An operator's value for such a field is refused, as is one from a file or a device's report, and an export leaves them out. A connector's values are not in the change log, and no decision hook is asked about them, as for reported ones. The [connector guide](../docs/connector.md) says when to send what. The [lookup design](lookup.md) has why, and the field plugin that will be the other source a device does not know.
 
+### Groups a field makes
+
+A group for each value a connector reports, such as one for each `site`, would otherwise be made by hand as each new site's devices appear. A project's admin can mark a device field as one that **makes groups**, when it is defined or later, and take the mark off (IOF-363). Only a field the [connector sets](#fields-the-connector-sets) carries it, and, when they are built, one a [field plugin](lookup.md#from-a-plugin) sets: a device can't make groups by reporting values, and an operator makes their own.
+
+- **One group for each value.** When a check-in brings a value of a marked field that no group is named for, IoF makes the group `field=value`, such as `site=oslo`, defined by the one condition that the field equals the value, in the check-in's transaction and before the set is decided, so the device is in it at that check-in (IOF-364). A check-in that brings no `fields` still makes the group of a value the device holds, so a group someone removed comes back.
+- **What makes none.** A value with a space at either end can't be a group's name, since a list of groups would not show it. A group IoF did not make that has the name already is left as it is. Neither refuses the check-in: the server writes why to its log.
+- **A limit, or none** (IOF-365). With the mark, the admin may give `max_groups`, 1 or more. With none, there is no limit, and IoF sets no default. Once the field has made that many, a new value makes no group, and the server logs it; the groups made stay. A lower limit removes none. A group holds every device with its value, with no limit, like any group defined by fields.
+- **A made group** (IOF-366) shows `made_by`, the field. It takes flag settings, percentages and limits of callers as any group does. Its condition can't be changed, and devices can't be listed in it. When no device has its value any more, it stays with its settings, so a device that comes back gets them again, and it counts toward the limit until someone removes it. A removed one is made again at the next check-in with its value.
+- **Taking the mark off** leaves the field's groups as ordinary groups defined by fields, whose conditions an operator can change, and which no longer count toward any limit.
+- The change log records each group made as `make_group`, naming the group, field, value and the device whose check-in made it, by the connector's key. Marking and unmarking is `set_field_groups`.
+
+Groups made at check-ins are not put to [decision hooks](decision-hooks.md): a new group has no settings, so it turns nothing on.
+
+**Removing a group** (IOF-367), any group, takes `groups.manage` and no limit to groups, as creating one does. It is refused while a flag has a setting or percentage for it, since removing that can turn a flag on and goes to the decision hooks on its own, and while a key or person is limited to it. Its devices stay. The change log records `remove_group`.
+
 ### Who may do what
 
 What each route needs, and what each limit does there, is in "Each route" of the [roles design](roles.md). The reasons:
@@ -160,13 +177,15 @@ No role gains or loses a permission. Values are shown wherever the device or fla
 
 | Route | Does |
 |---|---|
-| `GET /v1/fields` | `{"device": [name], "flag": [name]}`, each sorted, and `versions`, `reported`, `connector` and `must_be_known` with the device fields so marked, when there are any |
-| `POST /v1/fields` `{"on", "name", "version", "reported", "connector", "must_be_known"}` | Define a field on `device` or `flag`; `version`, `reported`, `connector` and `must_be_known`, false when left out, mark a device field. At most one of `reported` and `connector`, and `must_be_known` is required with `connector`. 409 when it is defined. The answer gives `must_be_known` for a field the connector sets, and otherwise only when true |
+| `GET /v1/fields` | `{"device": [name], "flag": [name]}`, each sorted, and `versions`, `reported`, `connector` and `must_be_known` with the device fields so marked, when there are any, and `makes_groups`, `{name: {"max_groups"}}`, with `max_groups` left out for no limit |
+| `POST /v1/fields` `{"on", "name", "version", "reported", "connector", "must_be_known", "makes_groups", "max_groups"}` | Define a field on `device` or `flag`; `version`, `reported`, `connector`, `must_be_known` and `makes_groups`, false when left out, mark a device field. At most one of `reported` and `connector`, `must_be_known` is required with `connector`, and `makes_groups` takes `connector`; `max_groups`, 1 or more, takes `makes_groups`. 409 when it is defined. The answer gives `must_be_known` for a field the connector sets, and otherwise only when true |
 | `DELETE /v1/fields/{on}/{name}` | Remove it and its values. 409 while a group's condition uses it |
+| `PUT /v1/fields/{on}/{name}/makes-groups` `{"makes_groups", "max_groups"}` | Mark the field as one that [makes groups](#groups-a-field-makes), with a limit or none, or take the mark off. 400 for a field the connector does not set |
+| `DELETE /v1/groups/{group}` | Remove a group. 409 while a flag's setting, or a key's or person's limit, names it |
 | `PUT /v1/devices/{id}/fields`, `PUT /v1/flags/{name}/fields` `{"fields": {name: value}}` | Replace the values; of a device, those operators set. 404 for a name with no definition, 409 for one devices report or the connector sets |
-| `PUT /v1/groups/{group}/match` `{"match": {name: value}}` or `{"conditions": [line or object], "any"}` | Replace the conditions; `match` is one `equals` for each value, and either one empty removes them. 400 for a condition that does not fit, 404 for a field with no definition |
+| `PUT /v1/groups/{group}/match` `{"match": {name: value}}` or `{"conditions": [line or object], "any"}` | Replace the conditions; `match` is one `equals` for each value, and either one empty removes them. 400 for a condition that does not fit, 404 for a field with no definition, 409 for a group a field made |
 
-A device and a flag carry `fields`, left out when empty, and a device carries `field_sources`, each value's `source`, `operator`, `device` or `connector`, and `at`. A group carries `match` when its conditions are that different fields each equal a value and all must hold, so such a group reads as before, and otherwise `conditions`, as objects, with `any` when one is enough. The change log records them the same way. A group's `devices` lists its members whichever way it is defined. The change log gains `create_field`, `delete_field` (with how many values went), `set_device_fields`, `set_flag_fields` and `set_group_match`.
+A device and a flag carry `fields`, left out when empty, and a device carries `field_sources`, each value's `source`, `operator`, `device` or `connector`, and `at`. A group carries `match` when its conditions are that different fields each equal a value and all must hold, so such a group reads as before, and otherwise `conditions`, as objects, with `any` when one is enough. The change log records them the same way. A group's `devices` lists its members whichever way it is defined. A group a field made carries `made_by`. The change log gains `create_field`, `delete_field` (with how many values went), `set_device_fields`, `set_flag_fields`, `set_group_match`, `set_field_groups`, `make_group` and `remove_group`.
 
 ### In `iof-client`, `iof` and the web UI
 
@@ -177,12 +196,14 @@ A device and a flag carry `fields`, left out when empty, and a device carries `f
 | `iof field list`, `iof field new <device\|flag> <name> [--as-version] [--reported \| --connector] [--must-be-known \| --may-be-unknown]`, where `--connector` takes one of the last two, `iof field remove <device\|flag> <name> --yes` | Definitions |
 | `iof device fields <id> [name=value]...`, `iof flag fields <name> [name=value]...` | Replace the values; with none and `--yes`, remove them all |
 | `iof group match <group> [--any] [condition]...` | Replace the conditions, each a line as above; with none and `--yes`, remove them |
+| `iof field new device <name> --connector ... --makes-groups [--max-groups N]`, `iof field make-groups <name> [--max-groups N]`, `iof field make-groups <name> --stop` | Mark a field as one that makes groups, or take the mark off |
+| `iof group delete <group> --yes` | Remove a group |
 
-The web UI has `/fields` for the definitions, shows values on the Flags, Devices and device pages and a group's conditions on the Groups page, and changes each, one `name=value` or condition a line, with a choice of all or any, after a confirmation, as the [web UI design](ui.md) says. A device's page shows each value's source and time, and its form holds only the values operators set.
+The web UI has `/fields` for the definitions, shows values on the Flags, Devices and device pages and a group's conditions on the Groups page, and changes each, one `name=value` or condition a line, with a choice of all or any, after a confirmation, as the [web UI design](ui.md) says. A device's page shows each value's source and time, and its form holds only the values operators set. The fields page says which fields make groups and how many, and sets it for a field the connector sets. A group's page says which field made it, offers no change to its conditions, and removes a group, naming the flags whose settings hold it.
 
 ### Storage
 
-Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and the view `group_members`. Migration `0013` replaces its `group_matches` with `group_conditions`, each former term becoming an `equals`, adds the mark to a definition and `match_any` to a group, and adds the view `device_values`. Migration `0015` adds the `reported` mark to a definition and the time to a device's value. Migration `0020` lets a value wait for a device that has not checked in. Migration `0028` adds the `must_be_known` mark to a definition, and `0029` the `connector` mark. Each begins its keys with the project. A flag's value references its definition and its flag, and goes with either. A device's value references its definition, and removing the device removes it. A condition's row references its definition, when it names a field, without cascading, so the database too refuses to widen a group.
+Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and the view `group_members`. Migration `0013` replaces its `group_matches` with `group_conditions`, each former term becoming an `equals`, adds the mark to a definition and `match_any` to a group, and adds the view `device_values`. Migration `0015` adds the `reported` mark to a definition and the time to a device's value. Migration `0020` lets a value wait for a device that has not checked in. Migration `0028` adds the `must_be_known` mark to a definition, `0029` the `connector` mark, and `0031` the `makes_groups` mark and `max_groups` to a definition and `made_by` to a group, the name of the field, cleared when the mark is taken off. Each begins its keys with the project. A flag's value references its definition and its flag, and goes with either. A device's value references its definition, and removing the device removes it. A condition's row references its definition, when it names a field, without cascading, so the database too refuses to widen a group.
 
 ## Alternatives considered
 
@@ -197,6 +218,9 @@ Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and th
 - **Ask every device for a full report when a reported field is defined.** The values would arrive without anyone asking, at the cost of a message on every metered link.
 - **Free-form fields with no definitions:** less to set up, but a mistyped name makes a new field and an empty group, and IOF-237 asks for definitions.
 - **Change one value at a time:** safer for a script that knows one field, at the cost of two routes where the API otherwise replaces lists.
+- **Groups made from every value of every field**, with no mark: no setting to choose, and a field of serial numbers makes a group for each device.
+- **A default limit on the groups a field makes.** Safer against a mistaken field, and wrong for some fleet, which AGENTS.md leaves to the consumer.
+- **Remove a made group when no device has its value**: fewer stale groups, and a device that comes back loses the settings an operator gave its group.
 - **New permissions** for setting values: a custom role could hold exactly that. The built-in operator role is fixed by IOF-159, and the power is that of `groups.manage`.
 
 ## Failure modes and risks
@@ -216,16 +240,20 @@ Migration `0010` adds `field_definitions`, `device_fields`, `flag_fields` and th
 | A device is removed and checks in again | It has no values, so it is in no field group | Set them again, as its settings (IOF-95, IOF-96) |
 | Very many devices and field groups | Membership is worked out at each read | Indexed by project and device; storing members is the way out |
 | Back out of the upgrade | An older server has no migration `0020` | Restore the backup taken before it, which loses later actions |
+| A connector reports many values of a field that makes groups, such as a serial number by mistake | A group for each, until the limit | Set `max_groups`; take the mark off and remove the groups |
+| A value has no group because a group IoF did not make has its name, or the limit is reached | Devices with it are in no group of the field | The server logs why at each such check-in; rename or remove that group, or raise the limit |
+| An operator removes a made group to stop it | It comes back at the next check-in with its value | Take the mark off first |
 
 ## Security
 
-The new inputs are names, values and conditions, checked by the API; a condition's operands are stored as data and bound to the view, never as SQL; names are also checked before they reach a path, and every page escapes what it shows. A device sets only the values of fields marked as reported, through an authenticated connector, so it can move itself into and out of the groups that match those, and no others. A connector's key also sets those of fields marked as set by the connector, so whoever takes it over can move devices between the groups that match those, and so turn on a flag set on for such a group; it can still create no flag, change no setting and set no operator's value (IOF-301). A caller limited to groups changes no value, condition or definition, and can't read the definitions, so it can't widen what it reaches. Values are in the change log and shown to every reader of a device or flag, so they are no place for secrets or personal data.
+The new inputs are names, values and conditions, checked by the API; a condition's operands are stored as data and bound to the view, never as SQL; names are also checked before they reach a path, and every page escapes what it shows. A device sets only the values of fields marked as reported, through an authenticated connector, so it can move itself into and out of the groups that match those, and no others. A connector's key also sets those of fields marked as set by the connector, so whoever takes it over can move devices between the groups that match those, and so turn on a flag set on for such a group; it can still create no flag, change no setting and set no operator's value (IOF-301). Through a field that makes groups it can also make new groups, up to the field's limit, which hold no setting until an operator gives one. A caller limited to groups changes no value, condition or definition, and can't read the definitions, so it can't widen what it reaches. Values are in the change log and shown to every reader of a device or flag, so they are no place for secrets or personal data.
 
 ## Validation
 
 - API tests of defining, setting, changing and removing, of each condition, all of and any of, version order and the missing value, of a device joining and leaving, of each refusal and each role and limit, and of two projects.
 - Server tests of a value from a connector's key, with no key and a wrong one, for an undefined field and an operator's, and of an operator's attempt; agent tests of when a report carries the values.
 - Check-in tests that a changed field changes the device's next set.
+- Check-in tests of a field that makes groups: a new value, a taken name, a value that can't be a name, the limit, an emptied group's settings, a removed group made again, a condition that can't change, and the mark taken off; and of removing a group that something names.
 - `iof-client`, `iof` and web UI tests of each action.
 - Schema tests of what the database refuses, and of the upgrade of an earlier match.
 - Browser tests that screenshot a group built with each condition.

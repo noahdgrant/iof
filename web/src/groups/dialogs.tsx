@@ -404,3 +404,39 @@ export function SetConditions({ group, project, csrf, onClose }: Context & { gro
     </ChangeDialog>
   );
 }
+
+/** Deletes a group, which the server refuses while a flag has a setting for it or a key or
+ * person is limited to it. A group a field made comes back at the next check-in with its
+ * value. */
+export function DeleteGroup({ group, project, csrf, onClose }: Context & { group: Group }) {
+  const navigate = useNavigate();
+  // Read once, as the dialog opens: the flags whose setting for the group holds it.
+  const flags = useQuery({
+    queryKey: [PREVIEW, "group-flags", project, group.name],
+    queryFn: async () => (await answered(operator(project).GET("/v1/flags", { params: { query: { group: group.name } } }))).flags,
+    refetchInterval: false,
+    refetchOnWindowFocus: false,
+  });
+  const set = (flags.data ?? []).map(({ name }) => name);
+  return (
+    <ChangeDialog
+      title={`Delete ${group.name}`}
+      project={project}
+      onClose={onClose}
+      className="w-[min(520px,94%)]"
+      label="Delete"
+      danger
+      ready={flags.isSuccess && set.length === 0}
+      refused={set.length > 0 ? `${set.join(", ")} ${set.length === 1 ? "has a setting" : "have settings"} for the group: unset ${set.length === 1 ? "it" : "them"} first.` : undefined}
+      goTo={() => navigate({ to: "/groups", search: { project } })}
+      change={() =>
+        operator(project).DELETE("/v1/groups/{group}", { params: { path: { group: group.name } }, headers: { "X-IoF-CSRF": csrf } })
+      }
+    >
+      <p>
+        Deletes the group {conditionsOf(group).length > 0 ? "and its conditions" : "and its list of devices"}. Its devices stay.
+        {group.made_by && ` The field ${group.made_by} made it, so a device that checks in with its value makes it again.`}
+      </p>
+    </ChangeDialog>
+  );
+}

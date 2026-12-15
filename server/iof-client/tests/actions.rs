@@ -15,7 +15,7 @@ use iof_client::{
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
     FlagQuery, FlagReverts, FlagState, FlagStatus, FlagTemplate, Flags, Group, GroupDetail,
-    GroupDevices, GroupMember, Groups, Health, ImportChange, ImportCounts, ImportReach,
+    GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange, ImportCounts, ImportReach,
     ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits,
     ListedTemplateSettings, Member, MemberChanges, OnNoAnswer, Owner, Page, Party, PartyKind,
     People, Person, PluginGrant, PluginHook, Preview, Project, Refusal, Reported, Retried,
@@ -1481,6 +1481,7 @@ async fn flags_and_groups_list_what_the_server_holds() {
                 name: "pumps".to_owned(),
                 created_at: NOW,
                 devices: vec!["pump-3".to_owned()],
+                made_by: None,
             }],
         })
     );
@@ -2088,6 +2089,8 @@ async fn fields_are_defined_set_matched_and_removed() {
             reported: false,
             connector: false,
             must_be_known: None,
+            makes_groups: false,
+            max_groups: None,
         })
     );
     client
@@ -2103,6 +2106,7 @@ async fn fields_are_defined_set_matched_and_removed() {
             reported: Vec::new(),
             connector: Vec::new(),
             must_be_known: Vec::new(),
+            makes_groups: BTreeMap::new(),
         })
     );
     assert_eq!(client.set_device_fields("pump-3", &oslo).await, Ok(()));
@@ -2149,6 +2153,8 @@ async fn conditions_and_a_version_field_are_set_and_read_through_the_client() {
             reported: false,
             connector: false,
             must_be_known: None,
+            makes_groups: false,
+            max_groups: None,
         })
     );
     assert_eq!(client.fields().await.unwrap().versions, ["modem"]);
@@ -2353,6 +2359,8 @@ async fn a_field_devices_report_is_defined_and_listed_through_the_client() {
             reported: true,
             connector: false,
             must_be_known: None,
+            makes_groups: false,
+            max_groups: None,
         })
     );
     assert_eq!(client.fields().await.unwrap().reported, ["modem"]);
@@ -2375,6 +2383,8 @@ async fn a_field_that_must_be_known_is_defined_listed_and_named_where_missing() 
             reported: false,
             connector: false,
             must_be_known: Some(true),
+            makes_groups: false,
+            max_groups: None,
         })
     );
     assert_eq!(client.fields().await.unwrap().must_be_known, ["tier"]);
@@ -2400,6 +2410,8 @@ async fn a_field_the_connector_sets_is_defined_listed_and_its_values_shown_as_th
                 reported: false,
                 connector: true,
                 must_be_known: Some(must_be_known),
+                makes_groups: false,
+                max_groups: None,
             })
         );
     }
@@ -2422,6 +2434,52 @@ async fn a_field_the_connector_sets_is_defined_listed_and_its_values_shown_as_th
     let refused = client.set_device_fields("d1", &fields).await;
     let message = "the device field \"channel\" is set by the connector, so no operator sets it";
     assert_eq!(refused, Err(Error::Conflict(message.to_owned())));
+}
+
+#[tokio::test]
+async fn a_field_that_makes_groups_is_marked_listed_and_its_groups_removed_through_the_client() {
+    let server = Server::start().await;
+    let client = &server.client;
+
+    let created = client
+        .create_connector_field_making_groups("site", false, false, Some(5))
+        .await
+        .unwrap();
+    assert_eq!((created.makes_groups, created.max_groups), (true, Some(5)));
+    client
+        .create_connector_field("tier", false, false)
+        .await
+        .unwrap();
+    client.make_groups_from("tier", None).await.unwrap();
+    assert_eq!(
+        client.fields().await.unwrap().makes_groups,
+        BTreeMap::from([
+            (
+                "site".to_owned(),
+                GroupLimit {
+                    max_groups: Some(5)
+                }
+            ),
+            ("tier".to_owned(), GroupLimit { max_groups: None }),
+        ])
+    );
+    client.stop_making_groups_from("tier").await.unwrap();
+    assert_eq!(client.fields().await.unwrap().makes_groups.len(), 1);
+
+    sqlx::query(
+        "INSERT INTO groups (name, created_at, project, made_by) \
+         VALUES ('site=oslo', 1, 'default', 'site')",
+    )
+    .execute(&server.pool)
+    .await
+    .unwrap();
+    let groups = client.groups().await.unwrap().groups;
+    assert_eq!(groups[0].made_by.as_deref(), Some("site"));
+    client.remove_group("site=oslo").await.unwrap();
+    assert!(client.groups().await.unwrap().groups.is_empty());
+    let refused = client.remove_group("site=oslo").await;
+    let message = "no group is named \"site=oslo\"";
+    assert_eq!(refused, Err(Error::NotFound(message.to_owned())));
 }
 
 /// The first page of one item of a list, searched for `search` and sorted by `sort`.

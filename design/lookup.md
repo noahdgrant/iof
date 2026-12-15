@@ -11,7 +11,7 @@
 | Code | [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs) |
 | Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [roles design](roles.md) |
 
-Approved by Noah Grant's decisions of 2026-12-14. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, and the place in each connector under `connectors/` to give them. It replaces the lookup service that was part of the server, approved the same day and never built.
+Approved by Noah Grant's decisions of 2026-12-14 and 2026-12-15. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, the place in each connector under `connectors/` to give them, and [groups such a field makes](fields.md#groups-a-field-makes). It replaces the lookup service that was part of the server, approved the same day and never built.
 
 ## Summary
 
@@ -20,7 +20,7 @@ A device commonly knows its ID, firmware version and hardware revision. What an 
 - **The connector sends them** with the check-in, where the device server or gateway already knows them.
 - **A plugin supplies them.** IoF calls it during the check-in. A first-party **lookup plugin** asks an HTTP service the consumer runs.
 
-Either way that check-in's flag set follows the values. A field can be marked as one that **must be known**: a device with no value for it gets off any flag that a group of that field turns off for someone, so a device that may be excluded is treated as excluded. The agent and the device messages do not change.
+Either way that check-in's flag set follows the values, and a field either sets can be marked as one that [makes a group of each value](fields.md#groups-a-field-makes). A field can be marked as one that **must be known**: a device with no value for it gets off any flag that a group of that field turns off for someone, so a device that may be excluded is treated as excluded. The agent and the device messages do not change.
 
 ## Problem
 
@@ -37,6 +37,7 @@ Today someone must copy these facts into IoF with a job of their own that calls 
 - IOF-340, IOF-341, IOF-342: telling the plugin a device changed, the operator's limits, and no answer.
 - IOF-344 to IOF-347, IOF-352: the lookup plugin.
 - IOF-351: an event for a device's first check-in.
+- IOF-363 to IOF-366: groups made from the values of a `connector` or `plugin` field.
 
 ### Non-goals
 
@@ -141,7 +142,7 @@ export supply: func(question: string) -> result<supplied, string>;
 
 A project has at most one field source. A second grant naming it is refused.
 
-**At a check-in** the server applies the report, lets the database go, calls `supply`, stores the answer and resolves the device. So the set of that check-in follows the answer. If the device was removed meanwhile, the answer is dropped. Of two answers for one device, the one whose call started later is kept. Calls for different devices run side by side, up to `max_concurrent`, each in its own instance.
+**At a check-in** the server applies the report, lets the database go, calls `supply`, stores the answer, makes the groups a `plugin` field that [makes groups](fields.md#groups-a-field-makes) needs, as for a `connector` field, and resolves the device. So the set of that check-in follows the answer. If the device was removed meanwhile, the answer is dropped. Of two answers for one device, the one whose call started later is kept. Calls for different devices run side by side, up to `max_concurrent`, each in its own instance.
 
 **No answer is not a failure.** When `timeout_ms` passes, the server drops the call and the check-in goes on with the values the device has. The plugin is not stopped. A plugin that traps, returns an error, or passes its own `call_timeout_ms` or memory limit is stopped, as ever (IOF-202), and check-ins go on. While it is off or failed, nothing is asked and devices keep their values.
 
@@ -214,7 +215,7 @@ The plugin is granted the projects, `field_source`, a role that reads devices, s
 
 ### What else changes when this is built
 
-The [server design](server.md) takes step 6a, `fields` and the wait at a check-in; the [fields design](fields.md) the sources and the mark; the [plugins design](plugins.md) the field source, interface 0.4.0 and the access; the [webhooks design](webhooks.md) the event; the [protocol design](protocol.md#connector-interface) `fields` in the connector interface.
+The [server design](server.md) takes step 6a, `fields` and the wait at a check-in; the [fields design](fields.md) the sources, the mark and the groups a field makes, which takes a `plugin` field too; the [plugins design](plugins.md) the field source, interface 0.4.0 and the access; the [webhooks design](webhooks.md) the event; the [protocol design](protocol.md#connector-interface) `fields` in the connector interface.
 
 ## Alternatives considered
 

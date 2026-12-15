@@ -158,7 +158,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `GET /v1/groups` | `devices.read` | Only its groups | — |
 | `GET /v1/devices`, `/v1/devices/{id}` | `devices.read` | Only devices it reaches | — |
 | `GET /v1/fields` | any role | Refused (IOF-240) | — |
-| `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}` | the `admin` role | Refused (IOF-240) | Refused: removing a definition reaches every flag or group |
+| `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}`, `PUT /v1/fields/{on}/{name}/makes-groups` | the `admin` role | Refused (IOF-240) | Refused: removing a definition reaches every flag or group |
 | `GET /v1/change-log` | `change-log.read` | Refused: entries name devices and groups it can't see | — |
 | `POST /v1/flags` | `flags.create` | Allowed: a new flag is off everywhere. Refused a [template](templates.md) with an all-devices setting or a group outside its groups (IOF-358) | Allowed |
 | `GET /v1/flag-templates`, `/v1/flag-templates/{name}` | any role | Sees only its groups' settings | — |
@@ -178,7 +178,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `POST /v1/flags/{name}/preview` | what the previewed change needs | As the change | As the change |
 | `POST /v1/flags/{name}/retries` | `flags.retry` | A device it reaches; with none named, only the devices it reaches (IOF-117) | Owned flags |
 | `PUT`, `DELETE /v1/flags/{name}/owners/{kind}/{id}` | `flags.owners` | Refused: ownership reaches every device | Owned flags |
-| `POST /v1/groups`, `PUT`, `PATCH /v1/groups/{group}/devices`, `PUT /v1/groups/{group}/match` | `groups.manage` | Refused (IOF-6) | — |
+| `POST /v1/groups`, `DELETE /v1/groups/{group}`, `PUT`, `PATCH /v1/groups/{group}/devices`, `PUT /v1/groups/{group}/match` | `groups.manage` | Refused (IOF-6, IOF-367) | — |
 | `GET /v1/groups/{group}/devices` | `devices.read` | Only its own groups | — |
 | `PUT /v1/devices/{id}/fields` | `groups.manage` | Refused (IOF-238) | — |
 | `DELETE /v1/devices/{id}` | `devices.remove` | Only a device it reaches (IOF-95) | — |

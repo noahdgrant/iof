@@ -235,6 +235,7 @@ fn routes() -> Router<Api> {
         .route("/v1/flags/{name}/disable", put(disable).delete(enable))
         .route("/v1/flags/{name}/retries", post(retry))
         .route("/v1/groups", post(create_group).get(list_groups))
+        .route("/v1/groups/{group}", axum::routing::delete(remove_group))
         .route(
             "/v1/groups/{group}/devices",
             get(list_group_devices)
@@ -1641,6 +1642,69 @@ async fn create_group(
     Ok((StatusCode::CREATED, Json(created)).into_response())
 }
 
+/// Removes a group, and its devices or conditions, as long as nothing names it: a flag's
+/// setting or percentage, whose removal can turn a flag on and goes to the decision hooks
+/// (IOF-221), and a key's or person's limit, which would otherwise reach nothing (IOF-367).
+/// A group IoF made from a field's values is made again at the next check-in with its
+/// value.
+async fn remove_group(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    group: Result<Path<String>, PathRejection>,
+) -> Answer {
+    let Path(group) = group?;
+    unlimited(&caller, Permission::GroupsManage)?;
+    let mut transaction = api.begin().await?;
+    group_exists(&mut transaction, &caller.project, &group).await?;
+    let flags: Vec<String> = sqlx::query_scalar(
+        "SELECT flag FROM settings WHERE project = $1 AND scope = 'group' AND scope_id = $2 \
+         ORDER BY flag",
+    )
+    .bind(&caller.project)
+    .bind(&group)
+    .fetch_all(&mut *transaction)
+    .await?;
+    if !flags.is_empty() {
+        let named: Vec<String> = flags.iter().map(|flag| format!("\"{flag}\"")).collect();
+        return Err(Error::Conflict(format!(
+            "the flags {} have a setting for the group \"{group}\": unset them first",
+            named.join(", ")
+        )));
+    }
+    let limited: i64 = sqlx::query_scalar(
+        "SELECT (SELECT count(*) FROM api_keys k
+                 WHERE k.project = $1 AND k.revoked_at IS NULL AND k.groups IS NOT NULL
+                   AND EXISTS (SELECT 1 FROM json_each(k.groups) g WHERE g.value = $2))
+              + (SELECT count(*) FROM person_access p
+                 WHERE p.project = $1 AND p.groups IS NOT NULL
+                   AND EXISTS (SELECT 1 FROM json_each(p.groups) g WHERE g.value = $2))",
+    )
+    .bind(&caller.project)
+    .bind(&group)
+    .fetch_one(&mut *transaction)
+    .await?;
+    if limited > 0 {
+        return Err(Error::Conflict(format!(
+            "{limited} keys or people are limited to the group \"{group}\": change their \
+             access first"
+        )));
+    }
+    sqlx::query("DELETE FROM groups WHERE project = $1 AND name = $2")
+        .bind(&caller.project)
+        .bind(&group)
+        .execute(&mut *transaction)
+        .await?;
+    api.log(
+        &mut transaction,
+        &caller,
+        "remove_group",
+        json!({"group": group}),
+    )
+    .await?;
+    transaction.commit().await?;
+    no_content()
+}
+
 const GROUPS: List = List {
     table: "groups",
     id: text("t.name"),
@@ -1668,8 +1732,9 @@ async fn list_groups(
     }
     let mut connection = api.pool.acquire().await?;
     let page = asked.page(&mut connection).await?;
-    let groups: Vec<(String, i64, Bit)> = sqlx::query_as(
-        "SELECT name, created_at, match_any FROM groups WHERE project = $1 ORDER BY name",
+    let groups: Vec<(String, i64, Bit, Option<String>)> = sqlx::query_as(
+        "SELECT name, created_at, match_any, made_by FROM groups WHERE project = $1 \
+         ORDER BY name",
     )
     .bind(&caller.project)
     .fetch_all(&mut *connection)
@@ -1693,9 +1758,12 @@ async fn list_groups(
     let listed: Vec<Value> = page
         .of(groups, |(name, ..)| Key::from(name.as_str()))
         .into_iter()
-        .map(|(name, created_at, Bit(any))| {
+        .map(|(name, created_at, Bit(any), made_by)| {
             let devices = devices.remove(&name).unwrap_or_default();
             let mut group = json!({"name": name, "created_at": created_at, "devices": devices});
+            if let Some(made_by) = made_by {
+                group["made_by"] = json!(made_by);
+            }
             if let (Some(conditions), Some(group)) =
                 (conditions.remove(&name), group.as_object_mut())
             {

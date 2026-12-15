@@ -21,6 +21,7 @@ use iof_protocol::report::{RefusalReason, Report};
 
 use crate::connector_fields;
 use crate::database::Bit;
+use crate::made_groups::{self, Through};
 use crate::must_know;
 use crate::reports::{self, ApplyError, Device};
 use crate::resolve::{Inputs, Resolution, closed, resolve, setting_for};
@@ -129,13 +130,19 @@ pub async fn check_in(
     report: Option<&Report>,
     now: i64,
 ) -> Result<Option<Vec<u8>>, CheckInError> {
-    check_in_with_fields(database, signer, project, device_id, report, None, now).await
+    let through = Through::UNNAMED;
+    check_in_with_fields(
+        database, signer, project, device_id, report, None, through, now,
+    )
+    .await
 }
 
 /// Serves a check-in as `check_in` does, which also carries `fields`, the values the
 /// connector gives for the fields it sets (IOF-348). They are applied with the report,
 /// whether or not it is applied as new, and before the set is decided, so the set follows
-/// them. `None` keeps the device's values.
+/// them. `None` keeps the device's values. The groups the device's values of a field that
+/// makes groups need are made then too, and the change log names `through` for them.
+#[allow(clippy::too_many_arguments)]
 pub async fn check_in_with_fields(
     database: &AnyPool,
     signer: Option<&Signer>,
@@ -143,13 +150,18 @@ pub async fn check_in_with_fields(
     device_id: &str,
     report: Option<&Report>,
     fields: Option<&serde_json::Value>,
+    through: Through<'_>,
     now: i64,
 ) -> Result<Option<Vec<u8>>, CheckInError> {
     let mut attempt = 1;
     loop {
         let (stored, device, pending) = {
             let mut connection = acquire(database).await?;
-            let given = Given { report, fields };
+            let given = Given {
+                report,
+                fields,
+                through,
+            };
             decide(&mut connection, project, device_id, given, now).await?
         };
         let Some(pending) = pending else {
@@ -196,6 +208,7 @@ pub async fn check_in_with_fields(
 struct Given<'a> {
     report: Option<&'a Report>,
     fields: Option<&'a serde_json::Value>,
+    through: Through<'a>,
 }
 
 /// How many times a check-in decides a set while flags are being frozen. After that the
@@ -229,6 +242,7 @@ async fn decide(
     if let Some(fields) = given.fields {
         connector_fields::apply(&mut transaction, project, device_id, fields, now).await?;
     }
+    made_groups::make(&mut transaction, project, device_id, given.through, now).await?;
     let device = reports::device(&mut transaction, project, device_id)
         .await
         .map_err(CheckInError::Database)?

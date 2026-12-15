@@ -7,10 +7,16 @@ import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { admin, useSession } from "../lib/person.ts";
 import { useProject } from "../lib/project.ts";
 import { useFields } from "../lib/reads.ts";
-import { CreateField, RemoveField } from "./dialogs.tsx";
-import { definitions, type Field } from "./fields.ts";
+import { CreateField, MakeGroups, RemoveField } from "./dialogs.tsx";
+import { definitions, type Field, groupsMade } from "./fields.ts";
 
-function FieldTable({ fields, remove }: { fields: Field[]; remove: ((field: Field) => void) | undefined }) {
+/** What a project's admin can do to a field. */
+interface Changes {
+  remove: (field: Field) => void;
+  makeGroups: (field: Field) => void;
+}
+
+function FieldTable({ fields, changes }: { fields: Field[]; changes: Changes | undefined }) {
   return (
     <div className="rounded-lg border border-line bg-surface">
       <Table aria-label="Fields" className="min-w-[34rem] [&_tr:last-child>td]:border-b-0">
@@ -20,7 +26,8 @@ function FieldTable({ fields, remove }: { fields: Field[]; remove: ((field: Fiel
           <col width="15%" />
           <col width="15%" />
           <col width="15%" />
-          {remove && <col width="110px" />}
+          <col width="18%" />
+          {changes && <col width="190px" />}
         </colgroup>
         <thead>
           <tr>
@@ -29,7 +36,8 @@ function FieldTable({ fields, remove }: { fields: Field[]; remove: ((field: Fiel
             <TableHead scope="col">Holds</TableHead>
             <TableHead scope="col">Set by</TableHead>
             <TableHead scope="col">Must be known</TableHead>
-            {remove && (
+            <TableHead scope="col">Makes groups</TableHead>
+            {changes && (
               <TableHead scope="col">
                 <span className="sr-only">Changes</span>
               </TableHead>
@@ -46,14 +54,20 @@ function FieldTable({ fields, remove }: { fields: Field[]; remove: ((field: Fiel
               <TableCell>{field.version ? "A version" : "Text"}</TableCell>
               <TableCell>{field.reported ? "The device" : field.connector ? "The connector" : "Operators"}</TableCell>
               <TableCell>{field.mustBeKnown ? "Yes" : "No"}</TableCell>
-              {remove && (
-                <TableCell className="py-1.5 text-right">
+              <TableCell>{groupsMade(field)}</TableCell>
+              {changes && (
+                <TableCell className="space-x-2 py-1.5 text-right">
+                  {field.connector && (
+                    <ChangeButton offer="Set the groups" of={field.name} aria-label={`Set the groups ${field.name} makes`} onClick={() => changes.makeGroups(field)}>
+                      Groups
+                    </ChangeButton>
+                  )}
                   <ChangeButton
                     offer="Remove"
                     of={`${field.name} from ${field.on}s`}
                     variant="warning"
                     aria-label={`Remove ${field.name} from ${field.on}s`}
-                    onClick={() => remove(field)}
+                    onClick={() => changes.remove(field)}
                   >
                     Remove
                   </ChangeButton>
@@ -71,7 +85,7 @@ export function FieldsPage() {
   const project = useProject();
   const { data: session } = useSession(project);
   const { data, error, isPending } = useFields(project);
-  const [asked, setAsked] = useState<"create" | Field>();
+  const [asked, setAsked] = useState<"create" | { remove: Field } | { makeGroups: Field }>();
   const manages = admin(session) && !session?.own_flags;
   const fields = data && definitions(data);
   return (
@@ -91,11 +105,17 @@ export function FieldsPage() {
             No fields yet. A field labels devices or flags, such as the site a device is at, and device fields can define groups.
           </p>
         ) : (
-          <FieldTable fields={fields} remove={manages ? setAsked : undefined} />
+          <FieldTable
+            fields={fields}
+            changes={manages ? { remove: (field) => setAsked({ remove: field }), makeGroups: (field) => setAsked({ makeGroups: field }) } : undefined}
+          />
         ))}
       {session && asked === "create" && <CreateField project={project} csrf={session.csrf} onClose={() => setAsked(undefined)} />}
-      {session && typeof asked === "object" && (
-        <RemoveField field={asked} project={project} csrf={session.csrf} onClose={() => setAsked(undefined)} />
+      {session && typeof asked === "object" && "remove" in asked && (
+        <RemoveField field={asked.remove} project={project} csrf={session.csrf} onClose={() => setAsked(undefined)} />
+      )}
+      {session && typeof asked === "object" && "makeGroups" in asked && (
+        <MakeGroups field={asked.makeGroups} project={project} csrf={session.csrf} onClose={() => setAsked(undefined)} />
       )}
     </>
   );

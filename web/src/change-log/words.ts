@@ -53,6 +53,9 @@ interface Detail {
   members?: unknown[];
   on?: string;
   values_removed?: number;
+  field?: string;
+  makes_groups?: boolean;
+  max_groups?: number;
   url?: string;
   plugin?: string;
   action?: string;
@@ -219,10 +222,23 @@ export const ACTIONS: Record<Action, Words> = {
       ? say`set the group ${group(name ?? "")} to the devices whose ${all.join(any ? " or " : " and ")}`
       : say`removed the conditions of the group ${group(name ?? "")}`;
   }),
+  remove_group: fleet("Group deleted", ({ group: name }) => say`deleted the group ${{ ...group(name ?? ""), gone: true }}`),
+  make_group: fleet("Group made from a field", ({ group: name, field = "", device: from }) =>
+    from
+      ? say`made the group ${group(name ?? "")} from the field ${other(field)} when the device ${device(from)} checked in`
+      : say`made the group ${group(name ?? "")} from the field ${other(field)}`,
+  ),
   remove_device: fleet("Device removed", (given) => say`removed the device ${{ ...device(given.device ?? ""), gone: true }}`),
   request_full_report: fleet("Full report requested", (given) => say`requested a full report from the device ${device(given.device ?? "")}`),
   set_device_fields: fleet("Device's fields set", (given) => fields(say`the device ${device(given.device ?? "")}`, given)),
   create_field: fleet("Field created", ({ on = "", name = "" }) => say`created the ${on} field ${other(name)}`),
+  set_field_groups: fleet("Field's groups set", ({ name = "", makes_groups: makes, max_groups: max }) =>
+    !makes
+      ? say`stopped the field ${other(name)} making groups`
+      : max === undefined
+        ? say`set the field ${other(name)} to make a group of each value`
+        : say`set the field ${other(name)} to make a group of each value, up to ${count(max)}`,
+  ),
   delete_field: fleet("Field removed", ({ on = "", name = "", values_removed: values = 0 }) =>
     values
       ? say`removed the ${on} field ${other(name)} and its value on ${count(values)} ${on}${values === 1 ? "" : "s"}`

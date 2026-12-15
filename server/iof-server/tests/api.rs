@@ -1472,6 +1472,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/fields",
             "POST /v1/fields",
             "DELETE /v1/fields/device/new-radio",
+            "PUT /v1/fields/device/new-radio/makes-groups",
             "GET /v1/flag-template-requirement",
             "PUT /v1/flag-template-requirement",
             "GET /v1/flag-templates",
@@ -1502,6 +1503,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/flags/new-radio/status",
             "GET /v1/groups",
             "POST /v1/groups",
+            "DELETE /v1/groups/lab",
             "GET /v1/groups/lab/devices",
             "PATCH /v1/groups/lab/devices",
             "PUT /v1/groups/lab/devices",
@@ -2256,6 +2258,14 @@ fn role_table() -> Vec<(
             Some(json!({"name": "new"})),
             "OA",
         ),
+        // Nothing names "beta": "lab" has keys limited to it.
+        (
+            Method::DELETE,
+            "/v1/groups/{group}",
+            "/v1/groups/beta",
+            None,
+            "OA",
+        ),
         (
             Method::PUT,
             "/v1/groups/{group}/devices",
@@ -2414,6 +2424,13 @@ fn role_table() -> Vec<(
             "/v1/fields/{on}/{name}",
             "/v1/fields/device/spare",
             None,
+            "A",
+        ),
+        (
+            Method::PUT,
+            "/v1/fields/{on}/{name}/makes-groups",
+            "/v1/fields/device/spare/makes-groups",
+            Some(json!({"makes_groups": false})),
             "A",
         ),
         (
@@ -4386,7 +4403,10 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/flags/{name}/owners/{kind}/{id}" => "flags.owners",
         "/v1/groups" if get => "devices.read",
         "/v1/groups/{group}/devices" if get => "devices.read",
-        "/v1/groups" | "/v1/groups/{group}/devices" | "/v1/groups/{group}/match" => "groups.manage",
+        "/v1/groups"
+        | "/v1/groups/{group}"
+        | "/v1/groups/{group}/devices"
+        | "/v1/groups/{group}/match" => "groups.manage",
         "/v1/devices/{id}/fields" => "groups.manage",
         "/v1/flags/{name}/fields" => "flags.create",
         "/v1/fields" if get => return None,
@@ -4399,7 +4419,9 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
             "flag-templates.manage"
         }
         // No permission reaches these: they are for a project's admins (IOF-237).
-        "/v1/fields" | "/v1/fields/{on}/{name}" => "the admin role",
+        "/v1/fields" | "/v1/fields/{on}/{name}" | "/v1/fields/{on}/{name}/makes-groups" => {
+            "the admin role"
+        }
         "/v1/devices" => "devices.read",
         "/v1/devices/{id}" if get => "devices.read",
         "/v1/devices/{id}" => "devices.remove",

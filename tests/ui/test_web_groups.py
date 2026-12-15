@@ -326,3 +326,37 @@ def test_a_person_who_may_change_groups_they_cannot_see_names_them(app, sited):
     assert app.logged("add_group_devices") == ("Vic Viewer", {"group": "south", "devices": ["sensor-2", "sensor-3"]})
     assert app.logged("remove_group_devices") == ("Vic Viewer", {"group": "south", "devices": ["sensor-3"]})
     assert app.logged("set_group_match") == ("Vic Viewer", {"group": "north", "match": {"site": "oslo"}})
+
+
+@pytest.mark.changes("DELETE /v1/groups/{group}")
+def test_a_group_a_field_made_shows_it_and_is_deleted(app, seeded):
+    seeded.api(
+        "POST",
+        "/v1/fields",
+        {"on": "device", "name": "site", "connector": True, "must_be_known": False, "makes_groups": True},
+    )
+    seeded.check_in("sensor-2", ["new-ui"], {}, connector_fields={"site": "oslo"})
+    sign_in(app)
+    dialog = app.dialog()
+
+    # A flag's setting holds a group.
+    open_group(app, "lab")
+    app.button("Delete").click()
+    expect(dialog.get_by_role("alert")).to_contain_text("new-ui has a setting for the group")
+    expect(dialog.get_by_role("button", name="Delete")).to_be_disabled()
+    dialog.get_by_role("button", name="Cancel").click()
+
+    app.page.goto(f"{app.server.url}/groups")
+    app.heading("Groups")
+    open_group(app, "site=oslo")
+    holds = app.page.get_by_role("region", name="Holds")
+    expect(holds).to_contain_text("IoF made it from the field site, so its condition can't change.")
+    expect(app.button("Set conditions")).to_have_count(0)
+    app.check("made")
+
+    app.button("Delete").click()
+    expect(dialog).to_contain_text("The field site made it, so a device that checks in with its value makes it again.")
+    app.confirm("Delete")
+    app.heading("Groups")
+    expect(app.names()).to_have_text(["lab"])
+    assert app.logged("remove_group") == ("Ada Admin", {"group": "site=oslo"})

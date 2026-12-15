@@ -98,7 +98,7 @@ def test_only_an_unlimited_admin_is_offered_changes(app, seeded):
             app.limit(VIEWER, access)
         expect(row(app, "site")).to_have_count(1)
         app.settle()
-        for change in ["Create", "Remove site from devices"]:
+        for change in ["Create", "Remove site from devices", "Set the groups site makes"]:
             expect(app.button(change)).to_have_count(0)
     app.check("viewer")
 
@@ -107,3 +107,46 @@ def test_only_an_unlimited_admin_is_offered_changes(app, seeded):
     app.limit(VIEWER, {"role": "operator", "groups": ["lab"], "own_flags": False})
     expect(app.page.get_by_role("alert")).to_be_visible()
     expect(app.page.get_by_role("navigation", name="Pages").get_by_text("Fields")).to_have_count(0)
+
+
+@pytest.mark.changes("POST /v1/fields", "PUT /v1/fields/{on}/{name}/makes-groups")
+def test_a_field_the_connector_sets_is_made_to_make_groups(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "region", "connector": True, "must_be_known": False})
+    sign_in(app)
+    dialog = app.dialog()
+    expect(row(app, "region")).to_contain_text("regionDevicesTextThe connectorNoNo")
+
+    app.button("Set the groups region makes").click()
+    dialog.get_by_label("Makes one for each value, such as region=oslo, as devices check in").check()
+    dialog.get_by_label("Most groups it makes").fill("0")
+    expect(dialog).to_contain_text("Give a whole number from 1")
+    expect(dialog.get_by_role("button", name="Save")).to_be_disabled()
+    dialog.get_by_label("Most groups it makes").fill("25")
+    app.check("make-groups")
+    app.confirm("Save")
+    expect(row(app, "region")).to_contain_text("One for each value, up to 25")
+    assert app.logged("set_field_groups") == ("Ada Admin", {"name": "region", "makes_groups": True, "max_groups": 25})
+
+    app.button("Set the groups region makes").click()
+    dialog.get_by_label("Makes none").check()
+    expect(dialog).to_contain_text("The groups the field made stay")
+    app.confirm("Save")
+    expect(row(app, "region")).to_contain_text("The connectorNoNo")
+    assert app.logged("set_field_groups")[1] == {"name": "region", "makes_groups": False}
+
+    # Only a field the connector sets makes groups.
+    app.button("Create").click()
+    dialog.get_by_label("Name").fill("site")
+    expect(dialog.get_by_label("Makes none")).to_have_count(0)
+    dialog.get_by_label("The connector, at each check-in").check()
+    dialog.get_by_label("Is left out of the field's groups").check()
+    dialog.get_by_label("Makes one for each value, such as site=oslo, as devices check in").check()
+    app.confirm("Create")
+    expect(row(app, "site")).to_contain_text("One for each value")
+    assert app.logged("create_field")[1] == {
+        "on": "device",
+        "name": "site",
+        "connector": True,
+        "must_be_known": False,
+        "makes_groups": True,
+    }

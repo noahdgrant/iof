@@ -598,6 +598,19 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     }
     run("deleteField", json!({"on": "flag", "name": "ticket"})).await;
     run(
+        "createField",
+        json!({"body": {"on": "device", "name": "region", "connector": true,
+                        "must_be_known": false, "makes_groups": true, "max_groups": 9}}),
+    )
+    .await;
+    run(
+        "setFieldMakesGroups",
+        json!({"on": "device", "name": "region", "body": {"makes_groups": false}}),
+    )
+    .await;
+    run("createGroup", json!({"body": {"name": "spare"}})).await;
+    run("removeGroup", json!({"group": "spare"})).await;
+    run(
         "setAllDevices",
         json!({"name": "f", "body": {"value": "on"}}),
     )
