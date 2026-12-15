@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# The try-it image, docs/try-it.md: it is built from this checkout and run as the guide
+# says, a person signs in through its Dex, and its simulated devices check in. It needs
+# Docker. CI runs it in the Image job in .github/workflows/check-image.yml. Anywhere else in
+# CI, no Docker fails.
+set -euo pipefail
+# shellcheck source=scripts/checks/lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/../lib.sh"
+if docker info >/dev/null 2>&1; then
+  scripts/test-try-it.sh
+  pass_not_kept "The try-it image installs Debian's packages at whatever version its mirrors have"
+elif [ -n "${CI:-}" ]; then
+  echo "Docker is not running, so CI would not check the try-it image (see scripts/checks/try-it/run)" >&2
+  exit 1
+else
+  pass_not_kept "Try-it image not checked: Docker is not running"
+fi

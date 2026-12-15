@@ -13,7 +13,8 @@
 #   docker run ... iof-server configure /etc/iof/iof.toml --listen ... --key-id 1
 #   docker run ... iof-server init /etc/iof/iof.toml alice
 #
-# The stage `quickstart` is what docs/quickstart.md runs.
+# The stage `quickstart` is what docs/quickstart.md runs, and the stage `try` the try-it
+# image, iof-try, which docs/try-it.md runs: both for trying IoF only.
 #
 # The stage `binaries` holds the static iof-server and iof for this platform, which
 # scripts/release-build.sh packs for a release.
@@ -63,17 +64,15 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 FROM scratch AS binaries
 COPY --from=build /out/bin/ /
 
-# The quickstart (docs/quickstart.md), which samples/quickstart/compose.yaml builds: both
-# programs from the stage without the web application, the Linux sample as a simulated device and the serial
-# example connector. For trying IoF only.
-FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS quickstart
+# What the quickstart and the try-it image share (samples/quickstart/simulated.sh): what
+# builds the Linux sample, which runs as each simulated device, the sample built, and the
+# serial connector between it and the server. For trying IoF only.
+FROM debian:12-slim@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e AS simulated
 COPY --chmod=755 scripts/apt-install.sh /usr/local/bin/
 RUN apt-install.sh \
       ca-certificates cmake gcc libc6-dev libssl-dev make openssl python3 \
     && rm -rf /var/lib/apt/lists/* \
-    && useradd --system quickstart
-COPY --from=without-web /out/bin/iof-server /usr/local/bin/iof-server
-COPY --from=without-web /out/bin/iof /usr/local/libexec/iof
+    && useradd --system iof
 WORKDIR /src
 COPY agent/download.cmake agent/zcbor.cmake agent/
 COPY agent/core/ agent/core/
@@ -83,9 +82,37 @@ COPY connectors/serial/ connectors/serial/
 COPY samples/linux/serial/ samples/linux/serial/
 # Built here so that a start only compiles the new public key in.
 RUN cmake -S samples/linux/serial -B /opt/sample && cmake --build /opt/sample \
-    && chown -R quickstart /opt/sample samples/linux/serial/src
-COPY --chmod=755 samples/quickstart/start.sh samples/quickstart/iof /usr/local/bin/
-USER quickstart
+    && chown -R iof /opt/sample samples/linux/serial/src
+COPY samples/quickstart/simulated.sh /usr/local/lib/iof/
+COPY --chmod=755 samples/quickstart/iof /usr/local/bin/
+
+# The quickstart (docs/quickstart.md), which samples/quickstart/compose.yaml builds: both
+# programs from the stage without the web application, and one simulated device.
+FROM simulated AS quickstart
+COPY --from=without-web /out/bin/iof-server /usr/local/bin/iof-server
+COPY --from=without-web /out/bin/iof /usr/local/libexec/iof
+COPY --chmod=755 samples/quickstart/start.sh /usr/local/bin/
+USER iof
+CMD ["start.sh"]
+
+# Dex, the OIDC provider of the try-it image: a static binary, and its pages.
+FROM ghcr.io/dexidp/dex:v2.44.0@sha256:5d0656fce7d453c0e3b2706abf40c0d0ce5b371fb0b73b3cf714d05f35fa5f86 AS dex
+
+# The try-it image, iof-try (docs/try-it.md, samples/try-it): both programs as they are
+# released, with the web UI, Dex to sign in with, sample flags and three simulated devices.
+# NOT FOR PRODUCTION: it serves plain HTTP, its server says so in its log and on every page,
+# and each start makes its keys and secrets anew.
+#   docker run --rm -p 127.0.0.1:8080:8080 -p 127.0.0.1:5556:5556 iof-try
+FROM simulated AS try
+COPY --from=build /out/bin/iof-server /usr/local/bin/iof-server
+COPY --from=build /out/bin/iof /usr/local/libexec/iof
+COPY --from=dex /usr/local/bin/dex /usr/local/bin/dex
+COPY --from=dex /srv/dex/web /srv/dex/web
+COPY samples/try-it/dex.yaml /etc/iof-try/
+COPY --chmod=755 samples/try-it/start.sh samples/try-it/sign-in.py /usr/local/bin/
+USER iof
+EXPOSE 8080 5556
+HEALTHCHECK --interval=2s --start-period=5m CMD ["test", "-f", "/tmp/iof/ready"]
 CMD ["start.sh"]
 
 # The server image, the last stage, so a build that names no target makes it.

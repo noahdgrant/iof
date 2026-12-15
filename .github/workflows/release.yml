@@ -11,7 +11,8 @@ name: Release
 # For the tag (v0.1.0), it attaches static iof-server and iof binaries for x86_64 and
 # aarch64 Linux to the GitHub release, each archive with a .sha256 file, and publishes
 # the server image to GitHub Container Registry as ghcr.io/<owner>/<repository>:<version>
-# for both architectures. Each architecture builds on a runner of its own, from the
+# for both architectures, and the try-it image (docs/try-it.md) as
+# ghcr.io/<owner>/<repository>-try at the version and latest. Each architecture builds on a runner of its own, from the
 # Dockerfile, with the same commands a person runs: scripts/release-build.sh and
 # `docker build`. Nothing is released until every earlier release's connector tests pass
 # against this server (IOF-110). It adds the agent's flash and RAM, signature check time and
@@ -181,6 +182,10 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           scripts/retry.sh docker build -t "$image" .
           docker push "$image"
+          # The try-it image, from the same build: not for production.
+          try="ghcr.io/${REPO,,}-try:${TAG#v}-$ARCH"
+          scripts/retry.sh docker build --target try -t "$try" .
+          docker push "$try"
 
   # The plugins that ship with the server, which are not architecture-specific.
   plugins:
@@ -239,6 +244,8 @@ jobs:
           echo "$GH_TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
           docker buildx imagetools create -t "$image:$version" \
             "$image:$version-amd64" "$image:$version-arm64"
+          docker buildx imagetools create -t "$image-try:$version" -t "$image-try:latest" \
+            "$image-try:$version-amd64" "$image-try:$version-arm64"
 
   # The agent's costs, a job for each toolchain (scripts/footprint.sh). The Zephyr job's
   # image in check-zephyr.yml has the Zephyr SDK, its Arm compiler and its QEMU, which measure

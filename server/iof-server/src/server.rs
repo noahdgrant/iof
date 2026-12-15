@@ -447,6 +447,7 @@ pub async fn serve(config: &Config, ready: impl FnOnce(&str, SocketAddr)) -> Res
         config.restore_on_enable,
         Arc::new(crate::api::system_time),
         sign_in,
+        config.not_for_production,
     );
     let dispatcher = match config.webhooks {
         Some(settings) => {
@@ -660,6 +661,7 @@ mod tests {
             publishers: Vec::new(),
             require_plugin_signatures: false,
             plugin_maximum: Default::default(),
+            not_for_production: false,
         }
     }
 

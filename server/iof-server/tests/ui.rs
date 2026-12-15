@@ -156,6 +156,7 @@ impl Ui {
             false,
             Arc::new(move || clock.load(Ordering::SeqCst)),
             sign_in,
+            false,
         )
     }
 

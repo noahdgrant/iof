@@ -107,7 +107,7 @@ A caller limited to groups is shown counts and pages of the devices it reaches, 
 
 ### Sign-in
 
-The authorization code flow with PKCE (S256), configured by `[oidc]` as the roles design names it: `issuer` (https), `client_id`, `client_secret_file` (only its owner may read it), `redirect_url` (the server's `/callback`; https, or http on a server with `insecure_http`), `session_seconds` (above 0, no default), and optionally `groups_claim` and `[[oidc.map]]` entries. A map needs a groups claim. Without `[oidc]`, the sign-in page says sign-in is off.
+The authorization code flow with PKCE (S256), configured by `[oidc]` as the roles design names it: `issuer` (https, or http on a loopback address on a server with `insecure_http`, as the try-it image's Dex is), `client_id`, `client_secret_file` (only its owner may read it), `redirect_url` (the server's `/callback`; https, or http on a server with `insecure_http`), `session_seconds` (above 0, no default), and optionally `groups_claim` and `[[oidc.map]]` entries. A map needs a groups claim. Without `[oidc]`, the sign-in page says sign-in is off.
 
 1. `/sign-in/start` reads the provider's discovery document, makes a random state, nonce and verifier, stores them in `sign_ins` until a session's length has passed, sets the state in a cookie, and sends the browser to the provider.
 2. `/callback` needs the state in the query to equal the cookie's, takes the stored sign-in (so it is used once), exchanges the code with the client secret (HTTP basic), reads the provider's keys, and checks the ID token: RS256 or ES256 only, signed by a published key, the configured issuer, an audience holding the client ID (and `azp` equal to it when there are several), not expired, the stored nonce, and a subject.
@@ -214,6 +214,10 @@ What the [mockups](../research/2026-12-12-web-ui-mockups.md) show that IoF does 
 ### Keeping the UI whole
 
 Each browser test that drives an action to its change log entry is marked with the routes the action calls, and fails if its browser made no accepted request to one of them. `tests/ui/test_routes.py` fails when the OpenAPI document has a route that changes something and neither a marked test nor a reason to have no action (`tests/ui/routes.py`), so a new route fails it until the UI has the action. The tests of each page check that a viewer is offered none of its changes. A test of the API fails when its source routes a path, or a path answers a method, that the document leaves out.
+
+### Not for production
+
+On an install whose configuration sets `not_for_production`, such as the try-it image's, a banner above every page, the sign-in page included, says the install is only for trying IoF. The server writes the setting into each page it serves, in the `iof-not-for-production` meta element, so the application knows it before anyone signs in. The setting is off by default, and then no banner shows ([decision](server/decisions/2026-12-15-try-it-image.md)).
 
 ### Safety of the pages
 

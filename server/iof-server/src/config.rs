@@ -66,6 +66,9 @@ pub struct Config {
     /// The most memory and call time any plugin may be held to, from the
     /// `[plugin_maximum]` table. IoF sets none.
     pub plugin_maximum: Maximum,
+    /// The install is only for trying IoF, as the try-it image's is: the server says so in
+    /// its log at start and the web UI on every page. `false` when left out.
+    pub not_for_production: bool,
 }
 
 /// The `[webhooks]` table. See "Turning it on" in `design/webhooks.md`. The operator
@@ -127,7 +130,8 @@ struct WebhooksTable {
 #[derive(Debug, Deserialize, PartialEq, Eq, Clone)]
 #[serde(deny_unknown_fields)]
 pub struct Oidc {
-    /// The provider's issuer URL, `https`.
+    /// The provider's issuer URL: `https`, or `http` on a loopback address on a server
+    /// that serves plain HTTP.
     pub issuer: String,
     pub client_id: String,
     /// A file only its owner can read, holding the client secret.
@@ -248,6 +252,8 @@ struct File {
     publishers: Vec<Publisher>,
     #[serde(default)]
     require_plugin_signatures: bool,
+    #[serde(default)]
+    not_for_production: bool,
 }
 
 impl Config {
@@ -376,16 +382,19 @@ impl Config {
                 memory_bytes: file.plugin_maximum.memory_bytes.map(NonZeroU64::get),
                 call_timeout_ms: file.plugin_maximum.call_timeout_ms.map(NonZeroU64::get),
             },
+            not_for_production: file.not_for_production,
         })
     }
 }
 
 /// Refuses an `[oidc]` table IoF could not sign anyone in with safely. A plain HTTP
-/// redirect URL is allowed only on a server that serves plain HTTP.
+/// redirect URL is allowed only on a server that serves plain HTTP, and a plain HTTP issuer
+/// only there and on a loopback address, as the try-it image has it.
 fn check_oidc(oidc: &Oidc, plain_http: bool) -> Result<(), String> {
-    if !oidc.issuer.starts_with("https://") {
+    if !(oidc.issuer.starts_with("https://") || plain_http && on_loopback(&oidc.issuer)) {
         return Err(format!(
-            "the OIDC issuer {} must start with https://",
+            "the OIDC issuer {} must start with https://, or be http:// on a loopback address \
+             on a server that sets insecure_http = true",
             oidc.issuer
         ));
     }
@@ -426,4 +435,20 @@ fn check_oidc(oidc: &Oidc, plain_http: bool) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+/// Whether `url` is `http` to a loopback address, or to `localhost`, which is one.
+fn on_loopback(url: &str) -> bool {
+    let Ok(url) = reqwest::Url::parse(url) else {
+        return false;
+    };
+    let host = url.host_str().unwrap_or_default();
+    // An IPv6 address is written in brackets.
+    let address = host.trim_start_matches('[').trim_end_matches(']');
+    url.scheme() == "http"
+        && url.username().is_empty()
+        && (host.eq_ignore_ascii_case("localhost")
+            || address
+                .parse::<std::net::IpAddr>()
+                .is_ok_and(|address| address.is_loopback()))
 }

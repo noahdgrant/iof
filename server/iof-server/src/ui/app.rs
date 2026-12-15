@@ -32,19 +32,23 @@ pub(super) static BUILT: &[File] = include!(concat!(env!("OUT_DIR"), "/web_files
 /// What the built `index.html` holds where each answer writes its nonce.
 const NONCE: &str = "__CSP_NONCE__";
 
+/// What it holds where each answer writes whether the install is not for production, which
+/// the application shows on every page.
+const NOT_FOR_PRODUCTION: &str = "__NOT_FOR_PRODUCTION__";
+
 /// Serves `files` as the application, wherever no route answers.
-pub fn router(files: &'static [File]) -> Router {
+pub fn router(files: &'static [File], not_for_production: bool) -> Router {
     Router::new().fallback(move |method: Method, uri: Uri| async move {
         let path = uri.path();
         if !matches!(method, Method::GET | Method::HEAD) || !is_page(path) {
             return StatusCode::NOT_FOUND.into_response();
         }
-        answer(files, path.trim_start_matches('/'))
+        answer(files, path.trim_start_matches('/'), not_for_production)
     })
 }
 
 /// The file at `path`, or else the application's page, which shows the page the path names.
-fn answer(files: &'static [File], path: &str) -> Response {
+fn answer(files: &'static [File], path: &str, not_for_production: bool) -> Response {
     let file = |name: &str| files.iter().find(|(held, _)| *held == name);
     let Some((_, index)) = file("index.html") else {
         return plain(
@@ -66,12 +70,12 @@ fn answer(files: &'static [File], path: &str) -> Response {
             secured((typed, *content).into_response(), cache, LOADS_NOTHING)
         }
         None if hashed => plain(StatusCode::NOT_FOUND, "No such file.\n"),
-        _ => page(index),
+        _ => page(index, not_for_production),
     }
 }
 
 /// The application's page, with a policy and a nonce of its own.
-fn page(index: &[u8]) -> Response {
+fn page(index: &[u8], not_for_production: bool) -> Response {
     let mut random = [0; 16];
     if getrandom::fill(&mut random).is_err() {
         return plain(
@@ -80,7 +84,9 @@ fn page(index: &[u8]) -> Response {
         );
     }
     let nonce = STANDARD_NO_PAD.encode(random);
-    let html = String::from_utf8_lossy(index).replace(NONCE, &nonce);
+    let html = String::from_utf8_lossy(index)
+        .replace(NONCE, &nonce)
+        .replace(NOT_FOR_PRODUCTION, &not_for_production.to_string());
     let policy = format!(
         "default-src 'none'; script-src 'self'; style-src 'self' 'nonce-{nonce}'; \
          img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; \
