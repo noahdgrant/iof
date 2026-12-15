@@ -298,6 +298,12 @@ fn serve(config: &Path) -> Result<(), String> {
         }
         server::serve(&config, |scheme, address| {
             eprintln!("iof-server: serving {scheme}://{address}");
+            if config.not_for_production {
+                eprintln!(
+                    "iof-server: this install is for trying IoF and not for production: \
+                     not_for_production = true"
+                );
+            }
         })
         .await
     })

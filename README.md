@@ -11,6 +11,8 @@ IoF (Internet of Flags) is feature flags for IoT devices: you ship new firmware 
 
 The [quickstart](docs/quickstart.md) turns a flag on and shows a simulated device change what it does. It needs no hardware, only Docker with Compose and this repository.
 
+To see the web UI, the [try-it guide](docs/try-it.md) runs IoF with sample flags and simulated devices in one `docker run`, signed in through a test identity provider. It is not for production.
+
 [![A terminal recording of the quickstart: `iof flag set new-greeting on` is run, the simulated device's greeting changes, and its report shows the flag confirmed.](docs/assets/quickstart.gif)](docs/quickstart.md)
 
 ## What it does

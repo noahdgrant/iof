@@ -1,6 +1,6 @@
-# The server image builds from web/, server/ and the logos and favicon in docs/assets, which web/ shows; the quickstart stage also needs the Linux
-# sample, the parts of the agent it is built from, the serial connector and the
-# script it installs packages with.
+# The server image builds from web/, server/ and the logos and favicon in docs/assets, which web/ shows; the quickstart and try-it stages also need the Linux
+# sample, the parts of the agent it is built from, the serial connector, their own files in
+# samples/ and the script they install packages with.
 *
 !agent/download.cmake
 !agent/zcbor.cmake
@@ -10,6 +10,7 @@
 !connectors/serial/
 !samples/linux/serial/
 !samples/quickstart/
+!samples/try-it/
 !scripts/apt-install.sh
 !docs/assets/favicon.ico
 !docs/assets/logo-dark.svg

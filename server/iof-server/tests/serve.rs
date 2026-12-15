@@ -213,6 +213,22 @@ fn the_web_ui_is_served_and_says_sign_in_is_off_without_oidc() {
     assert!(response.contains("\"sign_in\":false"), "{response}");
 }
 
+/// The try-it image's server says in its log that it is not for production, after the
+/// line that says it serves.
+#[test]
+fn a_server_not_for_production_says_so_at_start() {
+    let (one, other) = (Workspace::new(), Workspace::new());
+    let mut plain = start(&one.config("insecure_http = true\n"), "http");
+    let mut marked = start(
+        &other.config("insecure_http = true\nnot_for_production = true\n"),
+        "http",
+    );
+
+    let warning = "iof-server: this install is for trying IoF and not for production";
+    assert!(!plain.stop().contains(warning));
+    assert!(marked.stop().contains(warning));
+}
+
 #[test]
 fn an_oidc_client_secret_others_can_read_stops_the_server() {
     let workspace = Workspace::new();

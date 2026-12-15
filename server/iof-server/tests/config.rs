@@ -70,6 +70,7 @@ fn a_certificate_and_key_serve_https() {
             plugin_maximum: iof_server::plugins::Maximum::default(),
             publishers: Vec::new(),
             require_plugin_signatures: false,
+            not_for_production: false,
         }
     );
 }
@@ -398,6 +399,69 @@ fn refuses_an_oidc_table_it_could_not_sign_in_with_safely() {
         let refused = load_oidc(&oidc).unwrap_err();
         assert!(refused.contains(why), "{oidc}: {refused}");
     }
+}
+
+/// A try-it install (the try-it image) signs in through a provider on the same machine,
+/// over plain HTTP: only on loopback, and only on a server that serves plain HTTP itself.
+#[test]
+fn a_plain_http_issuer_is_allowed_only_on_loopback_and_with_insecure_http() {
+    let http = |issuer: &str| {
+        OIDC.replace("https://id.example", issuer)
+            .replace("https://iof.example", "http://localhost:8080")
+    };
+    for issuer in [
+        "http://127.0.0.1:5556/dex",
+        "http://localhost:5556/dex",
+        "http://[::1]:5556",
+        "http://127.0.0.2",
+    ] {
+        let config = load_file(&format!(
+            "{BASE}insecure_http = true\n{SIGNER}{}",
+            http(issuer)
+        ));
+        assert_eq!(config.unwrap().oidc.unwrap().issuer, issuer);
+    }
+
+    for issuer in [
+        "http://id.example",
+        "http://10.0.0.1:5556",
+        "http://localhost.example",
+        "http://127.0.0.1.example",
+        "http://user@id.example",
+        "http://",
+    ] {
+        let refused = load_file(&format!(
+            "{BASE}insecure_http = true\n{SIGNER}{}",
+            http(issuer)
+        ))
+        .unwrap_err();
+        assert!(
+            refused.contains(&format!(
+                "the OIDC issuer {issuer} must start with https://, or be http:// on a loopback \
+                 address on a server that sets insecure_http = true"
+            )),
+            "{issuer}: {refused}"
+        );
+    }
+
+    let without = load_oidc(&OIDC.replace("https://id.example", "http://127.0.0.1:5556"));
+    assert!(
+        without
+            .unwrap_err()
+            .contains("the OIDC issuer http://127.0.0.1:5556 must start with https://"),
+    );
+}
+
+#[test]
+fn not_for_production_is_off_unless_the_file_sets_it() {
+    let plain = load(&format!("{BASE}insecure_http = true\n")).unwrap();
+    let marked = load(&format!(
+        "{BASE}insecure_http = true\nnot_for_production = true\n"
+    ))
+    .unwrap();
+
+    assert!(!plain.not_for_production);
+    assert!(marked.not_for_production);
 }
 
 #[test]

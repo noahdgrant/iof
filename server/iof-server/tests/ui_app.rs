@@ -11,7 +11,9 @@ use tower::ServiceExt;
 static BUILT: &[(&str, &[u8])] = &[
     (
         "index.html",
-        b"<meta name=\"csp-nonce\" content=\"__CSP_NONCE__\"><div id=\"root\"></div>",
+        b"<meta name=\"csp-nonce\" content=\"__CSP_NONCE__\">\
+      <meta name=\"iof-not-for-production\" content=\"__NOT_FOR_PRODUCTION__\">\
+      <div id=\"root\"></div>",
     ),
     ("assets/index-abc.js", b"export {};"),
     ("assets/index-abc.css", b"body {}"),
@@ -65,7 +67,7 @@ async fn every_path_that_is_no_file_is_answered_with_the_application() {
         // The raw file would show its nonce's placeholder and be allowed to load nothing.
         "/index.html",
     ] {
-        let page = get(app_router(BUILT), path).await;
+        let page = get(app_router(BUILT, false), path).await;
 
         assert_eq!(page.status, StatusCode::OK, "{path}");
         assert_eq!(
@@ -80,8 +82,8 @@ async fn every_path_that_is_no_file_is_answered_with_the_application() {
 
 #[tokio::test]
 async fn each_page_has_a_policy_that_allows_only_this_server_and_a_nonce_of_its_own() {
-    let first = get(app_router(BUILT), "/flags").await;
-    let second = get(app_router(BUILT), "/flags").await;
+    let first = get(app_router(BUILT, false), "/flags").await;
+    let second = get(app_router(BUILT, false), "/flags").await;
 
     let made = nonce(&first);
     assert!(made.len() >= 22, "{made}");
@@ -107,7 +109,7 @@ async fn a_file_named_for_its_content_is_cached_for_good() {
         ("assets/logo-abc.svg", "image/svg+xml"),
         ("assets/favicon-abc.ico", "image/x-icon"),
     ] {
-        let file = get(app_router(BUILT), &format!("/{path}")).await;
+        let file = get(app_router(BUILT, false), &format!("/{path}")).await;
 
         assert_eq!(file.status, StatusCode::OK, "{path}");
         assert_eq!(file.header(header::CONTENT_TYPE), kind, "{path}");
@@ -121,7 +123,7 @@ async fn a_file_named_for_its_content_is_cached_for_good() {
 
 #[tokio::test]
 async fn the_licence_notices_are_served_and_not_cached() {
-    let notices = get(app_router(BUILT), "/THIRD-PARTY-LICENSES.txt").await;
+    let notices = get(app_router(BUILT, false), "/THIRD-PARTY-LICENSES.txt").await;
 
     assert_eq!(notices.status, StatusCode::OK);
     assert_eq!(
@@ -142,7 +144,7 @@ async fn an_unknown_route_of_another_interface_is_not_answered_with_a_page() {
         "/api",
         "//evil.example",
     ] {
-        let none = get(app_router(BUILT), path).await;
+        let none = get(app_router(BUILT, false), path).await;
 
         assert_eq!(none.status, StatusCode::NOT_FOUND, "{path}");
         assert!(!none.body.contains("<div id=\"root\">"), "{path}");
@@ -151,7 +153,7 @@ async fn an_unknown_route_of_another_interface_is_not_answered_with_a_page() {
 
 #[tokio::test]
 async fn an_asset_that_is_gone_is_not_found() {
-    let gone = get(app_router(BUILT), "/assets/index-old.js").await;
+    let gone = get(app_router(BUILT, false), "/assets/index-old.js").await;
 
     assert_eq!(gone.status, StatusCode::NOT_FOUND);
     assert_eq!(gone.header(header::CACHE_CONTROL), "no-store");
@@ -160,11 +162,27 @@ async fn an_asset_that_is_gone_is_not_found() {
 #[tokio::test]
 async fn a_server_built_without_the_application_says_so() {
     for path in ["/", "/flags", "/assets/index-abc.js"] {
-        let page = get(app_router(&[]), path).await;
+        let page = get(app_router(&[], false), path).await;
 
         assert_eq!(page.status, StatusCode::NOT_FOUND, "{path}");
         assert!(
             page.body.contains("built without the web application"),
+            "{}",
+            page.body
+        );
+    }
+}
+
+/// The try-it image marks its server not for production, and every page says so (IOF-166).
+#[tokio::test]
+async fn the_page_says_whether_the_server_is_not_for_production() {
+    for (marked, said) in [(false, "false"), (true, "true")] {
+        let page = get(app_router(BUILT, marked), "/flags").await;
+
+        assert!(
+            page.body.contains(&format!(
+                "<meta name=\"iof-not-for-production\" content=\"{said}\">"
+            )),
             "{}",
             page.body
         );

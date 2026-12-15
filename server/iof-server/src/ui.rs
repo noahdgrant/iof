@@ -146,9 +146,9 @@ fn host(
 }
 
 /// The routes that serve `files` as the web application, from `/`. The server serves the
-/// one it was built with.
-pub fn app_router(files: &'static [app::File]) -> Router {
-    app::router(files)
+/// one it was built with. Every page says so when the install is `not_for_production`.
+pub fn app_router(files: &'static [app::File], not_for_production: bool) -> Router {
+    app::router(files, not_for_production)
 }
 
 /// The UI's routes. Without `sign_in`, the application's sign-in page says sign-in is off.
@@ -157,6 +157,7 @@ pub fn router(
     restore_on_enable: bool,
     clock: Clock,
     sign_in: Option<Arc<SignIn>>,
+    not_for_production: bool,
 ) -> Router {
     let plugins = host(&pool, restore_on_enable, &clock, sign_in.as_deref());
     let ui = Ui {
@@ -169,7 +170,7 @@ pub fn router(
         .merge(sign_in::routes())
         .merge(browser_api::routes())
         .with_state(ui)
-        .merge(app_router(app::BUILT))
+        .merge(app_router(app::BUILT, not_for_production))
 }
 
 /// What an answer that is no page of the application may load: nothing.

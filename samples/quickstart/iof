@@ -1,4 +1,5 @@
 #!/bin/sh
-# iof, with the quickstart's server and the operator key start.sh made.
-IOF_KEY="$(cat /tmp/iof/operator-key)" IOF_SERVER=http://127.0.0.1:8080 \
+# iof, with the server and the operator key the container's start script made
+# (simulated.sh).
+IOF_KEY="$(cat /tmp/iof/operator-key)" IOF_SERVER="$(cat /tmp/iof/server-url)" \
   exec /usr/local/libexec/iof "$@"

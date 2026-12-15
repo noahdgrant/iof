@@ -7,6 +7,7 @@ import { createRoot } from "react-dom/client";
 import { ApiError } from "./api/client.ts";
 import { refreshInterval } from "./lib/polling.ts";
 import { router } from "./router.tsx";
+import { NotForProduction } from "./shell/NotForProduction.tsx";
 import { signInPage } from "./signin/back.ts";
 import "./styles.css";
 import { startTheme } from "./theme.ts";
@@ -41,6 +42,7 @@ const queries: QueryClient = new QueryClient({
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
     <QueryClientProvider client={queries}>
+      <NotForProduction />
       <RouterProvider router={router} />
     </QueryClientProvider>
   </StrictMode>,
