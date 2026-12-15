@@ -602,6 +602,9 @@ pub struct FlagList {
     /// Only flags this owns, as KIND:ID, such as team:3
     #[arg(long, value_name = "KIND:ID", value_parser = owner)]
     owner: Option<Party>,
+    /// Only flags with a setting for this group
+    #[arg(long, value_name = "GROUP")]
+    group: Option<String>,
     /// Also count each flag's devices, as `iof flag status` does, and those each percentage
     /// takes in. It takes the longer the larger the fleet
     #[arg(long)]
@@ -1506,6 +1509,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     disabled: list.disabled,
                     frozen: list.frozen,
                     owner: list.owner,
+                    group: list.group.clone(),
                     counts: list.counts,
                 };
                 printed(client.find_flags(&query).await?)

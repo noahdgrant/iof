@@ -220,6 +220,8 @@ pub struct FlagQuery {
     pub frozen: Option<bool>,
     /// Flags this key, person, team or plugin is listed as an owner of.
     pub owner: Option<Party>,
+    /// Flags with a setting for this group.
+    pub group: Option<String>,
     /// Whether each flag has its `counts` and `rollouts`. They take the longer the larger
     /// the fleet.
     pub counts: bool,
@@ -1716,6 +1718,7 @@ impl Client {
             .owner
             .map(|owner| format!("{}:{}", owner.kind.as_str(), owner.id));
         add(&mut parameters, "owner", owner);
+        add(&mut parameters, "group", query.group.as_deref());
         add(&mut parameters, "counts", query.counts.then_some(true));
         self.list(&["flags"], &parameters).await
     }

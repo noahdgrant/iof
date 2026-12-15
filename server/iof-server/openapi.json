@@ -296,6 +296,15 @@
             }
           },
           {
+            "name": "group",
+            "in": "query",
+            "required": false,
+            "description": "Flags with a setting for this group. A caller limited to groups names one of its own.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "counts",
             "in": "query",
             "required": false,

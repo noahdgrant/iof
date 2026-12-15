@@ -623,12 +623,21 @@ const FLAGS: List = List {
     searched: &["t.name", "t.description"],
 };
 
-/// The flags of the project that the request's `state`, `disabled`, `frozen` and `owner`
-/// leave.
-fn flags_asked(project: &str, given: Vec<(String, String)>) -> Result<Listing, Error> {
+/// The flags of the project that the request's `state`, `disabled`, `frozen`, `owner` and
+/// `group` leave.
+fn flags_asked(caller: &Caller, given: Vec<(String, String)>) -> Result<Listing, Error> {
     let mut list = Listing::new(FLAGS, given);
-    let project = list.bind(project);
+    let project = list.bind(caller.project.as_str());
     list.only(format!("t.project = {project}"));
+    if let Some(group) = list.take("group")? {
+        // A setting for another group is not for a caller limited to groups to learn of.
+        allowed(roles::group(caller, &group))?;
+        let group = list.bind(group.as_str());
+        list.only(format!(
+            "EXISTS (SELECT 1 FROM settings s WHERE s.project = t.project AND s.flag = t.name \
+             AND s.scope = 'group' AND s.scope_id = {group})"
+        ));
+    }
     if let Some(state) = list.take("state")? {
         if !Lifecycle::ALL.iter().any(|one| one.as_str() == state) {
             return Err(Error::BadRequest(
@@ -802,7 +811,7 @@ async fn list_flags(
     given: Parameters,
 ) -> Answer {
     allowed(roles::any(&caller))?;
-    let mut asked = flags_asked(&caller.project, parameters(given)?)?;
+    let mut asked = flags_asked(&caller, parameters(given)?)?;
     let counted = match asked.take("counts")?.as_deref() {
         Some("true") => roles::has(&caller, Permission::DevicesRead),
         Some("false") | None => false,
@@ -1793,50 +1802,52 @@ async fn change_group_devices(
     let mut transaction = api.begin().await?;
     group_exists(&mut transaction, &caller.project, &group).await?;
     fields::lists_devices(&mut transaction, &caller.project, &group).await?;
-    let given: Vec<&String> = add.iter().chain(&remove).collect();
-    let listed: std::collections::HashSet<String> = sqlx::query_scalar(
-        "SELECT device_id FROM group_devices WHERE project = $1 AND group_name = $2
-         AND device_id IN (SELECT value FROM json_each($3))",
-    )
-    .bind(&caller.project)
-    .bind(&group)
-    .bind(json!(given).to_string())
-    .fetch_all(&mut *transaction)
-    .await?
-    .into_iter()
-    .collect();
-    let added: Vec<String> = add
-        .into_iter()
-        .filter(|device| !listed.contains(device))
-        .collect();
-    let removed: Vec<String> = remove
-        .into_iter()
-        .filter(|device| listed.contains(device))
-        .collect();
-    if !added.is_empty() {
-        sqlx::query(
+    // What the statements themselves changed, so that of two calls at once that add or
+    // remove the same device only one logs it.
+    let mut added: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if !add.is_empty() {
+        added = sqlx::query_scalar(
             "INSERT INTO group_devices (group_name, device_id, project)
-             SELECT $1, value, $2 FROM json_each($3) WHERE true ON CONFLICT DO NOTHING",
+             SELECT $1, value, $2 FROM json_each($3) WHERE true
+             ON CONFLICT DO NOTHING RETURNING device_id",
         )
         .bind(&group)
         .bind(&caller.project)
-        .bind(json!(added).to_string())
-        .execute(&mut *transaction)
-        .await?;
+        .bind(json!(add).to_string())
+        .fetch_all(&mut *transaction)
+        .await?
+        .into_iter()
+        .collect();
+    }
+    let mut removed: std::collections::HashSet<String> = std::collections::HashSet::new();
+    if !remove.is_empty() {
+        removed = sqlx::query_scalar(
+            "DELETE FROM group_devices WHERE project = $1 AND group_name = $2
+             AND device_id IN (SELECT value FROM json_each($3)) RETURNING device_id",
+        )
+        .bind(&caller.project)
+        .bind(&group)
+        .bind(json!(remove).to_string())
+        .fetch_all(&mut *transaction)
+        .await?
+        .into_iter()
+        .collect();
+    }
+    // In the order given.
+    let added: Vec<String> = add
+        .into_iter()
+        .filter(|device| added.contains(device))
+        .collect();
+    let removed: Vec<String> = remove
+        .into_iter()
+        .filter(|device| removed.contains(device))
+        .collect();
+    if !added.is_empty() {
         let detail = json!({"group": group, "devices": added});
         api.log(&mut transaction, &caller, "add_group_devices", detail)
             .await?;
     }
     if !removed.is_empty() {
-        sqlx::query(
-            "DELETE FROM group_devices WHERE project = $1 AND group_name = $2
-             AND device_id IN (SELECT value FROM json_each($3))",
-        )
-        .bind(&caller.project)
-        .bind(&group)
-        .bind(json!(removed).to_string())
-        .execute(&mut *transaction)
-        .await?;
         let detail = json!({"group": group, "devices": removed});
         api.log(&mut transaction, &caller, "remove_group_devices", detail)
             .await?;

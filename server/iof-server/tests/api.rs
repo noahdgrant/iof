@@ -6083,6 +6083,15 @@ async fn flags_are_searched_filtered_sorted_and_paged() {
     )
     .await;
 
+    api.expect(
+        Method::POST,
+        "/v1/groups",
+        Some(json!({"name": "lab"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.set("/v1/flags/alpha/settings/groups/lab", "off").await;
+
     let pages = api.pages("/v1/flags?limit=2", "flags", "name", 3).await;
     assert_eq!(
         pages,
@@ -6111,6 +6120,8 @@ async fn flags_are_searched_filtered_sorted_and_paged() {
         ("disabled=false", vec!["alpha", "beta_ui"]),
         (team_owned.as_str(), vec!["alpha"]),
         ("owner=key:1", vec!["alpha", "beta_ui", "gamma"]),
+        ("group=lab", vec!["alpha"]),
+        ("group=other", vec![]),
     ] {
         let answer = api.get(&format!("/v1/flags?{query}")).await;
         let expected: Vec<Value> = expected.into_iter().map(|name| json!(name)).collect();

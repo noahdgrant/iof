@@ -127,6 +127,12 @@ export function GroupMembers(props: { group: Group; removable: boolean; project:
   const rows = page.data?.rows ?? [];
   const onPage = rows.filter(({ id }) => held.has(id)).map(({ id }) => id);
   const pickedOnPage = onPage.filter((id) => picked.includes(id));
+  // Every device of the list as searched, which the group's own IDs hold: the server matches
+  // ASCII letters in either case.
+  const q = search.q?.toLowerCase();
+  const matching = q === undefined ? group.devices : group.devices.filter((id) => id.toLowerCase().includes(q));
+  const pageChosen = onPage.length > 0 && pickedOnPage.length === onPage.length;
+  const more = pageChosen && matching.some((id) => !picked.includes(id));
   const choose = (ids: string[], on: boolean) => setChosen(on ? [...new Set([...picked, ...ids])] : picked.filter((id) => !ids.includes(id)));
 
   const pick = column.display({
@@ -134,7 +140,7 @@ export function GroupMembers(props: { group: Group; removable: boolean; project:
     header: () => (
       <Pick
         label="Choose every device on this page"
-        checked={onPage.length > 0 && pickedOnPage.length === onPage.length}
+        checked={pageChosen}
         mixed={pickedOnPage.length > 0 && pickedOnPage.length < onPage.length}
         onChange={(on) => choose(onPage, on)}
       />
@@ -152,6 +158,7 @@ export function GroupMembers(props: { group: Group; removable: boolean; project:
             <span role="status" className="text-xs text-ink-muted">
               {count(picked.length)} chosen
             </span>
+            {more && <Button onClick={() => choose(matching, true)}>Choose all {count(matching.length)} devices</Button>}
             <Button onClick={() => setChosen([])}>Clear</Button>
             <ChangeButton offer="Remove the chosen devices" variant="warning" onClick={() => setRemoving(true)}>
               Remove

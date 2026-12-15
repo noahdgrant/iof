@@ -107,30 +107,42 @@ def test_a_group_is_made_and_given_devices(app, seeded, tmp_path):
     assert app.logged("add_group_devices") == ("Ada Admin", {"group": "field", "devices": ["sensor-2", "not-yet-here"]})
     app.check("group")
 
-    # From a CSV, by the column the person picks: what is new, what is there and what is refused.
+    # From a CSV, by the column of IDs: what is new, what is there, what is refused, and what
+    # has a space, which is added but warned of.
     table = tmp_path / "fleet.csv"
-    table.write_text("site,serial\noslo,sensor-1\nbergen,sensor-2\noslo,bad id\n")
+    table.write_text("site,serial\noslo,sensor-1\nbergen,sensor-2\noslo,bad id\noslo,bell\x07\n")
     app.button("Add devices").click()
     dialog.locator("input[type=file]").set_input_files(table)
-    expect(dialog.get_by_role("group", name="File")).to_contain_text("fleet.csv")
-    dialog.get_by_label("Column").select_option(label="serial")
-    expect(dialog).to_contain_text("Read 3 IDs: 1 already in the group, 1 refused.")
+    file = dialog.get_by_role("group", name="File")
+    expect(file).to_contain_text("fleet.csv")
+    expect(dialog.get_by_label("Column")).to_have_value("1")
+    expect(file.get_by_label("The first row names the columns")).to_be_checked()
+    expect(dialog).to_contain_text("Read 4 IDs: 1 already in the group, 1 refused.")
     expect(dialog).to_contain_text('"bad id"')
-    expect(dialog).to_contain_text("This adds 1 device.")
+    expect(dialog).to_contain_text("This adds 2 devices.")
     app.check("add-from-file")
+    # The other column, whose first row is no heading of IDs.
+    dialog.get_by_label("Column").select_option("0")
+    expect(file.get_by_label("The first row names the columns")).not_to_be_checked()
+    dialog.get_by_label("Column").select_option("1")
+    file.get_by_label("The first row names the columns").check()
     app.confirm("Add")
-    expect(holds).to_contain_text("3 devices")
-    assert app.logged("add_group_devices") == ("Ada Admin", {"group": "field", "devices": ["sensor-1"]})
+    expect(holds).to_contain_text("4 devices")
+    assert app.logged("add_group_devices") == ("Ada Admin", {"group": "field", "devices": ["sensor-1", "bad id"]})
 
-    # A text file, one ID a line, with typed IDs beside it.
+    # A text file, one ID a line under a heading, with typed IDs beside it.
     lines = tmp_path / "ids.txt"
-    lines.write_text("sensor-1\nspare-1\n")
+    lines.write_text("serial\nsensor-1\nspare-1\n")
     app.button("Add devices").click()
     dialog.locator("input[type=file]").set_input_files(lines)
     dialog.get_by_label("Device IDs").fill("spare-2")
-    expect(dialog).to_contain_text("Read 3 IDs: 1 already in the group.")
+    heading = file.get_by_label("The first line is a heading")
+    expect(heading).to_be_checked()
     expect(dialog.get_by_label("Column")).to_have_count(0)
-    dialog.get_by_role("group", name="File").get_by_role("button", name="Remove").click()
+    expect(dialog).to_contain_text("Read 3 IDs: 1 already in the group.")
+    heading.uncheck()
+    expect(dialog).to_contain_text("Read 4 IDs: 1 already in the group.")
+    file.get_by_role("button", name="Remove").click()
     expect(dialog).to_contain_text("Read 1 ID: 0 already in the group.")
     app.confirm("Add")
     assert app.logged("add_group_devices") == ("Ada Admin", {"group": "field", "devices": ["spare-2"]})
@@ -138,29 +150,43 @@ def test_a_group_is_made_and_given_devices(app, seeded, tmp_path):
     with app.page.expect_download() as saved:
         app.button("Export IDs").click()
     assert saved.value.suggested_filename == "field-devices.txt"
-    assert pathlib.Path(saved.value.path()).read_text() == "not-yet-here\nsensor-1\nsensor-2\nspare-2\n"
+    expected = "bad id\nnot-yet-here\nsensor-1\nsensor-2\nspare-2\n"
+    assert pathlib.Path(saved.value.path()).read_text() == expected
 
-    # Several leave at once, named in the confirmation.
+    # Several leave at once, named in the confirmation, which says what they lose.
+    seeded.api("PUT", "/v1/flags/new-ui/settings/groups/field", {"value": "on"})
     app.page.get_by_label("Choose not-yet-here").check()
     app.page.get_by_label("Choose sensor-1").check()
     expect(app.page.get_by_role("search")).to_contain_text("2 chosen")
     app.button("Remove").click()
     expect(dialog).to_have_accessible_name("Remove 2 devices from field")
     expect(dialog.get_by_role("list", name="Devices to remove").get_by_role("listitem")).to_have_text(["not-yet-here", "sensor-1"])
-    expect(dialog).to_contain_text("Flags set for the group stop applying to them")
+    expect(dialog.get_by_role("list", name="Settings lost").get_by_role("listitem")).to_have_text(["new-ui on"])
+    expect(dialog).to_contain_text("the setting for all devices then decide those flags")
     app.check("remove-devices")
     app.confirm("Remove")
-    expect(holds).to_contain_text("2 devices")
-    expect(members(app)).to_have_count(2)
+    expect(holds).to_contain_text("3 devices")
+    expect(members(app)).to_have_count(3)
     assert app.logged("remove_group_devices") == ("Ada Admin", {"group": "field", "devices": ["not-yet-here", "sensor-1"]})
     expect(app.page.get_by_role("heading", level=1)).to_be_focused()
 
+    # A group larger than a page is chosen whole, not a page at a time.
+    many = [f"unit-{number:02}" for number in range(60)]
+    seeded.api("PATCH", "/v1/groups/field/devices", {"add": many})
+    app.settle()
+    app.page.reload()
+    expect(holds).to_contain_text("63 devices")
     app.page.get_by_label("Choose every device on this page").check()
+    expect(app.page.get_by_role("search")).to_contain_text("50 chosen")
+    app.button("Choose all 63 devices").click()
+    expect(app.page.get_by_role("search")).to_contain_text("63 chosen")
+    app.check("all-chosen")
     app.button("Remove").click()
-    expect(dialog).to_have_accessible_name("Remove 2 devices from field")
+    expect(dialog).to_have_accessible_name("Remove 63 devices from field")
     app.confirm("Remove")
     expect(holds).to_contain_text("It lists no devices and has no conditions.")
-    assert app.logged("remove_group_devices") == ("Ada Admin", {"group": "field", "devices": ["sensor-2", "spare-2"]})
+    by, detail = app.logged("remove_group_devices")
+    assert (by, detail["group"], sorted(detail["devices"])) == ("Ada Admin", "field", sorted(["bad id", "sensor-2", "spare-2", *many]))
     # A group that lists devices is not defined by fields too, but an empty one may be.
     expect(app.button("Set conditions")).to_be_visible()
 

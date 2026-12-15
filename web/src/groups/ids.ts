@@ -14,8 +14,31 @@ export interface Sheet {
   names: string[];
 }
 
-/** What a heading of a column of device IDs says. */
-const ID_HEADING = /^(device[ _-]?)?id$|^devices?$/i;
+/** How the heading of a column of device IDs starts. */
+const ID_HEADING = /^(device|serial|id\b|ids\b|identifier|endpoint|imei|mac\b|uuid|eui)/i;
+
+const hasDigit = (text: string) => /\d/.test(text);
+
+/** Whether the first row's cell of `column` reads as a heading: no digit, where the IDs
+ * under it have them or it names what device IDs are called. */
+export function headingIn(rows: string[][], column: number): boolean {
+  const [first, ...rest] = rows.map((row) => row[column]?.trim() ?? "");
+  if (first === undefined || first === "" || hasDigit(first)) return false;
+  const under = rest.filter(Boolean);
+  return ID_HEADING.test(first) || (under.length > 0 && under.filter(hasDigit).length * 2 >= under.length);
+}
+
+/** The column the IDs are likely in: one headed as IDs are, or else the first whose cells
+ * mostly hold digits, as IDs do. */
+function columnOf(rows: string[][], columns: number): number {
+  const named = rows[0]?.findIndex((cell) => ID_HEADING.test(cell.trim())) ?? -1;
+  if (named >= 0) return named;
+  const numbered = Array.from({ length: columns }, (_, at) => at).find((at) => {
+    const cells = rows.map((row) => row[at]?.trim() ?? "").filter(Boolean);
+    return cells.length > 0 && cells.filter(hasDigit).length * 2 > cells.length;
+  });
+  return numbered ?? 0;
+}
 
 /** The rows of a CSV, as RFC 4180 has them: quoted cells may hold the separator, a quote
  * doubled and a line break. */
@@ -47,12 +70,13 @@ function rowsOf(text: string, separator: string): string[][] {
   return rows.filter((each) => each.some((value) => value.trim() !== ""));
 }
 
-/** The separator of a CSV: a tab, a semicolon or a comma, whichever its first line has most of. */
+/** The separator of a CSV: a tab, a semicolon or a comma, whichever is in the most of its
+ * first lines, since a first line can have one cell where others have more. */
 function separatorOf(name: string, text: string): string {
   if (/\.tsv$/i.test(name)) return "\t";
-  const first = text.slice(0, text.search(/\r|\n|$/));
-  const most = ["\t", ";", ","].map((separator) => ({ separator, found: first.split(separator).length }));
-  return most.reduce((best, each) => (each.found > best.found ? each : best)).separator;
+  const lines = text.split(/\r?\n|\r/, 200).filter((line) => line.trim() !== "");
+  const found = ["\t", ";", ","].map((separator) => ({ separator, lines: lines.filter((line) => line.includes(separator)).length }));
+  return found.reduce((best, each) => (each.lines > best.lines ? each : best), { separator: ",", lines: 0 }).separator;
 }
 
 /** Reads the file `name`, of the type `type`, whose text is `given`. */
@@ -63,26 +87,22 @@ export function sheetOf(name: string, type: string, given: string): Sheet {
   // Not spread into Math.max, which a fleet's rows would be too many arguments for.
   const columns = rows.reduce((most, row) => Math.max(most, row.length), 1);
   const names = Array.from({ length: columns }, (_, at) => rows[0]?.[at]?.trim() ?? "");
-  const named = names.findIndex((each) => ID_HEADING.test(each));
-  return {
-    file: name,
-    rows,
-    columns,
-    heading: table && (columns > 1 || named === 0),
-    column: Math.max(0, named),
-    names,
-  };
+  const column = columnOf(rows, columns);
+  return { file: name, rows, columns, heading: headingIn(rows, column), column, names };
 }
 
-/** Whether a device ID can hold `id`: a word, with no space or control character. */
+/** Whether `id` holds a control character, which no device ID can. */
 // eslint-disable-next-line no-control-regex
-const fits = (id: string) => !/[\s\u0000-\u001f\u007f]/.test(id);
+const controlled = (id: string) => /[\u0000-\u001f\u007f]/.test(id);
 
-/** The IDs typed in and those of the sheet's column, each once, and those refused. */
-export function idsOf(typed: string, sheet?: Sheet): { ids: string[]; refused: string[] } {
+/** The IDs typed in and those of the sheet's column, each once; those refused; and those of
+ * `ids` with a space in them, which a device ID can hold but a line of a table read as text
+ * does too. */
+export function idsOf(typed: string, sheet?: Sheet): { ids: string[]; refused: string[]; spaced: string[] } {
   const fromSheet = sheet ? sheet.rows.slice(sheet.heading ? 1 : 0).map((row) => row[sheet.column] ?? "") : [];
   const all = [...new Set([...typed.split(/\r?\n|\r/), ...fromSheet].map((id) => id.trim()).filter(Boolean))];
-  return { ids: all.filter(fits), refused: all.filter((id) => !fits(id)) };
+  const ids = all.filter((id) => !controlled(id));
+  return { ids, refused: all.filter(controlled), spaced: ids.filter((id) => /\s/.test(id)) };
 }
 
 /** Which of `ids` the group's `members` hold already, and which are new to it. */

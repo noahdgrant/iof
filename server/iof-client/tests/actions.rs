@@ -2232,6 +2232,7 @@ async fn find_flags_sends_its_page_and_filters() {
             kind: PartyKind::Key,
             id: 1,
         }),
+        group: None,
         counts: false,
     };
 
@@ -2354,7 +2355,17 @@ async fn each_flag_filter_narrows_the_list() {
         owner: Some(party(kind, id)),
         ..FlagQuery::default()
     };
-    let cases: [(FlagQuery, &[&str]); 9] = [
+    client.create_group("lab").await.unwrap();
+    client
+        .set_flag("new", Scope::Group("lab"), Setting::Off)
+        .await
+        .unwrap();
+    let group = FlagQuery {
+        group: Some("lab".to_owned()),
+        ..FlagQuery::default()
+    };
+    let cases: [(FlagQuery, &[&str]); 10] = [
+        (group, &["new"]),
         (state(FlagState::Active), &["new"]),
         (state(FlagState::Kept), &["shipped"]),
         (state(FlagState::Dropped), &["gone"]),
