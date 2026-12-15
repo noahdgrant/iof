@@ -422,7 +422,7 @@ pub enum FieldVerb {
     List,
     /// Define a field of devices or of flags, as a project's admin
     #[command(
-        after_help = "Example:\n  iof field new device site\n  iof field new device modem --as-version\n  iof field new device channel --reported"
+        after_help = "Example:\n  iof field new device site\n  iof field new device modem --as-version\n  iof field new device channel --reported\n  iof field new device tier --must-be-known"
     )]
     New {
         on: FieldOn,
@@ -433,6 +433,10 @@ pub enum FieldVerb {
         /// Devices report the device field, and no operator sets it
         #[arg(long)]
         reported: bool,
+        /// A device with no value for the device field gets off a flag that a group using
+        /// it sets off, or to a percentage under 100%
+        #[arg(long)]
+        must_be_known: bool,
     },
     /// Remove a field and its values, as a project's admin. One a group's match uses stays
     #[command(after_help = "Example:\n  iof field remove device site --yes")]
@@ -1932,6 +1936,23 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 name,
                 as_version,
                 reported,
+                must_be_known: true,
+            } => match on {
+                FieldOn::Device => printed(
+                    client
+                        .create_must_be_known_field(name, *as_version, *reported)
+                        .await?,
+                ),
+                FieldOn::Flag => Err(Error::CannotRun(
+                    "only a device field must be known".to_owned(),
+                )),
+            },
+            FieldVerb::New {
+                on,
+                name,
+                as_version,
+                reported,
+                must_be_known: _,
             } if *reported => match on {
                 FieldOn::Device => printed(client.create_reported_field(name, *as_version).await?),
                 FieldOn::Flag => Err(Error::CannotRun(
@@ -1943,6 +1964,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 name,
                 as_version,
                 reported: _,
+                must_be_known: _,
             } => match (on, as_version) {
                 (FieldOn::Device, true) => printed(client.create_version_field(name).await?),
                 (FieldOn::Flag, true) => Err(Error::CannotRun(

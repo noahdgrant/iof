@@ -237,6 +237,7 @@ async fn migrate_sqlite(path: &Path) -> Result<(), String> {
     let mut connection = SqliteConnection::connect_with(&options)
         .await
         .map_err(|error| format!("cannot open the database {}: {error}", path.display()))?;
+    // The files are read when this is built, so a new one needs a build of this crate.
     sqlx::migrate!()
         .run(&mut connection)
         .await

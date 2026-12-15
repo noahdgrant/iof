@@ -19,7 +19,7 @@ To start from nothing, write what you need of this. `version` is the only part t
   "version": 1,
   "fields": [
     {"on": "device", "name": "site"},
-    {"on": "device", "name": "modem", "version": true},
+    {"on": "device", "name": "modem", "version": true, "must_be_known": true},
     {"on": "device", "name": "battery", "reported": true},
     {"on": "flag", "name": "ticket"}
   ],
@@ -127,7 +127,7 @@ A file **creates** what it names and the project lacks, **changes** what exists 
 | Part | Holds |
 |---|---|
 | `version` | The version of the format, `1` |
-| `fields` | Custom field definitions: `on` is `device` or `flag`. `version` marks a device field whose values are versions, and `reported` one that devices report. A field that exists must be defined the same way |
+| `fields` | Custom field definitions: `on` is `device` or `flag`. `version` marks a device field whose values are versions, `reported` one that devices report, and `must_be_known` one that a device with no value for is kept off what a group of the field turns off for some. A field that exists must be defined the same way |
 | `groups` | Each group's `name` and how it is made up: `devices`, every device in it; `match`, the value each field equals; or `conditions`, written as `iof group match` takes them or as the API gives them, which a device meets all of, or with `"any": true` one of. What the file gives **replaces** what the group had |
 | `flags` | Each flag's `name`, and what to set of its `description`, `state`, `disabled`, `frozen`, `limits`, `settings` and `fields` |
 | `devices` | Field values by device `id` |

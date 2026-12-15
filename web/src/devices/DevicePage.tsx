@@ -39,8 +39,14 @@ const rows = "[&_tr:last-child>td]:border-b-0";
 
 function Fields({ device }: { device: Device }) {
   const fields = Object.entries(device.fields ?? {});
+  const missing = device.missing_fields ?? [];
   return (
     <div className="rounded-lg border border-line bg-surface">
+      {missing.length > 0 && (
+        <p className="border-b border-line px-4 py-2.5 text-warn">
+          No value for {missing.join(", ")}, which must be known. A flag that a group using {missing.length === 1 ? "that field" : "one of those fields"} turns off for some is off here.
+        </p>
+      )}
       {fields.length === 0 ? (
         <p className="px-4 py-2.5">No fields are set.</p>
       ) : (

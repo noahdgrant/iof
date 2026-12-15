@@ -1011,6 +1011,7 @@ async fn devices_device_request_report_and_remove_device() {
     let mut device = Device {
         fields: BTreeMap::new(),
         field_sources: BTreeMap::new(),
+        missing_fields: Vec::new(),
         id: "sensor-17".to_owned(),
         first_check_in: 1,
         last_check_in: 2,
@@ -1065,6 +1066,7 @@ async fn a_device_with_every_optional_field_set_is_read_whole() {
     let device = Device {
         fields: BTreeMap::new(),
         field_sources: BTreeMap::new(),
+        missing_fields: Vec::new(),
         id: "pump-3".to_owned(),
         first_check_in: 1,
         last_check_in: 2,
@@ -2037,6 +2039,7 @@ async fn fields_are_defined_set_matched_and_removed() {
             name: "site".to_owned(),
             version: false,
             reported: false,
+            must_be_known: false,
         })
     );
     client
@@ -2050,6 +2053,7 @@ async fn fields_are_defined_set_matched_and_removed() {
             flag: vec!["ticket".to_owned()],
             versions: Vec::new(),
             reported: Vec::new(),
+            must_be_known: Vec::new(),
         })
     );
     assert_eq!(client.set_device_fields("pump-3", &oslo).await, Ok(()));
@@ -2094,6 +2098,7 @@ async fn conditions_and_a_version_field_are_set_and_read_through_the_client() {
             name: "modem".to_owned(),
             version: true,
             reported: false,
+            must_be_known: false,
         })
     );
     assert_eq!(client.fields().await.unwrap().versions, ["modem"]);
@@ -2296,9 +2301,32 @@ async fn a_field_devices_report_is_defined_and_listed_through_the_client() {
             name: "modem".to_owned(),
             version: true,
             reported: true,
+            must_be_known: false,
         })
     );
     assert_eq!(client.fields().await.unwrap().reported, ["modem"]);
+}
+
+#[tokio::test]
+async fn a_field_that_must_be_known_is_defined_listed_and_named_where_missing() {
+    let server = Server::start().await;
+    server.device("d1").await;
+    let client = &server.client;
+
+    assert_eq!(
+        client
+            .create_must_be_known_field("tier", false, false)
+            .await,
+        Ok(Field {
+            on: "device".to_owned(),
+            name: "tier".to_owned(),
+            version: false,
+            reported: false,
+            must_be_known: true,
+        })
+    );
+    assert_eq!(client.fields().await.unwrap().must_be_known, ["tier"]);
+    assert_eq!(client.device("d1").await.unwrap().missing_fields, ["tier"]);
 }
 
 /// The first page of one item of a list, searched for `search` and sorted by `sort`.

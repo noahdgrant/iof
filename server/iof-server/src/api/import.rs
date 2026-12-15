@@ -35,6 +35,7 @@ use super::{
 use crate::conditions::{self, Condition, FIRMWARE_VERSION};
 use crate::keys::Caller;
 use crate::lined::{Refusal, Text};
+use crate::must_know::Marked;
 use crate::resolve::{self, Outcome};
 use crate::roles::{self, Permission};
 use crate::{decision_hooks, freezes, webhooks};
@@ -66,6 +67,9 @@ struct View {
     state: State,
     /// The groups of each device the file has a setting for.
     groups: HashMap<String, Vec<String>>,
+    /// The fields each of those devices has a value for, whoever set it.
+    values: HashMap<String, BTreeSet<String>>,
+    marked: Marked,
 }
 
 impl View {
@@ -81,6 +85,7 @@ impl View {
             .map(|setting| setting.value.scope_id.as_str())
             .collect();
         let mut groups: HashMap<String, Vec<String>> = HashMap::new();
+        let mut values: HashMap<String, BTreeSet<String>> = HashMap::new();
         if !set.is_empty() {
             let members: Vec<(String, String)> = sqlx::query_as(
                 "SELECT device_id, group_name FROM group_members
@@ -93,8 +98,25 @@ impl View {
             for (device, group) in members {
                 groups.entry(device).or_default().push(group);
             }
+            let held: Vec<(String, String)> = sqlx::query_as(
+                "SELECT device_id, name FROM device_fields
+                 WHERE project = $1 AND device_id IN (SELECT value FROM json_each($2))",
+            )
+            .bind(project)
+            .bind(json!(set).to_string())
+            .fetch_all(&mut *connection)
+            .await?;
+            for (device, field) in held {
+                values.entry(device).or_default().insert(field);
+            }
         }
-        Ok(Self { state, groups })
+        let marked = Marked::read(connection, project).await?;
+        Ok(Self {
+            state,
+            groups,
+            values,
+            marked,
+        })
     }
 }
 
@@ -668,7 +690,16 @@ impl Change {
                         let groups: Vec<String> = groups
                             .filter_map(|group| setting("group", group).cloned())
                             .collect();
-                        hooks::taken(flag, id, &groups, all)
+                        let has = view.values.get(id);
+                        let settings = stored.settings.iter();
+                        let of_groups = settings.filter_map(|((scope, group), value)| {
+                            (scope == "group").then_some((group.as_str(), value.as_str()))
+                        });
+                        let needed = view.marked.needed(of_groups);
+                        let missing = !needed
+                            .iter()
+                            .all(|field| has.is_some_and(|has| has.contains(field)));
+                        hooks::taken(flag, id, missing, &groups, all)
                     }
                     "group" => all.map_or(0, decision_hooks::share),
                     _ => 0,
@@ -812,8 +843,8 @@ impl Planner<'_> {
                 }
                 Some(defined) if defined != field => {
                     let message = format!(
-                        "the {} field \"{}\" is defined already, and its version and reported \
-                         marks never change",
+                        "the {} field \"{}\" is defined already, and its marks never \
+                         change",
                         field.on.as_str(),
                         field.name
                     );

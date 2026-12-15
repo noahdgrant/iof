@@ -10,6 +10,7 @@ export function CreateField({ project, csrf, onClose }: Context) {
   const [on, setOn] = useState<Field["on"]>("device");
   const [holds, setHolds] = useState<"text" | "version">("text");
   const [setBy, setSetBy] = useState<"operators" | "device">("operators");
+  const [known, setKnown] = useState<"optional" | "required">("optional");
   const name = typed.trim();
   const device = on === "device";
   return (
@@ -22,7 +23,7 @@ export function CreateField({ project, csrf, onClose }: Context) {
       change={() =>
         operator(project).POST("/v1/fields", {
           headers: { "X-IoF-CSRF": csrf },
-          body: { on, name, version: device && holds === "version", reported: device && setBy === "device" },
+          body: { on, name, version: device && holds === "version", reported: device && setBy === "device", must_be_known: device && known === "required" },
         })
       }
     >
@@ -34,6 +35,7 @@ export function CreateField({ project, csrf, onClose }: Context) {
         <>
           <Choice label="Holds" value={holds} onPick={setHolds} options={{ text: "Text", version: "A version, which groups can compare" }} />
           <Choice label="Set by" value={setBy} onPick={setSetBy} options={{ operators: "Operators", device: "The device" }} />
+          <Choice label="A device with no value" value={known} onPick={setKnown} options={{ optional: "Is left out of the field's groups", required: "Also gets off what those groups turn off: the field must be known" }} />
         </>
       )}
     </ChangeDialog>

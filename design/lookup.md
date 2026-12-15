@@ -11,7 +11,7 @@
 | Code | None yet |
 | Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [roles design](roles.md) |
 
-Approved by Noah Grant's decisions of 2026-12-14. Not yet built. It replaces the lookup service that was part of the server, approved the same day and never built.
+Approved by Noah Grant's decisions of 2026-12-14. Only the [mark of a field that must be known](fields.md#a-field-that-must-be-known) is built, for `operator` and `device` fields. It replaces the lookup service that was part of the server, approved the same day and never built.
 
 ## Summary
 

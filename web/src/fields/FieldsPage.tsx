@@ -16,9 +16,10 @@ function FieldTable({ fields, remove }: { fields: Field[]; remove: ((field: Fiel
       <Table aria-label="Fields" className="min-w-[34rem] [&_tr:last-child>td]:border-b-0">
         <colgroup>
           <col />
-          <col width="18%" />
-          <col width="18%" />
-          <col width="18%" />
+          <col width="15%" />
+          <col width="15%" />
+          <col width="15%" />
+          <col width="15%" />
           {remove && <col width="110px" />}
         </colgroup>
         <thead>
@@ -27,6 +28,7 @@ function FieldTable({ fields, remove }: { fields: Field[]; remove: ((field: Fiel
             <TableHead scope="col">On</TableHead>
             <TableHead scope="col">Holds</TableHead>
             <TableHead scope="col">Set by</TableHead>
+            <TableHead scope="col">Must be known</TableHead>
             {remove && (
               <TableHead scope="col">
                 <span className="sr-only">Changes</span>
@@ -43,6 +45,7 @@ function FieldTable({ fields, remove }: { fields: Field[]; remove: ((field: Fiel
               <TableCell>{field.on === "device" ? "Devices" : "Flags"}</TableCell>
               <TableCell>{field.version ? "A version" : "Text"}</TableCell>
               <TableCell>{field.reported ? "The device" : "Operators"}</TableCell>
+              <TableCell>{field.mustBeKnown ? "Yes" : "No"}</TableCell>
               {remove && (
                 <TableCell className="py-1.5 text-right">
                   <ChangeButton

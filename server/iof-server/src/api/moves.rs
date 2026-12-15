@@ -4,7 +4,7 @@
 //! `design/import.md`.
 
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use iof_protocol::report::FlagState;
 use serde::Serialize;
@@ -18,6 +18,7 @@ use super::lifecycle::{self, Lifecycle};
 use super::{Error, FirmwareLimit, Limits, StoredLimit, add_limit};
 use crate::conditions::FIRMWARE_VERSION;
 use crate::freezes;
+use crate::must_know::Marked;
 use crate::resolve::{self, Inputs};
 
 /// What a change does to a flag, over every device of the project.
@@ -138,13 +139,14 @@ impl Side {
         }
     }
 
-    /// Whether the flag `name` is on for `device`, which is in the groups `within` and whose
-    /// gate is open.
+    /// Whether the flag `name` is on for `device`, which is in the groups `within`, lacks a
+    /// field that must be known for the flag when `missing_field`, and whose gate is open.
     fn on(
         &self,
         name: &str,
         device: &str,
         within: &HashSet<&str>,
+        missing_field: bool,
         keeps: impl FnOnce() -> bool,
     ) -> bool {
         self.rules.turns_on(keeps, || {
@@ -154,8 +156,8 @@ impl Side {
             let of_groups: Vec<_> = set.map(comes_to).collect();
             let all = self.rules.all_devices.as_ref();
             // A percentage is worked out only where it decides: it is the one costly step.
-            let all = all.filter(|_| own.is_none() && of_groups.is_empty());
-            resolve::decided(own, &of_groups, all.map(comes_to))
+            let all = all.filter(|_| own.is_none() && !missing_field && of_groups.is_empty());
+            resolve::decided(own, missing_field, &of_groups, all.map(comes_to))
         })
     }
 }
@@ -167,6 +169,8 @@ pub(super) struct Regrouped {
     pub groups: BTreeMap<String, Group>,
     /// The field values it gives devices.
     pub values: HashMap<String, Values>,
+    /// The fields it defines as ones that must be known.
+    pub must_be_known: Vec<String>,
 }
 
 impl Regrouped {
@@ -280,7 +284,27 @@ impl Moves {
         for (group, device) in part.members(connection, &set).await? {
             within.entry(device).or_default().insert(group);
         }
-        let values = part.values(connection, &self.regrouped.fields()).await?;
+        // What a device must have a value for, or each flag is off on it, as things are
+        // and as the change leaves them.
+        let marked = Marked::read(connection, part.project).await?;
+        let mut later_marked = marked.clone();
+        later_marked.mark(self.regrouped.must_be_known.iter().cloned());
+        for (name, group) in &self.regrouped.groups {
+            later_marked.regroup(name, &group.conditions);
+        }
+        let needed = |side: &Option<Side>, marked: &Marked| {
+            let groups = side.iter().flat_map(|side| &side.groups);
+            marked.needed(groups.map(|(group, value)| (group.as_str(), value.as_str())))
+        };
+        let needed: Vec<(BTreeSet<String>, BTreeSet<String>)> = self
+            .sides
+            .iter()
+            .map(|(before, after)| (needed(before, &marked), needed(after, &later_marked)))
+            .collect();
+        let mut asked = self.regrouped.fields();
+        let both = needed.iter().flat_map(|(a, b)| a.iter().chain(b));
+        asked.extend(both.map(String::as_str));
+        let values = part.values(connection, &asked).await?;
 
         let frozen = |side: &Option<Side>| side.as_ref().is_some_and(|side| side.rules.frozen);
         let mut kept = match self.sides.iter().any(|(before, _)| frozen(before)) {
@@ -334,18 +358,27 @@ impl Moves {
                 .filter(untouched)
                 .chain(self.regrouped.holding(device, values.get(id)))
                 .collect();
+            let has = values.get(id);
+            let given = self.regrouped.values.get(id);
+            let known = |field: &String| has.is_some_and(|has| has.contains_key(field));
+            let given = |field: &String| given.is_some_and(|given| given.contains_key(field));
             for (flag, (before, after)) in self.sides.iter().enumerate() {
                 let reported = reported[flag];
-                let on = |side: &Option<Side>, gate: Gate, within: &HashSet<&str>| {
+                let on = |side: &Option<Side>, gate: Gate, within: &HashSet<&str>, missing| {
                     let keeps = || kept[flag].contains(id);
                     gate.is_open(reported)
-                        && side
-                            .as_ref()
-                            .is_some_and(|side| side.on(&self.flags[flag], id, within, keeps))
+                        && side.as_ref().is_some_and(|side| {
+                            side.on(&self.flags[flag], id, within, missing, keeps)
+                        })
                 };
                 let (gate_before, gate_after) = alike.gates[flag];
-                let was = on(before, gate_before, &now);
-                let is = on(after, gate_after, &later);
+                let (needed_before, needed_after) = &needed[flag];
+                let missed_before = !needed_before.iter().all(known);
+                let missed_after = !needed_after
+                    .iter()
+                    .all(|field| known(field) || given(field));
+                let was = on(before, gate_before, &now, missed_before);
+                let is = on(after, gate_after, &later, missed_after);
                 let effect = &mut self.effects[flag];
                 effect.turns_on += u64::from(is && !was);
                 effect.turns_off += u64::from(was && !is);

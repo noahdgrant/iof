@@ -118,6 +118,7 @@ iof field list
 iof field new device site
 iof field new flag ticket
 iof field new device channel --reported
+iof field new device tier --must-be-known
 iof device fields sensor-17 site=oslo
 iof flag fields dark-mode ticket=UI-12
 iof group new oslo
@@ -128,6 +129,8 @@ iof group match upgraded --any 'firmware.version>=2.3.0' 'modem range 1.0.0..2.0
 ```
 
 A condition is `name=value`, `name!=value`, `name in a,b`, `name not in a,b`, `name>=version`, `name<version` or `name range MIN..MAX`; quote one with a space, `<` or `>`. A group holds the devices that meet all of its conditions, or any with `--any`, and a device with no value for a field meets none on it, `!=` and `not in` included. Versions are compared by semantic version order, only on `firmware.version` and on a field made with `--as-version`.
+
+A field made with `--must-be-known` is one no device may lack: a device with no value for it gets off any flag that a group using the field sets off, or to a percentage under 100%, unless its own setting or a closed or frozen flag decides first. `iof device show` names such fields under `missing_fields`, and the flag's `level` reads `missing_field`. Give every device a value, an ordinary one too, before you rely on such a flag being on. Leave unmarked a field where no value means "none of these". The mark is chosen when the field is made.
 
 A field made with `--reported` is set by the devices themselves, through their connector, and `iof device fields` refuses it. `iof device show` gives each value's source and time under `field_sources`. A device reports a value for a field defined after its last report only when its firmware changes the value or IoF asks for a full report (`iof device report <id>`).
 

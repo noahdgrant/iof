@@ -305,13 +305,14 @@ fn any_file(numbers: &mut Numbers, all: bool) -> Value {
         .collect();
     json!({
         "version": 1,
-        "fields": [{"on": "device", "name": "site"},
+        "fields": [{"on": "device", "name": "site", "must_be_known": true},
                    {"on": "device", "name": "modem", "version": true}],
         "groups": groups, "flags": flags, "devices": devices,
     })
 }
 
-/// The counts are what the devices' check-ins then give, whatever a file changes together:
+/// The counts are what the devices' check-ins then give, whatever a file changes together,
+/// a field that must be known among them:
 /// settings at each level, limits, groups by list and by condition, the values that fill
 /// them, and flags disabled, frozen, closed and reopened, with reverts beneath them.
 #[tokio::test]
@@ -369,6 +370,19 @@ async fn the_counts_are_what_check_ins_give_once_the_file_is_imported() {
                     // One that is not counted is one the file can't reach.
                     let counted = counted.get(flag).copied().unwrap_or_default();
                     assert_eq!(counted, *turned, "{flag}, step {step} of {seed}: {file}");
+                }
+                // The status of each flag says the same of the devices as they are.
+                for (flag, name) in flags.iter().enumerate() {
+                    let path = format!("/v1/flags/{name}/status");
+                    let (status, answer) = install.send(Method::GET, &path, None).await;
+                    if status == StatusCode::NOT_FOUND {
+                        continue;
+                    }
+                    let on = after.iter().filter(|runs| runs[flag]).count();
+                    assert_eq!(
+                        answer["on_for"], on,
+                        "{name}, step {step} of {seed}: {file}"
+                    );
                 }
                 compared += 1;
                 on += expected.values().map(|turned| turned.0).sum::<u64>();

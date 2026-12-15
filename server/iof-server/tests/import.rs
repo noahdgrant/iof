@@ -322,7 +322,7 @@ async fn the_sample_in_the_guide_is_imported() {
             "version": 1,
             "fields": [
                 {"on": "device", "name": "battery", "reported": true},
-                {"on": "device", "name": "modem", "version": true},
+                {"on": "device", "name": "modem", "version": true, "must_be_known": true},
                 {"on": "device", "name": "site"},
                 {"on": "flag", "name": "ticket"},
             ],
@@ -406,6 +406,25 @@ async fn an_export_imported_into_a_new_project_exports_the_same() {
     let again = install.import(&exported).await;
     assert_eq!(again["changes"], json!([]));
     assert_eq!(again["summary"]["flags"]["unchanged"], 6);
+}
+
+/// A field that must be known is imported and exported as one (IOF-343).
+#[tokio::test]
+async fn a_field_that_must_be_known_is_exported_and_imported_as_one() {
+    let install = Install::new().await;
+    let file = json!({
+        "version": 1,
+        "fields": [{"on": "device", "name": "tier", "must_be_known": true}],
+    });
+
+    install.import(&file.to_string()).await;
+
+    let exported = install.export_of("default").await;
+    let exported: Value = serde_json::from_str(&exported).unwrap();
+    assert_eq!(exported["fields"], file["fields"]);
+    let other = r#""fields": [{"on": "device", "name": "tier"}]"#;
+    let reason = "the device field \"tier\" is defined already, and its marks never change";
+    install.refuses(&self::file(&[other]), 2, reason).await;
 }
 
 #[tokio::test]
@@ -619,8 +638,7 @@ async fn each_error_is_refused_at_its_line() {
         ),
         (
             r#""fields": [{"on": "device", "name": "site", "version": true}]"#,
-            "the device field \"site\" is defined already, and its version and reported marks \
-             never change",
+            "the device field \"site\" is defined already, and its marks never change",
         ),
         (
             r#""devices": [{"id": "d", "fields": {"battery": "low"}}]"#,
@@ -695,11 +713,11 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
     for (definitions, reason) in [
         (
             r#""fields": [{"on": "device", "name": "modem", "verson": true}]"#,
-            "unknown field `verson`, expected one of `on`, `name`, `version`, `reported`",
+            "unknown field `verson`, expected one of `on`, `name`, `version`, `reported`, `must_be_known`",
         ),
         (
             r#""fields": [{"on": "device", "nam": "modem"}]"#,
-            "unknown field `nam`, expected one of `on`, `name`, `version`, `reported`",
+            "unknown field `nam`, expected one of `on`, `name`, `version`, `reported`, `must_be_known`",
         ),
         (
             r#""fields": [{"on": "device", "name": "modem", "version": "yes"}]"#,
@@ -726,8 +744,7 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
     install.refuses(&twice, 4, reason).await;
     let defined = r#""fields": [{"on": "device", "name": "modem", "version": true}]"#;
     install.import(&file(&[defined])).await;
-    let reason = "the device field \"modem\" is defined already, and its version and reported \
-                  marks never change";
+    let reason = "the device field \"modem\" is defined already, and its marks never change";
     let other = file(&[uses[1], &format!("\"fields\": [{modem}]")]);
     install.refuses(&other, 3, reason).await;
 

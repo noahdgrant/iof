@@ -184,6 +184,16 @@ async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller
     if !reported.is_empty() {
         listed.insert("reported".to_owned(), json!(reported));
     }
+    let known: Vec<String> = sqlx::query_scalar(
+        "SELECT name FROM field_definitions WHERE project = $1 AND must_be_known = 1 \
+         ORDER BY name",
+    )
+    .bind(&caller.project)
+    .fetch_all(&mut *connection)
+    .await?;
+    if !known.is_empty() {
+        listed.insert("must_be_known".to_owned(), json!(known));
+    }
     Ok(Json(listed).into_response())
 }
 
@@ -212,6 +222,10 @@ pub(super) struct NewField {
     /// Devices report its values, and no operator sets them (IOF-260, IOF-261).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) reported: bool,
+    /// A device with no value for it gets off a flag that a group of it sets off for some
+    /// (IOF-343).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(super) must_be_known: bool,
 }
 
 impl NewField {
@@ -224,6 +238,8 @@ impl NewField {
             "only a device field is marked as a version"
         } else if self.reported && self.on == Target::Flag {
             "only a device field is reported by devices"
+        } else if self.must_be_known && self.on == Target::Flag {
+            "only a device field must be known"
         } else {
             return Ok(());
         };
@@ -239,8 +255,9 @@ impl NewField {
     ) -> Result<(), Error> {
         let on = self.on.as_str();
         sqlx::query(
-            "INSERT INTO field_definitions (project, target, name, created_at, version, reported) \
-             VALUES ($1, $2, $3, $4, $5, $6)",
+            "INSERT INTO field_definitions \
+             (project, target, name, created_at, version, reported, must_be_known) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7)",
         )
         .bind(project)
         .bind(on)
@@ -248,6 +265,7 @@ impl NewField {
         .bind(now)
         .bind(i64::from(self.version))
         .bind(i64::from(self.reported))
+        .bind(i64::from(self.must_be_known))
         .execute(&mut **transaction)
         .await
         .map_err(|error| {

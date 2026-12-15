@@ -45,6 +45,7 @@ const LEVELS = {
   device: "Its own setting",
   group: "The setting of a group it is in",
   all_devices: "The setting for all devices",
+  missing_field: "It has no value for a field that must be known",
   closed: "The flag is closed as kept",
   frozen: "The flag is frozen, and the device keeps it",
 } as const;

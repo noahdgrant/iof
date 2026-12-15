@@ -3,8 +3,8 @@
 
 use Setting::{Off, On};
 use iof_server::resolve::{
-    Inputs, Level, Limit, Outcome, Resolution, Setting, Version, closed, percentage, resolve,
-    setting_for, takes_in,
+    Inputs, Level, Limit, Outcome, Resolution, Setting, Version, closed, keeps_some_off,
+    percentage, resolve, setting_for, takes_in,
 };
 
 fn version(major: u64, minor: u64, patch: u64) -> Version {
@@ -398,7 +398,10 @@ fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
     let mut blocked_on = 0;
     for disabled in [false, true] {
         for reverted in [false, true] {
-            for (hardware_limits, hardware_outside) in &hardware {
+            for (missing_field, (hardware_limits, hardware_outside)) in [false, true]
+                .into_iter()
+                .flat_map(|missing| hardware.iter().map(move |limits| (missing, limits)))
+            {
                 for (firmware_limits, firmware_outside) in &firmware {
                     for device_setting in settings {
                         for group_settings in groups {
@@ -411,6 +414,7 @@ fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
                                     hardware_limits: hardware_limits.clone(),
                                     hardware_revision: Some("B".to_owned()),
                                     reverted_without_retry: reverted,
+                                    missing_field,
                                     device_setting,
                                     group_settings: group_settings.to_vec(),
                                     all_devices_setting,
@@ -420,9 +424,11 @@ fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
                                 let blocked =
                                     disabled || reverted || *hardware_outside || *firmware_outside;
                                 // On when some level sets it on and nothing blocks it: the
-                                // device's own setting, else the groups agreeing, else all devices.
+                                // device's own setting, else off for a missing field that must be
+                                // known, else the groups agreeing, else all devices.
                                 let set_on = match device_setting {
                                     Some(setting) => setting == On,
+                                    None if missing_field => false,
                                     None if group_settings.is_empty() => {
                                         all_devices_setting == Some(On)
                                     }
@@ -445,10 +451,25 @@ fn a_device_setting_never_beats_a_disable_a_limit_or_a_revert() {
             }
         }
     }
-    assert_eq!(checked, 2 * 2 * 3 * 3 * 3 * 5 * 3);
-    // 22 of the 45 combinations of settings set the flag on; 32 of the 36 of disabled, revert
-    // and limits block it.
-    assert_eq!(blocked_on, 22 * 32);
+    assert_eq!(checked, 2 * 2 * 2 * 3 * 3 * 3 * 5 * 3);
+    // 22 of the 45 combinations of settings set the flag on, and 15, those with the device's
+    // own on, where a field is missing; 32 of the 36 of disabled, revert and limits block it.
+    assert_eq!(blocked_on, (22 + 15) * 32);
+}
+
+/// A group's setting holds off devices that may be its own unless it turns all of them on.
+#[test]
+fn only_on_and_100_percent_keep_no_device_off() {
+    for (value, expected) in [
+        ("on", false),
+        ("100%", false),
+        ("off", true),
+        ("0%", true),
+        ("99%", true),
+        ("0100%", true),
+    ] {
+        assert_eq!(keeps_some_off(value), expected, "{value}");
+    }
 }
 
 /// What a device runs, and what its flag set lists on with the flag's firmware limits for
