@@ -7,7 +7,7 @@ use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::IntoResponse;
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -16,9 +16,11 @@ use sqlx::{Any, AnyConnection, Transaction};
 use super::fields::{self, Target, Values};
 use super::hooks::{Needs, Proposed, Reach};
 use super::listing::Page;
+use super::moves::{self, Moves, Regrouped};
 use super::{
     Answer, Api, Body, Error, Limits, SettingValue, allowed, distinct_identifier, group_exists,
-    listed, named, no_content, unique, unlimited, write_flag, write_limits, write_setting,
+    listed, named, no_content, reached_devices, unique, unlimited, write_flag, write_limits,
+    write_setting,
 };
 use crate::decision_hooks::{self, Change};
 use crate::keys::Caller;
@@ -32,6 +34,7 @@ pub(super) fn routes() -> Router<Api> {
             "/v1/flag-templates/{name}",
             get(show).put(set).delete(remove),
         )
+        .route("/v1/flag-templates/{name}/preview", post(preview))
         .route(
             "/v1/flag-template-requirement",
             get(show_required).put(set_required),
@@ -478,6 +481,66 @@ fn proposed(flag: &str, from: &str, settings: &Settings) -> Vec<Proposed> {
             Proposed::new(flag, "set_setting", detail, change)
         })
         .collect()
+}
+
+/// The flag a template would make, as the counts of a move read it.
+fn made(from: &str, template: &Template) -> moves::Flag {
+    let settings = template.settings.targets();
+    let settings =
+        settings.map(|(scope, id, value)| ((scope.to_owned(), id.to_owned()), value.to_owned()));
+    moves::Flag {
+        description: template.description.clone(),
+        state: "active".to_owned(),
+        disabled: false,
+        frozen: false,
+        declared: false,
+        limits: template.limits.clone(),
+        settings: settings.collect(),
+        fields: template.fields.clone(),
+        template: Some(from.to_owned()),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Previewed {
+    flag: String,
+}
+
+/// How many devices a flag created from the template would be on for at their next
+/// check-in, counted as a change's preview is, without making it or asking a hook. It
+/// refuses what creating the flag would refuse before the hooks are asked.
+async fn preview(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+    Body(Previewed { flag }): Body<Previewed>,
+) -> Answer {
+    let Path(from) = name?;
+    allowed(roles::permission(&caller, Permission::FlagsCreate))?;
+    named("flag", &flag)?;
+    let answer = api
+        .plugins
+        .snapshots()
+        .read(async move |transaction| {
+            let (template, _) = read(transaction, &caller.project, &from).await?;
+            may_use(transaction, &caller, &flag, &from, &template).await?;
+            if !roles::has(&caller, Permission::DevicesRead) {
+                return Ok(json!({}));
+            }
+            let after = made(&from, &template);
+            let flags = [(flag.as_str(), None, Some(&after))];
+            let mut moves = Moves::of(&caller.project, &flags, Regrouped::default());
+            // A caller limited to groups is told only of the devices it reaches.
+            if caller.groups.is_some() {
+                moves = moves.only(reached_devices(transaction, &caller).await?);
+            }
+            while moves.slice(transaction).await? {}
+            let (_, effect, _) = moves.found().next().expect("one flag is counted");
+            Ok::<_, Error>(json!({"effect": effect}))
+        })
+        .await?;
+    Ok(Json(answer).into_response())
 }
 
 /// Creates `flag`, with what the template `from` gives when there is one, in one transaction,

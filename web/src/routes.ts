@@ -6,6 +6,8 @@
 export * from "./flags/routes.ts";
 // Rollout schedules
 export * from "./schedules/routes.ts";
+// Flag templates
+export * from "./templates/routes.ts";
 // Stale flags
 export * from "./stale/routes.ts";
 // Devices

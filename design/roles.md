@@ -162,6 +162,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `GET /v1/change-log` | `change-log.read` | Refused: entries name devices and groups it can't see | — |
 | `POST /v1/flags` | `flags.create` | Allowed: a new flag is off everywhere. Refused a [template](templates.md) with an all-devices setting or a group outside its groups (IOF-358) | Allowed |
 | `GET /v1/flag-templates`, `/v1/flag-templates/{name}` | any role | Sees only its groups' settings | — |
+| `POST /v1/flag-templates/{name}/preview` | `flags.create` | Refused a template with a setting for all devices or for a group outside them, and counts only the devices it reaches | Allowed |
 | `POST /v1/flag-templates`, `PUT`, `DELETE /v1/flag-templates/{name}` | `flag-templates.manage` | Refused (IOF-359) | Refused: a template reaches every flag made from it |
 | `GET /v1/flag-template-requirement` | any role | — | — |
 | `PUT /v1/flag-template-requirement` | `flag-templates.manage` | Refused (IOF-359) | Refused: it decides what every new flag starts with |

@@ -1642,12 +1642,14 @@ fn project_header(name: &str) -> Result<HeaderValue, Error> {
 
 impl Call {
     /// What the route `method` `path`, the segments after `/v1`, does. The preview of a
-    /// change to a flag or of an import, and the count of its devices, is a POST for the
-    /// body it takes, and changes nothing.
+    /// change to a flag, of a flag from a template or of an import, and the count of its
+    /// devices, is a POST for the body it takes, and changes nothing.
     fn of(method: &Method, path: &[&str]) -> Self {
         match (method, path) {
             (&Method::GET, _)
-            | (&Method::POST, ["flags", _, "preview"] | ["import", "preview"]) => Self::Reads,
+            | (&Method::POST, ["flags" | "flag-templates", _, "preview"] | ["import", "preview"]) => {
+                Self::Reads
+            }
             (&Method::POST, ["import", "preview", "counts"]) => Self::Counts,
             _ => Self::Changes,
         }

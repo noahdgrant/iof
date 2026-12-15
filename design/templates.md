@@ -8,7 +8,7 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`api/templates.rs`](../server/iof-server/src/api/templates.rs), [`0027_flag_templates.sql`](../server/iof-server/migrations/0027_flag_templates.sql) |
+| Code | [`api/templates.rs`](../server/iof-server/src/api/templates.rs), [`0027_flag_templates.sql`](../server/iof-server/migrations/0027_flag_templates.sql); the web UI's in `web/src/templates` |
 | Related | [Server design](server.md); [roles design](roles.md); [decision hooks design](decision-hooks.md); [custom fields design](fields.md); [MCP server design](mcp.md) |
 
 ## Summary
@@ -24,8 +24,7 @@ A project's admins make **flag templates**, and `POST /v1/flags` creates a flag 
 - IOF-358, IOF-359: who may use and who may manage a template, and what the change log records.
 - IOF-360: a project requires a template for every new flag.
 - IOF-361: an [import](import.md) names a template for each flag it creates, and an export names each flag's.
-
-Not designed here yet: templates in the web UI (the rest of IOF-362).
+- IOF-362: templates, creating a flag from one and the requirement through the API, `iof`, the web UI and the MCP server.
 
 ## Design
 
@@ -94,6 +93,16 @@ The two checks read each other's rows, so each takes the project's row first, as
 
 Saying the setting it already has changes nothing and writes no log entry. A change is logged as `set_flag_template_requirement` with `required`.
 
+### What a new flag would turn on
+
+`POST /v1/flag-templates/{name}/preview` with `{"flag": "<name>"}` counts the devices a flag of that name, created from the template, would turn on at their next check-in, as `POST /v1/flags/{name}/preview` counts a change: `{"effect": {...}}`, with no effect for a caller that may not read devices, and among the devices it reaches for one limited to groups. The flag's name is needed, since a percentage picks devices by it. It takes `flags.create`, refuses what creating the flag would refuse before the hooks are asked, asks no hook and writes nothing ([decision](templates/decisions/2026-12-15-templates-in-the-web-ui.md)).
+
+### The web UI
+
+`/flag-templates` lists each template and what it gives a new flag, and says whether the project requires one. The rail shows it to a caller with `flag-templates.manage` limited neither to groups nor to owned flags, who makes, changes and deletes templates there and sets the requirement. A template is changed in a form that starts from all it has, since saving replaces it whole. The requirement's form says before it is sent when it can't be turned on for want of a template, and a template's deletion when it is the last one while the requirement is on.
+
+The new-flag form offers the project's templates, and only them while the project requires one. A template chosen shows what it gives and, once the flag is named, how many devices the flag turns on, from the preview above, and that decision hooks are asked when the template turns any device on. A hook's refusal is shown in the form. A flag's page names the template it came from.
+
 ### `iof`, `iof-client` and MCP
 
 `iof template list`, `show`, `new`, `set` and `remove`, `iof template requirement` to show the requirement, `require` and `unrequire` to set it, and `iof flag new <name> --template <template>`, which `iof flag create` also names. `set` replaces the whole template, so with no part given it asks for `--yes`, as `remove` does. The MCP server's tools come from the OpenAPI document ([MCP server design](mcp.md)).
@@ -108,4 +117,4 @@ See the [requirements decision](../requirements/iof/decisions/2026-12-14-flag-te
 
 ## Validation
 
-`server/iof-server/tests/flag_templates.rs` drives the API with a test decision hook, on SQLite and, where a server is given, PostgreSQL. `iof` and `iof-client` have tests of each command and method.
+`server/iof-server/tests/flag_templates.rs` drives the API with a test decision hook, on SQLite and, where a server is given, PostgreSQL. `tests/ui/test_web_templates.py` drives each action of the web UI to its change log entry. `iof` and `iof-client` have tests of each command and method.

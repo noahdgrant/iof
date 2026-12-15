@@ -813,6 +813,9 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         run("showFlagTemplate", json!({"name": "radio"})).await["description"],
         "Changed"
     );
+    let previewed = json!({"name": "radio", "body": {"flag": "new-radio"}});
+    let previewed = run("previewFlagTemplate", previewed).await;
+    assert!(previewed["effect"]["turns_on"].is_u64(), "{previewed}");
     let flag = json!({"name": "new-radio", "template": "radio"});
     assert_eq!(
         run("createFlag", json!({"body": flag})).await["template"],

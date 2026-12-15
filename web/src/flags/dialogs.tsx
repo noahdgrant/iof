@@ -11,8 +11,9 @@ import { field, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
 import { devicesWord } from "../lib/count.ts";
-import { useDeviceSearch, useGroupSearch } from "../lib/reads.ts";
+import { useDeviceSearch, useGroupSearch, useTemplateRequirement, useTemplates } from "../lib/reads.ts";
 import { useSettled } from "../lib/settled.ts";
+import { creates as createsWords, gives, turnsOn } from "../templates/template.ts";
 import type { Flag } from "./describe.ts";
 import { Waits } from "./waits.tsx";
 import { does, picks, retries, shareTyped, type Preview } from "./reach.ts";
@@ -271,28 +272,130 @@ export function Retry(props: Context & { flag: string; device?: string; asks?: b
   );
 }
 
-export function CreateFlag({ project, csrf, onClose }: Context) {
+/** What creating `flag` from `template` does to devices, read once both rest. */
+function useCreates(flag: string, template: string, { project, csrf }: Context) {
+  return useQuery({
+    ...ONCE,
+    queryKey: [PREVIEW, project, "template", template, flag],
+    enabled: flag !== "" && template !== "",
+    queryFn: () =>
+      answered(
+        operator(project).POST("/v1/flag-templates/{name}/preview", {
+          params: { path: { name: template } },
+          headers: { "X-IoF-CSRF": csrf },
+          body: { flag },
+        }),
+      ),
+  });
+}
+
+/** Creates a flag, from one of the project's templates where it has any: only from one
+ * where the project requires it (IOF-362). A template that turns the flag on says first how
+ * many devices it does, and a decision hook's refusal is shown here. */
+export function CreateFlag(props: Context) {
+  const { project, csrf, onClose } = props;
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
+  const templates = useTemplates(project);
+  const requirement = useTemplateRequirement(project);
+  const required = requirement.data?.required ?? false;
+  const offered = templates.data?.templates ?? [];
+  const [picked, setPicked] = useState<string>();
+  // A template deleted while the form is open is no longer picked, and the form says so until
+  // another is.
+  const [gone, setGone] = useState<string>();
+  if (picked && templates.data && !offered.some((each) => each.name === picked)) {
+    setGone(picked);
+    setPicked(undefined);
+  }
+  // Where one is required and there is only one, it is the one.
+  const template = picked ?? (required && gone === undefined && offered.length === 1 ? (offered[0]?.name ?? "") : "");
+  const chosen = offered.find((each) => each.name === template);
+  const flag = name.trim();
+  const settled = useSettled(flag);
+  const creates = useCreates(chosen && flag === settled ? settled : "", chosen?.name ?? "", props);
+  const needs = required && !chosen;
+  const ready = flag !== "" && !needs && gone === undefined && (!chosen || (flag === settled && creates.isSuccess));
   return (
     <ChangeDialog
       title="Create flag"
       project={project}
       onClose={onClose}
       label="Create"
+      ready={ready}
+      refused={
+        gone !== undefined
+          ? `The template ${gone} was deleted. Choose another.`
+          : (templates.error ?? requirement.error ?? (chosen && flag === settled ? creates.error : null))?.message
+      }
       change={() =>
         operator(project).POST("/v1/flags", {
           headers: { "X-IoF-CSRF": csrf },
-          body: { name: name.trim(), description: description.trim() },
+          body: {
+            name: flag,
+            ...(chosen ? { template: chosen.name } : {}),
+            // Left empty, a template's own description is the flag's.
+            ...(chosen && description.trim() === "" ? {} : { description: description.trim() }),
+          },
         })
       }
     >
       <Labelled label="Name">
         <input data-start required className={`${field} font-mono`} value={name} onChange={(e) => setName(e.target.value)} placeholder="adaptive-sampling" />
       </Labelled>
+      {(offered.length > 0 || required) && (
+        <Labelled label="Template">
+          <select
+            required={required}
+            className={field}
+            value={template}
+            onChange={(event) => {
+              setPicked(event.target.value);
+              setGone(undefined);
+            }}
+          >
+            {required ? <option value="" disabled>Choose a template</option> : <option value="">None</option>}
+            {offered.map((each) => (
+              <option key={each.name} value={each.name}>
+                {each.name}
+              </option>
+            ))}
+          </select>
+        </Labelled>
+      )}
+      {required && <p className="mb-3 text-ink-muted">The project requires every new flag to be created from one of its templates.</p>}
       <Labelled label="Description">
-        <input className={field} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="What it changes on the device" />
+        <input
+          className={field}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+          placeholder={chosen?.description || "What it changes on the device"}
+        />
       </Labelled>
+      {chosen && (
+        <div aria-label="What the template gives" role="group" className="mb-1 rounded-md bg-surface-muted px-3 py-2 text-xs">
+          <p className="mb-1 text-ink-muted">The flag starts with what {chosen.name} gives, and you as an owner:</p>
+          {gives(chosen).length === 0 ? (
+            <p>Nothing else.</p>
+          ) : (
+            <ul>
+              {gives(chosen).map((line) => (
+                <li key={line} className="break-words">
+                  {line}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      <ReachLine>
+        {chosen && creates.data && flag === settled && (
+          <>
+            <span className="block">{createsWords(creates.data.effect)}</span>
+            {turnsOn(chosen) && <span className="block font-normal text-ink-muted">Decision hooks are asked before the flag is made.</span>}
+          </>
+        )}
+      </ReachLine>
     </ChangeDialog>
   );
 }

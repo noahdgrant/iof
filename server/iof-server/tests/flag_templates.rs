@@ -14,15 +14,17 @@ use serde_json::{Value, json};
 use tower::ServiceExt;
 use wiremock::{Mock, MockServer, ResponseTemplate, matchers};
 
+use iof_protocol::report::{Declared, Full, Report};
 use iof_server::decision_hooks::Settings;
 use iof_server::keys;
-use iof_server::{api, database, projects};
+use iof_server::{api, database, projects, resolve};
 
 /// The clock's first reading in every test, in Unix milliseconds.
 const NOW: i64 = 1_764_633_600_000;
 
 struct Install {
     _dir: tempfile::TempDir,
+    pool: sqlx::AnyPool,
     router: Router,
     root: String,
     clock: Arc<AtomicI64>,
@@ -43,7 +45,7 @@ impl Install {
         let clock = Arc::new(AtomicI64::new(NOW));
         let read = clock.clone();
         let router = api::router_deciding(
-            pool,
+            pool.clone(),
             false,
             Arc::new(move || read.load(Ordering::SeqCst)),
             Vec::new(),
@@ -55,6 +57,7 @@ impl Install {
         );
         Self {
             _dir: dir,
+            pool,
             router,
             root,
             clock,
@@ -163,6 +166,44 @@ impl Install {
                 )
             })
             .collect()
+    }
+
+    /// `device` checks in for the first time, with firmware that declares `new-radio` and
+    /// `other-radio`.
+    async fn device(&self, device: &str) {
+        let now = self.clock.load(Ordering::SeqCst);
+        let report = Report {
+            version: (1, 0),
+            device_id: device.to_owned(),
+            sequence: 1,
+            held_set: None,
+            full: Some(Full {
+                firmware_version: "1.0.0".to_owned(),
+                hardware_revision: "B".to_owned(),
+                declared: ["new-radio", "other-radio"]
+                    .map(|name| Declared {
+                        name: name.to_owned(),
+                        restart: false,
+                    })
+                    .to_vec(),
+            }),
+            states: Vec::new(),
+            refusal: None,
+            key_ids: Some(vec![1]),
+            fields: None,
+            take: None,
+        };
+        let pool = &self.pool;
+        iof_server::sets::check_in(pool, None, "default", device, Some(&report), now)
+            .await
+            .unwrap();
+    }
+
+    /// What creating `flag` from `template` would do.
+    async fn preview(&self, template: &str, flag: &str) -> (StatusCode, Value) {
+        let path = format!("/v1/flag-templates/{template}/preview");
+        let body = json!({"flag": flag});
+        self.send(Method::POST, &path, Some(body)).await
     }
 
     async fn hook(&self, url: &str) {
@@ -751,6 +792,105 @@ async fn a_template_that_turns_a_flag_on_is_put_to_the_hooks_before_the_flag_exi
     let actions: Vec<String> = install.log().await.into_iter().map(|(a, _)| a).collect();
     assert!(actions.contains(&"deny_change".to_owned()));
     assert!(!actions.contains(&"create_flag".to_owned()));
+}
+
+/// What the web UI shows before a flag is created from a template (IOF-357, IOF-362).
+#[tokio::test]
+async fn a_preview_counts_the_devices_a_new_flag_turns_on_and_asks_no_hook() {
+    let install = Install::new().await;
+    install.parts().await;
+    install.device("d1").await;
+    install.device("d2").await;
+    install
+        .ok(
+            Method::PATCH,
+            "/v1/groups/beta/devices",
+            Some(json!({"add": ["d1"]})),
+        )
+        .await;
+    install
+        .template(json!({"name": "beta", "settings": {"groups": {"beta": "on"}}}))
+        .await;
+    install
+        .template(json!({"name": "everyone", "settings": {"all_devices": "on"}}))
+        .await;
+    install.template(json!({"name": "bare"})).await;
+    let server = denying().await;
+    install.hook(&server.uri()).await;
+    let turns_on = |answer: &Value| answer["effect"]["turns_on"].as_u64();
+
+    let (status, beta) = install.preview("beta", "new-radio").await;
+    assert_eq!(status, StatusCode::OK, "{beta}");
+    assert_eq!(turns_on(&beta), Some(1));
+    assert_eq!(
+        turns_on(&install.preview("everyone", "new-radio").await.1),
+        Some(2)
+    );
+    assert_eq!(
+        turns_on(&install.preview("bare", "new-radio").await.1),
+        Some(0)
+    );
+    assert!(asked(&server).await.is_empty());
+    assert!(install.flags().await.is_empty());
+
+    // It refuses what creating the flag would.
+    install
+        .ok(Method::POST, "/v1/flags", Some(json!({"name": "taken"})))
+        .await;
+    assert_eq!(
+        install.preview("bare", "taken").await.0,
+        StatusCode::CONFLICT
+    );
+    assert_eq!(
+        install.preview("gone", "new-radio").await.0,
+        StatusCode::NOT_FOUND
+    );
+    let viewer = install.key("viewer", json!({"role": "viewer"})).await;
+    let (status, _) = install
+        .call(
+            &viewer,
+            "default",
+            Method::POST,
+            "/v1/flag-templates/bare/preview",
+            Some(json!({"flag": "new-radio"})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+}
+
+/// A percentage picks devices by the new flag's name, as a setting of the flag would, and
+/// not by the template's.
+#[tokio::test]
+async fn a_preview_of_a_percentage_picks_by_the_new_flag_s_name() {
+    let install = Install::new().await;
+    let devices: Vec<String> = (1..=16).map(|n| format!("d{n}")).collect();
+    for device in &devices {
+        install.device(device).await;
+    }
+    for name in ["half", "split"] {
+        install
+            .template(json!({"name": name, "settings": {"all_devices": "50%"}}))
+            .await;
+    }
+    let picked = |flag: &str| {
+        let taken = devices
+            .iter()
+            .filter(|device| resolve::takes_in(flag, device, 50));
+        taken.count() as u64
+    };
+    let (new, other) = (picked("new-radio"), picked("other-radio"));
+    assert_ne!(
+        new, other,
+        "the two names pick the same number of these devices"
+    );
+
+    for template in ["half", "split"] {
+        for (flag, expected) in [("new-radio", new), ("other-radio", other)] {
+            let (status, answer) = install.preview(template, flag).await;
+            assert_eq!(status, StatusCode::OK, "{answer}");
+            assert_eq!(answer["effect"]["turns_on"], expected, "{template} {flag}");
+        }
+    }
 }
 
 #[tokio::test]

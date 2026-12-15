@@ -427,6 +427,117 @@
         ]
       }
     },
+    "/v1/flag-templates/{name}/preview": {
+      "post": {
+        "operationId": "previewFlagTemplate",
+        "x-iof-read-only": true,
+        "summary": "Say how many devices a flag created from the template would be on for, without creating it",
+        "description": "Changes nothing, writes no change log entry and asks no decision hook. Needs flags.create, and refuses what creating the flag from the template would refuse before a decision hook is asked: a flag of that name, a template that names what is gone, or for a caller limited to groups a setting past them. It counts the devices the new flag would turn on and off at their next check-in, the same way previewFlagChange does. Without devices.read it gives no count.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "description": "The template's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "flag"
+                ],
+                "properties": {
+                  "flag": {
+                    "type": "string",
+                    "description": "The name of the flag to create, which decides the devices a percentage picks"
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What creating the flag would do",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "effect": {
+                      "description": "How many devices the new flag would be on for at their next check-in. For a caller limited to groups, among the devices it reaches. Absent without devices.read",
+                      "$ref": "#/components/schemas/FlagEffect"
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks flags.create, the template sets the flag past the caller's groups, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag template has that name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A flag with that name exists, or a deleted one that devices have declared had it, or the template names something that is gone",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/flags": {
       "post": {
         "operationId": "createFlag",
