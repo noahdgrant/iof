@@ -115,7 +115,7 @@ iof_init(&config);
 
 Three things to get right:
 
-- **The key.** A flag set that isn't signed with a key in your firmware changes nothing ([IOF-36](../../requirements/iof.md#must-have)). The sample's `operator_key.inc` holds a test key whose private half is public. Replace it with [your operator's public key](../../docs/install.md#3-make-the-signing-key).
+- **The key.** A flag set that isn't signed with a key in your firmware changes nothing ([IOF-36](../../requirements/iof.md#must-have)). The sample's `operator_key.inc` holds a test key whose private half is public. Replace it with [your operator's public key](../../docs/install.md#3-write-the-configuration-and-the-signing-key).
 - **The device ID.** With the Leshan connector it must be the LwM2M endpoint name. The sample uses the hardware ID in hex for both.
 - **The crash test.** `iof_zephyr_platform` returns `-ENOTSUP` on a chip that reports neither a watchdog nor a lockup reset cause. You then supply `reset_was_crash` and `reset_handled`, or the agent doesn't start and every flag reads off. The sample's stand-in for `native_sim` never finds a crash. Don't copy it to a board.
 

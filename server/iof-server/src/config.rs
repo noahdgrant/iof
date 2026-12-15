@@ -198,7 +198,7 @@ pub struct RateLimit {
 }
 
 /// How the server serves its APIs.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Transport {
     /// HTTPS with the operator's certificate chain and private key, both PEM files.
     Https { cert: PathBuf, key: PathBuf },

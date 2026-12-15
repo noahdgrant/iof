@@ -8,6 +8,7 @@ pub mod config;
 pub mod database;
 pub mod decision_hooks;
 mod freezes;
+pub mod install;
 pub mod keys;
 mod lined;
 mod mcp;

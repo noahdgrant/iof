@@ -102,6 +102,20 @@ impl Signer {
     }
 }
 
+/// The public half of the P-256 key in the PEM file at `path`, which is read as the server
+/// reads it, as the 65 bytes of an uncompressed point.
+pub(crate) fn key_file_point(path: &Path) -> Result<[u8; 65], String> {
+    FileSigner::open(path, 0).map(|signer| signer.point())
+}
+
+/// The 65 bytes of `key`'s uncompressed point, as a `struct iof_key`'s `point` takes them.
+pub(crate) fn uncompressed(key: &p256::ecdsa::VerifyingKey) -> [u8; 65] {
+    key.to_encoded_point(false)
+        .as_bytes()
+        .try_into()
+        .expect("an uncompressed P-256 point is 65 bytes")
+}
+
 /// Each project's signer. No two projects share a key, so a key of one can't sign a set a
 /// device of another accepts (IOF-190).
 pub struct Signers(BTreeMap<String, Signer>);

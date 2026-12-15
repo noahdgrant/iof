@@ -9,7 +9,7 @@ description: Turn IoF flags on and off with the `iof` command, as an IoF operato
 
 ## Before you start
 
-<!-- x-release-please-start-version -->`iof` needs the server's URL in `IOF_SERVER` and an operator key in `IOF_KEY`. The [install guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/install.md#8-check-it-with-iof) sets both. Never print, log or commit the key. If either is missing, ask the person for them; do not make a key yourself.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->`iof` needs the server's URL in `IOF_SERVER` and an operator key in `IOF_KEY`. The [install guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/install.md#7-check-it-with-iof) sets both. Never print, log or commit the key. If either is missing, ask the person for them; do not make a key yourself.<!-- x-release-please-end -->
 
 `iof --help` lists every command, and `--help` after any command, such as `iof flag set --help`, gives its flags and an example. Trust the help over this page when they differ. Every command prints JSON on stdout. Exit 1 means the server refused the request, and the JSON says why, including the role or group it needed; exit 2 means `iof` could not run.
 

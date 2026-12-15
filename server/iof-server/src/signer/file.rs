@@ -43,6 +43,11 @@ impl FileSigner {
             .to_vec()
     }
 
+    /// The public half of the key, as the 65 bytes of an uncompressed point.
+    pub(crate) fn point(&self) -> [u8; 65] {
+        super::uncompressed(self.key.verifying_key())
+    }
+
     pub fn keys(&self) -> Vec<u64> {
         vec![self.key_id]
     }

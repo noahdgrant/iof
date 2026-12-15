@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Builds the server image from the Dockerfile and runs it the way an operator does: the
 # configuration and key mounted read-only, the database in /var/lib/iof. It checks the
-# image's user is not root and its binary is static, creates the first operator key with
-# `iof-server init`, serves, answers an operator API call with that key and serves the web
+# image's user is not root and its binary is static, writes the configuration and signing
+# key with `iof-server configure`, creates the first operator key with `iof-server init`, serves, answers an operator API call with that key and serves the web
 # application.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -30,25 +30,18 @@ scripts/retry.sh docker build -q --target binaries --output "type=local,dest=$wo
 file "$work/binaries/iof-server" | grep -Eq "static(ally|-pie) linked" ||
   fail "iof-server is not statically linked: $(file "$work/binaries/iof-server")"
 
-# The operator's files, owned by whoever runs this check, so the container runs as them.
+# The operator's files, written by the image's `iof-server configure` and owned by whoever
+# runs this check, so the container runs as them.
 mkdir "$work/etc" "$work/data"
-openssl ecparam -name prime256v1 -genkey -noout -out "$work/etc/key.pem" 2>/dev/null
-chmod 600 "$work/etc/key.pem"
-cat >"$work/etc/iof.toml" <<'EOF'
-listen = "0.0.0.0:8080"
-database = "/var/lib/iof/iof.db"
-insecure_http = true
-max_body_bytes = 65536
-request_timeout_seconds = 10
-rate_limit_requests = 100
-rate_limit_window_seconds = 1
-
-[signer]
-kind = "file"
-path = "/etc/iof/key.pem"
-key_id = 1
-EOF
 chmod 755 "$work" "$work/etc"
+docker run --rm --user "$(id -u):$(id -g)" -v "$work/etc:/etc/iof" "$image" \
+  configure /etc/iof/iof.toml --listen 0.0.0.0:8080 --database /var/lib/iof/iof.db \
+  --insecure-http --max-body-bytes 65536 --request-timeout-seconds 10 \
+  --rate-limit-requests 100 --rate-limit-window-seconds 1 --key-id 1 \
+  >"$work/public-key" 2>"$work/configure" ||
+  fail "iof-server configure failed in the image: $(cat "$work/configure")"
+grep -q "struct iof_key" "$work/public-key" ||
+  fail "iof-server configure printed no public key: $(cat "$work/public-key")"
 chmod 644 "$work/etc/iof.toml"
 
 # As the image's own user, a fresh volume at /var/lib/iof is writable. Init opens no

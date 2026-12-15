@@ -51,7 +51,7 @@ Call `iof_init` early, with a `struct iof_config` from [`iof/iof.h`](../agent/co
 - **The platform**, which your platform's guide makes.
 - **The device ID.** It must be the name your connector gives IoF for this device.
 - **The firmware version**, which IoF matches against each flag's limits, and the **hardware revision**.
-- **The operator's public keys**, at least one, each a `struct iof_key` from [`iof/key.h`](../agent/core/include/iof/key.h). The [install guide](install.md#3-make-the-signing-key) shows how the operator prints the public key and its ID. List two keys to rotate them with a firmware update.
+- **The operator's public keys**, at least one, each a `struct iof_key` from [`iof/key.h`](../agent/core/include/iof/key.h). The [install guide](install.md#3-write-the-configuration-and-the-signing-key) shows how the operator prints the public key and its ID. List two keys to rotate them with a firmware update.
 
 Define the functions the agent calls: `iof_app_flag_changed` when a live flag turns on or off, `iof_app_report_ready` when a report waits to be sent, and `iof_app_restart_pending` when you declare a restart flag. The agent never restarts the device itself.
 
