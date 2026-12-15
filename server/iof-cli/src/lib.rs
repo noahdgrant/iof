@@ -12,7 +12,8 @@ use clap::{Args, Parser, Subcommand, ValueEnum};
 use iof_client::{
     Access, ChangeLogQuery, Client, Condition, DeviceQuery, FieldTarget, Fields, FirmwareLimit,
     FlagChange, FlagQuery, FlagState, Health, KeyQuery, Limits, OnNoAnswer, Page, Party,
-    PluginGrant, PluginHook, Scope, Setting, StaleCriteria, TeamLink, publisher_fingerprint,
+    PluginGrant, PluginHook, Reported, Scope, Setting, StaleCriteria, TeamLink,
+    publisher_fingerprint,
 };
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -166,6 +167,10 @@ pub enum FlagVerb {
     /// and not yet reporting it, and off for and still running it
     #[command(after_help = "Example:\n  iof flag status dark-mode")]
     Status { name: String },
+    /// Count the devices that reverted a flag by reason, firmware version and hardware
+    /// revision. `iof device list --flag NAME --state reverted` lists them
+    #[command(after_help = "Example:\n  iof flag reverts dark-mode")]
+    Reverts { name: String },
     /// Create a flag. A name already used is refused
     #[command(after_help = "Example:\n  iof flag new dark-mode --description \"A darker screen\"")]
     New {
@@ -646,6 +651,31 @@ pub struct DeviceList {
     /// Only devices that keep this flag while it is frozen
     #[arg(long, value_name = "FLAG")]
     keeps: Option<String>,
+    /// Only devices whose last report has this flag
+    #[arg(long, value_name = "FLAG")]
+    flag: Option<String>,
+    /// Only devices whose last report has the flag of --flag in this state
+    #[arg(long, value_enum, requires = "flag")]
+    state: Option<ReportedState>,
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+pub enum ReportedState {
+    Off,
+    OnTrial,
+    Confirmed,
+    Reverted,
+}
+
+impl From<ReportedState> for Reported {
+    fn from(state: ReportedState) -> Self {
+        match state {
+            ReportedState::Off => Reported::Off,
+            ReportedState::OnTrial => Reported::OnTrial,
+            ReportedState::Confirmed => Reported::Confirmed,
+            ReportedState::Reverted => Reported::Reverted,
+        }
+    }
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -1489,6 +1519,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             }
             FlagVerb::Show { name } => printed(client.flag(name).await?),
             FlagVerb::Status { name } => printed(client.flag_status(name).await?),
+            FlagVerb::Reverts { name } => printed(client.flag_reverts(name).await?),
             FlagVerb::New { name, description } => {
                 printed(client.create_flag(name, description).await?)
             }
@@ -1681,6 +1712,8 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                     group: list.group.clone(),
                     field: list.field.clone(),
                     keeps: list.keeps.clone(),
+                    flag: list.flag.clone(),
+                    state: list.state.map(Reported::from),
                 };
                 printed(client.find_devices(&query).await?)
             }

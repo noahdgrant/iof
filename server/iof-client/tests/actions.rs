@@ -14,12 +14,12 @@ use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
-    FlagQuery, FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, ImportChange,
-    ImportCounts, ImportReach, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits,
-    ListedLimits, Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant,
-    PluginHook, Preview, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles,
-    Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
-    Webhook,
+    FlagQuery, FlagReverts, FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health,
+    ImportChange, ImportCounts, ImportReach, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery,
+    Keys, Limits, ListedLimits, Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person,
+    PluginGrant, PluginHook, Preview, Project, Refusal, Reported, Retried, RevertReasons,
+    RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting,
+    Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -2227,6 +2227,8 @@ async fn find_devices_sends_its_page_and_filters() {
         group: Some("lab".to_owned()),
         field: Some(("site".to_owned(), "north".to_owned())),
         keeps: None,
+        flag: None,
+        state: None,
     };
 
     let page = client.find_devices(&query).await.unwrap();
@@ -2241,6 +2243,62 @@ async fn find_devices_sends_its_page_and_filters() {
         let page = client.find_devices(&query).await.unwrap();
         assert_eq!(page.list.devices.len(), 1, "{health:?}");
         assert_eq!(page.list.devices[0].id, expected);
+    }
+}
+
+#[tokio::test]
+async fn a_flags_reverted_devices_are_counted_and_listed() {
+    let server = Server::start().await;
+    let client = &server.client;
+    server.populated_device().await;
+    server.device("pump-4").await;
+
+    assert_eq!(
+        client.flag_reverts("dark-mode").await,
+        Ok(FlagReverts {
+            devices: 1,
+            reasons: RevertReasons {
+                reset: 1,
+                failure: 0,
+                lost_contact: 0,
+                not_given: 0,
+            },
+            firmware: vec![RevertsOf {
+                value: Some("3.0.1".to_owned()),
+                devices: 1,
+            }],
+            hardware: vec![RevertsOf {
+                value: Some("C".to_owned()),
+                devices: 1,
+            }],
+        })
+    );
+    let raw = server
+        .raw(reqwest::Method::GET, "/v1/flags/dark-mode/reverts", None)
+        .await;
+    let read = client.flag_reverts("dark-mode").await.unwrap();
+    assert_eq!(serde_json::to_value(&read).unwrap(), raw);
+    assert!(matches!(
+        client.flag_reverts("nothing").await,
+        Err(Error::NotFound(_))
+    ));
+    for (state, expected) in [
+        (Reported::Reverted, vec!["pump-3"]),
+        (Reported::Confirmed, vec![]),
+    ] {
+        let query = DeviceQuery {
+            flag: Some("dark-mode".to_owned()),
+            state: Some(state),
+            ..DeviceQuery::default()
+        };
+        let page = client.find_devices(&query).await.unwrap();
+        let ids: Vec<&str> = page
+            .list
+            .devices
+            .iter()
+            .map(|device| device.id.as_str())
+            .collect();
+        assert_eq!(ids, expected, "{state:?}");
     }
 }
 

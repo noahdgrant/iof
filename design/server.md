@@ -145,6 +145,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `PUT /v1/flags/{name}/state` | Close a flag as kept or dropped, or reopen it ([lifecycle design](lifecycle.md)) | IOF-264, IOF-266 |
 | `GET /v1/flags/{name}` | One flag, as `GET /v1/flags` has it, with how many devices a percentage takes in | IOF-319 |
 | `GET /v1/flags/{name}/status` | Count the flag's [state across its devices](#a-flags-state-across-devices) | IOF-319 |
+| `GET /v1/flags/{name}/reverts` | Count the devices that report the flag reverted by [what they have in common](#a-flags-reverts) | IOF-117, IOF-319 |
 | `GET /v1/stale-flags` | Report every flag against what the caller counts as stale ([lifecycle design](lifecycle.md#stale-report)) | IOF-267 |
 | `PUT /v1/flags/{name}/limits` | Set firmware version and hardware limits | IOF-76, IOF-77 |
 | `PUT /v1/flags/{name}/settings/all` | `on`, `off`, `unset` or a percentage such as `25%` | IOF-5, IOF-57 |
@@ -194,7 +195,7 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 | List | `q` searches | `sort`, the default first | Filters |
 |---|---|---|---|
 | Flags | name, description | `name`, `created_at`, `state` | `state`; `disabled` and `frozen` (`true` or `false`); `owner` (`KIND:ID`, as the flag lists its owners). `counts` (`true` or `false`) narrows nothing: it asks for the counts of the flags on the page |
-| Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `group`, one of its own for a caller limited to groups; `field` (`NAME=VALUE`); `keeps`, a flag whose [freeze](freezing.md) keeps the device |
+| Devices | ID, firmware version, hardware revision | `id`, `first_check_in`, `last_check_in` | `health` (`reverted`, `refused` or `ok`, neither); `firmware`; `hardware`; `group`, one of its own for a caller limited to groups; `field` (`NAME=VALUE`); `keeps`, a flag whose [freeze](freezing.md) keeps the device; `flag`, a flag the device's last report has, in the state `state` names (`off`, `on_trial`, `confirmed` or `reverted`), which needs `flag` |
 | Groups | name | `name`, `created_at` | |
 | People | name, subject | `id`, `name`, `first_sign_in`, `last_sign_in` | |
 | Keys | name | `id`, `name`, `created_at` | `revoked` (`true` or `false`) |
@@ -213,6 +214,10 @@ An empty parameter asks nothing. An unknown one, one given twice or a cursor of 
 | `turning_off` | It is off for them, and their last report has it on trial or confirmed, so they run it until they check in. They are in those counts too |
 
 `GET /v1/flags?counts=true` has the same counts for every flag of the page, as `counts`, and none for a caller without `devices.read`. The whole page is counted in one pass over the devices the caller reaches, a slice of them at a time, so a device is counted once and whole, and a change made during the count may be in it for some devices only. Callers who reach the same devices share a count: it is kept in memory for four times as long as it took, and is not used once the change log has a new entry. So a change is in every count asked for after it, and a device's report soon after ([decision and measurement](server/decisions/2026-12-14-counts-in-the-flag-list.md)).
+
+### A flag's reverts
+
+`GET /v1/flags/{name}/reverts` needs `devices.read` and counts the devices of the project that the caller reaches whose last report has the flag reverted: `devices` in all, `reasons` (`reset`, `failure`, `lost_contact` and `not_given`, which add up to `devices`), and `firmware` and `hardware`, each value with its number of devices, the most first. A device that never reported a version is counted under `null`. It reads only those devices, by an index of each device's reported flags by flag and state, so it stays cheap on a large fleet and a page may read it again on its timer. `GET /v1/devices?flag=NAME&state=reverted` lists the same devices a page at a time ([decision](ui/decisions/2026-12-14-a-flags-reverts-at-any-scale.md)).
 
 ### MCP server
 

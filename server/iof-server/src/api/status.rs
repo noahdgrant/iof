@@ -13,7 +13,9 @@ use super::*;
 use crate::shared::Shared;
 
 pub(super) fn routes() -> Router<Api> {
-    Router::new().route("/v1/flags/{name}/status", get(flag_status))
+    Router::new()
+        .route("/v1/flags/{name}/status", get(flag_status))
+        .route("/v1/flags/{name}/reverts", get(flag_reverts))
 }
 
 /// One flag, as the list has it, with its rollouts for a caller that may count devices.
@@ -150,6 +152,111 @@ async fn flag_status(
         })
         .await?;
     Ok(Json(found.counts).into_response())
+}
+
+/// What the devices that report a flag reverted have in common: how many there are, and
+/// how many of them gave each reason, run each firmware version and are each hardware
+/// revision.
+#[derive(Debug, Default, Serialize)]
+struct Reverts {
+    devices: u64,
+    reasons: Reasons,
+    /// The most devices first.
+    firmware: Vec<Many>,
+    hardware: Vec<Many>,
+}
+
+/// A report need not say why a device reverted the flag: those are `not_given`.
+#[derive(Debug, Default, Serialize)]
+struct Reasons {
+    reset: u64,
+    failure: u64,
+    lost_contact: u64,
+    not_given: u64,
+}
+
+/// How many of the devices have one firmware version or hardware revision, `None` for those
+/// that never reported one.
+#[derive(Debug, Serialize)]
+struct Many {
+    value: Option<String>,
+    devices: u64,
+}
+
+/// Counts the devices the caller reaches that report the flag reverted, by reason, firmware
+/// version and hardware revision. It reads only those devices, so it stays cheap on a large
+/// fleet with few reverts.
+async fn flag_reverts(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    name: Result<Path<String>, PathRejection>,
+) -> Answer {
+    let Path(name) = name?;
+    allowed(roles::permission(&caller, Permission::DevicesRead))?;
+    let mut transaction = api.pool.begin().await?;
+    flag_exists(&mut transaction, &caller.project, &name).await?;
+    let reached = match &caller.groups {
+        Some(_) => format!(
+            " AND f.device_id IN (SELECT device_id FROM group_members \
+             WHERE project = $1 AND {})",
+            database::of_groups(&transaction, "$3")
+        ),
+        None => String::new(),
+    };
+    let own = caller
+        .groups
+        .as_ref()
+        .map(|groups| serde_json::to_string(groups).expect("names are JSON"));
+    let mut reverts = Reverts::default();
+    for column in [
+        "f.revert_reason",
+        "d.firmware_version",
+        "d.hardware_revision",
+    ] {
+        let sql = format!(
+            "SELECT {column}, count(*) FROM device_flags f \
+             JOIN devices d ON d.project = f.project AND d.id = f.device_id \
+             WHERE f.project = $1 AND f.flag = $2 AND f.state = 'reverted'{reached} \
+             GROUP BY {column}"
+        );
+        // The column is one of the three above, and every value is bound.
+        let mut query = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+            .bind(&caller.project)
+            .bind(&name);
+        if let Some(own) = &own {
+            query = query.bind(own);
+        }
+        let counted: Vec<(Option<String>, i64)> = query.fetch_all(&mut *transaction).await?;
+        let mut many: Vec<Many> = counted
+            .into_iter()
+            .map(|(value, devices)| Many {
+                value,
+                devices: u64::try_from(devices).unwrap_or_default(),
+            })
+            .collect();
+        many.sort_by(|a, b| {
+            b.devices
+                .cmp(&a.devices)
+                .then_with(|| a.value.cmp(&b.value))
+        });
+        match column {
+            "f.revert_reason" => {
+                for Many { value, devices } in many {
+                    reverts.devices += devices;
+                    let reasons = &mut reverts.reasons;
+                    *match value.as_deref() {
+                        Some("reset") => &mut reasons.reset,
+                        Some("failure") => &mut reasons.failure,
+                        Some("lost_contact") => &mut reasons.lost_contact,
+                        _ => &mut reasons.not_given,
+                    } += devices;
+                }
+            }
+            "d.firmware_version" => reverts.firmware = many,
+            _ => reverts.hardware = many,
+        }
+    }
+    Ok(Json(reverts).into_response())
 }
 
 /// Counts one flag over the whole fleet, in the moment of `transaction`.

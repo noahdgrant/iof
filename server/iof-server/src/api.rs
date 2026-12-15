@@ -1855,7 +1855,7 @@ const DEVICES: List = List {
 };
 
 /// The devices the caller reaches that the request's `health`, `firmware`, `hardware`,
-/// `group`, `field` and `keeps` leave.
+/// `group`, `keeps`, `flag`, `state` and `field` leave.
 fn devices_asked(
     connection: &AnyConnection,
     caller: &Caller,
@@ -1913,6 +1913,26 @@ fn devices_asked(
                  ON y.project = z.project AND y.flag = z.flag AND y.number = z.number \
              WHERE z.project = {project} AND z.flag = {flag})"
         ));
+    }
+    let flag = list.take("flag")?;
+    let state = list.take("state")?;
+    if let Some(flag) = flag {
+        let mut reported = String::new();
+        if let Some(state) = state {
+            if !["off", "on_trial", "confirmed", "reverted"].contains(&state.as_str()) {
+                return Err(Error::BadRequest(
+                    "state is off, on_trial, confirmed or reverted".to_owned(),
+                ));
+            }
+            reported = format!(" AND state = {}", list.bind(state.as_str()));
+        }
+        let flag = list.bind(flag.as_str());
+        list.only(format!(
+            "t.id IN (SELECT device_id FROM device_flags \
+             WHERE project = {project} AND flag = {flag}{reported})"
+        ));
+    } else if state.is_some() {
+        return Err(Error::BadRequest("state needs a flag".to_owned()));
     }
     if let Some(field) = list.take("field")? {
         let (name, value) = field
