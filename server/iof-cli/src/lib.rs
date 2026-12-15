@@ -509,7 +509,7 @@ pub enum GroupVerb {
 pub enum DeviceVerb {
     /// List every device that has checked in, or those asked for
     #[command(after_help = "Example:\n  iof device list --health reverted --group beta --limit 20")]
-    List(DeviceList),
+    List(Box<DeviceList>),
     /// Show one device: versions, key IDs, each flag's state and pending changes
     #[command(after_help = "Example:\n  iof device show sensor-17")]
     Show { id: String },

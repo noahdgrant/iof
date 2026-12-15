@@ -679,6 +679,10 @@ pub struct FlagDetail {
     /// not asked for counts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub rollouts: Option<Rollouts>,
+    /// How many devices each group with a setting of the flag holds. Only in
+    /// [`Client::flag`], and for a caller that may read devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group_sizes: Option<BTreeMap<String, u64>>,
     /// The change log's last entry about the flag, other than one of a refused change. Of an
     /// import's detail it has only the flag. `None` for a caller who may not read the log.
     #[serde(default, skip_serializing_if = "Option::is_none")]

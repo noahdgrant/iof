@@ -3323,7 +3323,79 @@ async fn one_flag_is_read_as_the_list_has_it() {
     assert_eq!(one["name"], "new-radio");
     assert_eq!(one["settings"]["all_devices"], "on");
     assert_eq!(one["limits"]["hardware"], json!(["A"]));
+    // The single read alone says how large the flag's groups are: it has none.
+    let mut one = one;
+    assert_eq!(
+        one.as_object_mut().unwrap().remove("group_sizes"),
+        Some(json!({}))
+    );
     assert_eq!(one, listed["flags"][0]);
+}
+
+#[tokio::test]
+async fn one_flag_says_how_many_devices_each_of_its_groups_holds() {
+    let api = Api::new().await;
+    api.create_flag("new-radio").await;
+    for (group, devices) in [
+        ("lab", json!(["d1", "d2", "never-seen"])),
+        ("empty", json!([])),
+        ("unset", json!(["d1"])),
+    ] {
+        api.expect(
+            Method::POST,
+            "/v1/groups",
+            Some(json!({"name": group})),
+            StatusCode::CREATED,
+        )
+        .await;
+        api.expect(
+            Method::PUT,
+            &format!("/v1/groups/{group}/devices"),
+            Some(json!({"devices": devices})),
+            StatusCode::NO_CONTENT,
+        )
+        .await;
+    }
+    for group in ["lab", "empty"] {
+        api.set(
+            &format!("/v1/flags/new-radio/settings/groups/{group}"),
+            "on",
+        )
+        .await;
+    }
+
+    let one = api.get("/v1/flags/new-radio").await;
+    // Members count whether or not they have checked in, and no ID is read out.
+    assert_eq!(one["group_sizes"], json!({"empty": 0, "lab": 3}));
+
+    let key = async |body: Value| {
+        api.expect(Method::POST, "/v1/keys", Some(body), StatusCode::CREATED)
+            .await["key"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let limited = key(
+        json!({"name": "lab admin", "kind": "operator", "role": "admin",
+                             "groups": ["lab"]}),
+    )
+    .await;
+    let (_, answer) = api
+        .call_as(Some(&limited), Method::GET, "/v1/flags/new-radio", None)
+        .await;
+    assert_eq!(answer["group_sizes"], json!({"lab": 3}));
+    api.expect(
+        Method::POST,
+        "/v1/roles",
+        Some(json!({"name": "blind", "permissions": ["flags.set"]})),
+        StatusCode::CREATED,
+    )
+    .await;
+    let blind = key(json!({"name": "blind", "kind": "operator", "role": "blind"})).await;
+    let (_, answer) = api
+        .call_as(Some(&blind), Method::GET, "/v1/flags/new-radio", None)
+        .await;
+    assert_eq!(answer.get("group_sizes"), None, "{answer}");
 }
 
 #[tokio::test]

@@ -1244,6 +1244,7 @@ async fn flags_and_groups_list_what_the_server_holds() {
                 },
                 counts: None,
                 rollouts: None,
+                group_sizes: None,
                 last_change: server.client.change_log().await.unwrap().entries.pop(),
                 owners: vec![Owner {
                     kind: "key".to_owned(),

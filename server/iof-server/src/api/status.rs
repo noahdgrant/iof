@@ -31,6 +31,19 @@ pub(super) async fn show_flag(
         .await?
         .pop()
         .ok_or_else(|| Error::NotFound(format!("no flag is named \"{name}\"")))?;
+    if roles::has(&caller, Permission::DevicesRead) {
+        let groups = flag["settings"]["groups"]
+            .as_object()
+            .map(|groups| groups.keys().cloned().collect::<Vec<_>>());
+        flag["group_sizes"] = json!(
+            group_sizes(
+                &mut connection,
+                &caller.project,
+                &groups.unwrap_or_default()
+            )
+            .await?
+        );
+    }
     // Its turn of the database ends here: counting reads the whole fleet.
     drop(connection);
     let settings = &flag["settings"];
@@ -48,6 +61,33 @@ pub(super) async fn show_flag(
         found.add_rollouts(&mut flag);
     }
     Ok(Json(flag).into_response())
+}
+
+/// How many devices each of `groups` holds, whether or not they have checked in, without
+/// reading their IDs. A group with none is 0.
+async fn group_sizes(
+    connection: &mut sqlx::AnyConnection,
+    project: &str,
+    groups: &[String],
+) -> Result<BTreeMap<String, u64>, Error> {
+    let mut sizes: BTreeMap<String, u64> = groups.iter().map(|group| (group.clone(), 0)).collect();
+    if groups.is_empty() {
+        return Ok(sizes);
+    }
+    let names = serde_json::to_string(groups).expect("names are JSON");
+    let counted: Vec<(String, i64)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
+        "SELECT group_name, count(*) FROM group_members WHERE project = $1 AND {} \
+         GROUP BY group_name",
+        database::of_groups(connection, "$2")
+    )))
+    .bind(project)
+    .bind(&names)
+    .fetch_all(&mut *connection)
+    .await?;
+    for (group, devices) in counted {
+        sizes.insert(group, u64::try_from(devices).unwrap_or_default());
+    }
+    Ok(sizes)
 }
 
 /// How many devices the flag is on for, and how many report it in each state.

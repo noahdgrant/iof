@@ -143,7 +143,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 |---|---|---|
 | `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create a flag, or [delete one made by mistake](lifecycle.md#deleting-for-mistakes-only). A name the project uses or has kept taken is refused | IOF-1, IOF-94, IOF-188 |
 | `PUT /v1/flags/{name}/state` | Close a flag as kept or dropped, or reopen it ([lifecycle design](lifecycle.md)) | IOF-264, IOF-266 |
-| `GET /v1/flags/{name}` | One flag, as `GET /v1/flags` has it, with how many devices a percentage takes in | IOF-319 |
+| `GET /v1/flags/{name}` | One flag, as `GET /v1/flags` has it, with how many devices a percentage takes in and, for a caller with `devices.read`, how many devices each group with a setting of it holds (`group_sizes`), counted without reading their IDs | IOF-319 |
 | `GET /v1/flags/{name}/status` | Count the flag's [state across its devices](#a-flags-state-across-devices) | IOF-319 |
 | `GET /v1/flags/{name}/reverts` | Count the devices that report the flag reverted by [what they have in common](#a-flags-reverts) | IOF-117, IOF-319 |
 | `GET /v1/stale-flags` | Report every flag against what the caller counts as stale ([lifecycle design](lifecycle.md#stale-report)) | IOF-267 |
@@ -154,7 +154,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `PUT /v1/flags/{name}/disable`, `DELETE` the same | Disable, enable | IOF-34, IOF-70 |
 | `PUT /v1/flags/{name}/freeze`, `DELETE` the same | [Freeze](freezing.md), unfreeze | IOF-269, IOF-271 |
 | `POST /v1/flags/{name}/retries` | Retry on one device, or on all that reverted it | IOF-116, IOF-117 |
-| `POST /v1/flags/{name}/preview` | How many devices a change to the flag turns it on and off for at their next check-in, counted as an import's changes are, and for a percentage how many devices it picks of those it decides for, without making it: nothing is changed or logged and no decision hook is asked. It refuses what the change would, but for a hook's denial. `iof` asks it with `--dry-run` | IOF-320 |
+| `POST /v1/flags/{name}/preview` | How many devices a change to the flag turns it on and off for at their next check-in, counted as an import's changes are, and for a percentage how many devices it picks of those it decides for, without making it: nothing is changed or logged and no decision hook is asked. It refuses what the change would, but for a hook's denial. For a caller limited to groups, every count is over the devices it reaches. `iof` asks it with `--dry-run` | IOF-320 |
 | `POST /v1/groups`, `PUT /v1/groups/{group}/devices` | Create a group, set its devices | IOF-6 |
 | `GET /v1/devices`, `GET /v1/devices/{id}` | Versions, key IDs, each flag's state, pending changes, reasons, and declared flags IoF has no flag for | IOF-20 to IOF-22, IOF-74, IOF-75, IOF-81, IOF-88, IOF-112 |
 | `DELETE /v1/devices/{id}` | Remove a device | IOF-95 |

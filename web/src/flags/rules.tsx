@@ -1,6 +1,6 @@
 /** The rules that decide what a device gets, as a numbered flow in the order the server
  * resolves them, each holding its own controls (design/ui.md, "A flag's page"). */
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 
@@ -287,25 +287,6 @@ function Reverted(props: { flag: Flag; project: string | undefined; may: boolean
   );
 }
 
-/** How many devices each group holds, those that have not checked in included, as the
- * group's page reads it: the API has no route for one group, so it is found among those whose
- * name holds its own. That is one call a group, so they are not made again on a timer. */
-function useGroupSizes(groups: string[], project: string | undefined, enabled: boolean) {
-  const read = useQueries({
-    queries: groups.map((group) => ({
-      queryKey: ["group", project, group, "size"],
-      enabled,
-      refetchInterval: false as const,
-      queryFn: async () => {
-        // As few as any search of groups asks for; where more hold the name, none is shown.
-        const found = (await answered(operator(project).GET("/v1/groups", { params: { query: { q: group, limit: 20 } } }))).groups;
-        return found.find((each) => each.name === group)?.devices.length ?? null;
-      },
-    })),
-  });
-  return new Map(groups.map((group, at) => [group, read[at]?.data]));
-}
-
 export function Rules(props: {
   flag: Flag;
   project: string | undefined;
@@ -329,7 +310,6 @@ export function Rules(props: {
   const reverted = counts?.reverted.devices ?? 0;
   const devices = Object.entries(flag.settings.devices);
   const grouped = Object.entries(flag.settings.groups);
-  const sizes = useGroupSizes(Object.keys(flag.settings.groups), project, readsDevices);
   const all = flag.settings.all_devices;
   const share = percentOf(all);
 
@@ -525,7 +505,8 @@ export function Rules(props: {
           </div>
         )}
         {grouped.map(([group, value]) => {
-          const size = sizes.get(group);
+          // The flag's own answer says, without reading the group's members.
+          const size = flag.group_sizes?.[group];
           const percent = value.endsWith("%") ? percentOf(value) : undefined;
           const partial = percent !== undefined && percent > 0 && percent < 100;
           const rollout = percent !== undefined ? flag.rollouts?.groups[group] : undefined;
@@ -546,7 +527,7 @@ export function Rules(props: {
               value={value}
               // The group's size, which is not how many it turns on: a device's own setting
               // or another group's off decides for some of them.
-              about={partial ? "the rest of the group off" : size === undefined || size === null ? undefined : `${count(size)} ${devicesWord(size)} in the group`}
+              about={partial ? "the rest of the group off" : size === undefined ? undefined : `${count(size)} ${devicesWord(size)} in the group`}
               note={rollout && percent !== undefined ? picks(rollout, percent, true) : undefined}
               may={may.setGroup(group)}
               unused={closed}

@@ -7192,6 +7192,7 @@
             "$ref": "#/components/schemas/Rollout"
           },
           "effect": {
+            "description": "How many devices the change turns the flag on and off for at their next check-in, by what each last reported. For a caller limited to groups, among the devices it reaches, as `devices` and `picked` are. Absent without devices.read",
             "$ref": "#/components/schemas/FlagEffect"
           },
           "keeps": {
@@ -8531,6 +8532,14 @@
           "last_change": {
             "description": "The change log's last entry about the flag, other than one of a change a decision hook refused. Of an import's `detail` it has only the flag, under `flags`. Left out for a caller who may not read the log, which needs the permission change-log.read and no limit to groups",
             "$ref": "#/components/schemas/LogEntry"
+          },
+          "group_sizes": {
+            "type": "object",
+            "description": "How many devices each group with a setting of the flag holds, whether or not they have checked in. Only in `showFlag`, and for a caller with the permission devices.read",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
           },
           "rollouts": {
             "type": "object",
