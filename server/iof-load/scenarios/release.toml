@@ -1,0 +1,11 @@
+# The scenario each release measures (IOF-250), on the release workflow's runner. Changing it
+# changes what the release notes compare from one release to the next.
+name = "release"
+devices = 10000
+flags = 20
+interval_seconds = 30
+changing_share = 0.1
+reconnecting_share = 0.05
+gap_seconds = 60
+disable_after_seconds = 60
+duration_seconds = 180

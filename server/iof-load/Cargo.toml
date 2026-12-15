@@ -1,0 +1,25 @@
+[package]
+name = "iof-load"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "The IoF load harness: a fake connector that checks a simulated fleet in with running servers and measures them"
+# Run from the repository (scripts/load.sh), not installed from crates.io.
+publish = false
+
+[dependencies]
+base64 = "0.22.1"
+clap = { version = "4.6.10", features = ["derive"] }
+iof-client = { version = "0.2.0", path = "../iof-client" }
+iof-protocol = { version = "0.2.0", path = "../iof-protocol" }
+minicbor = { version = "2.3.1", default-features = false, features = ["alloc"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json"] }
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1"
+sqlx = { version = "0.9.1", default-features = false, features = ["runtime-tokio", "postgres"] }
+tokio = { version = "1.54.1", features = ["rt-multi-thread", "macros", "time", "sync"] }
+toml = "1.2.3"
+
+[dev-dependencies]
+tempfile = "3.27.0"

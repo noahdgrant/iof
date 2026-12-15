@@ -2,7 +2,8 @@ name: Server
 
 # The Rust code under server/: fmt, clippy, tests against SQLite, licences and a publish
 # dry run (the server part), the evals of the skills that use iof (the skills part), and the
-# agent core against iof-server over a poor link (the poor-link part).
+# agent core against iof-server over a poor link (the poor-link part), and the load harness on
+# small fleets (the load part).
 #
 # check.yml calls it when a part it runs has changed, with the changed parts.
 

@@ -1,0 +1,11 @@
+# A small fleet of another size and pattern, which scripts/test-load.sh runs against three
+# copies on PostgreSQL.
+name = "small-postgres"
+devices = 30
+flags = 5
+interval_seconds = 2
+changing_share = 0.5
+reconnecting_share = 0.2
+gap_seconds = 2
+disable_after_seconds = 3
+duration_seconds = 8

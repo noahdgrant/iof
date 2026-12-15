@@ -1,0 +1,1 @@
+The load harness (server/iof-load) runs two small fleets, against iof-server on SQLite and against three copies on PostgreSQL, and the release notes' load section; needs cargo, a C compiler, python3 and Docker

@@ -1651,6 +1651,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "iof-load"
+version = "0.2.0"
+dependencies = [
+ "base64 0.22.1",
+ "clap",
+ "iof-client",
+ "iof-protocol",
+ "minicbor",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "toml",
+]
+
+[[package]]
 name = "iof-mcp"
 version = "0.2.0"
 dependencies = [

@@ -51,7 +51,7 @@ flowchart LR
 
 ## Where to start
 
-**Operator:** the [install guide](docs/install.md) runs IoF on your own machine and makes your first key.
+**Operator:** the [install guide](docs/install.md) runs IoF on your own machine and makes your first key, and the [load harness](docs/load.md) measures your servers with a simulated fleet of your size.
 
 **Firmware developer:** start with your platform. [What every firmware does](docs/firmware.md) is the same on all of them. The samples that need a board use the STM32L476 Discovery kit, except ESP-IDF's, which uses an ESP32, and the Embassy BLE sample's, which uses the Qorvo DWM3001CDK.
 

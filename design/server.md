@@ -36,6 +36,7 @@ IoF's requirements need a service that decides, for each device, which flags are
 - IOF-40 to IOF-42, IOF-73, IOF-120: operator and connector keys, a change log.
 - IOF-43, IOF-44: everything is available through an API and a command-line tool that uses only that API.
 - IOF-53, IOF-54, IOF-56: at least 100 devices, no fixed maximum, self-hosted.
+- IOF-248 to IOF-250: a load harness, whose results each release publishes.
 - IOF-55, IOF-121: Apache-2.0, in Rust.
 - IOF-186 to IOF-194: projects, as the [projects design](projects.md) has them.
 - IOF-57, IOF-180 to IOF-185: percentage rollout, as the [percentage rollout design](percentage.md) has it.
@@ -370,7 +371,7 @@ IoF stores device IDs, firmware and hardware versions, flag names and states, an
 - **Protocol tests:** the shared vectors and schema check from the [protocol design](protocol.md).
 - **With the agent:** the server and the agent core on its test platform, joined by a test connector (IOF-46), through every row of the agent's state table.
 - **API tests** for every route and for a connector key refused everywhere else (IOF-120).
-- **Load:** 100 simulated devices checking in (IOF-53), reporting check-in time.
+- **Load:** 100 simulated devices checking in (IOF-53), reporting check-in time. The load harness, `iof-load` in `server/iof-load`, is a fake connector that checks a fleet of the size and check-in pattern a scenario file gives in with running copies, changes a flag for a share of it, brings a share back after a gap with full reports and disables a flag, and measures check-ins per second, latency, the time to the last device's set without the disabled flag, and the servers' CPU, memory and database size (IOF-248, IOF-249). `scripts/load.sh` starts the copies for a run; the checks run two small fleets, one on SQLite and one on three copies on PostgreSQL, and each release runs `server/iof-load/scenarios/release.toml` on both and adds the results to its notes (IOF-250). The [load guide](../docs/load.md) says how to run it.
 - **Backups:** back up, restore and compare; run each migration from the previous release.
 - **Fuzzing** of the report decoder.
 

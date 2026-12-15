@@ -1,0 +1,108 @@
+#!/usr/bin/env bash
+# Runs the load harness, iof-load, on a scenario against servers it starts for the run
+# (IOF-248, IOF-249): one iof-server on a SQLite file, or several copies on one PostgreSQL
+# database, each on a port of its own on this machine, and writes the results file. The
+# copies sign with the shared test key 1 of protocol/vectors. scripts/test-load.sh runs it
+# on small fleets, and the release workflow on server/iof-load/scenarios/release.toml.
+#
+# Usage:
+#   scripts/load.sh <bin folder> <scenario> <results> sqlite
+#   scripts/load.sh <bin folder> <scenario> <results> postgres <database URL> <copies>
+#
+# The bin folder holds the iof-server and iof-load programs. The PostgreSQL database is
+# empty, and the run leaves its tables there.
+set -euo pipefail
+usage="usage: scripts/load.sh <bin folder> <scenario> <results> sqlite | postgres <database URL> <copies>"
+if [ $# -lt 4 ]; then
+  echo "$usage" >&2
+  exit 2
+fi
+bin=$1 scenario=$2 results=$3 database=$4
+case "$database" in
+  sqlite)
+    [ $# = 4 ] || { echo "$usage" >&2; exit 2; }
+    copies=1
+    ;;
+  postgres)
+    [ $# = 6 ] || { echo "$usage" >&2; exit 2; }
+    url=$5 copies=$6
+    [[ $copies =~ ^[1-9][0-9]*$ ]] || { echo "load: copies must be a number above 0" >&2; exit 2; }
+    ;;
+  *)
+    echo "$usage" >&2
+    exit 2
+    ;;
+esac
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+work="$(mktemp -d)"
+pids=()
+cleanup() {
+  local pid
+  for pid in "${pids[@]}"; do
+    kill "$pid" 2>/dev/null || true
+    wait "$pid" 2>/dev/null || true
+  done
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+# secret <name> <file to copy>: a file only its owner can read, as the server wants.
+secret() {
+  install -m 600 "$2" "$work/$1"
+}
+secret signing.pem "$root/protocol/vectors/keys/key-1-private.pem"
+# A full report declares every flag and gives its state: some tens of bytes a flag for the
+# harness's names, a third more in base64. The limit leaves room for the scenario's flags.
+flags="$(python3 -c 'import sys, tomllib; print(tomllib.load(open(sys.argv[1], "rb"))["flags"])' "$scenario")"
+max_body_bytes=$((65536 + 256 * flags))
+# Every simulated device checks in from this machine, so the rate limit, which counts each
+# peer's requests, is one the fleet never reaches.
+{
+  printf 'listen = "127.0.0.1:0"\ninsecure_http = true\nmax_body_bytes = %s\n' "$max_body_bytes"
+  printf 'request_timeout_seconds = 60\nrate_limit_requests = 1000000000\nrate_limit_window_seconds = 1\n'
+  if [ "$database" = sqlite ]; then
+    printf 'database = "%s"\n' "$work/iof.db"
+  else
+    printf '%s' "$url" >"$work/url"
+    secret postgres-url "$work/url"
+    printf 'postgres.url_file = "%s"\n' "$work/postgres-url"
+  fi
+  printf '[signer]\nkind = "file"\npath = "%s"\nkey_id = 1\n' "$work/signing.pem"
+} >"$work/iof.toml"
+"$bin/iof-server" init "$work/iof.toml" load-operator >"$work/operator-key"
+
+servers=()
+for copy in $(seq "$copies"); do
+  log="$work/server-$copy.log"
+  "$bin/iof-server" serve "$work/iof.toml" 2>"$log" &
+  pids+=("$!")
+  address=""
+  for _ in $(seq 600); do
+    address="$(sed -n 's|^iof-server: serving \(http://.*\)$|\1|p' "$log")"
+    [ -z "$address" ] || break
+    kill -0 "${pids[-1]}" 2>/dev/null || break
+    sleep 0.1
+  done
+  if [ -z "$address" ]; then
+    echo "load: copy $copy of iof-server did not start:" >&2
+    cat "$log" >&2
+    exit 1
+  fi
+  servers+=(--server "$address" --server-pid "${pids[-1]}")
+done
+
+if [ "$database" = sqlite ]; then
+  measured=(--sqlite "$work/iof.db")
+else
+  measured=(--postgres-url-file "$work/postgres-url")
+fi
+status=0
+"$bin/iof-load" run --scenario "$scenario" --operator-key-file "$work/operator-key" \
+  "${servers[@]}" "${measured[@]}" --results "$results" || status=$?
+if [ "$status" != 0 ]; then
+  for copy in $(seq "$copies"); do
+    echo "load: what copy $copy of iof-server said:" >&2
+    tail -n 50 "$work/server-$copy.log" >&2
+  done
+  exit "$status"
+fi
