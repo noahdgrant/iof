@@ -114,7 +114,7 @@ The authorization code flow with PKCE (S256), configured by `[oidc]` as the role
 3. The person is found by issuer and subject or added, their name taken from `name`, `preferred_username`, `email` or the subject. With `access_from = provider`, in each project the first map entry for it whose provider group the person is in sets their role and limits there; none leaves them with no role. A new person is `provider` when a map is configured, otherwise `iof` with no role. An admin's `PUT /v1/people/{id}/access` makes them `iof`.
 4. A random session token goes in a cookie that is `HttpOnly`, `Secure`, `SameSite=Lax`, for `session_seconds`; `sessions` holds its SHA-256 fingerprint and expiry.
 
-The discovery document and the keys are read at each sign-in, retried after a dropped connection, a timeout, a 5xx or a 429, with a doubling wait; the code exchange is made once. Each call is bounded by the server's `request_timeout_seconds`.
+The discovery document and the keys are read at each sign-in, retried after a dropped connection, a timeout, a 5xx or a 429, with a doubling wait; the code exchange is made once. Each call is bounded by the server's `request_timeout_seconds`. The client follows no redirect: a provider answering with one fails the sign-in, naming where it pointed. Every endpoint discovery names, the authorization and token endpoints and the keys, must use https; only an `http://` issuer, which the configuration allows on loopback with `insecure_http`, may name `http://` endpoints, and those only on its own host and port. Any other endpoint fails the sign-in with an error that names it, before the browser or the client secret is sent there.
 
 The sign-in page is the application's; `/sign-in/start`, `/callback` and `/sign-out` are the server's. A call answered 401 sends the person to sign in, and back to the page they were on: `/sign-in/start` takes that page as `next`, only if it is a page of the application, and a sign-in under way keeps it in a cookie. `/sign-out` ends on the sign-in page.
 
@@ -247,7 +247,7 @@ A person reaches only what their role and limits allow, because every call goes 
 
 ## Validation
 
-- OIDC tests against a test provider on a local port: both signature algorithms, each refused token, PKCE and the authorization URL, the code exchange, and retries.
+- OIDC tests against a test provider on a local port: both signature algorithms, each refused token, PKCE and the authorization URL, the code exchange, retries, an endpoint over plain HTTP refused, and a redirect not followed.
 - API tests of the session routes, the CSRF header, the new reads, pages and filters, and the preview, their rows in the role table, a person as caller, and each answer against the OpenAPI document.
 - Browser tests of each page and change in both themes: sign-in, expiry, sign-out, limited people, refusals, the keyboard alone, an accessibility check of every page, and no request to another host.
 - The tests of "Keeping the UI whole".
