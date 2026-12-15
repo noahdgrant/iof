@@ -148,6 +148,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 |---|---|---|
 | `POST /v1/flags`, `DELETE /v1/flags/{name}` | Create a flag, or [delete one made by mistake](lifecycle.md#deleting-for-mistakes-only). A name the project uses or has kept taken is refused. With `template`, the flag starts with what a [flag template](templates.md) gives | IOF-1, IOF-94, IOF-188, IOF-354 |
 | `GET`, `POST /v1/flag-templates`, `GET`, `PUT`, `DELETE /v1/flag-templates/{name}` | List, make, read, replace and delete [flag templates](templates.md) | IOF-353 |
+| `POST /v1/flag-templates/{name}/preview` | How many devices a flag of the name given, created from the template, would turn on at their next check-in, counted as `POST /v1/flags/{name}/preview` counts, without creating it: nothing is changed or logged and no decision hook is asked. It refuses what the creation would before the hooks are asked ([templates design](templates.md#what-a-new-flag-would-turn-on)) | IOF-357, IOF-362 |
 | `GET`, `PUT /v1/flag-template-requirement` | Whether every new flag must be created from a template, and set it | IOF-360 |
 | `PUT /v1/flags/{name}/state` | Close a flag as kept or dropped, or reopen it ([lifecycle design](lifecycle.md)) | IOF-264, IOF-266 |
 | `GET /v1/flags/{name}` | One flag, as `GET /v1/flags` has it, with how many devices a percentage takes in and, for a caller with `devices.read`, how many devices each group with a setting of it holds (`group_sizes`), counted without reading their IDs | IOF-319 |

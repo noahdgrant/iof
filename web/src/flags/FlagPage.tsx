@@ -228,6 +228,7 @@ export function FlagPage() {
             {flag.owners.length === 1 ? "Owner" : "Owners"}: {flag.owners.map((owner) => owner.name).join(", ") || "none"}
           </span>
           <span title={utc(flag.created_at)}>Created {ago(flag.created_at)}</span>
+          {flag.template && <span>From the template {flag.template}</span>}
         </p>
       </header>
 

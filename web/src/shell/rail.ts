@@ -2,7 +2,7 @@
  * named here once; it becomes a link when its area adds the route (routes.ts), and until
  * then is marked as not built. */
 import type { Session } from "../api/client.ts";
-import { admin, may, mayEverywhere } from "../lib/person.ts";
+import { admin, may, mayEverywhere, mayUnlimited } from "../lib/person.ts";
 
 export interface RailPage {
   to: string;
@@ -18,6 +18,7 @@ export const RAIL: { heading: string; pages: RailPage[] }[] = [
     heading: "Release",
     pages: [
       { to: "/flags", label: "Flags" },
+      { to: "/flag-templates", label: "Flag templates", shown: (session) => mayUnlimited(session, "flag-templates.manage") },
       { to: "/schedules", label: "Rollout schedules", shown: (session) => session.schedules },
       { to: "/stale", label: "Stale flags", shown: (session) => may(session, "devices.read") },
     ],

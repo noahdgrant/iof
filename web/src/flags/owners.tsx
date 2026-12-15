@@ -14,9 +14,9 @@ import { useSettled } from "../lib/settled.ts";
 import type { Flag } from "./describe.ts";
 
 export type Owner = Flag["owners"][number];
-type Kind = "team" | "person" | "key";
+export type Kind = "team" | "person" | "key";
 
-const KINDS: Record<Owner["kind"], string> = { team: "Team", person: "Person", key: "Key", plugin: "Plugin" };
+export const KINDS: Record<Owner["kind"], string> = { team: "Team", person: "Person", key: "Key", plugin: "Plugin" };
 
 export function Owners(props: { flag: Flag; changes: boolean; onAdd: () => void; onRemove: (owner: Owner) => void }) {
   const { flag, changes, onAdd, onRemove } = props;
@@ -71,7 +71,7 @@ interface Found {
 
 /** The teams, people or keys whose name holds what is typed. `reads` is whether the person
  * may list that kind. */
-function useFound(kind: Kind, typed: string, project: string | undefined, reads: boolean) {
+export function useFound(kind: Kind, typed: string, project: string | undefined, reads: boolean) {
   const teams = useTeams(project, { enabled: kind === "team" });
   const others = useQuery({
     queryKey: ["owners", project, kind, typed],

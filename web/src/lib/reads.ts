@@ -24,6 +24,18 @@ export const useRoles = (project: Project, { enabled }: Options = {}) =>
 export const useFields = (project: Project, { enabled }: Options = {}) =>
   useQuery({ queryKey: ["fields", project], enabled, queryFn: () => answered(operator(project).GET("/v1/fields")) });
 
+/** The project's flag templates. Any role may read them. */
+export const useTemplates = (project: Project, { enabled }: Options = {}) =>
+  useQuery({ queryKey: ["flag-templates", project], enabled, queryFn: () => answered(operator(project).GET("/v1/flag-templates")) });
+
+/** Whether the project requires every new flag to come from a template. Any role may read it. */
+export const useTemplateRequirement = (project: Project, { enabled }: Options = {}) =>
+  useQuery({
+    queryKey: ["flag-template-requirement", project],
+    enabled,
+    queryFn: () => answered(operator(project).GET("/v1/flag-template-requirement")),
+  });
+
 /** Every group the person may see, with its devices. The server refuses a person who may not
  * read devices. */
 export const useGroups = (project: Project, { enabled }: Options = {}) =>

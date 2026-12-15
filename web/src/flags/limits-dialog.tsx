@@ -15,7 +15,7 @@ import { BLANK, draftOf, limited, limitsOf, sameLimits, type Draft, type Limits 
 import { does } from "./reach.ts";
 
 /** One row: a version, or a range of them. */
-function FirmwareRow(props: { draft: Draft; number: number; onChange: (draft: Draft) => void; onRemove: () => void }) {
+export function FirmwareRow(props: { draft: Draft; number: number; onChange: (draft: Draft) => void; onRemove: () => void }) {
   const { draft, number, onChange, onRemove } = props;
   const box = (part: "exact" | "min" | "max", label: string, placeholder: string) => (
     <input
