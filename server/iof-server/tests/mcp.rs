@@ -506,6 +506,12 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         json!({"group": "g", "body": {"devices": ["pump-3"]}}),
     )
     .await;
+    run(
+        "changeGroupDevices",
+        json!({"group": "g", "body": {"add": ["pump-4"], "remove": ["pump-3"]}}),
+    )
+    .await;
+    run("listGroupDevices", json!({"group": "g"})).await;
     run("listGroups", json!({})).await;
     run(
         "createField",

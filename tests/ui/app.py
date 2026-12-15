@@ -73,7 +73,7 @@ class App:
                     result.violations.map(v => `${v.id}: ${v.nodes.map(n => n.target).join(", ")}`))""",
                 [WCAG, list(without)],
             )
-            assert violations == [], f"{state} in {scheme}"
+            assert violations == [], f"{state} in {scheme}: {violations}"
         self.page.emulate_media(color_scheme=None)
         wide = self.page.viewport_size
         self.page.set_viewport_size({"width": 320, "height": wide["height"]})

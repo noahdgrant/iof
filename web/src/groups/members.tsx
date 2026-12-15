@@ -101,7 +101,7 @@ const deviceColumns = (project: string | undefined) => [
   }),
 ];
 
-const WIDTHS = { pick: "2.75rem", health: "28%", firmware: "16%", last_check_in: "16%" };
+const WIDTHS = { pick: "48", health: "28%", firmware: "16%", last_check_in: "16%" };
 
 /** `removable` where the person may take devices off the group's list, which only a group
  * that lists its devices has. */

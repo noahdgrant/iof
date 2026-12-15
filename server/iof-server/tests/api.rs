@@ -1493,6 +1493,8 @@ async fn the_document_describes_every_route_in_the_design() {
             "GET /v1/flags/new-radio/status",
             "GET /v1/groups",
             "POST /v1/groups",
+            "GET /v1/groups/lab/devices",
+            "PATCH /v1/groups/lab/devices",
             "PUT /v1/groups/lab/devices",
             "PUT /v1/groups/lab/match",
             "POST /v1/import",

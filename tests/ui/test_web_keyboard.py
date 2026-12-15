@@ -306,7 +306,7 @@ def test_a_flag_is_closed_reopened_and_deleted(app, seeded):
 def test_the_other_pages_changes_are_offered_too(app, seeded):
     team = app.server.api("POST", "/v1/teams", {"name": "Radio"})["id"]
     app.sign_in(path="groups/lab", heading="lab")
-    expect(app.names().first).to_be_visible()
+    expect(app.page.get_by_role("link", name="sensor-1", exact=True)).to_be_visible()
     app.ask("add", "Add devices")
     app.retype(app.dialog().get_by_label("Device IDs"), "sensor-2")
     app.make("Add")
@@ -777,7 +777,8 @@ def test_escape_goes_to_the_list_from_a_page_opened_by_its_url(app, seeded):
         ("devices", "Devices"),
         ("groups", "Groups"),
         ("fields", "Fields"),
-        ("stale", "Stale flags"),
+        # It lists nothing until it is told what is stale.
+        ("stale?active=0", "Stale flags"),
         ("change-log", "Change log"),
         ("access", "Access"),
         ("teams", "Teams"),
