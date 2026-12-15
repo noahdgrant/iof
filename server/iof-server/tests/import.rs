@@ -304,7 +304,7 @@ async fn the_sample_in_the_guide_is_imported() {
     let answer = install.import(&sample()).await;
 
     let count = |created| json!({"created": created, "changed": 0, "unchanged": 0});
-    let mut summary = json!({"fields": count(4), "groups": count(4), "flags": count(4)});
+    let mut summary = json!({"fields": count(5), "groups": count(4), "flags": count(4)});
     // A device is made by checking in, so one the file names is changed.
     summary["devices"] = json!({"created": 0, "changed": 2, "unchanged": 0});
     assert_eq!(answer["summary"], summary);
@@ -324,6 +324,7 @@ async fn the_sample_in_the_guide_is_imported() {
                 {"on": "device", "name": "battery", "reported": true},
                 {"on": "device", "name": "modem", "version": true, "must_be_known": true},
                 {"on": "device", "name": "site"},
+                {"on": "device", "name": "tier", "connector": true, "must_be_known": false},
                 {"on": "flag", "name": "ticket"},
             ],
             "groups": [
@@ -425,6 +426,29 @@ async fn a_field_that_must_be_known_is_exported_and_imported_as_one() {
     let other = r#""fields": [{"on": "device", "name": "tier"}]"#;
     let reason = "the device field \"tier\" is defined already, and its marks never change";
     install.refuses(&self::file(&[other]), 2, reason).await;
+}
+
+/// A field the connector sets is imported and exported as one, saying whether it must be
+/// known, and a file gives it no value (IOF-349).
+#[tokio::test]
+async fn a_field_the_connector_sets_is_exported_and_imported_and_takes_no_value_from_a_file() {
+    let install = Install::new().await;
+    let file = json!({
+        "version": 1,
+        "fields": [{"on": "device", "name": "tier", "connector": true, "must_be_known": false}],
+    });
+
+    install.import(&file.to_string()).await;
+
+    let exported = install.export_of("default").await;
+    let exported: Value = serde_json::from_str(&exported).unwrap();
+    assert_eq!(exported["fields"], file["fields"]);
+    let value = r#""devices": [{"id": "d", "fields": {"tier": "vip"}}]"#;
+    let reason = "the device field \"tier\" is set by the connector, so no operator sets it";
+    install.refuses(&self::file(&[value]), 2, reason).await;
+    let unsaid = r#""fields": [{"on": "device", "name": "channel", "connector": true}]"#;
+    let reason = "a field the connector sets must say whether it must be known";
+    install.refuses(&self::file(&[unsaid]), 2, reason).await;
 }
 
 #[tokio::test]
@@ -713,11 +737,11 @@ async fn what_uses_a_broken_definition_is_not_blamed() {
     for (definitions, reason) in [
         (
             r#""fields": [{"on": "device", "name": "modem", "verson": true}]"#,
-            "unknown field `verson`, expected one of `on`, `name`, `version`, `reported`, `must_be_known`",
+            "unknown field `verson`, expected one of `on`, `name`, `version`, `reported`, `connector`, `must_be_known`",
         ),
         (
             r#""fields": [{"on": "device", "nam": "modem"}]"#,
-            "unknown field `nam`, expected one of `on`, `name`, `version`, `reported`, `must_be_known`",
+            "unknown field `nam`, expected one of `on`, `name`, `version`, `reported`, `connector`, `must_be_known`",
         ),
         (
             r#""fields": [{"on": "device", "name": "modem", "version": "yes"}]"#,

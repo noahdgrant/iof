@@ -117,14 +117,14 @@ pub(super) async fn of_device(
     Ok(rows.into_iter().collect())
 }
 
-/// Where each value of one device's came from, and when (IOF-261).
+/// Where each value of one device's came from, and when (IOF-261, IOF-349).
 pub(super) async fn sources_of_device(
     connection: &mut AnyConnection,
     project: &str,
     device: &str,
 ) -> Result<serde_json::Map<String, Value>, sqlx::Error> {
-    let rows: Vec<(String, Bit, Option<i64>)> = sqlx::query_as(
-        "SELECT f.name, d.reported, f.set_at FROM device_fields f
+    let rows: Vec<(String, Bit, Bit, Option<i64>)> = sqlx::query_as(
+        "SELECT f.name, d.reported, d.connector, f.set_at FROM device_fields f
          JOIN field_definitions d
              ON d.project = f.project AND d.target = f.target AND d.name = f.name
          WHERE f.project = $1 AND f.device_id = $2",
@@ -135,8 +135,12 @@ pub(super) async fn sources_of_device(
     .await?;
     Ok(rows
         .into_iter()
-        .map(|(name, reported, at)| {
-            let source = if reported.0 { "device" } else { "operator" };
+        .map(|(name, Bit(reported), Bit(connector), at)| {
+            let source = match (reported, connector) {
+                (true, _) => "device",
+                (_, true) => "connector",
+                _ => "operator",
+            };
             let mut from = json!({"source": source});
             if let Some(at) = at {
                 from["at"] = json!(at);
@@ -184,6 +188,10 @@ async fn list_fields(State(api): State<Api>, Extension(caller): Extension<Caller
     if !reported.is_empty() {
         listed.insert("reported".to_owned(), json!(reported));
     }
+    let connector = connector_fields(&mut connection, &caller.project).await?;
+    if !connector.is_empty() {
+        listed.insert("connector".to_owned(), json!(connector));
+    }
     let known: Vec<String> = sqlx::query_scalar(
         "SELECT name FROM field_definitions WHERE project = $1 AND must_be_known = 1 \
          ORDER BY name",
@@ -210,6 +218,19 @@ async fn reported_fields(
     .await
 }
 
+/// The device fields of `project` that the connector sets, by name.
+async fn connector_fields(
+    connection: &mut AnyConnection,
+    project: &str,
+) -> Result<Vec<String>, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT name FROM field_definitions WHERE project = $1 AND connector = 1 ORDER BY name",
+    )
+    .bind(project)
+    .fetch_all(connection)
+    .await
+}
+
 /// A field's definition, as the API takes it and a file of a project's state has it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -222,15 +243,20 @@ pub(super) struct NewField {
     /// Devices report its values, and no operator sets them (IOF-260, IOF-261).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub(super) reported: bool,
-    /// A device with no value for it gets off a flag that a group of it sets off for some
-    /// (IOF-343).
+    /// The connector's check-in sets its values, and nothing else does (IOF-348, IOF-349).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub(super) must_be_known: bool,
+    pub(super) connector: bool,
+    /// A device with no value for it gets off a flag that a group of it sets off for some
+    /// (IOF-343). A field the connector sets says which; for another, none means false
+    /// and is how a false one is held, so two definitions that mean the same are equal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) must_be_known: Option<bool>,
 }
 
 impl NewField {
-    /// Why the field can't be defined, whatever the project holds.
-    pub(super) fn check(&self) -> Result<(), String> {
+    /// The definition as it is held, or why the field can't be defined, whatever the
+    /// project holds.
+    pub(super) fn checked(mut self) -> Result<Self, String> {
         let plain = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_';
         let refused = if self.name.is_empty() || !self.name.bytes().all(plain) {
             "a field's name is one or more ASCII letters, digits, \"-\" and \"_\""
@@ -238,12 +264,46 @@ impl NewField {
             "only a device field is marked as a version"
         } else if self.reported && self.on == Target::Flag {
             "only a device field is reported by devices"
-        } else if self.must_be_known && self.on == Target::Flag {
+        } else if self.connector && self.on == Target::Flag {
+            "only a device field is set by the connector"
+        } else if self.reported && self.connector {
+            "a field is reported by devices or set by the connector, not both"
+        } else if self.must_be_known() && self.on == Target::Flag {
             "only a device field must be known"
+        } else if self.connector && self.must_be_known.is_none() {
+            // Either answer is wrong for some fields, and one of them is unsafe.
+            "a field the connector sets must say whether it must be known"
         } else {
-            return Ok(());
+            if !self.connector && self.must_be_known == Some(false) {
+                self.must_be_known = None;
+            }
+            return Ok(self);
         };
         Err(refused.to_owned())
+    }
+
+    /// Whether a device with no value for the field is held off (IOF-343).
+    pub(super) fn must_be_known(&self) -> bool {
+        self.must_be_known == Some(true)
+    }
+
+    /// The definition read from the database's marks.
+    pub(super) fn stored(
+        on: Target,
+        name: String,
+        version: bool,
+        reported: bool,
+        connector: bool,
+        must_be_known: bool,
+    ) -> Self {
+        Self {
+            on,
+            name,
+            version,
+            reported,
+            connector,
+            must_be_known: (connector || must_be_known).then_some(must_be_known),
+        }
     }
 
     /// Defines the field.
@@ -256,8 +316,8 @@ impl NewField {
         let on = self.on.as_str();
         sqlx::query(
             "INSERT INTO field_definitions \
-             (project, target, name, created_at, version, reported, must_be_known) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
+             (project, target, name, created_at, version, reported, connector, must_be_known) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
         )
         .bind(project)
         .bind(on)
@@ -265,7 +325,8 @@ impl NewField {
         .bind(now)
         .bind(i64::from(self.version))
         .bind(i64::from(self.reported))
-        .bind(i64::from(self.must_be_known))
+        .bind(i64::from(self.connector))
+        .bind(i64::from(self.must_be_known()))
         .execute(&mut **transaction)
         .await
         .map_err(|error| {
@@ -284,7 +345,7 @@ async fn create_field(
     Body(field): Body<NewField>,
 ) -> Answer {
     defines(&caller)?;
-    field.check().map_err(Error::BadRequest)?;
+    let field = field.checked().map_err(Error::BadRequest)?;
     let mut transaction = api.begin().await?;
     field
         .write(&mut transaction, &caller.project, (api.clock)())
@@ -426,7 +487,8 @@ async fn replace_operator_values(
          WHERE project = $1 AND device_id = $2
            AND name NOT IN (SELECT value FROM json_each($3))
            AND name NOT IN (SELECT name FROM field_definitions
-                            WHERE project = $1 AND target = 'device' AND reported = 1)",
+                            WHERE project = $1 AND target = 'device'
+                              AND (reported = 1 OR connector = 1))",
     )
     .bind(project)
     .bind(device)
@@ -475,7 +537,8 @@ struct NewValues {
     fields: Values,
 }
 
-/// Replaces the values an operator set on a device; those it reported stay. They decide which devices a field group holds, so this
+/// Replaces the values an operator set on a device; those it reported and those the
+/// connector set stay (IOF-349). They decide which devices a field group holds, so this
 /// needs what setting a group's devices needs, and no caller limited to groups (IOF-238).
 async fn set_device_fields(
     State(api): State<Api>,
@@ -498,6 +561,12 @@ async fn set_device_fields(
     if let Some(name) = new.fields.keys().find(|name| reported.contains(name)) {
         return Err(Error::Conflict(format!(
             "the device field \"{name}\" is reported by devices, so no operator sets it"
+        )));
+    }
+    let connector = connector_fields(&mut transaction, &caller.project).await?;
+    if let Some(name) = new.fields.keys().find(|name| connector.contains(name)) {
+        return Err(Error::Conflict(format!(
+            "the device field \"{name}\" is set by the connector, so no operator sets it"
         )));
     }
     replace_operator_values(

@@ -1286,8 +1286,10 @@ INSERT INTO webhooks (id, project, url, events, secret, created_at)
 INSERT INTO webhook_deliveries (id, webhook, event_id, type, body, created_at, next_attempt_at)
     VALUES (6, 1, 'e', 'flag.disabled', '{}', 1, 1);
 INSERT INTO decision_hooks VALUES (2, 'lab', 'https://h.example', zeroblob(32), 5, 'deny', 1);
-INSERT INTO field_definitions (project, target, name, created_at, version, reported, must_be_known)
-    VALUES ('lab', 'device', 'site', 1, 1, 1, 1), ('lab', 'flag', 'owner', 1, 0, 0, 0);
+INSERT INTO field_definitions
+        (project, target, name, created_at, version, reported, connector, must_be_known)
+    VALUES ('lab', 'device', 'site', 1, 1, 1, 0, 1), ('lab', 'device', 'tier', 1, 0, 0, 1, 0),
+           ('lab', 'flag', 'owner', 1, 0, 0, 0, 0);
 INSERT INTO device_fields (project, device_id, name, value, set_at)
     VALUES ('lab', 'd', 'site', 'x', 7);
 INSERT INTO flag_fields (project, flag, name, value) VALUES ('lab', 'f', 'owner', 'y');

@@ -21,6 +21,7 @@ To start from nothing, write what you need of this. `version` is the only part t
     {"on": "device", "name": "site"},
     {"on": "device", "name": "modem", "version": true, "must_be_known": true},
     {"on": "device", "name": "battery", "reported": true},
+    {"on": "device", "name": "tier", "connector": true, "must_be_known": false},
     {"on": "flag", "name": "ticket"}
   ],
   "groups": [
@@ -64,16 +65,16 @@ This changes nothing. It prints how much of the file is new, changed or already 
 ```json
 {
   "summary": {
-    "fields": {"created": 0, "changed": 0, "unchanged": 4},
+    "fields": {"created": 0, "changed": 0, "unchanged": 5},
     "groups": {"created": 0, "changed": 0, "unchanged": 4},
     "flags": {"created": 0, "changed": 1, "unchanged": 3},
     "devices": {"created": 0, "changed": 0, "unchanged": 2}
   },
   "changes": [
-    {"line": 22, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
+    {"line": 23, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
   ],
   "warnings": [],
-  "digest": "6d17df167ad9f840dea33d9082bf41f7f4c1943e18c48c6c8a72e472616b2ed5",
+  "digest": "2ea5b34ba6503589df36896146aec836475930331ff0899ea971244a2a4eb638",
   "counts": [
     {
       "flag": "dark-mode",
@@ -113,7 +114,7 @@ iof import fleet.json
 All of the file is applied or none of it. If something in it is wrong, nothing changes and `iof` names the first line at fault:
 
 ```text
-iof: the server refused the request (400): line 23: no group is named "olso", in the project or in the file
+iof: the server refused the request (400): line 24: no group is named "olso", in the project or in the file
 ```
 
 To import only what a dry run showed, and nothing if the project or the file has changed since, give the import the dry run's `digest` [over the API](#over-the-api).
@@ -127,7 +128,7 @@ A file **creates** what it names and the project lacks, **changes** what exists 
 | Part | Holds |
 |---|---|
 | `version` | The version of the format, `1` |
-| `fields` | Custom field definitions: `on` is `device` or `flag`. `version` marks a device field whose values are versions, `reported` one that devices report, and `must_be_known` one that a device with no value for is kept off what a group of the field turns off for some. A field that exists must be defined the same way |
+| `fields` | Custom field definitions: `on` is `device` or `flag`. `version` marks a device field whose values are versions, `reported` one that devices report, `connector` one the connector sets, which says `must_be_known` either way, and `must_be_known` one that a device with no value for is kept off what a group of the field turns off for some. A field that exists must be defined the same way |
 | `groups` | Each group's `name` and how it is made up: `devices`, every device in it; `match`, the value each field equals; or `conditions`, written as `iof group match` takes them or as the API gives them, which a device meets all of, or with `"any": true` one of. What the file gives **replaces** what the group had |
 | `flags` | Each flag's `name`, and what to set of its `description`, `state`, `disabled`, `frozen`, `limits`, `settings` and `fields` |
 | `devices` | Field values by device `id` |
@@ -143,7 +144,7 @@ For a flag:
 | `settings` | `all_devices`, `groups` by name and `devices` by ID, each `on`, `off` or, except for a device, a percentage such as `25%`. A closed flag takes no new ones, unless the file reopens it |
 | `fields` | Values of the fields defined on flags. Those left out stay |
 
-Devices need not have checked in: their groups, settings and field values wait for them. A device's values for a `reported` field come from the device, so the file can't give them.
+Devices need not have checked in: their groups, settings and field values wait for them. A device's values for a `reported` field come from the device, and those for a `connector` field from the connector, so the file can't give them, and an export leaves them out.
 
 A name that is misspelt, given twice or not part of the format is refused, so a typo never passes for "leave it as it is".
 
@@ -191,7 +192,7 @@ Don't split a group's `devices` list: each file replaces the whole list, so only
 `POST /v1/import` and `POST /v1/import/preview` take the file as the request body, and `GET /v1/export` answers with one. The dry run's `digest` names what it would change. Give it to the import, as `POST /v1/import?expected=<digest>`, to do exactly that: if the project or the file has changed so that the import would do something else, or the same change would now turn a flag on or off for other devices, it is refused with 409 and changes nothing. `POST /v1/import/preview/counts` takes the file too, and answers the counts as `flags`. With `?expected=<digest>` it is refused with 409 when the import would no longer do what the dry run showed. A refusal names the line as `line` beside `error`:
 
 ```json
-{"error": "line 23: no group is named \"olso\", in the project or in the file", "line": 23}
+{"error": "line 24: no group is named \"olso\", in the project or in the file", "line": 24}
 ```
 
 Over [MCP](mcp.md) the tools are `importProject`, `previewImport`, `countImport` and `exportProject`. An MCP client sends the file as an argument and not as the text you wrote, so a line in an answer is not a line of your file. Use `iof` for a file you want to correct.

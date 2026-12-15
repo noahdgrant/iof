@@ -2788,6 +2788,60 @@ fn a_field_that_must_be_known_is_defined_listed_and_named_where_missing() {
     assert_eq!(stderr(&output), "iof: only a device field must be known\n");
 }
 
+#[test]
+fn a_field_the_connector_sets_is_defined_saying_whether_it_must_be_known() {
+    let server = Server::start();
+
+    assert_eq!(
+        server.ok(&[
+            "field",
+            "new",
+            "device",
+            "region",
+            "--connector",
+            "--may-be-unknown"
+        ]),
+        json!({"on": "device", "name": "region", "connector": true, "must_be_known": false})
+    );
+    assert_eq!(
+        server.ok(&[
+            "field",
+            "new",
+            "device",
+            "tier",
+            "--connector",
+            "--must-be-known"
+        ]),
+        json!({"on": "device", "name": "tier", "connector": true, "must_be_known": true})
+    );
+    assert_eq!(
+        server.ok(&["field", "list"]),
+        json!({"device": ["region", "tier"], "flag": [], "connector": ["region", "tier"],
+               "must_be_known": ["tier"]})
+    );
+
+    let output = server.iof(&["field", "new", "device", "site", "--connector"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: a field the connector sets must say whether it must be known: give \
+         --must-be-known or --may-be-unknown\n"
+    );
+    let output = server.iof(&[
+        "field",
+        "new",
+        "flag",
+        "owner",
+        "--connector",
+        "--must-be-known",
+    ]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(
+        stderr(&output),
+        "iof: only a device field is set by the connector\n"
+    );
+}
+
 /// The `key` of each item of `list` in what `iof` printed.
 fn printed_column(answer: &Value, list: &str, key: &str) -> Vec<Value> {
     let items = answer[list]

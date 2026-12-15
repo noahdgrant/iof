@@ -332,10 +332,10 @@ function valueSection(changes: Change[]): Section {
 function fieldSection(changes: Change[]): Section {
   const rows = changes
     .filter(({ action }) => action === "create_field")
-    .map(({ name, line, on, version, reported, must_be_known }): Row => ({
+    .map(({ name, line, on, version, reported, connector, must_be_known }): Row => ({
       name: name!,
       line,
-      says: [`Of ${on === "flag" ? "flags" : "devices"}${version ? ", holds a version" : ""}${reported ? ", reported by devices" : ""}${must_be_known ? ", must be known" : ""}`],
+      says: [`Of ${on === "flag" ? "flags" : "devices"}${version ? ", holds a version" : ""}${reported ? ", reported by devices" : ""}${connector ? ", set by the connector" : ""}${must_be_known ? ", must be known" : ""}`],
     }));
   const title = word(rows.length, "new field", "new fields");
   return { kind: "fields", number: rows.length, title, brief: `${count(rows.length)} ${title}`, rows };

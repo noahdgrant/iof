@@ -44,7 +44,7 @@ function FieldTable({ fields, remove }: { fields: Field[]; remove: ((field: Fiel
               </TableCell>
               <TableCell>{field.on === "device" ? "Devices" : "Flags"}</TableCell>
               <TableCell>{field.version ? "A version" : "Text"}</TableCell>
-              <TableCell>{field.reported ? "The device" : "Operators"}</TableCell>
+              <TableCell>{field.reported ? "The device" : field.connector ? "The connector" : "Operators"}</TableCell>
               <TableCell>{field.mustBeKnown ? "Yes" : "No"}</TableCell>
               {remove && (
                 <TableCell className="py-1.5 text-right">

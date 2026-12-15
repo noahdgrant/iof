@@ -2039,7 +2039,8 @@ async fn fields_are_defined_set_matched_and_removed() {
             name: "site".to_owned(),
             version: false,
             reported: false,
-            must_be_known: false,
+            connector: false,
+            must_be_known: None,
         })
     );
     client
@@ -2053,6 +2054,7 @@ async fn fields_are_defined_set_matched_and_removed() {
             flag: vec!["ticket".to_owned()],
             versions: Vec::new(),
             reported: Vec::new(),
+            connector: Vec::new(),
             must_be_known: Vec::new(),
         })
     );
@@ -2098,7 +2100,8 @@ async fn conditions_and_a_version_field_are_set_and_read_through_the_client() {
             name: "modem".to_owned(),
             version: true,
             reported: false,
-            must_be_known: false,
+            connector: false,
+            must_be_known: None,
         })
     );
     assert_eq!(client.fields().await.unwrap().versions, ["modem"]);
@@ -2301,7 +2304,8 @@ async fn a_field_devices_report_is_defined_and_listed_through_the_client() {
             name: "modem".to_owned(),
             version: true,
             reported: true,
-            must_be_known: false,
+            connector: false,
+            must_be_known: None,
         })
     );
     assert_eq!(client.fields().await.unwrap().reported, ["modem"]);
@@ -2322,11 +2326,55 @@ async fn a_field_that_must_be_known_is_defined_listed_and_named_where_missing() 
             name: "tier".to_owned(),
             version: false,
             reported: false,
-            must_be_known: true,
+            connector: false,
+            must_be_known: Some(true),
         })
     );
     assert_eq!(client.fields().await.unwrap().must_be_known, ["tier"]);
     assert_eq!(client.device("d1").await.unwrap().missing_fields, ["tier"]);
+}
+
+#[tokio::test]
+async fn a_field_the_connector_sets_is_defined_listed_and_its_values_shown_as_the_connectors() {
+    let server = Server::start().await;
+    server.device("d1").await;
+    let client = &server.client;
+
+    for must_be_known in [false, true] {
+        let name = if must_be_known { "tier" } else { "channel" };
+        assert_eq!(
+            client
+                .create_connector_field(name, false, must_be_known)
+                .await,
+            Ok(Field {
+                on: "device".to_owned(),
+                name: name.to_owned(),
+                version: false,
+                reported: false,
+                connector: true,
+                must_be_known: Some(must_be_known),
+            })
+        );
+    }
+    assert_eq!(
+        client.fields().await.unwrap().connector,
+        ["channel", "tier"]
+    );
+    sqlx::query(
+        "INSERT INTO device_fields (project, device_id, name, value, set_at) \
+         VALUES ('default', 'd1', 'channel', 'beta', 5)",
+    )
+    .execute(&server.pool)
+    .await
+    .unwrap();
+    let device = client.device("d1").await.unwrap();
+    assert_eq!(device.field_sources["channel"].source, "connector");
+    let fields = [("channel".to_owned(), "dev".to_owned())]
+        .into_iter()
+        .collect();
+    let refused = client.set_device_fields("d1", &fields).await;
+    let message = "the device field \"channel\" is set by the connector, so no operator sets it";
+    assert_eq!(refused, Err(Error::Conflict(message.to_owned())));
 }
 
 /// The first page of one item of a list, searched for `search` and sorted by `sort`.

@@ -176,10 +176,13 @@ async fn authenticate(app: &App, headers: &HeaderMap, needs: Kind) -> Result<Cal
         .map_err(refused)
 }
 
-/// The body of a check-in: `{"report": "<base64>"}` or `{}`.
+/// The body of a check-in: `{"report": "<base64>", "fields": {name: value}}`, each
+/// member optional. `fields` is taken as any JSON, since one that does not fit is logged
+/// and leaves the device's values, and does not refuse the report.
 #[derive(Deserialize)]
 struct CheckIn {
     report: Option<String>,
+    fields: Option<serde_json::Value>,
 }
 
 /// `POST /connector/v1/devices/{device_id}/check-ins`, as the protocol design's connector
@@ -212,12 +215,13 @@ async fn check_in(
         return internal("the clock is before 1970 or out of range");
     };
     let signer = app.signers.of(&project);
-    let served = sets::check_in(
+    let served = sets::check_in_with_fields(
         &app.database,
         signer,
         &project,
         &device_id,
         report.as_ref(),
+        body.fields.as_ref(),
         now,
     )
     .await;

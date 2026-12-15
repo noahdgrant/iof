@@ -5,6 +5,7 @@ pub mod api;
 mod cluster;
 pub mod conditions;
 pub mod config;
+mod connector_fields;
 pub mod database;
 pub mod decision_hooks;
 mod freezes;

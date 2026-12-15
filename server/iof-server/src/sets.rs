@@ -19,6 +19,7 @@ use sqlx::{AnyConnection, AnyPool, Row};
 use iof_protocol::flag_set::{self, FlagSet, Limit, Protocol, Version};
 use iof_protocol::report::{RefusalReason, Report};
 
+use crate::connector_fields;
 use crate::database::Bit;
 use crate::must_know;
 use crate::reports::{self, ApplyError, Device};
@@ -128,11 +129,28 @@ pub async fn check_in(
     report: Option<&Report>,
     now: i64,
 ) -> Result<Option<Vec<u8>>, CheckInError> {
+    check_in_with_fields(database, signer, project, device_id, report, None, now).await
+}
+
+/// Serves a check-in as `check_in` does, which also carries `fields`, the values the
+/// connector gives for the fields it sets (IOF-348). They are applied with the report,
+/// whether or not it is applied as new, and before the set is decided, so the set follows
+/// them. `None` keeps the device's values.
+pub async fn check_in_with_fields(
+    database: &AnyPool,
+    signer: Option<&Signer>,
+    project: &str,
+    device_id: &str,
+    report: Option<&Report>,
+    fields: Option<&serde_json::Value>,
+    now: i64,
+) -> Result<Option<Vec<u8>>, CheckInError> {
     let mut attempt = 1;
     loop {
         let (stored, device, pending) = {
             let mut connection = acquire(database).await?;
-            decide(&mut connection, project, device_id, report, now).await?
+            let given = Given { report, fields };
+            decide(&mut connection, project, device_id, given, now).await?
         };
         let Some(pending) = pending else {
             return Ok(offered(stored, &device));
@@ -173,6 +191,13 @@ pub async fn check_in(
     }
 }
 
+/// What a check-in carries: the device's report and the connector's field values.
+#[derive(Clone, Copy)]
+struct Given<'a> {
+    report: Option<&'a Report>,
+    fields: Option<&'a serde_json::Value>,
+}
+
 /// How many times a check-in decides a set while flags are being frozen. After that the
 /// device gets the set stored for it before, and a new one at a later check-in.
 const ATTEMPTS: u32 = 5;
@@ -194,13 +219,16 @@ async fn decide(
     connection: &mut AnyConnection,
     project: &str,
     device_id: &str,
-    report: Option<&Report>,
+    given: Given<'_>,
     now: i64,
 ) -> Result<(Option<Stored>, Device, Option<Pending>), CheckInError> {
     // IMMEDIATE takes the write lock at once, so two check-ins cannot both read the last
     // set number and issue the same one.
     let mut transaction = crate::database::begin_write(connection).await?;
-    reports::apply(&mut transaction, project, device_id, report, now).await?;
+    reports::apply(&mut transaction, project, device_id, given.report, now).await?;
+    if let Some(fields) = given.fields {
+        connector_fields::apply(&mut transaction, project, device_id, fields, now).await?;
+    }
     let device = reports::device(&mut transaction, project, device_id)
         .await
         .map_err(CheckInError::Database)?

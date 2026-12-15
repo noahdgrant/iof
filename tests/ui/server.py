@@ -182,13 +182,24 @@ keep_seconds = 3600
         return json.loads(content) if content else None
 
     def check_in(
-        self, device, declared, states, fields=None, by_condition=(), firmware="1.4.0", hardware="rev-b", refuses=False, reason=RESET
+        self,
+        device,
+        declared,
+        states,
+        fields=None,
+        by_condition=(),
+        firmware="1.4.0",
+        hardware="rev-b",
+        refuses=False,
+        reason=RESET,
+        connector_fields=None,
     ):
         """Checks `device` in with a full report: the flags it declares, the state of
         each flag in `states`, a name to a state value, and the `fields` it reports.
         The flags in `by_condition` are reported confirmed by their conditions. With
         `refuses` it refuses the set it was last sent, which no key it holds has signed. A
-        flag it reverted, it reverted for `reason`."""
+        flag it reverted, it reverted for `reason`. The connector gives `connector_fields`
+        with the check-in."""
         if self._connector_key is None:
             made = self.api("POST", "/v1/keys", {"name": "gateway", "kind": "connector"})
             self._connector_key = made["key"]
@@ -212,9 +223,12 @@ keep_seconds = 3600
             report |= {6: [0, SIGNATURE], 7: [9]}
         if fields is not None:
             report[8] = fields
+        body = {"report": base64.b64encode(cbor2.dumps(report)).decode()}
+        if connector_fields is not None:
+            body["fields"] = connector_fields
         self.api(
             "POST",
             f"/connector/v1/devices/{urllib.parse.quote(device, safe='')}/check-ins",
-            {"report": base64.b64encode(cbor2.dumps(report)).decode()},
+            body,
             key=self._connector_key,
         )

@@ -422,7 +422,7 @@ pub enum FieldVerb {
     List,
     /// Define a field of devices or of flags, as a project's admin
     #[command(
-        after_help = "Example:\n  iof field new device site\n  iof field new device modem --as-version\n  iof field new device channel --reported\n  iof field new device tier --must-be-known"
+        after_help = "Example:\n  iof field new device site\n  iof field new device modem --as-version\n  iof field new device channel --reported\n  iof field new device tier --must-be-known\n  iof field new device region --connector --may-be-unknown"
     )]
     New {
         on: FieldOn,
@@ -433,10 +433,18 @@ pub enum FieldVerb {
         /// Devices report the device field, and no operator sets it
         #[arg(long)]
         reported: bool,
+        /// The connector sets the device field with a device's check-in, and no operator
+        /// does. Give --must-be-known or --may-be-unknown with it
+        #[arg(long, conflicts_with = "reported")]
+        connector: bool,
         /// A device with no value for the device field gets off a flag that a group using
         /// it sets off, or to a percentage under 100%
         #[arg(long)]
         must_be_known: bool,
+        /// A device with no value for the device field is in no group that uses it, and
+        /// nothing more: the answer --connector needs when the field need not be known
+        #[arg(long, conflicts_with = "must_be_known")]
+        may_be_unknown: bool,
     },
     /// Remove a field and its values, as a project's admin. One a group's match uses stays
     #[command(after_help = "Example:\n  iof field remove device site --yes")]
@@ -1935,8 +1943,32 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 on,
                 name,
                 as_version,
+                connector: true,
+                must_be_known,
+                may_be_unknown,
+                ..
+            } => match on {
+                FieldOn::Device if *must_be_known || *may_be_unknown => printed(
+                    client
+                        .create_connector_field(name, *as_version, *must_be_known)
+                        .await?,
+                ),
+                FieldOn::Device => Err(Error::CannotRun(
+                    "a field the connector sets must say whether it must be known: give \
+                     --must-be-known or --may-be-unknown"
+                        .to_owned(),
+                )),
+                FieldOn::Flag => Err(Error::CannotRun(
+                    "only a device field is set by the connector".to_owned(),
+                )),
+            },
+            FieldVerb::New {
+                on,
+                name,
+                as_version,
                 reported,
                 must_be_known: true,
+                ..
             } => match on {
                 FieldOn::Device => printed(
                     client
@@ -1952,7 +1984,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 name,
                 as_version,
                 reported,
-                must_be_known: _,
+                ..
             } if *reported => match on {
                 FieldOn::Device => printed(client.create_reported_field(name, *as_version).await?),
                 FieldOn::Flag => Err(Error::CannotRun(
@@ -1963,8 +1995,7 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 on,
                 name,
                 as_version,
-                reported: _,
-                must_be_known: _,
+                ..
             } => match (on, as_version) {
                 (FieldOn::Device, true) => printed(client.create_version_field(name).await?),
                 (FieldOn::Flag, true) => Err(Error::CannotRun(
