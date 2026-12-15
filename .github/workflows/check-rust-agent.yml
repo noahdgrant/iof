@@ -38,6 +38,7 @@ jobs:
           name: rust-agent
           paths: |
             agent/rust/target
+            samples/embassy/ble/target
             samples/embassy/mqtt/target
             samples/embassy/serial/target
             tests/board-crash-embassy/target

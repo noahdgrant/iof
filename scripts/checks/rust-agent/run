@@ -32,8 +32,9 @@ open(sys.argv[2], "wb").write(bytes.fromhex("".join("".join(lines).split())))' \
   export IOF_OPERATOR_KEY="$PWD/agent/rust/target/operator-key.bin"
   # The MQTT sample's settings with no default: any broker and topic root do for a build.
   export IOF_BROKER=10.42.0.1:1883 IOF_TOPIC_ROOT=iof
-  # The samples, and the crash test firmware of the hardware tests.
-  for firmware in samples/embassy/mqtt samples/embassy/serial tests/board-crash-embassy; do
+  # The samples, and the crash test firmware of the hardware tests. The BLE sample links
+  # Nordic's libraries, which cargo-deny reports as having no licence and does not refuse.
+  for firmware in samples/embassy/ble samples/embassy/mqtt samples/embassy/serial tests/board-crash-embassy; do
     (
       cd "$firmware"
       rustup target add thumbv7em-none-eabihf
@@ -58,7 +59,7 @@ open(sys.argv[2], "wb").write(bytes.fromhex("".join("".join(lines).split())))' \
       exit 1
     fi
   }
-  for sample in samples/embassy/mqtt samples/embassy/serial; do
+  for sample in samples/embassy/ble samples/embassy/mqtt samples/embassy/serial; do
     for key in "" "$PWD/samples/embassy/serial/memory.x" "$not_a_point"; do
       refuses "$sample" IOF_OPERATOR_KEY "$key"
     done

@@ -1,0 +1,23 @@
+[package]
+name = "iof-ble-link"
+version = "0.2.0"
+edition.workspace = true
+license.workspace = true
+description = "The agent's BLE transport for Rust firmware, on TrouBLE"
+publish = false
+
+[dependencies]
+iof-agent = { path = "../iof-agent", version = "0.2.0" }
+# Its build script names the folder of the firmware's flags header, which the core's headers include.
+iof-agent-sys = { path = "../iof-agent-sys", version = "0.2.0" }
+embassy-futures = "0.1.2"
+embassy-sync = "0.8.0"
+trouble-host = { version = "0.8.0", default-features = false, features = ["gatt", "peripheral"] }
+
+[build-dependencies]
+cc = "1.13.0"
+
+[dev-dependencies]
+bindgen = { version = "0.73.2", default-features = false, features = ["runtime"] }
+# The agent's test platform, shared with iof-agent's tests.
+iof-agent-test-support = { path = "../iof-agent-test-support" }

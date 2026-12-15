@@ -1,7 +1,7 @@
 <!-- x-release-please-start-version -->
 # Rust, such as on Embassy
 
-Follow the [Rust guide](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/rust/README.md), and copy from the Embassy [MQTT sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/embassy/mqtt) or [serial sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/embassy/serial).
+Follow the [Rust guide](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/rust/README.md), and copy from the Embassy [MQTT sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/embassy/mqtt), [BLE sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/embassy/ble) or [serial sample](https://github.com/noahdgrant/iof/tree/v0.2.0/samples/embassy/serial).
 
 Use `cargo add iof-agent` when crates.io has the crate. When it does not, take it from git, pinned to a release tag:
 
@@ -25,7 +25,9 @@ cargo add --git https://github.com/noahdgrant/iof --tag v0.2.0 iof-agent iof-mqt
 
 Make a `Link` after the agent starts, subscribe to `flag_set_topic` and `refusal_topic` on every connection, pass what arrives to `receive`, publish what `check_in` or `report_send` returns when the product's policy says, call `published` on the PUBACK of the latest publish and `gave_up` when the client gives it up, and call `iof_agent::tick`. Ask for the topic root and the sizes of the report and topic buffers; they and the device ID have no default. It has not been run on a board.
 
-The [serial link](https://github.com/noahdgrant/iof/tree/v0.2.0/agent/rust/serial-link) is ready too, as the `iof-serial-link` crate, taken from git with `iof-agent` the same way. For BLE or LwM2M the transport is code to write, with `iof_agent::receive`, `contact`, `take_report`, `report_delivered` and `tick`.
+[BLE](https://github.com/noahdgrant/iof/blob/v0.2.0/agent/rust/ble-link/src/lib.rs) is ready on TrouBLE, as the `iof-ble-link` crate, taken from git the same way. It is generic over the radio controller. Make a `Link` after the agent starts, with the device ID and the buffers for the largest flag set and report (neither has a default), add `Gatt::add`'s service to the attribute table, advertise `advertising_data` at the interval the product chooses, hand each connection to `serve`, signal the `Signal` it was given when the agent has a report, and call `iof_agent::tick`. The sample runs it on an nRF52833 with Nordic's SoftDevice Controller, under a licence that allows only Nordic chips. It has not been run on a board.
+
+The [serial link](https://github.com/noahdgrant/iof/tree/v0.2.0/agent/rust/serial-link) is ready too, as the `iof-serial-link` crate, taken from git with `iof-agent` the same way. For LwM2M the transport is code to write, with `iof_agent::receive`, `contact`, `take_report`, `report_delivered` and `tick`.
 
 **Signatures:** `verify_p256` is the firmware's, such as with the `p256` crate as the sample does.
 
