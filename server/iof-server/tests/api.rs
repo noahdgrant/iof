@@ -2238,6 +2238,27 @@ fn role_table() -> Vec<(
             Some(json!({"devices": ["d1"]})),
             "OA",
         ),
+        (
+            Method::PATCH,
+            "/v1/groups/{group}/devices",
+            "/v1/groups/lab/devices",
+            Some(json!({"add": ["d1"]})),
+            "OA",
+        ),
+        (
+            Method::GET,
+            "/v1/groups/{group}/devices",
+            "/v1/groups/lab/devices",
+            None,
+            "VOAvoa",
+        ),
+        (
+            Method::GET,
+            "/v1/groups/{group}/devices",
+            "/v1/groups/beta/devices",
+            None,
+            "VOA",
+        ),
         (Method::GET, "/v1/roles", "/v1/roles", None, "VOAvoa"),
         (
             Method::POST,
@@ -3003,6 +3024,143 @@ async fn the_group_list_shows_each_groups_devices() {
             {"name": "lab", "created_at": START, "devices": ["d1", "d2"]},
         ]})
     );
+}
+
+#[tokio::test]
+async fn devices_are_added_to_and_removed_from_a_group_and_listed_whether_or_not_they_checked_in() {
+    let api = Api::new().await;
+    api.device("d1", "1.0.0", "A", &["new-radio"], vec![]).await;
+    let new = Some(json!({"name": "lab"}));
+    api.expect(Method::POST, "/v1/groups", new, StatusCode::CREATED)
+        .await;
+    let members = "/v1/groups/lab/devices";
+    api.expect(
+        Method::PUT,
+        members,
+        Some(json!({"devices": ["d1"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+
+    let body = json!({"add": ["unseen", "d1", "unseen", "d0"]});
+    let answer = api
+        .expect(Method::PATCH, members, Some(body), StatusCode::OK)
+        .await;
+    assert_eq!(answer, json!({"added": 2, "removed": 0}));
+    let logged = api.last_logged().await;
+    assert_eq!(logged["action"], "add_group_devices");
+    // Only the devices that joined, each once, in the order given.
+    assert_eq!(
+        logged["detail"],
+        json!({"group": "lab", "devices": ["unseen", "d0"]})
+    );
+
+    let listed = api.get(&format!("{members}?limit=2")).await;
+    assert_eq!(listed["total"], 3);
+    let devices = listed["devices"].as_array().unwrap();
+    assert_eq!(devices[0], json!({"id": "d0", "device": null}));
+    assert_eq!(devices[1]["id"], "d1");
+    assert_eq!(devices[1]["device"]["firmware_version"], "1.0.0");
+    let pages = api
+        .pages(
+            &format!("{members}?limit=1&q=SEE&sort=-id"),
+            "devices",
+            "id",
+            1,
+        )
+        .await;
+    assert_eq!(pages, [[json!("unseen")]]);
+
+    let body = json!({"remove": ["d0", "unseen", "never-there"], "add": []});
+    let answer = api
+        .expect(Method::PATCH, members, Some(body), StatusCode::OK)
+        .await;
+    assert_eq!(answer, json!({"added": 0, "removed": 2}));
+    let logged = api.last_logged().await;
+    assert_eq!(logged["action"], "remove_group_devices");
+    assert_eq!(
+        logged["detail"],
+        json!({"group": "lab", "devices": ["d0", "unseen"]})
+    );
+    let groups = api.get("/v1/groups").await;
+    assert_eq!(groups["groups"][0]["devices"], json!(["d1"]));
+
+    // What changes nothing logs nothing.
+    let before = api.get("/v1/change-log").await["entries"]
+        .as_array()
+        .unwrap()
+        .len();
+    let body = json!({"add": ["d1"], "remove": ["d9"]});
+    let answer = api
+        .expect(Method::PATCH, members, Some(body), StatusCode::OK)
+        .await;
+    assert_eq!(answer, json!({"added": 0, "removed": 0}));
+    let after = api.get("/v1/change-log").await["entries"]
+        .as_array()
+        .unwrap()
+        .len();
+    assert_eq!(after, before);
+
+    for (body, status, error) in [
+        (
+            json!({"add": ["d2"], "remove": ["d2"]}),
+            StatusCode::BAD_REQUEST,
+            "the device \"d2\" cannot be both added and removed",
+        ),
+        (
+            json!({"add": [""]}),
+            StatusCode::BAD_REQUEST,
+            "a device ID cannot be empty",
+        ),
+    ] {
+        let answer = api.expect(Method::PATCH, members, Some(body), status).await;
+        assert_eq!(answer["error"], error);
+    }
+    let body = Some(json!({"add": ["d2"]}));
+    let answer = api
+        .expect(
+            Method::PATCH,
+            "/v1/groups/none/devices",
+            body,
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    assert_eq!(answer["error"], "no group is named \"none\"");
+    let answer = api
+        .expect(
+            Method::GET,
+            "/v1/groups/none/devices",
+            None,
+            StatusCode::NOT_FOUND,
+        )
+        .await;
+    assert_eq!(answer["error"], "no group is named \"none\"");
+
+    // A group its conditions define lists no devices of its own.
+    api.expect(
+        Method::PUT,
+        members,
+        Some(json!({"devices": []})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    api.expect(
+        Method::POST,
+        "/v1/fields",
+        Some(json!({"on": "device", "name": "site"})),
+        StatusCode::CREATED,
+    )
+    .await;
+    api.expect(
+        Method::PUT,
+        "/v1/groups/lab/match",
+        Some(json!({"conditions": ["site=oslo"]})),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    let body = Some(json!({"add": ["d2"]}));
+    api.expect(Method::PATCH, members, body, StatusCode::CONFLICT)
+        .await;
 }
 
 #[tokio::test]
@@ -4051,6 +4209,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/flags/{name}/retries" => "flags.retry",
         "/v1/flags/{name}/owners/{kind}/{id}" => "flags.owners",
         "/v1/groups" if get => "devices.read",
+        "/v1/groups/{group}/devices" if get => "devices.read",
         "/v1/groups" | "/v1/groups/{group}/devices" | "/v1/groups/{group}/match" => "groups.manage",
         "/v1/devices/{id}/fields" => "groups.manage",
         "/v1/flags/{name}/fields" => "flags.create",

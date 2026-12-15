@@ -306,10 +306,10 @@ def test_the_other_pages_changes_are_offered_too(app, seeded):
     team = app.server.api("POST", "/v1/teams", {"name": "Radio"})["id"]
     app.sign_in(path="groups/lab", heading="lab")
     expect(app.names().first).to_be_visible()
-    app.ask("set", "Set devices")
+    app.ask("add", "Add devices")
     app.retype(app.dialog().get_by_label("Device IDs"), "sensor-2")
-    app.make("Save")
-    app.made("set_group_devices", {"group": "lab", "devices": ["sensor-2"]})
+    app.make("Add")
+    app.made("add_group_devices", {"group": "lab", "devices": ["sensor-2"]})
 
     app.choose("sensor-1", "sensor-1")
     app.heading("sensor-1")

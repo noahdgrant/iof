@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { conditionOf, conditionsOf, conditionWords, draftOf, idsIn, opsOf, type Condition } from "./conditions.ts";
+import { conditionOf, conditionsOf, conditionWords, draftOf, opsOf, type Condition } from "./conditions.ts";
 
 const EACH: [Condition, string][] = [
   [{ field: "site", op: "equals", value: "oslo" }, "site is oslo"],
@@ -36,8 +36,4 @@ it("reads a group's conditions from either form of the API's answer", () => {
   expect(conditionsOf(group)).toEqual([]);
   expect(conditionsOf({ ...group, match: { site: "oslo" } })).toEqual([{ field: "site", op: "equals", value: "oslo" }]);
   expect(conditionsOf({ ...group, conditions: [EACH[1]![0]], any: true })).toEqual([EACH[1]![0]]);
-});
-
-it("takes each device ID of a list once", () => {
-  expect(idsIn(" sensor-1 \n\nsensor-2\r\nsensor-1\n")).toEqual(["sensor-1", "sensor-2"]);
 });

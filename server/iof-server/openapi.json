@@ -2230,6 +2230,124 @@
       }
     },
     "/v1/groups/{group}/devices": {
+      "get": {
+        "operationId": "listGroupDevices",
+        "summary": "The group's devices, those that have not checked in yet among them",
+        "description": "Each device the group lists or its conditions take in, with what it reported. A caller limited to groups names one of its own.",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "description": "The group's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "description": "Those whose ID holds this text. ASCII letters match in either case.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "description": "The order: id, with a leading - for the other way round. Left out, id.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "id",
+                "-id"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The devices, ordered by ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "devices"
+                  ],
+                  "properties": {
+                    "devices": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/GroupMember"
+                      }
+                    },
+                    "total": {
+                      "type": "integer",
+                      "description": "With a limit, how many the filters leave on every page together."
+                    },
+                    "next_cursor": {
+                      "type": "string",
+                      "description": "With a limit, the cursor of the next page. The last page has none."
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "A query parameter is unknown, given twice or does not fit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No group has that name or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
       "put": {
         "operationId": "setGroupDevices",
         "summary": "Replace the group's devices",
@@ -2273,6 +2391,131 @@
         "responses": {
           "204": {
             "description": "Done"
+          },
+          "400": {
+            "description": "The body or a path parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No group has that name or ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The group is defined by fields",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "changeGroupDevices",
+        "summary": "Add devices to the group's list and remove others",
+        "description": "A device need not have checked in. An ID the group lists already, or does not list, is left as it is. What joins and what leaves are logged as add_group_devices and remove_group_devices, each only when there is one.",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "required": true,
+            "description": "The group's name",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "add": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": "The devices to add."
+                  },
+                  "remove": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "description": "The devices to remove. None may be in add too."
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "How many joined and how many left",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "added",
+                    "removed"
+                  ],
+                  "properties": {
+                    "added": {
+                      "type": "integer",
+                      "description": "The devices that were not in the list and are now."
+                    },
+                    "removed": {
+                      "type": "integer",
+                      "description": "The devices that were in the list and are not now."
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              }
+            }
           },
           "400": {
             "description": "The body or a path parameter is malformed",
@@ -6873,133 +7116,216 @@
       "FlagChange": {
         "description": "A change to a flag, with what the route that makes it takes",
         "oneOf": [
-        {
-          "type": "object",
-          "required": ["change", "value"],
-          "properties": {
-            "change": {
-              "type": "string",
-              "enum": ["set"]
+          {
+            "type": "object",
+            "required": [
+              "change",
+              "value"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "set"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "pattern": "^(on|off|unset|(100|[1-9]?[0-9])%)$",
+                "description": "on, off, unset or a percentage, as a setting takes"
+              },
+              "group": {
+                "type": "string",
+                "description": "The group the setting is for. With neither this nor device, all devices"
+              },
+              "device": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The device the setting is for, which takes no percentage"
+              }
             },
-            "value": {"type": "string", "pattern": "^(on|off|unset|(100|[1-9]?[0-9])%)$", "description": "on, off, unset or a percentage, as a setting takes"},
-            "group": {"type": "string", "description": "The group the setting is for. With neither this nor device, all devices"},
-            "device": {"type": "string", "minLength": 1, "description": "The device the setting is for, which takes no percentage"}
+            "additionalProperties": false
           },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": ["change"],
-          "properties": {
-            "change": {
-              "type": "string",
-              "enum": ["disable"]
-            }
-          },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": ["change"],
-          "properties": {
-            "change": {
-              "type": "string",
-              "enum": ["enable"]
-            }
-          },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": ["change"],
-          "properties": {
-            "change": {
-              "type": "string",
-              "enum": ["freeze"]
-            }
-          },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": ["change"],
-          "properties": {
-            "change": {
-              "type": "string",
-              "enum": ["unfreeze"]
-            }
-          },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": ["change"],
-          "properties": {
-            "change": {
-              "type": "string",
-              "enum": ["limits"]
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "disable"
+                ]
+              }
             },
-            "firmware": {"type": "array", "items": {"$ref": "#/components/schemas/FirmwareLimit"}},
-            "hardware": {"type": "array", "items": {"type": "string", "minLength": 1}}
+            "additionalProperties": false
           },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": ["change"],
-          "properties": {
-            "change": {
-              "type": "string",
-              "enum": ["retry"]
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "enable"
+                ]
+              }
             },
-            "device": {"type": "string", "description": "The device to retry on. Without it, every device that reverted the flag"}
+            "additionalProperties": false
           },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": ["change", "outcome"],
-          "properties": {
-            "change": {
-              "type": "string",
-              "enum": ["close"]
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "freeze"
+                ]
+              }
             },
-            "outcome": {"type": "string", "enum": ["kept", "dropped"]}
+            "additionalProperties": false
           },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": ["change"],
-          "properties": {
-            "change": {
-              "type": "string",
-              "enum": ["reopen"]
-            }
-          },
-          "additionalProperties": false
-        },
-        {
-          "type": "object",
-          "required": ["change"],
-          "properties": {
-            "change": {
-              "type": "string",
-              "enum": ["delete"]
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "unfreeze"
+                ]
+              }
             },
-            "force": {"type": "boolean", "description": "Delete a flag that devices still declare"}
+            "additionalProperties": false
           },
-          "additionalProperties": false
-        }
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "limits"
+                ]
+              },
+              "firmware": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FirmwareLimit"
+                }
+              },
+              "hardware": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                }
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "retry"
+                ]
+              },
+              "device": {
+                "type": "string",
+                "description": "The device to retry on. Without it, every device that reverted the flag"
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "change",
+              "outcome"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "close"
+                ]
+              },
+              "outcome": {
+                "type": "string",
+                "enum": [
+                  "kept",
+                  "dropped"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "reopen"
+                ]
+              }
+            },
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "required": [
+              "change"
+            ],
+            "properties": {
+              "change": {
+                "type": "string",
+                "enum": [
+                  "delete"
+                ]
+              },
+              "force": {
+                "type": "boolean",
+                "description": "Delete a flag that devices still declare"
+              }
+            },
+            "additionalProperties": false
+          }
         ]
       },
       "Preview": {
         "type": "object",
-        "required": ["reach"],
+        "required": [
+          "reach"
+        ],
         "properties": {
           "reach": {
             "type": "string",
-            "enum": ["all_devices", "group", "device", "reverted"],
+            "enum": [
+              "all_devices",
+              "group",
+              "device",
+              "reverted"
+            ],
             "description": "Which devices the change is about: every one that has checked in, a group's, one device, or those that reverted the flag"
           },
           "devices": {
@@ -7650,7 +7976,10 @@
                   "description": "Of those declaring it, the ones that report it on trial or confirmed"
                 },
                 "on_percent": {
-                  "type": ["integer", "null"],
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
                   "description": "on as a whole percentage of declaring, rounded down, or null when none declares it"
                 },
                 "versions": {
@@ -7846,7 +8175,10 @@
             }
           },
           "held_set": {
-            "type": ["integer", "null"]
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "full_report_requested": {
             "type": "boolean"
@@ -7971,10 +8303,16 @@
             ]
           },
           "revert_number": {
-            "type": ["integer", "null"]
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "retry": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "description": "The revert number an operator's retry clears"
           },
           "pending": {
@@ -8091,6 +8429,8 @@
               "hook_unanswered",
               "create_group",
               "set_group_devices",
+              "add_group_devices",
+              "remove_group_devices",
               "remove_device",
               "request_full_report",
               "create_key",
@@ -9212,12 +9552,18 @@
         "additionalProperties": false,
         "properties": {
           "memory_bytes": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "description": "The most memory one call of the plugin holds. Left out, it is what the plugin declares."
           },
           "call_timeout_ms": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "description": "The longest one call runs, not counting what its operations wait for. Left out, it is what the plugin declares."
           }
@@ -9287,12 +9633,18 @@
             "description": "The WebAssembly component, which declares the memory and time of a call it needs in a custom section named iof:plugin-needs. One that declares none is refused. This or source."
           },
           "memory_bytes": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "description": "The most memory one call of the plugin holds, in place of what the plugin declares. It may not pass the install's maximum."
           },
           "call_timeout_ms": {
-            "type": ["integer", "null"],
+            "type": [
+              "integer",
+              "null"
+            ],
             "minimum": 1,
             "description": "The longest one call runs, not counting what its operations wait for, in place of what the plugin declares. It may not pass the install's maximum."
           },
@@ -9425,10 +9777,16 @@
             "description": "What an install admin gave in place of what it declares, which an update keeps. A null is a limit nobody gave",
             "properties": {
               "memory_bytes": {
-                "type": ["integer", "null"]
+                "type": [
+                  "integer",
+                  "null"
+                ]
               },
               "call_timeout_ms": {
-                "type": ["integer", "null"]
+                "type": [
+                  "integer",
+                  "null"
+                ]
               }
             }
           },
@@ -9575,6 +9933,30 @@
             ]
           }
         }
+      },
+      "GroupMember": {
+        "type": "object",
+        "required": [
+          "id",
+          "device"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "device": {
+            "description": "What the device reported, as the list of devices shows it. Null for a device that has not checked in.",
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Device"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       }
     },
     "parameters": {

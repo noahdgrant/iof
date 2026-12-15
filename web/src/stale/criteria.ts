@@ -1,4 +1,5 @@
-/** What counts as stale. IoF sets no default, so the person says, in the URL (IOF-267). */
+/** What counts as stale. IoF sets no default, so the person says, in the URL, and this
+ * browser keeps what they last said for each project (IOF-267). */
 import type { components } from "../api/schema";
 import { one, text } from "../lib/search.ts";
 
@@ -11,7 +12,7 @@ export type Criterion = (typeof CRITERIA)[number];
 
 export interface StaleSearch extends Partial<Record<Criterion, string>> {
   project?: string;
-  /** Whether to list the flags that meet no criterion too. */
+  /** Whether to list the flags that meet no criterion too, with the stale ones. */
   show?: "all";
 }
 
@@ -37,6 +38,29 @@ export function wrong(name: Criterion, value: string | undefined): string | unde
 }
 
 export const isDefined = (search: StaleSearch) => CRITERIA.some((name) => search[name] !== undefined);
+
+/** Where this browser keeps the criteria last given in `project`. */
+const kept = (project: string | undefined) => `iof-stale-criteria:${project ?? "default"}`;
+
+/** The criteria last given in `project`, if any were. */
+export function recalled(storage: Pick<Storage, "getItem">, project: string | undefined): StaleSearch | undefined {
+  let stored: unknown;
+  try {
+    stored = JSON.parse(storage.getItem(kept(project)) ?? "null");
+  } catch {
+    return undefined;
+  }
+  if (typeof stored !== "object" || stored === null) return undefined;
+  const criteria = { ...staleSearch(stored as Record<string, unknown>), project: undefined, show: undefined };
+  return isDefined(criteria) ? criteria : undefined;
+}
+
+/** Keeps the criteria of `search` for its project, or forgets them where it has none. */
+export function keep(storage: Pick<Storage, "setItem" | "removeItem">, search: StaleSearch) {
+  const criteria = Object.fromEntries(CRITERIA.filter((name) => search[name] !== undefined).map((name) => [name, search[name]]));
+  if (isDefined(search)) storage.setItem(kept(search.project), JSON.stringify(criteria));
+  else storage.removeItem(kept(search.project));
+}
 
 const number = (value: string | undefined) => (value === undefined ? undefined : Number(value));
 

@@ -14,12 +14,12 @@ use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
-    FlagQuery, FlagState, FlagStatus, Flags, Group, GroupDetail, Groups, Health, ImportChange,
-    ImportCounts, ImportReach, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits,
-    ListedLimits, Member, OnNoAnswer, Owner, Page, Party, PartyKind, People, Person, PluginGrant,
-    PluginHook, Preview, Project, Refusal, Retried, RevertedCounts, Role, RoleDetail, Roles,
-    Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
-    Webhook,
+    FlagQuery, FlagState, FlagStatus, Flags, Group, GroupDetail, GroupDevices, GroupMember, Groups,
+    Health, ImportChange, ImportCounts, ImportReach, ImportSummary, Imported, Kept, Key, KeyKind,
+    KeyQuery, Keys, Limits, ListedLimits, Member, MemberChanges, OnNoAnswer, Owner, Page, Party,
+    PartyKind, People, Person, PluginGrant, PluginHook, Preview, Project, Refusal, Retried,
+    RevertedCounts, Role, RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings,
+    StaleCriteria, StaleFlag, Team, TeamLink, Teams, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -821,6 +821,78 @@ async fn create_group_and_set_its_devices() {
         log(
             "set_group_devices",
             json!({"group": "beta", "devices": ["sensor-17", "sensor-18"]})
+        )
+    );
+}
+
+#[tokio::test]
+async fn add_remove_and_list_a_groups_devices() {
+    let server = Server::start().await;
+    server.client.create_group("beta").await.unwrap();
+    server.device("sensor-17").await;
+    let devices = ["sensor-17".to_owned(), "unseen".to_owned()];
+    assert_eq!(
+        server.client.add_group_devices("beta", &devices).await,
+        Ok(MemberChanges {
+            added: 2,
+            removed: 0
+        })
+    );
+    assert_eq!(
+        server.last().await,
+        log(
+            "add_group_devices",
+            json!({"group": "beta", "devices": ["sensor-17", "unseen"]})
+        )
+    );
+
+    let page = Page {
+        limit: Some(1),
+        ..Page::default()
+    };
+    let listed = server.client.group_devices("beta", &page).await.unwrap();
+    assert_eq!(listed.total, Some(2));
+    let [GroupMember { id, device }] = listed.list.devices.as_slice() else {
+        panic!("{listed:?}");
+    };
+    assert_eq!(
+        (
+            id.as_str(),
+            device.as_ref().map(|device| device.id.as_str())
+        ),
+        ("sensor-17", Some("sensor-17"))
+    );
+    let rest = Page {
+        cursor: listed.next_cursor,
+        ..page
+    };
+    let listed = server.client.group_devices("beta", &rest).await.unwrap();
+    let unseen = GroupMember {
+        id: "unseen".to_owned(),
+        device: None,
+    };
+    assert_eq!(
+        listed.list,
+        GroupDevices {
+            devices: vec![unseen]
+        }
+    );
+
+    assert_eq!(
+        server
+            .client
+            .remove_group_devices("beta", &devices[1..])
+            .await,
+        Ok(MemberChanges {
+            added: 0,
+            removed: 1
+        })
+    );
+    assert_eq!(
+        server.last().await,
+        log(
+            "remove_group_devices",
+            json!({"group": "beta", "devices": ["unseen"]})
         )
     );
 }

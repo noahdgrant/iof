@@ -233,7 +233,12 @@ fn routes() -> Router<Api> {
         .route("/v1/flags/{name}/disable", put(disable).delete(enable))
         .route("/v1/flags/{name}/retries", post(retry))
         .route("/v1/groups", post(create_group).get(list_groups))
-        .route("/v1/groups/{group}/devices", put(set_group_devices))
+        .route(
+            "/v1/groups/{group}/devices",
+            get(list_group_devices)
+                .put(set_group_devices)
+                .patch(change_group_devices),
+        )
         .route("/v1/devices", get(list_devices))
         .route("/v1/devices/{id}", get(show_device).delete(remove_device))
         .route("/v1/devices/{id}/report-requests", post(request_report))
@@ -1743,6 +1748,150 @@ async fn set_group_devices(
         .await?;
     transaction.commit().await?;
     no_content()
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MemberChanges {
+    #[serde(default)]
+    add: Vec<String>,
+    #[serde(default)]
+    remove: Vec<String>,
+}
+
+/// Each of `devices` once, in the order given.
+fn once(devices: &[String]) -> Vec<String> {
+    let mut seen = std::collections::HashSet::new();
+    devices
+        .iter()
+        .filter(|device| seen.insert(device.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// Adds devices to the group's list and removes others from it. Only the devices that
+/// joined or left are logged, each way in an entry of its own, so an ID that was there
+/// already, or was not, changes nothing.
+async fn change_group_devices(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    group: Result<Path<String>, PathRejection>,
+    Body(changes): Body<MemberChanges>,
+) -> Answer {
+    let Path(group) = group?;
+    unlimited(&caller, Permission::GroupsManage)?;
+    let (add, remove) = (once(&changes.add), once(&changes.remove));
+    if add.iter().chain(&remove).any(|device| device.is_empty()) {
+        return Err(Error::BadRequest("a device ID cannot be empty".to_owned()));
+    }
+    let removing: std::collections::HashSet<&str> = remove.iter().map(String::as_str).collect();
+    if let Some(both) = add.iter().find(|device| removing.contains(device.as_str())) {
+        return Err(Error::BadRequest(format!(
+            "the device \"{both}\" cannot be both added and removed"
+        )));
+    }
+    let mut transaction = api.begin().await?;
+    group_exists(&mut transaction, &caller.project, &group).await?;
+    fields::lists_devices(&mut transaction, &caller.project, &group).await?;
+    let given: Vec<&String> = add.iter().chain(&remove).collect();
+    let listed: std::collections::HashSet<String> = sqlx::query_scalar(
+        "SELECT device_id FROM group_devices WHERE project = $1 AND group_name = $2
+         AND device_id IN (SELECT value FROM json_each($3))",
+    )
+    .bind(&caller.project)
+    .bind(&group)
+    .bind(json!(given).to_string())
+    .fetch_all(&mut *transaction)
+    .await?
+    .into_iter()
+    .collect();
+    let added: Vec<String> = add
+        .into_iter()
+        .filter(|device| !listed.contains(device))
+        .collect();
+    let removed: Vec<String> = remove
+        .into_iter()
+        .filter(|device| listed.contains(device))
+        .collect();
+    if !added.is_empty() {
+        sqlx::query(
+            "INSERT INTO group_devices (group_name, device_id, project)
+             SELECT $1, value, $2 FROM json_each($3) WHERE true ON CONFLICT DO NOTHING",
+        )
+        .bind(&group)
+        .bind(&caller.project)
+        .bind(json!(added).to_string())
+        .execute(&mut *transaction)
+        .await?;
+        let detail = json!({"group": group, "devices": added});
+        api.log(&mut transaction, &caller, "add_group_devices", detail)
+            .await?;
+    }
+    if !removed.is_empty() {
+        sqlx::query(
+            "DELETE FROM group_devices WHERE project = $1 AND group_name = $2
+             AND device_id IN (SELECT value FROM json_each($3))",
+        )
+        .bind(&caller.project)
+        .bind(&group)
+        .bind(json!(removed).to_string())
+        .execute(&mut *transaction)
+        .await?;
+        let detail = json!({"group": group, "devices": removed});
+        api.log(&mut transaction, &caller, "remove_group_devices", detail)
+            .await?;
+    }
+    transaction.commit().await?;
+    Ok(Json(json!({"added": added.len(), "removed": removed.len()})).into_response())
+}
+
+const MEMBERS: List = List {
+    table: "group_members",
+    id: text("t.device_id"),
+    sorts: &[("id", text("t.device_id"))],
+    searched: &["t.device_id"],
+};
+
+/// The group's devices, those that have not checked in yet among them, each with what it
+/// reported, as the list of devices shows it.
+async fn list_group_devices(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    group: Result<Path<String>, PathRejection>,
+    given: Parameters,
+) -> Answer {
+    let Path(group) = group?;
+    allowed(roles::permission(&caller, Permission::DevicesRead))?;
+    // Who is in another group is not for a caller limited to groups to learn.
+    allowed(roles::group(&caller, &group))?;
+    let mut asked = Listing::new(MEMBERS, parameters(given)?);
+    let project = asked.bind(caller.project.as_str());
+    let name = asked.bind(group.as_str());
+    asked.only(format!("t.project = {project} AND t.group_name = {name}"));
+    let mut connection = api.pool.acquire().await?;
+    let found: Option<String> =
+        sqlx::query_scalar("SELECT name FROM groups WHERE project = $1 AND name = $2")
+            .bind(&caller.project)
+            .bind(&group)
+            .fetch_optional(&mut *connection)
+            .await?;
+    if found.is_none() {
+        return Err(Error::NotFound(format!("no group is named \"{group}\"")));
+    }
+    let page = asked.page(&mut connection).await?;
+    let mut members = Vec::with_capacity(page.ids.len());
+    for id in &page.ids {
+        let Key::Text(id) = id else { continue };
+        let device = reports::device(&mut connection, &caller.project, id)
+            .await
+            .map_err(Error::Internal)?;
+        let shown = match device {
+            Some(device) => view(&mut connection, &caller.project, &device).await?,
+            None => Value::Null,
+        };
+        members.push(json!({"id": id, "device": shown}));
+    }
+    Ok(Json(page.answer("devices", members)).into_response())
 }
 
 // Devices: IOF-20 to IOF-22, IOF-81, IOF-95, IOF-126.

@@ -53,6 +53,10 @@ it("names who denied a change and why", () => {
 
 it("says what a group holds", () => {
   expect(words("set_group_devices", { group: "lab", devices: ["a", "b"] })).toBe("set the group lab to 2 devices");
+  expect(words("add_group_devices", { group: "lab", devices: ["a", "b"] })).toBe("added 2 devices to the group lab");
+  expect(words("add_group_devices", { group: "lab", devices: ["a"] })).toBe("added the device a to the group lab");
+  expect(words("remove_group_devices", { group: "lab", devices: ["a", "b", "c"] })).toBe("removed 3 devices from the group lab");
+  expect(words("remove_group_devices", { group: "lab", devices: ["c"] })).toBe("removed the device c from the group lab");
   expect(words("set_group_match", { group: "north", match: { site: "oslo" } })).toBe(
     "set the group north to the devices whose site is oslo",
   );

@@ -1,14 +1,14 @@
-/** The stale flags: each flag measured against what the person counts as stale, which is
- * kept nowhere but in the URL (design/lifecycle.md, "Stale report"). */
+/** The stale flags: each flag measured against what the person counts as stale, which the
+ * URL holds and this browser keeps for the next visit (design/lifecycle.md, "Stale report"). */
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { useId } from "react";
+import { useEffect, useId, useRef } from "react";
 
 import { answered, operator } from "../api/client.ts";
 import { inline } from "../components/form.tsx";
 import { PageHeader } from "../components/page-heading.tsx";
 import { Badge } from "../components/ui/badge.tsx";
-import { Button } from "../components/ui/button.tsx";
+import { Knob, SWITCH } from "../flags/cells.tsx";
 import { Table, TableCell, TableHead } from "../components/ui/table.tsx";
 import { CLOSED } from "../flags/lifecycle.ts";
 import { cn } from "../lib/cn.ts";
@@ -16,7 +16,20 @@ import { count } from "../lib/count.ts";
 import { may, useSession } from "../lib/person.ts";
 import { utc } from "../lib/time.ts";
 import { useTyped } from "../lib/typed.ts";
-import { CRITERIA, isDefined, reasons, staleQuery, staleSearch, versionsOf, wrong, type Criterion, type StaleFlag, type StaleSearch } from "./criteria.ts";
+import {
+  CRITERIA,
+  isDefined,
+  keep,
+  reasons,
+  recalled,
+  staleQuery,
+  staleSearch,
+  versionsOf,
+  wrong,
+  type Criterion,
+  type StaleFlag,
+  type StaleSearch,
+} from "./criteria.ts";
 
 /** One criterion: its words around the box that takes it. It is measured once typing rests. */
 function Measure(props: {
@@ -131,12 +144,12 @@ function FlagRow({ flag, search }: { flag: StaleFlag; search: StaleSearch }) {
 
 const HEADS = ["Flag", "State", "In it for", "On", "In firmware", "Stale"];
 
-/** The flags as they were measured by `search`. It is dimmed while they are `measuring` anew. */
+/** The flags as they were measured by `search`: the stale ones, or every one. It is dimmed
+ * while they are `measuring` anew. */
 function Report(props: { flags: StaleFlag[]; search: StaleSearch; measuring: boolean; show: (all: boolean) => void }) {
   const { flags, search, measuring, show } = props;
   const stale = flags.filter((flag) => flag.stale.length > 0);
-  const measured = isDefined(search);
-  const all = !measured || search.show === "all";
+  const all = search.show === "all";
   const listed = all ? flags : stale;
   return (
     <section aria-label="Report" aria-busy={measuring} className={cn("rounded-lg border border-line bg-surface", measuring && "opacity-50")}>
@@ -170,11 +183,14 @@ function Report(props: { flags: StaleFlag[]; search: StaleSearch; measuring: boo
       )}
       <div className="flex min-h-12 flex-wrap items-center gap-2 px-3 py-2">
         <span role="status" className="mr-auto text-xs text-ink-muted">
-          {measured
-            ? `${count(stale.length)} of ${count(flags.length)} ${flags.length === 1 ? "flag is" : "flags are"} stale`
-            : `${count(flags.length)} ${flags.length === 1 ? "flag" : "flags"}`}
+          {`${count(stale.length)} of ${count(flags.length)} ${flags.length === 1 ? "flag is" : "flags are"} stale`}
         </span>
-        {measured && <Button onClick={() => show(!all)}>{all ? "Show stale flags" : "Show all flags"}</Button>}
+        <label className="flex cursor-pointer items-center gap-2 text-xs">
+          <button type="button" role="switch" aria-checked={all} className={SWITCH} onClick={() => show(!all)}>
+            <Knob on={all} />
+          </button>
+          Show every flag
+        </label>
       </div>
     </section>
   );
@@ -187,11 +203,12 @@ export function StalePage() {
   const { data: session } = useSession(project);
   const reads = may(session, "devices.read");
   const usable = CRITERIA.every((name) => !wrong(name, search[name]));
+  const asked = isDefined(search);
   // Which flags are shown is no criterion, so it measures nothing again.
   const criteria = { ...search, show: undefined };
   const report = useQuery({
     queryKey: ["stale", criteria],
-    enabled: reads && usable,
+    enabled: reads && usable && asked,
     // With what they were measured by, since they stay in view until the next answer.
     queryFn: async () => ({
       criteria,
@@ -205,6 +222,22 @@ export function StalePage() {
   // What the URL asks for when this runs, so that two criteria given at once are both kept.
   const ask = (changes: StaleSearch) =>
     void navigate({ to: ".", search: (current: Record<string, unknown>) => ({ ...staleSearch(current), ...changes }), replace: true });
+  // A page opened with no criteria takes those last given in its project, once.
+  const recalledFor = useRef<string>(undefined);
+  const given = JSON.stringify(CRITERIA.map((name) => search[name] ?? null));
+  useEffect(() => {
+    if (recalledFor.current !== (project ?? "")) {
+      recalledFor.current = project ?? "";
+      const last = asked ? undefined : recalled(localStorage, project);
+      if (last) {
+        ask(last);
+        return;
+      }
+    }
+    keep(localStorage, search);
+    // Only what is kept is heard: the criteria and the project.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [project, given]);
   return (
     <>
       <PageHeader title="Stale flags" />
@@ -226,10 +259,11 @@ export function StalePage() {
               ))}
             </div>
           </form>
+          {!asked && <p className="text-ink-muted">Enter a criterion to list the flags that meet it. IoF has none of its own.</p>}
           {/* A criterion that is wrong measures nothing, so nothing is listed under it. */}
-          {usable && report.isError && <p role="alert">{report.error.message}</p>}
-          {usable && report.isPending && <p>Loading…</p>}
-          {usable && report.data && !report.isError && (
+          {asked && usable && report.isError && <p role="alert">{report.error.message}</p>}
+          {asked && usable && report.isPending && <p>Loading…</p>}
+          {asked && usable && report.data && !report.isError && (
             <Report
               flags={report.data.flags}
               search={{ ...report.data.criteria, show: search.show }}

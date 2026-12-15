@@ -125,7 +125,7 @@ Each flag lists the criteria it meets in `stale`; meeting any one makes it stale
 
 `iof flag check <folder>` reads a folder of flag files as the firmware build does. It warns of each declared flag that is closed, saying whether to keep or delete the behaviour, and exits 1 for a declared flag the server does not have, and with `--strict` for a closed one too. It exits 2 for a folder the build would not read.
 
-The web UI closes, reopens and deletes a flag from the flag's page, each after a confirmation with its warnings. Its list shows active flags unless the person asks for closed ones. The MCP tools `setFlagState` and `listStaleFlags` come from the OpenAPI document.
+The web UI closes, reopens and deletes a flag from the flag's page, each after a confirmation with its warnings. Its stale page lists the stale flags once a criterion is given, and keeps the last criteria in the browser, not on the server. Its list shows active flags unless the person asks for closed ones. The MCP tools `setFlagState` and `listStaleFlags` come from the OpenAPI document.
 
 ## Rollout and back-out
 

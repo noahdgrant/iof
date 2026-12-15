@@ -2,10 +2,11 @@
  * the person confirms what was shown (IOF-276). The file is read once and held in memory, so
  * what is imported is what was compared, whatever happens to it on disk. */
 import { useQueryClient } from "@tanstack/react-query";
-import { useMemo, useRef, useState, type DragEvent, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { operator, refusal } from "../api/client.ts";
 import { Dialog, Failure, type Context } from "../components/dialog.tsx";
+import { FileDrop } from "../components/file-drop.tsx";
 import { Badge } from "../components/ui/badge.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { cn } from "../lib/cn.ts";
@@ -75,42 +76,10 @@ const Said = ({ className, children }: { className?: string; children: ReactNode
 );
 
 function Picker({ failed, onPick }: { failed?: string; onPick: (file: File) => void }) {
-  const [over, setOver] = useState(false);
-  const hold = (event: DragEvent, held: boolean) => {
-    event.preventDefault();
-    setOver(held);
-  };
   return (
     <>
-      <p>The file is one that Export writes, or another in its format. What it leaves out stays as it is.</p>
-      <label
-        onDragOver={(event) => hold(event, true)}
-        onDragLeave={(event) => hold(event, false)}
-        onDrop={(event) => {
-          hold(event, false);
-          const [file] = event.dataTransfer.files;
-          if (file) onPick(file);
-        }}
-        className={cn(
-          "relative mt-3 flex min-h-28 cursor-pointer flex-col items-center justify-center rounded-lg border border-dashed border-outline p-4 text-center hover:border-primary hover:bg-surface-hover has-focus-visible:outline-2 has-focus-visible:outline-offset-1 has-focus-visible:outline-primary",
-          over && "border-primary bg-surface-hover",
-        )}
-      >
-        <span className="font-medium text-primary">Choose a file</span>
-        <span className="text-xs text-ink-muted">or drop it here</span>
-        <input
-          data-start
-          type="file"
-          accept=".json,application/json"
-          className="absolute size-px opacity-0"
-          onChange={(event) => {
-            const file = event.target.files?.[0];
-            // So that the same file, corrected, can be chosen again.
-            event.target.value = "";
-            if (file) onPick(file);
-          }}
-        />
-      </label>
+      <p className="mb-3">The file is one that Export writes, or another in its format. What it leaves out stays as it is.</p>
+      <FileDrop start accept=".json,application/json" onPick={onPick} />
       <Failure message={failed} />
     </>
   );

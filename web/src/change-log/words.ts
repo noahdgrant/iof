@@ -193,6 +193,18 @@ export const ACTIONS: Record<Action, Words> = {
     const held = Array.isArray(devices) ? devices.length : 0;
     return say`set the group ${group(name ?? "")} to ${held ? `${count(held)} ${devicesWord(held)}` : "no devices"}`;
   }),
+  add_group_devices: fleet("Devices added to a group", ({ group: name, devices }) => {
+    const [one, ...more] = Array.isArray(devices) ? devices : [];
+    if (one !== undefined && more.length === 0) return say`added the device ${device(one)} to the group ${group(name ?? "")}`;
+    const added = more.length + 1;
+    return say`added ${count(added)} ${devicesWord(added)} to the group ${group(name ?? "")}`;
+  }),
+  remove_group_devices: fleet("Devices removed from a group", ({ group: name, devices }) => {
+    const [one, ...more] = Array.isArray(devices) ? devices : [];
+    if (one !== undefined && more.length === 0) return say`removed the device ${device(one)} from the group ${group(name ?? "")}`;
+    const removed = more.length + 1;
+    return say`removed ${count(removed)} ${devicesWord(removed)} from the group ${group(name ?? "")}`;
+  }),
   set_group_match: fleet("Group's conditions set", ({ group: name, any, match, conditions }) => {
     const all = conditionsOf({ match, conditions }).map(conditionWords);
     return all.length

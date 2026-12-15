@@ -98,13 +98,14 @@ IoF sets no default for what is stale, so ask the person what counts before runn
 
 ```sh
 iof group new beta
-iof group set beta sensor-17 sensor-18
+iof group add beta sensor-17 sensor-18
+iof group devices beta
 iof device list
 iof device show sensor-17
 iof device report sensor-17
 ```
 
-`iof group set` replaces the group's devices; read them first so you keep the ones that stay. A device appears at its first check-in. `iof device report` asks it for a full report at its next one.
+`iof group add` and `iof group remove` change only the devices they name, and say how many joined or left; `iof group devices` lists a group's devices, with a null device for one that has not checked in. `iof group set` replaces them all; read them first so you keep the ones that stay. A device appears at its first check-in. `iof device report` asks it for a full report at its next one.
 
 ## Custom fields
 

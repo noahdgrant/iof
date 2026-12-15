@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 
-import { CRITERIA, isDefined, reasons, staleQuery, staleSearch, versionsOf, wrong, type StaleFlag } from "./criteria.ts";
+import { CRITERIA, isDefined, keep, reasons, recalled, staleQuery, staleSearch, versionsOf, wrong, type StaleFlag } from "./criteria.ts";
 
 const flag = (given: Partial<StaleFlag>) => ({ state: "active", stale: [], versions: [], ...given }) as unknown as StaleFlag;
 
@@ -37,4 +37,23 @@ it("lists the firmware that declares it, the most used first", () => {
     { firmware_version: "1.4.0", devices: 30 },
   ];
   expect(versionsOf(flag({ versions }))).toBe("1.4.0 (30), 1.0.0 (2), unknown (1)");
+});
+
+it("keeps the criteria last given for each project, and forgets them once none are", () => {
+  const held = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => held.get(key) ?? null,
+    setItem: (key: string, value: string) => void held.set(key, value),
+    removeItem: (key: string) => void held.delete(key),
+  };
+  keep(storage, staleSearch({ project: "lab", active: "90", version: "2.0.0", show: "all" }));
+  keep(storage, staleSearch({ least: "50" }));
+  expect(recalled(storage, "lab")).toEqual(staleSearch({ active: "90", version: "2.0.0" }));
+  expect(recalled(storage, undefined)).toEqual(staleSearch({ least: "50" }));
+  expect(recalled(storage, "other")).toBeUndefined();
+
+  keep(storage, staleSearch({ project: "lab", show: "all" }));
+  expect(recalled(storage, "lab")).toBeUndefined();
+  held.set("iof-stale-criteria:default", "not JSON");
+  expect(recalled(storage, undefined)).toBeUndefined();
 });

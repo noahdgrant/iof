@@ -476,6 +476,29 @@ pub enum GroupVerb {
     /// Replace the group's devices. With none, the group is emptied
     #[command(after_help = "Example:\n  iof group set beta sensor-17 sensor-18")]
     Set { name: String, devices: Vec<String> },
+    /// Add devices to the group's list. A device need not have checked in, and one the
+    /// group lists already stays as it is. Prints how many were added
+    #[command(after_help = "Example:\n  iof group add beta sensor-17 sensor-18")]
+    Add {
+        name: String,
+        #[arg(required = true)]
+        devices: Vec<String>,
+    },
+    /// Remove devices from the group's list. Prints how many were removed
+    #[command(after_help = "Example:\n  iof group remove beta sensor-17")]
+    Remove {
+        name: String,
+        #[arg(required = true)]
+        devices: Vec<String>,
+    },
+    /// List the group's devices, with what each reported; one that has not checked in
+    /// has a null device
+    #[command(after_help = "Example:\n  iof group devices beta --search sensor --limit 20")]
+    Devices {
+        name: String,
+        #[command(flatten)]
+        paging: Paging,
+    },
     /// Define the group by conditions on fields: it holds the devices that meet all of
     /// them, or any one with --any. A condition is name=value, name!=value, "name in a,b",
     /// "name not in a,b", "name>=1.2.0", "name<2.0.0" or "name range 1.2.0..2.0.0", where
@@ -1654,6 +1677,15 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
             GroupVerb::Set { name, devices } => {
                 client.set_group_devices(name, devices).await?;
                 Ok(None)
+            }
+            GroupVerb::Add { name, devices } => {
+                printed(client.add_group_devices(name, devices).await?)
+            }
+            GroupVerb::Remove { name, devices } => {
+                printed(client.remove_group_devices(name, devices).await?)
+            }
+            GroupVerb::Devices { name, paging } => {
+                printed(client.group_devices(name, &paging.into()).await?)
             }
             GroupVerb::Match {
                 name,

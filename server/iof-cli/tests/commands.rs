@@ -695,6 +695,41 @@ fn flag_set_sets_a_percentage_and_flag_list_shows_how_many_devices_are_in() {
 }
 
 #[test]
+fn group_add_remove_and_devices_change_and_list_a_groups_devices() {
+    let server = Server::start();
+    server.ok(&["group", "new", "beta"]);
+    server.device("d1");
+    let added = server.ok(&["group", "add", "beta", "d1", "unseen", "d1"]);
+    assert_eq!(added, json!({"added": 2, "removed": 0}));
+    assert_eq!(
+        server.last(),
+        (
+            "add_group_devices".to_owned(),
+            json!({"group": "beta", "devices": ["d1", "unseen"]})
+        )
+    );
+    let listed = server.ok(&[
+        "group", "devices", "beta", "--search", "UNS", "--limit", "5",
+    ]);
+    assert_eq!(
+        listed,
+        json!({"devices": [{"id": "unseen", "device": null}], "total": 1})
+    );
+    let listed = server.ok(&["group", "devices", "beta"]);
+    assert_eq!(listed["devices"][0]["device"]["id"], "d1");
+
+    let removed = server.ok(&["group", "remove", "beta", "unseen", "never"]);
+    assert_eq!(removed, json!({"added": 0, "removed": 1}));
+    assert_eq!(
+        server.last(),
+        (
+            "remove_group_devices".to_owned(),
+            json!({"group": "beta", "devices": ["unseen"]})
+        )
+    );
+}
+
+#[test]
 fn flag_set_refuses_a_percentage_for_one_device() {
     let server = Server::start();
     server.ok(&["flag", "new", "new_ui"]);

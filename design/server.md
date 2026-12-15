@@ -154,7 +154,9 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `PUT /v1/flags/{name}/freeze`, `DELETE` the same | [Freeze](freezing.md), unfreeze | IOF-269, IOF-271 |
 | `POST /v1/flags/{name}/retries` | Retry on one device, or on all that reverted it | IOF-116, IOF-117 |
 | `POST /v1/flags/{name}/preview` | How many devices a change to the flag reaches, and for a percentage how many are in, without making it: nothing is changed or logged and no decision hook is asked. It refuses what the change would, but for a hook's denial. `iof` asks it with `--dry-run` | IOF-320 |
-| `POST /v1/groups`, `PUT /v1/groups/{group}/devices` | Create a group, set its devices | IOF-6 |
+| `POST /v1/groups`, `PUT /v1/groups/{group}/devices` | Create a group, replace its devices | IOF-6 |
+| `PATCH /v1/groups/{group}/devices` | Add devices to a group and remove others; only those that join or leave are logged | IOF-6 |
+| `GET /v1/groups/{group}/devices` | A group's devices a page at a time, each with what it reported, or none for one that has not checked in | IOF-6, IOF-318 |
 | `GET /v1/devices`, `GET /v1/devices/{id}` | Versions, key IDs, each flag's state, pending changes, reasons, and declared flags IoF has no flag for | IOF-20 to IOF-22, IOF-74, IOF-75, IOF-81, IOF-88, IOF-112 |
 | `DELETE /v1/devices/{id}` | Remove a device | IOF-95 |
 | `POST /v1/devices/{id}/report-requests` | Ask for a full report | IOF-126 |

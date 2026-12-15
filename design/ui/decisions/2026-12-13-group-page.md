@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [a group's devices in one list](2026-12-14-group-members-and-stale-list.md) |
 | Date | 2026-12-13 |
 | Author | Noah Grant |
 | Design | [web UI design](../../ui.md) |
