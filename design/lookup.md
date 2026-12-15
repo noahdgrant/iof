@@ -1,100 +1,193 @@
-# Lookup service: ask the consumer what a device's fields are
+# Field values at a check-in: from the connector or a plugin
 
 | | |
 |---|---|
 | Author | Noah Grant |
 | Team | IoF |
-| Reviewers | Noah Grant: every decision, above all what a device gets before it is looked up and whether a check-in waits |
+| Reviewers | Noah Grant: every decision, above all what a device with no value gets and what a plugin may do during a check-in |
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
 | Code | None yet |
-| Related | [Custom fields design](fields.md); [server design](server.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [roles design](roles.md) |
+| Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [roles design](roles.md) |
 
-Approved by Noah Grant's decisions of 2026-12-14. Not yet built.
+Approved by Noah Grant's decisions of 2026-12-14. Not yet built. It replaces the lookup service that was part of the server, approved the same day and never built.
 
 ## Summary
 
-A project can register one **lookup service**: an HTTP service the consumer runs, which answers what a device's fields are. A device field can be defined as **looked up**. When a device checks in and IoF has no recent answer for it, IoF sends the service the device's ID, firmware version and hardware revision, stores the values it answers, and builds the flag set from them. Groups, settings and percentages take these values as they take any other. The agent and the protocol do not change.
+A device commonly knows its ID, firmware version and hardware revision. What an operator wants to target by, such as a release channel or a customer's tier, is in the consumer's own systems. IoF takes such values at the check-in, two ways:
 
-A device that has never been looked up gets off any flag that a group of looked-up fields turns off for someone, so a device that may be excluded is treated as excluded.
+- **The connector sends them** with the check-in, where the device server or gateway already knows them.
+- **A plugin supplies them.** IoF calls it during the check-in. A first-party **lookup plugin** asks an HTTP service the consumer runs.
+
+Either way that check-in's flag set follows the values. A field can be marked as one that **must be known**: a device with no value for it gets off any flag that a group of that field turns off for someone, so a device that may be excluded is treated as excluded. The agent and the device messages do not change.
 
 ## Problem
 
-A device commonly knows its ID, firmware version and hardware revision, and nothing about who owns it or which release channel it follows. The consumer keeps those facts in its own database, which changes as devices are made and sold. Today someone must copy them into IoF, with a job of their own that calls the API or imports a file, and until it runs, IoF does not know a new device.
+Today someone must copy these facts into IoF with a job of their own that calls the API or imports a file, and until it runs, IoF does not know a new device's values. A flag turned on for all devices and off for VIPs reaches a new VIP.
 
 ## Requirements
 
 ### Goals
 
-- IOF-337: one lookup service for a project, and nothing changes without one.
-- IOF-338: looked-up fields, which only the service sets.
-- IOF-339, IOF-340: when a device is asked about, and that the check-in uses the answer.
-- IOF-341: the operator sets every limit.
-- IOF-342, IOF-343: what happens with no answer.
-- IOF-344, IOF-345: signed requests, and who may manage the service.
-- IOF-346, IOF-347: trying the service, and each action on every surface.
+- IOF-348, IOF-349: values sent by the connector, and who sets them.
+- IOF-343: a device with no value for a field that must be known.
+- IOF-350: each connector IoF includes has a place to give them.
+- IOF-337, IOF-338, IOF-339: values supplied by a plugin at the check-in.
+- IOF-340, IOF-341, IOF-342: telling the plugin a device changed, the operator's limits, and no answer.
+- IOF-344 to IOF-347, IOF-352: the lookup plugin.
+- IOF-351: an event for a device's first check-in.
 
 ### Non-goals
 
 - **IoF querying a database.** It holds no database driver or credential of the consumer's.
 - **Fixed fields.** IoF gives no field a meaning. A consumer names its own.
-- **Several services for a project.** The one service gathers from wherever its data lives.
-- **Several values of one field.** A field has one value for a device, as now.
-- **Asking about a device that has not checked in.**
-- **Changing what operator-set and reported fields do** before a device has a value.
+- **A field with two sources.** One source sets each field.
+- **Several plugins supplying one project.** One plugin gathers from wherever the data lives.
+- **Values for a device that has not checked in**, from a connector or a plugin. An [import](import.md) still brings operator-set ones.
 
 ## Constraints
 
 | Constraint | Source |
 |---|---|
 | Off is the safe state | AGENTS.md |
-| The operator sets a limit that depends on the product, with no default | AGENTS.md, "The consumer decides" |
+| No default where a wrong one would be unsafe | AGENTS.md, "The consumer decides" |
 | Flags are on or off; a field is never a flag's value | AGENTS.md |
-| A check-in does not hold the database while it waits for another service | Server design, "What happens at a check-in" |
-| No state is held in one server copy only | IOF-243 |
+| Nothing holds the database while a plugin's code runs or a check-in waits for another service | [Plugins design](plugins.md), [server design](server.md) |
+| A plugin that traps, errs, hangs or passes its limits is stopped | IOF-202 |
 | Old agent code stays in the field | IOF-108 |
 
 ## Design
 
-### Registration
+### Where a value comes from
 
-A project has at most one lookup service:
+A device field has one source, chosen when it is defined and not changed later.
+
+| Source | Set by | In `POST /v1/fields` |
+|---|---|---|
+| `operator` | The API or an import | Neither member |
+| `device` | The device's report ([fields design](fields.md#fields-a-device-reports)) | `"reported": true` |
+| `connector` | The connector's check-in | `"connector": true` |
+| `plugin` | The project's field plugin | `"plugin": true` |
+
+At most one of the three members may be true. For a `connector` or `plugin` field, only its source sets values: an operator's or an import's value is refused, and an export leaves them out. A device shows each value's source and time, as now. Values from a connector or a plugin are not in the change log, and no [decision hook](decision-hooks.md) is asked about them, as for reported ones.
+
+### A field that must be known
+
+`POST /v1/fields` takes `"must_be_known": true|false` for a device field. A `connector` or `plugin` field must say which: either answer is wrong for some fields, and one of them is unsafe. For an `operator` or `device` field it is false when left out.
+
+Resolution gains a step between the device's own setting (step 6) and its groups' settings (step 7) in the [server design](server.md#resolving-a-devices-flags):
+
+| Step | Rule | Result |
+|---|---|---|
+| 6a | A group whose conditions use a field that must be known, which the device has no value for, sets the flag off, or to a percentage under 100% | Off |
+
+With `tier` marked, and a flag on for all devices and off for the group `tier=vip`:
+
+| Device | Gets |
+|---|---|
+| `tier=vip` | Off |
+| `tier=standard` | On |
+| No value for `tier` | Off |
+
+So whoever supplies `tier` gives every device one, `standard` included. A field where no value means "none of these", such as a tag only testers carry, is left unmarked. The step looks only at the field: a group of `tier=vip` and `site=oslo` holds off a device with no tier, wherever it is.
+
+The device's own setting still decides for it (IOF-9), a flag closed as kept is still on (IOF-265), and a [frozen flag](freezing.md) keeps the devices it stored (IOF-270). Every count and preview of what devices get applies the step. A device's page says which field that must be known it has no value for.
+
+### From the connector
+
+The check-in body gains an optional `fields`:
+
+```
+POST /connector/v1/devices/SN-004211/check-ins
+
+{"report": "<base64>", "fields": {"channel": "stable", "tier": "standard"}}
+```
+
+- `fields` replaces every value the connector set for the device before. A field it leaves out has no value, so `{}` clears them all.
+- With no `fields`, the values stay. A connector that can't find them out leaves `fields` out.
+- A name that is not a `connector` field of the project is ignored, so one connector can serve projects that use different fields.
+- A `fields` that is not an object, or a value of a `connector` field that is not text a field holds, takes none of them: the device keeps its values, the server logs why, and the check-in succeeds. A 400 would make the connector drop the report.
+- The values apply with the report and before the flag set is built, and whether or not the report is applied as new.
+
+A server without this ignores `fields`, so a connector may send them before the server is upgraded.
+
+Each connector under `connectors/` gets a place where the integrator returns a device's fields, such as a function that returns none until they write it, and the [connector guide](../docs/connector.md) says when to send what.
+
+### From a plugin
+
+A plugin granted as a project's **field source** is asked at its check-ins:
+
+```wit
+variant supplied {
+    /// Every value the plugin sets for the device: the server replaces them with these.
+    values(list<tuple<string, string>>),
+    /// The device keeps what it has.
+    unchanged,
+}
+
+export supply: func(question: string) -> result<supplied, string>;
+```
+
+```
+{"project":"default","device":"SN-004211","firmware_version":"1.0.0","hardware_revision":"B",
+ "fields":["channel","tier"],"supplied_at":null}
+```
+
+`fields` names the project's `plugin` fields, and a project with none asks nothing. `supplied_at` is when the plugin last answered `values` for this device, or null when it never has, a removed device included. `firmware_version` and `hardware_revision` are left out when IoF does not know them. A name in the answer that is not a `plugin` field is ignored, and a value that is not text a field holds takes none of them.
+
+**The grant** gains `field_source` with two members, both required with no default:
 
 | Member | Meaning |
 |---|---|
-| `url` | `https`, or `http` where the configuration says `[lookup] allow_http = true`. No user name or password |
 | `timeout_ms` | How long a check-in waits, the wait for a turn included. Above 0 and under `request_timeout_seconds` |
+| `max_concurrent` | How many of these calls one server copy runs at once. Above 0 |
+
+A project has at most one field source. A second grant naming it is refused.
+
+**At a check-in** the server applies the report, lets the database go, calls `supply`, stores the answer and resolves the device. So the set of that check-in follows the answer. If the device was removed meanwhile, the answer is dropped. Of two answers for one device, the one whose call started later is kept. Calls for different devices run side by side, up to `max_concurrent`, each in its own instance.
+
+**No answer is not a failure.** When `timeout_ms` passes, the server drops the call and the check-in goes on with the values the device has. The plugin is not stopped. A plugin that traps, returns an error, or passes its own `call_timeout_ms` or memory limit is stopped, as ever (IOF-202), and check-ins go on. While it is off or failed, nothing is asked and devices keep their values.
+
+`supply` may read the operator API, `GET` routes only, and use `fetch`, storage, the clock, its settings and the log. It changes nothing but the values it answers. `status` is not asked after it.
+
+The interface becomes version 0.4.0, with:
+
+- the `supply` export, which [`iof-plugin`](../server/iof-plugin) answers `unchanged` unless a plugin writes it;
+- `timeout-ms: option<u32>` on an HTTP request, so that a plugin can give up on a service and remember that it did;
+- an action access `managing-groups`: `groups.manage` and no limit to groups.
+
+### The first check-in
+
+The check-in that first records a device queues `device.first_check_in`, with the data `{"device"}`, for [webhooks](webhooks.md) and plugins that chose it. A removed device that checks in again is new again. Events are sent after the check-in, so this is for what may follow it, and `supply` is for what its flag set depends on.
+
+### The lookup plugin
+
+A first-party plugin, `lookup`, shipped with each release as [rollout schedules](rollout-schedules.md) is and off until an install admin installs, grants and enables it. Its settings:
+
+| Setting | Meaning |
+|---|---|
+| `url` | The consumer's service: `https`, or `http` with `allow_http` |
+| `secret` | Signs each request |
+| `timeout_ms` | How long one request to the service may take. Set under the grant's `timeout_ms`, or the server drops the call before the plugin can record the failure |
 | `refresh_seconds` | How long an answer stays good. 0 asks at every check-in |
-| `retry_seconds` | How long after no answer before the same device is asked about again. Above 0 |
-| `max_concurrent` | How many requests one server copy has out at once. Above 0 |
+| `retry_seconds` | How long after no answer before the same device is asked about again |
+| `allow_http` | `false` when left out |
 
-All five are required, and none has a default. Registering answers a secret, once, which signs every request.
+All but the last are required. Until they are set it asks nothing and its status says so. A project that needs another service takes a second copy, installed under another name.
 
-### Looked-up fields
+It asks the service about a device when:
 
-A device field is defined as set by operators, reported by devices or looked up, and not changed later. `POST /v1/fields` takes `looked_up` beside `reported`, and refuses both together. An operator's or an [import](import.md)'s value for a looked-up field is refused, as for a reported one, and an export leaves them out. A device shows each value's `source`, which gains `lookup`, and its time.
+- `supplied_at` is null;
+- the answer is older than `refresh_seconds`;
+- `fields` names one the last request did not;
+- the firmware version or hardware revision differs from what the last request said; or
+- a caller said the device changed after the last request answered;
 
-### When a device is asked about
-
-At a check-in, a device of a project with a lookup service and at least one looked-up field is **due** when:
-
-- no request for it has been answered;
-- its last answer is older than `refresh_seconds`;
-- a looked-up field was defined after the request that was last answered;
-- its firmware version or hardware revision differs from what that request said; or
-- a caller said it changed after that request was made.
-
-A due device is asked about, unless a request for it got no answer less than `retry_seconds` ago and no caller has said since that it changed.
-
-The check-in applies the report as now, lets the database go, asks, and then stores the values and resolves the device. So the flag set of that check-in follows the answer. If the device was removed meanwhile, the answer is dropped. Of two answers for one device, the one whose request was made later is kept.
-
-`POST /v1/lookup-service/changed` takes `{"devices": [id]}` or `{"all": true}` and marks them. It sets no value and asks nothing itself: each device is asked about at its next check-in. Changing the service's URL marks every device. An ID that has not checked in needs no mark and is ignored.
-
-### The request and the answer
+unless a request got no answer less than `retry_seconds` ago and no caller has said since that it changed. Otherwise it answers `unchanged`.
 
 ```
-POST <the service's URL>
+POST <url>
 content-type: application/json
 webhook-id: lkp_<32 hex>
 webhook-timestamp: <Unix seconds>
@@ -103,116 +196,72 @@ webhook-signature: v1,<base64 HMAC-SHA256>
 {"project":"default","device_id":"SN-004211","firmware_version":"1.0.0","hardware_revision":"B"}
 ```
 
-The headers and signature are those of a [webhook delivery](webhooks.md#a-delivery), keyed with the service's secret. `firmware_version` and `hardware_revision` are left out when IoF does not know them.
+The headers and signature are those of a [webhook delivery](webhooks.md#a-delivery), keyed with `secret`.
 
 ```
 200
-{"fields": {"channel": "stable", "tier": "vip"}}
+{"fields": {"channel": "stable", "tier": "standard"}}
 ```
 
-The answer replaces every looked-up value of the device. A field it leaves out has no value, so `{"fields": {}}` says the device has none. A name that is not a looked-up field is ignored, so one service can answer more than one project uses.
+The plugin answers `values` with these. Everything else is **no answer**, and it answers `unchanged`: no connection, no response in time, a status other than 200, a redirect, a body that is not this shape or is over 64 KiB, or a value that is not text a field holds. A service that does not know a device yet answers 404, not an empty `fields`. There is one attempt.
 
-Everything else is **no answer**: no connection, no response within `timeout_ms`, a status other than 200, a redirect (not followed), a body that is not this shape or is over 64 KiB, or a looked-up field whose value is not text a field holds. Taking the rest of such an answer could drop the one value that excludes the device. A service that does not know a device yet should answer 404, not an empty `fields`.
+Its storage keeps, for each device, what the last request said, when it failed and when a caller said it changed. Changing `url` marks every device.
 
-There is one attempt. A check-in that gets no turn within `timeout_ms` asks nothing and records no failure, so the next one asks.
-
-### With no answer
-
-The check-in succeeds. A device keeps the values of its last answer (IOF-342), however old, and IoF records when and why the latest request failed.
-
-A device **has no answer for a field** until a request made after the field was defined is answered. For such a device, IoF cannot tell whether it belongs to a group whose conditions use the field. So resolution gains a step between the device's own setting (step 6) and its groups' settings (step 7) in the [server design](server.md#resolving-a-devices-flags):
-
-| Step | Rule | Result |
+| Action | Body | Does |
 |---|---|---|
-| 6a | A group whose conditions use a looked-up field that the device has no answer for sets the flag off, or to a percentage under 100% | Off |
+| `try` | `{"device"}` | Asks about one device and answers the status and what IoF would take, storing nothing |
+| `changed` | `{"devices": [id]}` or `{"all": true}` | Marks them, to be asked about at their next check-in |
 
-With `channel` and `tier` looked up, a flag on for all devices and off for the group `tier=vip`:
+Both need `managing-groups`, since what the service says decides which devices a group holds. A connector's key has no role and is refused (IOF-301). The web UI has both when the plugin is on; `iof plugin act` and the MCP server call them as they call any action.
 
-| Device | Gets |
-|---|---|
-| Looked up, `tier=vip` | Off |
-| Looked up, `tier=standard` | On |
-| Never looked up, or the service down since it first checked in | Off |
-
-The device's own setting still decides for it (IOF-9), and a flag closed as kept is still on (IOF-265). A [frozen flag](../requirements/iof.md) keeps the devices it stored (IOF-270). The device's page and `GET /v1/devices/{id}` say that the device has not been looked up, and why the last request failed.
-
-### Who may do what
-
-| Action | Needs |
-|---|---|
-| Register, change, remove, read and try the service | The `admin` role, not limited to groups, as for decision hooks |
-| Say that devices changed | `groups.manage`, not limited to groups, since it changes which devices a group holds |
-
-A connector's key is refused both (IOF-301). Removing the service is refused while a looked-up field is defined. The change log gains `create_lookup_service`, `set_lookup_service` and `delete_lookup_service`, with the URL's origin only. A looked-up value, like a reported one, is not in the change log, and no [decision hook](decision-hooks.md) is asked about it.
-
-### Operator API
-
-| Route | Does |
-|---|---|
-| `GET /v1/lookup-service` | The registration without its secret, how many devices have no answer, and the latest failure |
-| `POST /v1/lookup-service` | Registers the five members and answers the secret. 409 when there is one |
-| `PUT /v1/lookup-service` | Replaces the five; the secret stays |
-| `DELETE /v1/lookup-service` | Removes it. 409 while a looked-up field is defined |
-| `POST /v1/lookup-service/test` `{"device_id"}` | Asks about one device and answers the status, what IoF would take and the names it would ignore, storing nothing |
-| `POST /v1/lookup-service/changed` | Marks devices |
-
-`iof` has `lookup-service show`, `new`, `set`, `remove`, `test <id>` and `changed <id>... | --all`, and `field new device <name> --looked-up`. `iof-client` and the MCP server have each route. The web UI registers and tries the service on its `/fields` page, and offers the three sources when a device field is defined.
-
-### State
-
-| Table | Holds |
-|---|---|
-| `lookup_services` | The project, the five members and the secret |
-| `device_lookups` | For each device, the request last answered (when it was made and what it said), the last failure and when a caller said it changed |
-
-A looked-up value is stored with the other field values, so `group_members` reads it with no change.
+The plugin is granted the projects, `field_source`, a role that reads devices, storage, the clock and the service's host. A guide in `docs/` sets it up and has a sample service.
 
 ### What else changes when this is built
 
-The [server design](server.md) takes step 6a and the wait at a check-in, the [fields design](fields.md) the third source, the [roles design](roles.md) the routes, and a guide in `docs/` shows a service that verifies a request and answers it. The [connector guide](../docs/connector.md) says that a connector's own request timeout must be longer than `timeout_ms`.
+The [server design](server.md) takes step 6a, `fields` and the wait at a check-in; the [fields design](fields.md) the sources and the mark; the [plugins design](plugins.md) the field source, interface 0.4.0 and the access; the [webhooks design](webhooks.md) the event; the [protocol design](protocol.md#connector-interface) `fields` in the connector interface.
 
 ## Alternatives considered
 
-- **Do nothing: the consumer pushes with the API or an import.** It stays possible. Every consumer writes a job, and a new device is unknown until it runs.
-- **IoF queries the consumer's database.** No service to write. IoF would need a driver for each kind of database, hold its credentials and depend on its schema.
-- **The connector adds the values to a check-in.** No new call from IoF. Every consumer would change its connector, and whoever took over a connector could move any device into any group.
-- **A plugin that fetches the values.** It needs no server change, but every consumer would write one, and it can't run before a new device's first set is built.
-- **Answer the check-in at once and look up afterwards.** No wait. A new device would get a set built without its values, and a device that checks in rarely would be one check-in behind.
-- **Wait only for a device with no answer,** and refresh an old one for the next check-in. Faster for a known device, and every change would then take two check-ins to reach it.
-- **Drop values when the service is down.** Nothing stale is used, but an outage would turn flags off across the fleet.
-- **Let the operator set allow or deny for no answer,** as for decision hooks. A wrong choice would turn a flag on for a device meant to be excluded.
-- **Tell the operator to target only the devices known not to be excluded,** with no step 6a. It works today, and is easy to get wrong: "all devices on, VIP off" is the plain way to say it.
+- **A lookup service built into the server**, as first approved. Less to install, and no plugin in the check-in's path. It puts an HTTP client, its settings, its state and six routes in the core for one way of finding values, and IOF-197 says an optional feature that can be a plugin is one.
+- **Only the connector.** Little to build, and enough for a gateway that knows. A consumer whose gateway does not would have to change it to query their systems.
+- **Only events:** a plugin hears of a new device and calls the API. No plugin call in a check-in, and a new device's first set is built without its values.
+- **A plugin's events and storage alone**, with no call at the check-in. It can't tell a device is due before the set is built.
+- **One source kind for connector and plugin.** A consumer could move between them without redefining a field, but two writers would need an order of precedence.
+- **The mark on every `connector` and `plugin` field, with no choice.** Safest, and a field that only some devices have would turn flags off across the rest.
+- **Drop values when the plugin gives no answer.** Nothing stale is used, but an outage would turn flags off across the fleet.
+- **Stop the plugin when a check-in's wait runs out**, as for its other limits. One slow service would end lookups for every device until an install admin noticed.
 
 ## Failure modes and risks
 
 | Failure | Effect | Handling |
 |---|---|---|
-| The service is down | New devices are off for flags a looked-up group turns off; others keep their values | `GET /v1/lookup-service` shows the failure and the count with no answer |
-| The service is slow | A due check-in waits up to `timeout_ms` | Answers are kept for `refresh_seconds`, and a failure waits `retry_seconds` |
-| Many devices fall due at once, as after registration | Requests queue for `max_concurrent`, and some check-ins ask nothing | Those devices ask at a later check-in |
-| The service answers `{"fields": {}}` for a device it does not know | The device counts as looked up and is not excluded | The guide says to answer 404 |
-| The service misspells a field's name | It is ignored, and the device has no value | `test` lists ignored names |
-| A device becomes a VIP | It keeps a flag until it is asked about again and checks in | `changed` asks at its next check-in |
-| A lookup at check-in runs past a connector's timeout | The connector gives up, and the report is already applied | The connector guide; the next check-in asks or uses the answer |
+| The service is down | New devices are off for flags a group of a marked field turns off; others keep their values | The plugin logs it and its status shows the last failure; `try` |
+| The service is slow | A due check-in waits up to `timeout_ms` | Answers kept for `refresh_seconds`, failures wait `retry_seconds` |
+| The plugin is stopped, turned off or removed | Nothing is asked; devices keep their values, however old, and new ones have none | The plugin's page shows why |
+| Every check-in of the project now runs a plugin call | Slower check-ins, though nothing is asked when an answer is fresh | Measured with the load harness, and published |
+| A field is not marked, and its value is missing | A device that should be left out is not | The mark must be chosen |
+| The service answers `{"fields": {}}` for a device it does not know | Its values are cleared | The guide says to answer 404 |
+| The connector sends `{}` when it could not find out | Its values are cleared | The guide says to leave `fields` out |
+| A misspelt field name | It is ignored, and the device has no value | The device's page shows what it has; `try` names what was ignored |
+| The plugin's storage is full | It can't remember a failure, so it asks again at each check-in | The status shows usage against the grant |
 
 ## Security
 
-The service decides which looked-up groups a device is in, so whoever controls it can turn on, for any device, a flag an operator has set on for such a group. It can create no flag and change no setting. A caller limited to groups that are defined by looked-up fields reaches the devices the service puts in them.
+A connector already delivers reported values; now it also sets `connector` fields, so whoever takes it over can move devices between the groups that match those, and so turn on a flag an operator set on for such a group. It can create no flag, change no setting and set no `operator` field (IOF-301). The same holds for whoever controls the service or the field plugin. A caller limited to groups that match `connector` or `plugin` fields reaches the devices those sources put in them.
 
-A project's admin chooses where the server sends device IDs, an internal address included, as for webhooks. IoF reads at most 64 KiB of an answer and follows no redirect. The service verifies the signature and refuses an old `webhook-timestamp`, or anyone who can reach it could read a device's fields. The secret is stored as it is, since signing needs it. Field values are shown to every reader of a device, so they are no place for secrets or personal data.
+A field source runs in a check-in's path. It is installed and granted by an install admin, reaches only the hosts granted, and is held to its limits and the check-in's `timeout_ms`. The `secret` setting is readable by install admins. Field values are shown to every reader of a device, so they are no place for secrets or personal data.
 
 ## Validation
 
-- Check-in tests with a local service: a new device's first set follows the answer; each reason a device is due, and none other; refresh, retry and `changed`.
-- Each kind of no answer keeps the last values and lets the check-in succeed.
-- Resolution tests of step 6a: off and percentage settings, the device's own setting, a closed and a frozen flag, a field defined later, and a project with no service.
-- A test holds the service open while other check-ins and a device removal go through.
-- API, `iof`, web UI and MCP tests of each action, each role and limit, and two projects.
-- The signature checked as a webhook's is.
+- Resolution tests of step 6a: off and percentage settings, the device's own setting, a closed and a frozen flag, a field defined later, counts and previews.
+- Check-in tests of `fields`: replace, absent, cleared, ignored names, bad values, a repeated report, a removed device and each refusal of another source.
+- Plugin tests with a test plugin: values, unchanged, a timeout that does not stop it, each failure that does, concurrent check-ins and a device removal while a call is held open.
+- The lookup plugin against a local service: a new device's first set follows the answer; each reason to ask and no other; each kind of no answer; both actions; the signature.
+- The load harness with and without a field source.
 
 ## Rollout and back-out
 
-A migration adds two tables and the looked-up mark, and a project with no lookup service behaves as before. Going back to an earlier version means restoring a backup, since migrations only go forward.
+A migration adds the two sources, the mark and each device's `supplied_at`; existing fields keep their source and are not marked. A project that sends no `fields` and grants no field source behaves as before. Interface 0.4.0 stops each plugin built for 0.3.0 until a version built for it is installed. Going back to an earlier version means restoring a backup, since migrations only go forward.
 
 ## Open questions
 
@@ -222,4 +271,5 @@ None.
 
 - [IoF requirements](../requirements/iof.md)
 - [Custom fields design](fields.md)
+- [Plugins design](plugins.md)
 - [Standard Webhooks](https://www.standardwebhooks.com)
