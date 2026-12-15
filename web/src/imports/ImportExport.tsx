@@ -70,7 +70,7 @@ export function ImportExport({ session, project }: { session: Session; project: 
           Import
         </ChangeButton>
       )}
-      {importing && <ImportDialog project={project} csrf={session.csrf} onClose={() => setImporting(false)} />}
+      {importing && <ImportDialog project={project} csrf={session.csrf} readsDevices={mayEverywhere(session, "devices.read")} onClose={() => setImporting(false)} />}
     </>
   );
 }

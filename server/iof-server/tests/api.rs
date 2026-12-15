@@ -1497,6 +1497,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "PUT /v1/groups/lab/match",
             "POST /v1/import",
             "POST /v1/import/preview",
+            "POST /v1/import/preview/counts",
             "GET /v1/install/change-log",
             "GET /v1/keys",
             "POST /v1/keys",
@@ -1578,6 +1579,21 @@ async fn the_document_is_served_to_an_operator() {
     assert_eq!(served["openapi"], "3.1.0");
 }
 
+/// The Rust files under `directory`, at any depth.
+fn sources(directory: std::path::PathBuf) -> Vec<std::path::PathBuf> {
+    let mut found = vec![directory];
+    let mut files = Vec::new();
+    while let Some(path) = found.pop() {
+        if path.is_dir() {
+            let held = std::fs::read_dir(path).unwrap();
+            found.extend(held.map(|entry| entry.unwrap().path()));
+        } else if path.extension().is_some_and(|kind| kind == "rs") {
+            files.push(path);
+        }
+    }
+    files
+}
+
 /// The web UI's tests take the routes that change something from the document (`tests/ui`),
 /// so it must leave none out: neither a path the API's source routes, nor a method one of its
 /// paths answers.
@@ -1586,12 +1602,8 @@ async fn the_openapi_document_leaves_out_no_route_that_changes_something() {
     let document: Value = serde_json::from_str(api::OPENAPI).unwrap();
     let paths = document["paths"].as_object().unwrap();
     let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files = vec![source.join("api.rs")];
-    files.extend(
-        std::fs::read_dir(source.join("api"))
-            .unwrap()
-            .map(|entry| entry.unwrap().path()),
-    );
+    let mut files = sources(source.join("api"));
+    files.push(source.join("api.rs"));
     let mut routed = 0;
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
@@ -1634,16 +1646,7 @@ fn the_openapi_document_names_every_action_the_change_logs_hold() {
             .iter()
             .map(|action| action.as_str().unwrap())
             .collect();
-    let mut found = vec![std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src")];
-    let mut files = Vec::new();
-    while let Some(path) = found.pop() {
-        if path.is_dir() {
-            let held = std::fs::read_dir(path).unwrap();
-            found.extend(held.map(|entry| entry.unwrap().path()));
-        } else if path.extension().is_some_and(|kind| kind == "rs") {
-            files.push(path);
-        }
-    }
+    let files = sources(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
     let mut logged = BTreeSet::new();
     for file in files {
         let text = std::fs::read_to_string(&file).unwrap();
@@ -1824,6 +1827,13 @@ fn role_table() -> Vec<(
             Method::POST,
             "/v1/import/preview",
             "/v1/import/preview",
+            Some(json!({"version": 1, "groups": [{"name": "imported"}]})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/import/preview/counts",
+            "/v1/import/preview/counts",
             Some(json!({"version": 1, "groups": [{"name": "imported"}]})),
             "OA",
         ),
@@ -4022,6 +4032,8 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/export" => "devices.read",
         // The file of the table makes a group. tests/import.rs has each other change.
         "/v1/import" | "/v1/import/preview" => "groups.manage",
+        // One of the two is not enough: tests/import_counts.rs.
+        "/v1/import/preview/counts" => "groups.manage and devices.read",
         "/v1/flags" if get => return None,
         "/v1/flags" => "flags.create",
         "/v1/flags/{name}" if get => return None,

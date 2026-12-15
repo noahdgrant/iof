@@ -6,8 +6,9 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::AddAssign;
 
 use iof_protocol::report::{FlagState, RevertReason};
-use resolve::{Outcome, Setting, setting_for};
+use resolve::{Setting, setting_for};
 
+use super::fleet::{self, DeviceRow, Gate, Part, Reported, Rules, Runs, places, read_reports};
 use super::*;
 use crate::shared::Shared;
 
@@ -70,15 +71,6 @@ struct Reverted {
     reset: u64,
     failure: u64,
     lost_contact: u64,
-}
-
-/// What a device last reported of a flag.
-#[derive(Debug, Clone, Copy)]
-struct Reported {
-    state: FlagState,
-    reason: Option<RevertReason>,
-    /// It reverted the flag and no retry exists.
-    kept_off: bool,
 }
 
 impl Counts {
@@ -236,9 +228,6 @@ pub(super) async fn add_counts(
     Ok(())
 }
 
-/// How many devices a slice reads.
-const SLICE: i64 = 5_000;
-
 /// A count of some flags at once, under way: the devices are read once for all of them.
 struct Count {
     project: String,
@@ -250,49 +239,6 @@ struct Count {
     /// The last device counted. Every ID is above the empty one.
     after: String,
 }
-
-/// What decides a flag on every device alike, before the settings do.
-#[derive(Clone, Default)]
-struct Rules {
-    /// Whether the flag is disabled, its state and its limits.
-    inputs: resolve::Inputs,
-    all_devices: Option<String>,
-    frozen: bool,
-}
-
-/// Whether a flag a setting turns on is on for a device.
-#[derive(Clone, Copy)]
-struct Gate {
-    open: bool,
-    /// The same where the device reverted it with no retry.
-    once_reverted: bool,
-}
-
-impl Rules {
-    fn gate(&self, declared: bool, device: &DeviceRow) -> Gate {
-        let open = |reverted_without_retry| {
-            let inputs = resolve::Inputs {
-                declared,
-                reverted_without_retry,
-                all_devices_setting: Some(Setting::On),
-                firmware_version: device.1.clone(),
-                hardware_revision: device.2.clone(),
-                ..self.inputs.clone()
-            };
-            resolve::resolve(&inputs).is_on()
-        };
-        Gate {
-            open: open(false),
-            once_reverted: open(true),
-        }
-    }
-}
-
-/// A device's ID, firmware version, hardware revision and declared flags, as stored.
-type DeviceRow = (String, Option<String>, Option<String>, Option<String>);
-
-/// What a device row says a device runs: all of it but the ID.
-type Runs = (Option<String>, Option<String>, Option<String>);
 
 /// What a fleet's devices mostly share, and so is worked out once: the gates of a firmware
 /// version, hardware revision and declared flags, and what a text of reports says.
@@ -319,27 +265,19 @@ impl Count {
     /// Counts the next devices, and says whether any may be left. Every device is counted
     /// once and whole, from one moment.
     async fn slice(&mut self, transaction: &mut Transaction<'static, Any>) -> Result<bool, Error> {
-        let devices: Vec<DeviceRow> = sqlx::query_as(
-            "SELECT id, firmware_version, hardware_revision, declared_flags FROM devices
-             WHERE project = $1 AND id > $2 ORDER BY id LIMIT $3",
-        )
-        .bind(&self.project)
-        .bind(&self.after)
-        .bind(SLICE)
-        .fetch_all(&mut **transaction)
-        .await?;
-        let more = devices.len() as i64 == SLICE;
-        // The last slice holds every ID above, for the group members that never checked in.
-        let until = devices
-            .last()
-            .filter(|_| more)
-            .map(|(last, ..)| last.clone());
-        let until = until.as_deref();
+        let (devices, until) = fleet::devices(transaction, &self.project, &self.after).await?;
+        // The last part holds every ID above, for the group members that never checked in.
+        let part = Part {
+            project: &self.project,
+            flags: &self.flags,
+            after: &self.after,
+            until: until.as_deref(),
+        };
 
         let mut rules = self.rules(transaction).await?;
         let mut own: HashMap<String, Vec<(usize, Setting)>> = HashMap::new();
         let mut of_groups: HashMap<String, Vec<(usize, String)>> = HashMap::new();
-        for (flag, scope, id, value) in self.settings(transaction, until).await? {
+        for (flag, scope, id, value) in part.settings(transaction).await? {
             match scope.as_str() {
                 "all" => rules[flag].all_devices = Some(value),
                 "group" => of_groups.entry(id).or_default().push((flag, value)),
@@ -366,7 +304,9 @@ impl Count {
 
         let mut grouped: HashMap<String, Vec<(usize, Setting)>> = HashMap::new();
         let mut reached: HashSet<String> = HashSet::new();
-        for (group, device) in self.members(transaction, &of_groups, until).await? {
+        let groups = of_groups.keys().chain(self.groups.iter().flatten());
+        let groups = groups.map(String::as_str).collect();
+        for (group, device) in part.members(transaction, &groups).await? {
             for (flag, value) in of_groups.get(&group).into_iter().flatten() {
                 let setting = setting_for(value, &self.flags[*flag], &device);
                 if let Some(share) = self.found[*flag].groups.get_mut(&group)
@@ -384,8 +324,8 @@ impl Count {
             }
         }
 
-        let kept = self.kept(transaction, until).await?;
-        let mut reports = self.reports(transaction, until).await?;
+        let kept = part.kept(transaction).await?;
+        let mut reports = part.reports(transaction).await?;
         let mut alike = Alike::default();
         // Borrowed apart from what is found, which changes below.
         let places = places(&self.flags);
@@ -417,10 +357,7 @@ impl Count {
             for (flag, name) in self.flags.iter().enumerate() {
                 let found = &mut self.found[flag];
                 let reported = reported[flag];
-                let open = match reported {
-                    Some(Reported { kept_off: true, .. }) => gates[flag].once_reverted,
-                    _ => gates[flag].open,
-                };
+                let open = gates[flag].is_open(reported);
                 // Whether a percentage takes a device in is the one costly step.
                 let mut all_devices = None;
                 if open || found.all_devices.is_some() {
@@ -438,23 +375,16 @@ impl Count {
                         all_devices,
                     )
                 };
-                // One closed as kept is on whatever its settings say, and a frozen one for
-                // the devices it keeps.
-                let on = open
-                    && if rules[flag].inputs.closed == Some(Outcome::Kept) {
-                        true
-                    } else if rules[flag].frozen {
-                        kept[flag].contains(&device.0)
-                    } else {
-                        matches!(decided(), Some((Setting::On, _)))
-                    };
+                let keeps = || kept[flag].contains(&device.0);
+                let on = open && rules[flag].turns_on(keeps, decided);
                 found.counts.add(on, reported);
             }
             for (flag, _) in grouped {
                 of_the_groups[*flag].clear();
             }
         }
-        self.after = until.unwrap_or_default().to_owned();
+        let more = until.is_some();
+        self.after = until.unwrap_or_default();
         Ok(more)
     }
 
@@ -467,23 +397,6 @@ impl Count {
 
     fn names(&self) -> String {
         serde_json::to_string(&self.flags).expect("names are JSON")
-    }
-
-    /// The query `sql` of this project and slice, whose `$2` is the JSON list `names`.
-    fn asked<'q, T: for<'r> sqlx::FromRow<'r, sqlx::any::AnyRow>>(
-        &self,
-        sql: &str,
-        names: &impl Serialize,
-        until: Option<&str>,
-    ) -> sqlx::query::QueryAs<'q, Any, T, sqlx::any::AnyArguments> {
-        let query = sqlx::query_as(sqlx::AssertSqlSafe(sql.to_owned()))
-            .bind(self.project.clone())
-            .bind(serde_json::to_string(names).expect("names are JSON"))
-            .bind(self.after.clone());
-        match until {
-            Some(until) => query.bind(until.to_owned()),
-            None => query,
-        }
     }
 
     /// What decides each flag but its settings.
@@ -524,187 +437,11 @@ impl Count {
         }
         Ok(rules)
     }
-
-    /// The settings of the flags, those of devices up to `until` only: each flag's place,
-    /// scope, scope ID and value.
-    async fn settings(
-        &self,
-        connection: &mut sqlx::AnyConnection,
-        until: Option<&str>,
-    ) -> Result<Vec<(usize, String, String, String)>, Error> {
-        let places = places(&self.flags);
-        let sql = format!(
-            "SELECT flag, scope, scope_id, value FROM settings
-             WHERE project = $1 AND flag IN (SELECT value FROM json_each($2))
-                 AND (scope <> 'device' OR ({}))",
-            up_to("scope_id", until)
-        );
-        let settings: Vec<(String, String, String, String)> = self
-            .asked(&sql, &self.flags, until)
-            .fetch_all(connection)
-            .await?;
-        Ok(settings
-            .into_iter()
-            .filter_map(|(flag, scope, id, value)| {
-                Some((*places.get(flag.as_str())?, scope, id, value))
-            })
-            .collect())
-    }
-
-    /// The members up to `until`, as group and device, of the groups in `of_groups` and of
-    /// those the caller is limited to.
-    async fn members<T>(
-        &self,
-        connection: &mut sqlx::AnyConnection,
-        of_groups: &HashMap<String, T>,
-        until: Option<&str>,
-    ) -> Result<Vec<(String, String)>, Error> {
-        let groups: HashSet<&String> = of_groups
-            .keys()
-            .chain(self.groups.iter().flatten())
-            .collect();
-        if groups.is_empty() {
-            return Ok(Vec::new());
-        }
-        let sql = format!(
-            "SELECT group_name, device_id FROM group_members
-             WHERE project = $1 AND {} AND {}",
-            database::of_groups(connection, "$2"),
-            up_to("device_id", until)
-        );
-        Ok(self
-            .asked(&sql, &groups, until)
-            .fetch_all(connection)
-            .await?)
-    }
-
-    /// The devices up to `until` that each flag's freeze keeps it on, in the order of the
-    /// flags.
-    async fn kept(
-        &self,
-        connection: &mut sqlx::AnyConnection,
-        until: Option<&str>,
-    ) -> Result<Vec<HashSet<String>>, Error> {
-        let places = places(&self.flags);
-        let sql = format!(
-            "SELECT y.flag, y.device_id FROM frozen_flags z
-             JOIN frozen_devices y
-                 ON y.project = z.project AND y.flag = z.flag AND y.number = z.number
-             WHERE z.project = $1 AND z.flag IN (SELECT value FROM json_each($2)) AND {}",
-            up_to("y.device_id", until)
-        );
-        let rows: Vec<(String, String)> = self
-            .asked(&sql, &self.flags, until)
-            .fetch_all(connection)
-            .await?;
-        let mut kept = vec![HashSet::new(); self.flags.len()];
-        for (flag, device) in rows {
-            if let Some(place) = places.get(flag.as_str()) {
-                kept[*place].insert(device);
-            }
-        }
-        Ok(kept)
-    }
-
-    /// What the devices up to `until` last reported of the flags: a text for each device,
-    /// which [`read_reports`] reads. The database puts it together, since reading a row for
-    /// each device and flag takes many times as long.
-    async fn reports(
-        &self,
-        connection: &mut sqlx::AnyConnection,
-        until: Option<&str>,
-    ) -> Result<HashMap<String, String>, Error> {
-        let joined = match connection.backend_name() {
-            "SQLite" => "group_concat",
-            _ => "string_agg",
-        };
-        let sql = format!(
-            "SELECT f.device_id, {joined}(octet_length(f.flag) || ':' || f.flag
-                 || CASE f.state
-                        WHEN 'on_trial' THEN 't'
-                        WHEN 'confirmed' THEN 'c'
-                        WHEN 'reverted' THEN CASE f.revert_reason
-                            WHEN 'reset' THEN 'r'
-                            WHEN 'failure' THEN 'f'
-                            WHEN 'lost_contact' THEN 'l'
-                            ELSE 'u' END
-                        ELSE 'o' END
-                 || CASE WHEN (f.state = 'reverted' OR f.revert_number IS NOT NULL)
-                             AND NOT EXISTS (
-                                 SELECT 1 FROM retries r
-                                 WHERE r.project = f.project AND r.device_id = f.device_id
-                                     AND r.flag = f.flag)
-                        THEN '!' ELSE '.' END, '')
-             FROM device_flags f
-             WHERE f.project = $1 AND f.flag IN (SELECT value FROM json_each($2)) AND {}
-             GROUP BY f.device_id",
-            up_to("f.device_id", until)
-        );
-        let reports: Vec<(String, String)> = self
-            .asked(&sql, &self.flags, until)
-            .fetch_all(connection)
-            .await?;
-        Ok(reports.into_iter().collect())
-    }
-}
-
-/// The condition that holds `column` to the devices of a slice, whose values
-/// [`Count::asked`] binds. With no upper end the column has none, rather than a value that
-/// stands for none, so that the database reads only the slice from its index.
-fn up_to(column: &str, until: Option<&str>) -> String {
-    match until {
-        Some(_) => format!("{column} > $3 AND {column} <= $4"),
-        None => format!("{column} > $3"),
-    }
-}
-
-/// What a text of [`Count::reports`] says of each flag, by its place in `places`. Each flag
-/// is the length of its name in bytes, a colon, the name, and a letter each for its state and for
-/// whether the revert keeps it off.
-fn read_reports(text: &str, places: &HashMap<&str, usize>) -> Vec<Option<Reported>> {
-    let mut reported = vec![None; places.len()];
-    let mut rest = text;
-    while let Some((name, said, next)) = next_report(rest) {
-        rest = next;
-        let (state, reason) = match &said[..1] {
-            "t" => (FlagState::OnTrial, None),
-            "c" => (FlagState::Confirmed, None),
-            "r" => (FlagState::Reverted, Some(RevertReason::Reset)),
-            "f" => (FlagState::Reverted, Some(RevertReason::Failure)),
-            "l" => (FlagState::Reverted, Some(RevertReason::LostContact)),
-            "u" => (FlagState::Reverted, None),
-            _ => (FlagState::Off, None),
-        };
-        if let Some(place) = places.get(name) {
-            reported[*place] = Some(Reported {
-                state,
-                reason,
-                kept_off: &said[1..] == "!",
-            });
-        }
-    }
-    reported
-}
-
-/// The first flag of `text`, its two letters, and the text after it.
-fn next_report(text: &str) -> Option<(&str, &str, &str)> {
-    let (length, after) = text.split_once(':')?;
-    let (name, after) = after.split_at_checked(length.parse().ok()?)?;
-    let (said, next) = after.split_at_checked(2)?;
-    said.is_ascii().then_some((name, said, next))
-}
-
-/// The place of each flag in `flags`.
-fn places(flags: &[String]) -> HashMap<&str, usize> {
-    let names = flags.iter().enumerate();
-    names.map(|(at, name)| (name.as_str(), at)).collect()
 }
 
 /// The gate of each flag on a device.
 fn gates(flags: &[String], rules: &[Rules], device: &DeviceRow) -> Result<Vec<Gate>, Error> {
-    let declared: HashSet<String> = lifecycle::declared(device.3.as_deref())?
-        .into_iter()
-        .collect();
+    let declared = fleet::declared(device)?;
     Ok(flags
         .iter()
         .zip(rules)

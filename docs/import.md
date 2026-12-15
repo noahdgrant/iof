@@ -59,7 +59,7 @@ To start from nothing, write what you need of this. `version` is the only part t
 iof import fleet.json --dry-run
 ```
 
-This changes nothing. It prints how much of the file is new, changed or already so, each change with its line in the file, and warnings:
+This changes nothing. It prints how much of the file is new, changed or already so, each change with its line in the file, warnings, and how many devices each flag turns on and off for:
 
 ```json
 {
@@ -73,13 +73,33 @@ This changes nothing. It prints how much of the file is new, changed or already 
     {"line": 22, "action": "set_setting", "flag": "dark-mode", "scope": "all", "from": "10%", "value": "25%"}
   ],
   "warnings": [],
-  "digest": "6d17df167ad9f840dea33d9082bf41f7f4c1943e18c48c6c8a72e472616b2ed5"
+  "digest": "6d17df167ad9f840dea33d9082bf41f7f4c1943e18c48c6c8a72e472616b2ed5",
+  "counts": [
+    {
+      "flag": "dark-mode",
+      "effect": {
+        "turns_on": 1,
+        "turns_off": 0,
+        "reverted": 0,
+        "on_trial": 0,
+        "not_yet_reported": 0,
+        "declaring": 2,
+        "versions": [{"firmware_version": "1.4.0", "devices": 2}]
+      }
+    }
+  ]
 }
 ```
 
+Everything up to `counts` is printed at once. The counts follow when the server has read every device, which takes longer the larger the fleet, and are the last member of the same JSON object. They are worked out with all of the file applied, so a flag is there too when the file only changes who is in a group it is set for. `turns_on` and `turns_off` are devices that declare the flag, and change at their next check-in; `versions` is the firmware of every device that declares it. A flag that isn't listed stays as it is on every device.
+
+`iof` waits 30 seconds for the counts, whatever the server's `request_timeout_seconds`, and doesn't ask again after that. The [web UI](../design/ui.md#import-and-export) waits as long as the server does.
+
+When the devices can't be counted, `counts` is `null`, stderr says why, and the exit code is still 0: the changes are what the file would do. A script that decides by the numbers checks for `null`. Counting needs `devices.read`.
+
 A warning refuses nothing. You get one when the file:
 
-- closes or reopens a flag that devices declare. It says how many devices that turns the flag on and off for, how many have reverted it, and what firmware the devices that declare it run.
+- closes or reopens a flag that a device has ever declared. `counts` says how many devices that turns the flag on and off for, how many have reverted it, and what firmware they run.
 - closes a flag as kept, whether devices declare it or not: firmware without the flag runs the behaviour with no automatic revert, on devices that reverted it too.
 - names a flag that is disabled without saying so. The flag stays disabled.
 - names a flag that is frozen without saying so. The flag stays frozen, and what the file sets takes effect once it is unfrozen.
@@ -147,7 +167,7 @@ You need a key or sign-in that isn't limited to groups or to its own flags, with
 
 A file that says what a group holds, a field value of a device or a setting for a device also needs `devices.read`, even if the project is already as it says, since the answer tells what the project holds.
 
-The built-in `operator` role has all but the first. The dry run needs the same as the import. Exporting needs `devices.read` and no limit to groups.
+The built-in `operator` role has all but the first. The dry run needs the same as the import, and its counts `devices.read` too. Exporting needs `devices.read` and no limit to groups.
 
 A change that could turn a flag on is put to the project's [decision hooks](decision-hooks.md), and one denial refuses the whole file. The dry run doesn't ask them.
 
@@ -156,7 +176,7 @@ A change that could turn a flag on is put to the project's [decision hooks](deci
 Two settings of the [server](install.md) limit a file:
 
 - `max_body_bytes` must be at least its size. A larger file is refused with 413.
-- `request_timeout_seconds` is the time to send the file, compare it, put each change to the decision hooks and apply it. An import that takes longer is refused with 408 and changes nothing. With decision hooks this is the first limit you meet, since the server asks about a few changes at a time.
+- `request_timeout_seconds` is the time to send the file, compare it, put each change to the decision hooks and apply it. An import that takes longer is refused with 408 and changes nothing. With decision hooks this is the first limit you meet, since the server asks about a few changes at a time. Counting the devices for a dry run is a request of its own, with the same time for itself.
 
 Check-ins, and everyone else's requests, wait while the server applies a file, so import a large one when that does no harm, or split it. Each file is an import of its own, applied whole or not at all:
 
@@ -168,13 +188,13 @@ Don't split a group's `devices` list: each file replaces the whole list, so only
 
 ## Over the API
 
-`POST /v1/import` and `POST /v1/import/preview` take the file as the request body, and `GET /v1/export` answers with one. The dry run's `digest` names what it would change. Give it to the import, as `POST /v1/import?expected=<digest>`, to do exactly that: if the project or the file has changed so that the import would do something else, or the same change would now turn a flag on or off for other devices, it is refused with 409 and changes nothing. A refusal names the line as `line` beside `error`:
+`POST /v1/import` and `POST /v1/import/preview` take the file as the request body, and `GET /v1/export` answers with one. The dry run's `digest` names what it would change. Give it to the import, as `POST /v1/import?expected=<digest>`, to do exactly that: if the project or the file has changed so that the import would do something else, or the same change would now turn a flag on or off for other devices, it is refused with 409 and changes nothing. `POST /v1/import/preview/counts` takes the file too, and answers the counts as `flags`. With `?expected=<digest>` it is refused with 409 when the import would no longer do what the dry run showed. A refusal names the line as `line` beside `error`:
 
 ```json
 {"error": "line 23: no group is named \"olso\", in the project or in the file", "line": 23}
 ```
 
-Over [MCP](mcp.md) the tools are `importProject`, `previewImport` and `exportProject`. An MCP client sends the file as an argument and not as the text you wrote, so a line in an answer is not a line of your file. Use `iof` for a file you want to correct.
+Over [MCP](mcp.md) the tools are `importProject`, `previewImport`, `countImport` and `exportProject`. An MCP client sends the file as an argument and not as the text you wrote, so a line in an answer is not a line of your file. Use `iof` for a file you want to correct.
 
 ## Check a file against the schema
 

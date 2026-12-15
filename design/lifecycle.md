@@ -95,7 +95,7 @@ Closing is never refused for what devices have not proven. What a move does is r
 
 The web UI shows each of these in the confirmation of every move, says what it means for that move, and leaves out a count of no devices. For a closing as kept it also says that firmware without the flag runs the behaviour with no automatic revert.
 
-Reopening a kept flag can turn it off on most of the fleet: every device its settings do not take in. No decision hook is asked, since off is the safe state, so the confirmation leads with how many devices turn off and shows the settings the flag returns to. `iof flag reopen` prints the same. A device on older firmware that gets the flag only because it was closed puts it on trial as usual, and can revert it.
+Reopening a kept flag can turn it off on most of the fleet: every device its settings do not take in. No decision hook is asked, since off is the safe state, so the confirmation leads with how many devices turn off and shows the settings the flag returns to. `iof flag reopen` prints the same. An [import](import.md#the-counts) that closes or reopens flags answers the same counts, for all it changes at once. A device on older firmware that gets the flag only because it was closed puts it on trial as usual, and can revert it.
 
 ### Deleting, for mistakes only
 

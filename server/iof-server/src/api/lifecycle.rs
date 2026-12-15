@@ -352,14 +352,13 @@ pub(super) fn versions_declaring(
     versions
 }
 
-/// A device's ID, firmware version, hardware revision and declared flags, as stored.
-type DeclarationRow = (String, Option<String>, Option<String>, Option<String>);
+/// A device's ID, firmware version and declared flags, as stored.
+type DeclarationRow = (String, Option<String>, Option<String>);
 
-/// What a device's last full report says it is and the flags it declares.
+/// What a device's last full report says it runs and the flags it declares.
 pub(super) struct Declaration {
     pub(super) id: String,
     pub(super) firmware_version: Option<String>,
-    pub(super) hardware_revision: Option<String>,
     pub(super) flags: Vec<String>,
 }
 
@@ -368,7 +367,7 @@ pub(super) async fn declarations(
     project: &str,
 ) -> Result<Vec<Declaration>, Error> {
     let devices: Vec<DeclarationRow> = sqlx::query_as(
-        "SELECT id, firmware_version, hardware_revision, declared_flags FROM devices
+        "SELECT id, firmware_version, declared_flags FROM devices
          WHERE project = $1",
     )
     .bind(project)
@@ -376,11 +375,10 @@ pub(super) async fn declarations(
     .await?;
     devices
         .into_iter()
-        .map(|(id, firmware_version, hardware_revision, declared)| {
+        .map(|(id, firmware_version, declared)| {
             Ok(Declaration {
                 id,
                 firmware_version,
-                hardware_revision,
                 flags: self::declared(declared.as_deref())?,
             })
         })

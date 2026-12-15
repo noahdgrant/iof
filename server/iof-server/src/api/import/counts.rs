@@ -1,0 +1,197 @@
+//! How many devices an import turns each flag on and off for, counted with every change of
+//! the file applied (IOF-320). See "The counts" in `design/import.md`.
+
+use std::collections::BTreeMap;
+
+use super::moves::{Effect, Flag, Group, Moves, Regrouped};
+use super::*;
+
+/// What the file does to one flag.
+#[derive(serde::Serialize)]
+struct Counted {
+    flag: String,
+    effect: Effect,
+}
+
+/// Counts what an import of the file would do to each flag it can reach.
+///
+/// The fleet is read a part at a time, each part in one moment, so that whoever waits for a
+/// read of their own, such as the preview of a change, gets it in between. When the project
+/// changes meanwhile the count starts over, or is refused when the file no longer does what
+/// the dry run `expected` showed, so it is never of two projects at once.
+pub(super) async fn count(
+    Routed(api): Routed<Api>,
+    Extension(caller): Extension<Caller>,
+    held: Result<Query<Held>, QueryRejection>,
+    given: Given,
+) -> Answer {
+    let Query(held) = held.map_err(|rejection| Error::BadRequest(rejection.body_text()))?;
+    may_import(&caller)?;
+    allowed(roles::permission(&caller, Permission::DevicesRead))?;
+    let (file, refusals) = read(given)?;
+    let file = Arc::new(file);
+    let snapshots = api.plugins.snapshots();
+    loop {
+        let (caller, file, refusals) = (caller.clone(), file.clone(), refusals.clone());
+        let (project, expected) = (caller.project.clone(), held.expected.clone());
+        let (moves, version) = snapshots
+            .read(async move |transaction| {
+                let version = super::super::last_entry(transaction).await?;
+                let view = View::read(transaction, &caller.project, &file).await?;
+                let plan = Plan::of(&view, &caller, &file, refusals)?;
+                if expected.is_some_and(|expected| expected != plan.digest) {
+                    return Err(Error::Conflict(
+                        "the project or the file has changed since the dry run, so this would \
+                         not count what it showed: run it again"
+                            .to_owned(),
+                    ));
+                }
+                Ok((plan.moves(&view.state, &caller.project), version))
+            })
+            .await?;
+        let Some(mut moves) = moves else {
+            return Ok(answered(Vec::new()));
+        };
+        loop {
+            let project = project.clone();
+            let read = snapshots.read(async move |transaction| {
+                if changed_since(transaction, &project, version).await? {
+                    return Ok(None);
+                }
+                let more = moves.slice(transaction).await?;
+                Ok::<_, Error>(Some((moves, more)))
+            });
+            match read.await? {
+                None => break,
+                Some((counted, true)) => moves = counted,
+                Some((counted, false)) => {
+                    let flags = counted.found();
+                    let flags = flags.map(|(flag, effect, _)| Counted { flag, effect });
+                    return Ok(answered(flags.collect()));
+                }
+            }
+        }
+    }
+}
+
+fn answered(flags: Vec<Counted>) -> axum::response::Response {
+    Json(json!({"flags": flags})).into_response()
+}
+
+/// Whether the project's change log has an entry after `version`. A check-in makes none: it
+/// changes one device, which is counted as it was before or after.
+async fn changed_since(
+    connection: &mut AnyConnection,
+    project: &str,
+    version: i64,
+) -> Result<bool, sqlx::Error> {
+    let entry: Option<i64> =
+        sqlx::query_scalar("SELECT id FROM change_log WHERE id > $1 AND project = $2 LIMIT 1")
+            .bind(version)
+            .bind(project)
+            .fetch_optional(connection)
+            .await?;
+    Ok(entry.is_some())
+}
+
+impl Plan {
+    /// The count of what the changes do to every flag they can turn on or off for a device:
+    /// those whose rules they change, and those set for a group whose devices they can
+    /// change, whether the file names the flag or not. `None` when there is none.
+    fn moves(&self, state: &State, project: &str) -> Option<Moves> {
+        let mut flags: BTreeMap<&str, Flag> = BTreeMap::new();
+        let mut regrouped = Regrouped::default();
+        for change in &self.changes {
+            let subject = change.subject.as_str();
+            match &change.write {
+                Write::Group | Write::GroupDevices(_) | Write::GroupMatch(..) => {
+                    let stored = || state.groups.get(subject).cloned().unwrap_or_default();
+                    let groups = regrouped.groups.entry(subject.to_owned());
+                    change.write.to_group(groups.or_insert_with(stored));
+                }
+                Write::Limits(_)
+                | Write::Setting(..)
+                | Write::Disable
+                | Write::Freeze
+                | Write::State(_) => {
+                    let stored = || state.flags.get(subject).cloned().unwrap_or_else(unset);
+                    change
+                        .write
+                        .to_flag(flags.entry(subject).or_insert_with(stored));
+                }
+                Write::DeviceValues(values) => {
+                    regrouped.values.insert(subject.to_owned(), values.clone());
+                }
+                Write::Field(_)
+                | Write::Flag { .. }
+                | Write::Description(_)
+                | Write::FlagValues(_) => {}
+            }
+        }
+        // A group the file does not name gains and loses devices by the values it gives them.
+        let given: BTreeSet<&String> = regrouped.values.values().flat_map(Values::keys).collect();
+        for (name, group) in &state.groups {
+            let asks = |condition: &Condition| given.contains(&condition.field);
+            if !regrouped.groups.contains_key(name) && group.conditions.iter().any(asks) {
+                regrouped.groups.insert(name.clone(), group.clone());
+            }
+        }
+        for (name, flag) in &state.flags {
+            let mut settings = flag.settings.keys();
+            let decided =
+                flag.state == Lifecycle::Active.as_str() && !flag.disabled && !flag.frozen;
+            if decided
+                && !flags.contains_key(name.as_str())
+                && settings.any(|(scope, id)| scope == "group" && regrouped.groups.contains_key(id))
+            {
+                flags.insert(name, flag.clone());
+            }
+        }
+        let flags: Vec<(&str, Option<&Flag>, Option<&Flag>)> = flags
+            .iter()
+            .map(|(name, after)| (*name, state.flags.get(*name), Some(after)))
+            .collect();
+        (!flags.is_empty()).then(|| Moves::of(project, &flags, regrouped))
+    }
+}
+
+impl Write {
+    /// Makes of `group` what this change leaves.
+    fn to_group(&self, group: &mut Group) {
+        match self {
+            Write::GroupDevices(devices) => group.devices = devices.iter().cloned().collect(),
+            Write::GroupMatch(conditions, any) => {
+                group.conditions.clone_from(conditions);
+                group.any = *any;
+            }
+            _ => {}
+        }
+    }
+
+    /// Makes of `flag` what this change leaves, as far as that decides what devices run.
+    fn to_flag(&self, flag: &mut Flag) {
+        match self {
+            Write::Limits(limits) => flag.limits = limits.clone(),
+            Write::Setting(scope, id, value) => {
+                let target = ((*scope).to_owned(), id.clone());
+                flag.settings.insert(target, value.clone());
+            }
+            Write::Disable => flag.disabled = true,
+            Write::Freeze => flag.frozen = true,
+            Write::State(to) => {
+                to.as_str().clone_into(&mut flag.state);
+                // As `lifecycle::write_state` does.
+                flag.frozen = false;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A flag as it is made, before anything is set.
+fn unset() -> Flag {
+    Flag {
+        state: Lifecycle::Active.as_str().to_owned(),
+        ..Flag::default()
+    }
+}

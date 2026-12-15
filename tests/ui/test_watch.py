@@ -112,7 +112,7 @@ def test_only_a_count_the_flag_list_gave_up_is_no_trouble(context):
     page = context.new_page()
     serve(page, "<p>fine</p>")
     page.goto(ORIGIN)
-    page.route("**/flags*", lambda route: None)
+    page.route("**/flags**", lambda route: None)
     give_up = """async url => {
         const gone = new AbortController();
         const answer = fetch(url, { signal: gone.signal }).catch(() => {});
@@ -121,6 +121,7 @@ def test_only_a_count_the_flag_list_gave_up_is_no_trouble(context):
     }"""
 
     page.evaluate(give_up, "/flags?limit=50&counts=true")
+    page.evaluate(give_up, "/flags/v1/import/preview/counts")
     page.evaluate(give_up, "/flags?limit=50")
     page.wait_for_timeout(100)
 

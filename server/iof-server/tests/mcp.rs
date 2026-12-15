@@ -457,6 +457,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         // A preview only reads, though it is a POST.
         let read = tool.starts_with("list")
             || tool.starts_with("preview")
+            || tool.starts_with("count")
             || tool.starts_with("get")
             || tool.starts_with("show")
             || tool.starts_with("export")
@@ -484,6 +485,7 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
     run("getOpenApi", json!({})).await;
     let file = json!({"version": 1, "groups": [{"name": "imported"}]});
     run("previewImport", json!({"body": file})).await;
+    run("countImport", json!({"body": file})).await;
     run("importProject", json!({"body": file})).await;
     assert_eq!(
         run("exportProject", json!({})).await["groups"],

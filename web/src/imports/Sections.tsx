@@ -57,7 +57,8 @@ function Group({ number, title, tone, note, rows }: Section) {
         {rows.slice(0, listed).map((row) => (
           <li key={row.name} className="grid grid-cols-[1fr_auto] items-baseline gap-x-3">
             <b className="min-w-0 font-semibold break-words">{row.name}</b>
-            <span className="text-xs text-ink-muted tabular-nums">line {row.line}</span>
+            <span className="text-xs text-ink-muted tabular-nums">{row.line !== undefined && `line ${row.line}`}</span>
+            {row.devices && <span className="col-span-2 tabular-nums">{row.devices}</span>}
             {row.says.map((say) => (
               <Line key={inWords(say)} say={say} />
             ))}

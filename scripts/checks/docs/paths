@@ -68,7 +68,7 @@
 ^server/iof-server/(migrations/0025_freeze_flags\.sql|src/(api/freeze|freezes)\.rs)$
 ^server/iof-server/config-keys\.txt$
 ^server/iof-server/openapi\.json$
-^server/iof-server/src/(api/(export|import|import_file)|lined)\.rs$
+^server/iof-server/src/(api/(export|import|import/counts|import_file)|lined)\.rs$
 ^server/iof-server/src/(plugins(/(host|needs|sandbox))?|api/plugins)\.rs$
 ^server/iof-server/src/(roles|teams|ui|oidc|people)\.rs$
 ^skills/

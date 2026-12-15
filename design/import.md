@@ -8,12 +8,12 @@
 | Kind | Proposal |
 | Google Doc | None yet |
 | Requirements | [IoF requirements](../requirements/iof.md) |
-| Code | [`api/import.rs`](../server/iof-server/src/api/import.rs), [`api/import_file.rs`](../server/iof-server/src/api/import_file.rs), [`api/export.rs`](../server/iof-server/src/api/export.rs), [`lined.rs`](../server/iof-server/src/lined.rs) |
+| Code | [`api/import.rs`](../server/iof-server/src/api/import.rs), [`api/import/counts.rs`](../server/iof-server/src/api/import/counts.rs), [`api/import_file.rs`](../server/iof-server/src/api/import_file.rs), [`api/export.rs`](../server/iof-server/src/api/export.rs), [`lined.rs`](../server/iof-server/src/lined.rs) |
 | Related | [Server design](server.md); [roles design](roles.md); [custom fields design](fields.md); [flag lifecycle design](lifecycle.md); [decision hooks design](decision-hooks.md); [webhooks design](webhooks.md); [MCP server design](mcp.md); [Rust design](rust-client.md); [import guide](../docs/import.md) |
 
 ## Summary
 
-`iof export` writes a project's flags, groups, settings and custom field values as one JSON file, and `iof import` makes a project match one. An import creates what the file names, changes what exists and removes nothing, in one transaction. A file with anything wrong is refused whole, naming the first line at fault. A dry run answers the same list of changes and makes none. The format is IoF's own, with a schema; other tools' files are converted outside the server.
+`iof export` writes a project's flags, groups, settings and custom field values as one JSON file, and `iof import` makes a project match one. An import creates what the file names, changes what exists and removes nothing, in one transaction. A file with anything wrong is refused whole, naming the first line at fault. A dry run answers the same list of changes and makes none, and a count after it says how many devices each flag turns on and off for. The format is IoF's own, with a schema; other tools' files are converted outside the server.
 
 ## Problem
 
@@ -28,6 +28,7 @@ A team that moves to IoF has its flags and device lists elsewhere, and a large f
 - IOF-277: who may import, decision hooks, and one change log entry.
 - IOF-278: an export that round-trips.
 - IOF-295: through the API, `iof` and the MCP server.
+- IOF-320: how many devices each flag turns on and off for, before anyone confirms.
 
 ### Non-goals
 
@@ -64,15 +65,29 @@ The line is in the sentence and beside it: `{"error": "line 12: ...", "line": 12
 
 ### The dry run
 
-`POST /v1/import/preview` does the first three steps and answers what the import would: `summary`, how many fields, groups, flags and devices of the file are created, changed and unchanged; `changes`, each with its `line`, its `action` as the change log names it, and what it sets and replaces; and `warnings`. It is a route of its own, and not a parameter, so that a client can know it only reads: `iof` makes it again after a failure, and an MCP client need not ask before it. No hook is asked, as for the [preview of a change to a flag](server.md#operator-api), so a file it accepts may still be denied.
+`POST /v1/import/preview` does the first three steps and answers what the import would: `summary`, how many fields, groups, flags and devices of the file are created, changed and unchanged; `changes`, each with its `line`, its `action` as the change log names it, and what it sets and replaces; and `warnings`. It counts no devices: [the counts](#the-counts) follow it. It is a route of its own, and not a parameter, so that a client can know it only reads: `iof` makes it again after a failure, and an MCP client need not ask before it. No hook is asked, as for the [preview of a change to a flag](server.md#operator-api), so a file it accepts may still be denied.
 
-Its `digest` is a hash of everything the answer tells: the changes with what they replace, the counts and the warnings, such as that a flag stays disabled. It also has, for each setting, what its devices have now from the settings beneath it: without that, a setting that changed nothing in the dry run could come to turn a flag on. The import takes it as `expected`, so that what a person confirmed is what is done, or nothing: the project and the file can both change between the two. The file's lines and order are not in it, nor how many devices a closing or reopening reaches, which moves with every check-in; whether it turns any on, turns any off, and whether any declares the flag are. It is optional, since a script that imports a file from version control has nobody to confirm it.
+Its `digest` is a hash of everything the answer tells: the changes with what they replace, the counts and the warnings, such as that a flag stays disabled. It also has, for each setting, what its devices have now from the settings beneath it: without that, a setting that changed nothing in the dry run could come to turn a flag on. The import takes it as `expected`, so that what a person confirmed is what is done, or nothing: the project and the file can both change between the two. The file's lines and order are not in it, nor how many devices a flag reaches, which moves with every check-in; whether any device ever declared a flag that the file closes or reopens is, for a caller who may know it. It is optional, since a script that imports a file from version control has nobody to confirm it.
 
-Warnings refuse nothing. Closing or reopening a flag that devices declare is one, and so is closing any flag as kept. Each says what [the lifecycle design](lifecycle.md#warnings-before-a-move) says before such a move, and has the counts as `effect`: how many devices turn on and off, and how many declare the flag on each firmware version. They are counted with the settings, the limits and the disabling the file leaves the flag with, and with the groups as they are before it. A caller without `devices.read` is told only that the move can reach devices, whether or not any declares the flag.
+Warnings refuse nothing. Closing or reopening a flag that a device has ever declared is one, and so is closing any flag as kept. A caller without `devices.read` is told that the move can reach devices whether or not any declared the flag, and that how many takes that permission.
+
+### The counts
+
+`POST /v1/import/preview/counts` takes the same file and answers, for each flag the import can turn on or off for a device, how many it does that for, with what [the lifecycle design](lifecycle.md#warnings-before-a-move) counts before a move: `{"flags": [{"flag": "dark-mode", "effect": {...}}]}`. `iof` and the import dialog ask for it as soon as they have shown the changes, so the changes never wait for it and nobody has to ask ([decision and measurement](import/decisions/2026-12-14-counts-after-the-changes.md)).
+
+- **With all of the file's changes applied.** Each device's answer is worked out twice, with the project as it is and as the file leaves it: every flag's state, limits and settings, who each group lists, its conditions, and the field values that meet them. So a flag is counted too when the file names only a group it is set for, or a value that puts devices in one. A flag that is not in the answer stays as it is on every device.
+- **One way of counting.** The same code counts for the [preview of a change to a flag](server.md#operator-api), which is a file of one change.
+- **Beside check-ins.** The fleet is read in parts on [the connection that only reads](server.md#reads-beside-check-ins), each part in one moment, so no check-in waits, and neither does another read for longer than a part. Nothing is held for writing. A count whose caller has gone stops.
+- **Of one project.** When the change log gains an entry of the project between two parts the count starts over, so it is never half of one state and half of another. A check-in makes no entry: it changes one device, which is counted as it was before or after.
+- **Held to the dry run.** Given the dry run's `digest` as `expected`, it is refused with 409 when the import would no longer do what that showed. Without it, it counts what the file would do now.
+- **Not in the digest.** The counts move with every check-in, so a fleet that is in use would refuse every import.
+- **No hidden guess.** When counting fails, or takes longer than `request_timeout_seconds`, the changes are still true and can still be imported. The dialog says that the devices were not counted and why, and `iof` prints `counts` as `null`.
+
+It needs what the import needs, and `devices.read`, whatever the file holds. Like the import it is refused to a caller limited to groups or to its own flags, so nobody learns a number of devices outside their reach.
 
 ### Who may
 
-An import may change anything, so a caller limited to groups or to its own flags makes none, whatever the file holds (IOF-277). Each change needs the permission its own route needs, which the [roles design](roles.md#each-route) lists, and a field definition the `admin` role (IOF-237). A caller that holds none of those permissions is refused before the file is read, so an interface can offer an import to whoever could use one.
+An import may change anything, so a caller limited to groups or to its own flags makes none, whatever the file holds (IOF-277). Each change needs the permission its own route needs, which the [roles design](roles.md#each-route) lists, and a field definition the `admin` role (IOF-237). The [counts](#the-counts) also need `devices.read`. A caller that holds none of those permissions is refused before the file is read, so an interface can offer an import to whoever could use one.
 
 An answer shows what the project holds now, such as the devices that leave a group, and even which lines are changes tells what it holds. So a file that says what a group holds, a value of a device or a device's setting also needs `devices.read`, whether or not the line changes anything. That is checked before the file is compared.
 
@@ -100,6 +115,7 @@ A device's values no longer reference its row: a migration drops that, and remov
 - **Make the project equal to the file,** removing the rest. IOF-276 rules it out, and a file that lists half the fleet would turn flags off for the other half.
 - **A `dry_run` parameter on the import.** The caller that forgets it changes a fleet, and the API document could not mark the read as one.
 - **Compare again only when the change log has a new entry.** It holds the database for less. It lost because check-ins are not logged, and one can change what a setting turns on.
+- **Counting in the dry run itself.** Nobody would read the changes before a large fleet is read ([decision](import/decisions/2026-12-14-counts-after-the-changes.md)).
 - **A lock on the project from the dry run to the import.** It would need no digest, but a person who leaves the dialog open would hold up everyone.
 - **All of a file's questions to the hooks at once.** The wait is the shortest, but a large file runs the server out of connections, and a question that could not be sent looks like a hook that gave no answer. With the rule `allow` that let changes through that no hook had seen.
 - **One log entry for each change.** An import of a fleet would bury every other entry.
@@ -112,6 +128,7 @@ A device's values no longer reference its row: a migration drops that, and remov
 | The connection breaks before the answer | The caller does not know whether it was applied | Importing the same file again changes nothing the second time |
 | The server has no socket left to ask a hook with | Nothing is changed | 503, whatever the hook's rule |
 | A file makes more changes than the hooks can decide in one request | Nothing is changed | 408 says how many were decided; split the file or raise the timeout |
+| The devices can't be counted, or not in time | The person does not know how many a flag reaches | The changes are shown all the same, and it is said that they are not counted |
 | A file is imported into the wrong project | Flags and groups are made there | The dry run; the log entry holds what each change replaced |
 | A device's ID is mistyped | Its values and settings wait for a device that never comes | Remove it by its ID, as for a setting (IOF-95) |
 | An older server reads a newer file | It would miss what it does not know | It refuses the version, or the member |
@@ -123,6 +140,7 @@ The file is input from an operator with power over the whole project. Its size i
 ## Validation
 
 - `iof-server/tests/import.rs`: the guide's sample imported and checked against the schema, the guide's answers, each error at its line, the dry run, the round trip, each permission and limit, hooks that allow and deny, files of thousands of settings and devices, the digest, the one log entry and the events.
+- `iof-server/tests/import_counts.rs`: random files imported into random fleets, where each count is what the devices' own check-ins then show; a flag the file reaches only through a group; who is refused; a project that changes before and while it is counted.
 - The role table in `tests/api.rs`, each MCP tool in `tests/mcp.rs`, and the methods and commands in the tests of `iof-client` and `iof-cli`.
 
 ## Open questions

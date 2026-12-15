@@ -1,22 +1,26 @@
-//! What closing, reopening, deleting, freezing or unfreezing a flag does to the fleet,
-//! counted before it is done (IOF-266). See "Warnings before a move" in `design/lifecycle.md`.
+//! What a change does to the fleet, counted before it is done: closing, reopening,
+//! deleting, freezing or unfreezing a flag (IOF-266), and all that an import does (IOF-320).
+//! See "Warnings before a move" in `design/lifecycle.md` and "The counts" in
+//! `design/import.md`.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use iof_protocol::report::FlagState;
 use serde::Serialize;
 use serde_json::{Value, json};
 use sqlx::AnyConnection;
 
-pub(super) use super::export::Flag;
-use super::lifecycle::{self, Declaration, Lifecycle};
+pub(super) use super::export::{Flag, Group};
+use super::fields::Values;
+use super::fleet::{self, DeviceRow, Gate, Part, Reported, Rules, Runs, places, read_reports};
+use super::lifecycle::{self, Lifecycle};
 use super::{Error, FirmwareLimit, Limits, StoredLimit, add_limit};
-use crate::database;
+use crate::conditions::FIRMWARE_VERSION;
 use crate::freezes;
-use crate::reports::{self, DeviceFlag};
 use crate::resolve::{self, Inputs};
 
-/// What a move does, over every device of the project.
+/// What a change does to a flag, over every device of the project.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub(super) struct Effect {
     /// Devices it turns the flag on and off for, at their next check-in.
@@ -33,40 +37,24 @@ pub(super) struct Effect {
     pub versions: BTreeMap<Option<String>, u64>,
 }
 
-impl Effect {
-    /// What closing the flag `name` as `to`, or reopening it, does, as a sentence.
-    pub(super) fn told(&self, name: &str, to: Lifecycle) -> String {
-        let devices = |count: u64| match count {
-            1 => "1 device".to_owned(),
-            _ => format!("{count} devices"),
-        };
-        let turns = match (self.turns_on, self.turns_off) {
-            (0, 0) => "on or off for no device".to_owned(),
-            (on, 0) => format!("on for {}", devices(on)),
-            (0, off) => format!("off for {}", devices(off)),
-            (on, off) => format!("on for {} and off for {}", devices(on), devices(off)),
-        };
-        let mut told = format!("{} turns it {turns}", doing(name, to));
-        if self.declaring > 0 {
-            told += &format!("; {}", lifecycle::who_declares(name, &self.versions));
-        }
-        told + unproven(to)
-    }
-
-    /// The same for a caller that may not read devices, so is not told of them.
-    pub(super) fn untold(name: &str, to: Lifecycle) -> String {
-        format!(
-            "{} can turn it {} for devices that declare it; how many takes the permission \
-             devices.read{}",
-            doing(name, to),
-            match to {
-                Lifecycle::Kept => "on",
-                Lifecycle::Dropped => "off",
-                Lifecycle::Active => "on or off",
-            },
-            unproven(to)
-        )
-    }
+/// What closing the flag `name` as `to`, or reopening it, can do, as a sentence. How many
+/// devices that is is counted apart. A caller that may not read devices, which `counts` says,
+/// is told what it takes.
+pub(super) fn warned(name: &str, to: Lifecycle, counts: bool) -> String {
+    format!(
+        "{} can turn it {} for devices that declare it{}{}",
+        doing(name, to),
+        match to {
+            Lifecycle::Kept => "on",
+            Lifecycle::Dropped => "off",
+            Lifecycle::Active => "on or off",
+        },
+        match counts {
+            true => "",
+            false => "; how many takes the permission devices.read",
+        },
+        unproven(to)
+    )
 }
 
 /// The move of the flag `name` to the state `to`, in words.
@@ -105,115 +93,25 @@ fn by_version<S: serde::Serializer>(
     listed(versions).serialize(serializer)
 }
 
-/// What the devices of a project say of some of its flags.
-pub(super) struct Fleet {
-    devices: Vec<Declaration>,
-    /// The groups of each device, of those that set one of the flags.
-    groups: HashMap<String, Vec<String>>,
-    /// What each device last reported of each flag.
-    reported: HashMap<String, HashMap<String, DeviceFlag>>,
-    /// The devices that keep each flag that is frozen before or after the move.
-    kept: HashMap<String, HashSet<String>>,
-}
-
-impl Fleet {
-    /// Reads what [`Fleet::moved`] needs for each of `flags`, each with the flag as it is
-    /// before and after the move.
-    pub(super) async fn read(
-        connection: &mut AnyConnection,
-        project: &str,
-        flags: &[(&str, Vec<&Flag>)],
-    ) -> Result<Self, Error> {
-        let mut set: BTreeSet<&str> = BTreeSet::new();
-        let mut reported = HashMap::new();
-        let mut kept = HashMap::new();
-        for (name, settings) in flags {
-            for flag in settings {
-                let groups = flag.settings.keys().filter(|(scope, _)| scope == "group");
-                set.extend(groups.map(|(_, group)| group.as_str()));
-            }
-            let of_flag = reports::flag_on_devices(connection, project, name).await?;
-            reported.insert((*name).to_owned(), of_flag);
-            if settings.iter().any(|flag| flag.frozen) {
-                let devices = freezes::kept(connection, project, name).await?;
-                kept.insert((*name).to_owned(), devices);
-            }
-        }
-        let mut groups: HashMap<String, Vec<String>> = HashMap::new();
-        if !set.is_empty() {
-            let members: Vec<(String, String)> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
-                "SELECT device_id, group_name FROM group_members WHERE project = $1 AND {}",
-                database::of_groups(connection, "$2")
-            )))
-            .bind(project)
-            .bind(json!(set).to_string())
-            .fetch_all(&mut *connection)
-            .await?;
-            for (device, group) in members {
-                groups.entry(device).or_default().push(group);
-            }
-        }
-        Ok(Self {
-            devices: lifecycle::declarations(connection, project).await?,
-            groups,
-            reported,
-            kept,
-        })
-    }
-
-    /// How many devices keep the flag `name`, when it is frozen before or after the move.
-    pub(super) fn keeps(&self, name: &str) -> u64 {
-        self.kept
-            .get(name)
-            .map_or(0, |devices| devices.len() as u64)
-    }
-
-    /// What changing the flag `name` from `before` to `after` does. `None` is no flag.
-    pub(super) fn moved(&self, name: &str, before: Option<&Flag>, after: Option<&Flag>) -> Effect {
-        let (before, after) = (before.map(Rules::of), after.map(Rules::of));
-        let nothing = HashMap::new();
-        let reported = self.reported.get(name).unwrap_or(&nothing);
-        let mut effect = Effect::default();
-        for device in &self.devices {
-            let declared = device.flags.iter().any(|flag| flag == name);
-            let reported = reported.get(&device.id);
-            let on = |rules: &Option<Rules>| {
-                rules
-                    .as_ref()
-                    .is_some_and(|rules| rules.on(name, device, declared, reported, self))
-            };
-            let (was, is) = (on(&before), on(&after));
-            effect.turns_on += u64::from(is && !was);
-            effect.turns_off += u64::from(was && !is);
-            match reported.map(|flag| flag.state) {
-                Some(FlagState::Reverted) => effect.reverted += 1,
-                Some(FlagState::OnTrial) => effect.on_trial += 1,
-                Some(FlagState::Confirmed) => {}
-                Some(FlagState::Off) | None => effect.not_yet_reported += u64::from(was),
-            }
-            if declared {
-                effect.declaring += 1;
-                let version = device.firmware_version.clone();
-                *effect.versions.entry(version).or_default() += 1;
-            }
-        }
-        effect
-    }
-}
-
 /// A flag as it decides for each device.
-struct Rules<'a> {
-    /// What is the same on every device.
-    inputs: Inputs,
-    flag: &'a Flag,
+struct Side {
+    rules: Rules,
+    /// Its settings for groups and for devices, by name and by ID.
+    groups: HashMap<String, String>,
+    devices: HashMap<String, String>,
 }
 
-impl<'a> Rules<'a> {
-    fn of(flag: &'a Flag) -> Self {
-        let mut inputs = Inputs {
-            closed: resolve::closed(&flag.state),
-            disabled: flag.disabled,
-            ..Inputs::default()
+impl Side {
+    fn of(flag: &Flag) -> Self {
+        let mut rules = Rules {
+            inputs: Inputs {
+                closed: resolve::closed(&flag.state),
+                disabled: flag.disabled,
+                hardware_limits: flag.limits.hardware.clone(),
+                ..Inputs::default()
+            },
+            all_devices: None,
+            frozen: flag.frozen,
         };
         for FirmwareLimit { exact, min, max } in &flag.limits.firmware {
             let kind = match exact {
@@ -222,49 +120,267 @@ impl<'a> Rules<'a> {
             };
             let (exact, min, max) = (exact.clone(), min.clone(), max.clone());
             let limit = (String::new(), kind.to_owned(), exact, min, max);
-            add_limit(&mut inputs, limit);
+            add_limit(&mut rules.inputs, limit);
         }
-        inputs.hardware_limits = flag.limits.hardware.clone();
-        Self { inputs, flag }
+        let mut groups = HashMap::new();
+        let mut devices = HashMap::new();
+        for ((scope, id), value) in &flag.settings {
+            match scope.as_str() {
+                "all" => rules.all_devices = Some(value.clone()),
+                "group" => drop(groups.insert(id.clone(), value.clone())),
+                _ => drop(devices.insert(id.clone(), value.clone())),
+            }
+        }
+        Self {
+            rules,
+            groups,
+            devices,
+        }
     }
 
+    /// Whether the flag `name` is on for `device`, which is in the groups `within` and whose
+    /// gate is open.
     fn on(
         &self,
         name: &str,
-        device: &Declaration,
-        declared: bool,
-        reported: Option<&DeviceFlag>,
-        fleet: &Fleet,
+        device: &str,
+        within: &HashSet<&str>,
+        keeps: impl FnOnce() -> bool,
     ) -> bool {
-        if !declared {
-            return false;
-        }
-        let setting = |scope: &str, id: &str| {
-            let value = self.flag.settings.get(&(scope.to_owned(), id.to_owned()))?;
-            Some(resolve::setting_for(value, name, &device.id))
+        self.rules.turns_on(keeps, || {
+            let comes_to = |value: &String| resolve::setting_for(value, name, device);
+            let own = self.devices.get(device).map(comes_to);
+            let set = within.iter().filter_map(|group| self.groups.get(*group));
+            let of_groups: Vec<_> = set.map(comes_to).collect();
+            let all = self.rules.all_devices.as_ref();
+            // A percentage is worked out only where it decides: it is the one costly step.
+            let all = all.filter(|_| own.is_none() && of_groups.is_empty());
+            resolve::decided(own, &of_groups, all.map(comes_to))
+        })
+    }
+}
+
+/// What a change does to who is in the groups.
+#[derive(Default)]
+pub(super) struct Regrouped {
+    /// The groups it can change the devices of, as it leaves them.
+    pub groups: BTreeMap<String, Group>,
+    /// The field values it gives devices.
+    pub values: HashMap<String, Values>,
+}
+
+impl Regrouped {
+    /// The fields its groups ask about.
+    fn fields(&self) -> HashSet<&str> {
+        let conditions = self.groups.values().flat_map(|group| &group.conditions);
+        conditions
+            .map(|condition| condition.field.as_str())
+            .filter(|field| *field != FIRMWARE_VERSION)
+            .collect()
+    }
+
+    /// Which of its groups come to hold the device, whose values are `now` before the change.
+    fn holding<'a>(
+        &'a self,
+        (device, firmware, ..): &'a DeviceRow,
+        now: Option<&'a Values>,
+    ) -> impl Iterator<Item = &'a str> {
+        let given = self.values.get(device);
+        let value = move |field: &str| {
+            if field == FIRMWARE_VERSION {
+                return firmware.as_deref();
+            }
+            let given = given.and_then(|values| values.get(field));
+            let value = given.or_else(|| now?.get(field));
+            value.map(String::as_str)
         };
-        let keeps = || {
-            let kept = fleet.kept.get(name);
-            kept.is_some_and(|kept| kept.contains(&device.id))
-        };
-        let inputs = Inputs {
-            declared,
-            frozen: self.flag.frozen.then(keeps),
-            hardware_revision: device.hardware_revision.clone(),
-            firmware_version: device.firmware_version.clone(),
-            reverted_without_retry: reported.is_some_and(|flag| flag.reverted_without_retry),
-            device_setting: setting("device", &device.id),
-            group_settings: fleet
-                .groups
-                .get(&device.id)
-                .into_iter()
-                .flatten()
-                .filter_map(|group| setting("group", group))
+        self.groups
+            .iter()
+            .filter(move |(_, group)| group.holds(device, value))
+            .map(|(name, _)| name.as_str())
+    }
+}
+
+/// A count of what changing some flags does, under way: the devices are read once for all
+/// of them, a part at a time.
+pub(super) struct Moves {
+    project: String,
+    flags: Vec<String>,
+    /// Each of `flags` before and after the change. `None` is no flag.
+    sides: Vec<(Option<Side>, Option<Side>)>,
+    regrouped: Regrouped,
+    effects: Vec<Effect>,
+    /// How many devices keep each of `flags`, of those frozen before or after the change.
+    keeps: Vec<u64>,
+    /// The last device counted.
+    after: String,
+}
+
+/// What devices that run the same have in common, and so is worked out once.
+struct Alike {
+    /// Of each flag, before and after the change.
+    gates: Vec<(Gate, Gate)>,
+    /// The places of the flags they declare.
+    declared: Vec<usize>,
+    devices: u64,
+}
+
+impl Moves {
+    /// Of `flags`, each with how it is before and after the change.
+    pub(super) fn of(
+        project: &str,
+        flags: &[(&str, Option<&Flag>, Option<&Flag>)],
+        regrouped: Regrouped,
+    ) -> Self {
+        let sides = flags.iter();
+        Self {
+            project: project.to_owned(),
+            flags: flags.iter().map(|(name, ..)| (*name).to_owned()).collect(),
+            sides: sides
+                .map(|(_, before, after)| (before.map(Side::of), after.map(Side::of)))
                 .collect(),
-            all_devices_setting: setting("all", ""),
-            ..self.inputs.clone()
+            regrouped,
+            effects: vec![Effect::default(); flags.len()],
+            keeps: vec![0; flags.len()],
+            after: String::new(),
+        }
+    }
+
+    /// What the change does to each flag, and how many devices keep it.
+    pub(super) fn found(self) -> impl Iterator<Item = (String, Effect, u64)> {
+        let counted = self.flags.into_iter().zip(self.effects).zip(self.keeps);
+        counted.map(|((flag, effect), keeps)| (flag, effect, keeps))
+    }
+
+    /// Counts the next devices, and says whether any may be left. Every device is counted
+    /// once and whole, from one moment.
+    pub(super) async fn slice(&mut self, connection: &mut AnyConnection) -> Result<bool, Error> {
+        let (devices, until) = fleet::devices(connection, &self.project, &self.after).await?;
+        let part = Part {
+            project: &self.project,
+            flags: &self.flags,
+            after: &self.after,
+            until: until.as_deref(),
         };
-        resolve::resolve(&inputs).is_on()
+
+        // The groups as they are, and those the change makes others of.
+        let sides = self.sides.iter().flat_map(|(a, b)| a.iter().chain(b));
+        let set = sides.flat_map(|side| side.groups.keys());
+        let set: HashSet<&str> = set.map(String::as_str).collect();
+        let mut within: HashMap<String, HashSet<String>> = HashMap::new();
+        for (group, device) in part.members(connection, &set).await? {
+            within.entry(device).or_default().insert(group);
+        }
+        let values = part.values(connection, &self.regrouped.fields()).await?;
+
+        let frozen = |side: &Option<Side>| side.as_ref().is_some_and(|side| side.rules.frozen);
+        let mut kept = match self.sides.iter().any(|(before, _)| frozen(before)) {
+            true => part.kept(connection).await?,
+            false => vec![HashSet::new(); self.flags.len()],
+        };
+        let sides = self.sides.iter().zip(&self.flags);
+        let freezing: Vec<(usize, &str)> = sides
+            .enumerate()
+            .filter(|(_, ((before, after), _))| frozen(after) && !frozen(before))
+            .map(|(flag, (_, name))| (flag, name.as_str()))
+            .collect();
+        if !freezing.is_empty() {
+            let names: Vec<&str> = freezing.iter().map(|(_, name)| *name).collect();
+            let within = (part.after, part.until);
+            let on = freezes::on_between(connection, part.project, &names, within).await?;
+            for ((flag, _), devices) in freezing.iter().zip(on) {
+                kept[*flag] = devices;
+            }
+        }
+        for (keeps, kept) in self.keeps.iter_mut().zip(&kept) {
+            *keeps += kept.len() as u64;
+        }
+
+        let mut reports = part.reports(connection).await?;
+        let places = places(&self.flags);
+        let mut alike: HashMap<Runs, Alike> = HashMap::new();
+        let mut told: HashMap<String, Vec<Option<Reported>>> = HashMap::new();
+        let nowhere = HashSet::new();
+        for device in &devices {
+            let id = device.0.as_str();
+            let runs = (device.1.clone(), device.2.clone(), device.3.clone());
+            let alike = match alike.entry(runs) {
+                Entry::Occupied(known) => known.into_mut(),
+                Entry::Vacant(new) => new.insert(Alike::of(&self.sides, &places, device)?),
+            };
+            alike.devices += 1;
+            let reported = reports.remove(id).unwrap_or_default();
+            let reported = told
+                .entry(reported)
+                .or_insert_with_key(|text| read_reports(text, &places));
+            let now = within.get(id).unwrap_or(&nowhere);
+            let now: HashSet<&str> = now.iter().map(String::as_str).collect();
+            let untouched = |group: &&str| !self.regrouped.groups.contains_key(*group);
+            let later: HashSet<&str> = now
+                .iter()
+                .copied()
+                .filter(untouched)
+                .chain(self.regrouped.holding(device, values.get(id)))
+                .collect();
+            for (flag, (before, after)) in self.sides.iter().enumerate() {
+                let reported = reported[flag];
+                let on = |side: &Option<Side>, gate: Gate, within: &HashSet<&str>| {
+                    let keeps = || kept[flag].contains(id);
+                    gate.is_open(reported)
+                        && side
+                            .as_ref()
+                            .is_some_and(|side| side.on(&self.flags[flag], id, within, keeps))
+                };
+                let (gate_before, gate_after) = alike.gates[flag];
+                let was = on(before, gate_before, &now);
+                let is = on(after, gate_after, &later);
+                let effect = &mut self.effects[flag];
+                effect.turns_on += u64::from(is && !was);
+                effect.turns_off += u64::from(was && !is);
+                match reported.map(|flag| flag.state) {
+                    Some(FlagState::Reverted) => effect.reverted += 1,
+                    Some(FlagState::OnTrial) => effect.on_trial += 1,
+                    Some(FlagState::Confirmed) => {}
+                    Some(FlagState::Off) | None => effect.not_yet_reported += u64::from(was),
+                }
+            }
+        }
+        for ((version, ..), alike) in alike {
+            for flag in alike.declared {
+                let effect = &mut self.effects[flag];
+                effect.declaring += alike.devices;
+                *effect.versions.entry(version.clone()).or_default() += alike.devices;
+            }
+        }
+        let more = until.is_some();
+        self.after = until.unwrap_or_default();
+        Ok(more)
+    }
+}
+
+impl Alike {
+    fn of(
+        sides: &[(Option<Side>, Option<Side>)],
+        places: &HashMap<&str, usize>,
+        device: &DeviceRow,
+    ) -> Result<Self, Error> {
+        let declares = fleet::declared(device)?;
+        let declared: Vec<usize> = declares
+            .iter()
+            .filter_map(|name| places.get(name.as_str()).copied())
+            .collect();
+        let gates = sides.iter().enumerate().map(|(flag, (before, after))| {
+            let gate = |side: &Option<Side>| {
+                let side = side.as_ref().filter(|_| declared.contains(&flag));
+                side.map_or(Gate::default(), |side| side.rules.gate(true, device))
+            };
+            (gate(before), gate(after))
+        });
+        Ok(Self {
+            gates: gates.collect(),
+            declared,
+            devices: 0,
+        })
     }
 }
 

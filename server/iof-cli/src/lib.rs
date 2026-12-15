@@ -5,6 +5,7 @@
 //! server's OpenAPI document (`iof api show`). `iof mcp` is the exception: it serves those
 //! routes to an AI agent as MCP tools (`design/mcp.md`).
 
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
@@ -113,12 +114,15 @@ pub enum Noun {
     /// change nothing
     #[command(after_help = "Example:\n  iof import fleet.json --dry-run\n\n\
                             The file creates what it names, changes what exists to match it, and removes\n\
-                            nothing. One with an error is refused whole, naming the line. docs/import.md in\n\
+                            nothing. One with an error is refused whole, naming the line. A dry run prints\n\
+                            the changes first and then counts devices: its `counts` is null, and why is on\n\
+                            stderr, when they could not be counted. docs/import.md in\n\
                             IoF's repository describes the format.")]
     Import {
         /// The file, or - to read standard input
         file: PathBuf,
-        /// Say what the file would change, and what to know of it, without changing it
+        /// Say what the file would change, what to know of it and how many devices it turns
+        /// each flag on and off for, without changing it
         #[arg(long)]
         dry_run: bool,
     },
@@ -1410,6 +1414,10 @@ pub async fn run(client: Client, command: &Noun) -> Result<Option<String>, Error
         }
         // The server's own text, which keeps the order that reads best.
         Noun::Export => return Ok(Some(client.export().await?)),
+        Noun::Import {
+            file,
+            dry_run: true,
+        } => return dry_import(&client, &text_of(file)?).await.map(Some),
         command => answer(&client, command).await?,
     };
     let Some(answer) = answer else {
@@ -1419,6 +1427,36 @@ pub async fn run(client: Client, command: &Noun) -> Result<Option<String>, Error
         .map_err(|error| Error::CannotRun(format!("cannot print the answer: {error}")))?;
     text.push('\n');
     Ok(Some(text))
+}
+
+/// Prints what the file would change at once, and gives the rest of the same JSON object:
+/// its `counts`, which take reading the whole fleet. Without them the dry run still says what
+/// it was asked, so it does not fail: they are null, and stderr says why.
+async fn dry_import(client: &Client, file: &str) -> Result<String, Error> {
+    let cannot = |error: &dyn std::fmt::Display| {
+        Error::CannotRun(format!("cannot print the answer: {error}"))
+    };
+    let preview = client.preview_import(file).await?;
+    let shown = serde_json::to_string_pretty(&preview).map_err(|error| cannot(&error))?;
+    let shown = shown.strip_suffix("\n}").unwrap_or(&shown);
+    let mut out = std::io::stdout();
+    write!(out, "{shown},\n  \"counts\": ")
+        .and_then(|()| out.flush())
+        .map_err(|error| cannot(&error))?;
+
+    let counts = if preview.changes.is_empty() {
+        Some(Vec::new())
+    } else {
+        match client.count_import(file, Some(&preview.digest)).await {
+            Ok(reach) => Some(reach.flags),
+            Err(error) => {
+                eprintln!("iof: the devices were not counted: {error}");
+                None
+            }
+        }
+    };
+    let counts = serde_json::to_string_pretty(&counts).map_err(|error| cannot(&error))?;
+    Ok(format!("{}\n}}\n", counts.replace('\n', "\n  ")))
 }
 
 fn unreadable(file: &str, error: std::io::Error) -> Error {
@@ -2034,15 +2072,11 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
         },
         Noun::InstallLog(InstallLogVerb::Show) => printed(client.install_change_log().await?),
         Noun::Api(ApiVerb::Show) => printed(client.openapi().await?),
-        Noun::Import { file, dry_run } => {
-            let text = text_of(file)?;
-            printed(if *dry_run {
-                client.preview_import(&text).await?
-            } else {
-                client.import(&text).await?
-            })
-        }
+        Noun::Import {
+            file,
+            dry_run: false,
+        } => printed(client.import(&text_of(file)?).await?),
         // `run` has answered these.
-        Noun::Export | Noun::Mcp => Ok(None),
+        Noun::Import { dry_run: true, .. } | Noun::Export | Noun::Mcp => Ok(None),
     }
 }

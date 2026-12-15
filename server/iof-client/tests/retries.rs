@@ -210,7 +210,11 @@ async fn request_retries_after_a_502_exactly_the_routes_the_document_says_only_r
     }
     assert_eq!(
         reading_posts,
-        ["post /v1/flags/{name}/preview", "post /v1/import/preview"]
+        [
+            "post /v1/flags/{name}/preview",
+            "post /v1/import/preview",
+            "post /v1/import/preview/counts",
+        ]
     );
 }
 
@@ -268,6 +272,23 @@ async fn a_timeout_of_a_get_is_retried() {
     let server = after("GET", "/v1/devices", slow, 1).await;
     assert_eq!(client(&server.uri()).devices().await, no_devices());
     assert_eq!(calls(&server).await, 2);
+}
+
+/// A count that ran out of time is made once: it reads the whole fleet, so made again it
+/// would take as long.
+#[tokio::test]
+async fn a_count_that_ran_out_of_time_is_made_once() {
+    let route = "/v1/import/preview/counts";
+    for late in [
+        ResponseTemplate::new(200).set_delay(LONGER),
+        ResponseTemplate::new(504),
+    ] {
+        let server = after("POST", route, late, 1).await;
+        let counted = client(&server.uri()).count_import("{}", None).await;
+        let error = counted.unwrap_err();
+        assert!(!matches!(error, Error::MaybeApplied(_)), "{error}");
+        assert_eq!(calls(&server).await, 1, "{error}");
+    }
 }
 
 /// The DELETE may have been applied before the answer was lost. Made again, it would be

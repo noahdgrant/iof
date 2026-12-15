@@ -167,6 +167,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `PUT /v1/devices/{id}/fields`, `PUT /v1/flags/{name}/fields` | Replace a device's or a flag's values | IOF-225, IOF-238 |
 | `PUT /v1/groups/{group}/match` | Define a group by fields | IOF-226 |
 | `POST /v1/import`, `POST /v1/import/preview` | Make the project match a [file](import.md), whole or not at all, or say what that would change | IOF-276, IOF-277 |
+| `POST /v1/import/preview/counts` | [How many devices](import.md#the-counts) the import of a file would turn each flag on and off for | IOF-320 |
 | `GET /v1/export` | The project's current state as such a file | IOF-278 |
 
 The web UI ([web UI design](ui.md)) calls these same routes in the server's own process, as the person signed in, so it can do nothing the API can't. The role each route needs is in the [roles design](roles.md).
@@ -301,7 +302,7 @@ SQLite keeps its changes in a write-ahead log, so the database is its file with 
 
 #### Reads beside check-ins
 
-Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices), [previewing](#operator-api) a change and the [stale report](lifecycle.md#stale-report) read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops. The counts of a page of flags give way to the others after each slice of the fleet.
+Requests take one database connection in turn, so none sees what another is in the middle of. Counting a flag's [state](#a-flags-state-across-devices), [previewing](#operator-api) a change and the [stale report](lifecycle.md#stale-report) read the whole fleet, and so can comparing a [file](import.md#an-import) with the project, so they take no turn: they run on a connection that can only read, each on the state of one moment, and off the thread that serves requests. A check-in never waits for them, whatever the size of the fleet ([decision and measurement](server/decisions/2026-12-13-count-beside-check-ins.md)). They wait for each other, and one whose caller is gone stops. The counts of a page of flags, and of [an import](import.md#the-counts), give way to the others after each slice of the fleet.
 
 ## Alternatives considered
 

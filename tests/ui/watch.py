@@ -85,9 +85,10 @@ class Watch:
 
     @staticmethod
     def _is_given_up(request):
-        """Whether the flag list gave up a count of devices it no longer needs, which is how
-        it has the server stop counting."""
-        counting = "counts=true" in urllib.parse.urlsplit(request.url).query.split("&")
+        """Whether the flag list or the import dialog gave up a count of devices it no longer
+        needs, which is how it has the server stop counting."""
+        url = urllib.parse.urlsplit(request.url)
+        counting = "counts=true" in url.query.split("&") or url.path.endswith("/v1/import/preview/counts")
         return counting and request.failure == "net::ERR_ABORTED"
 
     def _finished(self, request):

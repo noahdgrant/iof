@@ -76,6 +76,39 @@ fn on(flag: &str, sets: Vec<SetRow>) -> Vec<String> {
     on.map(|(device, ..)| device).collect()
 }
 
+/// The devices after `after` up to `until`, or to the last, whose last set has each of
+/// `flags` on, in the order of the flags: those a freeze of it would keep.
+pub(crate) async fn on_between(
+    connection: &mut AnyConnection,
+    project: &str,
+    flags: &[&str],
+    (after, until): (&str, Option<&str>),
+) -> Result<Vec<HashSet<String>>, sqlx::Error> {
+    let up_to = if until.is_some() {
+        "AND s.device_id <= $3"
+    } else {
+        ""
+    };
+    let sql = format!(
+        "SELECT s.device_id, s.bytes, d.firmware_version FROM device_sets s
+         JOIN devices d ON d.project = s.project AND d.id = s.device_id
+         WHERE s.project = $1 AND s.device_id > $2 {up_to}"
+    );
+    let query = sqlx::query_as(sqlx::AssertSqlSafe(sql))
+        .bind(project.to_owned())
+        .bind(after.to_owned());
+    let query = match until {
+        Some(until) => query.bind(until.to_owned()),
+        None => query,
+    };
+    let sets: Vec<SetRow> = query.fetch_all(connection).await?;
+    let on = |flag: &&str| {
+        let on = sets.iter().filter(|set| has_on(flag, set));
+        on.map(|(device, ..)| device.clone()).collect()
+    };
+    Ok(flags.iter().map(on).collect())
+}
+
 /// The devices the flag's freeze keeps, or would keep were it frozen now.
 pub(crate) async fn kept(
     connection: &mut AnyConnection,

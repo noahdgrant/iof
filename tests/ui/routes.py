@@ -12,6 +12,7 @@ from server import REPOSITORY
 WITHOUT_AN_ACTION = {
     "POST /v1/flags/{name}/preview": "changes nothing: it counts the devices a change would reach",
     "POST /v1/import/preview": "changes nothing: it lists what an import would change",
+    "POST /v1/import/preview/counts": "changes nothing: it counts the devices an import would reach",
 }
 
 

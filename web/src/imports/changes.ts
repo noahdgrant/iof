@@ -11,6 +11,9 @@ type Change = components["schemas"]["ImportChange"];
 type Warning = components["schemas"]["ImportWarning"];
 type Effect = components["schemas"]["FlagEffect"];
 
+/** What the import does to each flag it can reach, once the server has counted it. */
+export type Reach = ReadonlyMap<string, Effect>;
+
 /** A line about many things: the words before their names, every name, and the words after. */
 export interface Named {
   before: string;
@@ -23,15 +26,19 @@ export type Say = string | Named;
 /** One flag, group or field, and what happens to it. */
 export interface Row {
   name: string;
-  /** The first line of the file that asks for it. */
-  line: number;
+  /** The first line of the file that asks for it. A flag can change through its groups alone. */
+  line?: number;
+  /** How many devices get or lose the flag, once they are counted. */
+  devices?: string;
   says: Say[];
-  /** For a flag closed or reopened, the devices that declare it. */
+  /** What a flag that is closed or reopened becomes. */
+  state?: Change["state"];
+  /** For such a flag, once they are counted, the devices that declare it. */
   versions?: Effect["versions"];
 }
 
 export interface Section {
-  kind: "on" | "off" | "shifts" | "stays" | "frozen" | "created" | "others" | "groups" | "values" | "fields";
+  kind: "on" | "off" | "shifts" | "stays" | "frozen" | "created" | "others" | "groups" | "values" | "fields" | "through";
   /** How many the section is about, which `title` follows. */
   number: number;
   title: string;
@@ -64,14 +71,15 @@ const capital = (words: string) => words.charAt(0).toUpperCase() + words.slice(1
 /** Rows by name, each with what is said of it, in the order they are first named. */
 class Rows {
   readonly #rows = new Map<string, Row>();
-  say(name: string, line: number, ...says: Say[]): Row {
+  say(name: string, line: number | undefined, ...says: Say[]): Row {
     const row = this.#rows.get(name) ?? { name, line, says: [] };
-    row.line = Math.min(row.line, line);
+    row.line = row.line === undefined || line === undefined ? (row.line ?? line) : Math.min(row.line, line);
     row.says.push(...says);
     this.#rows.set(name, row);
     return row;
   }
   has = (name: string) => this.#rows.has(name);
+  get = (name: string) => this.#rows.get(name);
   list = () => [...this.#rows.values()];
 }
 
@@ -132,27 +140,26 @@ function groupWords(change: Change): string {
   return held.length === 0 ? "no conditions" : `every device whose ${held.join(any ? " or " : " and ")}`;
 }
 
-/** The flags' changes. `held` is what `heldIn` says of the file. */
+/** The flags' changes, each where what the file sets puts it. `held` is what `heldIn` says of
+ * the file. */
 function flagSections(changes: Change[], warnings: Warning[], { disabled, frozen }: Held): Section[] {
   const rows = { on: new Rows(), off: new Rows(), shifts: new Rows(), stays: new Rows(), frozen: new Rows(), created: new Rows(), others: new Rows() };
   const created = new Set(changes.flatMap(({ action, flag }) => (action === "create_flag" ? [flag!] : [])));
+  const moves = new Set(changes.flatMap(({ action, flag }) => (action === "set_state" ? [flag!] : [])));
   const closed = new Set(changes.flatMap(({ action, state, flag }) => (action === "set_state" && state !== "active" ? [flag!] : [])));
   // Besides what closing and reopening does, the server warns of flags that stay disabled or
   // frozen.
   const stays = new Set<string>();
   const staysFrozen = new Set<string>();
-  const effects = new Map<string, Effect>();
-  // The flags whose devices the person may not read, so the server says only that.
-  const untold = new Set<string>();
-  for (const warning of warnings) {
-    if (warning.effect) effects.set(warning.flag, warning.effect);
-    else if (warning.message.includes("stays disabled")) stays.add(warning.flag);
-    else if (warning.message.includes("stays frozen")) staysFrozen.add(warning.flag);
-    else {
-      untold.add(warning.flag);
-      rows.others.say(warning.flag, warning.line, capital(warning.message));
-    }
+  for (const { flag, line, message } of warnings) {
+    if (message.includes("stays disabled")) stays.add(flag);
+    else if (message.includes("stays frozen")) staysFrozen.add(flag);
+    // That a closed or reopened flag can turn on or off is what its own row says.
+    else if (!moves.has(flag)) rows.others.say(flag, line, capital(message));
   }
+  const quiet = (flag: string) => (created.has(flag) ? rows.created : rows.others);
+  /** Where a change that moves the flag `way` is said. */
+  const placed = (flag: string, way: Way) => (way === "others" || (created.has(flag) && way !== "on") ? quiet(flag) : rows[way]);
   /** Why the flag's settings do nothing once the file is imported. */
   const unused = (flag: string) => {
     if (closed.has(flag)) return "Unused once closed: ";
@@ -166,8 +173,6 @@ function flagSections(changes: Change[], warnings: Warning[], { disabled, frozen
     const { action, flag, line } = change;
     if (flag === undefined) continue;
     const isNew = created.has(flag);
-    /** Where what changes nothing for a device is said. */
-    const quiet = isNew ? rows.created : rows.others;
     switch (action) {
       case "create_flag":
         rows.created.say(flag, line, ...(change.description ? [change.description] : []));
@@ -188,54 +193,45 @@ function flagSections(changes: Change[], warnings: Warning[], { disabled, frozen
         const way = !limited(change) ? "on" : limited(before) ? "shifts" : "off";
         const off = unused(flag);
         // A limit still takes a frozen flag from a device that keeps it.
-        if (off && !off.includes("frozen")) quiet.say(flag, line, off + words + was);
-        else (isNew ? quiet : rows[way]).say(flag, line, capital(words + was));
+        if (off && !off.includes("frozen")) quiet(flag).say(flag, line, off + words + was);
+        else (isNew ? quiet(flag) : placed(flag, way)).say(flag, line, capital(words + was));
         break;
       }
       case "disable_flag":
-        if (isNew) quiet.say(flag, line, "Disabled");
-        else rows.off.say(flag, line, "Disabled, so off on every device whatever its settings say");
+        if (isNew) quiet(flag).say(flag, line, "Disabled");
+        else placed(flag, "off").say(flag, line, "Disabled, so off on every device whatever its settings say");
         break;
       case "freeze_flag":
-        if (isNew) quiet.say(flag, line, "Frozen, so on no device until it is unfrozen");
-        else rows.shifts.say(flag, line, "Frozen: the devices that have it keep it, and no other gets it");
+        if (isNew) quiet(flag).say(flag, line, "Frozen, so on no device until it is unfrozen");
+        else placed(flag, "shifts").say(flag, line, "Frozen: the devices that have it keep it, and no other gets it");
         break;
       case "set_state": {
         const to = change.state!;
         const before = (change.from as unknown as string) ?? "active";
         const what = to !== "active" ? `Closed as ${to}` : before === "active" ? "Stays active" : "Reopened";
-        const effect = effects.get(flag);
-        const { turns_on = 0, turns_off = 0, reverted = 0, declaring = 0, versions } = effect ?? {};
-        const told: Row[] = [];
-        if (turns_off > 0) told.push(rows.off.say(flag, line, `${what}. Turns off on ${count(turns_off)} ${devicesWord(turns_off)}`));
-        if (turns_on > 0) told.push(rows.on.say(flag, line, `${what}. Turns on for ${count(turns_on)} ${devicesWord(turns_on)}`));
-        if (told.length === 0) {
-          told.push(quiet.say(flag, line, isNew || what === "Stays active" || declaring > 0 || untold.has(flag) ? what : `${what}. No device declares it`));
+        if (what === "Stays active") {
+          quiet(flag).say(flag, line, what);
+          break;
         }
-        const [first] = told as [Row];
-        if (declaring > 0) first.versions = versions;
-        if (to === "kept" && !untold.has(flag)) {
-          if (reverted > 0) first.says.push(`${count(reverted)} ${devicesWord(reverted)} reverted it`);
-          first.says.push("Firmware without the flag runs the behaviour with no automatic revert");
-        }
+        const row = placed(flag, to === "dropped" ? "off" : to === "kept" ? "on" : "shifts").say(flag, line, what);
+        row.state = to;
+        if (to === "kept") row.says.push("Firmware without the flag runs the behaviour with no automatic revert");
         break;
       }
       case "set_description":
         rows.others.say(flag, line, `Description: ${change.description || "none"}`);
         break;
       case "set_flag_fields":
-        quiet.say(flag, line, ...Object.entries(change.fields ?? {}).map(([name, value]) => `${name}: ${value}`));
+        quiet(flag).say(flag, line, ...Object.entries(change.fields ?? {}).map(([name, value]) => `${name}: ${value}`));
         break;
       default:
-        quiet.say(flag, line, action.replaceAll("_", " "));
+        quiet(flag).say(flag, line, action.replaceAll("_", " "));
     }
   }
   for (const { flag, line, scope, names, move } of alike.values()) {
-    const isNew = created.has(flag);
     const off = unused(flag);
     const says = settingWords(scope, names, move, off);
-    if (off) (isNew ? rows.created : rows.others).say(flag, line, says);
-    else rows[isNew && move.way !== "on" ? "created" : move.way].say(flag, line, says);
+    (off ? quiet(flag) : placed(flag, move.way)).say(flag, line, says);
   }
   for (const [kind, held] of [["stays", stays], ["frozen", staysFrozen]] as const) {
     for (const flag of held) rows[kind].say(flag, warnings.find((warning) => warning.flag === flag)!.line);
@@ -250,9 +246,9 @@ function flagSections(changes: Change[], warnings: Warning[], { disabled, frozen
     return { kind, number, title: word(number, one, many), brief: `${count(number)} ${word(number, ...brief)}`, rows: listed, ...more };
   };
   return [
-    section("off", "flag turns off on some or all devices", "flags turn off on some or all devices", ["turns off", "turn off"], { tone: "crit" }),
-    section("on", "flag turns on for more devices", "flags turn on for more devices", ["turns on", "turn on"], { tone: "good" }),
-    section("shifts", "flag changes which devices get it", "flags change which devices get them", ["reaches other devices", "reach other devices"], { tone: "warn" }),
+    section("off", "flag is set for fewer devices", "flags are set for fewer devices", ["set for fewer", "set for fewer"], { tone: "crit" }),
+    section("on", "flag is set for more devices", "flags are set for more devices", ["set for more", "set for more"], { tone: "good" }),
+    section("shifts", "flag is set for different devices", "flags are set for different devices", ["set differently", "set differently"], { tone: "warn" }),
     section("stays", "flag stays disabled", "flags stay disabled", ["stays disabled", "stay disabled"], {
       tone: "warn",
       note: "The file doesn't say so, and an import never enables a flag.",
@@ -328,7 +324,7 @@ function valueSection(changes: Change[]): Section {
     title: word(given.length, "device gets field values", "devices get field values"),
     brief: on(given.length),
     tone: "warn",
-    note: "A group whose conditions name these fields gains or loses devices, and the flags set for that group turn on or off on them.",
+    note: "A group whose conditions name these fields can gain or lose devices, which then get or lose the flags set for that group.",
     rows,
   };
 }
@@ -347,14 +343,74 @@ function fieldSection(changes: Change[]): Section {
 
 /** What the import changes, what matters most first. A section with nothing in it is left out. */
 export function sections({ changes, warnings }: Pick<Imported, "changes" | "warnings">, held: Held): Section[] {
-  return [...flagSections(changes, warnings, held), groupSection(changes), valueSection(changes), fieldSection(changes)].filter(
-    ({ number }) => number > 0,
-  );
+  return [...flagSections(changes, warnings, held), groupSection(changes), valueSection(changes), fieldSection(changes)].filter(({ number }) => number > 0);
 }
 
-/** Whether the import can turn a flag off somewhere. */
-export const takesAway = (shown: Section[]) =>
-  shown.some(({ kind, tone }) => kind === "off" || kind === "shifts" || kind === "values" || (kind === "groups" && tone === "warn"));
+/** The sections of flags, in the order a flag's count looks for its row. */
+const OF_FLAGS: Section["kind"][] = ["off", "on", "shifts", "created", "others", "stays", "frozen"];
+
+const some = (devices: number) => (devices === 0 ? "no device" : `${count(devices)} ${devicesWord(devices)}`);
+
+function turns({ turns_on, turns_off, declaring }: Effect): string {
+  if (turns_on > 0 && turns_off > 0) return `Turns on for ${some(turns_on)} and off on ${some(turns_off)}`;
+  if (turns_on > 0) return `Turns on for ${some(turns_on)}`;
+  if (turns_off > 0) return `Turns off on ${some(turns_off)}`;
+  return `Turns on or off for no device${declaring === 0 ? ": none declares it" : ""}`;
+}
+
+/** `shown` with what the server counted. Someone is reading it, so this only adds: every row
+ * stays where it is, and the flags that only their groups reach follow all of them. */
+export function counted(shown: Section[], reach: Reach): Section[] {
+  const within = (kind: Section["kind"], flag: string) => shown.some((section) => section.kind === kind && section.rows.some(({ name }) => name === flag));
+  const filled = shown.map((section) => {
+    if (!OF_FLAGS.includes(section.kind)) return section;
+    const rows = section.rows.map((row) => {
+      const effect = reach.get(row.name);
+      if (!effect) return row;
+      const first = OF_FLAGS.find((kind) => within(kind, row.name));
+      const both = within("off", row.name) && within("on", row.name);
+      const { turns_on, turns_off, reverted, declaring, versions } = effect;
+      const own = section.kind === "on" ? `Turns on for ${some(turns_on)}` : `Turns off on ${some(turns_off)}`;
+      const devices = both && (section.kind === "on" || section.kind === "off") ? own : section.kind === first ? turns(effect) : undefined;
+      if (!row.state) return { ...row, devices };
+      const says = [...row.says];
+      if (row.state === "kept" && reverted > 0) says.push(`${some(reverted)} reverted it`);
+      if (declaring > 0) says.push(`${some(declaring)} ${word(declaring, "declares", "declare")} it`);
+      return { ...row, devices, says, versions: declaring > 0 ? versions : undefined };
+    });
+    return { ...section, rows };
+  });
+  const through = throughGroups(shown, reach).map(([name, effect]): Row => ({ name, devices: turns(effect), says: [] }));
+  if (through.length === 0) return filled;
+  const title = word(through.length, "flag changes through its groups", "flags change through their groups");
+  const section: Section = { kind: "through", number: through.length, title, brief: `${count(through.length)} through groups`, tone: "warn", rows: through };
+  return [...filled, section];
+}
+
+/** The flags that turn on or off and are in no section: the file changes only their groups. */
+const throughGroups = (shown: Section[], reach: Reach) => {
+  const said = new Set(shown.filter(({ kind }) => OF_FLAGS.includes(kind)).flatMap(({ rows }) => rows.map(({ name }) => name)));
+  return [...reach].filter(([flag, { turns_on, turns_off }]) => !said.has(flag) && turns_on + turns_off > 0);
+};
+
+/** Whether the import turns a flag off somewhere, or can while the devices are not counted. */
+export const takesAway = (shown: Section[], reach?: Reach) =>
+  reach
+    ? [...reach.values()].some(({ turns_off }) => turns_off > 0)
+    : shown.some(({ kind, tone }) => kind === "off" || kind === "shifts" || kind === "values" || (kind === "groups" && tone === "warn"));
+
+/** How many flags the import turns off and on anywhere, and how many of them it names only
+ * the groups of. */
+export function reached(shown: Section[], reach: Reach): string {
+  const effects = [...reach.values()];
+  const off = effects.filter(({ turns_off }) => turns_off > 0).length;
+  const on = effects.filter(({ turns_on }) => turns_on > 0).length;
+  if (off + on === 0) return "No flag turns on or off for any device.";
+  const flags = (number: number, way: string) => `${count(number)} ${word(number, "flag turns", "flags turn")} ${way}`;
+  const said = off === 0 ? flags(on, "on for devices") : on === 0 ? flags(off, "off on devices") : `${flags(off, "off on devices")} and ${count(on)} ${word(on, "turns", "turn")} on`;
+  const through = throughGroups(shown, reach).length;
+  return `${said}${through > 0 ? `, ${count(through)} only through ${word(through, "its", "their")} groups` : ""}.`;
+}
 
 /** What the file names that is as it says already: "2 flags and 4 groups". */
 export function unchanged({ flags, groups, devices, fields }: Imported["summary"]): string {

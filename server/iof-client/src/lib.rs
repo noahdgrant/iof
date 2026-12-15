@@ -974,9 +974,20 @@ pub struct ImportWarning {
     pub line: u64,
     pub flag: String,
     pub message: String,
-    /// What closing or reopening the flag does to devices.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub effect: Option<FlagEffect>,
+}
+
+/// What an import would do to devices, with all its changes made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportReach {
+    /// Each flag it can turn on or off for a device, whether or not the file names it.
+    pub flags: Vec<FlagReach>,
+}
+
+/// What an import would do to one flag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FlagReach {
+    pub flag: String,
+    pub effect: FlagEffect,
 }
 
 /// How many devices keep a flag that was frozen.
@@ -1424,6 +1435,18 @@ enum Retry {
     /// The server may have applied it before the answer was lost or a proxy gave up, so
     /// made again it can get another answer.
     MaybeApplied,
+    /// The same, and the time for an answer ran out, here or at a proxy.
+    TimedOut,
+}
+
+/// What a call does, which says when it may be made again.
+#[derive(Clone, Copy, PartialEq)]
+enum Call {
+    Changes,
+    /// Nothing, so it can be made again after any failure that can pass.
+    Reads,
+    /// Nothing, but it reads the whole fleet each time. One that took too long would again.
+    Counts,
 }
 
 /// Why one attempt at a call failed, and whether making it again can pass.
@@ -1435,8 +1458,8 @@ struct Failure {
 impl Failure {
     /// The caller's error. A call that changes something and that the server may have
     /// applied cannot be said to have failed, whatever the error, so it is `MaybeApplied`.
-    fn into_error(self, reads: bool) -> Error {
-        if self.retry != Retry::MaybeApplied || reads {
+    fn into_error(self, call: Call) -> Error {
+        if !matches!(self.retry, Retry::MaybeApplied | Retry::TimedOut) || call != Call::Changes {
             return self.error;
         }
         let what = match self.error.status() {
@@ -1458,12 +1481,18 @@ fn project_header(name: &str) -> Result<HeaderValue, Error> {
         .map_err(|_| Error::InvalidRequest(format!("\"{name}\" cannot be sent as a project name")))
 }
 
-/// Whether the route `method` `path`, the segments after `/v1`, changes nothing: a GET,
-/// or the preview of a change to a flag or of an import, which is a POST for the body it
-/// takes.
-fn only_reads(method: &Method, path: &[&str]) -> bool {
-    let previews = matches!(path, ["flags", _, "preview"] | ["import", "preview"]);
-    *method == Method::GET || *method == Method::POST && previews
+impl Call {
+    /// What the route `method` `path`, the segments after `/v1`, does. The preview of a
+    /// change to a flag or of an import, and the count of its devices, is a POST for the
+    /// body it takes, and changes nothing.
+    fn of(method: &Method, path: &[&str]) -> Self {
+        match (method, path) {
+            (&Method::GET, _)
+            | (&Method::POST, ["flags", _, "preview"] | ["import", "preview"]) => Self::Reads,
+            (&Method::POST, ["import", "preview", "counts"]) => Self::Counts,
+            _ => Self::Changes,
+        }
+    }
 }
 
 /// The operator API of one server, called with one operator key.
@@ -1549,7 +1578,8 @@ impl Client {
         if force {
             url.query_pairs_mut().append_pair("force", "true");
         }
-        self.send(false, Method::DELETE, url, None, None).await?;
+        self.send(Call::Changes, Method::DELETE, url, None, None)
+            .await?;
         Ok(())
     }
 
@@ -1569,7 +1599,7 @@ impl Client {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let (status, answer) = self.send(true, Method::GET, url, None, None).await?;
+        let (status, answer) = self.send(Call::Reads, Method::GET, url, None, None).await?;
         decode(status, answer)
     }
 
@@ -2246,18 +2276,39 @@ impl Client {
     /// (`docs/import.md`), or changes nothing and says which line is refused and why. The
     /// text is sent as it is, so that line is the file's.
     pub async fn import(&self, file: &str) -> Result<Imported, Error> {
-        self.send_file(&["import"], file).await
+        self.send_file(&["import"], file, None).await
     }
 
     /// Says what [`Client::import`] of `file` would change, without making it.
     pub async fn preview_import(&self, file: &str) -> Result<Imported, Error> {
-        self.send_file(&["import", "preview"], file).await
+        self.send_file(&["import", "preview"], file, None).await
     }
 
-    async fn send_file(&self, path: &[&str], file: &str) -> Result<Imported, Error> {
-        let (method, url) = (Method::POST, self.url(path)?);
-        let reads = only_reads(&method, path);
-        let (status, text) = self.exchange(reads, method, url, None, Some(file)).await?;
+    /// Counts the devices [`Client::import`] of `file` would turn each flag on and off for,
+    /// which reads the whole fleet. Refused with [`Error::Conflict`] when the import would no
+    /// longer do what the preview with the digest `expected` showed. It is not made again
+    /// when the time for its answer runs out, since it would take as long.
+    pub async fn count_import(
+        &self,
+        file: &str,
+        expected: Option<&str>,
+    ) -> Result<ImportReach, Error> {
+        let path = ["import", "preview", "counts"];
+        self.send_file(&path, file, expected).await
+    }
+
+    async fn send_file<T: DeserializeOwned>(
+        &self,
+        path: &[&str],
+        file: &str,
+        expected: Option<&str>,
+    ) -> Result<T, Error> {
+        let (method, mut url) = (Method::POST, self.url(path)?);
+        if let Some(expected) = expected {
+            url.query_pairs_mut().append_pair("expected", expected);
+        }
+        let call = Call::of(&method, path);
+        let (status, text) = self.exchange(call, method, url, None, Some(file)).await?;
         decode(status, self.json(status, &text)?)
     }
 
@@ -2265,7 +2316,9 @@ impl Client {
     /// server's own: the same state always gives the same.
     pub async fn export(&self) -> Result<String, Error> {
         let url = self.url(&["export"])?;
-        let (status, text) = self.exchange(true, Method::GET, url, None, None).await?;
+        let (status, text) = self
+            .exchange(Call::Reads, Method::GET, url, None, None)
+            .await?;
         self.json(status, &text)?;
         Ok(text)
     }
@@ -2294,8 +2347,8 @@ impl Client {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let reads = only_reads(&method, path);
-        match self.send(reads, method, url, project.as_ref(), body).await {
+        let call = Call::of(&method, path);
+        match self.send(call, method, url, project.as_ref(), body).await {
             Ok((status, body)) => Ok((status.as_u16(), body)),
             Err(error) => match error.status() {
                 Some(status) => Ok((status, Some(json!({"error": error.message()})))),
@@ -2321,7 +2374,7 @@ impl Client {
         if !query.is_empty() {
             url.query_pairs_mut().extend_pairs(query);
         }
-        let (status, answer) = self.send(true, Method::GET, url, None, None).await?;
+        let (status, answer) = self.send(Call::Reads, Method::GET, url, None, None).await?;
         decode(status, answer)
     }
 
@@ -2337,22 +2390,22 @@ impl Client {
         path: &[&str],
         body: Option<Value>,
     ) -> Result<(StatusCode, Option<Value>), Error> {
-        let reads = only_reads(&method, path);
-        self.send(reads, method, self.url(path)?, None, body).await
+        let call = Call::of(&method, path);
+        self.send(call, method, self.url(path)?, None, body).await
     }
 
     /// Makes the call with a JSON body, and returns the answer's status and body, or
     /// `None` when it has none.
     async fn send(
         &self,
-        reads: bool,
+        call: Call,
         method: Method,
         url: Url,
         project: Option<&HeaderValue>,
         body: Option<Value>,
     ) -> Result<(StatusCode, Option<Value>), Error> {
         let body = body.map(|body| body.to_string());
-        let sent = self.exchange(reads, method, url, project, body.as_deref());
+        let sent = self.exchange(call, method, url, project, body.as_deref());
         let (status, text) = sent.await?;
         Ok((status, self.json(status, &text)?))
     }
@@ -2374,7 +2427,7 @@ impl Client {
     /// and returns the answer's status and text. `body` is the text of a JSON body.
     async fn exchange(
         &self,
-        reads: bool,
+        call: Call,
         method: Method,
         url: Url,
         project: Option<&HeaderValue>,
@@ -2385,10 +2438,11 @@ impl Client {
         // flag enabled already is refused, a removed flag is not found), so it is made again only
         // when it can't have been applied. Another POST creates or asks for something, so
         // it is made once.
-        let retries = |retry: Retry| match method {
-            _ if reads => retry != Retry::Never,
-            Method::POST => false,
-            _ => retry == Retry::Unapplied,
+        let retries = |retry: Retry| match (call, &method) {
+            (Call::Reads, _) => retry != Retry::Never,
+            (Call::Counts, _) => !matches!(retry, Retry::Never | Retry::TimedOut),
+            (Call::Changes, &Method::POST) => false,
+            (Call::Changes, _) => retry == Retry::Unapplied,
         };
         let mut wait = self.first_wait;
         let mut attempt = 1;
@@ -2403,7 +2457,7 @@ impl Client {
                     wait *= 2;
                     attempt += 1;
                 }
-                result => return result.map_err(|failure| failure.into_error(reads)),
+                result => return result.map_err(|failure| failure.into_error(call)),
             }
         }
     }
@@ -2431,7 +2485,7 @@ impl Client {
             retry: if error.is_connect() {
                 Retry::Unapplied
             } else if error.is_timeout() {
-                Retry::MaybeApplied
+                Retry::TimedOut
             } else {
                 Retry::Never
             },
@@ -2439,7 +2493,11 @@ impl Client {
         })?;
         let status = response.status();
         let text = response.text().await.map_err(|error| Failure {
-            retry: Retry::MaybeApplied,
+            retry: if error.is_timeout() {
+                Retry::TimedOut
+            } else {
+                Retry::MaybeApplied
+            },
             error: Error::Unreachable(format!("the server's answer broke off: {error}")),
         })?;
         if !status.is_success() {
@@ -2454,6 +2512,8 @@ impl Client {
                     StatusCode::TOO_MANY_REQUESTS | StatusCode::SERVICE_UNAVAILABLE
                 ) {
                     Retry::Unapplied
+                } else if status == StatusCode::GATEWAY_TIMEOUT {
+                    Retry::TimedOut
                 } else if status.is_server_error() {
                     Retry::MaybeApplied
                 } else {

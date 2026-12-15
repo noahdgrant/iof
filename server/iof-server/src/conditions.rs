@@ -1,6 +1,7 @@
 //! The conditions that define a group by fields (IOF-256 to IOF-259): their forms as the API
 //! takes and gives them, the one line each is typed as, and semantic version order.
-//! Whether a device meets them is the database view `group_members`.
+//! Whether a device meets them is the database view `group_members`, and for the groups an
+//! import has not made yet [`Test::met_by`], which says the same.
 
 use std::cmp::Ordering;
 
@@ -41,6 +42,26 @@ pub enum Test {
     Below(String),
     /// Both ends are in it, as in a flag's firmware limits.
     Range(String, String),
+}
+
+impl Test {
+    /// Whether a field that has `value` passes. One with no value passes no test. What is no
+    /// semantic version sorts below every version, so it is neither at least one nor, here,
+    /// below one.
+    pub(crate) fn met_by(&self, value: &str) -> bool {
+        let is_version = || Version::parse(value).is_ok();
+        match self {
+            Test::Equals(wanted) => value == wanted,
+            Test::NotEquals(other) => value != other,
+            Test::In(values) => values.iter().any(|one| one == value),
+            Test::NotIn(values) => values.iter().all(|one| one != value),
+            Test::AtLeast(least) => version_order(value, least).is_ge(),
+            Test::Below(end) => is_version() && version_order(value, end).is_lt(),
+            Test::Range(min, max) => {
+                version_order(value, min).is_ge() && version_order(value, max).is_le()
+            }
+        }
+    }
 }
 
 /// One condition on a device: on a field, or on its firmware version.
