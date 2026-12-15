@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | Accepted |
+| Status | Superseded by [field values at a check-in](2026-12-14-field-values-at-a-check-in.md) |
 | Date | 2026-12-14 |
 | Author | Noah Grant |
 | Design | [lookup design](../../../design/lookup.md) |
