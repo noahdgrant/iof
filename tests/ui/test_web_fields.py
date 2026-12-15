@@ -37,6 +37,11 @@ def test_fields_are_made_and_removed(app, seeded):
     expect(row(app, "modem")).to_contain_text("modemDevicesA versionThe device")
     assert app.logged("create_field")[1] == {"on": "device", "name": "modem", "version": True, "reported": True}
 
+    create("tier", "Also gets off what those groups turn off: the field must be known")
+    app.confirm("Create")
+    expect(row(app, "tier")).to_contain_text("tierDevicesTextOperatorsYes")
+    assert app.logged("create_field")[1] == {"on": "device", "name": "tier", "must_be_known": True}
+
     create("area", "A version", "Flags")
     # Only a device's field holds a version or is reported.
     expect(dialog.get_by_label("A version")).to_have_count(0)

@@ -2765,6 +2765,29 @@ fn a_field_devices_report_is_defined_and_listed() {
     );
 }
 
+#[test]
+fn a_field_that_must_be_known_is_defined_listed_and_named_where_missing() {
+    let server = Server::start();
+    server.device("d1");
+
+    assert_eq!(
+        server.ok(&["field", "new", "device", "tier", "--must-be-known"]),
+        json!({"on": "device", "name": "tier", "must_be_known": true})
+    );
+    assert_eq!(
+        server.ok(&["field", "list"]),
+        json!({"device": ["tier"], "flag": [], "must_be_known": ["tier"]})
+    );
+    assert_eq!(
+        server.ok(&["device", "show", "d1"])["missing_fields"],
+        json!(["tier"])
+    );
+
+    let output = server.iof(&["field", "new", "flag", "owner", "--must-be-known"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(stderr(&output), "iof: only a device field must be known\n");
+}
+
 /// The `key` of each item of `list` in what `iof` printed.
 fn printed_column(answer: &Value, list: &str, key: &str) -> Vec<Value> {
     let items = answer[list]

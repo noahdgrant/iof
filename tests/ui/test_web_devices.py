@@ -196,6 +196,20 @@ def test_a_devices_page_shows_what_it_reported_and_how_each_flag_resolves(app, s
     app.heading("new-ui")
 
 
+def test_a_devices_page_names_the_field_that_must_be_known_it_has_no_value_for(app, seeded):
+    seeded.api("POST", "/v1/fields", {"on": "device", "name": "tier", "must_be_known": True})
+    seeded.api("POST", "/v1/groups", {"name": "vip"})
+    seeded.api("PUT", "/v1/groups/vip/match", {"match": {"tier": "vip"}})
+    seeded.api("PUT", "/v1/flags/new-ui/settings/groups/vip", {"value": "off"})
+    sign_in(app)
+    open_device(app, "sensor-1")
+
+    main = app.page.get_by_role("main")
+    expect(main).to_contain_text("No value for tier, which must be known.")
+    expect(main).to_contain_text("It has no value for a field that must be known")
+    app.check("missing-field")
+
+
 def test_a_device_that_refused_its_set_says_why(app, seeded):
     seeded.check_in("sensor-2", ["new-ui"], {"new-ui": CONFIRMED}, refuses=True)
     sign_in(app)

@@ -75,6 +75,8 @@ Only a change that can turn a flag on is asked about. One that can only move dev
 | A group | The all-devices setting | The highest of the all-devices setting and the settings of the other groups that hold one of its devices |
 | A device | What its groups and then the all-devices setting give it | The same |
 
+A [field that must be known](fields.md#a-field-that-must-be-known) holds devices off that no group is known to hold. So a device it holds off gets nothing without its own setting, and once the setting of a group using such a field is removed, any other group's setting may turn one on: the removed share counts as 0, and every other group's setting is among what its devices get.
+
 So a first 50% on a group is not asked about where all devices are `on`, and removing an all-devices setting never is. A removed device is in no group afterwards, so only the all-devices setting counts for it. A device that only its group held off comes back with what all devices get: group membership is access, which is never asked about.
 
 An [import](import.md) is asked about as the changes it makes, and one denial refuses all of it (IOF-277).

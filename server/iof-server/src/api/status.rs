@@ -2,11 +2,13 @@
 //! report it in each state (IOF-319) and how many each percentage takes in. See "A flag's
 //! state across devices" in `design/server.md`.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::AddAssign;
 
 use iof_protocol::report::{FlagState, RevertReason};
 use resolve::{Setting, setting_for};
+
+use crate::must_know::Marked;
 
 use super::fleet::{self, DeviceRow, Gate, Part, Reported, Rules, Runs, places, read_reports};
 use super::*;
@@ -423,6 +425,7 @@ impl Count {
         };
 
         let mut rules = self.rules(transaction).await?;
+        let marked = Marked::read(transaction, &self.project).await?;
         let mut own: HashMap<String, Vec<(usize, Setting)>> = HashMap::new();
         let mut of_groups: HashMap<String, Vec<(usize, String)>> = HashMap::new();
         for (flag, scope, id, value) in part.settings(transaction).await? {
@@ -449,6 +452,18 @@ impl Count {
                 }
             }
         }
+
+        // The fields a device must have a value for, or each flag is off on it.
+        let needed: Vec<BTreeSet<String>> = (0..self.flags.len())
+            .map(|flag| {
+                marked.needed(of_groups.iter().flat_map(|(group, settings)| {
+                    let of_flag = settings.iter().filter(move |(of, _)| *of == flag);
+                    of_flag.map(move |(_, value)| (group.as_str(), value.as_str()))
+                }))
+            })
+            .collect();
+        let asked = needed.iter().flatten().map(String::as_str).collect();
+        let values = part.values(transaction, &asked).await?;
 
         let mut grouped: HashMap<String, Vec<(usize, Setting)>> = HashMap::new();
         let mut reached: HashSet<String> = HashSet::new();
@@ -513,8 +528,12 @@ impl Count {
                     all_devices = value.map(|value| setting_for(value, name, &device.0));
                 }
                 let own = own.iter().find(|(of, _)| *of == flag);
-                // The percentage picks among the devices no other setting decides for.
-                let remaining = own.is_none() && of_the_groups[flag].is_empty();
+                let has = values.get(&device.0);
+                let missing = needed[flag]
+                    .iter()
+                    .any(|field| has.is_none_or(|has| !has.contains_key(field)));
+                // The percentage picks among the devices no other rule decides for.
+                let remaining = own.is_none() && !missing && of_the_groups[flag].is_empty();
                 if let (Some(share), Some(setting), true) =
                     (&mut found.all_devices, all_devices, remaining)
                 {
@@ -523,6 +542,7 @@ impl Count {
                 let decided = || {
                     resolve::decided(
                         own.map(|(_, setting)| *setting),
+                        missing,
                         &of_the_groups[flag],
                         all_devices,
                     )

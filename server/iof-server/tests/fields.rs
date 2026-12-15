@@ -1711,3 +1711,221 @@ async fn a_field_is_defined_as_reported_only_for_devices_and_listed_as_such() {
         json!({"device": ["channel", "site"], "flag": [], "reported": ["channel"]})
     );
 }
+
+// A field that must be known (IOF-343).
+
+impl Fleet {
+    async fn define_must_be_known(&self, name: &str) {
+        let body = json!({"on": "device", "name": name, "must_be_known": true});
+        self.done(Method::POST, "/v1/fields", body).await;
+    }
+
+    /// The fleet with `tier` marked, `new-radio` on for all devices, and the group `vip`
+    /// of `tier=vip`.
+    async fn tiered() -> Self {
+        let fleet = Self::new().await;
+        fleet.define_must_be_known("tier").await;
+        fleet.matching("vip", json!({"tier": "vip"})).await;
+        fleet.set("all", "on").await;
+        fleet
+    }
+
+    /// The fields that must be known which `device` has no value for, as its page says;
+    /// null for none.
+    async fn missing(&self, device: &str) -> Value {
+        self.read(&format!("/v1/devices/{device}")).await["missing_fields"].clone()
+    }
+}
+
+/// The reading for a flag a missing value keeps off.
+fn missing_field() -> (String, Value) {
+    ("off".to_owned(), json!("missing_field"))
+}
+
+fn on_for_all() -> (String, Value) {
+    ("on".to_owned(), json!("all_devices"))
+}
+
+#[tokio::test]
+async fn a_device_with_no_value_for_a_field_of_a_group_set_off_gets_the_flag_off() {
+    let fleet = Fleet::tiered().await;
+    fleet.set("groups/vip", "off").await;
+    fleet.device_fields("d2", json!({"tier": "standard"})).await;
+
+    assert_eq!(fleet.check_in("d1").await, [""; 0]);
+    assert_eq!(fleet.resolves("d1").await, missing_field());
+    assert_eq!(fleet.missing("d1").await, json!(["tier"]));
+    assert_eq!(fleet.check_in("d2").await, ["new-radio"]);
+    assert_eq!(fleet.resolves("d2").await, on_for_all());
+    assert_eq!(fleet.missing("d2").await, Value::Null);
+
+    fleet.device_fields("d1", json!({"tier": "standard"})).await;
+    assert_eq!(fleet.resolves("d1").await, on_for_all());
+    assert_eq!(fleet.check_in("d1").await, ["new-radio"]);
+}
+
+#[tokio::test]
+async fn only_an_off_or_a_percentage_under_100_holds_a_device_with_no_value_off() {
+    let fleet = Fleet::tiered().await;
+    assert_eq!(fleet.resolves("d1").await, on_for_all(), "no setting");
+    for (value, expected) in [
+        ("off", missing_field()),
+        ("0%", missing_field()),
+        ("99%", missing_field()),
+        ("100%", on_for_all()),
+        ("on", on_for_all()),
+    ] {
+        fleet.set("groups/vip", value).await;
+        assert_eq!(fleet.resolves("d1").await, expected, "{value}");
+    }
+}
+
+#[tokio::test]
+async fn a_field_that_is_not_marked_holds_no_device_off() {
+    let fleet = Fleet::new().await;
+    fleet.define("device", "tag").await;
+    fleet.matching("testers", json!({"tag": "test"})).await;
+    fleet.set("all", "on").await;
+    fleet.set("groups/testers", "off").await;
+
+    assert_eq!(fleet.resolves("d1").await, on_for_all());
+    assert_eq!(fleet.check_in("d1").await, ["new-radio"]);
+    assert_eq!(fleet.missing("d1").await, Value::Null);
+}
+
+#[tokio::test]
+async fn a_group_of_several_fields_holds_off_a_device_with_no_value_for_the_marked_one() {
+    let fleet = Fleet::tiered().await;
+    fleet.define("device", "site").await;
+    fleet
+        .matching("oslo-vip", json!({"tier": "vip", "site": "oslo"}))
+        .await;
+    fleet.set("groups/oslo-vip", "off").await;
+    fleet.device_fields("d1", json!({"site": "bergen"})).await;
+
+    assert_eq!(fleet.resolves("d1").await, missing_field());
+}
+
+#[tokio::test]
+async fn the_devices_own_setting_a_closed_and_a_frozen_flag_decide_before_a_missing_value() {
+    let fleet = Fleet::tiered().await;
+    fleet.set("groups/vip", "off").await;
+
+    fleet.set("devices/d1", "on").await;
+    assert_eq!(
+        fleet.resolves("d1").await,
+        ("on".to_owned(), json!("device"))
+    );
+    assert_eq!(fleet.check_in("d1").await, ["new-radio"]);
+    fleet.set("devices/d1", "off").await;
+    assert_eq!(
+        fleet.resolves("d1").await,
+        ("off".to_owned(), json!("device"))
+    );
+
+    // d2 is frozen off, and d1 is frozen on by its own setting.
+    fleet.set("devices/d1", "on").await;
+    fleet.check_in("d1").await;
+    fleet
+        .done(Method::PUT, "/v1/flags/new-radio/freeze", Value::Null)
+        .await;
+    assert_eq!(
+        fleet.resolves("d1").await,
+        ("on".to_owned(), json!("frozen"))
+    );
+    assert_eq!(
+        fleet.resolves("d2").await,
+        ("off".to_owned(), json!("frozen"))
+    );
+    fleet
+        .done(Method::DELETE, "/v1/flags/new-radio/freeze", Value::Null)
+        .await;
+
+    fleet
+        .done(
+            Method::PUT,
+            "/v1/flags/new-radio/state",
+            json!({"state": "kept"}),
+        )
+        .await;
+    assert_eq!(
+        fleet.resolves("d2").await,
+        ("on".to_owned(), json!("closed"))
+    );
+    assert_eq!(fleet.check_in("d2").await, ["new-radio"]);
+}
+
+#[tokio::test]
+async fn a_field_that_must_be_known_is_a_device_field_and_is_listed_as_such() {
+    let fleet = Fleet::new().await;
+    let created = fleet
+        .done(
+            Method::POST,
+            "/v1/fields",
+            json!({"on": "device", "name": "tier", "must_be_known": true}),
+        )
+        .await;
+    assert_eq!(
+        created,
+        json!({"on": "device", "name": "tier", "must_be_known": true})
+    );
+    let listed = fleet.read("/v1/fields").await;
+    assert_eq!(listed["must_be_known"], json!(["tier"]));
+    fleet
+        .answers(
+            Method::POST,
+            "/v1/fields",
+            json!({"on": "flag", "name": "owner", "must_be_known": true}),
+            StatusCode::BAD_REQUEST,
+            "only a device field must be known",
+        )
+        .await;
+}
+
+#[tokio::test]
+async fn the_counts_and_previews_of_a_flag_leave_a_device_with_no_value_off() {
+    let fleet = Fleet::tiered().await;
+    fleet.check_in("d3").await;
+    fleet.device_fields("d2", json!({"tier": "standard"})).await;
+    fleet.device_fields("d3", json!({"tier": "vip"})).await;
+
+    // Before the group is set, all three are on.
+    let status = fleet.read("/v1/flags/new-radio/status").await;
+    assert_eq!(status["on_for"], 3);
+    let preview = fleet
+        .done(
+            Method::POST,
+            "/v1/flags/new-radio/preview",
+            json!({"change": "set", "group": "vip", "value": "off"}),
+        )
+        .await;
+    assert_eq!(preview["effect"]["turns_off"], 2);
+
+    fleet.set("groups/vip", "off").await;
+    let status = fleet.read("/v1/flags/new-radio/status").await;
+    assert_eq!(status["on_for"], 1);
+    let preview = fleet
+        .done(
+            Method::POST,
+            "/v1/flags/new-radio/preview",
+            json!({"change": "set", "group": "vip", "value": "unset"}),
+        )
+        .await;
+    assert_eq!(preview["effect"]["turns_on"], 2);
+
+    // The percentage for all devices picks among those nothing else decides for: d2.
+    fleet.set("all", "100%").await;
+    let shown = fleet.read("/v1/flags/new-radio").await;
+    assert_eq!(
+        shown["rollouts"]["all_devices"],
+        json!({"devices": 1, "in": 1})
+    );
+    let preview = fleet
+        .done(
+            Method::POST,
+            "/v1/flags/new-radio/preview",
+            json!({"change": "set", "value": "100%"}),
+        )
+        .await;
+    assert_eq!(preview["picked"], json!({"devices": 1, "in": 1}));
+}

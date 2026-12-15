@@ -77,13 +77,14 @@ impl State {
     pub(super) async fn read(connection: &mut AnyConnection, project: &str) -> Result<Self, Error> {
         let mut state = Self::default();
 
-        let defined: Vec<(String, String, Bit, Bit)> = sqlx::query_as(
-            "SELECT target, name, version, reported FROM field_definitions WHERE project = $1",
+        let defined: Vec<(String, String, Bit, Bit, Bit)> = sqlx::query_as(
+            "SELECT target, name, version, reported, must_be_known FROM field_definitions \
+             WHERE project = $1",
         )
         .bind(project)
         .fetch_all(&mut *connection)
         .await?;
-        for (target, name, Bit(version), Bit(reported)) in defined {
+        for (target, name, Bit(version), Bit(reported), Bit(must_be_known)) in defined {
             let on = if target == "flag" {
                 Target::Flag
             } else {
@@ -94,6 +95,7 @@ impl State {
                 name: name.clone(),
                 version,
                 reported,
+                must_be_known,
             };
             state.fields.insert((on, name), field);
         }

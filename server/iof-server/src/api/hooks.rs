@@ -22,6 +22,7 @@ use super::{Answer, Api, Body, Clock, Error, allowed, may_change, no_content};
 use crate::decision_hooks::{self, Change, Registration, Rule, Verdict};
 use crate::keys::{self, Caller, Holder};
 use crate::lined::Refusal;
+use crate::must_know::{self, Marked};
 use crate::plugins::{self, Plugins};
 use crate::resolve::{self, Limit, Version};
 use crate::roles::{self, Permission};
@@ -138,7 +139,8 @@ async fn setting_share(
 }
 
 /// 100 when the settings of `device`'s groups, or else of all devices, turn `flag` on for
-/// it, and 0 otherwise: what it gets with no setting of its own.
+/// it, and 0 otherwise or where a missing field that must be known keeps it off: what it
+/// gets with no setting of its own.
 async fn beneath_device(
     connection: &mut AnyConnection,
     project: &str,
@@ -160,17 +162,27 @@ async fn beneath_device(
     )
     .bind(project)
     .bind(flag)
-    .fetch_optional(connection)
+    .fetch_optional(&mut *connection)
     .await?;
-    Ok(taken(flag, device, &groups, all.as_deref()))
+    let missing = must_know::held(connection, project, device)
+        .await?
+        .contains(flag);
+    Ok(taken(flag, device, missing, &groups, all.as_deref()))
 }
 
 /// 100 when the settings `groups` of `device`'s groups, or else the setting for `all`
 /// devices, turn `flag` on for it, and 0 otherwise.
-pub(super) fn taken(flag: &str, device: &str, groups: &[String], all: Option<&str>) -> u8 {
+pub(super) fn taken(
+    flag: &str,
+    device: &str,
+    missing_field: bool,
+    groups: &[String],
+    all: Option<&str>,
+) -> u8 {
     let of_device = |value: &str| resolve::setting_for(value, flag, device);
     let resolved = resolve::resolve(&resolve::Inputs {
         declared: true,
+        missing_field,
         group_settings: groups.iter().map(|value| of_device(value)).collect(),
         all_devices_setting: all.map(of_device),
         ..resolve::Inputs::default()
@@ -186,7 +198,7 @@ pub(super) async fn setting_change(
     target: (&str, &str),
     new: Option<&str>,
 ) -> Result<Change, sqlx::Error> {
-    let current = setting_share(connection, project, flag, target).await?;
+    let mut current = setting_share(connection, project, flag, target).await?;
     let beneath = match target {
         ("device", device) => beneath_device(connection, project, flag, device).await?,
         ("group", group) => {
@@ -195,8 +207,27 @@ pub(super) async fn setting_change(
                 .unwrap_or(0);
             // Once removed, a member also gets what another group of its own says. Before
             // there is a setting, such a member is already on or held off by that group.
+            // A group of a field that must be known also holds off devices with no value
+            // that are in no known group of its own, so any other group may turn one on.
+            let holds = new.is_none()
+                && current.is_some_and(|current| current < 100)
+                && Marked::read(connection, project).await?.used_by(group);
+            if holds {
+                current = Some(0);
+            }
             let others: Vec<String> = match new {
                 Some(_) => Vec::new(),
+                None if holds => {
+                    sqlx::query_scalar(
+                        "SELECT value FROM settings
+                         WHERE project = $1 AND flag = $2 AND scope = 'group' AND scope_id != $3",
+                    )
+                    .bind(project)
+                    .bind(flag)
+                    .bind(group)
+                    .fetch_all(connection)
+                    .await?
+                }
                 None => {
                     sqlx::query_scalar(
                         "SELECT value FROM settings

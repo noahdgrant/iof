@@ -20,6 +20,7 @@ use iof_protocol::flag_set::{self, FlagSet, Limit, Protocol, Version};
 use iof_protocol::report::{RefusalReason, Report};
 
 use crate::database::Bit;
+use crate::must_know;
 use crate::reports::{self, ApplyError, Device};
 use crate::resolve::{Inputs, Resolution, closed, resolve, setting_for};
 use crate::signer::Signer;
@@ -400,8 +401,9 @@ async fn content(
     )
     .bind(&device.id)
     .bind(project)
-    .fetch_all(connection)
+    .fetch_all(&mut *connection)
     .await?;
+    let held = must_know::held(connection, project, &device.id).await?;
     for (flag, scope, value) in rows {
         let value = setting_for(&value, &flag, &device.id);
         let inputs = settings.entry(flag).or_default();
@@ -420,6 +422,7 @@ async fn content(
             declared: declared.contains(name.as_str()),
             closed: closed(&state),
             disabled: is_disabled,
+            missing_field: held.contains(&name),
             frozen: is_frozen.then_some(keeps),
             hardware_limits: hardware.remove(&name).unwrap_or_default(),
             hardware_revision: device.hardware_revision.clone(),

@@ -11,6 +11,7 @@ mod freezes;
 pub mod keys;
 mod lined;
 mod mcp;
+mod must_know;
 pub mod oidc;
 pub mod people;
 pub mod plugins;

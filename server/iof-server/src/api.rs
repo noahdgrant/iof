@@ -42,6 +42,7 @@ use crate::decision_hooks::{self, Change};
 use crate::freezes;
 use crate::keys::{self, Caller, Kind};
 use crate::lined::Refusal;
+use crate::must_know;
 use crate::people;
 use crate::plugins::{Options, Plugins};
 use crate::reports::{self, Device, refusal_text, revert_reason_text, state_text};
@@ -1965,6 +1966,10 @@ async fn view(
         "flags": flags,
         "unknown_flags": unknown,
     });
+    let missing = must_know::missing(connection, project, &device.id).await?;
+    if !missing.is_empty() {
+        shown["missing_fields"] = json!(missing);
+    }
     if !carried.is_empty() {
         shown["fields"] = json!(carried);
         shown["field_sources"] =
@@ -1977,6 +1982,7 @@ async fn view(
 fn describe(resolution: Resolution) -> (&'static str, Option<&'static str>) {
     let level = |level: Level| match level {
         Level::Device => "device",
+        Level::MissingField => "missing_field",
         Level::Group => "group",
         Level::AllDevices => "all_devices",
         Level::Closed => "closed",
@@ -2800,6 +2806,8 @@ async fn load_inputs(
     .fetch_all(&mut *connection)
     .await?;
 
+    let held = must_know::held(connection, project, &device.id).await?;
+
     let mut inputs: HashMap<&str, resolve::Inputs> = flags
         .iter()
         .map(|(name, state, Bit(frozen), Bit(keeps))| {
@@ -2811,6 +2819,7 @@ async fn load_inputs(
                     .any(|declared| &declared.name == name),
                 closed: resolve::closed(state),
                 disabled: disabled.contains(name),
+                missing_field: held.contains(name),
                 frozen: frozen.then_some(*keeps),
                 hardware_revision: device.hardware_revision.clone(),
                 firmware_version: device.firmware_version.clone(),

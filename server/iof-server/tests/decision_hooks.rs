@@ -1433,3 +1433,97 @@ async fn previewing_a_change_asks_no_hook() {
     assert_eq!(asked(&server).await, Vec::<Value>::new());
     assert_eq!(install.log().await.len(), before.len() + 1);
 }
+
+/// `radio`, the device "d1" with no value for `tier`, which must be known, and the group
+/// `vip` of `tier=vip`. "d1" is listed in the group `testers`.
+async fn unknown_tier(install: &Install) {
+    install.flag("radio").await;
+    let pool = database::pool(test_database::database(install.dir.path()))
+        .await
+        .unwrap();
+    iof_server::sets::check_in(&pool, None, "default", "d1", None, NOW)
+        .await
+        .unwrap();
+    let field = json!({"on": "device", "name": "tier", "must_be_known": true});
+    install.ok(Method::POST, "/v1/fields", Some(field)).await;
+    for group in ["testers", "vip"] {
+        install
+            .ok(Method::POST, "/v1/groups", Some(json!({"name": group})))
+            .await;
+    }
+    install
+        .ok(
+            Method::PUT,
+            "/v1/groups/testers/devices",
+            Some(json!({"devices": ["d1"]})),
+        )
+        .await;
+    install
+        .ok(
+            Method::PUT,
+            "/v1/groups/vip/match",
+            Some(json!({"match": {"tier": "vip"}})),
+        )
+        .await;
+}
+
+/// Removing the off of a group of a marked field turns on a device with no value through a
+/// group the two share no known member of.
+#[tokio::test]
+async fn removing_a_setting_that_holds_off_devices_with_no_value_is_asked_about() {
+    for (vip, testers) in [("off", "on"), ("99%", "100%")] {
+        let install = Install::new().await;
+        unknown_tier(&install).await;
+        install.set("groups/testers", testers).await;
+        install.set("groups/vip", vip).await;
+        let server = denying().await;
+        install.hook(&server.uri(), 5000, "allow").await;
+
+        let (status, answer) = install.set("groups/vip", "unset").await;
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{vip}: {answer}");
+        assert_eq!(asked(&server).await.len(), 1, "{vip}");
+    }
+}
+
+#[tokio::test]
+async fn removing_a_hold_that_turns_nothing_on_is_not_asked_about() {
+    let install = Install::new().await;
+    unknown_tier(&install).await;
+    install.set("groups/vip", "off").await;
+    let server = denying().await;
+    install.hook(&server.uri(), 5000, "allow").await;
+
+    let (status, answer) = install.set("groups/vip", "unset").await;
+
+    assert_eq!(status, StatusCode::NO_CONTENT, "{answer}");
+    assert_eq!(asked(&server).await.len(), 0);
+}
+
+/// A device's own "on" turns it on where a missing value holds it off, though all devices
+/// are on.
+#[tokio::test]
+async fn turning_on_a_device_held_off_by_a_missing_value_is_asked_about() {
+    let file = json!({"version": 1, "flags": [
+        {"name": "radio", "settings": {"devices": {"d1": "on"}}}
+    ]});
+    for import in [false, true] {
+        let install = Install::new().await;
+        unknown_tier(&install).await;
+        install.set("all", "on").await;
+        install.set("groups/vip", "off").await;
+        let server = denying().await;
+        install.hook(&server.uri(), 5000, "allow").await;
+
+        let (status, answer) = if import {
+            install
+                .send(Method::POST, "/v1/import", Some(file.clone()))
+                .await
+        } else {
+            install.set("devices/d1", "on").await
+        };
+
+        assert_eq!(status, StatusCode::FORBIDDEN, "{import}: {answer}");
+        assert_eq!(asked(&server).await.len(), 1, "{import}");
+    }
+}

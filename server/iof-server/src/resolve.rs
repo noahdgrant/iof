@@ -37,6 +37,9 @@ pub enum Level {
     /// The flag is frozen: on for the devices it keeps and off for every other (IOF-269).
     Frozen,
     Device,
+    /// The device has no value for a field that must be known, which a group that sets the
+    /// flag off for some uses (IOF-343).
+    MissingField,
     Group,
     AllDevices,
 }
@@ -72,6 +75,13 @@ pub fn setting_for(value: &str, flag: &str, device: &str) -> Setting {
     if on { Setting::On } else { Setting::Off }
 }
 
+/// Whether the stored setting `value` of a group keeps the flag off on some of the group's
+/// devices, so that a device that may be one is kept off too (IOF-343): anything but on and
+/// 100%.
+pub fn keeps_some_off(value: &str) -> bool {
+    value != "on" && percentage(value) != Some(100)
+}
+
 /// Whether `value` is inside `limits`. An empty list is no limit and admits anything, as a
 /// flag with no rows in `flag_limits` has none. A device that hasn't reported the value is
 /// outside any limit, so the flag stays off.
@@ -100,6 +110,9 @@ pub struct Inputs {
     /// IoF knows the device reverted the flag, and no retry exists.
     pub reverted_without_retry: bool,
     pub device_setting: Option<Setting>,
+    /// The device has no value for a field that must be known, and a group that uses the
+    /// field sets the flag off or to a percentage under 100% (IOF-343).
+    pub missing_field: bool,
     /// The setting of each of the device's groups that sets the flag.
     pub group_settings: Vec<Setting>,
     pub all_devices_setting: Option<Setting>,
@@ -200,19 +213,25 @@ fn settings(inputs: &Inputs) -> Option<(Setting, Level)> {
     }
     decided(
         inputs.device_setting,
+        inputs.missing_field,
         &inputs.group_settings,
         inputs.all_devices_setting,
     )
 }
 
-/// The device's own setting, then its groups' (any off wins, IOF-11), then all devices'.
+/// The device's own setting, then off for a missing field that must be known, then its
+/// groups' (any off wins, IOF-11), then all devices'.
 pub(crate) fn decided(
     device: Option<Setting>,
+    missing_field: bool,
     groups: &[Setting],
     all_devices: Option<Setting>,
 ) -> Option<(Setting, Level)> {
     if let Some(setting) = device {
         return Some((setting, Level::Device));
+    }
+    if missing_field {
+        return Some((Setting::Off, Level::MissingField));
     }
     if groups.contains(&Setting::Off) {
         return Some((Setting::Off, Level::Group));

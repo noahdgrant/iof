@@ -19,6 +19,7 @@ use super::{
     may_retry, may_set, reached_devices,
 };
 use crate::keys::Caller;
+use crate::must_know;
 use crate::reports;
 use crate::resolve;
 use crate::roles::{self, Permission};
@@ -325,7 +326,7 @@ fn becoming(before: &moves::Flag, to: Becomes) -> Option<moves::Flag> {
 }
 
 /// Of the devices `ids`, those that no setting of the flag for a group or a device decides
-/// for, and so the setting for all devices does.
+/// for, and no missing field that must be known, and so the setting for all devices does.
 async fn remaining(
     transaction: &mut Transaction<'static, Any>,
     caller: &Caller,
@@ -345,7 +346,8 @@ async fn remaining(
     .bind(flag)
     .fetch_all(&mut **transaction)
     .await?;
-    let decided: std::collections::HashSet<String> = decided.into_iter().collect();
+    let mut decided: std::collections::HashSet<String> = decided.into_iter().collect();
+    decided.extend(must_know::held_devices(transaction, &caller.project, flag).await?);
     Ok(ids
         .iter()
         .filter(|id| !decided.contains(*id))

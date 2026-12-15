@@ -538,6 +538,9 @@ pub struct FieldDefinitions {
     /// The device fields devices report, which no operator sets.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub reported: Vec<String>,
+    /// The device fields that must be known.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub must_be_known: Vec<String>,
 }
 
 /// A field, as defined.
@@ -552,6 +555,10 @@ pub struct Field {
     /// Devices report its values, and no operator sets them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reported: bool,
+    /// A device with no value for it gets off a flag that a group using it sets off, or to
+    /// a percentage under 100%.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub must_be_known: bool,
 }
 
 /// Where a device's value of a field came from, and when.
@@ -1168,6 +1175,9 @@ pub struct Device {
     /// Where each of those values came from, by field name.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub field_sources: std::collections::BTreeMap<String, FieldSource>,
+    /// The fields that must be known which the device has no value for, by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub missing_fields: Vec<String>,
 }
 
 /// The last flag set the device refused.
@@ -1187,7 +1197,8 @@ pub struct DeviceFlag {
     pub resolution: String,
     /// The level whose setting decided an `on`, `off` or `outside_firmware_limits`
     /// resolution: `device`, `group` or `all_devices`. `closed` for a flag closed as kept,
-    /// and `frozen` for a frozen one.
+    /// `frozen` for a frozen one, and `missing_field` for a flag that is off because the
+    /// device has no value for a field that must be known.
     pub level: Option<String>,
     /// The state the device last reported: `off`, `on_trial`, `confirmed` or `reverted`.
     pub state: Option<String>,
@@ -1994,6 +2005,19 @@ impl Client {
     pub async fn create_reported_field(&self, name: &str, version: bool) -> Result<Field, Error> {
         let body = json!({"on": FieldTarget::Device, "name": name, "version": version,
                           "reported": true});
+        self.answer(Method::POST, &["fields"], Some(body)).await
+    }
+
+    /// Defines a device field that must be known, as a project's admin. With `version`,
+    /// conditions may compare it, and with `reported`, devices report its values.
+    pub async fn create_must_be_known_field(
+        &self,
+        name: &str,
+        version: bool,
+        reported: bool,
+    ) -> Result<Field, Error> {
+        let body = json!({"on": FieldTarget::Device, "name": name, "version": version,
+                          "reported": reported, "must_be_known": true});
         self.answer(Method::POST, &["fields"], Some(body)).await
     }
 

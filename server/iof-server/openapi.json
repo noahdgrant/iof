@@ -5459,6 +5459,11 @@
                     "type": "boolean",
                     "default": false,
                     "description": "Devices report the device field's values, and no operator sets them"
+                  },
+                  "must_be_known": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "A device with no value for the device field gets off a flag that a group using the field sets off, or to a percentage under 100%"
                   }
                 },
                 "additionalProperties": false
@@ -8049,6 +8054,10 @@
           "reported": {
             "type": "boolean",
             "description": "Devices report the device field's values, so the file gives none"
+          },
+          "must_be_known": {
+            "type": "boolean",
+            "description": "A device with no value for the device field is kept off what a group of it turns off for some"
           }
         },
         "additionalProperties": false
@@ -8246,6 +8255,9 @@
             "type": "boolean"
           },
           "reported": {
+            "type": "boolean"
+          },
+          "must_be_known": {
             "type": "boolean"
           },
           "description": {
@@ -8947,6 +8959,13 @@
             "additionalProperties": {
               "$ref": "#/components/schemas/FieldSource"
             }
+          },
+          "missing_fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldName"
+            },
+            "description": "The fields that must be known which the device has no value for, by name; left out when there are none"
           }
         }
       },
@@ -8986,11 +9005,12 @@
               "device",
               "group",
               "all_devices",
+              "missing_field",
               "closed",
               "frozen",
               null
             ],
-            "description": "The level whose setting decided an on, off or outside_firmware_limits resolution. closed: none did, as the flag is closed as kept. frozen: none did, as the flag is frozen, and is on only for the devices that keep it"
+            "description": "The level whose setting decided an on, off or outside_firmware_limits resolution. closed: none did, as the flag is closed as kept. frozen: none did, as the flag is frozen, and is on only for the devices that keep it. missing_field: the device has no value for a field that must be known, and a group that uses the field sets the flag off or to a percentage under 100%"
           },
           "state": {
             "enum": [
@@ -9901,6 +9921,13 @@
               "$ref": "#/components/schemas/FieldName"
             },
             "description": "The device fields devices report; left out when there are none"
+          },
+          "must_be_known": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldName"
+            },
+            "description": "The device fields that must be known; left out when there are none"
           }
         }
       },
@@ -9924,6 +9951,10 @@
           "reported": {
             "type": "boolean",
             "description": "True for a device field devices report; left out otherwise"
+          },
+          "must_be_known": {
+            "type": "boolean",
+            "description": "True for a device field that must be known; left out otherwise"
           }
         }
       },

@@ -713,6 +713,22 @@ async fn a_version_mark_and_a_condition_with_no_field_are_held_to_what_they_fit(
     assert_eq!(count(&mut connection, "group_members").await, 1);
 }
 
+/// Only a device field must be known (design/fields.md).
+#[tokio::test]
+async fn only_a_device_field_is_marked_as_one_that_must_be_known() {
+    let (_dir, mut connection) = migrated().await;
+
+    let on_a_flag = "INSERT INTO field_definitions (project, target, name, created_at, must_be_known) \
+                     VALUES ('default', 'flag', 'owner', 1, 1)";
+    let refused = run(&mut connection, on_a_flag).await.unwrap_err();
+    let refusal = "CHECK constraint failed";
+    assert!(refused_for(&connection, &refused, refusal), "{refused}");
+
+    let on_a_device = "INSERT INTO field_definitions (project, target, name, created_at, must_be_known) \
+                       VALUES ('default', 'device', 'tier', 1, 1)";
+    run(&mut connection, on_a_device).await.unwrap();
+}
+
 /// A count of the fleet asks for the groups of a few thousand devices at a time, and a check-in
 /// for one's. Only SQLite says its plan so.
 #[tokio::test]

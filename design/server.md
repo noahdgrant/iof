@@ -102,11 +102,14 @@ For one device and one flag, the first matching step decides:
 | 5a | The flag is [closed as kept](lifecycle.md#a-closed-flag) | On (IOF-265) |
 | 5b | The flag is [frozen](freezing.md) | On for a device the freeze keeps, off for any other (IOF-269) |
 | 6 | The device has its own setting | That setting (IOF-9) |
+| 6a | A group whose conditions use a [field that must be known](fields.md#a-field-that-must-be-known), which the device has no value for, sets the flag off, or to a percentage under 100% | Off (IOF-343) |
 | 7 | Any group of the device, listed or defined by fields, sets it off | Off. Otherwise any group sets it on: on (IOF-10, IOF-11) |
 | 8 | The all-devices setting | That setting |
 | 9 | Nothing | Off |
 
 A setting is on, off or unset, or for all devices and a group a percentage, which comes to on or off for each device before these steps run (IOF-57; see the [percentage rollout design](percentage.md)). A flag that comes out on is listed in the set with its firmware version limits, and the device enforces them, including after an offline firmware change (IOF-80). If the device's version is outside them, the flag stays off whatever its own setting says (IOF-78, IOF-79), and IoF shows that to operators (IOF-81). The result is the **desired content**: flags listed on, with limits and any retry, plus disabled names.
+
+Step 6a looks at the field and not at who the group holds: the device may be one the group turns the flag off for, so it is treated as one. Every count and [preview](#operator-api) of what devices get applies it.
 
 The same function answers API reads. "Pending" (IOF-21) is the desired content compared with the set number the device last reported holding and its reported states. Deleting a flag removes its settings, limits and retries, disabled or not.
 
@@ -160,7 +163,7 @@ Version 1, JSON over HTTPS, described by a published OpenAPI document. Every req
 | `POST /v1/groups`, `PUT /v1/groups/{group}/devices` | Create a group, set its devices | IOF-6 |
 | `PATCH /v1/groups/{group}/devices` | Add devices to a group and remove others; only those that join or leave are logged | IOF-6 |
 | `GET /v1/groups/{group}/devices` | A group's devices a page at a time, each with what it reported, or none for one that has not checked in | IOF-6, IOF-318 |
-| `GET /v1/devices`, `GET /v1/devices/{id}` | Versions, key IDs, each flag's state, pending changes, reasons, and declared flags IoF has no flag for | IOF-20 to IOF-22, IOF-74, IOF-75, IOF-81, IOF-88, IOF-112 |
+| `GET /v1/devices`, `GET /v1/devices/{id}` | Versions, key IDs, each flag's state, pending changes, reasons, declared flags IoF has no flag for, and as `missing_fields` the fields that must be known which the device has no value for | IOF-20 to IOF-22, IOF-74, IOF-75, IOF-81, IOF-88, IOF-112 |
 | `DELETE /v1/devices/{id}` | Remove a device | IOF-95 |
 | `POST /v1/devices/{id}/report-requests` | Ask for a full report | IOF-126 |
 | `POST /v1/keys`, `DELETE /v1/keys/{id}` | Create or revoke an operator or connector key | IOF-41, IOF-73, IOF-120 |
@@ -357,7 +360,7 @@ IoF stores device IDs, firmware and hardware versions, flag names and states, an
 
 ## Validation
 
-- **Resolution tests** over every combination of the table, for each of IOF-9, IOF-10, IOF-11, IOF-78 and IOF-79.
+- **Resolution tests** over every combination of the table, for each of IOF-9, IOF-10, IOF-11, IOF-78, IOF-79 and IOF-343.
 - **Protocol tests:** the shared vectors and schema check from the [protocol design](protocol.md).
 - **With the agent:** the server and the agent core on its test platform, joined by a test connector (IOF-46), through every row of the agent's state table.
 - **API tests** for every route and for a connector key refused everywhere else (IOF-120).
