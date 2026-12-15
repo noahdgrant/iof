@@ -202,6 +202,14 @@ check 'a reference for no platform' fail "$refs/plan9.md: no platform of scripts
 # The skill's links work once its folder is copied.
 
 repo
+say skills/iof-operator/SKILL.md '[guide](../../docs/install.md)'
+check 'a link out of the operator skill' fail "skills/iof-operator/SKILL.md: ../../docs/install.md leaves the skill's folder, so it breaks in a copy"
+
+repo
+say skills/iof-integrator/SKILL.md "[guide]($url/docs/install.md)"
+check 'a pinned link of the integrator skill release-please would not move' fail "skills/iof-integrator/SKILL.md: has a pinned link but is not in the extra-files of release-please-config.json"
+
+repo
 say "$skill" '[guide](../../docs/install.md)'
 check 'a link out of the folder' fail "$skill: ../../docs/install.md leaves the skill's folder, so it breaks in a copy"
 

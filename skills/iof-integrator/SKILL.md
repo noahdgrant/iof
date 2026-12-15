@@ -5,19 +5,19 @@ description: Write an IoF connector that carries flag sets and reports through a
 
 # Write an IoF connector
 
-The words used here (flag set, report, integrator, connector, device server, check-in) mean what the [Terms of the requirements](../../requirements/iof.md#terms) say. The interface is in the [connector guide](../../docs/connector.md); follow it section by section. This page says what to get right and what to ask the person.
+<!-- x-release-please-start-version -->The words used here (flag set, report, integrator, connector, device server, check-in) mean what the [Terms of the requirements](https://github.com/noahdgrant/iof/blob/v0.2.0/requirements/iof.md#terms) say. The interface is in the [connector guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md); follow it section by section. This page says what to get right and what to ask the person.<!-- x-release-please-end -->
 
 ## 1. Read before you write
 
-- The [connector guide](../../docs/connector.md) is the interface: read it whole before writing code.
-- [Connector interface](../../design/protocol/decisions/2026-12-10-reported-field-values.md#connector-interface) in the protocol design is the rule the guide follows. When they seem to differ, the design wins; tell the person.
-- A worked example in the device server's own protocol saves guessing: the [Leshan connector](../../connectors/lwm2m-leshan/README.md) for LwM2M, the [MQTT connector](../../connectors/mqtt/README.md), or the [Python example](../../connectors/tcp/README.md) for a line protocol.
+<!-- x-release-please-start-version -->- The [connector guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md) is the interface: read it whole before writing code.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->- [Connector interface](https://github.com/noahdgrant/iof/blob/v0.2.0/design/protocol.md#connector-interface) in the protocol design is the rule the guide follows. When they seem to differ, the design wins; tell the person.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->- A worked example in the device server's own protocol saves guessing: the [Leshan connector](https://github.com/noahdgrant/iof/blob/v0.2.0/connectors/lwm2m-leshan/README.md) for LwM2M, the [MQTT connector](https://github.com/noahdgrant/iof/blob/v0.2.0/connectors/mqtt/README.md), or the [Python example](https://github.com/noahdgrant/iof/blob/v0.2.0/connectors/tcp/README.md) for a line protocol.<!-- x-release-please-end -->
 
 ## 2. Ask the person
 
 - Which device server, and how its devices are named in it, so the connector can map it to the agent's device ID.
 - How the device server reaches a device and how a device's message reaches the connector, so flag sets and reports travel as the bytes they are.
-- Where the device server keeps its secrets, for the connector key. An operator makes the key, as in [step 1 of the guide](../../docs/connector.md#1-get-a-connector-key):
+<!-- x-release-please-start-version -->- Where the device server keeps its secrets, for the connector key. An operator makes the key, as in [step 1 of the guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#1-get-a-connector-key):<!-- x-release-please-end -->
 
 ```sh
 iof key new my-connector connector
@@ -25,14 +25,14 @@ iof key new my-connector connector
 
 ## 3. Keep the guide's rules
 
-A first connector most often breaks the guide's rules on the messages, in [how it works](../../docs/connector.md#how-it-works); on the key, in [step 1](../../docs/connector.md#1-get-a-connector-key); and on retries and order, in [step 3](../../docs/connector.md#3-act-on-the-answer). Check the connector's code against each rule there before running the suite, and tell the person which rule a choice of theirs would break.
+<!-- x-release-please-start-version -->A first connector most often breaks the guide's rules on the messages, in [how it works](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#how-it-works); on the key, in [step 1](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#1-get-a-connector-key); and on retries and order, in [step 3](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#3-act-on-the-answer). Check the connector's code against each rule there before running the suite, and tell the person which rule a choice of theirs would break.<!-- x-release-please-end -->
 
 ## 4. Prove it
 
-Write the adapter the [conformance suite](../../tests/conformance/README.md#the-adapter) drives the connector through, then run the suite against an unchanged `iof-server`, as [step 5 of the guide](../../docs/connector.md#5-prove-it-with-the-conformance-suite) installs them:
+<!-- x-release-please-start-version -->Write the adapter the [conformance suite](https://github.com/noahdgrant/iof/blob/v0.2.0/tests/conformance/README.md#the-adapter) drives the connector through, then run the suite against an unchanged `iof-server`, as [step 5 of the guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#5-prove-it-with-the-conformance-suite) installs them:<!-- x-release-please-end -->
 
 ```sh
 iof-conformance connector check "$(command -v iof-server)" -- path/to/your-adapter
 ```
 
-The [suite's README](../../tests/conformance/README.md) says what each check tests and what its exit status means. Fix the connector, not the adapter, when a check fails for one of the guide's rules. Add the run to the connector's own tests, as the MQTT example's do.
+<!-- x-release-please-start-version -->The [suite's README](https://github.com/noahdgrant/iof/blob/v0.2.0/tests/conformance/README.md) says what each check tests and what its exit status means. Fix the connector, not the adapter, when a check fails for one of the guide's rules. Add the run to the connector's own tests, as the MQTT example's do.<!-- x-release-please-end -->

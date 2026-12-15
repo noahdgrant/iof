@@ -92,7 +92,9 @@
         { "type": "generic", "path": "skills/iof-firmware/references/nuttx.md" },
         { "type": "generic", "path": "skills/iof-firmware/references/rust.md" },
         { "type": "generic", "path": "skills/iof-firmware/references/threadx.md" },
-        { "type": "generic", "path": "skills/iof-firmware/references/zephyr.md" }
+        { "type": "generic", "path": "skills/iof-firmware/references/zephyr.md" },
+        { "type": "generic", "path": "skills/iof-integrator/SKILL.md" },
+        { "type": "generic", "path": "skills/iof-operator/SKILL.md" }
       ]
     }
   }
