@@ -118,7 +118,8 @@ impl AddAssign<Setting> for Share {
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Found {
     counts: Counts,
-    /// Of the percentage for all devices, when there is one.
+    /// Of the percentage for all devices, when there is one: over the devices no setting
+    /// for a group or a device decides for.
     all_devices: Option<Share>,
     /// Of each percentage for a group the caller reaches. A member counts whether or not
     /// it has checked in.
@@ -364,10 +365,14 @@ impl Count {
                     let value = rules[flag].all_devices.as_ref();
                     all_devices = value.map(|value| setting_for(value, name, &device.0));
                 }
-                if let (Some(share), Some(setting)) = (&mut found.all_devices, all_devices) {
+                let own = own.iter().find(|(of, _)| *of == flag);
+                // The percentage picks among the devices no other setting decides for.
+                let remaining = own.is_none() && of_the_groups[flag].is_empty();
+                if let (Some(share), Some(setting), true) =
+                    (&mut found.all_devices, all_devices, remaining)
+                {
                     *share += setting;
                 }
-                let own = own.iter().find(|(of, _)| *of == flag);
                 let decided = || {
                     resolve::decided(
                         own.map(|(_, setting)| *setting),

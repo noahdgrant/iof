@@ -3842,7 +3842,8 @@ async fn the_flag_list_counts_a_fleet_of_several_slices_once_each() {
     counted_as_alone(&api, &api.alice, &listed).await;
     let flags = &listed["flags"];
     assert!(flags[0]["counts"]["confirmed"].as_u64().unwrap() >= 10_100);
-    assert_eq!(flags[1]["rollouts"]["all_devices"]["devices"], 10_130);
+    // Lab and field decide b for the 9 of their members that have checked in.
+    assert_eq!(flags[1]["rollouts"]["all_devices"]["devices"], 10_121);
     assert_eq!(flags[1]["rollouts"]["groups"]["lab"]["devices"], 6);
 }
 
@@ -3899,7 +3900,8 @@ async fn the_flag_list_counts_only_the_devices_the_caller_reaches_and_reads() {
         .await;
     counted_as_alone(&api, &tokens[0], &lab).await;
     let b = &lab["flags"][1];
-    assert_eq!(b["rollouts"]["all_devices"]["devices"], 5);
+    // Lab's own setting decides b for each of its devices.
+    assert_eq!(b["rollouts"]["all_devices"]["devices"], 0);
     assert_eq!(b["rollouts"]["groups"].get("field"), None);
     assert_ne!(b["counts"], every["flags"][1]["counts"]);
 
@@ -5259,6 +5261,13 @@ async fn a_percentage_for_all_devices_is_set_raised_and_lowered() {
         flag["rollouts"],
         json!({"all_devices": {"in": 7, "devices": 10}, "groups": {}})
     );
+    // A group's setting decides for its devices, which the percentage then does not pick.
+    api.set(LAB, "off").await;
+    assert_eq!(
+        listed_flag(&api, &api.alice).await["rollouts"]["all_devices"],
+        json!({"in": 6, "devices": 7})
+    );
+    api.set(LAB, "unset").await;
 
     api.set(ALL, "7%").await;
     assert_eq!(on_devices(&api).await, ["d5", "d8"]);
@@ -5392,8 +5401,9 @@ async fn a_caller_counts_only_the_devices_it_reads() {
     // Of lab's d1, d6 and d10, 30% takes in d1 alone.
     assert_eq!(
         listed_flag(&api, &tokens[0]).await["rollouts"],
+        // Lab's setting decides for each of them, so all devices' percentage for none.
         json!({
-            "all_devices": {"in": 1, "devices": 3},
+            "all_devices": {"in": 0, "devices": 0},
             "groups": {"lab": {"in": 1, "devices": 3}},
         })
     );
@@ -6331,31 +6341,42 @@ impl Api {
 async fn every_kind_of_change_is_previewed_and_none_is_made() {
     let api = fleet_to_preview().await;
     let before = api.everything().await;
-    let all = json!({"reach": "all_devices", "devices": 3});
-    // Nothing sets the flag, so it is on for no device.
-    let off = json!({"turns_on": 0, "turns_off": 0, "reverted": 2, "on_trial": 0,
-        "not_yet_reported": 0, "declaring": 3,
-        "versions": [{"firmware_version": "1.0.0", "devices": 3}]});
+    // Nothing sets the flag, so it is on for no device, and d1 and d2 reverted it.
+    let effect = |turns_on: u64| {
+        json!({"turns_on": turns_on, "turns_off": 0, "reverted": 2, "on_trial": 0,
+            "not_yet_reported": 0, "declaring": 3,
+            "versions": [{"firmware_version": "1.0.0", "devices": 3}]})
+    };
+    let off = effect(0);
+    let all = json!({"reach": "all_devices", "devices": 3, "effect": off});
+    // Of the three devices, d3 alone has not reverted it.
+    let on = json!({"reach": "all_devices", "devices": 3, "effect": effect(1)});
 
     let cases = [
-        (json!({"change": "set", "value": "on"}), all.clone()),
+        (json!({"change": "set", "value": "on"}), on.clone()),
         (json!({"change": "set", "value": "off"}), all.clone()),
         (json!({"change": "set", "value": "unset"}), all.clone()),
         (
             json!({"change": "set", "value": "100%"}),
-            json!({"reach": "all_devices", "devices": 3, "in": 3}),
+            json!({"reach": "all_devices", "devices": 3,
+                "picked": {"in": 3, "devices": 3}, "effect": effect(1)}),
         ),
         (
             json!({"change": "set", "value": "on", "group": "lab"}),
-            json!({"reach": "group", "devices": 2}),
+            json!({"reach": "group", "devices": 2, "effect": off}),
         ),
         (
             json!({"change": "set", "value": "0%", "group": "lab"}),
-            json!({"reach": "group", "devices": 2, "in": 0}),
+            json!({"reach": "group", "devices": 2, "picked": {"in": 0, "devices": 2},
+                "effect": off}),
         ),
         (
             json!({"change": "set", "value": "on", "device": "d9"}),
-            json!({"reach": "device", "devices": 1}),
+            json!({"reach": "device", "devices": 1, "effect": off}),
+        ),
+        (
+            json!({"change": "set", "value": "on", "device": "d3"}),
+            json!({"reach": "device", "devices": 1, "effect": effect(1)}),
         ),
         (json!({"change": "disable"}), all.clone()),
         (
@@ -6372,21 +6393,14 @@ async fn every_kind_of_change_is_previewed_and_none_is_made() {
         ),
         (
             json!({"change": "close", "outcome": "kept"}),
-            json!({"reach": "all_devices", "devices": 3, "effect": {
-                // d1 and d2 reverted it, and keep it off.
-                "turns_on": 1, "turns_off": 0, "reverted": 2, "on_trial": 0,
-                "not_yet_reported": 0, "declaring": 3,
-                "versions": [{"firmware_version": "1.0.0", "devices": 3}]}}),
+            // d1 and d2 reverted it, and keep it off.
+            on.clone(),
         ),
         (
             json!({"change": "close", "outcome": "dropped"}),
-            json!({"reach": "all_devices", "devices": 3, "effect": off}),
+            all.clone(),
         ),
-        (
-            json!({"change": "reopen"}),
-            json!({"reach": "all_devices", "devices": 3,
-            "effect": off}),
-        ),
+        (json!({"change": "reopen"}), all.clone()),
         (
             json!({"change": "delete", "force": true}),
             json!({"reach": "all_devices", "devices": 3, "effect": off,
@@ -6447,8 +6461,100 @@ async fn a_percentage_preview_counts_the_devices_the_percentage_then_takes_in() 
 
     let flags = api.get("/v1/flags?counts=true").await;
     assert_eq!(
-        previewed["in"],
-        flags["flags"][0]["rollouts"]["all_devices"]["in"]
+        previewed["picked"],
+        flags["flags"][0]["rollouts"]["all_devices"]
+    );
+}
+
+/// The fleet the web UI was tried with (#498): 80 devices, the group lab on for its 4, the
+/// group oslo off for its 17, one device in both.
+async fn eighty_devices() -> Api {
+    let api = Api::new().await;
+    api.create_flag("new_ui").await;
+    for n in 1..=80 {
+        api.device(&format!("d{n}"), "1.0.0", "A", &["new_ui"], Vec::new())
+            .await;
+    }
+    for (group, members) in [("lab", 1..=4), ("oslo", 4..=20)] {
+        api.expect(
+            Method::POST,
+            "/v1/groups",
+            Some(json!({"name": group})),
+            StatusCode::CREATED,
+        )
+        .await;
+        let devices: Vec<String> = members.map(|n| format!("d{n}")).collect();
+        api.expect(
+            Method::PUT,
+            &format!("/v1/groups/{group}/devices"),
+            Some(json!({"devices": devices})),
+            StatusCode::NO_CONTENT,
+        )
+        .await;
+    }
+    api
+}
+
+const OSLO: &str = "/v1/flags/new_ui/settings/groups/oslo";
+
+/// IOF-320: a preview counts the devices whose flag changes, not those of its target.
+#[tokio::test]
+async fn a_preview_counts_the_devices_a_change_turns_on_and_off() {
+    let api = eighty_devices().await;
+    let preview = async |change: Value| {
+        let path = "/v1/flags/new_ui/preview";
+        let previewed = api.expect(Method::POST, path, Some(change), StatusCode::OK);
+        let previewed = previewed.await;
+        let effect = &previewed["effect"];
+        (previewed["devices"].clone(), effect["turns_on"].clone(), effect["turns_off"].clone())
+    };
+    api.set(ALL, "0%").await;
+
+    // At 0% the flag is off for all, so a group set to off changes no device.
+    let off = json!({"change": "set", "value": "off", "group": "oslo"});
+    assert_eq!(preview(off).await, (json!(17), json!(0), json!(0)));
+    api.set(OSLO, "off").await;
+    // Lab turns on for its devices but the one oslo keeps off.
+    let on = json!({"change": "set", "value": "on", "group": "lab"});
+    assert_eq!(preview(on).await, (json!(4), json!(3), json!(0)));
+    api.set(LAB, "on").await;
+    assert_eq!(on_devices(&api).await, ["d1", "d2", "d3"]);
+
+    // 10% picks among the 60 devices no group decides for.
+    let path = "/v1/flags/new_ui/preview";
+    let ten = json!({"change": "set", "value": "10%"});
+    let previewed = api.expect(Method::POST, path, Some(ten), StatusCode::OK).await;
+    api.set(ALL, "10%").await;
+    let picked = on_devices(&api).await.len() as u64 - 3;
+    assert_eq!(
+        (&previewed["picked"], &previewed["effect"]["turns_on"]),
+        (&json!({"in": picked, "devices": 60}), &json!(picked))
+    );
+    assert_eq!(previewed["effect"]["turns_off"], 0);
+    assert_eq!(
+        listed_flag(&api, &api.alice).await["rollouts"]["all_devices"],
+        json!({"in": picked, "devices": 60})
+    );
+
+    // Turning it off for oslo, which the flag is off for, changes no device; disabling it
+    // turns it off for all that have it.
+    let all_off = json!({"change": "set", "value": "off", "group": "oslo"});
+    assert_eq!(preview(all_off).await, (json!(17), json!(0), json!(0)));
+    assert_eq!(
+        preview(json!({"change": "disable"})).await,
+        (json!(80), json!(0), json!(3 + picked))
+    );
+    // Enabling clears the settings, so it turns the flag on for none.
+    api.expect(
+        Method::PUT,
+        "/v1/flags/new_ui/disable",
+        None,
+        StatusCode::NO_CONTENT,
+    )
+    .await;
+    assert_eq!(
+        preview(json!({"change": "enable"})).await,
+        (json!(80), json!(0), json!(0))
     );
 }
 

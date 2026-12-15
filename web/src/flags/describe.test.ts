@@ -15,7 +15,7 @@ it("names each target it is on for, with the count of a percentage", () => {
     { all_devices: "25%", groups: { lab: "on" }, devices: { "sensor-1": "on" } },
     { rollouts: { all_devices: { in: 1, devices: 4 }, groups: {} } },
   );
-  expect(onFor(set)).toBe("All devices: 25% (1 of 4 in), Group lab, Device sensor-1");
+  expect(onFor(set)).toBe("All devices: 25% (1 of 4 picked now), Group lab, Device sensor-1");
   expect(isOn(set)).toBe(true);
 });
 

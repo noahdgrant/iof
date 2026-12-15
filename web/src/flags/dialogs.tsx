@@ -1,10 +1,11 @@
 /** The dialogs of the flag list and a flag's page: each change is shown before it is made,
- * with its reach, and each is made on its own. */
+ * with how many devices it turns on and off, and each is made on its own. */
 import { useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 
 import { answered, operator } from "../api/client.ts";
 import type { components } from "../api/schema";
+import { Combobox } from "../components/combobox.tsx";
 import { ChangeDialog, Dialog, PREVIEW, type Call, type Context } from "../components/dialog.tsx";
 import { field, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
@@ -14,7 +15,7 @@ import { useDeviceSearch, useGroupSearch } from "../lib/reads.ts";
 import { useSettled } from "../lib/settled.ts";
 import type { Flag } from "./describe.ts";
 import { Waits } from "./waits.tsx";
-import { reaches, shareTyped, takesIn } from "./reach.ts";
+import { does, picks, retries, shareTyped, type Preview } from "./reach.ts";
 
 export type Change = components["schemas"]["FlagChange"];
 
@@ -30,7 +31,7 @@ const readReach = (flag: string, change: Change, { project, csrf }: Context) =>
     }),
   );
 
-/** What the change reaches, read from the preview when the dialog opens or the change does,
+/** What the change does, read from the preview when the dialog opens or the change does,
  * and not again while the person reads it. */
 export function useReach(flag: string, change: Change | undefined, context: Context) {
   return useQuery({
@@ -73,14 +74,30 @@ function putSetting(flag: string, target: Target, value: string, { project, csrf
 
 const settingChange = (target: Target, value: string): Change => ({ change: "set", value, ...(target === "all" ? {} : target) });
 
-/** What a change reaches, where a dialog says it: once it is known, it is read out. */
+/** What a change does to devices, where a dialog says it: once it is known, it is read out. */
 export const ReachLine = ({ children }: { children: ReactNode }) => (
   <p className="mt-2 min-h-5 font-medium" aria-live="polite">
     {children}
   </p>
 );
 
-/** Confirms a change to a flag, with how many devices it reaches. */
+/** What a change does to devices and, for a percentage, which it picks. A frozen flag's
+ * devices see none of it until it is unfrozen, which `waits` says, so only the picks are told. */
+function Impact(props: { preview: Preview | undefined; percent: number | undefined; group: boolean; waits: boolean }) {
+  const { preview, percent, group, waits } = props;
+  return (
+    <ReachLine>
+      {preview && (
+        <>
+          {percent !== undefined && preview.picked && <span className="block">{picks(preview.picked, percent, group)}</span>}
+          {!waits && <span className="block">{does(preview)}</span>}
+        </>
+      )}
+    </ReachLine>
+  );
+}
+
+/** Confirms a change to a flag, with how many devices it turns on and off. */
 function FlagChange(
   props: Context & {
     flag: string;
@@ -109,7 +126,7 @@ function FlagChange(
       change={make}
     >
       <p>{says}</p>
-      {waits ? <Waits /> : <ReachLine>{reach.data && reaches(reach.data)}</ReachLine>}
+      {waits ? <Waits /> : <ReachLine>{reach.data && does(reach.data)}</ReachLine>}
     </ChangeDialog>
   );
 }
@@ -248,7 +265,7 @@ export function Retry(props: Context & { flag: string; device?: string; asks?: b
           reach.data &&
           (device && reach.data.devices === undefined
             ? "Reaches the device at its next check-in, if it reverted the flag."
-            : reaches(reach.data))}
+            : retries(reach.data))}
       </ReachLine>
     </ChangeDialog>
   );
@@ -310,7 +327,7 @@ const Rest = ({ percent }: { percent: number | undefined }) =>
   percent !== undefined && percent > 0 && percent < 100 ? <p>The rest of the group gets it off.</p> : null;
 
 /** Changes the share of all devices, or of a group, a flag is on for, showing what it
- * reaches first. */
+ * picks and does first. */
 export function Rollout(props: Context & { flag: Flag; group?: string }) {
   const { flag, group, onClose } = props;
   const target: Target = group === undefined ? "all" : { group };
@@ -340,7 +357,7 @@ export function Rollout(props: Context & { flag: Flag; group?: string }) {
         <input data-start type="number" min="0" max="100" step="1" className={cn(field, "block w-28")} value={typed} onChange={(e) => setTyped(e.target.value)} />
       </Labelled>
       {group !== undefined && <Rest percent={percent} />}
-      <ReachLine>{percent !== undefined && reach.data && takesIn(reach.data, percent, flag.frozen !== null)}</ReachLine>
+      <Impact preview={percent === undefined ? undefined : reach.data} percent={percent} group={group !== undefined} waits={flag.frozen !== null} />
       {flag.frozen && <Waits />}
     </ChangeDialog>
   );
@@ -377,24 +394,16 @@ export function AddTarget(props: Context & { flag: string; kind: "group" | "devi
       change={() => putSetting(flag, target, value!, props)}
     >
       <Labelled label={kind === "group" ? "Group" : "Device ID"}>
-        <input
+        <Combobox
           data-start
           required
-          list="targets"
-          autoComplete="off"
           spellCheck={false}
           className={cn(field, kind === "device" && "font-mono")}
           value={name}
-          onChange={(event) => setName(event.target.value)}
+          choices={found.filter((each) => !taken.includes(each))}
+          onChange={setName}
         />
       </Labelled>
-      <datalist id="targets">
-        {found
-          .filter((each) => !taken.includes(each))
-          .map((each) => (
-            <option key={each} value={each} />
-          ))}
-      </datalist>
       <fieldset className="mb-3 flex flex-wrap items-center gap-4">
         <legend className="mb-1 text-xs text-ink-muted">Serve</legend>
         {(kind === "group" ? (["on", "off", "percent"] as const) : (["on", "off"] as const)).map((each) => (
@@ -417,9 +426,7 @@ export function AddTarget(props: Context & { flag: string; kind: "group" | "devi
         )}
       </fieldset>
       <Rest percent={percent} />
-      <ReachLine>
-        {ready && reach.data && (percent !== undefined ? takesIn(reach.data, percent, props.waits) : !props.waits && reaches(reach.data))}
-      </ReachLine>
+      <Impact preview={ready ? reach.data : undefined} percent={percent} group={kind === "group"} waits={props.waits} />
       {props.waits && <Waits />}
     </ChangeDialog>
   );

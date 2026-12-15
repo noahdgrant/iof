@@ -1,8 +1,9 @@
-/** What a change reaches, in words, as the preview of it answers. */
+/** What a change does to devices, in words, as the preview of it answers. */
 import type { components } from "../api/schema";
 import { count, devicesWord } from "../lib/count.ts";
 
 export type Preview = components["schemas"]["Preview"];
+export type Picked = components["schemas"]["Rollout"];
 
 /** Those a change is about, for a person who may not count them. */
 const WHO = {
@@ -12,19 +13,40 @@ const WHO = {
   reverted: "every device that reverted it",
 } as const;
 
-export function reaches({ reach, devices }: Preview): string {
-  if (devices === undefined) return `Reaches ${WHO[reach]} at its next check-in.`;
-  if (devices === 0) return "Reaches no devices.";
-  return `Reaches ${count(devices)} ${devicesWord(devices)} at ${devices === 1 ? "its" : "their"} next check-in.`;
+const devices = (number: number) => `${count(number)} ${devicesWord(number)}`;
+
+/** How many devices a change turns the flag on and off for at their next check-in, the
+ * devices whose flag changes rather than those of its target. */
+export function does({ reach, effect }: Preview): string {
+  if (effect === undefined) return `Reaches ${WHO[reach]} at its next check-in. How many it turns on and off is shown to those who may read devices.`;
+  const { turns_on: on, turns_off: off } = effect;
+  if (on === 0 && off === 0) return "Changes no device: none turns the flag on or off.";
+  const when = on + off === 1 ? "at its next check-in" : "at their next check-in";
+  if (off === 0) return `Turns it on for ${devices(on)} and off for none ${when}.`;
+  if (on === 0) return `Turns it off for ${devices(off)} and on for none ${when}.`;
+  return `Turns it on for ${devices(on)} and off for ${devices(off)} ${when}.`;
 }
 
-/** How many of those a share of `percent` takes in, which a frozen flag's devices do not see
- * until it is unfrozen. */
-export function takesIn(preview: Preview, percent: number, frozen = false): string {
-  const { devices } = preview;
-  if (devices === undefined) return frozen ? "" : reaches(preview);
-  const within = preview.in ?? (percent >= 100 ? devices : 0);
-  return `Takes in ${count(within)} of ${count(devices)} ${devicesWord(devices)}${frozen ? "" : " at their next check-in"}.`;
+/** What a retry does: those that reverted the flag take it on trial again. */
+export function retries({ reach, devices: reverted }: Preview): string {
+  if (reverted === undefined) return `Reaches ${WHO[reach]} at its next check-in.`;
+  if (reverted === 0) return "No device reverted it, so this retries none.";
+  return `Turns it on trial again for ${devices(reverted)} at ${reverted === 1 ? "its" : "their"} next check-in.`;
+}
+
+/** What a percentage picks: an exact number of the devices IoF knows now, and only about
+ * the share of those to come, since each device's place comes from a hash of its ID. Of all
+ * devices it picks among those no group or device setting decides for. 0% and 100% are
+ * exact. */
+export function picks({ in: taken, devices: of }: Picked, percent: number, group: boolean): string {
+  const among = group ? `${devicesWord(of)} in the group` : `remaining ${devicesWord(of)}`;
+  const later =
+    percent >= 100
+      ? "Every device that checks in later gets it."
+      : percent <= 0
+        ? "No device that checks in later gets it."
+        : `About ${percent}% of devices that check in later get it.`;
+  return `Picks ${count(taken)} of the ${count(of)} ${among} IoF knows now. ${later}`;
 }
 
 /** The share typed, a whole number from 0 to 100, or nothing while it is none. */

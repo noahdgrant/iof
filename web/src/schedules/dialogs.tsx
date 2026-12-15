@@ -5,11 +5,13 @@ import { X } from "lucide-react";
 import { useState } from "react";
 
 import { answered, operator } from "../api/client.ts";
+import { Combobox } from "../components/combobox.tsx";
 import { ChangeDialog, type Context } from "../components/dialog.tsx";
 import { field, inline, Labelled } from "../components/form.tsx";
 import { Button } from "../components/ui/button.tsx";
 import { useReach } from "../flags/dialogs.tsx";
 import { flagQuery } from "../flags/editing.tsx";
+import { does, picks } from "../flags/reach.ts";
 import { cn } from "../lib/cn.ts";
 import { useGroupSearch } from "../lib/reads.ts";
 import { useSettled } from "../lib/settled.ts";
@@ -20,7 +22,6 @@ import {
   limitOf,
   pausesOn,
   placeOf,
-  reachWords,
   resumes,
   settingNow,
   shareNow,
@@ -157,7 +158,6 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
   );
   const now = held && shareNow(held, group);
   const lowers = !bar && first !== undefined && now !== undefined && first.percent < now;
-  const { devices, in: within } = reach.data ?? {};
 
   return (
     <ChangeDialog
@@ -181,13 +181,8 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
       }}
     >
       <Labelled label="Flag">
-        <input data-start required list="schedule-flags" autoComplete="off" spellCheck={false} className={field} value={typed} onChange={(event) => setTyped(event.target.value)} />
+        <Combobox data-start required spellCheck={false} className={field} value={typed} choices={found.data?.map(({ name }) => name) ?? []} onChange={setTyped} />
       </Labelled>
-      <datalist id="schedule-flags">
-        {found.data?.map(({ name }) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
       <Labelled label="For">
         {groups ? (
           <select required={!everywhere} className={field} value={group} onChange={(event) => setGroup(event.target.value)}>
@@ -199,23 +194,17 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
             ))}
           </select>
         ) : (
-          <input
-            list="schedule-groups"
+          <Combobox
             required={!everywhere}
-            autoComplete="off"
             spellCheck={false}
             placeholder={everywhere ? "All devices, or a group's name" : "A group's name"}
             className={field}
             value={groupTyped}
-            onChange={(event) => setGroup(event.target.value)}
+            choices={suggested.data?.groups.map(({ name }) => name) ?? []}
+            onChange={setGroup}
           />
         )}
       </Labelled>
-      <datalist id="schedule-groups">
-        {suggested.data?.groups.map(({ name }) => (
-          <option key={name} value={name} />
-        ))}
-      </datalist>
       <fieldset className="mb-3">
         <legend className="mb-1 text-xs text-ink-muted">Steps</legend>
         {drafts.map((draft, at) => (
@@ -242,8 +231,8 @@ export function StartSchedule(props: Context & { everywhere: boolean; groups: st
         {held && !bar && <p>{settingNow(held, group)}</p>}
         {first && reach.isSuccess && (
           <p className="font-medium">
-            Sets {first.percent}% for {targetOf(group)} now
-            {typeof devices === "number" && `: ${reachWords(within, devices, first.percent)} get it at their next check-in`}.
+            Sets {first.percent}% for {targetOf(group)} now.
+            {reach.data.picked && ` ${picks(reach.data.picked, first.percent, Boolean(group))}`} {does(reach.data)}
           </p>
         )}
         {lowers && <p className="text-warn">This lowers the share from {now}%, so devices that have the flag on lose it.</p>}

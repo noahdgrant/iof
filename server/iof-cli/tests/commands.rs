@@ -848,14 +848,15 @@ fn a_dry_run_says_what_each_change_reaches_and_makes_none() {
     server.ok(&["group", "set", "beta", "sensor-17", "sensor-18"]);
     server.device("pump-3");
     let before = (server.ok(&["flag", "list"]), server.last());
-    let all = json!({"reach": "all_devices", "devices": 1});
-    let mut ending = all.clone();
-    ending["effect"] = json!({"turns_on": 0, "turns_off": 0, "reverted": 0, "on_trial": 0,
+    // The one device that has checked in declares nothing, so no change turns it on.
+    let none = json!({"turns_on": 0, "turns_off": 0, "reverted": 0, "on_trial": 0,
         "not_yet_reported": 0, "declaring": 0, "versions": []});
+    let all = json!({"reach": "all_devices", "devices": 1, "effect": none});
+    let ending = all.clone();
     let mut deleted = ending.clone();
     deleted["name_stays_taken"] = json!(false);
-    let group = json!({"reach": "group", "devices": 2});
-    let one = json!({"reach": "device", "devices": 1});
+    let group = json!({"reach": "group", "devices": 2, "effect": none});
+    let one = json!({"reach": "device", "devices": 1, "effect": none});
 
     let cases: &[(&[&str], &Value)] = &[
         (&["flag", "set", "dark-mode", "on"], &all),
@@ -885,7 +886,8 @@ fn a_dry_run_says_what_each_change_reaches_and_makes_none() {
     }
     assert_eq!(
         server.ok(&["flag", "set", "dark-mode", "100%", "--dry-run"]),
-        json!({"reach": "all_devices", "devices": 1, "in": 1})
+        json!({"reach": "all_devices", "devices": 1, "picked": {"in": 1, "devices": 1},
+            "effect": none})
     );
     assert_eq!(
         server.ok(&["flag", "retry", "dark-mode", "--dry-run"]),

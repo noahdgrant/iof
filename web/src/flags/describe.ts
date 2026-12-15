@@ -23,11 +23,11 @@ function targets({ state, disabled, frozen, settings, rollouts }: Flag) {
   if (state === "kept") return { on: ["All devices"], except };
   if (frozen) return { on: [KEPT], except };
   /** A target's name, with its percentage and, where the person may count, how many of
-   * its devices are in. */
+   * the devices IoF knows now it picks. */
   const add = (name: string, value: string, rollout?: Rollout) => {
     if (off(value)) except.push(name);
     else if (value === "on") on.push(name);
-    else on.push(`${name}: ${value}${rollout ? ` (${rollout.in} of ${rollout.devices} in)` : ""}`);
+    else on.push(`${name}: ${value}${rollout ? ` (${rollout.in} of ${rollout.devices} picked now)` : ""}`);
   };
   if (settings.all_devices !== null) add("All devices", settings.all_devices, rollouts?.all_devices);
   for (const [group, value] of Object.entries(settings.groups)) {

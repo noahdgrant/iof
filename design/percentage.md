@@ -88,7 +88,7 @@ Setting a percentage is setting the flag for that target: the route, the permiss
 | `PUT /v1/flags/{name}/settings/devices/{device}` | A percentage gets 400 |
 | `GET /v1/flags`, `GET /v1/flags/{name}` | A target's setting may be a percentage. A flag with one gains `rollouts`, in the list only with `counts=true`, since counting reads the whole fleet: `{"all_devices": {"in", "devices"} or null, "groups": {name: {"in", "devices"}}}` |
 
-`devices` counts, for all devices, those that have checked in, and for a group, its members, whether or not they have. `in` counts those the percentage takes in, even where a device's own setting, a limit or the flag being disabled decides otherwise; the device routes show what each one runs. A count says how many devices there are, so it needs `devices.read`, and a caller limited to groups counts only the devices it reaches.
+`devices` counts the devices the percentage decides for: for all devices, those that have checked in and that no setting of the flag for a group or a device decides for, and for a group, its members, whether or not they have ([decision](percentage/decisions/2026-12-14-count-the-remaining-devices.md)). `in` counts those the percentage takes in, even where a limit, a revert or the flag being disabled decides otherwise; the device routes show what each one runs. A count says how many devices there are, so it needs `devices.read`, and a caller limited to groups counts only the devices it reaches.
 
 A percentage is a string, as on and off are, so a client built before it reads the flag list unchanged.
 
@@ -96,7 +96,7 @@ A percentage is a string, as on and off are, so a client built before it reads t
 
 `iof-client` has `Setting::Percentage`, and `rollouts` on a listed flag. `iof flag set <name> 25%` takes `--group` as it does for on, and `iof flag show` and `iof flag list --counts` show `rollouts`.
 
-A flag's page sets each of its rules to a percentage, and shows one with how many devices are in. The confirmation also says how many of the devices it reaches are in at the new number, so an operator sees what a raise or a lower does before making it.
+A flag's page sets each of its rules to a percentage, and shows one with how many devices it picks. A percentage is a share of each device's place and not an exact share of the devices: 10% of 80 devices may take in 7. So wherever one is chosen or shown, the page gives the number it picks of the devices IoF knows now, and only the share of devices that check in later, in the same words each time: "Picks 4 of the 60 remaining devices IoF knows now. About 10% of devices that check in later get it." The confirmation also says how many devices the new number turns on and off, so an operator sees what a raise or a lower does before making it.
 
 ### Storage
 

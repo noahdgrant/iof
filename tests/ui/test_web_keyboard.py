@@ -141,7 +141,7 @@ def test_a_flag_is_created_and_switched_from_the_list(app, seeded):
 
     app.ask("disable new", "Disable new-ui")
     expect(app.dialog().get_by_role("button", name="Cancel")).to_be_focused()
-    app.make("Disable", says="Reaches 2 devices")
+    app.make("Disable", says="Turns it off for 1 device and on for none at its next check-in.")
     app.made("disable_flag", {"flag": "new-ui"})
     app.ask("enable", "Enable new-ui")
     app.make("Enable")
@@ -149,7 +149,7 @@ def test_a_flag_is_created_and_switched_from_the_list(app, seeded):
 
     app.ask("rollout fast", "Change rollout of fast-boot")
     app.retype(app.dialog().get_by_label("Share of all devices, in percent"), "25")
-    app.make("Set to 25%", says="Takes in")
+    app.make("Set to 25%", says="IoF knows now. About 25% of devices that check in later get it.")
     app.made("set_setting", {"flag": "fast-boot", "scope": "all", "value": "25%"})
 
 
@@ -158,14 +158,15 @@ def test_a_flag_is_set_for_all_devices(app, seeded):
     every = {"flag": "new-ui", "scope": "all"}
 
     app.ask("turn on", "Turn on for all devices")
-    app.make("Turn on", says="Reaches 2 devices")
+    app.make("Turn on", says="Turns it on for 1 device and off for none at its next check-in.")
     app.made("set_setting", {**every, "value": "on"})
     app.ask("turn off", "Turn off for all devices")
     app.make("Turn off")
     app.made("set_setting", {**every, "value": "off"})
     app.ask("share", "Change the share of all devices")
     app.retype(app.dialog().get_by_label("Share of all devices, in percent"), "60")
-    app.make("Set to 60%", says="Takes in 1 of 2 devices")
+    # Lab decides for sensor-1, so 60% picks among sensor-2 alone, whose place is above it.
+    app.make("Set to 60%", says="Picks 0 of the 1 remaining device IoF knows now.")
     app.made("set_setting", {**every, "value": "60%"})
     app.ask("clear all", "Clear the setting for all devices")
     app.make("Clear setting")
@@ -184,7 +185,7 @@ def test_a_flag_is_set_for_a_group_and_for_a_device(app, seeded):
 
     app.ask("add group", "Add group")
     app.type("lab")
-    app.make("Add group", says="Reaches 1 device")
+    app.make("Add group", says="Changes no device: none turns the flag on or off.")
     group = {"flag": "fast-boot", "scope": "group", "group": "lab"}
     app.made("set_setting", {**group, "value": "on"})
     app.ask("percentage", "Percentage for group lab")
@@ -192,7 +193,7 @@ def test_a_flag_is_set_for_a_group_and_for_a_device(app, seeded):
     app.make("Set to 50%")
     app.made("set_setting", {**group, "value": "50%"})
     app.ask("off lab", "Turn off for group lab")
-    app.make("Turn off", says="Reaches 1 device")
+    app.make("Turn off", says="Changes no device: none turns the flag on or off.")
     app.made("set_setting", {**group, "value": "off"})
     app.ask("on for lab", "Turn on for group lab")
     app.make("Turn on")
@@ -205,7 +206,7 @@ def test_a_flag_is_set_for_a_group_and_for_a_device(app, seeded):
     app.type("sensor-2")
     app.tab_to(app.dialog().get_by_role("radio", name="on", exact=True))
     app.press("ArrowRight")
-    app.make("Add device", says="Reaches 1 device")
+    app.make("Add device", says="Changes no device: none turns the flag on or off.")
     device = {"flag": "fast-boot", "scope": "device", "device": "sensor-2"}
     app.made("set_setting", {**device, "value": "off"})
     app.ask("on sensor", "Turn on for device sensor-2")
@@ -245,7 +246,7 @@ def test_a_flags_limits_fields_and_owners_are_set(app, seeded):
     app.ask("limits", "Edit limits")
     app.tab_to(app.dialog().get_by_label("Hardware revisions"))
     app.type("rev-b")
-    app.make("Save", says="Reaches 2 devices")
+    app.make("Save", says="Changes no device: none turns the flag on or off.")
     app.made("set_limits", {"flag": "new-ui", "firmware": [], "hardware": ["rev-b"]})
 
     app.ask("fields", "Edit fields")
