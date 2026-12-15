@@ -8,6 +8,8 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.logging.Logger;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -60,7 +62,6 @@ final class IofClient {
      */
     Answer checkIn(String deviceId, byte[] report) throws NoAnswer {
         String url = settings.iofUrl + "/connector/v1/devices/" + pathSegment(deviceId) + "/check-ins";
-        byte[] body = body(report);
         long wait = settings.retry.toMillis();
         String last = "";
         for (int attempt = 1; attempt <= settings.attempts; attempt++) {
@@ -68,7 +69,7 @@ final class IofClient {
                 throw new NoAnswer("the gateway has stopped calling IoF: " + halted, false);
             }
             try {
-                return call(url, body);
+                return call(url, body(deviceId, report));
             } catch (IOException e) {
                 last = e.getMessage();
                 LOG.warning("attempt " + attempt + " of " + settings.attempts + " failed: " + last);
@@ -86,16 +87,44 @@ final class IofClient {
         throw new NoAnswer("IoF did not take the check-in: " + last, false);
     }
 
-    private static byte[] body(byte[] report) {
+    private byte[] body(String deviceId, byte[] report) {
         JSONObject body = new JSONObject();
+        Map<String, String> fields = fieldsOf(deviceId);
         try {
             if (report != null) {
                 body.put("report", Base64.getEncoder().encodeToString(report));
             }
+            if (fields != null) {
+                JSONObject values = new JSONObject();
+                for (Map.Entry<String, String> field : fields.entrySet()) {
+                    values.put(field.getKey(), field.getValue());
+                }
+                body.put("fields", values);
+            }
         } catch (JSONException e) {
-            throw new IllegalStateException(e); // A string under a fixed key is always JSON.
+            throw new IllegalStateException(e); // Strings under string keys are always JSON.
         }
         return body.toString().getBytes(StandardCharsets.UTF_8);
+    }
+
+    /** A copy of the app's fields for the device without null names or values, or {@code null}. */
+    private Map<String, String> fieldsOf(String deviceId) {
+        try {
+            Map<String, String> fields = settings.deviceFields.of(deviceId);
+            if (fields == null) {
+                return null;
+            }
+            Map<String, String> known = new LinkedHashMap<>();
+            for (Map.Entry<String, String> field : fields.entrySet()) {
+                if (field.getKey() != null && field.getValue() != null) {
+                    known.put(field.getKey(), field.getValue());
+                }
+            }
+            return known;
+        } catch (RuntimeException e) {
+            LOG.warning("could not find out the fields of device " + deviceId + ", so they are left out: " + e);
+            return null;
+        }
     }
 
     /** One call. An {@link IOException} is a failure worth repeating. */

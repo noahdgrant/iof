@@ -51,6 +51,7 @@ Content-Type: application/json
   - A name that is not such a field of the project is ignored, so one connector can serve projects that use different fields.
   - A value is text that is not empty and has no control character. When one value isn't, or `fields` is not an object, IoF takes none of them, keeps the device's values, writes why in its log, and still answers the check-in: a 400 would make you drop the report.
   - Send them when you call for a report too: they are applied even when IoF has seen the report before.
+  - Each connector under `connectors/` has a place for them that sends none until you write it, such as `device_fields` in the [TCP connector](../connectors/tcp/README.md#fields) (IOF-350). Its README says where.
 
 With `curl`, a check-in from a device with no report:
 

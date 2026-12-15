@@ -4,8 +4,10 @@
 
 mod connector;
 mod device_server;
+mod fields;
 mod topic;
 
 pub use connector::{Answer, Connector, ConnectorKey, IofUrl, Refused, Settings};
 pub use device_server::{Broker, DeviceServer, serve};
+pub use fields::{DeviceFields, Fields, device_fields};
 pub use topic::{DeviceId, Topics};

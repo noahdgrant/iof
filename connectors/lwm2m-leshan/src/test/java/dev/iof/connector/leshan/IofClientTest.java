@@ -11,6 +11,11 @@ import java.net.ServerSocket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -143,6 +148,62 @@ class IofClientTest {
     void attemptsMustBeAtLeastOne() {
         assertThrows(IllegalArgumentException.class,
                 () -> new IofClient(iof.url(), "key", Duration.ofSeconds(5), 0, Duration.ZERO));
+    }
+
+    private IofClient client(int attempts, DeviceFields fields) {
+        return new IofClient(iof.url(), "key", Duration.ofSeconds(5), attempts, Duration.ZERO, fields);
+    }
+
+    @Test
+    void withoutTheIntegratorsFieldsTheCallHasNoFields() {
+        assertNull(DeviceFields.NONE.of("device-1"));
+
+        client(1, DeviceFields.NONE).checkIn("device-1", new byte[] {7});
+        client(1).checkIn("device-1", null);
+
+        assertEquals("{\"report\":\"Bw==\"}", iof.calls().get(0).body);
+        assertEquals("{}", iof.calls().get(1).body);
+    }
+
+    @Test
+    void theFieldsTheIntegratorReturnsGoWithEachCall() {
+        iof.answer(503, "");
+        List<String> asked = new ArrayList<>();
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("tier", "standard");
+        fields.put("region", "eu");
+
+        client(2, deviceId -> {
+            asked.add(deviceId);
+            return fields;
+        }).checkIn("device-1", new byte[] {7});
+
+        String body = "{\"report\":\"Bw==\",\"fields\":{\"tier\":\"standard\",\"region\":\"eu\"}}";
+        assertEquals(List.of(body, body), iof.calls().stream().map(call -> call.body).collect(Collectors.toList()));
+        assertEquals(List.of("device-1", "device-1"), asked);
+    }
+
+    @Test
+    void emptyFieldsClearThemAndFieldsThatCannotBeFoundOutAreLeftOut() {
+        client(1, deviceId -> Map.of()).checkIn("device-1", null);
+        client(1, deviceId -> {
+            throw new IllegalStateException("the customer database is down");
+        }).checkIn("device-1", null);
+
+        assertEquals("{\"fields\":{}}", iof.calls().get(0).body);
+        assertEquals("{}", iof.calls().get(1).body);
+    }
+
+    @Test
+    void aFieldWithNoNameOrNoValueIsLeftOut() {
+        Map<String, String> fields = new LinkedHashMap<>();
+        fields.put("tier", "standard");
+        fields.put("region", null);
+        fields.put(null, "eu");
+
+        client(1, deviceId -> fields).checkIn("device-1", null);
+
+        assertEquals("{\"fields\":{\"tier\":\"standard\"}}", iof.calls().get(0).body);
     }
 
     @Test

@@ -3,6 +3,7 @@
 //! each, calls IoF's check-in call for what the device sends, and writes IoF's answer to
 //! the device. design/ble.md says how.
 
+pub mod fields;
 pub mod frame;
 pub mod gateway;
 pub mod iof;

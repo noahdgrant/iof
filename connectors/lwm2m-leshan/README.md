@@ -26,6 +26,15 @@ You choose every value:
 - `timeout` is how long one call to IoF may take, and `attempts` and `firstWait` set how often a call that can pass (no answer, 429, 5xx) is tried again before the report waits for the device's next check-in.
 - The executor runs the calls to IoF. Each can block for the timeout and its retries, so give it its own threads.
 
+Leshan knows a device by its endpoint name, so on its own the connector cannot find out any of the device's fields, and its calls leave `fields` out. To send what your systems know about a device, such as a customer's tier, give the client a `DeviceFields`, which takes the device ID and returns a map of field name to text, or `null`:
+
+```java
+IofClient iof = new IofClient(URI.create("https://iof.example"), connectorKey, timeout, attempts, firstWait,
+        deviceId -> customers.fieldsOf(deviceId));
+```
+
+The client asks it before each call to IoF for the device, each attempt included, on the executor's thread. Without it the client uses `DeviceFields.NONE`, which returns `null`. One that throws is taken as `null`, and the client logs why. A name or value that is `null` is left out. Return every value you know each time, since IoF replaces what it had with them and an empty one clears them. When you can't find them out, such as when your database is down, return `null`, and the call leaves `fields` out, so the device keeps the values it has. The [connector guide](../../docs/connector.md) says what IoF takes, and the [lookup design](../../design/lookup.md#from-the-connector) why.
+
 The device ID sent to IoF is the device's LwM2M endpoint name, so the firmware must give the agent its endpoint name as its device ID. When the two differ, every report names another device: IoF answers 400 and the connector drops the report, so nothing reaches IoF. A device whose endpoint name is empty, `.` or `..` is not served, because a proxy or router would read that path as another route.
 
 The connector logs through SLF4J. When IoF refuses the connector key, it logs an error, stops calling IoF and keeps the reports it holds. Call `resume` on the connector `attach` returned, with a client that holds a key IoF accepts, to send them and carry on:

@@ -25,6 +25,15 @@ HELLO, CHECKIN, REPORT = 0x01, 0x02, 0x03
 ACK, SET, REFUSED = 0x81, 0x82, 0x83
 
 
+def device_fields(device_id):
+    """Returns what your systems know about the device and the device does not, as a dict
+    of field name to text, or None when you can't find them out. Write it here, or pass
+    your own to SerialConnector. Until you write it, it returns None, and the connector
+    sends no fields. device_fields() in the TCP connector says the rest.
+    """
+    return None
+
+
 def crc16(data):
     """CRC-16/CCITT-FALSE."""
     crc = 0xFFFF
@@ -205,12 +214,13 @@ class Registry:
 class SerialConnector:
     """The connector and the links it reads. Add each open port with add_port."""
 
-    def __init__(self, iof_url, connector_key, retry_ms, retry_max_ms, timeout_ms, max_payload):
+    def __init__(self, iof_url, connector_key, retry_ms, retry_max_ms, timeout_ms, max_payload,
+                 fields=device_fields):
         self._registry = Registry()
         self._max_payload = max_payload
         self.connector = Connector(
             iof_url, connector_key, retry_ms / 1000, retry_max_ms / 1000, timeout_ms / 1000,
-            self._registry.deliver,
+            self._registry.deliver, fields,
         )
         self.threads = []
 

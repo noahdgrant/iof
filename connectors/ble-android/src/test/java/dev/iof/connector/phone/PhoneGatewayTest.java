@@ -21,6 +21,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.json.JSONObject;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -146,6 +147,71 @@ class PhoneGatewayTest {
         assertEquals(List.of(DELIVERED), device.controls());
         assertArrayEquals(new byte[] {7}, next(device));
         assertNull(device.pendingReport());
+    }
+
+    @Test
+    void withoutTheAppsFieldsTheCallHasNoFields() throws Exception {
+        assertNull(DeviceFields.NONE.of("dev-1"));
+        iof.set(7);
+        EmulatedDevice device = new EmulatedDevice("dev-1");
+        device.report(REPORT);
+
+        new PhoneGateway(settings(iof.url()).deviceFields(DeviceFields.NONE).build(), store, clock)
+                .contact(device.connect());
+
+        assertEquals(List.of(REPORT_BODY), iof.bodies());
+    }
+
+    @Test
+    void theFieldsTheAppReturnsGoWithEachCall() throws Exception {
+        iof.answer(503, "");
+        iof.set(7);
+        List<String> asked = new java.util.ArrayList<>();
+        DeviceFields fields = deviceId -> {
+            asked.add(deviceId);
+            return java.util.Collections.singletonMap("site", "north");
+        };
+        EmulatedDevice device = new EmulatedDevice("dev-1");
+        device.report(REPORT);
+
+        new PhoneGateway(settings(iof.url()).attempts(2).deviceFields(fields).build(), store, clock)
+                .contact(device.connect());
+
+        // The order of a JSON object's members is not fixed, so the bodies are compared as JSON.
+        Object body = new JSONObject("{\"report\":\"CgsM\",\"fields\":{\"site\":\"north\"}}").toMap();
+        assertEquals(List.of(body, body),
+                iof.bodies().stream().map(sent -> new JSONObject(sent).toMap()).collect(Collectors.toList()));
+        assertEquals(List.of("dev-1", "dev-1"), asked);
+        assertArrayEquals(new byte[] {7}, next(device));
+    }
+
+    @Test
+    void emptyFieldsClearThemAndFieldsThatCannotBeFoundOutAreLeftOut() throws Exception {
+        iof.answer(200, "{}");
+        DeviceFields failing = deviceId -> {
+            throw new IllegalStateException("no network to the customer database");
+        };
+
+        new PhoneGateway(settings(iof.url()).deviceFields(deviceId -> java.util.Collections.emptyMap()).build(),
+                store, clock).contact(new EmulatedDevice("dev-1").connect());
+        new PhoneGateway(settings(iof.url()).deviceFields(failing).build(), otherPhone, clock)
+                .contact(new EmulatedDevice("dev-2").connect());
+
+        assertEquals(List.of("{\"fields\":{}}", "{}"), iof.bodies());
+    }
+
+    @Test
+    void aFieldWithNoNameOrNoValueIsLeftOut() throws Exception {
+        iof.answer(200, "{}");
+        java.util.Map<String, String> fields = new java.util.HashMap<>();
+        fields.put("site", "north");
+        fields.put("tier", null);
+        fields.put(null, "eu");
+
+        new PhoneGateway(settings(iof.url()).deviceFields(deviceId -> fields).build(), store, clock)
+                .contact(new EmulatedDevice("dev-1").connect());
+
+        assertEquals(List.of("{\"fields\":{\"site\":\"north\"}}"), iof.bodies());
     }
 
     @Test

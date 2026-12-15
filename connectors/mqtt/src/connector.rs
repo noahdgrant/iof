@@ -11,6 +11,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use tokio::sync::{mpsc, watch};
 
+use crate::fields::DeviceFields;
 use crate::topic::DeviceId;
 
 /// What the connector needs to call IoF. Each value depends on the fleet, so none has a
@@ -28,6 +29,9 @@ pub struct Settings {
     pub retry_max: Duration,
     /// How long to wait for IoF to answer one call.
     pub timeout: Duration,
+    /// How the connector finds out a device's fields; `DeviceFields::new(device_fields)`
+    /// sends none until you write [`crate::device_fields`].
+    pub fields: DeviceFields,
 }
 
 /// What IoF answered that the device must be told.
@@ -268,10 +272,14 @@ impl Connector {
     /// table does.
     async fn call(&self, device_id: &str, url: &str, report: Option<&[u8]>) -> Outcome {
         let settings = &self.inner.settings;
-        let body = match report {
-            Some(report) => serde_json::json!({ "report": STANDARD.encode(report) }),
-            None => serde_json::json!({}),
-        };
+        let mut body = serde_json::Map::new();
+        if let Some(report) = report {
+            body.insert("report".into(), STANDARD.encode(report).into());
+        }
+        if let Some(fields) = settings.fields.of(device_id).await {
+            body.insert("fields".into(), serde_json::json!(fields));
+        }
+        let body = serde_json::Value::Object(body);
         let sent = self
             .inner
             .http

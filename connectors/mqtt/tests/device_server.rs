@@ -7,7 +7,9 @@ mod common;
 use std::time::Duration;
 
 use common::{Broker, FakeIof, KEY, Request};
-use iof_mqtt_connector::{ConnectorKey, IofUrl, Settings, Topics, serve};
+use iof_mqtt_connector::{
+    ConnectorKey, DeviceFields, IofUrl, Settings, Topics, device_fields, serve,
+};
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use tokio::sync::mpsc;
 
@@ -33,6 +35,7 @@ fn settings(iof_url: &str) -> Settings {
         retry: Duration::from_millis(100),
         retry_max: Duration::from_millis(400),
         timeout: Duration::from_secs(5),
+        fields: DeviceFields::new(device_fields),
     }
 }
 

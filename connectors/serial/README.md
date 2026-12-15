@@ -22,6 +22,10 @@ IOF_CONNECTOR_KEY=iof_connector_... ./serial_connector.py \
 
 The connector key comes from the `IOF_CONNECTOR_KEY` environment variable, as in the TCP connector. Every option is required: each depends on the fleet. A port that cannot be opened, or a baud rate the system lacks, exits 2.
 
+## Fields
+
+A device on the serial link says only its ID, so on its own the connector cannot find out any of the device's fields, and its calls leave `fields` out. To send what your systems know about a device, write `device_fields(device_id)` in `serial_connector.py`, or pass your own function as `fields` to `SerialConnector`. It works as [in the TCP connector](../tcp/README.md#fields): it returns a dict of field name to text, or `None` when you can't find them out, and until you write it, it returns `None`.
+
 ## The serial protocol
 
 A frame starts with the delimiter `0x7E` and holds, in this order:

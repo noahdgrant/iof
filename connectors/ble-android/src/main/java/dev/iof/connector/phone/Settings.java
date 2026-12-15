@@ -5,7 +5,8 @@ import java.time.Duration;
 
 /**
  * What the gateway needs from the app. Each value depends on the fleet, so every one must be given
- * and none has a default.
+ * and none has a default, but for {@link Builder#deviceFields}, which sends no fields until you
+ * give it.
  */
 public final class Settings {
 
@@ -17,6 +18,7 @@ public final class Settings {
     final Duration linger;
     final int maxReportBytes;
     final Duration holdAnswers;
+    final DeviceFields deviceFields;
 
     private Settings(Builder builder) {
         iofUrl = baseUrl(given(builder.iofUrl, "iofUrl"));
@@ -27,6 +29,7 @@ public final class Settings {
         linger = positive(given(builder.linger, "linger"), "linger");
         maxReportBytes = atLeastOne(given(builder.maxReportBytes, "maxReportBytes"), "maxReportBytes");
         holdAnswers = notNegative(given(builder.holdAnswers, "holdAnswers"), "holdAnswers");
+        deviceFields = given(builder.deviceFields, "deviceFields");
     }
 
     public static Builder builder() {
@@ -88,6 +91,7 @@ public final class Settings {
         private Duration linger;
         private Integer maxReportBytes;
         private Duration holdAnswers;
+        private DeviceFields deviceFields = DeviceFields.NONE;
 
         private Builder() {}
 
@@ -139,6 +143,15 @@ public final class Settings {
          */
         public Builder holdAnswers(Duration age) {
             holdAnswers = age;
+            return this;
+        }
+
+        /**
+         * What your app knows about each device and the device does not, sent with each check-in
+         * call as {@link DeviceFields#of} says. {@link DeviceFields#NONE} until you give it.
+         */
+        public Builder deviceFields(DeviceFields fields) {
+            deviceFields = fields;
             return this;
         }
 

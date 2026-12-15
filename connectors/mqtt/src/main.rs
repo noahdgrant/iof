@@ -5,7 +5,9 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Parser;
-use iof_mqtt_connector::{Broker, ConnectorKey, IofUrl, Settings, Topics, serve};
+use iof_mqtt_connector::{
+    Broker, ConnectorKey, DeviceFields, IofUrl, Settings, Topics, device_fields, serve,
+};
 
 /// An IoF connector for devices that speak MQTT through a broker. The connector key comes
 /// from the IOF_CONNECTOR_KEY environment variable. It exits 2 when it cannot start.
@@ -81,6 +83,7 @@ async fn main() -> ExitCode {
             retry: Duration::from_millis(arguments.retry_ms),
             retry_max: Duration::from_millis(arguments.retry_max_ms),
             timeout: Duration::from_millis(arguments.timeout_ms),
+            fields: DeviceFields::new(device_fields),
         },
     );
     let _ = tokio::signal::ctrl_c().await;
