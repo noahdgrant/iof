@@ -6,7 +6,10 @@ mod common;
 use std::time::Duration;
 
 use common::{FakeIof, KEY, Request};
-use iof_mqtt_connector::{Answer, Connector, ConnectorKey, DeviceId, IofUrl, Refused, Settings};
+use iof_mqtt_connector::{
+    Answer, Connector, ConnectorKey, DeviceFields, DeviceId, Fields, IofUrl, Refused, Settings,
+    device_fields,
+};
 use tokio::sync::mpsc::UnboundedReceiver;
 
 fn id(text: &str) -> DeviceId {
@@ -23,12 +26,27 @@ fn connector_waiting(
     retry_ms: u64,
     retry_max_ms: u64,
 ) -> (Connector, UnboundedReceiver<(String, Answer)>) {
+    connector_with(
+        iof_url,
+        retry_ms,
+        retry_max_ms,
+        DeviceFields::new(device_fields),
+    )
+}
+
+fn connector_with(
+    iof_url: &str,
+    retry_ms: u64,
+    retry_max_ms: u64,
+    fields: DeviceFields,
+) -> (Connector, UnboundedReceiver<(String, Answer)>) {
     Connector::new(Settings {
         iof_url: IofUrl::new(iof_url).unwrap(),
         connector_key: ConnectorKey::new(KEY).unwrap(),
         retry: Duration::from_millis(retry_ms),
         retry_max: Duration::from_millis(retry_max_ms),
         timeout: Duration::from_secs(3600),
+        fields,
     })
 }
 
@@ -85,6 +103,70 @@ async fn check_in_without_report_or_set_tells_the_device_nothing() {
         [("a".to_owned(), Answer::Set(vec![1, 2, 3]))]
     );
     assert_eq!(iof.bodies(), ["{}", "{}", "{}"]);
+}
+
+#[tokio::test]
+async fn without_the_integrators_fields_the_call_has_no_fields() {
+    assert_eq!(device_fields("a"), None);
+    let iof = FakeIof::start(vec![Some((200, "{}"))]).await;
+    let (connector, answers) = connector(&iof.url);
+    connector.check_in(&id("a"), Some(vec![1])).unwrap();
+    drain(connector, answers).await;
+    assert_eq!(iof.bodies(), [r#"{"report":"AQ=="}"#]);
+}
+
+#[tokio::test]
+async fn the_fields_the_integrator_returns_go_with_each_call() {
+    let iof = FakeIof::start(vec![
+        Some((503, "")),
+        Some((200, "{}")),
+        Some((200, "{}")),
+        Some((200, "{}")),
+        Some((200, "{}")),
+    ])
+    .await;
+    let lookups = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = lookups.clone();
+    let fields = DeviceFields::new(move |device_id: &str| {
+        let lookup = counted.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        match (device_id, lookup) {
+            ("a", 0..=2) => Some(Fields::from([("tier".to_owned(), "standard".to_owned())])),
+            // Values it no longer knows are cleared.
+            ("a", 3) => Some(Fields::new()),
+            // It can't find them out, so they are left out and the device keeps them.
+            ("a", _) => None,
+            _ => panic!("asked for another device"),
+        }
+    });
+    let (connector, answers) = connector_with(&iof.url, 1, 2, fields);
+    connector.check_in(&id("a"), Some(vec![1])).unwrap();
+    connector.check_in(&id("a"), None).unwrap();
+    connector.check_in(&id("a"), None).unwrap();
+    connector.check_in(&id("a"), None).unwrap();
+    drain(connector, answers).await;
+    assert_eq!(
+        iof.bodies(),
+        [
+            r#"{"fields":{"tier":"standard"},"report":"AQ=="}"#,
+            r#"{"fields":{"tier":"standard"},"report":"AQ=="}"#,
+            r#"{"fields":{"tier":"standard"}}"#,
+            r#"{"fields":{}}"#,
+            "{}",
+        ]
+    );
+}
+
+#[tokio::test]
+async fn fields_that_cannot_be_found_out_are_left_out() {
+    let iof = FakeIof::start(vec![Some((200, r#"{"flag_set":"AQID"}"#))]).await;
+    let fields = DeviceFields::new(|_: &str| panic!("the customer database is down"));
+    let (connector, answers) = connector_with(&iof.url, 1, 2, fields);
+    connector.check_in(&id("a"), Some(vec![1])).unwrap();
+    assert_eq!(
+        drain(connector, answers).await,
+        [("a".to_owned(), Answer::Set(vec![1, 2, 3]))]
+    );
+    assert_eq!(iof.bodies(), [r#"{"report":"AQ=="}"#]);
 }
 
 #[tokio::test]

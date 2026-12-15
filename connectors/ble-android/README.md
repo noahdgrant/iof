@@ -45,7 +45,9 @@ Your app scans, asks for the Bluetooth permissions, and decides when the gateway
 | `maxReportBytes` | The largest report to take from a device |
 | `holdAnswers` | How long after IoF answered the phone may still give that answer to the device with no network. A held flag set can be from before a flag was disabled, so this bounds how stale it can be |
 
-Every setting is required, because each depends on the fleet. The values above are only examples.
+Every setting but `deviceFields` is required, because each depends on the fleet. The values above are only examples.
+
+A device says only its ID and its report over BLE, so on its own the gateway cannot find out any of the device's fields, and its calls leave `fields` out. To send what your app knows about a device, such as the site its user works at, give `Settings.builder()` a `deviceFields`, which takes the device ID and returns a map of field name to text, or `null`. The gateway asks it before each call to IoF for the device, each attempt included, on the thread that called `contact` or `sync`, which can be long after the device was in range. Without it the gateway uses `DeviceFields.NONE`, which returns `null`. One that throws is taken as `null`, and the gateway logs why. A name or value that is `null` is left out. Return every value you know each time, since IoF replaces what it had with them and an empty one clears them. When you can't find them out, such as when the phone cannot reach your service, return `null`, and the call leaves `fields` out, so the device keeps the values it has. The [connector guide](../../docs/connector.md) says what IoF takes, and the [lookup design](../../design/lookup.md#from-the-connector) why.
 
 After 401, 403 or an answer the protocol does not list, the gateway stops calling IoF, and `haltedReason()` says why. Tell your user. What it holds stays held, and a new `PhoneGateway` calls again. The library logs through `java.util.logging`.
 

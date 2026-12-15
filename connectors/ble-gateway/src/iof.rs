@@ -6,6 +6,8 @@ use std::time::Duration;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 
+use crate::fields::DeviceFields;
+
 /// What the gateway needs to call IoF. Each value depends on the fleet, so none has a
 /// default.
 #[derive(Clone, Debug)]
@@ -22,6 +24,9 @@ pub struct Settings {
     pub retry: Duration,
     /// How long to wait for IoF to answer one call.
     pub timeout: Duration,
+    /// How the gateway finds out a device's fields; `DeviceFields::new(device_fields)`
+    /// sends none until you write [`crate::fields::device_fields`].
+    pub fields: DeviceFields,
 }
 
 /// IoF's base URL, checked when the gateway starts, so that a call that cannot be made is
@@ -145,7 +150,7 @@ impl Iof {
             if self.halted.load(Ordering::SeqCst) {
                 return Err(Failed::Halted("the gateway has stopped calling IoF".into()));
             }
-            match self.call(&url, report).await {
+            match self.call(device_id, &url, report).await {
                 Ok(Some(answer)) => return Ok(answer),
                 Ok(None) => {}
                 Err(failed) => return Err(self.settle(failed)),
@@ -173,11 +178,20 @@ impl Iof {
     }
 
     /// One call: `Ok(Some(_))` for an answer, `Ok(None)` for one worth repeating.
-    async fn call(&self, url: &str, report: Option<&[u8]>) -> Result<Option<Answer>, Failed> {
-        let body = match report {
-            Some(report) => serde_json::json!({ "report": STANDARD.encode(report) }),
-            None => serde_json::json!({}),
-        };
+    async fn call(
+        &self,
+        device_id: &str,
+        url: &str,
+        report: Option<&[u8]>,
+    ) -> Result<Option<Answer>, Failed> {
+        let mut body = serde_json::Map::new();
+        if let Some(report) = report {
+            body.insert("report".into(), STANDARD.encode(report).into());
+        }
+        if let Some(fields) = self.settings.fields.of(device_id).await {
+            body.insert("fields".into(), serde_json::json!(fields));
+        }
+        let body = serde_json::Value::Object(body);
         let sent = self
             .http
             .post(url)

@@ -11,7 +11,7 @@
 | Code | [`connector_fields.rs`](../server/iof-server/src/connector_fields.rs) |
 | Related | [Custom fields design](fields.md); [server design](server.md); [plugins design](plugins.md); [webhooks design](webhooks.md); [roles design](roles.md) |
 
-Approved by Noah Grant's decisions of 2026-12-14. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), and [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live. It replaces the lookup service that was part of the server, approved the same day and never built.
+Approved by Noah Grant's decisions of 2026-12-14. Built so far: the [mark of a field that must be known](fields.md#a-field-that-must-be-known), [fields the connector sets](fields.md#fields-the-connector-sets) with the check-in, where this design's rules for them now live, and the place in each connector under `connectors/` to give them. It replaces the lookup service that was part of the server, approved the same day and never built.
 
 ## Summary
 
@@ -108,7 +108,7 @@ What IoF takes from `fields`, and when, is in [fields the connector sets](fields
 
 A server without this ignores `fields`, so a connector may send them before the server is upgraded.
 
-Each connector under `connectors/` gets a place where the integrator returns a device's fields, such as a function that returns none until they write it, and the [connector guide](../docs/connector.md) says when to send what.
+Each connector under `connectors/` has a place where the integrator returns a device's fields, and the [connector guide](../docs/connector.md) says when to send what (IOF-350). It is a function of the device ID that returns a map of name to value, or none when the integrator can't find them out, and returns none until they write it: `device_fields` in the Python and Rust connectors, `DeviceFields` in the Java ones. The connector asks it before each call to IoF, retries included, so the values are current when IoF applies them. When it returns none, or fails, the call leaves `fields` out; an empty map sends `{}`. It may block, so it runs off the connector's other work: on the device's own thread in the Python ones, on a blocking thread in the Rust ones, and on the calling thread in the Java ones.
 
 ### From a plugin
 

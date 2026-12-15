@@ -28,11 +28,11 @@ def flag_set_answer(flag_set):
 class Port:
     """The master end of a pty, whose slave end a connector reads."""
 
-    def __init__(self, test, iof_url, max_payload=1024):
+    def __init__(self, test, iof_url, max_payload=1024, fields=sc.device_fields):
         self.master, slave = pty.openpty()
         test.addCleanup(os.close, self.master)
         test.addCleanup(os.close, slave)
-        self.serial = sc.SerialConnector(iof_url, KEY, 10, 40, 5000, max_payload)
+        self.serial = sc.SerialConnector(iof_url, KEY, 10, 40, 5000, max_payload, fields)
         test.addCleanup(self.serial.stop)
         self.serial.add_port(sc.open_port(os.ttyname(slave), 115200))
         self.frames = queue.Queue()
@@ -158,6 +158,20 @@ class Link(unittest.TestCase):
         self.assertEqual(self.iof.next_request()["body"],
                          {"report": base64.b64encode(b"\x00report\xff").decode()})
         self.assertEqual(port.frame(), (sc.SET, 0, b"\x7e\x01set"))
+
+    def test_without_the_integrators_fields_the_call_has_no_fields(self):
+        self.assertIsNone(sc.device_fields("dev-1"))
+        port = self.port([(200, b"{}")])
+        port.hello()
+        port.write(sc.encode(sc.CHECKIN, 2))
+        self.assertEqual(self.iof.next_request()["body"], {})
+
+    def test_the_fields_the_integrator_returns_go_with_the_call(self):
+        port = self.port([(200, b"{}")], fields=lambda device_id: {"site": device_id + "-site"})
+        port.hello("dev-1")
+        port.write(sc.encode(sc.REPORT, 2, b"ab"))
+        self.assertEqual(self.iof.next_request()["body"],
+                         {"report": "YWI=", "fields": {"site": "dev-1-site"}})
 
     def test_a_refusal_comes_back_as_refused(self):
         port = self.port([(400, b'{"error": "bad"}')])

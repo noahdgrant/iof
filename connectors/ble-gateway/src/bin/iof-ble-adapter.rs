@@ -6,6 +6,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
+use iof_ble_gateway::fields::{DeviceFields, device_fields};
 use iof_ble_gateway::gateway;
 use iof_ble_gateway::iof::{ConnectorKey, Iof, IofUrl, Settings};
 use iof_ble_gateway::sim::{Received, SimNetwork};
@@ -37,6 +38,7 @@ impl Adapter {
             attempts: ATTEMPTS,
             retry: RETRY,
             timeout: TIMEOUT,
+            fields: DeviceFields::new(device_fields),
         });
         let radio = self.radio.take().ok_or("start comes once")?;
         self.gateway = Some(tokio::spawn(gateway::run(radio, Arc::new(iof), LINGER)));

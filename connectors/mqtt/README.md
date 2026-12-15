@@ -49,9 +49,13 @@ The broker's PUBACK to the device's check-in is the acknowledgement the protocol
 
 The broker must let a device publish only to its own `check-in` topic and subscribe only to its own answers, and let only the connector subscribe to every device's check-ins. Without that, one device can check in as another, which IoF answers with the other device's flag set.
 
+## Fields
+
+A device's check-in on the broker carries only its ID and its report, so on its own the connector cannot find out any of the device's fields, and its calls leave `fields` out. To send what your systems know about a device, such as a customer's tier, write `device_fields` in `src/fields.rs`, or, using the crate as a library, give your own function as `Settings::fields` with `DeviceFields::new`. It takes the device ID and returns `Some` map of field name to text, or `None`, and the connector calls it before each call to IoF for the device, retries included. Until you write it, it returns `None`. It may block, since it runs on a blocking thread of Tokio's, and one that panics is taken as `None`. Return every value you know each time, since IoF replaces what it had with them and an empty one clears them. When you can't find them out, such as when your database is down, return none, and the call leaves `fields` out, so the device keeps the values it has. The [connector guide](../../docs/connector.md) says what IoF takes, and the [lookup design](../../design/lookup.md#from-the-connector) why.
+
 ## How it calls IoF
 
-For each check-in the connector calls IoF with `{"report": "<base64>"}`, or `{}` with nothing to report, and the connector key as a bearer token. One device's calls go in order, one at a time; different devices' calls go in parallel. It follows the answer table in the protocol design:
+For each check-in the connector calls IoF with `{"report": "<base64>"}`, or `{}` with nothing to report, with any [fields](#fields), and the connector key as a bearer token. One device's calls go in order, one at a time; different devices' calls go in parallel. It follows the answer table in the protocol design:
 
 - **200**: it publishes any `flag_set` to the device. A 200 whose body is not a check-in answer is logged, and the report is not sent again.
 - **400**: it publishes to the device's `refusal` topic and drops the report.

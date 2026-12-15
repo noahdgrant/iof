@@ -113,7 +113,7 @@ class Device:
 
 
 class ConnectorTest(unittest.TestCase):
-    def start(self, answers, max_line_bytes=4096):
+    def start(self, answers, max_line_bytes=4096, fields=iof_connector.device_fields):
         self.iof = FakeIoF(answers)
         self.addCleanup(self.iof.server_close)
         self.addCleanup(self.iof.shutdown)
@@ -121,7 +121,8 @@ class ConnectorTest(unittest.TestCase):
         stderr = redirect_stderr(self.stderr)
         stderr.__enter__()
         self.addCleanup(stderr.__exit__, None, None, None)
-        server = iof_connector.serve(("127.0.0.1", 0), self.iof.url, KEY, 1, 4, WAIT_S * 1000, max_line_bytes)
+        server = iof_connector.serve(("127.0.0.1", 0), self.iof.url, KEY, 1, 4, WAIT_S * 1000, max_line_bytes,
+                                     fields)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         self.addCleanup(server.server_close)
         self.addCleanup(server.shutdown)
@@ -154,6 +155,68 @@ class ConnectorTest(unittest.TestCase):
         # 200 {} delivers nothing: the next line the device hears is the next answer's set.
         self.assertEqual(device.say("CHECKIN"), "OK")
         self.assertEqual(device.hear(), "SET 01")
+
+    def test_without_the_integrators_fields_the_call_has_no_fields(self):
+        self.assertIsNone(iof_connector.device_fields("d"))
+        self.start([(200, b"{}")])
+        device = self.device("d")
+        device.say("REPORT 01")
+        self.assertNotIn("fields", self.iof.next_request()["body"])
+
+    def test_the_fields_the_integrator_returns_go_with_each_call(self):
+        asked = []
+
+        def fields(device_id):
+            asked.append(device_id)
+            return {"tier": "standard", "region": "eu"}
+
+        self.start([(503, b""), (200, b"{}"), (200, b"{}")], fields=fields)
+        device = self.device("d")
+        device.say("REPORT 01")
+        device.say("CHECKIN")
+        bodies = [self.iof.next_request()["body"] for _ in range(3)]
+        self.assertEqual(bodies, [
+            {"report": "AQ==", "fields": {"tier": "standard", "region": "eu"}},
+            {"report": "AQ==", "fields": {"tier": "standard", "region": "eu"}},
+            {"fields": {"tier": "standard", "region": "eu"}},
+        ])
+        self.assertEqual(asked, ["d", "d", "d"])
+
+    def test_no_fields_from_the_integrator_leaves_fields_out_and_empty_ones_clear_them(self):
+        answers = iter([None, {}])
+        self.start([(200, b"{}"), (200, b"{}")], fields=lambda device_id: next(answers))
+        device = self.device("d")
+        device.say("CHECKIN")
+        self.assertEqual(self.iof.next_request()["body"], {})
+        device.say("CHECKIN")
+        self.assertEqual(self.iof.next_request()["body"], {"fields": {}})
+
+    def test_fields_that_cannot_be_found_out_are_left_out(self):
+        def fields(device_id):
+            raise ConnectionError("the customer database is down")
+
+        self.start([(200, b'{"flag_set": "AQ=="}')], fields=fields)
+        device = self.device("d")
+        device.say("REPORT 01")
+        self.assertEqual(self.iof.next_request()["body"], {"report": "AQ=="})
+        self.assertEqual(device.hear(), "SET 01")
+        self.assertIn("device 'd': could not find out its fields, so they are left out "
+                      "(ConnectionError('the customer database is down'))",
+                      self.stderr.getvalue())
+
+    def test_fields_that_are_not_text_are_left_out(self):
+        import datetime
+        answers = iter([{"installed": datetime.date(2026, 1, 1)}, {"tier", "standard"},
+                        ["tier"], {1: "standard"}, {"tier": "standard"}])
+        self.start([(200, b"{}")] * 4 + [(200, b'{"flag_set": "AQ=="}')],
+                   fields=lambda device_id: next(answers))
+        device = self.device("d")
+        for _ in range(5):
+            device.say("CHECKIN")
+        self.assertEqual(device.hear(), "SET 01")
+        bodies = [self.iof.next_request()["body"] for _ in range(5)]
+        self.assertEqual(bodies, [{}] * 4 + [{"fields": {"tier": "standard"}}])
+        self.assertEqual(self.stderr.getvalue().count("its fields are not a dict of text to text"), 4)
 
     def test_refusal_reaches_the_device_and_is_not_sent_again(self):
         self.start([(400, b'{"error": "malformed"}'), (200, b'{"flag_set": "Ag=="}')])

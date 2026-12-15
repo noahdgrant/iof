@@ -10,9 +10,10 @@ use axum::http::StatusCode;
 use axum::routing::post;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use iof_ble_gateway::fields::{DeviceFields, Fields, device_fields};
 use iof_ble_gateway::frame::Control;
 use iof_ble_gateway::gateway;
-use iof_ble_gateway::iof::{ConnectorKey, Iof, IofUrl, Settings};
+use iof_ble_gateway::iof::{Answer, ConnectorKey, Iof, IofUrl, Settings};
 use iof_ble_gateway::sim::{Received, SimNetwork};
 
 /// What the stub answers to each call in turn, the last one for every call after.
@@ -70,12 +71,17 @@ fn answer(set: Option<&[u8]>) -> (u16, String) {
 }
 
 fn iof(stub: &Stub, key: &str, attempts: u32) -> Arc<Iof> {
+    iof_with(stub, key, attempts, DeviceFields::new(device_fields))
+}
+
+fn iof_with(stub: &Stub, key: &str, attempts: u32, fields: DeviceFields) -> Arc<Iof> {
     Arc::new(Iof::new(Settings {
         iof_url: IofUrl::new(&stub.url).unwrap(),
         connector_key: ConnectorKey::new(key).unwrap(),
         attempts,
         retry: Duration::from_millis(1),
         timeout: Duration::from_secs(5),
+        fields,
     }))
 }
 
@@ -123,6 +129,70 @@ async fn the_report_reaches_iof_unchanged_and_the_device_gets_the_set() {
         calls[0].1,
         format!("{{\"report\":\"{}\"}}", STANDARD.encode(&report))
     );
+}
+
+#[tokio::test]
+async fn without_the_integrators_fields_the_call_has_no_fields() {
+    assert_eq!(device_fields("dev-1"), None);
+    let stub = stub(vec![answer(None)]).await;
+    let iof = iof(&stub, "k", 1);
+    assert_eq!(iof.check_in("dev-1", Some(&[1])).await, Ok(Answer::Nothing));
+    assert_eq!(stub.calls.lock().unwrap()[0].1, r#"{"report":"AQ=="}"#);
+}
+
+#[tokio::test]
+async fn the_fields_the_integrator_returns_go_with_each_call() {
+    let stub = stub(vec![(503, String::new()), answer(None)]).await;
+    let fields = DeviceFields::new(|device_id: &str| {
+        Some(Fields::from([(
+            "site".to_owned(),
+            format!("{device_id}-site"),
+        )]))
+    });
+    let network = gateway(iof_with(&stub, "k", 2, fields));
+    network.connect("dev-1", Some(&[1]));
+    assert_eq!(network.receive("dev-1", WAIT).await, None);
+    assert_eq!(network.controls("dev-1"), vec![Control::Delivered]);
+    let bodies: Vec<String> = stub
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|call| call.1.clone())
+        .collect();
+    assert_eq!(
+        bodies,
+        [r#"{"fields":{"site":"dev-1-site"},"report":"AQ=="}"#; 2]
+    );
+}
+
+#[tokio::test]
+async fn no_fields_from_the_integrator_leaves_fields_out_and_empty_ones_clear_them() {
+    let stub = stub(vec![answer(None)]).await;
+    let none = iof_with(&stub, "k", 1, DeviceFields::new(|_: &str| None));
+    none.check_in("dev-1", None).await.unwrap();
+    let empty = iof_with(
+        &stub,
+        "k",
+        1,
+        DeviceFields::new(|_: &str| Some(Fields::new())),
+    );
+    empty.check_in("dev-1", None).await.unwrap();
+    let failing = iof_with(
+        &stub,
+        "k",
+        1,
+        DeviceFields::new(|_: &str| panic!("the database is down")),
+    );
+    failing.check_in("dev-1", None).await.unwrap();
+    let bodies: Vec<String> = stub
+        .calls
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|call| call.1.clone())
+        .collect();
+    assert_eq!(bodies, ["{}", r#"{"fields":{}}"#, "{}"]);
 }
 
 #[tokio::test]
@@ -323,6 +393,14 @@ async fn a_413_or_414_drops_that_call_and_the_gateway_goes_on_for_other_devices(
     let stub = stub(vec![(413, "{}".to_owned()), answer(Some(&[1]))]).await;
     let network = gateway(iof(&stub, "k", 3));
     network.connect("dev-1", Some(&[1]));
+    // The stub answers calls in the order they come, so dev-1's must come first.
+    tokio::time::timeout(WAIT, async {
+        while stub.calls.lock().unwrap().is_empty() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .expect("dev-1 never called IoF");
     network.connect("dev-2", None);
     assert_eq!(
         network.receive("dev-2", WAIT).await,

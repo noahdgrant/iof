@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{ArgGroup, Parser};
+use iof_ble_gateway::fields::{DeviceFields, device_fields};
 use iof_ble_gateway::gateway;
 use iof_ble_gateway::iof::{ConnectorKey, Iof, IofUrl, Settings};
 use iof_ble_gateway::stream::stream_radio;
@@ -82,6 +83,7 @@ async fn main() -> ExitCode {
         attempts: arguments.attempts,
         retry: Duration::from_millis(arguments.retry_ms),
         timeout: Duration::from_millis(arguments.timeout_ms),
+        fields: DeviceFields::new(device_fields),
     }));
     let linger = Duration::from_millis(arguments.linger_ms);
     let report_limit = usize::try_from(arguments.max_report_bytes).unwrap_or(usize::MAX);

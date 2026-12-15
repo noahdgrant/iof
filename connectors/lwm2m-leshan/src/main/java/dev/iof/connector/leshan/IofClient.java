@@ -11,6 +11,8 @@ import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Objects;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -62,9 +64,12 @@ public final class IofClient {
     private final Duration timeout;
     private final int attempts;
     private final Duration firstWait;
+    private final DeviceFields fields;
     private final HttpClient http;
 
     /**
+     * A client that sends no device's fields, as {@link DeviceFields#NONE}.
+     *
      * @param iof the IoF server's base URL, such as {@code https://iof.example}
      * @param connectorKey the connector key IoF issued
      * @param timeout how long one call may take before it counts as unanswered
@@ -72,6 +77,18 @@ public final class IofClient {
      * @param firstWait the wait before the second attempt; each later wait doubles
      */
     public IofClient(URI iof, String connectorKey, Duration timeout, int attempts, Duration firstWait) {
+        this(iof, connectorKey, timeout, attempts, firstWait, DeviceFields.NONE);
+    }
+
+    /**
+     * A client that sends the fields {@code fields} returns for each device, with each call.
+     *
+     * @param fields what your systems know about each device, as {@link DeviceFields#of} says
+     * @see #IofClient(URI, String, Duration, int, Duration) the other values
+     */
+    public IofClient(URI iof, String connectorKey, Duration timeout, int attempts, Duration firstWait,
+            DeviceFields fields) {
+        this.fields = Objects.requireNonNull(fields, "fields");
         this.iof = Objects.requireNonNull(iof, "iof");
         this.connectorKey = Objects.requireNonNull(connectorKey, "connectorKey");
         this.timeout = Objects.requireNonNull(timeout, "timeout");
@@ -96,18 +113,14 @@ public final class IofClient {
         if (!isDeviceId(deviceId)) {
             throw new IllegalArgumentException("\"" + deviceId + "\" cannot be a device ID");
         }
-        ObjectNode body = JSON.createObjectNode();
-        if (report != null) {
-            body.put("report", Base64.getEncoder().encodeToString(report));
-        }
-        HttpRequest request = HttpRequest.newBuilder(checkInUri(deviceId))
-                .timeout(timeout)
-                .header("Authorization", "Bearer " + connectorKey)
-                .header("Content-Type", "application/json")
-                .POST(HttpRequest.BodyPublishers.ofString(body.toString(), StandardCharsets.UTF_8))
-                .build();
         Duration wait = firstWait;
         for (int attempt = 1;; attempt++) {
+            HttpRequest request = HttpRequest.newBuilder(checkInUri(deviceId))
+                    .timeout(timeout)
+                    .header("Authorization", "Bearer " + connectorKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(body(deviceId, report), StandardCharsets.UTF_8))
+                    .build();
             String failure;
             try {
                 HttpResponse<String> response = http.send(request, HttpResponse.BodyHandlers.ofString());
@@ -133,6 +146,40 @@ public final class IofClient {
                 return new Answer(Outcome.FAILED, null);
             }
             wait = wait.multipliedBy(2);
+        }
+    }
+
+    private String body(String deviceId, byte[] report) {
+        ObjectNode body = JSON.createObjectNode();
+        if (report != null) {
+            body.put("report", Base64.getEncoder().encodeToString(report));
+        }
+        Map<String, String> known = fieldsOf(deviceId);
+        if (known != null) {
+            ObjectNode values = body.putObject("fields");
+            known.forEach(values::put);
+        }
+        return body.toString();
+    }
+
+    /** A copy of the device's fields without null names or values, or {@code null}. */
+    private Map<String, String> fieldsOf(String deviceId) {
+        try {
+            Map<String, String> found = fields.of(deviceId);
+            if (found == null) {
+                return null;
+            }
+            Map<String, String> known = new LinkedHashMap<>();
+            found.forEach((name, value) -> {
+                if (name != null && value != null) {
+                    known.put(name, value);
+                }
+            });
+            return known;
+        } catch (RuntimeException e) {
+            LOG.warn("Check-in for device {}: could not find out its fields, so they are left out: {}",
+                    deviceId, e.toString());
+            return null;
         }
     }
 

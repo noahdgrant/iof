@@ -7,7 +7,10 @@ use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use clap::Parser;
-use iof_mqtt_connector::{Broker, ConnectorKey, DeviceServer, IofUrl, Settings, Topics, serve};
+use iof_mqtt_connector::{
+    Broker, ConnectorKey, DeviceFields, DeviceServer, IofUrl, Settings, Topics, device_fields,
+    serve,
+};
 use rumqttc::{AsyncClient, Event, MqttOptions, Packet, QoS};
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -62,6 +65,7 @@ impl Adapter {
             retry: RETRY,
             retry_max: RETRY_MAX,
             timeout: TIMEOUT,
+            fields: DeviceFields::new(device_fields),
         };
         let mut server = serve(self.broker(format!("iof-connector-{}", self.run)), settings);
         tokio::time::timeout(BROKER_TIMEOUT, server.subscribed())

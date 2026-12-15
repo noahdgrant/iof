@@ -21,6 +21,10 @@ IOF_CONNECTOR_KEY=iof_connector_... ./iof_connector.py \
 
 The connector key comes from the `IOF_CONNECTOR_KEY` environment variable, so it is not in the process list. A key with a space, a control character such as a stray `\r`, or a non-ASCII character exits 2 without printing the key. Every option is required: each depends on the fleet. It logs to stderr. A wrong option exits 2.
 
+## Fields
+
+A device on the line protocol says only its ID, so on its own the connector cannot find out any of the device's fields, and its calls leave `fields` out. To send what your systems know about a device, such as a customer's tier, write `device_fields(device_id)` in `iof_connector.py`, or pass your own function as `fields` to `serve()`. It returns a dict of field name to text, or `None`, and the connector calls it before each call to IoF for the device, retries included. Until you write it, it returns `None`. A function that raises, or returns anything but a dict of text to text, is taken as `None`, and the connector logs why. Return every value you know each time, since IoF replaces what it had with them and an empty one clears them. When you can't find them out, such as when your database is down, return none, and the call leaves `fields` out, so the device keeps the values it has. The [connector guide](../../docs/connector.md) says what IoF takes, and the [lookup design](../../design/lookup.md#from-the-connector) why.
+
 ## The line protocol
 
 A device opens one TCP connection and keeps it open while it is reachable. Every line is UTF-8 and ends with `\n`. Bytes are hex.
@@ -44,7 +48,7 @@ The latest connection that said `HELLO` for a device gets that device's sets. A 
 
 ## How it calls IoF
 
-For each check-in the connector calls IoF with `{"report": "<base64>"}`, or `{}` with nothing to report, and the connector key as a bearer token. One device's calls go in order, one at a time; different devices' calls go in parallel. It follows the answer table in the protocol design:
+For each check-in the connector calls IoF with `{"report": "<base64>"}`, or `{}` with nothing to report, with any [fields](#fields), and the connector key as a bearer token. One device's calls go in order, one at a time; different devices' calls go in parallel. It follows the answer table in the protocol design:
 
 - **200**: it sends the device any `flag_set`. A 200 whose body is not a check-in answer is logged, and the report is not sent again.
 - **400**: it sends the device `REFUSED` and drops the report.

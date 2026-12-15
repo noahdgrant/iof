@@ -26,6 +26,21 @@ def log(message):
     print(f"iof-connector: {message}", file=sys.stderr, flush=True)
 
 
+def device_fields(device_id):
+    """Returns what your systems know about the device and the device does not, such as a
+    customer's tier, as a dict of field name to text: the values of the project's device
+    fields defined as set by the connector. Write it here, or pass your own to serve().
+
+    The connector calls it before each call to IoF for the device, so the values must be
+    all you know each time: IoF replaces what it had with them, and {} clears them. Return
+    None, or raise, when you can't find them out, such as when your database is down: the
+    call then leaves `fields` out and the device keeps the values it has. Until you write
+    it, it returns None, and the connector sends no fields. It runs on the device's own
+    thread, so a slow lookup holds up only that device's calls.
+    """
+    return None
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """Refuses redirects, so the connector key goes to IoF's URL and nowhere else."""
 
@@ -38,15 +53,18 @@ class Connector:
 
     `deliver(device_id, kind, flag_set)` passes IoF's answer to the device: kind "set"
     with the flag set's bytes, or "refusal" with None when IoF answered 400.
+    `fields(device_id)` returns the device's fields, as device_fields() says.
     """
 
-    def __init__(self, iof_url, connector_key, retry_s, retry_max_s, timeout_s, deliver):
+    def __init__(self, iof_url, connector_key, retry_s, retry_max_s, timeout_s, deliver,
+                 fields=device_fields):
         self._iof_url = iof_url.rstrip("/")
         self._key = connector_key
         self._retry_s = retry_s
         self._retry_max_s = retry_max_s
         self._timeout_s = timeout_s
         self._deliver = deliver
+        self._fields = fields
         self._opener = urllib.request.build_opener(_NoRedirect())
         self._lock = threading.Lock()
         self._queues = {}
@@ -123,6 +141,9 @@ class Connector:
             f"{urllib.parse.quote(device_id, safe='')}/check-ins"
         )
         body = {} if report is None else {"report": base64.b64encode(report).decode()}
+        fields = self._fields_of(device_id)
+        if fields is not None:
+            body["fields"] = fields
         request = urllib.request.Request(
             url,
             data=json.dumps(body).encode(),
@@ -170,6 +191,24 @@ class Connector:
             "stopped calling IoF. Fix it and restart the connector."
         )
         return "halt", None
+
+
+    def _fields_of(self, device_id):
+        try:
+            fields = self._fields(device_id)
+        except Exception as error:  # Whatever the integrator's lookup raises, it did not find them.
+            log(f"device {device_id!r}: could not find out its fields, so they are left out ({error!r})")
+            return None
+        if fields is None:
+            return None
+        if not isinstance(fields, dict) or not all(
+            isinstance(name, str) and isinstance(value, str) for name, value in fields.items()
+        ):
+            # Anything else may not be JSON, and building the call would fail for good.
+            log(f"device {device_id!r}: its fields are not a dict of text to text, so they are "
+                f"left out ({fields!r})")
+            return None
+        return dict(fields)
 
 
 def _reason(answer):
@@ -286,14 +325,16 @@ class _DeviceHandler(socketserver.StreamRequestHandler):
                 server.detach(device_id, self)
 
 
-def serve(listen, iof_url, connector_key, retry_ms, retry_max_ms, timeout_ms, max_line_bytes):
-    """Returns a DeviceServer bound to `listen`, (host, port), not yet serving."""
+def serve(listen, iof_url, connector_key, retry_ms, retry_max_ms, timeout_ms, max_line_bytes,
+          fields=device_fields):
+    """Returns a DeviceServer bound to `listen`, (host, port), not yet serving. `fields`
+    returns a device's fields, as device_fields() says."""
     return DeviceServer(
         listen,
         max_line_bytes,
         lambda deliver: Connector(
             iof_url, connector_key, retry_ms / 1000, retry_max_ms / 1000,
-            timeout_ms / 1000, deliver
+            timeout_ms / 1000, deliver, fields
         ),
     )
 
