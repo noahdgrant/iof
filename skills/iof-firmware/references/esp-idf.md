@@ -38,10 +38,10 @@ The [serial link][agent/ports/freertos-common/include/iof/freertos_serial.h] is 
 **Check:** `idf.py build`.
 
 <!-- x-release-please-start-version -->
-[agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.3.0/agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h
-[agent/ports/freertos-common/include/iof/freertos_serial.h]: https://github.com/noahdgrant/iof/blob/v0.3.0/agent/ports/freertos-common/include/iof/freertos_serial.h
-[docs/esp-idf.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/esp-idf.md
-[samples/esp-idf/ble]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/esp-idf/ble
-[samples/esp-idf/mqtt]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/esp-idf/mqtt
-[samples/esp-idf/serial]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/esp-idf/serial
+[agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/ports/esp-idf/iof/include/iof/esp_idf_mqtt.h
+[agent/ports/freertos-common/include/iof/freertos_serial.h]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/ports/freertos-common/include/iof/freertos_serial.h
+[docs/esp-idf.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/docs/esp-idf.md
+[samples/esp-idf/ble]: https://github.com/noahdgrant/iof/tree/v0.3.1/samples/esp-idf/ble
+[samples/esp-idf/mqtt]: https://github.com/noahdgrant/iof/tree/v0.3.1/samples/esp-idf/mqtt
+[samples/esp-idf/serial]: https://github.com/noahdgrant/iof/tree/v0.3.1/samples/esp-idf/serial
 <!-- x-release-please-end -->

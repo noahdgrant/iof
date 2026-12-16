@@ -22,9 +22,9 @@ The [serial link][agent/ports/freertos-common/include/iof/freertos_serial.h] is 
 **Check:** build for the target.
 
 <!-- x-release-please-start-version -->
-[agent/ports/freertos-common/include/iof/freertos_serial.h]: https://github.com/noahdgrant/iof/blob/v0.3.0/agent/ports/freertos-common/include/iof/freertos_serial.h
-[agent/ports/freertos/include/iof/freertos_mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.3.0/agent/ports/freertos/include/iof/freertos_mqtt.h
-[docs/freertos.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/freertos.md
-[samples/freertos/mqtt]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/freertos/mqtt
-[samples/freertos/serial]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/freertos/serial
+[agent/ports/freertos-common/include/iof/freertos_serial.h]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/ports/freertos-common/include/iof/freertos_serial.h
+[agent/ports/freertos/include/iof/freertos_mqtt.h]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/ports/freertos/include/iof/freertos_mqtt.h
+[docs/freertos.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/docs/freertos.md
+[samples/freertos/mqtt]: https://github.com/noahdgrant/iof/tree/v0.3.1/samples/freertos/mqtt
+[samples/freertos/serial]: https://github.com/noahdgrant/iof/tree/v0.3.1/samples/freertos/serial
 <!-- x-release-please-end -->

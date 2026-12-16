@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.3.1](https://github.com/noahdgrant/iof/compare/v0.3.0...v0.3.1) (2026-12-16)
+
+
+### Bug Fixes
+
+* **skills:** keep release tags between the release markers ([#555](https://github.com/noahdgrant/iof/issues/555)) ([30526b3](https://github.com/noahdgrant/iof/commit/30526b39416a7ae20b61b27107c4b41a1476d405)), closes [#554](https://github.com/noahdgrant/iof/issues/554)
+* **skills:** pin skill links in reference definitions, and check the release change request ([#551](https://github.com/noahdgrant/iof/issues/551)) ([3140856](https://github.com/noahdgrant/iof/commit/3140856dd38d1c5cf584a831043863c604fd2814))
+
 ## [0.3.0](https://github.com/noahdgrant/iof/compare/v0.2.0...v0.3.0) (2026-12-16)
 
 
