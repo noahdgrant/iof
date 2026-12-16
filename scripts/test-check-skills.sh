@@ -226,6 +226,10 @@ sed -i 's|blob/v0.2.0|blob/main|' "$work/repo/$skill"
 check 'a link not pinned to the release' fail "not pinned to v0.2.0"
 
 repo
+printf 'cargo add --git https://github.com/noahdgrant/iof --tag v0.2.0 iof-agent\n' >>"$work/repo/$refs/rust.md"
+check 'a release tag outside the markers' fail "$refs/rust.md: v0.2.0 is outside the x-release-please markers, so a release leaves it behind"
+
+repo
 say "$skill" "See the [guide]($url/docs/install.md)."
 check 'a pinned link written inline' fail "$skill: $url/docs/install.md: pin a link in a reference definition"
 
