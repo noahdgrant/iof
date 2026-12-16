@@ -40,17 +40,17 @@ iof-conformance connector check "$(command -v iof-server)" -- path/to/your-adapt
 The [suite's README][tests/conformance/README.md] says what each check tests and what its exit status means. Fix the connector, not the adapter, when a check fails for one of the guide's rules. Add the run to the connector's own tests, as the MQTT example's do.
 
 <!-- x-release-please-start-version -->
-[connectors/lwm2m-leshan/README.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/connectors/lwm2m-leshan/README.md
-[connectors/mqtt/README.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/connectors/mqtt/README.md
-[connectors/tcp/README.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/connectors/tcp/README.md
-[design/protocol.md#connector-interface]: https://github.com/noahdgrant/iof/blob/v0.3.0/design/protocol.md#connector-interface
-[docs/connector.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/connector.md
-[docs/connector.md#1-get-a-connector-key]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/connector.md#1-get-a-connector-key
-[docs/connector.md#2-make-the-check-in-call]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/connector.md#2-make-the-check-in-call
-[docs/connector.md#3-act-on-the-answer]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/connector.md#3-act-on-the-answer
-[docs/connector.md#5-prove-it-with-the-conformance-suite]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/connector.md#5-prove-it-with-the-conformance-suite
-[docs/connector.md#how-it-works]: https://github.com/noahdgrant/iof/blob/v0.3.0/docs/connector.md#how-it-works
-[requirements/iof.md#terms]: https://github.com/noahdgrant/iof/blob/v0.3.0/requirements/iof.md#terms
-[tests/conformance/README.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/tests/conformance/README.md
-[tests/conformance/README.md#the-adapter]: https://github.com/noahdgrant/iof/blob/v0.3.0/tests/conformance/README.md#the-adapter
+[connectors/lwm2m-leshan/README.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/connectors/lwm2m-leshan/README.md
+[connectors/mqtt/README.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/connectors/mqtt/README.md
+[connectors/tcp/README.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/connectors/tcp/README.md
+[design/protocol.md#connector-interface]: https://github.com/noahdgrant/iof/blob/v0.3.1/design/protocol.md#connector-interface
+[docs/connector.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/docs/connector.md
+[docs/connector.md#1-get-a-connector-key]: https://github.com/noahdgrant/iof/blob/v0.3.1/docs/connector.md#1-get-a-connector-key
+[docs/connector.md#2-make-the-check-in-call]: https://github.com/noahdgrant/iof/blob/v0.3.1/docs/connector.md#2-make-the-check-in-call
+[docs/connector.md#3-act-on-the-answer]: https://github.com/noahdgrant/iof/blob/v0.3.1/docs/connector.md#3-act-on-the-answer
+[docs/connector.md#5-prove-it-with-the-conformance-suite]: https://github.com/noahdgrant/iof/blob/v0.3.1/docs/connector.md#5-prove-it-with-the-conformance-suite
+[docs/connector.md#how-it-works]: https://github.com/noahdgrant/iof/blob/v0.3.1/docs/connector.md#how-it-works
+[requirements/iof.md#terms]: https://github.com/noahdgrant/iof/blob/v0.3.1/requirements/iof.md#terms
+[tests/conformance/README.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/tests/conformance/README.md
+[tests/conformance/README.md#the-adapter]: https://github.com/noahdgrant/iof/blob/v0.3.1/tests/conformance/README.md#the-adapter
 <!-- x-release-please-end -->

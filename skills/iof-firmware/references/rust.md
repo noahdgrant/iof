@@ -6,7 +6,7 @@ Use `cargo add iof-agent` when crates.io has the crate. When it does not, take i
 
 <!-- x-release-please-start-version -->
 ```sh
-cargo add --git https://github.com/noahdgrant/iof --tag v0.3.0 iof-agent
+cargo add --git https://github.com/noahdgrant/iof --tag v0.3.1 iof-agent
 ```
 <!-- x-release-please-end -->
 
@@ -22,7 +22,7 @@ The settings are environment variables in `.cargo/config.toml`, the shared ones 
 
 <!-- x-release-please-start-version -->
 ```sh
-cargo add --git https://github.com/noahdgrant/iof --tag v0.3.0 iof-agent iof-mqtt-link
+cargo add --git https://github.com/noahdgrant/iof --tag v0.3.1 iof-agent iof-mqtt-link
 ```
 <!-- x-release-please-end -->
 
@@ -37,11 +37,11 @@ The [serial link][agent/rust/serial-link] is ready too, as the `iof-serial-link`
 **Check:** `cargo build` for the target.
 
 <!-- x-release-please-start-version -->
-[agent/rust/README.md]: https://github.com/noahdgrant/iof/blob/v0.3.0/agent/rust/README.md
-[agent/rust/ble-link/src/lib.rs]: https://github.com/noahdgrant/iof/blob/v0.3.0/agent/rust/ble-link/src/lib.rs
-[agent/rust/mqtt-link/src/lib.rs]: https://github.com/noahdgrant/iof/blob/v0.3.0/agent/rust/mqtt-link/src/lib.rs
-[agent/rust/serial-link]: https://github.com/noahdgrant/iof/tree/v0.3.0/agent/rust/serial-link
-[samples/embassy/ble]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/embassy/ble
-[samples/embassy/mqtt]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/embassy/mqtt
-[samples/embassy/serial]: https://github.com/noahdgrant/iof/tree/v0.3.0/samples/embassy/serial
+[agent/rust/README.md]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/rust/README.md
+[agent/rust/ble-link/src/lib.rs]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/rust/ble-link/src/lib.rs
+[agent/rust/mqtt-link/src/lib.rs]: https://github.com/noahdgrant/iof/blob/v0.3.1/agent/rust/mqtt-link/src/lib.rs
+[agent/rust/serial-link]: https://github.com/noahdgrant/iof/tree/v0.3.1/agent/rust/serial-link
+[samples/embassy/ble]: https://github.com/noahdgrant/iof/tree/v0.3.1/samples/embassy/ble
+[samples/embassy/mqtt]: https://github.com/noahdgrant/iof/tree/v0.3.1/samples/embassy/mqtt
+[samples/embassy/serial]: https://github.com/noahdgrant/iof/tree/v0.3.1/samples/embassy/serial
 <!-- x-release-please-end -->

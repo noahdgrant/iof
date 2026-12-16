@@ -4,9 +4,9 @@
 #
 # x-release-please-start-version
 #   include:
-#     - remote: https://raw.githubusercontent.com/noahdgrant/iof/v0.3.0/ci/flag-sync/gitlab-ci.yml
+#     - remote: https://raw.githubusercontent.com/noahdgrant/iof/v0.3.1/ci/flag-sync/gitlab-ci.yml
 #   variables:
-#     IOF_VERSION: "0.3.0"          # the same release
+#     IOF_VERSION: "0.3.1"          # the same release
 # x-release-please-end
 #     IOF_FLAGS_FOLDER: flags
 #     IOF_SERVER: https://iof.example.net
