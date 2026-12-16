@@ -22,6 +22,8 @@ The transport is the POSIX port's [`iof/posix_serial.h`](../../../agent/ports/po
 
 A Linux computer with this repository, `cmake`, a C compiler, OpenSSL 3 with its headers (`libssl-dev` on Debian and Ubuntu), `openssl`, `python3`, and Rust through `rustup`. The first build downloads the libraries it needs.
 
+Where the system's OpenSSL is older than 3, as on Raspberry Pi OS 11, build OpenSSL 3 into a folder of its own, add `-DOPENSSL_ROOT_DIR=<that folder>` to the first `cmake` command in step 3, and start the program with `LD_LIBRARY_PATH=<that folder>/lib` before it.
+
 Run every command from the repository's root, in one terminal unless a step says otherwise.
 
 ## 1. Start IoF
