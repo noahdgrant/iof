@@ -9,9 +9,9 @@ description: Write an IoF connector that carries flag sets and reports through a
 
 ## 1. Read before you write
 
-<!-- x-release-please-start-version -->- The [connector guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md) is the interface: read it whole before writing code.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->- The [connector guide](https://github.com/noahdgrant/iof/blob/v0.3.0/docs/connector.md) is the interface: read it whole before writing code.<!-- x-release-please-end -->
 <!-- x-release-please-start-version -->- [Connector interface](https://github.com/noahdgrant/iof/blob/v0.2.0/design/protocol.md#connector-interface) in the protocol design is the rule the guide follows. When they seem to differ, the design wins; tell the person.<!-- x-release-please-end -->
-<!-- x-release-please-start-version -->- A worked example in the device server's own protocol saves guessing: the [Leshan connector](https://github.com/noahdgrant/iof/blob/v0.2.0/connectors/lwm2m-leshan/README.md) for LwM2M, the [MQTT connector](https://github.com/noahdgrant/iof/blob/v0.2.0/connectors/mqtt/README.md), or the [Python example](https://github.com/noahdgrant/iof/blob/v0.2.0/connectors/tcp/README.md) for a line protocol.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->- A worked example in the device server's own protocol saves guessing: the [Leshan connector](https://github.com/noahdgrant/iof/blob/v0.3.0/connectors/lwm2m-leshan/README.md) for LwM2M, the [MQTT connector](https://github.com/noahdgrant/iof/blob/v0.2.0/connectors/mqtt/README.md), or the [Python example](https://github.com/noahdgrant/iof/blob/v0.2.0/connectors/tcp/README.md) for a line protocol.<!-- x-release-please-end -->
 
 ## 2. Ask the person
 
@@ -23,7 +23,7 @@ description: Write an IoF connector that carries flag sets and reports through a
 iof key new my-connector connector
 ```
 
-<!-- x-release-please-start-version -->- What the device server knows of a device that the device does not, such as a customer's tier, and whether the operator wants to target by it. The connector sends it as `fields` with the check-in, for fields an operator defines with `--connector`: every value each time, and no `fields` at all when it can't find them out, never `{}`. The guide's [step 2](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#2-make-the-check-in-call) has the rules.<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->- What the device server knows of a device that the device does not, such as a customer's tier, and whether the operator wants to target by it. The connector sends it as `fields` with the check-in, for fields an operator defines with `--connector`: every value each time, and no `fields` at all when it can't find them out, never `{}`. The guide's [step 2](https://github.com/noahdgrant/iof/blob/v0.3.0/docs/connector.md#2-make-the-check-in-call) has the rules.<!-- x-release-please-end -->
 
 ## 3. Keep the guide's rules
 
@@ -31,7 +31,7 @@ iof key new my-connector connector
 
 ## 4. Prove it
 
-<!-- x-release-please-start-version -->Write the adapter the [conformance suite](https://github.com/noahdgrant/iof/blob/v0.2.0/tests/conformance/README.md#the-adapter) drives the connector through, then run the suite against an unchanged `iof-server`, as [step 5 of the guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#5-prove-it-with-the-conformance-suite) installs them:<!-- x-release-please-end -->
+<!-- x-release-please-start-version -->Write the adapter the [conformance suite](https://github.com/noahdgrant/iof/blob/v0.3.0/tests/conformance/README.md#the-adapter) drives the connector through, then run the suite against an unchanged `iof-server`, as [step 5 of the guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/connector.md#5-prove-it-with-the-conformance-suite) installs them:<!-- x-release-please-end -->
 
 ```sh
 iof-conformance connector check "$(command -v iof-server)" -- path/to/your-adapter

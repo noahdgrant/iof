@@ -16,7 +16,7 @@ Each skill is a plain folder with a `SKILL.md`, with no plugin packaging. Copy o
 
 <!-- x-release-please-start-version -->
 ```sh
-git clone --depth 1 --branch v0.2.0 https://github.com/noahdgrant/iof
+git clone --depth 1 --branch v0.3.0 https://github.com/noahdgrant/iof
 mkdir -p .claude/skills
 cp -r iof/skills/iof-operator .claude/skills/
 ```

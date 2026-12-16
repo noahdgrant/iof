@@ -1,6 +1,6 @@
 [package]
 name = "iof-sample-embassy-serial"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 license = "Apache-2.0"
 description = "The IoF agent in a Rust firmware on Embassy, on the STM32L476 Discovery kit"
@@ -10,8 +10,8 @@ publish = false
 [workspace]
 
 [dependencies]
-iof-agent = { path = "../../../agent/rust/iof-agent", version = "0.2.0" }
-iof-serial-link = { path = "../../../agent/rust/serial-link", version = "0.2.0" }
+iof-agent = { path = "../../../agent/rust/iof-agent", version = "0.3.0" }
+iof-serial-link = { path = "../../../agent/rust/serial-link", version = "0.3.0" }
 cortex-m = { version = "0.7.7", features = ["critical-section-single-core"] }
 cortex-m-rt = "0.7.5"
 critical-section = "1.2.0"
