@@ -114,5 +114,17 @@ function(iof_fetch_declare name)
     set(url "${dir}/${sha256}-${archive}")
     iof_download("${arg_URL}" "${sha256}" "${url}")
   endif()
-  FetchContent_Declare(${name} URL "${url}" URL_HASH "${arg_URL_HASH}" ${arg_UNPARSED_ARGUMENTS})
+  set(options ${arg_UNPARSED_ARGUMENTS})
+  # CMake knows DOWNLOAD_EXTRACT_TIMESTAMP from 3.24, and before it reads the word as part
+  # of URL_HASH, which then fails. Before 3.24 it keeps an archive's own times, as TRUE asks,
+  # so the option is dropped there.
+  list(FIND options DOWNLOAD_EXTRACT_TIMESTAMP at)
+  if(CMAKE_VERSION VERSION_LESS 3.24 AND at GREATER -1)
+    math(EXPR value_at "${at} + 1")
+    list(GET options ${value_at} value)
+    if(value)
+      list(REMOVE_AT options ${at} ${value_at})
+    endif()
+  endif()
+  FetchContent_Declare(${name} URL "${url}" URL_HASH "${arg_URL_HASH}" ${options})
 endfunction()
