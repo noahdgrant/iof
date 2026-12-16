@@ -1473,6 +1473,7 @@ async fn the_document_describes_every_route_in_the_design() {
             "POST /v1/fields",
             "DELETE /v1/fields/device/new-radio",
             "PUT /v1/fields/device/new-radio/makes-groups",
+            "POST /v1/flag-batches",
             "POST /v1/flag-limits/narrowing",
             "POST /v1/flag-limits/narrowing/preview",
             "GET /v1/flag-template-requirement",
@@ -2015,6 +2016,13 @@ fn role_table() -> Vec<(
             "/v1/flags",
             "/v1/flags",
             Some(json!({"name": "other"})),
+            "OAoa",
+        ),
+        (
+            Method::POST,
+            "/v1/flag-batches",
+            "/v1/flag-batches",
+            Some(json!({"flags": [{"name": "batched"}]})),
             "OAoa",
         ),
         (
@@ -4403,7 +4411,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         // One of the two is not enough: tests/import_counts.rs.
         "/v1/import/preview/counts" => "groups.manage and devices.read",
         "/v1/flags" if get => return None,
-        "/v1/flags" => "flags.create",
+        "/v1/flags" | "/v1/flag-batches" => "flags.create",
         "/v1/flag-templates/{name}/preview" => "flags.create",
         "/v1/flags/{name}" if get => return None,
         "/v1/flags/{name}/status" | "/v1/flags/{name}/reverts" => "devices.read",

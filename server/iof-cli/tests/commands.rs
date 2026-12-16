@@ -473,6 +473,196 @@ fn flag_check_does_not_pass_a_folder_the_build_would_not_read() {
     }
 }
 
+/// The flags of the project as (name, description, state), and the settings of each.
+fn flag_rows(server: &Server) -> Vec<(String, String, String, Value)> {
+    server.ok(&["flag", "list"])["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|flag| {
+            (
+                flag["name"].as_str().unwrap().to_owned(),
+                flag["description"].as_str().unwrap().to_owned(),
+                flag["state"].as_str().unwrap().to_owned(),
+                flag["settings"].clone(),
+            )
+        })
+        .collect()
+}
+
+/// IOF-374, IOF-375, IOF-376: a new flag, an existing one, a closed one, and an active one
+/// the folder no longer declares.
+#[test]
+fn flag_sync_creates_only_new_flags_off_warns_of_closed_ones_and_lists_undeclared_ones() {
+    let server = Server::start();
+    for name in ["active-one", "kept-one", "old-one"] {
+        server.ok(&["flag", "new", name, "--description", "Made by hand"]);
+    }
+    server.ok(&["flag", "set", "active-one", "on"]);
+    server.warned(&["flag", "close", "kept-one", "--kept"]);
+    let folder = flag_folder(&["active-one.live", "kept-one.restart", "bare-one.live"]);
+    std::fs::write(
+        folder.path().join("new-one.restart"),
+        "#\n# Uses the new radio profile.\nconfirm-after-boots 3\n# A second line\n",
+    )
+    .unwrap();
+    let path = folder.path().to_str().unwrap();
+    let before = flag_rows(&server);
+    let said = "iof: warning: kept-one: closed as kept: remove its check and keep the \
+                behaviour\niof: note: old-one: active, and no longer declared: when no \
+                firmware declares it, close it as kept or dropped\n";
+    let report = |dry_run: bool| {
+        json!({
+            "dry_run": dry_run,
+            "new": [
+                {"name": "bare-one", "description": ""},
+                {"name": "new-one", "description": "Uses the new radio profile."},
+            ],
+            "closed": [{"name": "kept-one", "state": "kept"}],
+            "undeclared": ["old-one"],
+        })
+    };
+
+    let dry = server.iof(&["flag", "sync", path, "--dry-run"]);
+    assert_eq!(dry.status.code(), Some(0), "{}", stderr(&dry));
+    assert_eq!(stderr(&dry), said);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&dry.stdout).unwrap(),
+        report(true)
+    );
+    assert_eq!(flag_rows(&server), before);
+
+    let synced = server.iof(&["flag", "sync", path]);
+    assert_eq!(synced.status.code(), Some(0), "{}", stderr(&synced));
+    assert_eq!(stderr(&synced), said);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&synced.stdout).unwrap(),
+        report(false)
+    );
+    let off = json!({"all_devices": null, "devices": {}, "groups": {}});
+    let mut after = before.clone();
+    after.push((
+        "bare-one".into(),
+        String::new(),
+        "active".into(),
+        off.clone(),
+    ));
+    after.push((
+        "new-one".into(),
+        "Uses the new radio profile.".into(),
+        "active".into(),
+        off,
+    ));
+    after.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(flag_rows(&server), after);
+
+    // Run again, it has nothing to create.
+    let again = server.iof(&["flag", "sync", path]);
+    assert_eq!(again.status.code(), Some(0));
+    let again: Value = serde_json::from_slice(&again.stdout).unwrap();
+    assert_eq!(again["new"], json!([]));
+    let checked = server.iof(&["flag", "check", path]);
+    assert_eq!(checked.status.code(), Some(0), "{}", stderr(&checked));
+}
+
+/// IOF-374: a key whose role may only create flags runs it.
+#[test]
+fn flag_sync_needs_only_the_permission_to_create_a_flag() {
+    let server = Server::start();
+    server.ok(&["role", "new", "flag-creator", "flags.create"]);
+    let created = server.ok(&["key", "new", "firmware-ci", "flag-creator"]);
+    let key = created["key"].as_str().unwrap();
+    let folder = flag_folder(&["new-one.live"]);
+
+    let synced = Command::new(env!("CARGO_BIN_EXE_iof"))
+        .args(["flag", "sync", folder.path().to_str().unwrap()])
+        .env_clear()
+        .env("IOF_SERVER", &server.url)
+        .env("IOF_KEY", key)
+        .output()
+        .unwrap();
+
+    assert_eq!(synced.status.code(), Some(0), "{}", stderr(&synced));
+    assert_eq!(flag_rows(&server).len(), 1);
+}
+
+/// IOF-375.
+#[test]
+fn flag_sync_starts_from_a_template_and_gives_a_minimum_firmware() {
+    let server = Server::start();
+    server.ok(&[
+        "template",
+        "new",
+        "radio",
+        "--hardware",
+        "B",
+        "--firmware-range",
+        "2.0.0..",
+    ]);
+    server.ok(&["template", "require"]);
+    let folder = flag_folder(&["new-one.live"]);
+    let path = folder.path().to_str().unwrap();
+
+    for dry_run in [true, false] {
+        let args = [
+            &["flag", "sync", path][..],
+            if dry_run { &["--dry-run"] } else { &[] },
+        ];
+        let refused = server.iof(&args.concat());
+        assert_eq!(refused.status.code(), Some(1), "{}", stderr(&refused));
+        assert_eq!(
+            stderr(&refused),
+            "iof: the project requires every new flag to be created from a flag template: \
+             give one with --template\n"
+        );
+    }
+    assert!(flag_rows(&server).is_empty());
+
+    server.ok(&[
+        "flag",
+        "sync",
+        path,
+        "--template",
+        "radio",
+        "--min-firmware",
+        "2.4.0",
+    ]);
+    let flag = server.ok(&["flag", "show", "new-one"]);
+    assert_eq!(flag["template"], "radio");
+    assert_eq!(
+        flag["limits"],
+        json!({"firmware": [{"min": "2.4.0"}], "hardware": ["B"]})
+    );
+
+    // Without a template, the minimum firmware is the flag's only limit.
+    server.ok(&["template", "unrequire"]);
+    let folder = flag_folder(&["other-one.live"]);
+    let path = folder.path().to_str().unwrap();
+    let synced = server.iof(&["flag", "sync", path, "--min-firmware", "3.0.0"]);
+    assert_eq!(synced.status.code(), Some(0), "{}", stderr(&synced));
+    let flag = server.ok(&["flag", "show", "other-one"]);
+    assert_eq!(
+        flag["limits"],
+        json!({"firmware": [{"min": "3.0.0"}], "hardware": []})
+    );
+}
+
+/// IOF-374: nothing is created from a folder with an error, or when any flag is refused.
+#[test]
+fn flag_sync_creates_nothing_when_anything_is_wrong() {
+    let server = Server::start();
+    let stray = flag_folder(&["new-one.live", "notes.txt"]);
+    let output = server.iof(&["flag", "sync", stray.path().to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(2));
+    assert!(stderr(&output).contains("notes.txt"), "{}", stderr(&output));
+
+    // "costarring" and "liquid" share their identifier, so the second is refused.
+    let folder = flag_folder(&["costarring.live", "liquid.live", "new-one.live"]);
+    let output = server.iof(&["flag", "sync", folder.path().to_str().unwrap()]);
+    assert_eq!(output.status.code(), Some(1), "{}", stderr(&output));
+    assert!(flag_rows(&server).is_empty());
+}
+
 #[test]
 fn closing_and_reopening_say_what_they_do_to_devices_and_need_yes() {
     let server = Server::start();

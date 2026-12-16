@@ -89,6 +89,7 @@ iof flag reopen dark-mode --yes
 iof flag close dark-mode --dropped --yes
 iof flag stale --kept-days 30 --on-at-least 100 --not-declared-from 2.0.0
 iof flag check flags
+iof flag sync flags --dry-run
 iof flag delete dark-mode --yes
 ```
 
@@ -99,6 +100,8 @@ iof flag delete dark-mode --yes
 To finish with a flag, close it. Deleting is only for one made by mistake: it removes the flag's record, and once a device has declared the flag its name is never used again. It is refused while devices still declare the flag; add `--force`, which turns it off on them, only when the person says so.
 
 IoF sets no default for what is stale, so ask the person what counts before running `iof flag stale`. `iof flag check <folder>` fails when a firmware's flag files declare a flag the server does not have, and warns of each closed one, or fails on those too with `--strict`; it is for the firmware repository's CI.
+
+<!-- x-release-please-start-version -->`iof flag sync <folder>` creates, off and in one change, each flag the folder declares that the project lacks, with its flag file's first `#` line as its description, and changes no other flag; run it with `--dry-run` first. It lists the active flags the folder no longer declares: ask the person whether to close each as kept or dropped, and close none on your own. To run it from a firmware's CI, follow [the CI guide](https://github.com/noahdgrant/iof/blob/v0.2.0/docs/ci.md), which makes a role with only `flags.create` for the CI's key.<!-- x-release-please-end -->
 
 ## Groups and devices
 

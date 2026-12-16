@@ -1,0 +1,53 @@
+# Creates the flags a firmware's flag files declare that its IoF project lacks (IOF-377), for
+# a firmware repository on GitLab. Include it in the repository's .gitlab-ci.yml at a release
+# of IoF, and set its variables:
+#
+# x-release-please-start-version
+#   include:
+#     - remote: https://raw.githubusercontent.com/noahdgrant/iof/v0.2.0/ci/flag-sync/gitlab-ci.yml
+#   variables:
+#     IOF_VERSION: "0.2.0"          # the same release
+# x-release-please-end
+#     IOF_FLAGS_FOLDER: flags
+#     IOF_SERVER: https://iof.example.net
+#
+# and the masked CI/CD variables IOF_KEY, an operator key whose role has flags.create, and
+# IOF_NOTE_TOKEN, a project access token with the api scope that comments on merge requests.
+# IOF_PROJECT, IOF_TEMPLATE and IOF_MIN_FIRMWARE are optional, as sync.sh says. On a merge
+# request it comments what merging would create; on the default branch it creates the flags
+# and runs `iof flag check`. docs/ci.md in IoF's repository says more.
+
+.iof-flag-sync:
+  image: alpine:3.22
+  before_script:
+    - apk add --no-cache bash curl jq
+    - archive="iof-$IOF_VERSION-$(uname -m)-unknown-linux-musl"
+    - base="https://github.com/noahdgrant/iof/releases/download/v$IOF_VERSION"
+    - curl -fsSL --retry 3 -O "$base/$archive.tar.gz" -O "$base/$archive.tar.gz.sha256"
+    - sha256sum -c "$archive.tar.gz.sha256"
+    - tar -xzf "$archive.tar.gz"
+    - export IOF="$PWD/$archive/iof"
+    - curl -fsSL --retry 3 -o /tmp/sync.sh "https://raw.githubusercontent.com/noahdgrant/iof/v$IOF_VERSION/ci/flag-sync/sync.sh"
+    - export IOF_SYNC_REPORT="$PWD/iof-flag-sync.md"
+
+iof flag sync dry run:
+  extends: .iof-flag-sync
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+  script:
+    - bash /tmp/sync.sh dry-run
+    - >-
+      curl -fsS --retry 3 -X POST -H "PRIVATE-TOKEN: $IOF_NOTE_TOKEN"
+      --data-urlencode "body@$IOF_SYNC_REPORT"
+      "$CI_API_V4_URL/projects/$CI_PROJECT_ID/merge_requests/$CI_MERGE_REQUEST_IID/notes"
+  artifacts:
+    paths: [iof-flag-sync.md]
+
+iof flag sync:
+  extends: .iof-flag-sync
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - bash /tmp/sync.sh sync
+  artifacts:
+    paths: [iof-flag-sync.md]

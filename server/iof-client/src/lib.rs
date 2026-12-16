@@ -681,6 +681,14 @@ pub struct NewFlag<'a> {
     pub limits: &'a Limits,
 }
 
+/// A flag to create with others, for [`Client::create_flags`].
+#[derive(Debug, Clone, Copy)]
+pub struct NamedFlag<'a> {
+    pub name: &'a str,
+    /// What the flag turns on. Left out, it is the template's, or empty with none.
+    pub description: Option<&'a str>,
+}
+
 /// A flag's firmware and hardware limits. Empty lists mean no limits.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Limits {
@@ -1880,6 +1888,34 @@ impl Client {
             body["template"] = json!(template);
         }
         self.answer(Method::POST, &["flags"], Some(body)).await
+    }
+
+    /// Creates every flag of `flags` in one change, refused whole with the first refusal of
+    /// any, such as [`Error::Conflict`] for a name already used, and answers each as
+    /// [`Client::flag`] has it, in the order given. Each starts from `template` when one is
+    /// named, and has `limits`, which narrow the template's.
+    pub async fn create_flags(
+        &self,
+        flags: &[NamedFlag<'_>],
+        template: Option<&str>,
+        limits: &Limits,
+    ) -> Result<Flags, Error> {
+        let flags: Vec<Value> = flags
+            .iter()
+            .map(|flag| {
+                let mut one = json!({"name": flag.name});
+                if let Some(description) = flag.description {
+                    one["description"] = json!(description);
+                }
+                one
+            })
+            .collect();
+        let mut body = json!({"flags": flags, "limits": limits});
+        if let Some(template) = template {
+            body["template"] = json!(template);
+        }
+        self.answer(Method::POST, &["flag-batches"], Some(body))
+            .await
     }
 
     /// Every flag template of the project, ordered by name.

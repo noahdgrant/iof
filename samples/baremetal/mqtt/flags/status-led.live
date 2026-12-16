@@ -1,1 +1,1 @@
-# The behaviour the sample shows: an LED, here a line on the console.
+# Prints that the status LED is on, as a device would light one.

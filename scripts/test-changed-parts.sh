@@ -275,7 +275,7 @@ only job-workflow $'ci\nweb\nui' .github/workflows/check-ui.yml
 only shared-job-workflow $'ci\nimage\nquickstart\ntry-it' .github/workflows/check-image.yml
 # The action that caches the Rust builds runs the parts of the jobs that use it, and ci,
 # which checks how it saves.
-only rust-cache-action $'ci\nrust-agent\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nserver\nskills\npostgres\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nnuttx-sample\nbaremetal-sample\nthreadx-sample\nfreertos-sample\nrust-agent-sample\nesp-idf-sample\npoor-link\nload\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
+only rust-cache-action $'ci\nrust-agent\nbaremetal\nfreertos\nthreadx\nnuttx\nlinux\nserver\nskills\npostgres\nflag-sync\nweb\nui\nconformance\nearlier-connectors\ntcp\nlinux-sample\nnuttx-sample\nbaremetal-sample\nthreadx-sample\nfreertos-sample\nrust-agent-sample\nesp-idf-sample\npoor-link\nload\nmqtt\nble-gateway\nble-android\nlwm2m-leshan' \
   .github/actions/rust-cache/restore/action.yml
 case_ choosing-workflow "$every" .github/workflows/changed-parts.yml
 only release-workflow $'ci\ncore\nload' .github/workflows/release.yml
@@ -490,7 +490,7 @@ merged outputs
 got="$(outputs_of outputs)"
 has outputs-agent-core jobs "$got" docs agent-core rust-agent baremetal freertos threadx nuttx linux zephyr esp-idf esp-idf-host end-to-end fuzz site
 all_outputs="$(cd "$work/origin" && "$script" --outputs "")"
-expect outputs-push-jobs "agent-core baremetal connectors docs end-to-end esp-idf esp-idf-host esp-idf-sample freertos fuzz image java-connectors linux nuttx postgres rust-agent server site threadx ui zephyr" \
+expect outputs-push-jobs "agent-core baremetal connectors docs end-to-end esp-idf esp-idf-host esp-idf-sample flag-sync freertos fuzz image java-connectors linux nuttx postgres rust-agent server site threadx ui zephyr" \
   "$(output jobs "$all_outputs" | LC_ALL=C sort | paste -sd' ')"
 has outputs-push parts "$all_outputs" docs server zephyr quickstart
 git clone -q "$work/origin" "$work/outputs-none"
@@ -670,7 +670,8 @@ expect unlisted-actions "" "$(unlisted_actions)"
 # An action that a job starts to use, itself or through another action, is missed until each
 # part that reads the job's workflow lists it.
 mkdir -p "$work/actions/scripts"
-cp -r .github "$work/actions/"
+# The actions the workflows use, ci/flag-sync's among them.
+cp -r .github ci "$work/actions/"
 cp -r scripts/checks scripts/changed-parts.sh scripts/retry.sh "$work/actions/scripts/"
 git -C "$work/actions" init -q
 mkdir "$work/actions/.github/actions/new"

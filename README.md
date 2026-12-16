@@ -23,7 +23,7 @@ To see the web UI, the [try-it guide](docs/try-it.md) runs IoF with sample flags
 - **Freezing a flag:** it stays on for the devices that have it and no other gets it, whatever its settings say, until you unfreeze it.
 - **Signed flag sets**, one per device, that the device verifies before it changes anything.
 - **Revert on the device.** A new flag is on trial until the firmware confirms it worked, or until a condition the firmware developer set holds, such as a time running or a number of boots with no crash. A crash, a failure the firmware reports, or too long without server contact turns it off, with no help from the server. The firmware developer sets how long is too long, or "never".
-- **Flag lifecycle:** close a flag once its behaviour is proven or given up, as kept, which leaves it on, or dropped, which leaves it off, for firmware that still asks. Reopen it if that was wrong, report the stale ones, and check a firmware's flags in its CI.
+- **Flag lifecycle:** close a flag once its behaviour is proven or given up, as kept, which leaves it on, or dropped, which leaves it off, for firmware that still asks. Reopen it if that was wrong, report the stale ones, and check a firmware's flags in its CI, where [a GitHub Action or GitLab CI file](docs/ci.md) creates its new flags, off.
 - **Operator tools:** disabling a flag on every device at once, a change log, an API, the `iof` command-line tool and a web UI.
 - **[Import and export](docs/import.md):** a project's flags, groups, settings and field values as one file, with a dry run that says what it would change.
 - **[MCP server](docs/mcp.md):** AI agents read and operate IoF with an API key's role and limits.

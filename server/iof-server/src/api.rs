@@ -229,6 +229,7 @@ fn routes() -> Router<Api> {
     Router::new()
         .route("/v1/openapi.json", get(openapi))
         .route("/v1/flags", post(create_flag).get(list_flags))
+        .route("/v1/flag-batches", post(create_flags))
         .route(
             "/v1/flags/{name}",
             get(status::show_flag).delete(delete_flag),
@@ -731,6 +732,68 @@ async fn create_flag(
         flag.limits.as_ref(),
     )
     .await
+}
+
+/// One flag of a batch.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BatchFlag {
+    name: String,
+    /// Left out, it is the template's, or empty with none.
+    #[serde(default)]
+    description: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NewFlags {
+    flags: Vec<BatchFlag>,
+    /// The flag template every flag starts from.
+    #[serde(default)]
+    template: Option<String>,
+    /// Every flag's limits from the start, which narrow the template's.
+    #[serde(default)]
+    limits: Option<Limits>,
+}
+
+/// Creates many flags in one transaction, refused whole on any error, as `iof flag sync`
+/// does (IOF-374, IOF-375). Each is created as `create_flag` creates one.
+async fn create_flags(
+    State(api): State<Api>,
+    Extension(caller): Extension<Caller>,
+    Body(batch): Body<NewFlags>,
+) -> Answer {
+    allowed(roles::permission(&caller, Permission::FlagsCreate))?;
+    if batch.flags.is_empty() {
+        return Err(Error::BadRequest("name at least one flag".to_owned()));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    for flag in &batch.flags {
+        named("flag", &flag.name)?;
+        if !seen.insert(flag.name.as_str()) {
+            return Err(Error::BadRequest(format!(
+                "the flag \"{}\" is named twice",
+                flag.name
+            )));
+        }
+    }
+    let flags: Vec<templates::Creating> = batch
+        .flags
+        .into_iter()
+        .map(|flag| templates::Creating {
+            name: flag.name,
+            description: flag.description,
+        })
+        .collect();
+    let created = templates::create_flags(
+        &api,
+        &caller,
+        &flags,
+        batch.template.as_deref(),
+        batch.limits.as_ref(),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(json!({"flags": created}))).into_response())
 }
 
 /// Makes a flag, which its creator owns, so a caller limited to its own flags can roll it

@@ -543,6 +543,8 @@ async fn every_action_is_called_through_its_tool_and_every_change_is_logged() {
         json!([{"name": "imported", "devices": []}])
     );
     run("createFlag", json!({"body": {"name": "f"}})).await;
+    let batch = json!({"flags": [{"name": "f2"}, {"name": "f3", "description": "Three"}]});
+    run("createFlags", json!({"body": batch})).await;
     run("listFlags", json!({})).await;
     run("showFlag", json!({"name": "f"})).await;
     run("showFlagStatus", json!({"name": "f"})).await;

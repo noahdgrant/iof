@@ -39,6 +39,7 @@ fn every_command_has_a_summary_and_an_example_and_no_required_flag() {
             "iof flag reopen",
             "iof flag stale",
             "iof flag check",
+            "iof flag sync",
             "iof flag own",
             "iof flag disown",
             "iof flag fields",
@@ -155,8 +156,8 @@ fn the_help_states_each_exit_code() {
         codes,
         Some(
             "  0  done\n\
-             \x20 1  the server refused the request, or `flag check` found a flag the server does not\n\
-             \x20    have or, with --strict, a closed one\n\
+             \x20 1  the server refused the request, `flag check` found a flag the server does not\n\
+             \x20    have or, with --strict, a closed one, or `flag sync` needs a template\n\
              \x20 2  iof could not run: a usage mistake, a missing setting, no answer from the\n\
              \x20    server, or a change the server may have applied before its answer failed"
         )

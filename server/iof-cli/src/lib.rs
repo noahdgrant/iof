@@ -43,8 +43,8 @@ Output:
 
 Exit codes:
   0  done
-  1  the server refused the request, or `flag check` found a flag the server does not
-     have or, with --strict, a closed one
+  1  the server refused the request, `flag check` found a flag the server does not
+     have or, with --strict, a closed one, or `flag sync` needs a template
   2  iof could not run: a usage mistake, a missing setting, no answer from the
      server, or a change the server may have applied before its answer failed
 
@@ -404,6 +404,29 @@ pub enum FlagVerb {
         /// Exit 1 for a closed flag too
         #[arg(long)]
         strict: bool,
+    },
+    /// Create, off, each flag a firmware's folder of flag files declares that the project
+    /// lacks, for the firmware's CI. Changes no flag that exists, warns of each declared flag
+    /// that is closed, and notes each active flag the folder no longer declares
+    #[command(after_help = "Example:\n  iof flag sync flags --dry-run\n  \
+                            iof flag sync flags --template radio --min-firmware 2.4.0\n\n\
+                            Every flag is created in one change, or none is. A new flag's description\n\
+                            is the first # comment line of its file. It prints the flags new to the\n\
+                            project, the declared flags that are closed and the active flags the folder\n\
+                            no longer declares. docs/ci.md in IoF's repository runs it from CI.")]
+    Sync {
+        /// The folder of flag files, one for each flag, NAME.live or NAME.restart
+        folder: PathBuf,
+        /// Start each new flag from this flag template
+        #[arg(long)]
+        template: Option<String>,
+        /// Let each new flag run only on this firmware version and later, narrowing the
+        /// template's limits: the version the firmware is built as
+        #[arg(long, value_name = "VERSION")]
+        min_firmware: Option<String>,
+        /// Say what it would create, and create nothing
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Make a key, person or team an owner of the flag
     #[command(after_help = "Example:\n  iof flag own dark-mode team 2")]
@@ -1519,7 +1542,8 @@ pub enum Error {
     Client(iof_client::Error),
     /// The command could not run: a usage mistake or a missing setting. Exit 2.
     CannotRun(String),
-    /// `flag check` found a flag the firmware must not declare. Exit 1.
+    /// `flag check` found a flag the firmware must not declare, or `flag sync` was given no
+    /// template where the project requires one. Exit 1.
     Check(String),
 }
 
@@ -1930,6 +1954,19 @@ async fn answer(client: &Client, command: &Noun) -> Result<Option<Value>, Error>
                 printed(client.stale_flags(&criteria).await?)
             }
             FlagVerb::Check { folder, strict } => check::flags(client, folder, *strict).await,
+            FlagVerb::Sync {
+                folder,
+                template,
+                min_firmware,
+                dry_run,
+            } => {
+                let asked = check::Sync {
+                    template: template.as_deref(),
+                    min_firmware: min_firmware.as_deref(),
+                    dry_run: *dry_run,
+                };
+                check::sync(client, folder, &asked).await
+            }
             FlagVerb::Retry {
                 name,
                 device,

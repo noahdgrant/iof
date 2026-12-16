@@ -123,6 +123,14 @@ jobs:
     with:
       parts: ${{ needs.changed.outputs.parts }}
 
+  flag-sync:
+    name: Flag sync
+    needs: changed
+    if: contains(format(' {0} ', needs.changed.outputs.jobs), ' flag-sync ')
+    uses: ./.github/workflows/check-flag-sync.yml
+    with:
+      parts: ${{ needs.changed.outputs.parts }}
+
   connectors:
     name: Connectors (Rust and Python)
     needs: changed
@@ -267,7 +275,7 @@ jobs:
   # as an apt command can come in with any part's files.
   all-checks:
     name: All checks
-    needs: [changed, docs, agent-core, server, connectors, java-connectors, rust-agent, linux, baremetal, freertos, threadx, nuttx, zephyr, esp-idf-host, esp-idf, esp-idf-sample, end-to-end, ui, postgres, earlier-connectors, image]
+    needs: [changed, docs, agent-core, server, flag-sync, connectors, java-connectors, rust-agent, linux, baremetal, freertos, threadx, nuttx, zephyr, esp-idf-host, esp-idf, esp-idf-sample, end-to-end, ui, postgres, earlier-connectors, image]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5

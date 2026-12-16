@@ -161,6 +161,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `POST /v1/fields`, `DELETE /v1/fields/{on}/{name}`, `PUT /v1/fields/{on}/{name}/makes-groups` | the `admin` role | Refused (IOF-240) | Refused: removing a definition reaches every flag or group |
 | `GET /v1/change-log` | `change-log.read` | Refused: entries name devices and groups it can't see | — |
 | `POST /v1/flags` | `flags.create` | Allowed: a new flag is off everywhere. Refused a [template](templates.md) with an all-devices setting or a group outside its groups (IOF-358) | Allowed |
+| `POST /v1/flag-batches` | `flags.create` | As `POST /v1/flags`, for each flag | Allowed |
 | `GET /v1/flag-templates`, `/v1/flag-templates/{name}` | any role | Sees only its groups' settings | — |
 | `POST /v1/flag-templates/{name}/preview` | `flags.create` | Refused a template with a setting for all devices or for a group outside them, and counts only the devices it reaches | Allowed |
 | `POST /v1/flag-templates`, `PUT`, `DELETE /v1/flag-templates/{name}` | `flag-templates.manage` | Refused (IOF-359) | Refused: a template reaches every flag made from it |

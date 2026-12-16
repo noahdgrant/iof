@@ -1,5 +1,5 @@
 //! Flag templates, and creating a flag from one (IOF-353 to IOF-359) or with limits of its
-//! own (IOF-368 to IOF-370). See `design/templates.md`. The decision hooks listen on a local port.
+//! own (IOF-368 to IOF-370), alone or with many others in one change (IOF-374, IOF-375). See `design/templates.md`. The decision hooks listen on a local port.
 
 use iof_server_test_support::database as test_database;
 
@@ -1401,4 +1401,189 @@ async fn a_free_form_version_survives_narrowing_only_where_both_name_it() {
         answer["limits"],
         json!({"firmware": [{"exact": "nightly-7"}], "hardware": []})
     );
+}
+
+/// Creating many flags in one change, as `iof flag sync` does (IOF-374, IOF-375).
+async fn batch(install: &Install, token: &str, body: Value) -> (StatusCode, Value) {
+    install
+        .call(
+            token,
+            "default",
+            Method::POST,
+            "/v1/flag-batches",
+            Some(body),
+        )
+        .await
+}
+
+/// IOF-374, IOF-375.
+#[tokio::test]
+async fn a_batch_creates_every_flag_off_with_only_the_permission_to_create() {
+    let install = Install::new().await;
+    install
+        .ok(
+            Method::POST,
+            "/v1/roles",
+            Some(json!({"name": "creator", "permissions": ["flags.create"]})),
+        )
+        .await;
+    let creator = install.key("ci", json!({"role": "creator"})).await;
+    let limits = json!({"firmware": [{"min": "2.1.0"}], "hardware": []});
+    let body = json!({
+        "flags": [
+            {"name": "new-radio", "description": "Uses the new radio profile"},
+            {"name": "new-led"},
+        ],
+        "limits": limits,
+    });
+
+    let (status, created) = batch(&install, &creator, body).await;
+
+    assert_eq!(status, StatusCode::CREATED, "{created}");
+    let names: Vec<&Value> = created["flags"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|flag| &flag["name"])
+        .collect();
+    assert_eq!(names, [&json!("new-radio"), &json!("new-led")]);
+    for flag in install.flags().await {
+        assert_eq!(flag["limits"], limits, "{flag}");
+        assert_eq!(flag["settings"]["all_devices"], Value::Null, "{flag}");
+        assert_eq!(flag["settings"]["groups"], json!({}), "{flag}");
+    }
+    let shown = install.ok(Method::GET, "/v1/flags/new-radio", None).await;
+    assert_eq!(shown["description"], "Uses the new radio profile");
+    let shown = install.ok(Method::GET, "/v1/flags/new-led", None).await;
+    assert_eq!(shown["description"], "");
+    let logged: Vec<(String, Value)> = install
+        .log()
+        .await
+        .into_iter()
+        .filter(|(action, _)| action == "create_flag")
+        .map(|(action, detail)| (action, detail["name"].clone()))
+        .collect();
+    assert_eq!(
+        logged,
+        [
+            ("create_flag".to_owned(), json!("new-radio")),
+            ("create_flag".to_owned(), json!("new-led")),
+        ]
+    );
+}
+
+/// IOF-374.
+#[tokio::test]
+async fn a_batch_with_any_error_creates_nothing() {
+    let install = Install::new().await;
+    install
+        .ok(
+            Method::POST,
+            "/v1/flags",
+            Some(json!({"name": "old-radio"})),
+        )
+        .await;
+
+    let body = json!({"flags": [{"name": "new-radio"}, {"name": "old-radio"}]});
+    let (status, answer) = batch(&install, &install.root, body).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+    assert_eq!(answer["error"], "a flag named \"old-radio\" already exists");
+
+    let body = json!({"flags": [{"name": "new-radio"}, {"name": "new-radio"}]});
+    let (status, answer) = batch(&install, &install.root, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert_eq!(answer["error"], "the flag \"new-radio\" is named twice");
+
+    let body = json!({"flags": [{"name": "new-radio"}, {"name": " "}]});
+    let (status, answer) = batch(&install, &install.root, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+
+    let body = json!({"flags": []});
+    let (status, answer) = batch(&install, &install.root, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+
+    let names: Vec<Value> = install
+        .flags()
+        .await
+        .iter()
+        .map(|flag| flag["name"].clone())
+        .collect();
+    assert_eq!(names, [json!("old-radio")]);
+}
+
+/// IOF-375.
+#[tokio::test]
+async fn a_batch_starts_from_a_template_narrowing_its_limits_and_one_is_required_if_the_project_says()
+ {
+    let install = Install::new().await;
+    install
+        .template(
+            json!({"name": "radio", "description": "From the radio team",
+            "limits": {"firmware": [{"min": "2.0.0"}], "hardware": ["B"]}}),
+        )
+        .await;
+    install
+        .ok(
+            Method::PUT,
+            "/v1/flag-template-requirement",
+            Some(json!({"required": true})),
+        )
+        .await;
+
+    let body = json!({"flags": [{"name": "new-radio"}]});
+    let (status, answer) = batch(&install, &install.root, body).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{answer}");
+    assert!(install.flags().await.is_empty());
+
+    let body = json!({
+        "flags": [{"name": "new-radio", "description": "A new radio"}, {"name": "new-led"}],
+        "template": "radio",
+        "limits": {"firmware": [{"min": "2.4.0"}]},
+    });
+    let (status, answer) = batch(&install, &install.root, body).await;
+    assert_eq!(status, StatusCode::CREATED, "{answer}");
+    for (flag, description) in [
+        ("new-radio", "A new radio"),
+        ("new-led", "From the radio team"),
+    ] {
+        let shown = install
+            .ok(Method::GET, &format!("/v1/flags/{flag}"), None)
+            .await;
+        assert_eq!(shown["template"], "radio", "{shown}");
+        assert_eq!(shown["description"], description, "{shown}");
+        assert_eq!(
+            shown["limits"],
+            json!({"firmware": [{"min": "2.4.0"}], "hardware": ["B"]})
+        );
+    }
+
+    let body = json!({"flags": [{"name": "older"}], "template": "radio",
+        "limits": {"firmware": [{"max": "1.0.0"}]}});
+    let (status, answer) = batch(&install, &install.root, body).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{answer}");
+}
+
+/// A template that turns flags on is put to the hooks once for the whole batch, and a
+/// denial creates none (IOF-374).
+#[tokio::test]
+async fn a_batch_from_a_template_that_turns_flags_on_is_put_to_the_hooks() {
+    let install = Install::new().await;
+    install
+        .template(json!({"name": "on", "settings": {"all_devices": "25%"}}))
+        .await;
+    let server = denying().await;
+    install.hook(&server.uri()).await;
+
+    let body = json!({"flags": [{"name": "new-radio"}, {"name": "new-led"}], "template": "on"});
+    let (status, answer) = batch(&install, &install.root, body).await;
+
+    assert_eq!(status, StatusCode::FORBIDDEN, "{answer}");
+    assert!(install.flags().await.is_empty());
+    let mut flags: Vec<Value> = asked(&server)
+        .await
+        .into_iter()
+        .map(|question| question["data"]["flag"].clone())
+        .collect();
+    flags.sort_by_key(ToString::to_string);
+    assert_eq!(flags, [json!("new-led"), json!("new-radio")]);
 }

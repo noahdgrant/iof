@@ -810,6 +810,102 @@
         ]
       }
     },
+    "/v1/flag-batches": {
+      "post": {
+        "operationId": "createFlags",
+        "summary": "Create many flags in one change",
+        "description": "Creates each flag as `createFlag` creates one, all in one transaction: a refusal of any flag, such as a name already used, creates none. Every flag starts from the same `template` and has the same `limits`, narrowing the template's, and each has its own description, the template's when left out. A template that turns the flags on for any device is put to the decision hooks once, for every flag. The permission flags.create is enough. `iof flag sync` creates a firmware's new flags with it.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewFlags"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "flags"
+                  ],
+                  "properties": {
+                    "flags": {
+                      "type": "array",
+                      "description": "Each flag created, in the order given, as `showFlag` gives it",
+                      "items": {
+                        "$ref": "#/components/schemas/FlagDetail"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed, names no flag or one flag twice, or the project requires a template and none is named",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A flag with one of the names exists, or a deleted one that devices have declared had it, or the template names something that is gone, or it changed while the decision hooks decided, or the limits given leave the template's no firmware version or no hardware revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's permissions or limits do not allow this, or it is a connector key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No flag template has that name, or an install admin named a project that does not exist",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ]
+      }
+    },
     "/v1/flags/{name}": {
       "get": {
         "operationId": "showFlag",
@@ -9250,6 +9346,44 @@
           "limits": {
             "$ref": "#/components/schemas/Limits",
             "description": "The flag's firmware and hardware limits from the start, written in the transaction that creates it. With a template they narrow the template's limits: the flag may run only where both allow, a free-form version stays only where both name it, and a result with no firmware version or no hardware revision is refused with 409"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewFlags": {
+        "type": "object",
+        "required": [
+          "flags"
+        ],
+        "properties": {
+          "flags": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Left out, the template's, or empty with none"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "template": {
+            "type": "string",
+            "description": "The flag template every flag starts from"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits",
+            "description": "Every flag's firmware and hardware limits from the start. With a template they narrow its limits, as in `NewFlag`"
           }
         },
         "additionalProperties": false
