@@ -2,7 +2,7 @@
 
 An ESP-IDF firmware for the ESP32 that checks in with IoF over BLE, through a gateway, and lights an LED while the flag `status-led` is on (IOF-329). Copy it as the start of your own firmware. It needs no Wi-Fi.
 
-The checks build this sample and do not run it: QEMU emulates no radio. **These steps have not been run on a real board yet.**
+The checks build this sample and do not run it: QEMU emulates no radio. These steps have been run on an ESP32-WROOM-32 board with ESP-IDF 5.4.2 and a laptop's Bluetooth adapter as the gateway: the flag went from off to confirmed and back, and the console printed each change.
 
 ## What you need
 
