@@ -227,6 +227,51 @@ pub struct FlagQuery {
     pub counts: bool,
 }
 
+/// The flags [`Client::narrow_limits`] chooses: every flag with `all`, or those that every
+/// criterion given holds for. Give `all` or at least one criterion.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FlagSelector {
+    pub all: bool,
+    /// These flags, each of which must exist.
+    pub names: Option<Vec<String>>,
+    /// A name pattern, in which `*` stands for any text and `?` for any one character.
+    pub name: Option<String>,
+    pub state: Option<FlagState>,
+    /// The flag template a flag was made from.
+    pub template: Option<String>,
+    pub owner: Option<Party>,
+    /// A flag field's name and value.
+    pub field: Option<(String, String)>,
+}
+
+impl FlagSelector {
+    fn body(&self) -> Value {
+        let mut body = json!({});
+        if self.all {
+            body["all"] = json!(true);
+        }
+        if let Some(names) = &self.names {
+            body["names"] = json!(names);
+        }
+        if let Some(name) = &self.name {
+            body["name"] = json!(name);
+        }
+        if let Some(state) = self.state {
+            body["state"] = json!(state.as_str());
+        }
+        if let Some(template) = &self.template {
+            body["template"] = json!(template);
+        }
+        if let Some(owner) = self.owner {
+            body["owner"] = json!(format!("{}:{}", owner.kind.as_str(), owner.id));
+        }
+        if let Some((name, value)) = &self.field {
+            body["field"] = json!(format!("{name}={value}"));
+        }
+        body
+    }
+}
+
 /// Which keys [`Client::find_keys`] answers.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct KeyQuery {
@@ -928,9 +973,11 @@ pub struct ListedTemplateSettings {
 
 /// A flag's limits, as the server lists them. Each firmware limit is `{"exact": version}`
 /// or `{"min": version, "max": version}` with at least one end.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListedLimits {
+    #[serde(default)]
     pub firmware: Vec<Value>,
+    #[serde(default)]
     pub hardware: Vec<String>,
 }
 
@@ -1091,6 +1138,29 @@ pub struct FlagEffect {
     pub declaring: u64,
     /// Those devices by firmware version.
     pub versions: Vec<DeclaringVersion>,
+}
+
+/// The flags a narrowing of many flags' limits changed, or would change.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Narrowing {
+    /// For a dry run, how many devices have checked in that the caller reaches, or `None`
+    /// for a narrowing made or a caller that may not read devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub devices: Option<u64>,
+    /// Each chosen flag, by name.
+    pub flags: Vec<NarrowedFlag>,
+}
+
+/// One flag's limits before and after a narrowing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct NarrowedFlag {
+    pub flag: String,
+    pub before: ListedLimits,
+    pub after: ListedLimits,
+    /// For a dry run, how many devices it turns the flag on and off for, or `None` for a
+    /// narrowing made or a caller that may not read devices.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effect: Option<FlagEffect>,
 }
 
 /// What an import changed, or would change.
@@ -1697,14 +1767,17 @@ fn project_header(name: &str) -> Result<HeaderValue, Error> {
 
 impl Call {
     /// What the route `method` `path`, the segments after `/v1`, does. The preview of a
-    /// change to a flag, of a flag from a template or of an import, and the count of its
-    /// devices, is a POST for the body it takes, and changes nothing.
+    /// change to a flag, of a flag from a template, of narrowing many flags or of an import,
+    /// and the count of its devices, is a POST for the body it takes, and changes nothing.
     fn of(method: &Method, path: &[&str]) -> Self {
         match (method, path) {
             (&Method::GET, _)
-            | (&Method::POST, ["flags" | "flag-templates", _, "preview"] | ["import", "preview"]) => {
-                Self::Reads
-            }
+            | (
+                &Method::POST,
+                ["flags" | "flag-templates", _, "preview"]
+                | ["import", "preview"]
+                | ["flag-limits", "narrowing", "preview"],
+            ) => Self::Reads,
             (&Method::POST, ["import", "preview", "counts"]) => Self::Counts,
             _ => Self::Changes,
         }
@@ -1922,6 +1995,34 @@ impl Client {
         let body = json!(limits);
         self.done(Method::PUT, &["flags", name, "limits"], Some(body))
             .await
+    }
+
+    /// Narrows the limits of every flag `flags` chooses by `by`, in one change: each may then
+    /// run only where both its limits and `by` allow. When any chosen flag would be left no
+    /// firmware version or no hardware revision to run on, nothing is narrowed and it is
+    /// refused with [`Error::Conflict`] naming each. A caller limited to groups is refused,
+    /// and so is one limited to its own flags that chooses one it does not own.
+    pub async fn narrow_limits(
+        &self,
+        flags: &FlagSelector,
+        by: &Limits,
+    ) -> Result<Narrowing, Error> {
+        let body = json!({"flags": flags.body(), "limits": by});
+        self.answer(Method::POST, &["flag-limits", "narrowing"], Some(body))
+            .await
+    }
+
+    /// Says what [`Client::narrow_limits`] would do to each flag and how many devices it
+    /// would turn each on and off for, without making it. It is refused where the narrowing
+    /// would be.
+    pub async fn preview_narrowing(
+        &self,
+        flags: &FlagSelector,
+        by: &Limits,
+    ) -> Result<Narrowing, Error> {
+        let body = json!({"flags": flags.body(), "limits": by});
+        let path = ["flag-limits", "narrowing", "preview"];
+        self.answer(Method::POST, &path, Some(body)).await
     }
 
     /// Sets the flag on, off or unset, for all devices, a group or one device.

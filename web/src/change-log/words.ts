@@ -190,6 +190,12 @@ export const ACTIONS: Record<Action, Words> = {
     if (name !== undefined && changes.every(({ flag }) => flag === name)) return say`imported a file that changed ${flagOf({ flag: name })}`;
     return say`imported a file that made ${count(changes.length)} ${changes.length === 1 ? "change" : "changes"}`;
   }),
+  narrow_limits: flags("Limits narrowed", ({ flags: names = [] }) => {
+    // The log of one flag holds only that flag of those narrowed.
+    const [name] = names;
+    if (names.length === 1 && name !== undefined) return say`narrowed the limits of ${flagOf({ flag: name })}`;
+    return say`narrowed the limits of ${count(names.length)} ${names.length === 1 ? "flag" : "flags"}`;
+  }),
   deny_change: flags("Change denied", (given) => {
     const why = reasons(given);
     return say`was denied a change to ${flagOf(given)} by ${hooksOf(given)}${why ? `: ${why}` : ""}`;

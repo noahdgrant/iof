@@ -1198,6 +1198,175 @@
         }
       }
     },
+    "/v1/flag-limits/narrowing": {
+      "post": {
+        "operationId": "narrowLimits",
+        "summary": "Narrow the limits of many flags in one change",
+        "description": "Narrows the firmware and hardware limits of every flag `flags` chooses by `limits`, in one transaction: each flag may then run only where both its own limits and these allow, as creating a flag from a template narrows the template's. A flag with no limits of a kind takes those given. It only narrows: no flag is let run where it could not before. It needs flags.limits and no limit to groups, and a caller limited to its own flags must own every flag chosen. It moves devices only toward off, so no decision hook is asked. The change log has one `narrow_limits` entry naming each flag with its limits before and after. Flags created later are not narrowed. previewNarrowing counts what it would do first.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Narrowing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Each chosen flag with its limits before and after",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Narrowed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed: no flag is chosen, no limit is given, or a limit, state, owner or field is not in its form",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks flags.limits, is limited to groups, or is a connector key; or it is limited to its own flags and chose flags it does not own, which `flags` names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagsError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A flag `names` gives is not there, or the selector chooses no flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A chosen flag would be left no firmware version or no hardware revision to run on. `flags` names each such flag, the error says what each would lack, and nothing is narrowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagsError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/flag-limits/narrowing/preview": {
+      "post": {
+        "operationId": "previewNarrowing",
+        "x-iof-read-only": true,
+        "summary": "Say what narrowing the limits of many flags would do to each and to devices, without making it",
+        "description": "Changes nothing and writes no change log entry. Needs what narrowLimits needs and refuses what it would refuse. For each chosen flag it gives its limits before and after and counts the devices the narrowing would turn it on and off for at their next check-in, the same way previewFlagChange does. Without devices.read it gives no count.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Project"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Narrowing"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the narrowing would do",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Narrowed"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is malformed: no flag is chosen, no limit is given, or a limit, state, owner or field is not in its form",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The key is missing, unknown or revoked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller lacks flags.limits, is limited to groups, or is a connector key; or it is limited to its own flags and chose flags it does not own, which `flags` names",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagsError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "A flag `names` gives is not there, or the selector chooses no flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A chosen flag would be left no firmware version or no hardware revision to run on. `flags` names each such flag, the error says what each would lack, and nothing is narrowed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlagsError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/v1/flags/{name}/settings/all": {
       "put": {
         "operationId": "setAllDevices",
@@ -9807,6 +9976,7 @@
               "set_flag_fields",
               "set_group_match",
               "import",
+              "narrow_limits",
               "add_plugin_hook",
               "remove_plugin_hook",
               "plugin_action",
@@ -11424,6 +11594,127 @@
                 }
               }
             ]
+          }
+        }
+      },
+      "FlagsError": {
+        "type": "object",
+        "required": [
+          "error",
+          "flags"
+        ],
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The flags the change is refused for"
+          }
+        }
+      },
+      "FlagSelector": {
+        "type": "object",
+        "description": "The flags a change to many flags chooses: every flag with `all`, or those that every criterion given holds for. Give `all` or at least one criterion.",
+        "properties": {
+          "all": {
+            "type": "boolean",
+            "description": "Every flag of the project"
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "These flags, each of which must exist"
+          },
+          "name": {
+            "type": "string",
+            "description": "A name pattern, in which `*` stands for any text and `?` for any one character, such as `radio-*`"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "kept",
+              "dropped"
+            ],
+            "description": "A lifecycle state"
+          },
+          "template": {
+            "type": "string",
+            "description": "The flag template the flags were made from"
+          },
+          "owner": {
+            "type": "string",
+            "description": "An owner, as KIND:ID with a kind of key, person, team or plugin, such as team:3"
+          },
+          "field": {
+            "type": "string",
+            "description": "A flag field's value, as NAME=VALUE"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Narrowing": {
+        "type": "object",
+        "required": [
+          "flags",
+          "limits"
+        ],
+        "properties": {
+          "flags": {
+            "$ref": "#/components/schemas/FlagSelector"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/Limits",
+            "description": "What every chosen flag's limits are narrowed by. At least one firmware or hardware limit"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Narrowed": {
+        "type": "object",
+        "required": [
+          "flags"
+        ],
+        "properties": {
+          "devices": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "For a preview, how many devices have checked in that the caller reaches. Absent without devices.read and for a narrowing made"
+          },
+          "flags": {
+            "type": "array",
+            "description": "Each chosen flag, by name",
+            "items": {
+              "type": "object",
+              "required": [
+                "flag",
+                "before",
+                "after"
+              ],
+              "properties": {
+                "flag": {
+                  "type": "string"
+                },
+                "before": {
+                  "$ref": "#/components/schemas/Limits",
+                  "description": "Its limits before; a kind it has none of is left out"
+                },
+                "after": {
+                  "$ref": "#/components/schemas/Limits",
+                  "description": "Its limits narrowed"
+                },
+                "effect": {
+                  "$ref": "#/components/schemas/FlagEffect",
+                  "description": "For a preview, what the narrowing does to devices. Absent without devices.read and for a narrowing made"
+                }
+              }
+            }
           }
         }
       }

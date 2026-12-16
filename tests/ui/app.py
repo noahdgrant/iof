@@ -82,8 +82,9 @@ class App:
         self.page.set_viewport_size(wide)
 
     def names(self):
-        """The names the list shows, in its order."""
-        return self.page.locator("tbody tr td:first-child a")
+        """The names the list shows, in its order: the link of each row's first cell that has
+        one, since the flag list's rows start with a box that chooses them."""
+        return self.page.locator("tbody tr td:nth-child(1 of :has(a)) a")
 
     def row(self, name):
         return self.page.locator("tbody tr").filter(has=self.page.get_by_text(name, exact=True))

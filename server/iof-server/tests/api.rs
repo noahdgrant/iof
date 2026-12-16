@@ -1473,6 +1473,8 @@ async fn the_document_describes_every_route_in_the_design() {
             "POST /v1/fields",
             "DELETE /v1/fields/device/new-radio",
             "PUT /v1/fields/device/new-radio/makes-groups",
+            "POST /v1/flag-limits/narrowing",
+            "POST /v1/flag-limits/narrowing/preview",
             "GET /v1/flag-template-requirement",
             "PUT /v1/flag-template-requirement",
             "GET /v1/flag-templates",
@@ -2048,6 +2050,20 @@ fn role_table() -> Vec<(
             "/v1/flags/{name}/limits",
             "/v1/flags/new-radio/limits",
             Some(json!({"hardware": ["A"]})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flag-limits/narrowing/preview",
+            "/v1/flag-limits/narrowing/preview",
+            Some(json!({"flags": {"names": ["new-radio"]}, "limits": {"hardware": ["A"]}})),
+            "OA",
+        ),
+        (
+            Method::POST,
+            "/v1/flag-limits/narrowing",
+            "/v1/flag-limits/narrowing",
+            Some(json!({"flags": {"names": ["new-radio"]}, "limits": {"hardware": ["A"]}})),
             "OA",
         ),
         (
@@ -4395,6 +4411,7 @@ fn needs(method: &Method, route: &str, body: Option<&Value>) -> Option<&'static 
         "/v1/flags/{name}/state" => "flags.close",
         "/v1/stale-flags" => "devices.read",
         "/v1/flags/{name}/limits" => "flags.limits",
+        "/v1/flag-limits/narrowing" | "/v1/flag-limits/narrowing/preview" => "flags.limits",
         "/v1/flags/{name}/settings/all" => "flags.set-all",
         "/v1/flags/{name}/settings/groups/{group}"
         | "/v1/flags/{name}/settings/devices/{device}" => "flags.set",

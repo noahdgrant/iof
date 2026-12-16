@@ -158,6 +158,8 @@ The list shows active flags, and closed ones, as kept or as dropped, where the p
 
 A [frozen](freezing.md) flag has a snowflake and the word Frozen, in the list, where the snowflake is the button that unfreezes it, and on its page, and is said to be on only for the devices that had it. It is never said to be rolled out. Its settings are shown as unused, and can still be changed: the confirmation says that the change does nothing until the flag is unfrozen. Freezing says how many devices keep the flag, how many of those the settings would turn off, and how many others they would have given it to. Unfreezing says how many devices turn on and off, and the settings the flag returns to.
 
+A person who may set limits for every device has a box on each flag of the list, and one that chooses the page's, to choose flags across pages; one limited to its own flags can choose only those it owns. **Narrow limits** takes the firmware and hardware to hold the chosen flags to, and shows each flag's limits before and after and how many devices it turns off before it is confirmed. A refusal names each flag that would be left nowhere to run, and nothing is changed ([narrowing many flags](server.md#narrowing-limits), IOF-371 to IOF-373).
+
 ### Import and export
 
 Import and Export are on the flag list ([decision](ui/decisions/2026-12-14-import-from-the-flag-list.md)). Export saves what `GET /v1/export` answers, byte for byte, as `iof-<project>.json`. Each is offered to whoever the [import design](import.md#who-may) says may use it. The file goes to the server's import routes and nowhere else.

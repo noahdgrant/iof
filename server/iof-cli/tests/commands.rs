@@ -788,6 +788,75 @@ fn flag_limit_refuses_a_range_without_two_dots_or_ends() {
     assert_eq!(server.last().0, "create_flag");
 }
 
+/// IOF-371, IOF-373.
+#[test]
+fn flag_limit_narrow_narrows_the_flags_chosen_after_a_dry_run() {
+    let server = Server::start();
+    for flag in ["radio-a", "radio-b", "screen"] {
+        server.ok(&["flag", "new", flag]);
+    }
+    let narrowed = |effect: Option<Value>| {
+        let flags: Vec<Value> = ["radio-a", "radio-b"]
+            .iter()
+            .map(|flag| {
+                let mut one = json!({"flag": flag,
+                    "before": {"firmware": [], "hardware": []},
+                    "after": {"firmware": [{"min": "2.1.0"}], "hardware": []}});
+                if let Some(effect) = &effect {
+                    one["effect"] = effect.clone();
+                }
+                one
+            })
+            .collect();
+        flags
+    };
+    let args = [
+        "flag",
+        "limit",
+        "--narrow",
+        "--matching",
+        "radio-*",
+        "--state",
+        "active",
+        "--firmware-range",
+        "2.1.0..",
+    ];
+    let none = json!({"turns_on": 0, "turns_off": 0, "reverted": 0, "on_trial": 0,
+        "not_yet_reported": 0, "declaring": 0, "versions": []});
+    let preview = server.ok(&[&args[..], &["--dry-run"]].concat());
+    assert_eq!(
+        preview,
+        json!({"devices": 0, "flags": narrowed(Some(none))})
+    );
+    assert_eq!(server.last().0, "create_flag");
+
+    assert_eq!(server.ok(&args), json!({"flags": narrowed(None)}));
+    let (action, detail) = server.last();
+    assert_eq!(action, "narrow_limits");
+    assert_eq!(detail["flags"], json!(["radio-a", "radio-b"]));
+
+    server.ok(&["flag", "limit", "--narrow", "screen", "--hardware", "B"]);
+    assert_eq!(server.last().1["flags"], json!(["screen"]));
+}
+
+#[test]
+fn flag_limit_without_narrow_takes_one_flag_and_no_selector() {
+    let server = Server::start();
+    server.ok(&["flag", "new", "a"]);
+    server.ok(&["flag", "new", "b"]);
+    for args in [&["flag", "limit"][..], &["flag", "limit", "a", "b"]] {
+        let output = server.iof(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        assert_eq!(
+            stderr(&output),
+            "iof: give one flag's name, or --narrow to narrow the limits of many\n"
+        );
+    }
+    let output = server.iof(&["flag", "limit", "a", "--all"]);
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(server.last().0, "create_flag");
+}
+
 #[test]
 fn flag_set_sets_all_devices_a_group_or_a_device() {
     let server = Server::start();

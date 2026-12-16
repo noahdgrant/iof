@@ -14,14 +14,14 @@ use iof_client::{
     Access, ChangeLog, ChangeLogQuery, Client, Condition, CreatedKey, DecisionHook,
     DeclaringVersion, Delivery, Device, DeviceFlag, DeviceQuery, Devices, Entry, Error, Field,
     FieldDefinitions, FieldTarget, FirmwareLimit, Flag, FlagChange, FlagDetail, FlagEffect,
-    FlagQuery, FlagReverts, FlagState, FlagStatus, FlagTemplate, Flags, Group, GroupDetail,
-    GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange, ImportCounts, ImportReach,
-    ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits,
-    ListedTemplateSettings, Member, MemberChanges, NewFlag, OnNoAnswer, Owner, Page, Party,
-    PartyKind, People, Person, PluginGrant, PluginHook, Preview, Project, ProjectDetail, Refusal,
-    Reported, Retried, RevertReasons, RevertedCounts, RevertsOf, Role, RoleDetail, Roles, Rollout,
-    Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team, TeamLink, Teams,
-    TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
+    FlagQuery, FlagReverts, FlagSelector, FlagState, FlagStatus, FlagTemplate, Flags, Group,
+    GroupDetail, GroupDevices, GroupLimit, GroupMember, Groups, Health, ImportChange, ImportCounts,
+    ImportReach, ImportSummary, Imported, Kept, Key, KeyKind, KeyQuery, Keys, Limits, ListedLimits,
+    ListedTemplateSettings, Member, MemberChanges, NarrowedFlag, Narrowing, NewFlag, OnNoAnswer,
+    Owner, Page, Party, PartyKind, People, Person, PluginGrant, PluginHook, Preview, Project,
+    ProjectDetail, Refusal, Reported, Retried, RevertReasons, RevertedCounts, RevertsOf, Role,
+    RoleDetail, Roles, Rollout, Rollouts, Scope, Setting, Settings, StaleCriteria, StaleFlag, Team,
+    TeamLink, Teams, TemplateParts, TemplateRequirement, TemplateSettings, Templates, Webhook,
 };
 use iof_server_test_support::component::component;
 
@@ -244,6 +244,85 @@ async fn a_flag_is_created_with_limits_that_narrow_its_template_s() {
     assert!(matches!(
         server.client.create_flag_with("new-radio", &from).await,
         Err(Error::Conflict(why)) if why.contains("no hardware revision")
+    ));
+}
+
+/// IOF-371, IOF-372, IOF-373.
+#[tokio::test]
+async fn the_limits_of_many_flags_are_narrowed_after_a_dry_run() {
+    let server = Server::start().await;
+    for name in ["radio-a", "radio-b", "screen"] {
+        server.client.create_flag(name, "").await.unwrap();
+    }
+    let chosen = FlagSelector {
+        name: Some("radio-*".to_owned()),
+        state: Some(FlagState::Active),
+        ..FlagSelector::default()
+    };
+    let by = Limits {
+        firmware: vec![FirmwareLimit::Range {
+            min: Some("2.1.0".to_owned()),
+            max: None,
+        }],
+        hardware: Vec::new(),
+    };
+    let after = ListedLimits {
+        firmware: vec![json!({"min": "2.1.0"})],
+        hardware: Vec::new(),
+    };
+    let narrowed = |effect: Option<FlagEffect>| {
+        ["radio-a", "radio-b"]
+            .map(|flag| NarrowedFlag {
+                flag: flag.to_owned(),
+                before: ListedLimits::default(),
+                after: after.clone(),
+                effect: effect.clone(),
+            })
+            .to_vec()
+    };
+    let none = FlagEffect {
+        turns_on: 0,
+        turns_off: 0,
+        reverted: 0,
+        on_trial: 0,
+        not_yet_reported: 0,
+        declaring: 0,
+        versions: Vec::new(),
+    };
+
+    let preview = server.client.preview_narrowing(&chosen, &by).await.unwrap();
+    assert_eq!(
+        preview,
+        Narrowing {
+            devices: Some(0),
+            flags: narrowed(Some(none)),
+        }
+    );
+    let made = server.client.narrow_limits(&chosen, &by).await.unwrap();
+    assert_eq!(
+        made,
+        Narrowing {
+            devices: None,
+            flags: narrowed(None),
+        }
+    );
+    let screen = server.client.flag("screen").await.unwrap();
+    assert_eq!(screen.limits, ListedLimits::default());
+
+    let one_x = Limits {
+        firmware: vec![FirmwareLimit::Range {
+            min: None,
+            max: Some("1.9.9".to_owned()),
+        }],
+        hardware: Vec::new(),
+    };
+    let every = FlagSelector {
+        all: true,
+        ..FlagSelector::default()
+    };
+    assert!(matches!(
+        server.client.narrow_limits(&every, &one_x).await,
+        Err(Error::Conflict(why)) if why.contains("\"radio-a\"") && why.contains("\"radio-b\"")
     ));
 }
 

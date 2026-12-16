@@ -171,6 +171,7 @@ A route first fixes the project of the call and the caller's role in it, as the 
 | `GET /v1/stale-flags` | `devices.read` | Counts only the devices it reaches | — |
 | `PUT /v1/flags/{name}/fields` | `flags.create` | Refused: values are seen with the flag everywhere | Owned flags |
 | `PUT /v1/flags/{name}/limits` | `flags.limits` | Refused (IOF-76, IOF-77) | Owned flags |
+| `POST /v1/flag-limits/narrowing`, `POST /v1/flag-limits/narrowing/preview` | `flags.limits` | Refused (IOF-161, IOF-372) | Only when it owns every flag chosen; otherwise refused whole, naming the others (IOF-173, IOF-372) |
 | `PUT /v1/flags/{name}/settings/all` | `flags.set-all` | Refused (IOF-5) | Owned flags |
 | `PUT /v1/flags/{name}/settings/groups/{group}` | `flags.set` | Only its groups | Owned flags |
 | `PUT /v1/flags/{name}/settings/devices/{device}` | `flags.set` | Only a device it reaches | Owned flags |

@@ -139,3 +139,8 @@ it("says what an import changed, or the one flag it is asked of", () => {
   expect(words("import", { flags: ["new-ui"], changes: changes.slice(0, 2) })).toBe("imported a file that changed new-ui");
   expect(words("import", { flags: [], changes: changes.slice(2) })).toBe("imported a file that made 1 change");
 });
+
+it("says how many flags a narrowing changed, or the one flag it is asked of", () => {
+  expect(words("narrow_limits", { flags: ["new-ui", "radio"] })).toBe("narrowed the limits of 2 flags");
+  expect(words("narrow_limits", { flags: ["new-ui"] })).toBe("narrowed the limits of new-ui");
+});

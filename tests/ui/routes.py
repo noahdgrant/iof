@@ -15,6 +15,7 @@ WITHOUT_AN_ACTION = {
     "POST /v1/import/preview/counts": "changes nothing: it counts the devices an import would reach",
     "PUT /v1/groups/{group}/devices": "the application adds devices to a group and removes them; replacing them all is for scripts",
     "POST /v1/flag-templates/{name}/preview": "changes nothing: it counts the devices a flag from the template would turn on",
+    "POST /v1/flag-limits/narrowing/preview": "changes nothing: it counts the devices narrowing many flags would turn off",
 }
 
 
